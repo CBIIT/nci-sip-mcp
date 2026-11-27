@@ -36,3 +36,6 @@ tmp/
 
 # Generated release-notes template and configuration (scripts/release_notes.py), never committed
 /.release-notes/
+
+# Hypothesis example data (tests use database=None; this guards a stray local run)
+.hypothesis/

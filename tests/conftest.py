@@ -1,6 +1,15 @@
 import os
 
 import pytest
+from hypothesis import settings
+
+# One fixed profile for local, CI and mutation runs: reproducible examples, no example database
+# written to the checkout, and no wall-clock deadline as a correctness oracle. These settings make
+# runs repeatable for this code; they do not promise identical behaviour in every environment.
+settings.register_profile(
+    "repository", derandomize=True, database=None, deadline=None, max_examples=200
+)
+settings.load_profile("repository")
 
 
 def pytest_addoption(parser):
