@@ -25,7 +25,8 @@ ARGUMENTS = st.dictionaries(
 )
 OFFSETS = st.integers(1, 2**31)
 BUILDS = st.text(alphabet="0123456789abcdef", min_size=32, max_size=32)
-BAD_OFFSETS = st.integers(max_value=0) | st.just(True) | st.just(False)
+# Finite, so the encoder's own JSON integer limits are never what a refusal case exercises.
+BAD_OFFSETS = st.integers(-(2**31), 0) | st.just(True) | st.just(False)
 BAD_BUILDS = (
     st.text(alphabet="0123456789abcdef", min_size=31, max_size=31)
     | st.text(alphabet="0123456789abcdef", min_size=33, max_size=33)
