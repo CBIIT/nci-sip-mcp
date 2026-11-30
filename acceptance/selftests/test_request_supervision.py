@@ -282,11 +282,9 @@ def run_legacy_worker_scenario(
         )
         actual_second_wait = second.wait
         children.append((second, actual_second_wait))
-        if failure_point == "readiness":
-            assert_worker_stalled_before_ready(first, custody)
-        else:
-            assert_worker_ready(first)
-        assert_worker_ready(second)
+        assert_scenario_start(first, custody, failure_point)
+        if failure_point is None:
+            assert_worker_ready(second)
         finish_first = partial(finish_first_worker_wait, actual_first_wait, clock)
         public_second_wait = partial(
             wait_for_legacy_worker,
@@ -336,6 +334,18 @@ def assert_worker_ready(child, timeout=3):
         raise TimeoutError("worker did not announce readiness")
     assert child.stdout.readline() == b"ready\n"
     assert child.poll() is None
+
+
+def assert_scenario_start(child, custody, failure_point):
+    """Wait for readiness only where the scenario's claim involves it.
+
+    The helper-start injection proves cleanup of a real child without needing that child's
+    startup to win a deadline; the readiness case keeps its deliberate stall.
+    """
+    if failure_point == "readiness":
+        assert_worker_stalled_before_ready(child, custody)
+    elif failure_point is None:
+        assert_worker_ready(child)
 
 
 def assert_worker_stalled_before_ready(child, custody):
@@ -498,38 +508,6 @@ def test_failed_initial_publication_never_admits_work(tmp_path, monkeypatch):
     assert admitted == [False]
     assert owner.run.snapshot().logical == 0
     assert not (owner.run.directory / "summary.json").exists()
-
-
-def test_stale_owner_cannot_revive_admission(tmp_path, monkeypatch):
-    owner = supervisor(tmp_path)
-    with pytest.raises(RequestPolicyError), owner:
-        now = request_budget._clock()
-        with monkeypatch.context() as clock:
-            clock.setattr(request_budget, "_clock", lambda: now + 3)
-            with pytest.raises(RequestPolicyError):
-                owner.run.check_wait(0)
-        with pytest.raises(RequestPolicyError):
-            owner.run.check_wait(0)
-    assert json.loads((owner.run.directory / "summary.json").read_text())["state"] == "failed"
-
-
-@pytest.mark.parametrize("elapsed", [0, 1.5, 2])
-def test_heartbeat_refresh_preserves_inclusive_freshness_window(tmp_path, monkeypatch, elapsed):
-    owner = supervisor(tmp_path)
-    with owner:
-        now = request_budget._clock()
-        with monkeypatch.context() as clock:
-            clock.setattr(request_budget, "_clock", lambda: now + 1)
-            owner.run.heartbeat()
-            clock.setattr(request_budget, "_clock", lambda: now + 1 + elapsed)
-            refused = False
-            try:
-                with owner.run.logical(authorization().grants[0]):
-                    pass
-            except RequestPolicyError:
-                refused = True
-            assert refused is False
-            assert owner.run.snapshot().logical == 1
 
 
 def test_terminal_refusal_cannot_publish_completed(tmp_path):
@@ -1184,10 +1162,15 @@ def test_later_marker_publication_keeps_earlier_local_latch(tmp_path, monkeypatc
         with owner:
             with closing(sqlite3.connect(owner.run.directory / "ledger.sqlite")) as lock:
                 if reason == "accounting":
+                    assert owner.run.snapshot().state == "open"
                     lock.execute("BEGIN IMMEDIATE")
                 try:
                     with pytest.raises(RequestPolicyError) as inner:
-                        owner.run.check_wait(delay)
+                        if reason == "accounting":
+                            with owner.run.logical(owner.run.authorization.grants[0]):
+                                pass
+                        else:
+                            owner.run.check_wait(delay)
                 finally:
                     lock.rollback()
             assert inner.value.reason == "accounting"
@@ -1702,7 +1685,8 @@ def test_competing_failure_writes_the_detail_of_the_first_latched_cause(tmp_path
                 pytest.raises(RequestPolicyError) as inner,
             ):
                 blocker.execute("BEGIN IMMEDIATE")
-                run.check_wait(0)
+                with run.logical(run.authorization.grants[0]):
+                    pass
             assert inner.value.reason == "accounting"
         finally:
             release.set()
@@ -1822,24 +1806,6 @@ def test_matching_identity_cannot_hide_invalid_supervision(tmp_path, enabled, he
     with pytest.raises(RequestPolicyError) as failure:
         run.snapshot()
     assert failure.value.reason == "accounting"
-
-
-def test_future_heartbeat_refuses_admission(tmp_path, monkeypatch):
-    owner = supervisor(tmp_path)
-    with pytest.raises(RequestPolicyError) as outer, owner:
-        now = request_budget._clock()
-        with monkeypatch.context() as clock:
-            clock.setattr(request_budget, "_clock", lambda: now + 1)
-            owner.run.heartbeat()
-            clock.setattr(request_budget, "_clock", lambda: now + 0.5)
-            with (
-                pytest.raises(RequestPolicyError) as failure,
-                owner.run.logical(authorization().grants[0]),
-            ):
-                pytest.fail("Future heartbeat authorized a logical request")
-            assert failure.value.reason == "accounting"
-    assert outer.value.reason == "accounting"
-    assert owner.run.snapshot().logical == 0
 
 
 @pytest.mark.parametrize("fault", ["nonowner", "enabled", "open", "closed", "failed"])

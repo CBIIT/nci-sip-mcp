@@ -66,6 +66,9 @@ class CiCostTest(unittest.TestCase):
                     "changes": "ubuntu-24.04",
                     "companions": "ubuntu-24.04",
                     "documentation": "ubuntu-24.04",
+                    "pages-package": "ubuntu-24.04",
+                    "pages-deploy": "ubuntu-24.04",
+                    "pages-deploy-schedule": "ubuntu-24.04",
                     "image": "ubuntu-24.04",
                     "quality": "ubuntu-24.04",
                     "test": "ubuntu-24.04",
@@ -93,6 +96,7 @@ class CiCostTest(unittest.TestCase):
                     "release": "ubuntu-24.04",
                     "image": "ubuntu-24.04",
                     "local-installer": None,
+                    "publish": "ubuntu-24.04",
                 },
             },
         )

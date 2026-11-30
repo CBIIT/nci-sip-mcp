@@ -37,11 +37,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5
         with:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
+          fail_on_publish_error: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -49,7 +50,7 @@ jobs:
           path: results.sarif
           retention-days: 5
           if-no-files-found: error
-      - uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066
+      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea
         if: always()
         with:
           sarif_file: results.sarif
@@ -75,6 +76,7 @@ class ScorecardWorkflowTest(unittest.TestCase):
             {
                 "scorecard/analysis": {"security-events": "write", "id-token": "write"},
                 "release/image": {"id-token": "write", "attestations": "write"},
+                "ci/pages-deploy": {"id-token": "write"},
             },
         )
 

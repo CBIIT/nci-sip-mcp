@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / ".github/workflows/release.yml"
 CLI = (
     "pdm run semantic-release -c .release-notes/semantic-release.json -v version "
-    "--no-commit --tag --push --no-changelog --vcs-release --skip-build"
+    "--no-commit --tag --push --no-changelog --no-vcs-release --skip-build"
 )
 INSTALL = (
     "pdm lock --check\n"
@@ -272,6 +272,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 "Install locked release group",
                 "Prepare release notes",
                 "Semantic release",
+                "Create the draft release",
             }
         ]
         self.assertEqual(
@@ -295,6 +296,17 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     "env": {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"},
                     "run": CLI,
                 },
+                {
+                    "name": "Create the draft release",
+                    "id": "draft",
+                    "if": "steps.release.outputs.released == 'true'",
+                    "env": {
+                        "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+                        "RELEASE_TAG": "${{ steps.release.outputs.tag }}",
+                    },
+                    "run": "pdm run python -m scripts.release_notes recover "
+                    '"$RELEASE_TAG" --repository "$GITHUB_REPOSITORY"',
+                },
             ],
         )
         self.assertEqual(
@@ -305,6 +317,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 "Set up release tooling",
                 "Prepare release notes",
                 "Semantic release",
+                "Create the draft release",
                 "Summary",
                 "Select the exact released commit for image publication",
             ],
@@ -413,8 +426,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     self.assertIn(
                         action,
                         {
-                            "ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e",
-                            "github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066",
+                            "ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5",
+                            "github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea",
                         },
                     )
                     continue

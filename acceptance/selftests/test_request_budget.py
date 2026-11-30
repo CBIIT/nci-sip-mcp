@@ -43,6 +43,7 @@ from nci_sip_acceptance.request_budget import (
     ControlledRun,
     LedgerSnapshot,
 )
+from nci_sip_acceptance.request_summary import project, publish
 from nci_sip_mcp.http_client import RequestPolicyError
 
 # This explicit local consumer exercises shared accounting through the real HttpClient.
@@ -449,11 +450,12 @@ def test_snapshot_reads_committed_counters_without_reserving_a_writer(tmp_path):
 
 
 def test_failed_marker_detail_names_the_sqlite_cause(tmp_path):
-    with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
+    with tiny_run(tmp_path) as (run, grant, _limits, _upstream):
+        assert run.snapshot().state == "open"
         with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
             blocker.execute("BEGIN IMMEDIATE")
-            with pytest.raises(RequestPolicyError) as refused:
-                run.check_wait(0)
+            with pytest.raises(RequestPolicyError) as refused, run.logical(grant):
+                pass
         assert refused.value.reason == "accounting"
         assert (run.directory / "failed").read_text() == "accounting"
         assert json.loads((run.directory / "failed.detail").read_text()) == {
@@ -608,13 +610,14 @@ def test_real_sqlite_contention_closes_admission(tmp_path):
     actor = tmp_path / "blocked.py"
     actor.write_text(HELD_ACTOR)
     with tiny_run(tmp_path) as (run, grant, limits, upstream):
+        assert run.snapshot().state == "open"
         child = launch_actor(actor, tmp_path, 0, {"url": grant.url, "limits": limits}, run)
         try:
             with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
                 blocker.execute("BEGIN IMMEDIATE")
                 started = time.monotonic()
-                with pytest.raises(RequestPolicyError) as refused:
-                    run.check_wait(0)
+                with pytest.raises(RequestPolicyError) as refused, run.logical(grant):
+                    pass
                 # The ledger permits 0.1s contention; allow scheduler headroom in this test.
                 assert time.monotonic() - started < CONTENTION_RESPONSE_SECONDS
                 assert refused.value.reason == "accounting"
@@ -632,6 +635,73 @@ def test_real_sqlite_contention_closes_admission(tmp_path):
             ) == ("failed", 0, 0, 0, "accounting")
         finally:
             stop_actor(child)
+
+
+def seed_owner_check(run, grant, stack):
+    run.enable_supervision()
+    return 0, run.require_supervision_owner, lambda value: value is None
+
+
+def seed_wait(run, grant, stack):
+    return 0, partial(run.check_wait, 0), lambda value: value is None
+
+
+def seed_timeout(run, grant, stack):
+    return 0, partial(run.timeout, 1), lambda value: 0 < value <= 1
+
+
+def seed_participant(pending):
+    def seed(run, grant, stack):
+        run.authorize_participant("w")
+        if pending:
+            attached = ControlledRun.attach(run.descriptor, run.authorization, participant="w")
+            logical = stack.enter_context(attached.logical(grant))
+            stack.enter_context(logical.attempt(response_limit=5))
+        return int(pending), partial(run.participant_pending, "w"), lambda value: value is pending
+
+    return seed
+
+
+def seed_entry(pending):
+    def seed(run, grant, stack):
+        logical = stack.enter_context(run.logical(grant))
+        lease = stack.enter_context(logical.attempt(response_limit=5))
+        if pending:
+            lease._prepare_entry()
+        return 1, lease._pending_entry, lambda value: value is pending
+
+    return seed
+
+
+READ_ONLY_CHECKS = {
+    "owner": (seed_owner_check, False),
+    "wait": (seed_wait, True),
+    "timeout": (seed_timeout, True),
+    "participant-idle": (seed_participant(False), True),
+    "participant-pending": (seed_participant(True), True),
+    "entry-idle": (seed_entry(False), True),
+    "entry-pending": (seed_entry(True), True),
+}
+
+
+@pytest.mark.parametrize("name", READ_ONLY_CHECKS)
+def test_read_only_checks_proceed_while_a_writer_holds_the_reservation(tmp_path, name):
+    seed, opened = READ_ONLY_CHECKS[name]
+    with ExitStack() as stack:
+        run, grant = stack.enter_context(retirement_run(tmp_path, opened=opened))
+        committed, read, expected = seed(run, grant, stack)
+        assert run.snapshot().logical == committed
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("UPDATE run SET logical=?", (committed + 1,))
+            try:
+                value = read()
+            finally:
+                writer.commit()
+        assert expected(value), value
+        assert run.directory.joinpath("failed").exists() is False
+        after = run.snapshot()
+        assert (after.logical, after.failure) == (committed + 1, None)
 
 
 def refusal(construct):
@@ -982,6 +1052,54 @@ def test_finite_monotonic_origins_are_supported(tmp_path, monkeypatch, clock):
             assert (snapshot.state, snapshot.logical, snapshot.attempts) == ("open", 0, 0)
         finally:
             run.close()
+
+
+@pytest.mark.parametrize(
+    ("now", "admitted"),
+    [(1001.0, True), (1002.5, True), (1003.0, True), (1003.5, False), (1000.5, False)],
+)
+def test_supervision_freshness_at_the_ledger_boundary(tmp_path, monkeypatch, now, admitted):
+    """A supervised run admits work only within STALE_SECONDS after its last heartbeat.
+
+    The clock is fixed before the run exists and no observer thread runs, so the heartbeat and
+    the admission read exactly the times this test sets. The initial summary is published as
+    SupervisedRun.__enter__ publishes it, without starting the observer.
+    """
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, grant):
+        run.enable_supervision()
+        publish(
+            run.directory / "summary.json",
+            project(run.snapshot(), run.authorization.limits, "incomplete"),
+        )
+        run.open()
+        clock[0] = 1001.0
+        run.heartbeat()
+        clock[0] = now
+        if admitted:
+            with run.logical(grant):
+                pass
+            snapshot = run.snapshot()
+            assert (snapshot.state, snapshot.logical, snapshot.failure) == ("open", 1, None)
+            return
+        with pytest.raises(RequestPolicyError) as refused, run.logical(grant):
+            pytest.fail("A stale or future heartbeat admitted a logical request")
+        assert refused.value.reason == "accounting"
+        snapshot = run.snapshot()
+        assert (snapshot.state, snapshot.logical, snapshot.failure) == ("failed", 0, "accounting")
+        # A fresh clock afterwards does not revive admission; the first failure stays.
+        clock[0] = 1001.0
+
+        def admit():
+            with run.logical(grant):
+                pytest.fail("A failed run admitted a logical request")
+
+        for operation in (partial(run.check_wait, 0), admit):
+            with pytest.raises(RequestPolicyError):
+                operation()
+        snapshot = run.snapshot()
+        assert (snapshot.state, snapshot.logical, snapshot.failure) == ("failed", 0, "accounting")
 
 
 @pytest.mark.parametrize("invalid", [False, True])

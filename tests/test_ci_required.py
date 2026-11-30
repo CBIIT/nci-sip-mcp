@@ -112,8 +112,12 @@ class RequiredWorkflowTest(unittest.TestCase):
         jobs = workflow("ci")["jobs"]
         self.assertIn("required", set(jobs), "CI must always report one aggregate required context")
         gate = jobs["required"]
-        self.assertEqual(set(gate["needs"]), set(jobs) - {"required"})
-        self.assertEqual(len(gate["needs"]), len(jobs) - 1)
+        # Pages deployment and its scheduling twin need the aggregate itself, so neither can be
+        # one of its inputs.
+        self.assertEqual(
+            set(gate["needs"]), set(jobs) - {"required", "pages-deploy", "pages-deploy-schedule"}
+        )
+        self.assertEqual(len(gate["needs"]), len(jobs) - 3)
         self.assertEqual(
             {key: value for key, value in gate.items() if key != "needs"},
             {
@@ -222,6 +226,7 @@ class WorkflowHygieneTest(unittest.TestCase):
                     "attestations": "write",
                 },
                 "local-installer": {"contents": "read"},
+                "publish": {"contents": "write"},
             },
         )
         self.assertEqual(workflow("branch-cleanup")["permissions"], {})
