@@ -426,8 +426,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     self.assertIn(
                         action,
                         {
-                            "ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e",
-                            "github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066",
+                            "ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5",
+                            "github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea",
                         },
                     )
                     continue
