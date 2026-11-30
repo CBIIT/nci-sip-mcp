@@ -727,6 +727,12 @@ Fixture checks never establish live-service assurance.
 | `acceptance-live/acceptance-live` | Live drift exemption: measures real services, not fixture behavior; operationally disabled, no PR live run. |
 | `scorecard/analysis` | ci/test exact offline workflow contract; first run after the milestone merge, reported in step 9. |
 
+Scorecard fails on deterministic publication rejection (4xx other than 408/429); network,
+408/429 and 5xx failures remain warnings. A successful scan or SARIF upload alone does not
+prove public results were published: inspect the publication status/receipt. The action's
+source commit is pinned, but its descriptor selects a version-tagged container, not an
+immutable container digest.
+
 ## Workflow credentials
 
 Only protected live checks need issued credentials. Anonymous live checks and fixture CI need
