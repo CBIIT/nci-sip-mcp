@@ -31,6 +31,15 @@ observation, because the badge reached passing after the earlier 15:52Z Scorecar
 ([#645](https://github.com/CBIIT/nci-sip-mcp/issues/645#issuecomment-7200705164)). The dismissal
 is not a Scorecard rescan and not evidence of the silver or gold level.
 
+## Current fuzzing follow-through
+
+[#657](https://github.com/CBIIT/nci-sip-mcp/issues/657) supplies test-only Hypothesis assurance
+for cursor round trips, refusal domains and decoding totality. This is slice 1 of the three
+approved slices in [#618](https://github.com/CBIIT/nci-sip-mcp/issues/618); upstream parsing and
+input-boundary properties remain. It does not establish a Scorecard-recognized fuzzing
+integration or close alert 18. The slice-1 findings/cost checkpoint and the eventual scanner-gap
+disposition remain separate from passing property tests.
+
 ## Historical record: 30 October 2026
 
 Everything from here to "Updating this file" is the analysis of the **6.0 of 10** result for

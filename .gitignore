@@ -45,3 +45,6 @@ tmp/
 *.ipr
 *.iws
 /out/
+
+# Hypothesis's local caches (for example constants and Unicode data) and any optional example data
+.hypothesis/
