@@ -167,6 +167,71 @@ def test_only_a_completed_lifecycle_makes_a_complete_report(complete, completion
         load_report(path, "fixture")
 
 
+CLOSE_FAILURE = """
+import io
+
+actual_open = io.open
+
+
+class FailingClose:
+    # Every byte reaches the file; only closing the handle that wrote the report fails.
+    def __init__(self, stream):
+        self.stream, self.report = stream, False
+
+    def write(self, text):
+        self.report = self.report or '"completion"' in text
+        return self.stream.write(text)
+
+    def close(self):
+        self.stream.close()
+        if self.report:
+            raise OSError('owned report close failure')
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def failing_open(file, mode='r', *args, **kwargs):
+    stream = actual_open(file, mode, *args, **kwargs)
+    return FailingClose(stream) if 'w' in mode else stream
+
+
+io.open = failing_open
+"""
+
+
+def test_a_failed_final_publication_leaves_the_earlier_report(compliant):
+    (compliant.path / "tests/test_completion.py").write_text(PROBE.format(body="pass"))
+    (compliant.path / "close_failure.py").write_text(CLOSE_FAILURE)
+    report = compliant.path / "report.json"
+    prior = b'{"prior": true}\n'
+    report.write_bytes(prior)
+
+    result = compliant.runpytest_subprocess(
+        "tests/test_completion.py",
+        "-n",
+        "0",
+        "-p",
+        "no:cacheprovider",
+        "-p",
+        STAND_IN,
+        "-p",
+        "close_failure",
+        f"--report={report}",
+    )
+
+    assert report.read_bytes() == prior
+    assert "owned report close failure" in str(result.stdout) + str(result.stderr)
+    assert result.ret != 0
+    assert sorted(path.name for path in compliant.path.glob("tmp*")) == []
+
+
 ONE_RUN = {"exit_status": 0, "selected": 1, "finished": 1, "worker_crashes": 0}
 
 
