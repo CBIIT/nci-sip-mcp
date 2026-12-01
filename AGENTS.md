@@ -275,6 +275,8 @@ No verification runs only after merge: provide a pull-request twin or an explici
    wait, `decision` for an owner decision, and `later` for deferred work. Edit the four-line
    weekly scorecard in #649: user-visible capabilities shipped; successful live MCP calls and
    their source; open issues and net change; review findings closed.
+   In #649, record an estimate and target week for each queued issue. Leave the delivery date
+   blank for waiting work. If a date slips, edit #649 in place and give a one-line reason.
 
 ## Operational guardrails
 
