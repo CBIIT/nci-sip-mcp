@@ -23,6 +23,7 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
         self.valid = {
             "mode": "fixture",
             "run": {"exit_status": 0, "selected": 5, "finished": 5, "worker_crashes": 0},
+            "completion": "completed",
             "transport": "streamable-http",
             "failed_gates": [],
             "tests": {name: {"outcome": "skipped"} for name in runner.UNPREPARED}

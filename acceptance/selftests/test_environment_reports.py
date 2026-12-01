@@ -148,6 +148,7 @@ def combined_inputs(tmp_path, environment):
     fixture = native() | {
         "mode": "fixture",
         "run": {"exit_status": 0, "selected": 0, "finished": 0, "worker_crashes": 0},
+        "completion": "completed",
     }
     live = fixture | {"mode": "live"}
     if environment != "absent":

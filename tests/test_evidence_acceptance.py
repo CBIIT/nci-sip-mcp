@@ -58,6 +58,8 @@ def report():
         "failed_gates": [],
         "unrun_gates": [],
         "tools_list_bytes": 100,
+        "run": {"exit_status": 0, "selected": 2, "finished": 2, "worker_crashes": 0},
+        "completion": "completed",
         "tools": {
             "lookup": {
                 "group": "evs",
@@ -165,6 +167,19 @@ class AcceptanceProjectionTest(unittest.TestCase):
         self.assertTrue(result["inventory_complete"])
         self.assertEqual(result["counts"], {"passed": 2})
         self.assertEqual(result["tools"]["lookup"]["outcome"], "PASS")
+
+    def test_a_report_without_recorded_completion_keeps_its_cases_but_is_incomplete(self):
+        for removed in (("completion",), ("run", "completion")):
+            native = report()
+            for name in removed:
+                del native[name]
+            with self.subTest(removed=removed):
+                result = project(native)
+                self.assertEqual(
+                    (result["inventory_complete"], result["completion_problem"]),
+                    (False, "completion unrecorded"),
+                )
+                self.assertEqual([row["outcome"] for row in result["cases"]], ["passed"] * 2)
 
     def test_all_recorded_cases_do_not_override_a_crash_or_interrupted_status(self):
         for status, crashes in ((0, 1), (2, 0)):
@@ -361,6 +376,7 @@ class AcceptanceProjectionTest(unittest.TestCase):
         context = bundle()
         context["selection"] = encoded(["tests/test_example.py::test_lookup"])
         native = report()
+        native["run"] |= {"selected": 1, "finished": 1}
         del native["tests"]["tests/test_example.py::test_protocol"]
         self.assertTrue(project(native, context)["inventory_complete"])
         with self.assertRaises(EvidenceError):

@@ -325,6 +325,7 @@ def run(outcomes, tests=None):
             "finished": len(tests or {}),
             "worker_crashes": 0,
         },
+        "completion": "completed",
         "failed_gates": [],
         "unrun_gates": [],
         "tools_list_bytes": None,

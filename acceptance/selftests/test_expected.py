@@ -31,6 +31,7 @@ def report(tests, mode):
             "finished": len(tests),
             "worker_crashes": 0,
         },
+        "completion": "completed",
         "tests": {nodeid: {"tool": "get_form", "outcome": tests[nodeid]} for nodeid in tests},
     }
 

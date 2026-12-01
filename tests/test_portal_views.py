@@ -184,13 +184,12 @@ class PortalViewsTest(unittest.TestCase):
 
     def test_an_older_partial_report_names_a_reason(self):
         native = report()
+        del native["run"], native["completion"]
         del native["tests"]["tests/test_example.py::test_protocol"]
         html = run_page(self.record(project(native, state="failed", exit_code=1)))
-        self.assertTrue(
-            "no verdict shown. selected cases without an outcome." in html,
-            "Older partial evidence must explain the missing outcomes, not just its state",
+        self.assertIn(
+            "selected cases without an outcome: 1; no verdict shown. completion unrecorded.", html
         )
-        self.assertIn("selected cases without an outcome: 1", html)
 
     def test_a_complete_failing_run_keeps_its_tool_verdicts(self):
         native = report() | {
@@ -205,10 +204,11 @@ class PortalViewsTest(unittest.TestCase):
         self.assertIn("<td>FAIL</td>", html)
         self.assertNotIn("no verdict shown", html)
 
-    def test_crashed_or_interrupted_fresh_runs_have_no_verdict_even_with_all_cases(self):
-        for status, crashes, reason in (
-            (1, 1, "worker crashes: 1"),
-            (2, 0, "run exit status: 2"),
+    def test_crashed_interrupted_or_runner_failed_runs_have_no_verdict_even_with_all_cases(self):
+        for status, crashes, completion, reason in (
+            (1, 1, "completed", "worker crashes: 1"),
+            (2, 0, "completed", "run exit status: 2"),
+            (1, 0, "runner-failed", "runner failed"),
         ):
             native = report() | {
                 "run": {
@@ -216,9 +216,10 @@ class PortalViewsTest(unittest.TestCase):
                     "selected": 2,
                     "finished": 2,
                     "worker_crashes": crashes,
-                }
+                },
+                "completion": completion,
             }
-            with self.subTest(status=status, crashes=crashes):
+            with self.subTest(reason=reason):
                 html = run_page(self.record(project(native, state="failed", exit_code=status)))
                 self.assertFalse("Tool verdicts" in html, "Incomplete run exposed tool verdicts")
                 self.assertTrue(reason in html, "The page must name the run completion failure")

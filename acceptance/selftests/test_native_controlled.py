@@ -20,6 +20,7 @@ from http_receiver import PRODUCT_USER_AGENT, WireReceiver
 from test_request_release_selection import response
 
 from nci_sip_acceptance import environments
+from nci_sip_acceptance.report import completion_problem
 from nci_sip_acceptance.suite_identity import identity
 
 NODE = "tests/test_evs.py::test_a_discovered_release_identifies_the_concept_and_its_provenance"
@@ -225,6 +226,8 @@ def test_native_serial_node_shares_controller_release_and_budget(native_tree, lo
     )
     summary = json.loads(summaries[0].read_text())
     assert report["run"] == ONE_CASE | {"exit_status": expected_exit}
+    # A refused request fails the controller, so the run is a runner failure; the case stays.
+    assert completion_problem(report) == (None if logical_limit is None else "runner failed")
     assert summary["state"] == ("completed" if logical_limit is None else "failed")
     assert summary["observationComplete"] is True
     assert summary["observed"]["transportEntries"] == len(expected)
@@ -549,7 +552,7 @@ def pytest_sessionfinish(session):
     assert report["tests"] == {}
 
 
-def test_native_cleanup_failure_marks_a_passing_case_failed(native_tree):
+def test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed(native_tree):
     tree, python, env = native_tree
     (tree / "acceptance/src/native_cleanup_only_probe.py").write_text("""
 from pathlib import Path
@@ -606,9 +609,41 @@ def pytest_sessionfinish(session):
     report = json.loads((tree / "acceptance/tmp/native-report.json").read_text())
     assert report["tests"] == {NODE: EXPECTED_CASE | {"outcome": "passed"}}
     assert report["run"] == ONE_CASE | {"exit_status": 1}
+    assert completion_problem(report) == "runner failed"
     assert report["suite"] == expected_suite
     assert outcome.returncode != 0, outcome.stdout + outcome.stderr
     assert (tree / "acceptance/tmp/cleanup-visible.txt").read_text() == "visible"
+
+
+def test_native_ordinary_case_failure_is_a_completed_inspectable_run(native_tree):
+    tree, python, env = native_tree
+    (tree / "acceptance/src/native_case_failure_probe.py").write_text("""
+import pytest
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    yield
+    raise AssertionError('owned ordinary case failure')
+""")
+    expected_requests = [
+        ("GET", DISCOVERY, b""),
+        ("GET", DISCOVERY, b""),
+        ("GET", "/api/v1/metadata/terminologies", b""),
+        ("GET", CONTENT, b""),
+    ]
+    with WireReceiver(_native_replies(tree)) as receiver:
+        local_policy(tree, receiver)
+        outcome = run_native(tree, python, env, NODE, "-p", "native_case_failure_probe", "-n", "0")
+        assert [
+            (method, path, body) for method, path, _headers, body in receiver.requests
+        ] == expected_requests, nested_diagnostic(tree, outcome)
+        assert receiver.contacts == len(expected_requests)
+    report = json.loads((tree / "acceptance/tmp/native-report.json").read_text())
+    assert report["tests"] == {NODE: EXPECTED_CASE | {"outcome": "failed"}}
+    assert report["run"] == ONE_CASE | {"exit_status": 1}
+    assert completion_problem(report) is None
+    assert outcome.returncode == 1, outcome.stdout + outcome.stderr
+    assert "owned ordinary case failure" in outcome.stdout
 
 
 def test_sessionfinish_failure_preserves_failed_report_after_passing_native_item(native_tree):
@@ -677,6 +712,7 @@ def pytest_sessionfinish(session):
     report = json.loads((directory / "native-report.json").read_text())
     assert report["tests"] == {NODE: EXPECTED_CASE | {"outcome": "passed"}}
     assert report["run"] == ONE_CASE | {"exit_status": 1}
+    assert completion_problem(report) == "runner failed"
     assert outcome.returncode != 0, outcome.stdout + outcome.stderr
     assert observation["initiating_occurrences"] == 1
     assert observation["listener_stopped"] and observation["observer_stopped"]

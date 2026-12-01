@@ -92,12 +92,13 @@ class AcceptanceRecordTest(unittest.TestCase):
             ("tools", []),
             ("failed_gates", ["PRIVATE-CANARY"]),
             ("unrun_gates", ["PRIVATE-CANARY"]),
+            ("completion", "PRIVATE-CANARY"),
         ):
             with self.subTest(name=name):
                 self.assert_invalid(report() | {name: value}, name)
         self.assert_invalid(report() | {"PRIVATE-CANARY": True}, "report")
         self.assert_invalid([], "report")
-        for name in report():
+        for name in report().keys() - {"run", "completion"}:
             native = report()
             del native[name]
             self.assert_invalid(native, name)

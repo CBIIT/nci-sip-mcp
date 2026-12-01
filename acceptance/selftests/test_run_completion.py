@@ -65,6 +65,7 @@ def test_two_workers_record_selected_count_and_accept_complete_failures(complian
         "finished": 8,
         "worker_crashes": 0,
     }
+    assert report.get("completion") == "completed"
     assert len(report["tests"]) == SELECTED
     assert result.ret == 1
     rendered = command("report", path)
@@ -149,6 +150,18 @@ def complete(compliant):
 def test_crash_and_exit_status_refuse_even_equal_counts(complete, changes):
     path, report = complete
     report["run"].update(changes)
+    path.write_text(json.dumps(report))
+    with pytest.raises(SystemExit, match="incomplete run; re-run it"):
+        load_report(path, "fixture")
+
+
+@pytest.mark.parametrize("completion", ["runner-failed", None, "PRIVATE-CANARY", "absent"])
+def test_only_a_completed_lifecycle_makes_a_complete_report(complete, completion):
+    path, report = complete
+    if completion == "absent":
+        report.pop("completion", None)
+    else:
+        report["completion"] = completion
     path.write_text(json.dumps(report))
     with pytest.raises(SystemExit, match="incomplete run; re-run it"):
         load_report(path, "fixture")
