@@ -25,11 +25,11 @@ CONDITIONS = {
     "github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'milestone/') && github.event.pull_request.head.repo.full_name == github.repository": False,
 }
 ROWS = {
-    "scorecard/analysis": "ci/test exact offline workflow contract; first run after the milestone merge, reported in step 9.",
+    "scorecard/analysis": "ci/test exact offline workflow contract; publication never runs on a PR event.",
     "ci/coverage-badges": "ci/coverage-badges-render; privileged mutation: publish rendered badge data only on main.",
     "ci/pages-deploy": "ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main.",
     "ci/pages-deploy-schedule": "ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing.",
-    "branch-cleanup/cleanup": "ci/test; privileged mutation: delete merged branches only after merge.",
+    "branch-cleanup/cleanup": "ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks.",
     "release/release": "ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main.",
     "release/image": "ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest.",
     "release/local-installer": "local-installer/prepare and local-installer/local-installer use the same reusable verification; actual release tag identity is checked after tagging.",

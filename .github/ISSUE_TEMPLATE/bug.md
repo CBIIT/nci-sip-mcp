@@ -4,31 +4,25 @@ about: The server, the suite or a document does something other than it says
 labels: bug
 ---
 
-## Impact and desired outcome
+<!-- The issue body is the plan. Use at most 150 words; link evidence rather than pasting logs. -->
 
-What task is affected, and what should the caller or maintainer be able to do?
+## Goal
 
-## What happened
+Name the affected task and the failure. Link the first observation with its command or tool call,
+version, fixture/live mode, and correlation ID if available. Do not include credentials.
 
-The command or tool call, its arguments, and what it returned (the error record with its
-`correlationId`, if there is one). Preserve the first failure and link exact logs or evidence;
-label a suspected cause separately from what was observed. No credentials or licence keys.
+## Done when
 
-## What was expected
+State the observable result that proves the fix and link the contract it should meet.
 
-What should have happened, and where that is stated: the requirement id in `spec/`, the document,
-or the upstream response. Define unfamiliar operation or gate codes.
+## Out of scope
 
-## Version
+Name what this fix will leave unchanged.
 
-The release tag or commit (`git describe --tags`), and fixture or live mode.
+## Estimate
 
-## Dependencies and decisions
+Include implementation, tests, documentation, review fixes and gates.
 
-Known blockers, related issues and any decision needed before a fix. Link existing approval or
-hold records; a proposed fix is not approval. Omit this section if none apply.
+## Blocked on
 
-## Completion evidence
-
-What caller-visible result would demonstrate the fix? Keep the original failure separate from later
-attempts; a passing rerun alone does not establish a cause or correction.
+Name the external input or event and link any decision required before coding. Omit if none.

@@ -4,23 +4,24 @@ about: A capability the server, the suite or the documentation should have
 labels: enhancement
 ---
 
-## Need
+<!-- The issue body is the plan. Use at most 150 words; link evidence rather than pasting logs. -->
 
-Who needs it, what they cannot do today, and the useful outcome.
+## Goal
 
-## Proposal
+Name who needs the capability and what they should be able to do.
 
-What should change, and the requirement in `spec/` it meets or would add. Give a short flow or
-steps if order matters; define unfamiliar operation or gate codes. A capability EVS or caDSR lacks
-is reported to that team as a gap, not rebuilt here.
+## Done when
 
-## Dependencies and decisions
+State the observable result and link the requirement it meets or the proposed specification change.
 
-What must be delivered or decided first? Link dependencies and existing decisions; distinguish a
-proposal from approval. Omit this section if none apply.
+## Out of scope
 
-## Completion evidence
+Name what this feature will leave unchanged. Report gaps in EVS or caDSR; do not rebuild them here.
 
-What observable result would show this is done? Link existing evidence and say what is still
-required. Give an all-in estimate in hours (implementation, tests, documentation, review
-corrections, verification); work too large for one session is split first.
+## Estimate
+
+Include implementation, tests, documentation, review fixes and gates.
+
+## Blocked on
+
+Name the external input or event and link any decision required before coding. Omit if none.
