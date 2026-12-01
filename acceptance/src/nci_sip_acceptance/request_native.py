@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
     from nci_sip_acceptance.client import Target
     from nci_sip_acceptance.denied_surfaces import DeniedSurfaces
+    from nci_sip_acceptance.report import RunState
     from nci_sip_acceptance.request_children import CleanupDeadline
 
 NODE = "tests/test_evs.py::test_a_discovered_release_identifies_the_concept_and_its_provenance"
@@ -106,11 +107,11 @@ class NativeRun:
         self.config.stash[COLLECTOR].environment = self.environment.to_record()
         self.ready = True
 
-    def _publish(self) -> None:
+    def _publish(self, completion: RunState | None = None) -> None:
         from nci_sip_acceptance.report import write_report  # noqa: PLC0415
 
         try:
-            write_report(self.config, "live", atomic=True)
+            write_report(self.config, "live", completion, atomic=True)
         except BaseException:
             self.report_failed = True
             raise
@@ -186,7 +187,8 @@ class NativeRun:
         self._synchronize(session, bool(errors))
         if self.ready and not self.report_failed:
             try:
-                self._publish()
+                # A controller, cleanup or sessionfinish failure fails the run, not its cases.
+                self._publish("runner-failed" if errors else "completed")
             except BaseException as error:  # noqa: BLE001 - preserve publication and initiating failures.
                 errors.append(error)
         if errors:

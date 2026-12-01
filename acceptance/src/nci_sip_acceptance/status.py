@@ -261,7 +261,7 @@ def render_live(
     report: dict[str, Any], provenance: dict[str, Any], contexts: dict[str, str]
 ) -> str:
     """Count stored test rows once, including unattributed gates, preserving failed/partial runs."""
-    problem = completion_problem(report) if "run" in report else "completion unrecorded"
+    problem = completion_problem(report)
     completion = f"Incomplete: {problem}" if problem else "Complete"
     sha, run = provenance["sha"], provenance["run"]
     lines = [
