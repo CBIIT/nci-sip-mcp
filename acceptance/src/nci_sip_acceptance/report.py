@@ -793,9 +793,11 @@ def completion_problem(report: dict[str, Any]) -> str | None:
 
 
 def _lifecycle_problem(report: Mapping[str, object]) -> str | None:
-    if "run" not in report or "completion" not in report:
+    # NativeReport.from_dict rejects an unknown completion value, and load_report reports only
+    # that a run is incomplete, so any recorded value other than "completed" is a runner failure.
+    if "completion" not in report:
         return "completion unrecorded"
-    if not _valid_run_metadata(report["run"]) or report["completion"] not in RUN_STATES:
+    if not _valid_run_metadata(report.get("run")):
         return "invalid run completion metadata"
     return None if report["completion"] == "completed" else "runner failed"
 

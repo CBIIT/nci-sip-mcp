@@ -169,8 +169,13 @@ class AcceptanceRecordTest(unittest.TestCase):
 
     def test_partial_completion_and_legacy_availability_are_preserved(self):
         self.assertTrue(project(report() | {"tools_list_bytes": 0})["inventory_complete"])
-        for run in (None, {}, {"selected": "PRIVATE-CANARY"}):
-            result = project(report() | {"run": run})
+        without_run = report()
+        del without_run["run"]
+        for native in (
+            without_run,
+            *(report() | {"run": run} for run in (None, {}, {"selected": "PRIVATE-CANARY"})),
+        ):
+            result = project(native)
             self.assertFalse(result["inventory_complete"])
             self.assertEqual(result["completion_problem"], "invalid run completion metadata")
         run = {

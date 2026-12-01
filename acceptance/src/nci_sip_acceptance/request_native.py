@@ -187,7 +187,8 @@ class NativeRun:
         self._synchronize(session, bool(errors))
         if self.ready and not self.report_failed:
             try:
-                # A controller, cleanup or sessionfinish failure fails the run, not its cases.
+                # Any lifecycle failure (start, admission close, controller, cleanup or
+                # sessionfinish) fails the run, not its cases.
                 self._publish("runner-failed" if errors else "completed")
             except BaseException as error:  # noqa: BLE001 - preserve publication and initiating failures.
                 errors.append(error)
