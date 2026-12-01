@@ -93,17 +93,20 @@ Missing cases have a null outcome.
 `inventory_complete` means all selected cases were recorded in a terminated completed/failed
 run; **it does not mean all passed or ran to a verdict**. Skipped cases and failed processes
 remain visible. With no report, counts and tools are null, not invented zeroes.
-Reports carrying `run` also require the shared `nci_sip_acceptance.report.complete` predicate:
-status 0 or 1, no worker crash, and matching selected, finished and recorded-outcome counts.
-The native schema accepts its existing fields with or without `run`. Phase 5 recordings and
-older imports without `run` retain the independent selection-bound check alone; historical
+Every report also requires the shared `nci_sip_acceptance.report.complete` predicate: a recorded
+`completion: completed` lifecycle, then status 0 or 1, no worker crash, and matching selected,
+finished and recorded-outcome counts. A report whose `completion` is `runner-failed`, or absent,
+is never complete. The native schema accepts its existing fields with or without `run` and
+`completion`, so Phase 5 recordings and other older imports still project: their recorded case
+outcomes stay visible, their tool verdicts are withheld ("completion unrecorded"), and historical
 completion fields are never invented. Partial evidence can be projected without being complete.
 The run page shows tool verdicts only when `inventory_complete` is true. Otherwise it reports
 the number of selected cases without an outcome and explicitly withholds verdicts; recorded
 case outcomes remain visible, including when a crash leaves no cases missing.
-The notice also names the harness's completion failure (such as a worker crash or run exit
-status). Historical evidence names missing selected outcomes, or the recorded execution
-state when none are missing, so zero missing cases cannot conceal why a verdict was withheld.
+The notice also names the harness's completion failure (such as completion unrecorded, a runner
+failure, a worker crash or the run exit status); without one, it names missing selected outcomes,
+or the recorded execution state when none are missing, so zero missing cases cannot conceal why a
+verdict was withheld.
 
 ### Benchmark projection and comparisons
 
