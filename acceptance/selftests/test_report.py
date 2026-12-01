@@ -325,6 +325,7 @@ def run(outcomes, tests=None):
             "finished": len(tests or {}),
             "worker_crashes": 0,
         },
+        "completion": "completed",
         "failed_gates": [],
         "unrun_gates": [],
         "tools_list_bytes": None,
@@ -623,7 +624,7 @@ def test_atomic_report_preserves_prior_file_and_each_publication_failure(
     monkeypatch.setattr(Path, "unlink", unlink)
     try:
         with pytest.raises((OSError, LookupError, BaseExceptionGroup)) as observed:
-            write_report(config, "fixture", atomic=True)
+            write_report(config, "fixture")
         assert destination.read_bytes() == prior
         if cleanup_state == "unlink-fails":
             assert isinstance(observed.value, BaseExceptionGroup)

@@ -138,11 +138,7 @@ def _case_rows(context: dict[str, Any], tests: dict[str, Any]) -> list[dict[str,
 
 
 def _inventory_complete(native: dict[str, Any], missing: list[str], state: str) -> bool:
-    return (
-        not missing
-        and state in ("completed", "failed")
-        and ("run" not in native or complete(native))
-    )
+    return not missing and state in ("completed", "failed") and complete(native)
 
 
 def project_acceptance(
@@ -159,9 +155,10 @@ def project_acceptance(
     This is a local projection, not an authentication or public publication decision. The
     caller supplies snapshots from the recorded run, never substitutes the current checkout.
     A historical import without these snapshots remains unverified outside this adapter.
-    Reports with run metadata must also pass the harness's completion predicate. Older
-    imports without it retain the independent selection-bound completeness check alone;
-    no historical completion fields are invented. Partial evidence remains displayable.
+    The inventory is complete only when the report passes the harness's completion predicate,
+    which needs the recorded lifecycle completion: an older report without it stays
+    incomplete, and no historical completion fields are invented. Partial evidence remains
+    displayable.
     """
     record = validate_envelope(envelope, report)
     require(record["kind"] == "acceptance", "kind")
@@ -181,7 +178,7 @@ def project_acceptance(
         "mode": native.get("mode"),
         "transport": native.get("transport"),
         "inventory_complete": _inventory_complete(native, missing, record["state"]),
-        "completion_problem": completion_problem(native) if "run" in native else None,
+        "completion_problem": completion_problem(native) if report is not None else None,
         "missing": missing,
         "cases": _case_rows(context, tests),
         "tools": tools,

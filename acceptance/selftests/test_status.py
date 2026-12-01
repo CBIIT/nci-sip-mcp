@@ -265,6 +265,7 @@ def live_rows():
         "tools_list_bytes": None,
         "suite": {"version": "old", "fixture_set": "old", "digest": "a" * 64},
         "run": {"selected": 9, "finished": 9, "worker_crashes": 0, "exit_status": 1},
+        "completion": "completed",
     }
 
 
@@ -356,6 +357,16 @@ def test_exact_live_table_with_scenario_and_credential_precedence(monkeypatch):
         "Passed validation/refusal tests do not establish live content retrieval. "
         "Unrecorded reasons are never inferred from current test markers."
     )
+
+
+@pytest.mark.parametrize("removed", [("completion",), ("run", "completion")])
+def test_a_stored_report_without_recorded_completion_is_never_complete(removed):
+    report = live_rows()
+    for name in removed:
+        del report[name]
+    text = status.render_live(report, provenance(b"historical"), status.skip_contexts())
+    assert "**Incomplete: completion unrecorded**" in text
+    assert "2 passed / 1 failed / 6 skipped" in text
 
 
 def test_incomplete_latest_is_disclosed_without_substituting_older_green():

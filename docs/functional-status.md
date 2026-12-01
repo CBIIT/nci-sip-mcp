@@ -172,7 +172,7 @@ Fixture-mode outcome of each tool, from the expected outcomes of the 1005 tests 
 | Cross-domain tools | 4 | PASS: `find_data_elements_for_concept`, `get_concept_for_permissible_value`, `resolve_stored_value`, `get_release_alignment` |
 | Workflow tools | 3 | PASS: `ground_value`, `expand_cohort`, `harmonize_data_dictionary` |
 
-Latest stored scheduled main live run: [39214306172](https://github.com/CBIIT/nci-si-mcp/actions/runs/39214306172), 2026-10-19T07:10:38Z; commit [782747778543](https://github.com/CBIIT/nci-si-mcp/commit/782747778543b0fb78498d7a3bc7e718f319475e). **Complete**.
+Latest stored scheduled main live run: [39214306172](https://github.com/CBIIT/nci-si-mcp/actions/runs/39214306172), 2026-10-19T07:10:38Z; commit [782747778543](https://github.com/CBIIT/nci-si-mcp/commit/782747778543b0fb78498d7a3bc7e718f319475e). **Incomplete: completion unrecorded**.
 Report SHA-256: `8a6ae3a9a2050838e9d1096f687e2cc1fe50fb4886be407e7628aadcb7254479`; artifact 12169206506.
 
 | Tool | Live passed / failed / skipped | Skip reason / context |

@@ -65,7 +65,7 @@ from nci_sip_acceptance.suite_identity import (
 from nci_sip_acceptance.tools import NOT_IMPLEMENTED, NotImplementedSkip
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from nci_sip_acceptance.tools import Tools
 
@@ -197,6 +197,13 @@ class ToolResult:
         return cls(**value)
 
 
+# How the run's lifecycle ended, as its writer records it after the session (and, for a native
+# run, its controller and cleanup) finished. Absent from the native placeholder written before
+# the run starts and from reports of older suites; only "completed" can make a report complete.
+type RunState = Literal["completed", "runner-failed"]
+RUN_STATES: tuple[RunState, ...] = get_args(RunState.__value__)
+
+
 @dataclass(frozen=True)
 class RunCompletion:
     exit_status: int
@@ -224,6 +231,7 @@ class NativeReport:
     mode: str
     transport: str
     run: Any = Absent.FIELD
+    completion: RunState | Absent = Absent.FIELD
     failed_gates: list[str]
     unrun_gates: list[str]
     tools_list_bytes: int | None
@@ -244,6 +252,7 @@ class NativeReport:
         require_field("suite" in value, "suite")
         require_field(value["mode"] in ("fixture", "live"), "mode")
         require_field(value["transport"] in ("stdio", "streamable-http"), "transport")
+        require_field("completion" not in value or value["completion"] in RUN_STATES, "completion")
         size = value["tools_list_bytes"]
         require_field(size is None or (type(size) is int and size >= 0), "tools_list_bytes")
         require_field(isinstance(value["tests"], dict), "tests")
@@ -459,7 +468,7 @@ class Collector:
             else Absent.FIELD
         )
 
-    def report(self, mode: str) -> dict[str, Any]:
+    def report(self, mode: str, completion: RunState | None = None) -> dict[str, Any]:
         gates, unrun = gate_names(self.tests, FAILED), gate_names(self.tests, UNRUN)
         blocked = bool(gate_names(self.tests, CANNOT_RUN))
         rows = {
@@ -471,6 +480,7 @@ class Collector:
             transport=self.transport,
             environment=self._environment_record(mode),
             run=self.run,
+            completion=Absent.FIELD if completion is None else completion,
             failed_gates=gates,
             unrun_gates=unrun,
             tools_list_bytes=self.listing_bytes,
@@ -680,18 +690,17 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         session.config.stash[SUITE] = suite_state(session.config)
 
 
-def write_report(config: pytest.Config, mode: str, *, atomic: bool = False) -> None:
-    """Write the run's report where `--report` says, if it says."""
+def write_report(config: pytest.Config, mode: str, completion: RunState | None = None) -> None:
+    """Publish the run's report where `--report` says, if it says. `completion` is how the run's
+    lifecycle ended; a report written without it never counts as complete. Replacing the file is
+    the commit point: a failed publication leaves the earlier file, never a partial or unclosed
+    one."""
 
     path = config.getoption("report")
     # A worker holds part of the run; the controller writes the report.
     if path and not hasattr(config, "workerinput"):
-        report = config.stash[COLLECTOR].report(mode) | {"suite": config.stash[SUITE]}
-        text = json.dumps(withheld(report), indent=2) + "\n"
-        if atomic:
-            _publish_native(Path(path), text)
-        else:
-            Path(path).write_text(text)
+        report = config.stash[COLLECTOR].report(mode, completion) | {"suite": config.stash[SUITE]}
+        _publish_native(Path(path), json.dumps(withheld(report), indent=2) + "\n")
 
 
 def _publish_native(path: Path, text: str) -> None:
@@ -737,7 +746,8 @@ def withheld(value: Any) -> Any:
 
 
 def load_report(path: Path, mode: str) -> dict[str, Any]:
-    """Load a fresh run only when every selected test finished without a worker crash."""
+    """Load a fresh run only when its writer recorded a completed lifecycle and every selected
+    test finished without a worker crash."""
     report = json.loads(path.read_text(encoding="utf-8"))
     if "transport" not in report or "run" not in report:
         raise SystemExit(f"{path} was written by an older suite; re-run it")
@@ -750,15 +760,21 @@ def load_report(path: Path, mode: str) -> dict[str, Any]:
 
 
 def complete(report: dict[str, Any]) -> bool:
-    """Whether a report's run metadata proves all selected tests finished without a crash."""
+    """Whether a report records a completed lifecycle and run metadata that prove all selected
+    tests finished without a crash."""
     return completion_problem(report) is None
 
 
 def completion_problem(report: dict[str, Any]) -> str | None:
-    """A safe explanation of refused completion, without echoing arbitrary report content."""
+    """A safe explanation of refused completion, without echoing arbitrary report content.
+
+    Complete needs the writer's recorded lifecycle "completed" (RunState) and run metadata that
+    show every selected test finished without a crash. Exit status 1 stays complete so that a
+    run with ordinary failed tests can be inspected; a runner failure is "runner-failed".
+    """
+    if (problem := _lifecycle_problem(report)) is not None:
+        return problem
     run = report["run"]
-    if not _valid_run_metadata(run):
-        return "invalid run completion metadata"
     if run["worker_crashes"]:
         return f"worker crashes: {run['worker_crashes']}"
     if run["exit_status"] not in (0, 1):
@@ -766,6 +782,16 @@ def completion_problem(report: dict[str, Any]) -> str | None:
     if not run["selected"] == run["finished"] == len(report["tests"]):
         return "selected, finished and recorded outcome counts differ"
     return None
+
+
+def _lifecycle_problem(report: Mapping[str, object]) -> str | None:
+    # NativeReport.from_dict rejects an unknown completion value, and load_report reports only
+    # that a run is incomplete, so any recorded value other than "completed" is a runner failure.
+    if "completion" not in report:
+        return "completion unrecorded"
+    if not _valid_run_metadata(report.get("run")):
+        return "invalid run completion metadata"
+    return None if report["completion"] == "completed" else "runner failed"
 
 
 def _valid_run_metadata(run: Any) -> bool:

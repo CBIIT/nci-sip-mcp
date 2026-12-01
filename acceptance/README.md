@@ -308,14 +308,23 @@ Combined with a live report, a tool that
 passes against fixtures but fails live is PASS (fixture only) only when every failing live test
 has a documented upstream limitation (`--limitations`, YAML of test id to requirement).
 
-Each fresh report records `run.exit_status`, `run.selected` (the selected test count, agreed
-by workers under xdist), `run.finished` (tests whose execution, including teardown, finished),
-and `run.worker_crashes`. The shared report loader requires status 0 or 1, no worker crashes,
-and equal selected, finished and recorded-outcome counts. Complete failing or skipped runs
-are valid evidence; an early stop or recovered worker crash is not. Rendering, ratchet check
-and update, live drift checking and the HTTP acceptance runner all use this guard. Reports
-without these fields must be rerun. `--check-complete fixture` (or `live`) validates without
-rendering; `--live live.json --drift` reports fixture passes that fail live and exits nonzero.
+Each fresh report records `run.exit_status`, `run.selected` (the selected test count, agreed by
+workers under xdist), `run.finished` (tests whose execution, including teardown, finished),
+`run.worker_crashes`, and `completion`: how the run's lifecycle ended, written by the report's
+writer after the session (and, for a guarded native run, its controller and cleanup) finished.
+`completion` is `completed`, or `runner-failed` when a native start, admission, controller,
+cleanup or sessionfinish step failed; the native placeholder written before the run starts has
+none. The shared report loader requires `completion: completed`, status 0 or 1, no worker
+crashes, and equal selected, finished and recorded-outcome counts. Complete failing or skipped
+runs are valid evidence; an early stop, recovered worker crash or runner failure is not, and a
+runner failure keeps each test's own outcome. Rendering, ratchet check and update, live drift
+checking, the HTTP acceptance runner, the functional-status live table and the companion's
+verdicts all use this guard. Reports without these fields, older ones included, must be rerun.
+A report is published by replacing its file, so a failed invocation may leave an earlier report
+at the same `--report` path: use an unused output path for a fresh validation, and never treat a
+leftover file as evidence of the invocation that failed.
+`--check-complete fixture` (or `live`) validates without rendering; `--live live.json --drift`
+reports fixture passes that fail live and exits nonzero.
 Combined rendering and drift require both reports to select the same test IDs from the same
 suite; a complete subset cannot stand in for missing live evidence.
 
