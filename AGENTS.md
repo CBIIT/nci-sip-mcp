@@ -16,7 +16,7 @@ below). The caDSR credential is issued for staging only and its protected access
 (last recorded 401, #383; a 25 November collaborator MCP run returned staging CDE Match matches for three observations with credential identity unknown, #383 7176019142), so CDE Match and the lists-of-values API are tested against
 fixtures crafted from the published contracts; the data element API, vmMatch and
 Form API 2.0 are anonymous and may be tested live.
-The milestones and issues on GitHub (Phases 0 to 7 delivered; later phases open) are the plan.
+The ordered delivery queue is in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649).
 `docs/functional-status.md` gives dated functional status and evidence, linked from README.md;
 QUICKSTART.md holds the usage details.
 
@@ -193,14 +193,11 @@ detail.
 
 No verification runs only after merge: provide a pull-request twin or an explicit tested exemption; publishing remains post-merge.
 
-- Every change reaches `main` through a pull request. Milestone landings use merge commits;
-  squash remains allowed when selected instead. Use the Conventional Commit PR title
-  (`feat: ...`, `fix(scope): ...`) as the landing commit subject and leave its body blank.
+- Every change reaches `main` through a squash-merged pull request. Use the Conventional Commit
+  PR title (`feat: ...`, `fix(scope): ...`) as the landing commit subject and leave its body blank.
 - After CI passes on `main`, releases follow eligible newly reachable non-merge commit
-  messages since the last tag, including their bodies. Merge landings preserve the issue and
-  review history; their PR/merge title does not override it. An eligible conventional line in
-  an issue or review commit body can alter the release. Squash landings use only the title
-  when the body is blank. The highest eligible bump wins: `feat` bumps the minor version,
+  messages since the last tag, including their bodies. For a blank-body squash commit, only the
+  PR title is used. The highest eligible bump wins: `feat` bumps the minor version,
   `fix` and `perf` the patch, `!` the minor while below 1.0; other types release nothing.
   Tags are `vX.Y.Z`. Nothing is written back to `main`.
 - Every pull request that can release (`feat`, `fix`, `perf`, `!`) needs a release-note fragment,
@@ -215,236 +212,71 @@ No verification runs only after merge: provide a pull-request twin or an explici
 - The package version is derived from the nearest tag at install or build time; it is written in
   no file. Run `pdm install` after a new tag to refresh it.
 
-## How work is done: issues into a milestone branch, one reviewed milestone into `main`
+## How work is done
 
-Before writing or changing Python, read CONTRIBUTING.md's Typing conventions and say in the issue plan which constructs the change uses.
+1. **Delivery.** Issue → `issue/<n>-<slug>` from `main` → red commit, green commit → local
+   gates → Conventional Commit PR into `main` → CI, including mutation → review → exact-head
+   clearance → blank-body squash → check `main` and the release → delete the branch.
 
-The milestones and issues on GitHub are the plan; take the open issues of the current phase in
-the order the phase's plan gives, one at a time. Each milestone is built on its own branch,
-`milestone/<phase>` (for example `milestone/phase-2`), cut from `main`. Issues are merged into it
-after a light check; the milestone reaches `main` in one pull request that gets the full review.
-The reviewer is the NCI SIP MCP project coordinator, or the reviewer acting for them.
+   For a behaviour change, commit a test-only `test(<scope>): … (red)` first. Quote the test
+   node and failing assertion line exactly as `pdm run pytest <node>` printed them. The failure
+   must demonstrate the behaviour, not a setup error. In the green commit, change red tests only
+   for required renames. Preserve the two commits on the PR branch. For a pure refactor, say
+   "no behaviour change" in the plan and commit body and run existing tests before and after.
+   Documentation-only changes do not need a red commit.
 
-Reviewer instructions, approvals, findings and clearance are GitHub comments whose first line
-starts with `## Reviewer`; treat them as binding, as if relayed by the owner. Both roles use the
-owner's account, so the heading identifies the reviewer. While waiting, poll the issue or PR
-and the current milestone's open issues every minute for these comments and act on them. A wait
-on a clock or on one answer never idles the work: take up whatever does not depend on it (the
-next review round, the next issue's plan, a measurement the pull request needs) and say so in a
-comment; if nothing can start, say what is blocked and until when. Polling continues until the
-milestone is merged and cleaned up; it never ends the session.
-Post plans, review rounds and reviewer questions as GitHub comments; the reviewer answers there.
-Ask the owner directly only for owner decisions: scope, specification conventions, repository
-settings and rulesets.
+   Run `pdm run test`, `pdm run acceptance-selftest`, `pdm run pre-commit run --all-files` and
+   the prepared fixture ratchet from [Commands](#commands). If outcomes intentionally move,
+   update the expected file and functional status; record any required base-bound regression.
+   For a workflow change, dispatch it on the issue branch and require a green run before merge.
+   Wait for all PR-triggered workflows to pass on the current head; the PR-CI mutation job is
+   the gate and evidence. Do not run a second full campaign locally.
 
-An executable issue is one independently reviewable outcome that completes within hours and at
-most one elapsed calendar day, from its ready execution start to completion. Its estimate counts
-implementation, tests, documentation, review corrections and every gate. Work without a defensible
-estimate is not ready to start; oversized work is split into independently reviewable slices before
-entry. A broad investigation is a tracking umbrella whose finite batches are the executable issues.
-A stalled external dependency is BLOCKED, with an owner.
+   The government sponsor approves changes; the NCI SIP MCP project coordinator relays that
+   approval.
 
-A milestone fits one pull request reviewable in one sitting: about four issues and 1,500 changed
-lines (excluding generated files and `acceptance/expected/fixture.json`). Target completion within
-seven elapsed calendar days, including integration, review and gates. Planning beyond seven
-requires the owner's recorded approval; ten is the maximum. Do not pad a milestone to reach seven
-days, and more time never permits an oversized pull request. If a milestone outgrows these bounds,
-split it before opening the pull request and move the remaining work to a new milestone. Measure
-insertions plus deletions with
-`git diff --shortstat origin/main...milestone/<phase> -- . ':!acceptance/expected/fixture.json'`,
-adding exclusion pathspecs for generated files.
+   Merge only after the owner records clearance in the PR and names the head commit.
+   A push requires fresh clearance.
+   Use `gh pr merge N --squash --subject "<title>" --body "" --match-head-commit <sha>`.
+   Confirm CI, Audit, CodeQL and Release on the `main` commit, the release outcome, and any issue
+   closure. After those checks, the creator removes its branches, worktrees and processes.
 
-Each clock starts when ready work enters execution and runs continuously: CI and review waits,
-nights and weekends count, and a blockage after the start consumes the budget rather than pausing
-or resetting it. Work blocked before entry for a required input receives no committed execution or
-completion date until that input exists; a clearly labelled input or checkpoint date is not a
-delivery forecast. An unknown historical start stays unknown.
+2. **Plan.** Edit the issue body in place (at most 150 words): Goal · Done when (observable) ·
+   Out of scope · Estimate (including tests, review and gates) · Blocked on (if applicable).
+   The body is the plan; use its edit history for prior wording. Read the issue against `spec/`;
+   when they differ, follow `spec/` and correct the issue. Before changing Python, read
+   CONTRIBUTING.md's Typing conventions and name the constructs in the issue plan. Note
+   expected fixture outcome moves and the tests that protect relevant invariants.
+   Require a recorded owner answer before coding only for changes
+   to `spec/`, security invariants, workflow permissions or scope. Do not change settings or
+   rulesets without the owner's approval.
 
-One shared reviewer orchestrates, and one implementer is the default. The reviewer may add an
-optional second implementer (two in total) for independent, approved, ready work after recording
-its slice and branch, isolated mutable environment, evidence and cleanup owner, dependency
-boundaries, review and heavy-run capacity, expected benefit and stop or handoff condition. Return to
-one implementer when no useful independent approved work remains or the second would consume
-unavailable review or heavy-run capacity. Estimates are not divided by the number of implementers
-and scope does not grow; landings stay serialized and each candidate keeps its own proof.
+3. **Review.** Review the PR diff once across five areas: code, silent failures, tests, types,
+   and comments and documentation. In the type review, check the diff against the Typing
+   conventions in CONTRIBUTING.md. Check red evidence under the [outside-in test rules](#outside-in-test-design-and-review).
+   Use focused tests or mutations for specific findings. Post one table in the PR: area,
+   finding and resolution.
+   Fix real findings in one round; repeat the full review only if the fixes expose a new finding.
 
-**Issue clarity.** Lead with the purpose and the result the caller or maintainer needs. Use
-literal prose; add a short flow or numbered stages when order matters. Name actual dependencies
-and blockers, the work to do, and the evidence that will demonstrate completion. Define operation
-or gate codes on first use. Keep simple issues short; a long history goes in an expandable section.
-Distinguish sourced observations, inferences, proposals and approvals, and delivered evidence from
-future requirements. Historical dates are not new deadlines. When rewriting an issue, preserve its
-original record and link the exact location; retain obligations, failures, evidence links and
-custody, scope boundaries, approvals, holds and unresolved owner decisions. A presentation edit
-grants no new authority, and an implementer statement is not reviewer approval.
+4. **Comments.** At most 100 words: decision, reason, next action. Link evidence. Check for
+   comments when resuming work.
 
-An issue records its state, owner and next checkpoint at each meaningful transition (active work,
-owner decision, external input, review, CI). A milestone pull request summarizes its waits by
-those kinds, without overlapping intervals or retrospective precision.
+5. **Issue links.** Use `Closes #N` only when the PR fully meets the issue's done-when.
+   Otherwise use `Part of #N`.
 
-**Each issue:**
+6. **Mutation allowlist.** State the count before and after in each PR. The owner must approve
+   any increase. Only reviewed equivalent `SURVIVED` results qualify; `NO_TESTS` never does.
 
-1. **Read the issue against `spec/` first.** The specification data is the source of record;
-   an issue body written earlier may be stale. Where they differ, follow `spec/` and correct the
-   issue body in the same step, saying what changed.
-2. **Plan before building.** Post the plan as a comment on the issue: what changes, which
-   acceptance tests you expect to move in `acceptance/expected/fixture.json` and why, open
-   questions with your recommendation, and the commit subject (a Conventional Commit).
-   The plan also lists the invariants the change must keep (security, fail-safe and scope
-   properties, such as token permissions, the conditions a job runs under, or what a failure
-   falls back to), each with the test that will fail if it breaks; the reviewer checks this list
-   before approving. Wait for the reviewer's answer on the
-   issue before writing code; a correction there is binding.
-3. **Build on an issue branch cut from the milestone branch.** Every behavioural change has
-   at least two commits: a test-only red commit, subject `test(<scope>): … (red)`, whose body
-   quotes the test node id and failing assertion line exactly as `pdm run pytest <node>` printed
-   them, then a green commit with the change that makes it pass. The failure must demonstrate
-   the stated behaviour, not a collection, import or fixture error. For a new entry point, red
-   may come from its absence if the test drives the real interface and the failing line is a
-   behavioural assertion. The green commit changes the red tests only for renames required by
-   the implementation. Never squash or rebase the issue branch: the `--no-ff` merge preserves
-   red before green for review. Pure refactors say
-   "no behaviour change" in the plan and commit body, with existing tests passing before and
-   after; documentation-only changes are exempt.
-   Write tests for their value (see the standards). Before merging run
-   `pdm run test`, `pdm run acceptance-selftest`, `pdm run pre-commit run --all-files`, then the
-   fixture run and, where outcomes moved on purpose,
-   `pdm run acceptance-expected update acceptance/fixture.json` and `pdm run acceptance-status`,
-   so the ratchet file moves in the same pull request. A base `passed` outcome that regresses or is
-   removed also adds its exact base-bound transition to `acceptance/expected/regressions.yaml`.
-   An issue that changes a workflow dispatches that workflow on the issue branch before the
-   `--no-ff` merge and links the green run in its completion comment. A red run blocks the merge.
-4. **Merge the issue branch into the milestone branch yourself** once the gates pass and the
-   outcomes moved as the plan predicted: `git merge --no-ff issue/<branch>` on the milestone
-   branch, then push, and delete the issue branch. There is no pull request per issue, no review
-   agent and no reviewer clearance at this step; the issue's commit message says what it does,
-   names the issue (`#N`) and anything deferred; the milestone pull request body closes the issue
-   (step 6). The reviewer reads each merged issue and says on the
-   issue if it is not done. The branch-cleanup workflow deletes merged issue branches and the
-   milestone branch after its pull request merges, as a backstop to this immediate deletion.
+7. **Request guards.** No new behaviour in `acceptance/src/*/request_*.py` until
+   [#671](https://github.com/CBIIT/nci-sip-mcp/issues/671) (NEW-B) merges. Bug fixes are allowed.
 
-**The milestone, once all its issues are merged:**
+8. **Queue.** Order lives only in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649). One
+   implementer, one issue in flight. Skip blocked entries. Use `blocked` for a named external
+   wait, `decision` for an owner decision, and `later` for deferred work. Edit the four-line
+   weekly scorecard in #649: user-visible capabilities shipped; successful live MCP calls and
+   their source; open issues and net change; review findings closed.
 
-5. **Review the milestone branch in five passes to convergence before opening its pull
-   request,** each a separate agent or a fresh pass over the whole diff, split by module where
-   the diff is large, with one focus each:
-   1. **Code review:** the engineering standards above, the architecture, and the scope.
-   2. **Silent failures:** swallowed exceptions, broad `except`, fallbacks that hide an error,
-      results that look complete but are not.
-   3. **Tests:** apply the outside-in rules below to every changed behavioral claim. Before opening
-      the PR, complete the local caller/test-design and focused-sensitivity review, ordinary local
-      gates, and a campaign plan/readiness record. Select the sample from the actual mutation
-      workload for the exact candidate: use about 20 distinct available items, or every distinct
-      item once when the nonempty catalogue is smaller; do not repeat items to manufacture a
-      sample size. If the actual source-bound selection is empty, record the candidate/source and
-      empty selection and run no fabricated sample. Do not infer an empty selection from a
-      documentation-only diff or skip the actual selection. An empty sample is not a `NO_TESTS`
-      waiver; reachable-candidate requirements and the PR-CI outcome rules still apply. Explain
-      sample timing/outliers and the projection in the issue when a sample exists. This pre-PR
-      review does not establish a mutation verdict or review PR-CI raw evidence.
-
-      An owner-granted local timing-sample exception is rebound to a new exact head without
-      asking the owner again only when the head changed solely through reviewer-requested or
-      reviewer-approved corrections within the same issue or milestone scope. Before the push,
-      record the old and new H, B, the actual source-bound selection and its keys, the measured
-      size, the correction or review reference and the original exception. The rebinding covers
-      only that local timing-sample exception: not code approval, gate waivers, mutation results,
-      CI retries or merge clearance, and not a changed base, toolchain or scope, a first exception
-      for another issue or milestone, or a size above the accepted figure. New-head evidence and
-      exact-head clearance stay required.
-
-      The existing PR-CI mutation job is the one campaign over the full changed-site catalogue for a frozen candidate;
-      do not run a second full catalogue locally or as reviewer. Once that campaign exists,
-      independently review its raw results and retain their exact provenance
-      ([CONTRIBUTING.md](CONTRIBUTING.md#mutation-gate)) before exact-head clearance. Freeze and
-      record PR head H, event base B and the actual tested PR checkout T, plus run/attempt,
-      job/shard, source/input/toolchain/lock/version identities. A change to H, B, T, inputs or
-      toolchain requires re-establishing the affected proof. Producer and mutation-consumer
-      evidence must belong to one workflow attempt. An unrelated rerun that did not execute the
-      mutation consumer does not by itself invalidate a completed campaign when H/B/T and inputs
-      are unchanged and raw results are independently reviewed; an aggregate summary alone is
-      insufficient. The one exception is a complete, independently verified empty changed-site
-      catalogue, where no mutant was selected, routed or judged: B/H/T, the selection command, the
-      source and tool identity, the raw `EMPTY` record and the tested-source custody are the
-      evidence, and no same-attempt producer coverage is required. Nonempty campaigns are
-      unchanged. This does not reduce ordinary test, self-test, fixture or hook gates.
-     Use focused follow-up tests/mutations for a concrete claim or finding. Evidence a review
-     requires names the claim it proves; a new universal condition needs the owner's agreement,
-     recorded in this file, and is never added inside a review round.
-     Fix every survivor or allowlist only reviewed equivalent `SURVIVED` results in
-     `scripts/validation/mutation-allowlist.yaml` with their reasons. `NO_TESTS` is never
-     allowlisted: close reachable gaps at their owning boundary and remove verified dead code.
-     Timeouts count as killed by policy, not as assertion-strength evidence. Check exact error
-     contracts, boundary cases and independent expected values. Challenge internal spies,
-     duplicate claims and development scaffolding; retain component tests with independent
-     contracts. Before any removal, show which remaining test preserves each distinct failure
-     mechanism. Record each finding's retention, replacement or removal rationale in the review
-     table. Coverage percentages and passing tests alone do not establish assertion quality or
-     uniqueness. A behavioural change without a red commit is a finding; check its quoted failure.
-     Identify the caller scenario, owning interface and test, plausible regression, and observed
-     assertion failure under the original defect or a restored targeted mutation. Distinguish
-     setup failures from sensitivity evidence.
-   4. **Types and records:** invariants are expressed in the types, and records match `spec/`.
-      Check the diff against the Typing conventions in CONTRIBUTING.md.
-   5. **Comments and documentation:** docstrings, comments and documents say what the code
-      does now.
-
-   Fix what is real directly on the milestone branch (commit and push it there), without opening
-   issues (except for work deferred to a later milestone, recorded in that milestone's issue), and
-   run all five again until a full round finds nothing new. Record each round as a short table:
-   finding, pass, fixed or rejected (with the reason). The rounds so far go into the pull
-   request body when it is opened (step 6); later rounds are posted as pull request comments.
-6. **Open the milestone pull request into `main`.** Its title is the release, a Conventional
-   Commit that tells the truth about what a client sees (`feat(evs)!:` where it breaks
-   something); its body lists `Closes #N` for every issue of the milestone, so they close when
-   it merges, the combined expected-file diff grouped by test function with before and after
-   counts, the predicted tests that did not move and why, and the review rounds of step 5.
-7. **The reviewer independently reviews the PR-CI campaign's raw evidence** on the open pull
-   request; they do not launch a second full catalogue campaign. They post the surviving or
-   unresolved mutants, missing evidence and specific claims needing sensitivity proof. Close each
-   real gap with a focused test/mutation that fails without the fix, and say which results you
-   judged equivalent and why. A change to the tested candidate requires new evidence for that
-   candidate. The fixes are pushed to the milestone branch after the pull request exists, and their
-   rounds are posted as comments, as in step 5.
-
-The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval,
-and the reviewer acts for the coordinator.
-
-8. **Merge only on the reviewer's clearance,** given as a PR comment that names the head commit,
-   with `gh pr merge N --merge --subject "<title>" --body "" --delete-branch --match-head-commit
-   <sha>` (use `--squash` instead only when that method is selected). A push after the clearance
-   needs a new one. Wait for every workflow the pull request
-   triggered to finish and pass before asking; never hand over on "CI is running".
-9. **After the merge,** confirm CI, Audit, CodeQL and Release on the merge commit, that the
-    issues closed, and that the release was cut. After confirming every milestone issue is
-    closed, close the milestone explicitly through the GitHub API; GitHub does not close it
-    automatically. Then remove your branches, worktrees, scratch files and any process or
-    wait loop you started. Verify that no merged issue branches or the milestone branch remain
-    on origin; check the branch-cleanup run and remove any leftovers yourself.
-
-The context that creates a temporary file or directory, branch, worktree, process or watcher owns
-its cleanup through the artifact's full lifecycle, not merely the current session. A handoff names
-the owner and purpose, exact path or ref, retained-evidence location and cleanup condition; the
-successor inherits that duty. Before deleting, verify project ownership, no active work/open
-pull request/current dependency, a clean worktree or preserved changes, merge or supersession
-status, and evidence-retention obligations. Remove only known-obsolete project artifacts. Preserve
-retained evidence outside deleted worktrees, and retain unknown-owner items; never glob-delete,
-reset another session's tree or remove another project's scratch. At milestone closure or session
-handoff, record exact paths and refs removed and those retained with their reason and next owner.
-
-The `milestone branches` ruleset forbids force pushes to `milestone/*` and requires no status
-checks, because the milestone pull request into `main` runs the full CI on the milestone head and
-`main` accepts nothing else. Issue work reaches the milestone branch by a merge of its issue
-branch (steps 3 and 4). Review fixes (steps 5 and 7) are committed on the milestone branch
-itself and pushed; run the local gates first, as for an issue. When `main` moves, sync it with a
-merge commit (`git merge origin/main` on the milestone branch, then push), never a rebase or a
-squash, so `main` stays an ancestor and the next sync does not conflict. `main` accepts merge
-and squash landings; milestone landings use merge commits by default. Findings made along the
-way are fixed on the branch they belong to; only an unrelated problem gets an issue. Do not change
-the ruleset, repository settings, `spec/`'s conventions or another issue's scope without the
-reviewer's agreement.
-
-Rules learned the hard way:
+## Operational guardrails
 
 - A change to what the server returns reaches the acceptance harness: run the whole
   `pdm run acceptance-selftest` and the fixture ratchet, not only the unit tests. Keep
@@ -453,20 +285,19 @@ Rules learned the hard way:
   `ps` and stop it by its process id.
 - A wait loop ends when the file or process it watches is gone, and never matches its own
   command line (`pgrep -f` on a string in the loop does).
-- Before a run projected to take over an hour (the one PR-CI mutation campaign, live audit,
-  benchmark), sample that run's actual workload: about 20 distinct items, or all distinct items once
-  when the nonempty workload is smaller. If the actual source-bound selection is empty, record the
-  exact source and empty selection; do not fabricate a sample or infer emptiness from the change
-  type. Break down the available timing evidence and explain every outlier; do not invent a
-  projection when no sample can be run. State the projection in the issue before launching the full
-  campaign; do not substitute a separate full local campaign.
+- Before a live audit or benchmark projected to take over an hour, sample that run's actual
+  workload: about 20 distinct items, or all distinct items once when the nonempty workload is
+  smaller. If the selection is empty, record the exact source and empty selection; do not
+  fabricate a sample or infer emptiness from the change type. Break down the available timing
+  evidence and explain every outlier. State the projection in the issue before launching the full
+  run; do not invent one when no sample can be run.
 - Before delegating a mutation run, state its exact command, source/base/head, selection scope and
   count, workers, execution cap, owner and stop rule. Ordinary gates cite their existing measured
   command instead.
 - When a run falls more than 25% behind its projection, find the cause before waiting longer;
   a new estimate is not a cause. Stop the run cooperatively where the cause or the cost requires it,
   never by killing blindly.
-- Run one heavy local execution (full test suite, self-tests, mutation sample, a push with its
+- Run one heavy local execution (full test suite, self-tests, focused mutation run, a push with its
   pre-push suite) at a time per machine; separate sessions on one machine share that one slot.
 - Name roles, never people, in code, issues and pull requests.
 - Licence and attribution text is passed through from what the upstream API returns; the server

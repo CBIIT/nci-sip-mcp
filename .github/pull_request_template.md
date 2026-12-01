@@ -1,9 +1,10 @@
-<!-- The landing commit subject is the Conventional Commit title, such as `fix(evs): ...`.
-Merge releases follow included commit messages; squash releases follow the title with a blank body. -->
+<!-- Use a Conventional Commit title, such as `fix(evs): ...`; squash with a blank commit body.
+Post one review table in the PR after CI: area, finding and resolution (see AGENTS.md).
+Merge only after all triggered workflows pass and the owner clears the named head commit. -->
 
 ## What changes
 
-Closes #
+<!-- Use Closes #N only when this PR fully meets the issue's done-when; otherwise Part of #N. -->
 
 ## Release note
 
@@ -13,10 +14,8 @@ For a `feat`, `fix`, `perf` or breaking change: the added `release-notes/<slug>.
 ## Acceptance outcomes
 
 The `acceptance/expected/fixture.json` diff grouped by test function, with before and after counts,
-or "No outcome moved".
+or "No outcome moved". Explain any expected moves that did not occur.
 
-## Review rounds
+## Mutation allowlist
 
-For a milestone pull request: the table of each round (finding, pass, fixed or rejected).
-For a milestone pull request also: its waits by kind (active work, owner decision, external input,
-review, CI), as recorded in the issues.
+Before: · After: <!-- Link owner approval for any increase. -->

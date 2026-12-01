@@ -419,7 +419,7 @@ class OperationsDocumentationTest(unittest.TestCase):
     def test_governance_states_the_exact_sponsor_approval_path(self):
         expected = (
             "The government sponsor approves changes; the NCI SIP MCP project coordinator "
-            "relays that approval, and the reviewer acts for the coordinator."
+            "relays that approval."
         )
         for name in ("AGENTS.md", "CONTRIBUTING.md"):
             paragraphs = [" ".join(p.split()) for p in read(name).split("\n\n")]
@@ -563,13 +563,16 @@ class DocumentationTest(unittest.TestCase):
         self.assertEqual(result.stdout.split("\0")[:-1], expected)
 
     def test_typing_conventions_are_consulted_before_python_and_in_type_review(self):
-        agents = read("AGENTS.md")
+        agents = " ".join(read("AGENTS.md").split())
         self.assertIn(
-            "Before writing or changing Python, read CONTRIBUTING.md's Typing conventions and "
-            "say in the issue plan which constructs the change uses.",
+            "Before changing Python, read CONTRIBUTING.md's Typing conventions and name the "
+            "constructs in the issue plan.",
             agents,
         )
-        self.assertIn("Check the diff against the Typing conventions in CONTRIBUTING.md.", agents)
+        self.assertIn(
+            "In the type review, check the diff against the Typing conventions in CONTRIBUTING.md.",
+            agents,
+        )
         conventions = (
             read("CONTRIBUTING.md").partition("### Typing conventions\n")[2].split("\n## ", 1)[0]
         )

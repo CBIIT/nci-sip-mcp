@@ -40,7 +40,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run test` | The whole suite, with the coverage minimum |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
-| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the full changed-site catalogue runs once in PR CI for each frozen candidate |
+| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the full changed-site catalogue runs in PR CI |
 | `pdm run fmt` | Format with Ruff |
 | `pdm run lock` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
 | `pdm run github-setup` | Create missing workflow credential names with safe placeholders; never overwrite existing names |
@@ -71,38 +71,12 @@ default PR merge checkout relative to the event's base SHA, just as the suite pr
 The gate's nested self-tests require the larger timeout; current timing evidence belongs in
 the issue and pull request, not a standing runtime promise.
 
-This PR-CI job is the one campaign over the full changed-site catalogue for each frozen candidate. Do not run a
-separate full local campaign before the PR, or repeat it as the reviewer. Before opening the PR,
-complete the ordinary local gates and caller/test-design and focused-sensitivity review, and record
-the campaign plan/readiness in the issue. Select the sample from the actual mutation workload for
-the exact candidate: use about 20 distinct available items, or every distinct item once when the
-nonempty catalogue is smaller; never repeat items to manufacture a sample size. If the actual
-source-bound selection is empty, record the candidate/source and empty result and run no fabricated
-sample. Do not infer emptiness from a documentation-only diff or skip the actual selection. An
-empty sample is not a `NO_TESTS` waiver: reachable-candidate requirements and PR-CI outcome rules
-remain in force. For a nonempty sample, break down baseline/mutant time and explain outliers; when
-the actual selection is empty, do not invent sample timings or a projection.
-
-The pre-PR review and sample do not establish a mutation verdict or review PR-CI raw evidence. Once
-the PR-CI campaign exists, independently review its raw per-mutant results and restoration receipts
-before exact-head clearance. Bind that evidence to H (the PR head SHA), B (the event base SHA), and T
-(the actual tested PR merge checkout SHA), plus the CI run/attempt, job and shard,
-source/input/toolchain/lock/version identities. If H, B, T, inputs or toolchain change, re-establish
-the affected candidate evidence rather than reusing a matching-tree result.
-Producer and mutation-consumer evidence must be coherent within the same workflow attempt, not
-assembled from whichever attempt is globally latest. An unrelated job rerun that did not execute
-the mutation consumer does not by itself invalidate a completed campaign when H/B/T and inputs are
-unchanged and the raw per-mutant results are independently reviewed; an aggregate summary alone
-cannot establish that evidence.
-
-The reviewer independently examines the existing run's raw per-mutant results and restoration
-receipts; that evidence review is not an independent campaign. Missing/malformed results,
-unresolved infrastructure failures, or `NO_TESTS` block clearance; `NO_TESTS` is never allowlisted.
-`SURVIVED` equivalence still needs explicit review. Focused local mutation/test follow-ups establish
-the sensitivity of a named claim or resolve a finding and record their exact tested source and
-inputs; they do not replace or repeat the full campaign.
-Ordinary unit tests, acceptance self-tests, fixture-ratchet checks and all hooks remain required;
-this policy changes only the number of full mutation-catalogue campaigns.
+The PR-CI mutation job for the current PR head is the gate and evidence. Do not run a second full
+catalogue locally. Fix survivors or record reviewed equivalence in the allowlist. Resolve
+`NO_TESTS` at the owning test interface or remove verified dead code; never allowlist it.
+Focused local tests or mutations can prove the sensitivity of a specific assertion; they do not
+replace the PR-CI job. Unit tests, acceptance self-tests, fixture-ratchet checks and hooks remain
+required.
 
 CI's existing unit, harness self-test and prepared-fixture jobs collect per-test and child-phase
 coverage once. Each job's generated config (`mutation_coverage configure`) names that job's own
@@ -130,13 +104,9 @@ validates `scripts/validation/mutation-allowlist.yaml` against the working tree 
 validator and stops there: the diff is empty, so it runs no baseline and no mutant (once measured at
 about 14 s on one machine, not a promised cost). Exit 0 with `{"outcome": "EMPTY", ...}` means every
 entry still matches exactly one current candidate; exit 2 with an `INFRA` record names the first
-stale, duplicate or ambiguous entry. It is a recommended early diagnostic, for example before the
-pre-PR sample or when a change touches an allowlisted function, the allowlist itself, or the gate's
-candidate generation; it is not a required gate. Two different EMPTY results exist and are recorded
-separately. This preflight's EMPTY comes from an artificial empty diff and only says the allowlist
-and the source agree; it is never the source-bound selection of a candidate. The selection record
-for the pre-PR review comes from the real base and head of that candidate (for a milestone, against
-`main`), with those SHAs frozen. An issue compared against its milestone branch does not replace it.
+stale, duplicate or ambiguous entry. It is a recommended diagnostic when a change touches an
+allowlisted function, the allowlist itself, or the gate's candidate generation. Its `EMPTY`
+comes from an artificial empty diff and checks only allowlist freshness; it is not a PR-CI result.
 The preflight does not show that any mutant is equivalent. For a failing entry: re-key it only when
 the same intended mutation is still equivalent after the source change; remove it, with review, when
 the site is gone or the exemption is obsolete; when behaviour changed, the old reason cannot move to a
@@ -518,23 +488,9 @@ Missing results receive explicit `INFRA` rows; corrupt JSON remains byte-for-byt
 original file, with its synthesized row in `result-N.infra.json`. Corruption fails the command
 even after scheduler exit zero; file permission failures remain diagnostic. An incomplete row
 never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
-The PR mutation job uploads this directory on success or failure as
-`mutation-results-<merge-tree-sha>-<shard>` for 30 days; that is not the retention deadline. The
-tested synthetic PR merge ref can disappear when the PR closes, and producer coverage fragments
-expire after one day. Capture the exact tested Git object T and each required raw artifact as they
-become available, with their hashes, and verify retention before the earliest applicable loss
-opportunity. Complete retention before reviewer clearance/merge and before any applicable ref or
-artifact expiry, whichever comes first; do not wait for the 30-day mutation-artifact expiry. Retain
-T in a verified self-contained bundle or an existing controlled durable ref. Record H/B/T,
-run/attempt, job/shard, source/input/toolchain/lock/version identities, retention owner and expiry.
-Keep this operator-owned and limited to existing evidence; do not add private authority records or
-secrets to public artifacts or build a transfer/attestation framework. An `EMPTY` shard creates no
-scheduler directory; missing or incomplete raw evidence for a nonempty shard blocks review
-clearance, regardless of the workflow's displayed status. An empty pre-PR sample does not excuse a
-later `NO_TESTS` outcome for a reachable candidate. The raw results do not contain every runner
-phase.
-The producer-evidence exception for a complete, independently verified empty catalogue is stated
-in AGENTS.md; nothing here relaxes a nonempty campaign.
+The PR mutation job uploads any scheduler directory on success or failure as
+`mutation-results-<merge-tree-sha>-<shard>` for 30 days. Use these artifacts to diagnose specific
+failures; they do not contain every runner phase. An `EMPTY` shard creates no scheduler directory.
 
 ## Coverage badges
 
@@ -674,9 +630,7 @@ reason beside the suppression, or once in the module when it repeats.
 
 ### Required checks
 
-The owner-approved required contexts below replace the individual CI job contexts after
-`required` passes on the Phase 33p milestone PR, before merge. The reviewer applies that ruleset
-change with the owner's approval; implementation does not change repository settings.
+The owner approves changes to required contexts or repository rulesets separately from the PR.
 
 | Exact context | Producer |
 | --- | --- |
@@ -719,13 +673,13 @@ Fixture checks never establish live-service assurance.
 | `ci/coverage-badges` | ci/coverage-badges-render; privileged mutation: publish rendered badge data only on main. |
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
-| `branch-cleanup/cleanup` | ci/test; privileged mutation: delete merged branches only after merge. |
+| `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
 | `release/local-installer` | local-installer/prepare and local-installer/local-installer use the same reusable verification; actual release tag identity is checked after tagging. |
 | `release/publish` | ci/test covers the `release_notes publish` checks at the CLI boundary and the exact publish-job contract; privileged mutation: publish the assembled draft only after validated main. |
 | `acceptance-live/acceptance-live` | Live drift exemption: measures real services, not fixture behavior; operationally disabled, no PR live run. |
-| `scorecard/analysis` | ci/test exact offline workflow contract; first run after the milestone merge, reported in step 9. |
+| `scorecard/analysis` | ci/test exact offline workflow contract; publication never runs on a PR event. |
 
 Scorecard fails on deterministic publication rejection (4xx other than 408/429); network,
 408/429 and 5xx failures remain warnings. A successful scan or SARIF upload alone does not
@@ -757,30 +711,21 @@ no environments. Never put a credential in command arguments or shell history.
 
 ## Pull requests and releases
 
-The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval,
-and the reviewer acts for the coordinator.
+The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
-Merge clearance is a reviewer PR comment naming the head commit; a subsequent push needs new
-clearance, after all triggered workflows pass. See [AGENTS.md](AGENTS.md#how-work-is-done-issues-into-a-milestone-branch-one-reviewed-milestone-into-main)
-for the milestone process and [operations](docs/operations.md) for available signals, ATO
-evidence inputs and open hosting responsibilities.
+[AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow, from the issue plan
+through the local gates, CI and review. The owner records clearance in the PR and names the head
+commit; a subsequent push requires fresh clearance after the workflows pass on that head.
 
-Issue sizing, milestone bounds, issue clarity and the wait summary are set in
-[AGENTS.md](AGENTS.md#how-work-is-done-issues-into-a-milestone-branch-one-reviewed-milestone-into-main).
-
-Every change reaches `main` through a pull request. Milestone landings use merge commits;
-squash remains an allowed alternative. Use the pull request title as the landing commit
-subject and leave its body blank. The title must be a
+Squash merge into `main` with the pull request title as the landing commit subject and a blank
+body. The title must be a
 [Conventional Commit](https://www.conventionalcommits.org) subject; a check on the pull request
 fails otherwise. Changes to `spec/` and `acceptance/` follow the change control in
 [acceptance/README.md](acceptance/README.md#change-control): the NCI SIP MCP project coordinator is
 their code owner.
 
-Merge landings preserve the issue and review commits. Releases take the highest eligible bump
-from newly reachable non-merge commit messages since the last tag, **including bodies**; the
-PR/merge title does not override that history. An eligible conventional line in an issue or
-review commit body can therefore alter the release. Review those messages as well as the PR
-title. Squash landings use only the title when the landing commit body is blank.
+Releases take the highest eligible bump from newly reachable non-merge commit messages since
+the last tag, including bodies. A blank-body squash commit adds only the PR title to that history.
 
 | Commit type | Release (while the version is below 1.0) |
 | --- | --- |
@@ -789,10 +734,9 @@ title. Squash landings use only the title when the landing commit body is blank.
 | `!` after the type, as in `feat!: …` | Minor |
 | `docs`, `style`, `refactor`, `test`, `chore`, `build`, `ci`, `revert`, `security`, `deprecate` | None |
 
-A scope is optional, in lower case: `fix(index): …`. Choose the included commit types with
-care, and make the PR title reflect their client impact. Mark a breaking change with `!` in
-the relevant commit subject and PR title. Do not edit the selected title or add a body in the
-merge dialog.
+A scope is optional, in lower case: `fix(index): …`. Make the PR title reflect the client
+impact and mark a breaking change with `!`. Do not edit the selected title or add a body in
+the merge dialog.
 
 ### Release notes
 

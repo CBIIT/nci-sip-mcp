@@ -121,12 +121,12 @@ no claim that a family or individual control is satisfied.
 | IA — Identification and Authentication | `http_auth.py` loads the configured provider; required mode fails closed; secured sessions bind the principal | `tests/test_http_access.py`; `tests/test_permissions.py` principal binding; `tests/test_transport.py` auth/scope refusals | Supply approved issuer/verifier, credential lifecycle, key rotation and identity assurance. Local trust is not hosted identity assurance. |
 | SC — System and Communications Protection | `transport.py` HTTP boundary; `http_client.py` origin-bound credentials and redirect policy | `tests/test_transport.py`; `tests/test_http_client.py`; `tests/test_http_content.py` credential/redirect cases | Terminate approved TLS, isolate networks and storage, manage certificates and encryption keys. |
 | SI — System and Information Integrity | `upstream.parse_upstream_json` rejects masked errors; shared HTTP bounds; local index verification | `tests/test_upstream.py`; `tests/test_http_client.py`; `tests/test_transport.py` readiness cases | Monitor vulnerabilities, upstream drift, alert delivery and incident handling; patch deployed images and verify configuration. |
-| CM — Configuration Management | `config.Settings` validates settings; tracked locks, CI gates and head-specific reviewer clearance | `tests/test_config.py`; `tests/test_release_config.py`; `tests/test_docs.py` literal governance and operations contract | Approve baselines, deployment changes and rollback; retain sponsor approvals and deployment inventory. |
+| CM — Configuration Management | `config.Settings` validates settings; tracked locks, CI gates and owner clearance naming the PR head | `tests/test_config.py`; `tests/test_release_config.py`; `tests/test_docs.py` literal governance and operations contract | Approve baselines, deployment changes and rollback; retain sponsor approvals and deployment inventory. |
 
 ## Change approval and handoff
 
 The approval path and head-specific merge clearance are recorded in
-[AGENTS](../AGENTS.md#how-work-is-done-issues-into-a-milestone-branch-one-reviewed-milestone-into-main) and
+[AGENTS](../AGENTS.md#how-work-is-done) and
 [CONTRIBUTING](../CONTRIBUTING.md#pull-requests-and-releases). This is a human governance
 record, not a claim that GitHub automatically verifies sponsor approval. Specification
 change control remains separate.
