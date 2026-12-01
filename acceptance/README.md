@@ -320,6 +320,9 @@ runs are valid evidence; an early stop, recovered worker crash or runner failure
 runner failure keeps each test's own outcome. Rendering, ratchet check and update, live drift
 checking, the HTTP acceptance runner, the functional-status live table and the companion's
 verdicts all use this guard. Reports without these fields, older ones included, must be rerun.
+A report is published by replacing its file, so a failed invocation may leave an earlier report
+at the same `--report` path: use an unused output path for a fresh validation, and never treat a
+leftover file as evidence of the invocation that failed.
 `--check-complete fixture` (or `live`) validates without rendering; `--live live.json --drift`
 reports fixture passes that fail live and exits nonzero.
 Combined rendering and drift require both reports to select the same test IDs from the same

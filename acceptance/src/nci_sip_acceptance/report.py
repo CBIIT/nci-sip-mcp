@@ -690,25 +690,17 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         session.config.stash[SUITE] = suite_state(session.config)
 
 
-def write_report(
-    config: pytest.Config,
-    mode: str,
-    completion: RunState | None = None,
-    *,
-    atomic: bool = False,
-) -> None:
-    """Write the run's report where `--report` says, if it says. `completion` is how the run's
-    lifecycle ended; a report written without it never counts as complete."""
+def write_report(config: pytest.Config, mode: str, completion: RunState | None = None) -> None:
+    """Publish the run's report where `--report` says, if it says. `completion` is how the run's
+    lifecycle ended; a report written without it never counts as complete. Replacing the file is
+    the commit point: a failed publication leaves the earlier file, never a partial or unclosed
+    one."""
 
     path = config.getoption("report")
     # A worker holds part of the run; the controller writes the report.
     if path and not hasattr(config, "workerinput"):
         report = config.stash[COLLECTOR].report(mode, completion) | {"suite": config.stash[SUITE]}
-        text = json.dumps(withheld(report), indent=2) + "\n"
-        if atomic:
-            _publish_native(Path(path), text)
-        else:
-            Path(path).write_text(text)
+        _publish_native(Path(path), json.dumps(withheld(report), indent=2) + "\n")
 
 
 def _publish_native(path: Path, text: str) -> None:

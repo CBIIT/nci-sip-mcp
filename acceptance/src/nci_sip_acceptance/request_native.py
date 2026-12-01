@@ -111,7 +111,7 @@ class NativeRun:
         from nci_sip_acceptance.report import write_report  # noqa: PLC0415
 
         try:
-            write_report(self.config, "live", completion, atomic=True)
+            write_report(self.config, "live", completion)
         except BaseException:
             self.report_failed = True
             raise
