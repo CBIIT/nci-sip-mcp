@@ -86,11 +86,13 @@ records request accounting and whether resource observation completed.
 Accounting snapshots read identity, counters and related rows in one committed read
 transaction without reserving the writer. Admissions, mutations and receipts retain atomic
 write transactions; exclusive/commit contention and storage failures still fail closed.
-Each read or write connection configures SQLite's lock wait to the smaller of 2 seconds
-and the time left in the controlled run when the connection opens (zero if expired).
-This is a SQLite busy timeout, not a transaction or wall-clock deadline. If SQLite still
-reports a lock error, the ledger fails closed. A refusal latches the `failed` marker
-holding exactly its reason; a sibling `failed.detail` records a closed
+After ledger creation, read and write connections configure SQLite's lock wait to the
+smaller of 2 seconds and the time left on the participant's run clock at connection open
+(zero if expired). A first attachment opens with its provisional start time, then verifies
+and adopts the shared start time before checking admission. The SQLite busy timeout is not
+a transaction or wall-clock deadline. If SQLite still reports a lock error, the ledger fails
+closed. A refusal latches the `failed` marker holding exactly its reason;
+a sibling `failed.detail` records a closed
 category (`sqlite` or `other`) and, for SQLite, a validated error code and name. It is never read
 on a fail-closed path, and the supervisor's final failure prints it as a note.
 The run object that refused also keeps up to eight closed-vocabulary records of the exception
