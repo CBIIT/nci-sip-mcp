@@ -4,9 +4,11 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from xml.etree import ElementTree
 
 import pytest
+import request_failure_observation
 from request_failure_observation import snapshot
 
 from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
@@ -16,9 +18,6 @@ from nci_sip_mcp.http_client import RequestPolicyError
 pytest_plugins = ["pytester"]
 PROPERTY = "accounting_snapshot_diagnostic"
 CANARY = "private-observation-canary"
-# Bounds around the ledger's 0.1 s busy wait: early return tolerance and a stall ceiling.
-MIN_BUSY_WAIT = 0.05
-MAX_BUSY_WAIT = 5
 
 
 def ledger(directory):
@@ -69,6 +68,11 @@ def test_real_ledger_refusal_is_retained_before_cleanup(tmp_path, request, capsy
 def test_refusal_names_the_failing_ledger_statement_and_the_wait(tmp_path, request, monkeypatch):
     run = ledger(tmp_path)
     refuse_through_a_writer(run, monkeypatch)
+    started, finished = 10.0, 11.25
+    ticks = iter((started, finished))
+    monkeypatch.setattr(
+        request_failure_observation, "time", SimpleNamespace(monotonic=ticks.__next__)
+    )
     with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
         blocker.execute("BEGIN IMMEDIATE")
         with pytest.raises(RequestPolicyError):
@@ -76,7 +80,7 @@ def test_refusal_names_the_failing_ledger_statement_and_the_wait(tmp_path, reque
     attempt = json.loads(dict(request.node.user_properties)["accounting_snapshot_attempt"])
     assert attempt["function"] == "ControlledRun._connection"
     assert attempt["statement"] == 'connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")'
-    assert MIN_BUSY_WAIT <= attempt["elapsed_seconds"] < MAX_BUSY_WAIT
+    assert attempt["elapsed_seconds"] == finished - started
 
 
 def test_final_failure_report_prints_the_ledger_failure_detail(pytester):
