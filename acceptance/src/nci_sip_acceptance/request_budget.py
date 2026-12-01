@@ -34,8 +34,11 @@ from nci_sip_mcp.validation import LedgerState, PolicyReason
 if TYPE_CHECKING:
     from nci_sip_mcp.release import ReleaseContext
 
-# Bound cooperative contention, not filesystem or operating-system scheduling latency.
-BUSY_SECONDS = 0.1
+# Give contending ledger operations room to finish: CI exhausted 0.1 s at write begin
+# (PR #643) and at the first read (PR #677). Use the smallest whole multi-second wait,
+# capped by the run time left at connection open. Re-measure lock waits and heartbeat
+# age on loaded CI before widening; this is not a filesystem or scheduling deadline.
+BUSY_SECONDS = 2.0
 KEY_BYTES = 32
 # Observe cooperative owner loss within two seconds, allowing one missed one-second pulse.
 STALE_SECONDS = 2.0
