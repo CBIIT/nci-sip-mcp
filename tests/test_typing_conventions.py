@@ -13,7 +13,7 @@ LIMITS = {
     "src/nci_sip_mcp": (478, 11, 1, 0),
     "src/ncit_index": (10, 0, 2, 0),
     "scripts": (196, 14, 0, 0),
-    "acceptance/src": (177, 0, 0, 0),
+    "acceptance/src": (161, 0, 0, 0),
 }
 KINDS = ("dict_any", "cast", "pyright_ignore", "type_ignore")
 

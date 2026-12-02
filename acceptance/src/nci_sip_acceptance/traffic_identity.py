@@ -1,6 +1,6 @@
 """Generate and inspect the acceptance installation identity, and render the User-Agent.
 
-The commands here send nothing; `record.py` and `citations.py` send the rendered User-Agent.
+The commands here send nothing; `citations.py` sends the rendered User-Agent.
 """
 
 from __future__ import annotations
