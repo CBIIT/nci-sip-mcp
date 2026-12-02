@@ -166,7 +166,8 @@ def write(root: Path, documents: dict[str, dict[str, Any]]) -> None:
 
 def main() -> int:
     sys.stderr.write(
-        "Fixture recording is disabled until selected recording is implemented (#449).\n"
+        "Fixture recording is disabled until selected recording is implemented (#449). "
+        "Use existing fixtures; local crafting: pdm run acceptance-craft.\n"
     )
     return 2
 

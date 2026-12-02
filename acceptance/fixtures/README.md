@@ -8,12 +8,12 @@ service does not produce on demand (and which requirement it stands in for).
 - `manifest.yaml`: the pinned release (NCIt `ncit_26.09d`), the concept rules, what each
   scenario provokes, every historical recorded request, with its operation and
   rationale, and the digest of the crafted fixtures (`crafted:`).
-- `recorded/<surface>/`: captured from the live service by `acceptance-record` (EVS and its FHIR
+- `recorded/<surface>/`: was captured from the live service by the former `acceptance-record` (EVS and its FHIR
   surface, the caDSR APIs and the caDSR export folder, the Shared SI façade and SPARQL
   endpoint); concepts in `recorded/evs/concepts/`.
 - `crafted/<requirement>/`: the form a requirement prescribes where the service does not answer
-  it yet, carrying a recording's answer (`acceptance-record`, the manifest's `derived`), or
-  crafted outright, in memory, by `craft.py` (for example caDSR's capped keyword search).
+  it yet, derived from retained recordings (the manifest's `derived`) or crafted outright,
+  in memory, by `craft.py` (for example caDSR's capped keyword search).
 - `scenarios/<group>/<name>/`: the fixtures of one scenario, which answer before the ordinary
   ones while a test selects it (`@pytest.mark.scenario("<group>/<name>")`). A `settings.json`
   there holds the `NCI_SIP_*` settings the scenario's server process starts with. Only recorded
@@ -35,12 +35,14 @@ provokes; the register below lists them with how each is made and its requests.
 Every `pdm run acceptance-record` invocation refuses before contact or fixture changes until
 selected recording is delivered in [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449). Historical origins grant
 no execution permission. Existing recordings and derivation inputs are preserved; their
-inventory and statuses remain checked offline.
+inventory and statuses remain checked offline. Each recording's date is its file's
+`recorded_on` field.
 
 After a change to `craft.py`, run `pdm run acceptance-craft` and
 `pdm run acceptance-register`: the self-tests check that the crafted digest and register are
-current. Re-pinning or refreshing the recorded set still needs separate change control;
-its version is independent of the suite's.
+current. A test that needs another upstream answer cannot add a recording until #449
+delivers selected recording, with separate approval for the refresh or re-pin. The
+fixture-set version stays independent of the suite's.
 
 ## Request forms
 
@@ -72,8 +74,8 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   does not name, its request body, and the basic authentication the contract requires. Their
   content evidence is fixture-only. The current suite does not mark these content tests
   live-capable, so its combined PASS table is not live verification; see the
-   [validation evidence](../../docs/benchmark.md). Credentials do not enable the disabled recorder;
-   selected recording remains #449 and any protected recording needs separate approval.
+  [validation evidence](../../docs/benchmark.md). Credentials do not enable the disabled recorder;
+  selected recording remains #449 and any protected recording needs separate approval.
 
 The Shared SI Service's behaviour is in the ordinary fixtures too:
 

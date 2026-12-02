@@ -14,7 +14,8 @@ aggregate; their defaults and limits are documented. Live parallel admission is 
 ## Upgrade
 
 Do not use `acceptance-record` to refresh fixtures until selected recording is delivered.
-No action is required for fixture runs or local crafting.
+There is no replacement for recording until #449. Existing fixtures remain as they are;
+`acceptance-craft` and fixture runs are unchanged. No action is required for either.
 
 ## Security
 

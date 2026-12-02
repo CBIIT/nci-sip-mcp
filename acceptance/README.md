@@ -37,7 +37,8 @@ installation identity.
 
 `pdm run acceptance-record` is disabled: every invocation, including `--help`, exits 2
 with the refusal on stderr before reading the manifest, contacting any service or writing
-fixtures. Selected, permitted recording
+fixtures. Use the existing fixtures or `pdm run acceptance-craft` for local crafting.
+Selected, permitted recording
 remains [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449); historical manifest origins
 are not execution permission. Fixture validation and local crafting remain available.
 
@@ -52,7 +53,7 @@ settings grant no upstream access and do not enable the disabled live workflow.
 Managed live execution requires the furnished `.venv`, isolated CLI and unified profile, with
 no proxy and same-origin redirects. Custom commands, remote/fixture settings, upstream overrides,
 proxy/Python/native-loader injection and blocked-surface credentials fail before launch; later
-injection is filtered. This assumes a trusted installation, not an OS sandbox or recorder guard.
+injection is filtered. This assumes a trusted installation, not an OS sandbox.
 
 Set live preparation to `NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample'`; the harness supplies
 validated argv without a shell. The shell-expanded fixture command below is rejected live.
@@ -254,8 +255,9 @@ nullable metadata is text or null when supplied, and optional omitted metadata s
 fields remain nonblank text. A null metadata field means the producing answer supplied none;
 search and match results are not backfilled from a separate detail lookup.
 
-A test that passes against fixtures and fails live means a fixture is wrong (corrected by
-re-recording, under change control) or the live service has changed: both are findings. One
+A test that passes against fixtures and fails live may mean a fixture is wrong or the live
+service has changed: both are findings. The recording route is disabled until #449; neither
+a mismatch nor upstream access authorizes a fixture refresh. One
 that passes live and fails against fixtures means the server behaves differently against
 different upstreams: a defect.
 
