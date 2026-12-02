@@ -12,6 +12,7 @@ from test_request_metadata import selected
 from test_request_release_selection import response
 
 from nci_sip_acceptance import request_budget, request_catalogue
+from nci_sip_acceptance.request_authorization import RequestGrant
 from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_acceptance.request_catalogue import compile_policy
 from nci_sip_acceptance.request_supervision import SupervisedRun
@@ -47,6 +48,25 @@ def test_fhir_licence_header_reaches_only_the_selected_fhir_destination(
             credentials={"NCI_SIP_EVS_LICENSE_KEY": key},
         )
         policy = compile_policy(environment)
+        wire = (
+            "/fhir/r4/ValueSet/$expand?url=http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2F"
+            "EVS%2FThesaurus.owl%3Ffhir_vs%3DC85492"
+        )
+        try:
+            admitted = policy.authorization.admit(
+                "GET",
+                fhir.origin + wire,
+                (
+                    ("accept", "application/json"),
+                    ("user-agent", PRODUCT_USER_AGENT),
+                    ("x-evsrestapi-license-key", key),
+                ),
+                None,
+            )
+        except RequestPolicyError as error:
+            admitted = error.reason
+        assert isinstance(admitted, RequestGrant), "the configured FHIR request must be admitted"
+        assert admitted.credential_origin == fhir.origin + "/fhir/r4"
         owner = SupervisedRun.create(policy.authorization, tmp_path / "run")
 
         def read():
@@ -65,10 +85,18 @@ def test_fhir_licence_header_reaches_only_the_selected_fhir_destination(
                 )
 
         result = invoke(owner, read)
+        snapshot = owner.run.snapshot()
         if wrong_destination:
             assert result["error"]["code"] == "upstream_unavailable"
             assert evs.contacts == fhir.contacts == 0
             assert evs.requests == fhir.requests == []
+            assert (
+                snapshot.failure,
+                snapshot.logical,
+                snapshot.attempts,
+                snapshot.transport_entries,
+            ) == ("authorization", 0, 0, 0)
+            assert owner.snapshot()["state"] == "failed"
         else:
             assert result == {"ok": True}
             assert evs.contacts == 0 and evs.requests == []
@@ -76,12 +104,19 @@ def test_fhir_licence_header_reaches_only_the_selected_fhir_destination(
             method, path, headers, body = fhir.requests[0]
             assert (method, path, body) == (
                 "GET",
-                "/fhir/r4/ValueSet/$expand?url=http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2FThesaurus.owl%3Ffhir_vs%3DC85492",
+                wire,
                 b"",
             )
             assert [
                 (name.lower(), value) for name, value in headers if "license" in name.lower()
             ] == [("x-evsrestapi-license-key", key)]
+            assert (
+                snapshot.failure,
+                snapshot.logical,
+                snapshot.attempts,
+                snapshot.transport_entries,
+            ) == (None, 1, 1, 1)
+            assert owner.snapshot()["state"] == "completed"
 
 
 @contextmanager

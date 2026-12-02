@@ -3,12 +3,13 @@
 import json
 import subprocess
 import sys
+from contextlib import ExitStack
 
 import pytest
 import yaml
 from http_receiver import WireReceiver
 
-from nci_sip_acceptance.record import stale, write
+from nci_sip_acceptance.record import FIXTURES, stale, write
 
 PINNED = [{"terminology": "ncit", "terminologyVersion": "ncit_26.09d"}]
 REFUSED_EXIT = 2
@@ -64,15 +65,29 @@ def write_manifest(tmp_path, section):
     (tmp_path / "manifest.yaml").write_text(yaml.safe_dump(section), encoding="utf-8")
 
 
+def tree(directory):
+    return {
+        path.relative_to(directory).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in directory.rglob("*")
+    }
+
+
 @pytest.mark.parametrize("invocation", ["default", "fixtures", "help"])
 def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path, invocation):
-    reply = json.dumps(PINNED).encode()
-    release_reply = f"HTTP/1.1 200 OK\r\nContent-Length: {len(reply)}\r\n\r\n".encode() + reply
-    with WireReceiver([release_reply]) as receiver:
-        section = manifest(concepts={}, samples=[])
-        section["surfaces"] = {"evs": receiver.origin}
-        write_manifest(tmp_path, section)
-        before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    with ExitStack() as stack:
+        receiver = None
+        if invocation == "fixtures":
+            reply = json.dumps(PINNED).encode()
+            release_reply = (
+                f"HTTP/1.1 200 OK\r\nContent-Length: {len(reply)}\r\n\r\n".encode() + reply
+            )
+            receiver = stack.enter_context(WireReceiver([release_reply]))
+            section = manifest(concepts={}, samples=[])
+            section["surfaces"] = {"evs": receiver.origin}
+            write_manifest(tmp_path, section)
+            write(tmp_path, {"recorded/evs/preserved.json": {"recorded_on": "2026-10-02"}})
+        directory = FIXTURES if invocation == "default" else tmp_path
+        before = tree(directory) if invocation != "help" else None
         arguments = {
             "default": [],
             "fixtures": ["--fixtures", str(tmp_path)],
@@ -87,8 +102,11 @@ def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path, invo
         )
         assert result.returncode == REFUSED_EXIT, result.stdout + result.stderr
         assert result.stdout == ""
-        assert (
-            "recording is disabled until selected recording is implemented (#449)" in result.stderr
+        assert result.stderr == (
+            "Fixture recording is disabled until selected recording is implemented (#449). "
+            "Use existing fixtures; local crafting: pdm run acceptance-craft.\n"
         )
-        assert receiver.contacts == 0 and receiver.requests == []
-        assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
+        if receiver is not None:
+            assert receiver.contacts == 0 and receiver.requests == []
+        if before is not None:
+            assert tree(directory) == before
