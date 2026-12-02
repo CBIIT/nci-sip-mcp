@@ -72,9 +72,7 @@ def test_exact_catalogue_uses_selected_origin_and_bound_release(
                     size_bound="owned",
                     request_policy=ControlledHttpPolicy(owner.run),
                     user_agent=PRODUCT_USER_AGENT,
-                    credentials={LICENSE_KEY_HEADER: "synthetic-owned-key"}
-                    if surface == "evs"
-                    else None,
+                    credentials={LICENSE_KEY_HEADER: "synthetic-owned-key"},
                 )
                 return client.get_json(path, params)
 
@@ -98,9 +96,7 @@ def test_exact_catalogue_uses_selected_origin_and_bound_release(
         )
         method, actual, headers, body = target.requests[-1]
         assert (method, actual, body) == ("GET", wire, b"")
-        expected_license = (
-            [("x-evsrestapi-license-key", "synthetic-owned-key")] if surface == "evs" else []
-        )
+        expected_license = [("x-evsrestapi-license-key", "synthetic-owned-key")]
         assert sorted((name.lower(), value) for name, value in headers) == sorted(
             [
                 ("accept", "application/json"),
