@@ -1,6 +1,8 @@
 """The recorder writes the fixture set the manifest describes, or nothing when it does not hold."""
 
 import json
+import subprocess
+import sys
 from importlib.metadata import version
 from unittest import mock
 from urllib.error import HTTPError
@@ -27,6 +29,7 @@ C1 = {
     "maps": [{"targetName": "Eins", "targetTerminology": "MedDRA"}],
 }
 C2 = {"code": "C2", "name": "Two"}
+REFUSED_EXIT = 2
 
 
 def manifest(**record_section):
@@ -420,6 +423,30 @@ def test_files_the_manifest_does_not_produce_are_named(tmp_path):
 def write_manifest(tmp_path, section):
     tmp_path.mkdir(exist_ok=True)
     (tmp_path / "manifest.yaml").write_text(yaml.safe_dump(section), encoding="utf-8")
+
+
+def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path):
+    reply = json.dumps(PINNED).encode()
+    release_reply = f"HTTP/1.1 200 OK\r\nContent-Length: {len(reply)}\r\n\r\n".encode() + reply
+    with WireReceiver([release_reply]) as receiver:
+        section = manifest(concepts={}, samples=[])
+        section["surfaces"] = {"evs": receiver.origin}
+        write_manifest(tmp_path, section)
+        before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+        result = subprocess.run(  # noqa: S603 - fixed CLI, owned fixture directory and loopback.
+            [sys.executable, "-m", "nci_sip_acceptance.record", "--fixtures", str(tmp_path)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == REFUSED_EXIT, result.stdout + result.stderr
+        assert result.stdout == ""
+        assert (
+            "recording is disabled until selected recording is implemented (#449)" in result.stderr
+        )
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
 
 
 def test_the_command_writes_the_set_the_fixture_server_then_loads(tmp_path, monkeypatch, capsys):

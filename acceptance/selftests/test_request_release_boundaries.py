@@ -17,9 +17,12 @@ from nci_sip_acceptance.request_catalogue import compile_policy
 from nci_sip_acceptance.request_supervision import SupervisedRun
 from nci_sip_acceptance.request_transport import ControlledHttpPolicy
 from nci_sip_mcp import release as release_module
+from nci_sip_mcp.config import Settings
+from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.http_client import HttpClient, RequestPolicyError
 from nci_sip_mcp.invocation import call
+from nci_sip_mcp.request_policy import using_request_policy
 
 ROW = {
     "terminology": "ncit",
@@ -29,6 +32,56 @@ ROW = {
     "terminologyVersion": "ncit_26.09e",
 }
 ROOT = "/api/v1/concept/ncit_26.09e"
+
+
+@pytest.mark.parametrize("wrong_destination", [False, True])
+def test_fhir_licence_header_reaches_only_the_selected_fhir_destination(
+    tmp_path, wrong_destination
+):
+    key = "synthetic-fhir-license-key"
+    with WireReceiver() as evs, WireReceiver() as fhir:
+        environment = selected(evs.origin)
+        environment = replace(
+            environment,
+            origins=environment.origins | {"evs-fhir": fhir.origin + "/fhir/r4"},
+            credentials={"NCI_SIP_EVS_LICENSE_KEY": key},
+        )
+        policy = compile_policy(environment)
+        owner = SupervisedRun.create(policy.authorization, tmp_path / "run")
+
+        def read():
+            with using_request_policy(ControlledHttpPolicy(owner.run)):
+                context = Context(
+                    Settings(
+                        evs_base_url=evs.origin,
+                        evs_fhir_base_url=(evs if wrong_destination else fhir).origin + "/fhir/r4",
+                        evs_license_key=key,
+                        data_dir=tmp_path / "index",
+                    )
+                )
+                return context.fhir.get_json(
+                    "/ValueSet/$expand",
+                    {"url": "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl?fhir_vs=C85492"},
+                )
+
+        result = invoke(owner, read)
+        if wrong_destination:
+            assert result["error"]["code"] == "upstream_unavailable"
+            assert evs.contacts == fhir.contacts == 0
+            assert evs.requests == fhir.requests == []
+        else:
+            assert result == {"ok": True}
+            assert evs.contacts == 0 and evs.requests == []
+            assert fhir.contacts == len(fhir.requests) == 1
+            method, path, headers, body = fhir.requests[0]
+            assert (method, path, body) == (
+                "GET",
+                "/fhir/r4/ValueSet/$expand?url=http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2FThesaurus.owl%3Ffhir_vs%3DC85492",
+                b"",
+            )
+            assert [
+                (name.lower(), value) for name, value in headers if "license" in name.lower()
+            ] == [("x-evsrestapi-license-key", key)]
 
 
 @contextmanager
