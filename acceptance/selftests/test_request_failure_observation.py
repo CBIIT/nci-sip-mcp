@@ -4,26 +4,26 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from xml.etree import ElementTree
 
 import pytest
-from request_failure_observation import snapshot
+import request_failure_observation as observation
 
+from nci_sip_acceptance import request_budget
 from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
-from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_mcp.http_client import RequestPolicyError
 
 pytest_plugins = ["pytester"]
 PROPERTY = "accounting_snapshot_diagnostic"
 CANARY = "private-observation-canary"
-# Bounds around the ledger's 0.1 s busy wait: early return tolerance and a stall ceiling.
-MIN_BUSY_WAIT = 0.05
-MAX_BUSY_WAIT = 5
 
 
 def ledger(directory):
     grant = RequestGrant("GET", "http://127.0.0.1:9/owned", ())
-    run = ControlledRun.create(Authorization((grant,), Limits(), "a" * 64), directory)
+    run = request_budget.ControlledRun.create(
+        Authorization((grant,), Limits(), "a" * 64), directory
+    )
     run.open()
     assert run.snapshot().state == "open"
     return run
@@ -52,7 +52,7 @@ def test_real_ledger_refusal_is_retained_before_cleanup(tmp_path, request, capsy
     with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
         blocker.execute("BEGIN IMMEDIATE")
         with pytest.raises(RequestPolicyError) as caught:
-            snapshot(run, request.node)
+            observation.snapshot(run, request.node)
         assert caught.value.reason == "accounting" and caught.value.__suppress_context__
         assert isinstance(caught.value.__context__, sqlite3.OperationalError)
         record = retained(request.node)
@@ -62,21 +62,36 @@ def test_real_ledger_refusal_is_retained_before_cleanup(tmp_path, request, capsy
             "ending": "end",
         }
         assert json.loads(capsys.readouterr().err) == record
-    after = ControlledRun.snapshot(run)
+    after = request_budget.ControlledRun.snapshot(run)
     assert (after.state, after.transport_entries, after.failure) == ("failed", 0, "accounting")
 
 
 def test_refusal_names_the_failing_ledger_statement_and_the_wait(tmp_path, request, monkeypatch):
     run = ledger(tmp_path)
     refuse_through_a_writer(run, monkeypatch)
+    write = run.snapshot
+    started, finished = 10.0, 11.25
+    now = started
+
+    def advance_during_snapshot():
+        nonlocal now
+        try:
+            return write()
+        finally:
+            now = finished
+
+    deadline = run.started + run.authorization.limits.seconds
+    monkeypatch.setattr(request_budget, "_clock", lambda: deadline)
+    monkeypatch.setattr(run, "snapshot", advance_during_snapshot)
+    monkeypatch.setattr(observation, "time", SimpleNamespace(monotonic=lambda: now))
     with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
         blocker.execute("BEGIN IMMEDIATE")
         with pytest.raises(RequestPolicyError):
-            snapshot(run, request.node)
+            observation.snapshot(run, request.node)
     attempt = json.loads(dict(request.node.user_properties)["accounting_snapshot_attempt"])
     assert attempt["function"] == "ControlledRun._connection"
     assert attempt["statement"] == 'connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")'
-    assert MIN_BUSY_WAIT <= attempt["elapsed_seconds"] < MAX_BUSY_WAIT
+    assert attempt["elapsed_seconds"] == finished - started
 
 
 def test_final_failure_report_prints_the_ledger_failure_detail(pytester):
@@ -208,7 +223,7 @@ def test_closed_families_hide_private_content(
 
     monkeypatch.setattr(run, "snapshot", fail)
     with pytest.raises(RequestPolicyError) as caught:
-        snapshot(run, request.node)
+        observation.snapshot(run, request.node)
     assert caught.value is initiating and caught.value.__context__ is error
     record = retained(request.node)
     assert record == {"complete": complete, "chain": [{"kind": kind}], "ending": "end"}
@@ -240,7 +255,7 @@ def test_sqlite_fields_are_closed(
 
     monkeypatch.setattr(run, "snapshot", fail)
     with pytest.raises(RequestPolicyError) as caught:
-        snapshot(run, request.node)
+        observation.snapshot(run, request.node)
     assert caught.value is initiating
     assert retained(request.node) == {
         "complete": complete,
@@ -275,7 +290,7 @@ def test_context_observation_is_bounded(tmp_path, request, monkeypatch, shape, e
 
     monkeypatch.setattr(run, "snapshot", fail)
     with pytest.raises(RequestPolicyError) as caught:
-        snapshot(run, request.node)
+        observation.snapshot(run, request.node)
     record = retained(request.node)
     assert caught.value is initiating and initiating.__context__ is context
     assert record == {"complete": False, "chain": [{"kind": "value"}] * count, "ending": ending}
@@ -294,7 +309,7 @@ def test_sink_failure_preserves_original_refusal(tmp_path, request, monkeypatch)
     monkeypatch.setattr(run, "snapshot", fail)
     monkeypatch.setattr("sys.stderr.write", broken_write)
     with pytest.raises(RequestPolicyError) as caught:
-        snapshot(run, request.node)
+        observation.snapshot(run, request.node)
     assert caught.value is initiating and initiating.reason == "accounting"
     assert retained(request.node) == {
         "complete": False,
@@ -306,6 +321,6 @@ def test_sink_failure_preserves_original_refusal(tmp_path, request, monkeypatch)
 def test_success_leaves_no_observation(tmp_path, request, capsys):
     run = ledger(tmp_path)
     before = run.snapshot()
-    assert snapshot(run, request.node) == before
+    assert observation.snapshot(run, request.node) == before
     assert PROPERTY not in dict(request.node.user_properties)
     assert capsys.readouterr().err == ""

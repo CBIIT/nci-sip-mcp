@@ -317,9 +317,6 @@ def test_attached_child_changed_authorization_has_zero_contacts(tmp_path, change
     assert results == [{"accepted": 0, "refused": ["authorization"]}]
 
 
-# The storage wait is0.1s; allow finite scheduler headroom, revisiting on measured slow hosts.
-CONTENTION_RESPONSE_SECONDS = 2
-
 HELD_ACTOR = """import json, sys
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
@@ -606,7 +603,7 @@ def test_fresh_ledger_keeps_the_rollback_journal(tmp_path):
         assert reader.execute("PRAGMA journal_mode").fetchone() == ("delete",)
 
 
-def test_real_sqlite_contention_closes_admission(tmp_path):
+def test_real_sqlite_contention_closes_admission(tmp_path, monkeypatch):
     actor = tmp_path / "blocked.py"
     actor.write_text(HELD_ACTOR)
     with tiny_run(tmp_path) as (run, grant, limits, upstream):
@@ -615,11 +612,11 @@ def test_real_sqlite_contention_closes_admission(tmp_path):
         try:
             with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
                 blocker.execute("BEGIN IMMEDIATE")
-                started = time.monotonic()
-                with pytest.raises(RequestPolicyError) as refused, run.logical(grant):
-                    pass
-                # The ledger permits 0.1s contention; allow scheduler headroom in this test.
-                assert time.monotonic() - started < CONTENTION_RESPONSE_SECONDS
+                clock, _, _ = late_clock(run, 0.25)
+                with monkeypatch.context() as patch:
+                    patch.setattr(request_budget_module, "_clock", clock)
+                    with pytest.raises(RequestPolicyError) as refused, run.logical(grant):
+                        pass
                 assert refused.value.reason == "accounting"
             output, error = child.communicate(b"ready\n", timeout=10)
             assert child.returncode == 0, error.decode()
@@ -2632,6 +2629,27 @@ def ledger_moved_away(run):
         yield
     finally:
         moved.rename(ledger)
+
+
+@pytest.mark.parametrize("remaining,expected_ms", [(30, 2000), (0.25, 250), (0, 0), (-5, 0)])
+def test_snapshot_configures_sqlite_busy_wait_within_the_run_budget(
+    tmp_path, monkeypatch, remaining, expected_ms
+):
+    connect = sqlite3.connect
+    waits: list[int] = []
+
+    def observe(*args, **kwargs) -> sqlite3.Connection:
+        connection = connect(*args, **kwargs)
+        waits.append(connection.execute("PRAGMA busy_timeout").fetchone()[0])
+        return connection
+
+    with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
+        clock, _, _ = late_clock(run, remaining)
+        with monkeypatch.context() as patch:
+            patch.setattr(request_budget_module, "_clock", clock)
+            patch.setattr(sqlite3, "connect", observe)
+            snapshot = run.snapshot()
+        assert (snapshot.state, snapshot.failure, waits) == ("open", None, [expected_ms])
 
 
 def test_reader_refused_at_its_first_read_records_the_identity_stage(tmp_path, monkeypatch):
