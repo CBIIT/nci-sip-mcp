@@ -25,7 +25,8 @@ from nci_sip_acceptance.request_summary import RunSummary, project, publish
 from nci_sip_mcp.errors import RequestPolicyError
 from nci_sip_mcp.validation import ChildRole, PolicyReason, SummaryState
 
-# One missed pulse is tolerated by the ledger's two-second stale deadline.
+# Wait one second before attempting the next pulse. Lock waits and scheduling also
+# consume the ledger's freshness window, so a missed pulse can leave the heartbeat stale.
 PULSE_SECONDS = 1.0
 JOIN_SECONDS = 2.0
 STOP_SECONDS = 10.0

@@ -34,14 +34,17 @@ from nci_sip_mcp.validation import LedgerState, PolicyReason
 if TYPE_CHECKING:
     from nci_sip_mcp.release import ReleaseContext
 
-# Give contending ledger operations room to finish: CI reported SQLITE_BUSY with a 0.1 s
-# timeout at write begin (PR #643) and at the first read (PR #677). Use the smallest
-# whole multi-second wait, capped by the participant's run clock at connection open.
-# Re-measure lock waits and heartbeat age on loaded CI before widening; this is not
-# a filesystem or scheduling deadline.
+# Give contending ledger operations room to finish: 0.1 s was too short for the CI
+# SQLITE_BUSY refusals at write begin (PR #643) and first read (PR #677). Use the
+# smallest whole multi-second wait; neither trace measured lock hold time or shows
+# 2.0 s is sufficient. A heartbeat starting one PULSE_SECONDS after its last update
+# has roughly STALE_SECONDS minus PULSE_SECONDS left before the freshness check can
+# refuse it, so only waits within that margin can help it. Measure lock waits and
+# heartbeat age on loaded CI before changing the cap. The SQLite busy timeout is
+# not a transaction or wall-clock deadline.
 BUSY_SECONDS = 2.0
 KEY_BYTES = 32
-# Observe cooperative owner loss within two seconds, allowing one missed one-second pulse.
+# Refuse when the last heartbeat is more than two seconds old at the freshness check.
 STALE_SECONDS = 2.0
 STATES: dict[str, LedgerState] = {value: value for value in get_args(LedgerState.__value__)}
 REASONS: dict[str, PolicyReason] = {value: value for value in get_args(PolicyReason.__value__)}
