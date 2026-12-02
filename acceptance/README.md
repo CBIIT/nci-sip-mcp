@@ -35,8 +35,9 @@ Citation reads send
 `nci-sip-acceptance/<version> (+https://github.com/CBIIT/nci-sip-mcp)`. None of them sends an
 installation identity.
 
-`pdm run acceptance-record` is disabled: it exits with a refusal before reading the
-manifest, contacting any service or writing fixtures. Selected, permitted recording
+`pdm run acceptance-record` is disabled: every invocation, including `--help`, exits 2
+with the refusal on stderr before reading the manifest, contacting any service or writing
+fixtures. Selected, permitted recording
 remains [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449); historical manifest origins
 are not execution permission. Fixture validation and local crafting remain available.
 

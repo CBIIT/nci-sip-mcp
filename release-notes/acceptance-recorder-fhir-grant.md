@@ -2,7 +2,8 @@
 
 ## Changes for users
 
-`acceptance-record` now refuses before contacting a service or changing fixtures.
+Every `acceptance-record` invocation, including `--help`, now refuses with exit status 2
+before contacting a service or changing fixtures.
 Selective recording remains deferred to #449; existing recordings and local fixture
 crafting are unchanged. The existing EVS FHIR grant now includes the configured EVS
 licence header at its selected FHIR destination, matching the server's request.

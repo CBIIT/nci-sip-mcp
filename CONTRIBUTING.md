@@ -54,7 +54,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run acceptance-status` | Regenerate the functional-status tables from fixture expected outcomes and stored scheduled-live evidence |
 | `pdm run acceptance-selftest` | The acceptance harness's own tests, on four workers |
 | `pdm run acceptance-index-codes` | Print the sample concept codes the suite indexes before a run |
-| `pdm run acceptance-record` | Disabled until #449: refuses before contact or fixture changes |
+| `pdm run acceptance-record` | Disabled until #449: every invocation refuses before contact or fixture changes |
 | `pdm run acceptance-craft` | Record the digest of the crafted fixtures in the manifest; `--out DIR` writes them to read |
 | `pdm run acceptance-register` | Regenerate the request-forms register (`acceptance/request-forms/`) |
 | `pdm run acceptance-stories` | Regenerate [docs/behavioural-tests.md](docs/behavioural-tests.md) from the suite; `--check` verifies it |

@@ -1,24 +1,20 @@
 """Fixture inventory and local writers; live recording is disabled until #449.
 
 Historical manifest origins are evidence, not permission to contact those services.
-The recorder CLI refuses before reading the manifest or opening a connection.
+Every recorder invocation refuses before reading the manifest or opening a connection.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from nci_sip_acceptance.fixture_server import CONCEPTS, MANIFEST
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 type Params = dict[str, list[str]]
 
@@ -168,10 +164,7 @@ def write(root: Path, documents: dict[str, dict[str, Any]]) -> None:
         path.write_text(json.dumps(document, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def main(arguments: Iterable[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Live fixture recording is disabled until #449.")
-    parser.add_argument("--fixtures", type=Path, default=FIXTURES, help="the fixture directory")
-    parser.parse_args(arguments)
+def main() -> int:
     sys.stderr.write(
         "Fixture recording is disabled until selected recording is implemented (#449).\n"
     )

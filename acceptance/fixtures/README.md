@@ -32,8 +32,8 @@ provokes; the register below lists them with how each is made and its requests.
 
 ## Recording
 
-`pdm run acceptance-record` refuses before contact or fixture changes until selected recording
-is delivered in [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449). Historical origins grant
+Every `pdm run acceptance-record` invocation refuses before contact or fixture changes until
+selected recording is delivered in [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449). Historical origins grant
 no execution permission. Existing recordings and derivation inputs are preserved; their
 inventory and statuses remain checked offline.
 
