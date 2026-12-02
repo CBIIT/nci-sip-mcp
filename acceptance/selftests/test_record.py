@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 
+import pytest
 import yaml
 from http_receiver import WireReceiver
 
@@ -63,7 +64,8 @@ def write_manifest(tmp_path, section):
     (tmp_path / "manifest.yaml").write_text(yaml.safe_dump(section), encoding="utf-8")
 
 
-def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path):
+@pytest.mark.parametrize("invocation", ["default", "fixtures", "help"])
+def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path, invocation):
     reply = json.dumps(PINNED).encode()
     release_reply = f"HTTP/1.1 200 OK\r\nContent-Length: {len(reply)}\r\n\r\n".encode() + reply
     with WireReceiver([release_reply]) as receiver:
@@ -71,8 +73,13 @@ def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path):
         section["surfaces"] = {"evs": receiver.origin}
         write_manifest(tmp_path, section)
         before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+        arguments = {
+            "default": [],
+            "fixtures": ["--fixtures", str(tmp_path)],
+            "help": ["--help"],
+        }[invocation]
         result = subprocess.run(  # noqa: S603 - fixed CLI, owned fixture directory and loopback.
-            [sys.executable, "-m", "nci_sip_acceptance.record", "--fixtures", str(tmp_path)],
+            [sys.executable, "-m", "nci_sip_acceptance.record", *arguments],
             capture_output=True,
             text=True,
             timeout=30,
