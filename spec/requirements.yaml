@@ -270,7 +270,7 @@ search_data_elements-1:
 search_data_elements-2:
   statement: Filters by context, workflow status, registration status and value-domain type apply. The platform's search form names no parameter for them yet (OP-C03), a platform dependency (A9.3).
   basis: [search_data_elements, A9.3]
-  planned: "#42"
+  planned: "#698"
 match_data_elements-1:
   statement: Matches are scored and rule-attributed, at most matchLimit for an entity; modelVariant and similarityThreshold are refused as an invalid request, never ignored; more entities than the tool's maximum is an invalid request; a platform slower than the match timeout is a timeout error, never an empty result.
   basis: [match_data_elements, data_element_match, A5.2, A2.5]
