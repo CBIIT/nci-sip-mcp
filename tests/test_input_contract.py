@@ -367,7 +367,7 @@ class InputContractTest(ServerFixture):
                 )
 
     def test_hierarchy_continuations_keep_the_shared_request_bound(self):
-        width = 10_001
+        width = 9_951
         self.context.evs = EVSClient(
             "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
         )
@@ -404,7 +404,7 @@ class InputContractTest(ServerFixture):
                 direction="child",
                 depth=1,
                 limit=1,
-                cursor=reposition(first["nextCursor"], 1_000_000),
+                cursor=reposition(first["nextCursor"], 9_949),
             )
         self.assertTrue(failed)
         self.assertEqual(result["error"]["code"], "bound_exceeded")
