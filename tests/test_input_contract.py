@@ -172,6 +172,7 @@ class InputContractTest(ServerFixture):
                     failed, result = self.call("get_concept", code="C3262")
                 self.assertTrue(failed)
                 self.assertEqual(result["error"]["details"]["retryAfter"], value)
+                self.assertNotIn("Retry timing is unavailable", result["error"]["message"])
 
     def test_hierarchy_continuations_keep_the_shared_request_bound(self):
         width = 10_001
@@ -286,7 +287,7 @@ class InputContractTest(ServerFixture):
             if method == "get_concepts_by_codes"
             for code in codes
         ]
-        self.assertNotIn(returned_text, requested_codes)
+        self.assertEqual(requested_codes, ["C3262"])
         self.assertNotIn(returned_text, result["error"]["message"])
 
         self.evs.concepts["C3262"]["children"] = original

@@ -125,6 +125,21 @@ class TerminologyContentTest(ServerFixture):
         self.assertNotIn("error", result)
         return result
 
+    def test_non_string_codes_are_invalid_before_platform_access(self):
+        # Given a programmatic caller, invalid types must not become platform requests.
+        for code in (None, 17, [], {}):
+            with self.subTest(code=code):
+                result = invoke(
+                    self.context,
+                    "get_concept",
+                    terminology="other",
+                    release="old",
+                    code=code,
+                )
+                self.assertEqual(result["error"]["code"], "invalid_request")
+                self.assertEqual(result["error"]["details"]["parameter"], "code")
+        self.assertEqual(self.evs.calls, [])
+
     def test_lookup_preserves_the_requested_terminology_release_and_upstream_attribution(self):
         result = self.content("get_concept")
         self.assertEqual((result["code"], result["terminology"]), ("8001/3", "other"))
