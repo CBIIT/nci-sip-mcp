@@ -257,7 +257,7 @@ def _target_code(edge_type: str, item: dict[str, Any], *, terminology: str) -> s
     # `code` is that of the relationship.
     target_key = "code" if EDGE_KINDS[edge_type].hierarchy else "relatedCode"
     target = item.get(target_key)
-    if not isinstance(target, str) or not target:
+    if not isinstance(target, str):
         raise EVSResponseError(f"EVS returned a {edge_type} relation without a {target_key}")
     try:
         return validate_concept_code(target, terminology)
