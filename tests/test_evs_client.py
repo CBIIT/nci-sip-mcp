@@ -8,7 +8,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
-from fakes import concept, release
+from fakes import FakeResponse, concept, release
 from nci_sip_mcp.errors import PlatformError
 from nci_sip_mcp.evs import EVSClient, EVSNotFoundError, EVSResponseError, concept_path
 from nci_sip_mcp.http_client import (
@@ -18,32 +18,6 @@ from nci_sip_mcp.http_client import (
     UpstreamUnavailableError,
 )
 from nci_sip_mcp.traffic_identity import product_user_agent
-
-
-class FakeResponse:
-    def __init__(self, payload, headers=None):
-        self.payload = payload
-        # Header names are case-insensitive, as on a real response.
-        self.status = 200
-        self.headers = Message()
-        for name, value in (headers or {}).items():
-            self.headers[name] = value
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return False
-
-    def read(self, limit):
-        if isinstance(self.payload, Exception):
-            raise self.payload
-        return self.payload[:limit]
-
-    def read1(self, limit):
-        payload = self.read(limit)
-        self.payload = self.payload[len(payload) :]
-        return payload
 
 
 def http_error(status, body=b""):

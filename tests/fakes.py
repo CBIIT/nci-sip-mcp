@@ -5,6 +5,7 @@ import json
 import logging
 from contextlib import contextmanager
 from copy import deepcopy
+from email.message import Message
 from urllib.parse import urlencode
 
 from nci_sip_mcp.audit import JsonFormatter
@@ -13,6 +14,32 @@ from nci_sip_mcp.evs import INDEX_INCLUDE, LOOKUP_INCLUDE, EVSNotFoundError, ver
 from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 from nci_sip_mcp.traffic_identity import product_user_agent
+
+
+class FakeResponse:
+    def __init__(self, payload, headers=None):
+        self.payload = payload
+        # Header names are case-insensitive, as on a real response.
+        self.status = 200
+        self.headers = Message()
+        for name, value in (headers or {}).items():
+            self.headers[name] = value
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, limit):
+        if isinstance(self.payload, Exception):
+            raise self.payload
+        return self.payload[:limit]
+
+    def read1(self, limit):
+        payload = self.read(limit)
+        self.payload = self.payload[len(payload) :]
+        return payload
 
 
 class FakeIndex:

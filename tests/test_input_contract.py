@@ -8,12 +8,11 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlsplit
 
-from fakes import concept, data_element, terminology_row
+from fakes import FakeResponse, concept, data_element, terminology_row
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 from test_search_paging import reposition
 from test_server import ServerFixture
 
