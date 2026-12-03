@@ -1,8 +1,10 @@
 # WxMCPServer desk assessment
 
 **Owner decision: defer runtime integration and adoption; retain direct MCP.**
-[#181](https://github.com/CBIIT/nci-si-mcp/issues/181) remains open in the Cloud One wxMCP evaluation milestone; the
-[deferral and research strategy](deferred-capabilities.md) records the entry criteria. This is a source-based assessment,
+[#181](https://github.com/CBIIT/nci-sip-mcp/issues/181) is closed: the desk assessment is delivered
+and no consumer requires hosted wxMCP work. Reopen when a consumer needs it and hosted access
+and scope are approved. The [deferral and research strategy](deferred-capabilities.md) records
+the entry criteria. This is a source-based assessment,
 not a deployed gateway test, certification or judgment about every IBM offering.
 
 The Semantic Infrastructure (SI) team proposed examining wxMCP. Their proposed server was

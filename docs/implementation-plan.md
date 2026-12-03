@@ -589,7 +589,8 @@ no expected acceptance outcomes and does not approve the separate furnished base
 
 After the 8 October 2026 deferral, #180 was closed as not planned: no demonstrated client need
 justifies server-side generation. Reopening requires a demonstrated need clients cannot meet
-and an approved A9.2 amendment. #181 remains open in the Cloud One wxMCP evaluation milestone;
-runtime/adoption work is still deferred. The [research strategy](deferred-capabilities.md)
+and an approved A9.2 amendment. #181 is closed: the desk assessment is delivered and no consumer
+requires hosted wxMCP work. Reopen when a consumer needs it and hosted access and scope are approved.
+The [research strategy](deferred-capabilities.md)
 records re-entry decisions. The [Phase 6 assurance record](phase-6-assurance.md) covers the
 delivered scope; the Phase 6 release shipped neither capability.

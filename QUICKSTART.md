@@ -77,9 +77,9 @@ reject an explicitly supplied origin.
 [caller permissions](docs/caller-permissions.md); governed HTTP uses `NCI_SIP_HTTP_AUTH_MODE`
 and `NCI_SIP_HTTP_AUTH_FACTORY` for an approved [authentication/policy integration](docs/governed-http.md).
 These inbound/tool controls are not a universal outbound-environment policy. Current settings
-and credentials neither enforce nor lift the access policy. Named environment isolation
-and pre-send request safeguards are scheduled in [#447](https://github.com/CBIIT/nci-sip-mcp/issues/447)
-and [#448](https://github.com/CBIIT/nci-sip-mcp/issues/448); they are not implemented here.
+and credentials neither enforce nor lift the access policy. The acceptance harness implements
+[named live environments](acceptance/README.md#managed-live-environments); safeguards for its
+live preparation and remaining native runner paths remain [#480](https://github.com/CBIIT/nci-sip-mcp/issues/480).
 [Deployment egress controls](docs/container.md#gateway-controls-and-outbound-access) remain
 an operator responsibility, not a guarantee supplied by selecting a profile or URL.
 

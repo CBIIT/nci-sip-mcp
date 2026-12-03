@@ -47,7 +47,7 @@ are not execution permission. Fixture validation and local crafting remain avail
 Local live acceptance requires `NCI_SIP_ACCEPTANCE_ENVIRONMENT=evs-only`, selecting the reviewed
 `fixtures/environments.yaml` policy. Historical manifest origins grant no permission. Only EVS
 REST/FHIR are enabled; caDSR (including anonymous/FTP/contracts), SSIS and SPARQL stay blocked.
-A caDSR-enabled map needs #448's reviewed bounded reader and separate access approval. These
+A caDSR-enabled map needs #480's reviewed bounded reader and separate access approval. These
 settings grant no upstream access and do not enable the disabled live workflow.
 
 Managed live execution requires the furnished `.venv`, isolated CLI and unified profile, with
@@ -441,7 +441,7 @@ All 991 fixture outcomes remain passing. The stored scheduled-main observation s
 
 `Acceptance (live)` (`.github/workflows/acceptance-live.yml`) remains disabled. Its retained
 schedule/dispatch configuration and credential forwarding are not a current execution plan.
-A reviewed workflow transition and the #448 prerequisites are required before enabling any
+A reviewed workflow transition and the #480 prerequisites are required before enabling any
 live run. Offline fixture verification and stored historical live evidence remain separate;
 no scheduled refresh or automatic wake-up is implied.
 

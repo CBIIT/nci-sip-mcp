@@ -171,7 +171,7 @@ I/O guarantees. The `on_request` observer is not an enforcement boundary.
 Explicit authorization, shared accounting and owned-run supervision are described below.
 `nci_sip_acceptance.request_transport.ControlledHttpPolicy` composes them for explicitly
 cooperating diagnostic callers. Furnished harness,
-prepare, selected stdio benchmark and direct-citation adoption remains #448, recorder adoption #449. This extension
+prepare, selected stdio benchmark and direct-citation adoption remains #480, recorder adoption #449. This extension
 activates no furnished caller or live access and changes no native/benchmark report schema.
 
 ### Explicit controlled HTTP transport
@@ -232,7 +232,7 @@ keep them and the binding out of public reports.
 These values alone enforce no budget; explicit shared accounting is described below.
 Supervision/summaries are explicit opt-ins below; the
 [controlled HTTP transport](#explicit-controlled-http-transport) uses these APIs.
-Furnished caller adoption remains #448/#449. No furnished caller or live access is activated.
+Furnished caller adoption remains #480/#449. No furnished caller or live access is activated.
 
 `ExactRequestFamily(grant, correlation=False)` optionally permits validated correlation
 metadata while keeping the declared method, URL, other headers, body and credential destination
@@ -258,7 +258,7 @@ Display version and pinned path remain distinct. Repeat selection still spends d
 conflicts close admission and retain the first selection. Missing/corrupt state fails closed
 without migration or reset. The explicitly guarded single native node is described in the
 [acceptance guide](acceptance/README.md#bounded-serial-execution); other caller adoption
-remains #448/#449.
+remains #480/#449.
 
 ### Explicit shared request accounting
 

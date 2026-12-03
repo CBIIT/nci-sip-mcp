@@ -1,4 +1,4 @@
-# Explicit finite forms only; furnished caller adoption remains #448.
+# Explicit finite forms only; furnished caller adoption remains #480.
 version: 1
 correlation: true
 channels: [monthly, weekly]

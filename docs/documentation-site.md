@@ -1,7 +1,8 @@
 # Public documentation website
 
-The website presents the repository's existing documentation, behavioral stories and Mermaid
-diagrams as a searchable static site. It is public, requires no account, and has no connection
+The [public website](https://cbiit.github.io/nci-sip-mcp/) presents the repository's existing
+documentation, behavioral stories and Mermaid diagrams as a searchable static site. It is
+public, requires no account, and has no connection
 to the MCP process or an operational results store. Local use requires no institutional login.
 
 ## Build and preview

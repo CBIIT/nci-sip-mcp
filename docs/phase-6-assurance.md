@@ -4,8 +4,9 @@ This record covers portable caller permissions, required HTTP integration and of
 mechanics. It is not production identity, live caDSR, actual-model or IBM-runtime certification.
 Following the original [Backlog deferral](deferred-capabilities.md), #180 is closed as not
 planned because no unmet client need justifies server-side generation; reopening requires a
-demonstrated need clients cannot meet and an approved A9.2 amendment. #181 remains open in
-the Cloud One evaluation milestone with runtime/adoption deferred. Their absence does not
+demonstrated need clients cannot meet and an approved A9.2 amendment. #181 is closed: the desk
+assessment is delivered and no consumer requires hosted wxMCP work. Reopen when a consumer needs
+it and hosted access and scope are approved. Their absence does not
 suppress any mandatory security requirement.
 
 ## Delivered behavior and executable evidence

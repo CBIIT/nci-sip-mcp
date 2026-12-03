@@ -21,7 +21,7 @@ implementation to migrate. Its single deployable and semantic core are retained.
 | Authentication, authorization and audit | SDK authentication and policy, required HTTP entry point, `audit.py` | Portable implementation in #177/#178; production identity remains deferred/off. |
 | Focused MCP addresses | One `/mcp` address | D4 retains one address. No aliases without a demonstrated consumer need and decision. |
 | `ask(question)` planner | Deterministic workflows and client prompt templates | Closed as not planned (#180): no demonstrated unmet client need. Reopen for a need clients cannot meet plus an approved A9.2 amendment; [research strategy](../deferred-capabilities.md) retains the gates. #179 supplies fixture mechanics only. |
-| wxMCP integration | Direct MCP is the conformance reference | [Versioned desk assessment](../wxmcp-assessment.md) in #181; runtime/adoption work deferred to the Cloud One evaluation milestone; runtime checks unexecuted. |
+| wxMCP integration | Direct MCP is the conformance reference | [Versioned desk assessment](../wxmcp-assessment.md) delivered; #181 is closed because no consumer requires hosted wxMCP work. Reopen when a consumer needs it and hosted access and scope are approved; runtime checks unexecuted. |
 | Protocol DB | No implemented client or published contract used here | Deferred until contracts, access and scope exist. |
 
 ## Approved portable decisions
@@ -92,7 +92,7 @@ silently. Test principal ownership independently of successful load-balancer rou
 | Production identity and hosting | Deferred/off under D4 | Approved issuer/audience, capability mapping, revocation freshness, proxy/network boundary, operator inputs and live integration evidence; security owner decision. |
 | Model/provider and transcript policy | Deferred/off under D5 | Approved model revision, spend and permitted data classes for the entire transcript: caller values, retrieved/licensed metadata, tool results and traces; retention, region, training use and egress policy. |
 | Server-side generated capability | Closed as not planned (#180): no demonstrated unmet client need; absent |  #180 reopens only for demonstrated need clients cannot meet and an approved A9.2 amendment; #179 unmet-need evidence, explicit A9.2 written amendment naming capability and owner, output schema and M1.4 annotation decision, then #180 paired shipping evidence and owner decision. |
-| wxMCP experiment/adoption | Cloud One evaluation milestone (#181), runtime/adoption deferred; desk assessment delivered |  Version-specific feasibility and approved effort/spend limits before hosted/adapter work; adoption separately scoped. No license purchase or infrastructure provisioning. |
+| wxMCP experiment/adoption | #181 closed; desk assessment delivered. Reopen when a consumer needs hosted work and hosted access and scope are approved. |  Version-specific feasibility and approved effort/spend limits before hosted/adapter work; adoption separately scoped. No license purchase or infrastructure provisioning. |
 
 Generated explanations are not a platform capability under current A9.2. A future amendment
 must leave retrieved evidence unchanged and clearly separate generation from retrieval. Any ask
