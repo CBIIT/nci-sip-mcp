@@ -754,7 +754,7 @@ class HttpClient:
             message = with_next_step(
                 message, f"The host name did not resolve; {self.unresolved_hint}."
             )
-        if failure.retry_after is not None and "retryAfter" not in last_http:
+        if failure.retry_after and "retryAfter" not in last_http:
             message = with_next_step(
                 message,
                 "Retry timing is unavailable. Repeat the original call "

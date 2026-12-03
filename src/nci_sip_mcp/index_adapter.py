@@ -4,12 +4,14 @@ import logging
 from typing import Any
 
 from ncit_index.embeddings import EmbeddingProvider
+from ncit_index.errors import IndexReleaseError
 from ncit_index.index import LocalIndex
 from ncit_index.records import IndexManifest as StoredManifest
 
 from .audit import emit
+from .errors import PlatformError
 from .models import IndexManifest, NcitConcept, SearchHit, Truncation
-from .validation import MAX_INDEX_SEARCH_LIMIT, validate_search
+from .validation import MAX_INDEX_SEARCH_LIMIT, release_value, validate_search
 
 # Events an operator must act on, not just read.
 _WARNING_EVENTS = frozenset(
@@ -29,6 +31,27 @@ def index_event(name: str, details: dict[str, Any]) -> None:
 
 def manifest_record(manifest: StoredManifest) -> IndexManifest:
     return IndexManifest(**manifest.to_dict())
+
+
+def index_release_error(requested: str, served: object) -> PlatformError:
+    """Apply the MCP detail contract without adding MCP dependencies to the index package."""
+    version = release_value(served)
+    if version is None:
+        return PlatformError(
+            "release_mismatch",
+            "Stored release data is unavailable. Use resolve_release for the current EVS "
+            "release, not the stored content's release. Rebuild and activate the index.",
+            requested=requested,
+            source="index",
+        )
+    return PlatformError(
+        "release_mismatch",
+        "The index holds another release. Build the requested release with index-build "
+        "and activate its passing build with index-activate.",
+        requested=requested,
+        served=[version],
+        source="index",
+    )
 
 
 def results_truncation(scored: int, limit: int) -> Truncation:
@@ -75,16 +98,21 @@ class LocalIndexAdapter:
         retired_status: str | None = None,
     ) -> tuple[list[SearchHit], int, IndexManifest]:
         query, limit, mode = validate_search(query, limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
-        hits, total, manifest = self.local.search_page(
-            query,
-            embedding_provider,
-            limit,
-            mode,
-            requested_release=requested_release,
-            offset=offset,
-            build_id=build_id,
-            retired_status=retired_status,
-        )
+        try:
+            hits, total, manifest = self.local.search_page(
+                query,
+                embedding_provider,
+                limit,
+                mode,
+                requested_release=requested_release,
+                offset=offset,
+                build_id=build_id,
+                retired_status=retired_status,
+            )
+        except IndexReleaseError as error:
+            raise index_release_error(
+                error.details["requested"], error.details["served"][0]
+            ) from None
         return (
             [
                 SearchHit(

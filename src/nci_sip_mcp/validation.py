@@ -114,6 +114,13 @@ def validate_identifier(value: object, pattern: str, parameter: str) -> str:
     return value
 
 
+def release_value(value: object) -> str | None:
+    """A release-form value for a declared error detail, without coercion or inference."""
+    if isinstance(value, str) and re.fullmatch(RELEASE_FORM, value) is not None:
+        return value
+    return None
+
+
 def validate_concept_code(code: object, terminology: str) -> str:
     if terminology == "ncit":
         return validate_identifier(code, NCIT_CODE_FORM, "code")

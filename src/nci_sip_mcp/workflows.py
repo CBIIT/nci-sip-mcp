@@ -123,7 +123,9 @@ def _gdc_hop(context: Context, selected: ReleaseContext, code: str) -> list[dict
     source, provenance = seam.gdc_provenance(context, selected)
     result: list[dict[str, Any]] = []
     for rows, _ in seam.gdc_pages(context, code):
-        result.extend(seam.gdc_values(rows, code, source, provenance))
+        result.extend(
+            seam.gdc_values(rows, code, source, provenance, redact=context.evs.http._redact)
+        )
         if len(result) > seam.MAX_RESULTS:
             return result[: seam.MAX_RESULTS + 1]
         # Checked again before the generator fetches the next page.

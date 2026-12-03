@@ -229,7 +229,7 @@ class FakeEVS:
             if self.catalogues is None
             else self.catalogues[kind]
         )
-        verify_content(rows, release)
+        verify_content(rows, release, redact=str)
         return rows
 
     def get_terminologies(self, terminology=None, *, latest=False, tag=None):
@@ -250,7 +250,7 @@ class FakeEVS:
         if code not in self.concepts:
             raise EVSNotFoundError(f"{code} not found")
         raw = self._concept(code, include)
-        verify_content([raw], release)
+        verify_content([raw], release, redact=str)
         return raw
 
     def get_concepts_by_codes(self, codes, release, include=INDEX_INCLUDE):
@@ -260,7 +260,7 @@ class FakeEVS:
         known = [
             self._concept(code, include) for code in dict.fromkeys(codes) if code in self.concepts
         ]
-        verify_content(known, release)
+        verify_content(known, release, redact=str)
         return known[1:] + known[:1]
 
     def get_descendants(self, code, max_level, release):

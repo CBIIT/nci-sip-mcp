@@ -18,15 +18,15 @@ class EVSTest(unittest.TestCase):
         self.assertEqual(object_list({}, "children"), [])
 
     def test_verify_release_accepts_only_the_requested_release(self):
-        verify_release([], "26.06e")
-        verify_release([{"version": "26.06e"}, {"version": "26.06e"}], "26.06e")
+        verify_release([], "26.06e", redact=str)
+        verify_release([{"version": "26.06e"}, {"version": "26.06e"}], "26.06e", redact=str)
         for concepts, served in (
             ([{"version": "26.07a"}], ["26.07a"]),
             ([{"version": "26.06e"}, {}], None),
             ([{"version": "26.06e"}, {"version": "26.05d"}], ["26.05d"]),
         ):
             with self.subTest(concepts=concepts), self.assertRaises(EVSResponseError) as raised:
-                verify_release(concepts, "26.06e")
+                verify_release(concepts, "26.06e", redact=str)
             self.assertEqual(
                 str(raised.exception),
                 "EVS served content of another release than the one requested"

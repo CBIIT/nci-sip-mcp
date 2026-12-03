@@ -16,7 +16,7 @@ from .models import NcitConcept, utc_now_iso
 from .request_policy import (
     LICENSE_KEY_HEADER as LICENSE_KEY_HEADER,  # noqa: PLC0414 - public export.
 )
-from .validation import RELEASE_FORM, RelationshipKind, validate_text_target
+from .validation import RelationshipKind, release_value, validate_text_target
 
 if TYPE_CHECKING:
     from .release import ReleaseContext
@@ -123,19 +123,11 @@ def _empty_terminologies(data: Any) -> str | None:
     return "EVS listed no terminologies" if data == [] else None
 
 
-def _release_value(value: object, redact: Callable[[str], str] | None) -> str | None:
-    if not isinstance(value, str) or re.fullmatch(RELEASE_FORM, value) is None:
-        return None
-    if redact is not None and redact(value) != value:
-        return None
-    return value
-
-
 def verify_release(
     concepts: Iterable[dict[str, Any]],
     release_version: str,
     *,
-    redact: Callable[[str], str] | None = None,
+    redact: Callable[[str], str],
 ) -> None:
     """Fail unless every concept payload was served from the release that was requested."""
 
@@ -145,8 +137,8 @@ def verify_release(
         value = raw.get("version")
         if value == release_version:
             continue
-        version = _release_value(value, redact)
-        if version is None:
+        version = release_value(value)
+        if version is None or redact(version) != version:
             unavailable = True
         else:
             served.add(version)
@@ -170,7 +162,7 @@ def verify_content(
     concepts: list[dict[str, Any]],
     release: ReleaseContext,
     *,
-    redact: Callable[[str], str] | None = None,
+    redact: Callable[[str], str],
 ) -> None:
     """Check self-described concept content against the call's pinned identity."""
 
@@ -508,7 +500,7 @@ def _verify_path(
     code: str,
     release: ReleaseContext,
     *,
-    redact: Callable[[str], str] | None = None,
+    redact: Callable[[str], str],
 ) -> None:
     codes = [raw.get("code") for raw in path]
     if codes[:1] != [code]:
@@ -525,7 +517,7 @@ def _verify_history_row(
     code: str,
     release: ReleaseContext,
     *,
-    redact: Callable[[str], str] | None = None,
+    redact: Callable[[str], str],
 ) -> None:
     if row.get("code") != code:
         raise EVSResponseError(

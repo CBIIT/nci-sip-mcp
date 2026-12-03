@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from typing import Annotated, Any, NoReturn
 
@@ -42,6 +42,7 @@ from .validation import (
     CrossDomainTerminology,
     UnresolvedConceptReason,
     bounded,
+    release_value,
     validate_identifier,
 )
 
@@ -102,11 +103,20 @@ def _verify_graph_release(graphs: list[GraphIdentity], selected: ReleaseContext)
             source=NCIT_GRAPH,
         )
     if ncit["version"] != selected.version:
+        version = release_value(ncit["version"])
+        if version is None:
+            raise PlatformError(
+                "release_mismatch",
+                "Served release data is unavailable. Use resolve_release for the current EVS "
+                "release, not the failed graph's release; ask the provider to check the graph.",
+                requested=selected.version,
+                source=NCIT_GRAPH,
+            )
         raise PlatformError(
             "release_mismatch",
             "Shared SI has another NCIt release. Use its release or wait for a graph update.",
             requested=selected.version,
-            served=[ncit["version"]],
+            served=[version],
             source=NCIT_GRAPH,
         )
 
@@ -544,7 +554,11 @@ def _gdc_rows(context: Context, code: str) -> list[dict[str, Any]]:
 
 
 def _gdc_value(
-    row: dict[str, Any], source: dict[str, str], provenance: dict[str, Any]
+    row: dict[str, Any],
+    source: dict[str, str],
+    provenance: dict[str, Any],
+    *,
+    redact: Callable[[str], str],
 ) -> dict[str, Any]:
     if (
         row.get("mapsetCode") != source["mapset"]
@@ -552,7 +566,9 @@ def _gdc_value(
         or row.get("target") != "GDC"
     ):
         _malformed("GDC map identity", "evs")
-    verify_release([{"version": row.get("sourceTerminologyVersion")}], source["version"])
+    verify_release(
+        [{"version": row.get("sourceTerminologyVersion")}], source["version"], redact=redact
+    )
     for key in ("targetName", "targetCode"):
         if not isinstance(row.get(key), str):
             _malformed("GDC stored value", "evs")
@@ -567,16 +583,23 @@ def _gdc_value(
 
 def _gdc(context: Context, selected: ReleaseContext, code: str) -> dict[str, Any]:
     source, provenance = gdc_provenance(context, selected)
-    values = gdc_values(_gdc_rows(context, code), code, source, provenance)
+    values = gdc_values(
+        _gdc_rows(context, code), code, source, provenance, redact=context.evs.http._redact
+    )
     return _stored_result(values, [source], True, provenance)
 
 
 def gdc_values(
-    rows: list[dict[str, Any]], code: str, source: dict[str, str], provenance: dict[str, Any]
+    rows: list[dict[str, Any]],
+    code: str,
+    source: dict[str, str],
+    provenance: dict[str, Any],
+    *,
+    redact: Callable[[str], str],
 ) -> list[dict[str, Any]]:
     """Preserve verified exact-code mappings, never substring matches from term search."""
     return [
-        _gdc_value(row, source, provenance)
+        _gdc_value(row, source, provenance, redact=redact)
         for row in rows
         if _identifier(row.get("sourceCode"), NCIT_CODE_FORM, "GDC source code", "evs") == code
     ]
