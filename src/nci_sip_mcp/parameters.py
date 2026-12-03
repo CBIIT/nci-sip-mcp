@@ -68,6 +68,11 @@ Code = Annotated[
         "Unusable concept identifiers are refused before platform access."
     ),
 ]
+RELEASE_DETAIL_GUIDANCE = (
+    "When served release data is unavailable, resolve_release returns current "
+    "release information, not the state of the failed response."
+)
+
 Release = Annotated[
     str | None,
     Described(
@@ -76,9 +81,7 @@ Release = Annotated[
         "channel, kept for stateful handshake HTTP sessions and stdio connections. "
         "Sessionless 2026-07-28 HTTP resolves per call, even in stateful mode; "
         "pass the release from the first result's provenance to keep it stable. "
-        "Other terminologies need it. When served release data is unavailable, "
-        "resolve_release returns current release information, not the state "
-        "of the failed response.",
+        "Other terminologies need it. " + RELEASE_DETAIL_GUIDANCE,
         pattern=RELEASE_FORM,
     ),
 ]
@@ -90,8 +93,7 @@ NcitRelease = Annotated[
         "and stdio connections. "
         "Sessionless 2026-07-28 HTTP resolves per call, even in stateful mode; "
         "pass the release from the first result's provenance to keep it stable. "
-        "When served release data is unavailable, resolve_release returns current "
-        "release information, not the state of the failed response.",
+        + RELEASE_DETAIL_GUIDANCE,
         pattern=RELEASE_FORM,
     ),
 ]

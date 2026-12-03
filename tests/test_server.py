@@ -365,6 +365,20 @@ class ServerTest(ServerFixture):
             self.assertNotIn("\n\n", first.group(1), name)
             self.assertIsNone(banned.search(first.group(1)), (name, first.group(1)))
 
+    def test_all_tools_publish_the_shared_error_guidance_once(self, _):
+        tools = self.session(lambda client: client.list_tools()).tools
+        relationship = (
+            "If an operation cannot use returned relationship data, it reports "
+            "upstream_unavailable; retry or ask the operator to check the platform."
+        )
+        retry = (
+            "If retry timing is unavailable, upstream_unavailable supplies no wait interval; "
+            "repeat the original call for updated server guidance."
+        )
+        for tool in tools:
+            self.assertEqual(tool.description.count(relationship), 1, tool.name)
+            self.assertEqual(tool.description.count(retry), 1, tool.name)
+
     def test_descriptions_name_only_documented_workflow_and_error_steps(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
 

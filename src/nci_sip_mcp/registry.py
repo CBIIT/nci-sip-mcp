@@ -127,6 +127,12 @@ class ToolSpec:
         if self.deadline:
             description += "\n\n" + deadline_description(DEFAULT_CALL_DEADLINE_SECONDS)
             description += "\n" + text_limit_description()
+        description += (
+            "\n\nIf an operation cannot use returned relationship data, it reports "
+            "upstream_unavailable; retry or ask the operator to check the platform. "
+            "If retry timing is unavailable, upstream_unavailable supplies no wait interval; "
+            "repeat the original call for updated server guidance."
+        )
         return description
 
     @property

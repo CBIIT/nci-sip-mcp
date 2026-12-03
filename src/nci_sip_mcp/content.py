@@ -126,9 +126,7 @@ def get_concept(
     them, and provenance naming the verified release.
 
     not_found when the code is absent; release_not_available when the release is not served;
-    upstream_unavailable when EVS cannot answer. If served release data is unavailable,
-    release_mismatch names resolve_release for current state, not the failed response's state.
-    An error with unavailable retry timing may be repeated; it supplies no wait interval.
+    upstream_unavailable when EVS cannot answer.
     """
     code = validate_concept_code(code, terminology)
     sections, upstream = _includes(include)
@@ -779,7 +777,6 @@ def get_concept_hierarchy(
     release_not_available when a stateful handshake HTTP session's or stdio connection's pinned
     release was (start a new session or name a release); not_found for an unknown code.
     Sessionless 2026-07-28 HTTP resolves omitted releases per call.
-    Unusable relationship data is upstream_unavailable; retry or ask the operator to check EVS.
     """
     code = validate_concept_code(code, terminology)
     validate_choice(direction, get_args(HierarchyDirection), "direction")
@@ -965,7 +962,6 @@ def get_concept_neighborhood(
     internal_error with details.missingCodes when configured exclusion codes are missing from
     the role and association catalogues (no graph is returned); bound_exceeded before any graph
     exists when the request limit is spent; not_found for an unknown code.
-    Unusable relationship data is upstream_unavailable; retry or ask the operator to check EVS.
     """
     code = validate_concept_code(code, terminology)
     selected_kinds = _kinds(kinds)
