@@ -63,7 +63,10 @@ Terminology = Annotated[
 ]
 Code = Annotated[
     str,
-    Described("Code of the concept in that terminology, for example C3262 for NCIt."),
+    Described(
+        "Code of the concept in that terminology, for example C3262 for NCIt. "
+        "Unusable concept identifiers are refused before platform access."
+    ),
 ]
 Release = Annotated[
     str | None,

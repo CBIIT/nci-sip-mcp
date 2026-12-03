@@ -251,15 +251,13 @@ def _relationship(edge_type: str, item: dict[str, Any]) -> dict[str, str]:
     return relationship | ({"code": str(code)} if code else {})
 
 
-def _target_code(code: str, edge_type: str, item: dict[str, Any]) -> str:
+def _target_code(edge_type: str, item: dict[str, Any]) -> str:
     # A role or association item names its target in `relatedCode`; its own
     # `code` is that of the relationship.
     target_key = "code" if EDGE_KINDS[edge_type].hierarchy else "relatedCode"
     target = str(item.get(target_key) or "")
     if not target:
-        raise EVSResponseError(
-            f"EVS returned a {edge_type} relation of {code} without a {target_key}"
-        )
+        raise EVSResponseError(f"EVS returned a {edge_type} relation without a {target_key}")
     return target
 
 
@@ -278,7 +276,7 @@ def _edge(
 ) -> TraversalEdge:
     """Build the edge that a relation item of concept `code` stands for."""
 
-    target = _target_code(code, edge_type, item)
+    target = _target_code(edge_type, item)
     name_key = "name" if EDGE_KINDS[edge_type].hierarchy else "relatedName"
     return TraversalEdge(
         source_code=code,
@@ -292,14 +290,12 @@ def _edge(
 
 
 def _missing_concepts(release: ReleaseContext, missing: list[str], depth: int) -> Exception:
-    codes = ", ".join(missing)
     if depth == 0:
+        codes = ", ".join(missing)
         return EVSNotFoundError(
             f"NCIt release {release.version} has no concept {codes}", identifiers=missing
         )
-    return EVSResponseError(
-        f"EVS relations in release {release.version} refer to {codes}, which it does not serve"
-    )
+    return EVSResponseError("EVS relations refer to concepts it does not serve")
 
 
 def _node_payloads(concepts: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -588,9 +584,9 @@ class _Walk:
     def _check_depth(self, concepts: dict[str, dict[str, Any]], kinds: list[str]) -> None:
         """Note each kind that has an unseen target one level beyond the last frontier."""
 
-        for code, kind, item in self._payload_relations(list(concepts), concepts, kinds):
+        for _source, kind, item in self._payload_relations(list(concepts), concepts, kinds):
             check_deadline()
-            target = _target_code(code, kind, item)
+            target = _target_code(kind, item)
             if (
                 target in self.nodes
                 or target in self.starts

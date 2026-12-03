@@ -2,15 +2,70 @@
 
 import json
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from fakes import concept
+from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_evs_client import FakeResponse
+from test_search_paging import reposition
 from test_server import ServerFixture
 
 
 class InputContractTest(ServerFixture):
+    def test_hierarchy_continuations_keep_the_shared_request_bound(self):
+        width = 10_001
+        self.context.evs = EVSClient(
+            "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
+        )
+        requests = []
+
+        def opened(request, _timeout):
+            requests.append(request.full_url)
+            self.assertLessEqual(len(requests), MAX_TRAVERSAL_REQUESTS)
+            parts = urlsplit(request.full_url)
+            self.assertEqual(parts.path, "/api/v1/concept/ncit_26.06e")
+            codes = parse_qs(parts.query)["list"][0].split(",")
+            rows = [
+                concept(
+                    code,
+                    active=True,
+                    children=[{"code": f"C{i}"} for i in range(2, width + 2)]
+                    if code == "C1"
+                    else [],
+                )
+                for code in codes
+            ]
+            return FakeResponse(json.dumps(rows).encode())
+
+        with patch("nci_sip_mcp.http_client._open", side_effect=opened):
+            failed, first = self.call(
+                "get_concept_hierarchy", code="C1", direction="child", depth=1, limit=1
+            )
+            self.assertFalse(failed)
+            self.assertEqual([row["code"] for row in first["nodes"]], ["C2"])
+            requests.clear()
+            failed, result = self.call(
+                "get_concept_hierarchy",
+                code="C1",
+                direction="child",
+                depth=1,
+                limit=1,
+                cursor=reposition(first["nextCursor"], 1_000_000),
+            )
+        self.assertTrue(failed)
+        self.assertEqual(result["error"]["code"], "bound_exceeded")
+        self.assertEqual(
+            result["error"]["details"],
+            {
+                "bound": "requests",
+                "limit": MAX_TRAVERSAL_REQUESTS,
+                "reached": MAX_TRAVERSAL_REQUESTS,
+            },
+        )
+        self.assertEqual(len(requests), MAX_TRAVERSAL_REQUESTS)
+
     def test_unsupported_codes_are_refused_before_upstream(self):
         self.context.evs = EVSClient(
             "https://example.invalid", max_attempts=1, user_agent=product_user_agent()

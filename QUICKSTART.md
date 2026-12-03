@@ -707,8 +707,9 @@ selection as `explicit`, `session-held` or `freshly-resolved`. Implicit NCIt cal
 
 Bounds above their maxima clamp, and invalid arguments are `invalid_request`. Live concept and
 graph reads accept any EVS terminology: NCIt codes follow their C-number form and other codes are
-encoded as one path segment. Matching header filters must be printable ASCII, and entity and value
-text is sent unchanged. The former `ncit_*` tools and `cadsr_status` are not served.
+encoded as one path segment. Unusable concept identifiers are refused before platform access.
+Matching header filters must be printable ASCII, and entity and value text is sent unchanged.
+The former `ncit_*` tools and `cadsr_status` are not served.
 
 The tools, generated from `spec/tools.yaml` by `pdm run quickstart-tools`:
 

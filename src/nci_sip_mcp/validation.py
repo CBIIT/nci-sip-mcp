@@ -114,6 +114,17 @@ def validate_identifier(value: str, pattern: str, parameter: str) -> str:
     return value
 
 
+def validate_concept_code(code: str, terminology: str) -> str:
+    if terminology == "ncit":
+        return validate_identifier(code, NCIT_CODE_FORM, "code")
+    # Keep the concept operation fixed (A7.6) without inventing a terminology's form.
+    if not isinstance(code, str) or code in {"", ".", ".."}:
+        raise InputValidationError(
+            "code must identify one concept; use a code published by the terminology", "code"
+        )
+    return code
+
+
 def validate_choice(value: str, choices: tuple[str, ...], parameter: str) -> str:
     if value not in choices:
         raise InputValidationError(f"{parameter} must be one of: {', '.join(choices)}", parameter)
