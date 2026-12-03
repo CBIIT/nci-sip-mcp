@@ -783,7 +783,7 @@ class TraversalTest(unittest.TestCase):
                     walk(client, max_depth=1, edge_types=[edge_type])
 
                 key = "relatedCode" if edge_type == "role" else "code"
-                self.assertIn(f"{edge_type} relation without a {key}", str(raised.exception))
+                self.assertIn(f"{edge_type} relation without a usable {key}", str(raised.exception))
 
     def test_nothing_unexpanded_when_everything_fits(self):
         result = walk(chain(), max_depth=3)

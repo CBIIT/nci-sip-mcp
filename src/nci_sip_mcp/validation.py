@@ -108,13 +108,13 @@ MAX_SEARCH_LIMIT = 100
 MAX_INDEX_SEARCH_LIMIT = 1000
 
 
-def validate_identifier(value: str, pattern: str, parameter: str) -> str:
+def validate_identifier(value: object, pattern: str, parameter: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise InputValidationError(f"{parameter} must match {pattern}", parameter)
     return value
 
 
-def validate_concept_code(code: str, terminology: str) -> str:
+def validate_concept_code(code: object, terminology: str) -> str:
     if terminology == "ncit":
         return validate_identifier(code, NCIT_CODE_FORM, "code")
     # Keep the concept operation fixed (A7.6) without inventing a terminology's form.
