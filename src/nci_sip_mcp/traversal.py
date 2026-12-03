@@ -43,6 +43,7 @@ from .models import (
     utc_now_iso,
 )
 from .release import ReleaseContext
+from .validation import validate_concept_code
 
 # Concepts per EVS request. Inverse relations of hub concepts run to megabytes
 # each (3.4 MB for the subset concept C116977 in release 26.09d), so walks that
@@ -251,14 +252,19 @@ def _relationship(edge_type: str, item: dict[str, Any]) -> dict[str, str]:
     return relationship | ({"code": str(code)} if code else {})
 
 
-def _target_code(edge_type: str, item: dict[str, Any]) -> str:
+def _target_code(edge_type: str, item: dict[str, Any], *, terminology: str) -> str:
     # A role or association item names its target in `relatedCode`; its own
     # `code` is that of the relationship.
     target_key = "code" if EDGE_KINDS[edge_type].hierarchy else "relatedCode"
-    target = str(item.get(target_key) or "")
-    if not target:
+    target = item.get(target_key)
+    if not isinstance(target, str) or not target:
         raise EVSResponseError(f"EVS returned a {edge_type} relation without a {target_key}")
-    return target
+    try:
+        return validate_concept_code(target, terminology)
+    except InputValidationError:
+        raise EVSResponseError(
+            f"EVS returned a {edge_type} relation without a usable {target_key}"
+        ) from None
 
 
 def _relationship_name(edge_type: str, item: dict[str, Any]) -> str:
@@ -273,10 +279,12 @@ def _edge(
     edge_type: str,
     item: dict[str, Any],
     provenance: TraversalProvenance,
+    *,
+    terminology: str,
 ) -> TraversalEdge:
     """Build the edge that a relation item of concept `code` stands for."""
 
-    target = _target_code(edge_type, item)
+    target = _target_code(edge_type, item, terminology=terminology)
     name_key = "name" if EDGE_KINDS[edge_type].hierarchy else "relatedName"
     return TraversalEdge(
         source_code=code,
@@ -586,7 +594,7 @@ class _Walk:
 
         for _source, kind, item in self._payload_relations(list(concepts), concepts, kinds):
             check_deadline()
-            target = _target_code(kind, item)
+            target = _target_code(kind, item, terminology=self.release.terminology)
             if (
                 target in self.nodes
                 or target in self.starts
@@ -764,7 +772,14 @@ class _Walk:
             provenance = self._provenance(
                 depth + 1, self._edge_uri(code, edge_type), edge_type, item
             )
-            edge = _edge(code, self.nodes[code].preferred_name, edge_type, item, provenance)
+            edge = _edge(
+                code,
+                self.nodes[code].preferred_name,
+                edge_type,
+                item,
+                provenance,
+                terminology=self.release.terminology,
+            )
             if self._add(edge):
                 reached.append(edge.target_code)
         reached.extend(self._reconcile_edges())
