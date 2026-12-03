@@ -33,7 +33,9 @@ def manifest_record(manifest: StoredManifest) -> IndexManifest:
     return IndexManifest(**manifest.to_dict())
 
 
-def index_release_error(requested: str, served: object) -> PlatformError:
+def index_release_error(
+    requested: str, served: object, *, current_channel: str | None = None
+) -> PlatformError:
     """Apply the MCP detail contract without adding MCP dependencies to the index package."""
     version = release_value(served)
     if version is None:
@@ -44,10 +46,16 @@ def index_release_error(requested: str, served: object) -> PlatformError:
             requested=requested,
             source="index",
         )
+    message = "The index holds another release. Rebuild it for the requested release."
+    if current_channel is not None:
+        message = (
+            f"The index does not hold the current {current_channel} release. Build it with "
+            "index-build and activate its passing build with index-activate, or use "
+            "live_only to read live EVS without consulting the index."
+        )
     return PlatformError(
         "release_mismatch",
-        "The index holds another release. Build the requested release with index-build "
-        "and activate its passing build with index-activate.",
+        message,
         requested=requested,
         served=[version],
         source="index",

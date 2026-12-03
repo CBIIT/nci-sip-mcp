@@ -410,7 +410,9 @@ def lookup(
     try:
         release = _release(context)
         if manifest and manifest.release_version != release.version:
-            raise index_release_error(release.version, manifest.release_version)
+            raise index_release_error(
+                release.version, manifest.release_version, current_channel=release.channel
+            )
         raw = context.evs.get_concept(code, release=release)
     except UpstreamUnavailableError as exc:
         if not cached:
