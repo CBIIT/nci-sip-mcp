@@ -326,7 +326,21 @@ class CaDSRClient:
         self, entities: list[dict[str, str]], headers: dict[str, str]
     ) -> list[dict[str, Any]]:
         response = self.match_http.post_json(VM_MATCH, entities, headers=headers)
-        return _items(response, "matchResults")
+        groups = _items(response, "matchResults")
+        envelope = response.get("apiResponse")
+        for group in groups:
+            # Classify omissions while the upstream envelope is still available.
+            if "matches" not in group and not (
+                group.get("numberOfMatches") == "0"
+                and isinstance(envelope, dict)
+                and envelope.get("type") == "S"
+            ):
+                raise PlatformError(
+                    "upstream_unavailable",
+                    "caDSR returned malformed matches. Ask the operator to check the API.",
+                    surface="cadsr",
+                )
+        return groups
 
     def get_registry_releases(self) -> list[dict[str, Any]]:
         """Only the recorded empty 404 denotes the currently unserved release listing.

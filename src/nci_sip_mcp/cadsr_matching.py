@@ -320,9 +320,9 @@ def _vm_matches(
         records._malformed("value matching groups")
     matches = []
     for row in rows:
-        if "matches" not in row:
-            records._malformed("matches")
-        matches.extend(_vm_match(match, provenance) for match in records._rows(row, "matches"))
+        # The client validates omissions against the upstream count and success envelope.
+        if "matches" in row:
+            matches.extend(_vm_match(match, provenance) for match in records._rows(row, "matches"))
     return matches
 
 
@@ -364,6 +364,11 @@ def match_value_meanings(
     matched definition, registration status and score.
     An empty or NA crosswalk means none, and an unscored match has no score. Results are
     computed from the text given.
+
+    An omitted upstream matches list means no match only with numberOfMatches exactly "0"
+    (a string) and apiResponse.type "S". Other omissions and malformed lists remain errors.
+    Unmatched values contribute no records; an all-unmatched call returns empty matches
+    with provenance. Other values' matches are retained without adding input tags.
 
     Any failure fails the call, never a partial or empty success: timeout beyond the match limit
     (45 seconds by default), upstream_unavailable, capability_unavailable for a published pin

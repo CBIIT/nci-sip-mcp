@@ -269,6 +269,9 @@ def harmonize_data_dictionary(
     Returns the columns in caller order, each with every platform match and its aligned sample
     values, plus the names that matched nothing. Results are computed from the text given.
 
+    A sample-value group without matches is empty only when vmMatch reports the string
+    numberOfMatches "0" and apiResponse.type "S"; other malformed groups still fail the call.
+
     invalid_request for bad input, before any request. Any failed request fails the whole call
     and never becomes an empty match: timeout, upstream_unavailable, capability_unavailable for
     a published pin (C-1), release_not_available for an unpublished one.
