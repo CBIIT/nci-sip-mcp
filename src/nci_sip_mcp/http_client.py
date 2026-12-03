@@ -61,6 +61,18 @@ using_request_policy = _using_request_policy
 
 logger = logging.getLogger(__name__)
 
+# The existing HTTP-date alternatives (RFC 9110 section 5.6.7), matched in full
+# for error metadata. Retry scheduling continues to use _retry_after_seconds.
+_HTTP_DAY = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)"
+_HTTP_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
+_HTTP_TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
+_HTTP_DATE = re.compile(
+    rf"(?:{_HTTP_DAY}, [0-9]{{2}} {_HTTP_MONTH} [0-9]{{4}} {_HTTP_TIME} GMT"
+    rf"|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), "
+    rf"[0-9]{{2}}-{_HTTP_MONTH}-[0-9]{{2}} {_HTTP_TIME} GMT"
+    rf"|{_HTTP_DAY} {_HTTP_MONTH} [ 0-9][0-9] {_HTTP_TIME} [0-9]{{4}})"
+)
+
 # Longest wait before a retry, whatever the backoff setting and attempt number. A platform that
 # asks for a longer wait is not asked again by this call.
 MAX_RETRY_DELAY_SECONDS = 60.0
@@ -142,9 +154,9 @@ class _Transient(Exception):  # noqa: N818 - control flow inside this module, ne
         if self.status is None:
             return {}
         details: dict[str, Any] = {"status": self.status}
-        if self.retry_after:
-            # Keep the raw header for retry timing, but never echo a credential to callers.
-            details["retryAfter"] = redact(self.retry_after)
+        retry_after = _retry_after_detail(self.retry_after, redact)
+        if retry_after is not None:
+            details["retryAfter"] = retry_after
         return details
 
 
@@ -295,6 +307,17 @@ def _retry_after_seconds(value: str | None) -> float | None:
             return None
         when = when.replace(tzinfo=UTC)
     return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+def _retry_after_detail(value: str | None, redact: Callable[[str], str]) -> str | None:
+    if not value or redact(value) != value:
+        return None
+    text = value.strip(" \t")
+    if text.isascii() and text.isdecimal():
+        return value
+    if _HTTP_DATE.fullmatch(text) and _retry_after_seconds(text) is not None:
+        return value
+    return None
 
 
 def _timed_out(failure: Exception) -> bool:
@@ -730,6 +753,12 @@ class HttpClient:
         if failure.unresolved and self.unresolved_hint:
             message = with_next_step(
                 message, f"The host name did not resolve; {self.unresolved_hint}."
+            )
+        if failure.retry_after is not None and "retryAfter" not in last_http:
+            message = with_next_step(
+                message,
+                "Retry timing is unavailable. Repeat the original call "
+                "for updated server guidance.",
             )
         return UpstreamUnavailableError(
             message, surface=self.surface, attempts=attempts, **last_http

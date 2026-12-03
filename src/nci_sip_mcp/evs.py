@@ -16,7 +16,7 @@ from .models import NcitConcept, utc_now_iso
 from .request_policy import (
     LICENSE_KEY_HEADER as LICENSE_KEY_HEADER,  # noqa: PLC0414 - public export.
 )
-from .validation import RelationshipKind, validate_text_target
+from .validation import RELEASE_FORM, RelationshipKind, validate_text_target
 
 if TYPE_CHECKING:
     from .release import ReleaseContext
@@ -123,24 +123,58 @@ def _empty_terminologies(data: Any) -> str | None:
     return "EVS listed no terminologies" if data == [] else None
 
 
-def verify_release(concepts: Iterable[dict[str, Any]], release_version: str) -> None:
+def _release_value(value: object, redact: Callable[[str], str] | None) -> str | None:
+    if not isinstance(value, str) or re.fullmatch(RELEASE_FORM, value) is None:
+        return None
+    if redact is not None and redact(value) != value:
+        return None
+    return value
+
+
+def verify_release(
+    concepts: Iterable[dict[str, Any]],
+    release_version: str,
+    *,
+    redact: Callable[[str], str] | None = None,
+) -> None:
     """Fail unless every concept payload was served from the release that was requested."""
 
-    other = {str(raw.get("version") or "unknown") for raw in concepts} - {release_version}
-    if other:
-        served = sorted(other)
+    served: set[str] = set()
+    unavailable = False
+    for raw in concepts:
+        value = raw.get("version")
+        if value == release_version:
+            continue
+        version = _release_value(value, redact)
+        if version is None:
+            unavailable = True
+        else:
+            served.add(version)
+    if unavailable:
+        raise EVSReleaseMismatchError(
+            "Served release data is unavailable. Use resolve_release for the "
+            "current release, not the release of the failed response.",
+            requested=release_version,
+            source="evs",
+        )
+    if served:
         raise EVSReleaseMismatchError(
             "EVS served content of another release than the one requested",
             requested=release_version,
-            served=served,
+            served=sorted(served),
             source="evs",
         )
 
 
-def verify_content(concepts: list[dict[str, Any]], release: ReleaseContext) -> None:
+def verify_content(
+    concepts: list[dict[str, Any]],
+    release: ReleaseContext,
+    *,
+    redact: Callable[[str], str] | None = None,
+) -> None:
     """Check self-described concept content against the call's pinned identity."""
 
-    verify_release(concepts, release.version)
+    verify_release(concepts, release.version, redact=redact)
     if any(raw.get("terminology") != release.terminology for raw in concepts):
         raise EVSResponseError("EVS returned content of another or missing terminology")
 
@@ -250,7 +284,7 @@ class EVSClient:
         data = self._get_existing("/api/v1/mapset/NCIt_Maps_To_GDC")
         if not isinstance(data, dict) or data.get("code") != "NCIt_Maps_To_GDC":
             raise EVSResponseError("EVS returned a malformed GDC mapset identity")
-        verify_release([data], release.version)
+        verify_release([data], release.version, redact=self.http._redact)
         return data
 
     def get_gdc_maps(self, code: str, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
@@ -348,7 +382,7 @@ class EVSClient:
             {"list": ",".join(code_list), "include": include},
         )
         concepts = _object_list(data, "concept list response")
-        verify_content(concepts, release)
+        verify_content(concepts, release, redact=self.http._redact)
         return concepts
 
     def get_relationship_catalogue(
@@ -360,7 +394,7 @@ class EVSClient:
             self._get_existing(catalogue_path(release.pinned_terminology, kind)),
             f"{kind} catalogue",
         )
-        verify_content(rows, release)
+        verify_content(rows, release, redact=self.http._redact)
         return rows
 
     def get_index_page(
@@ -378,7 +412,7 @@ class EVSClient:
         if type(total) is not int or total < 1:
             raise EVSResponseError("EVS index search page has no positive integer total")
         concepts = _object_list(data.get("concepts"), "index search concepts")
-        verify_content(concepts, release)
+        verify_content(concepts, release, redact=self.http._redact)
         return total, concepts
 
     def search_concepts(
@@ -406,7 +440,7 @@ class EVSClient:
         # fails the completeness check below if its page is missing.
         rows = _object_list(data.get("concepts", []), "search concepts")
         _validate_search_page(rows, total, offset, limit)
-        verify_content(rows, release)
+        verify_content(rows, release, redact=self.http._redact)
         return total, rows
 
     def get_concept(
@@ -422,7 +456,7 @@ class EVSClient:
         except EVSNotFoundError as exc:
             raise EVSNotFoundError(str(exc), identifiers=[code]) from exc
         concept = _object(data, "concept response")
-        verify_content([concept], release)
+        verify_content([concept], release, redact=self.http._redact)
         return concept
 
     def get_descendants(
@@ -452,7 +486,7 @@ class EVSClient:
             "replacement history",
         )
         for row in rows:
-            _verify_history_row(row, code, release)
+            _verify_history_row(row, code, release, redact=self.http._redact)
         return rows
 
     def get_paths_to_root(self, code: str, release: ReleaseContext) -> list[list[dict[str, Any]]]:
@@ -465,11 +499,17 @@ class EVSClient:
             raise EVSResponseError("EVS pathsToRoot was not a list")
         paths = [_object_list(path, "path to root") for path in data]
         for path in paths:
-            _verify_path(path, code, release)
+            _verify_path(path, code, release, redact=self.http._redact)
         return paths
 
 
-def _verify_path(path: list[dict[str, Any]], code: str, release: ReleaseContext) -> None:
+def _verify_path(
+    path: list[dict[str, Any]],
+    code: str,
+    release: ReleaseContext,
+    *,
+    redact: Callable[[str], str] | None = None,
+) -> None:
     codes = [raw.get("code") for raw in path]
     if codes[:1] != [code]:
         raise EVSResponseError("EVS returned a path that does not start with the requested concept")
@@ -477,15 +517,21 @@ def _verify_path(path: list[dict[str, Any]], code: str, release: ReleaseContext)
         raise EVSResponseError("EVS returned a path without concept codes")
     if len(set(codes)) != len(codes):
         raise EVSResponseError("EVS returned a cyclic path to root")
-    verify_content(path, release)
+    verify_content(path, release, redact=redact)
 
 
-def _verify_history_row(row: dict[str, Any], code: str, release: ReleaseContext) -> None:
+def _verify_history_row(
+    row: dict[str, Any],
+    code: str,
+    release: ReleaseContext,
+    *,
+    redact: Callable[[str], str] | None = None,
+) -> None:
     if row.get("code") != code:
         raise EVSResponseError(
             "EVS returned replacement history for another or missing source code"
         )
     if "version" in row:
-        verify_release([row], release.version)
+        verify_release([row], release.version, redact=redact)
     if "terminology" in row and row["terminology"] != release.terminology:
         raise EVSResponseError("EVS returned replacement history of another terminology")

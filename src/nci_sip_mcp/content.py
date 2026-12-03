@@ -126,7 +126,9 @@ def get_concept(
     them, and provenance naming the verified release.
 
     not_found when the code is absent; release_not_available when the release is not served;
-    upstream_unavailable when EVS cannot answer.
+    upstream_unavailable when EVS cannot answer. If served release data is unavailable,
+    release_mismatch names resolve_release for current state, not the failed response's state.
+    An error with unavailable retry timing may be repeated; it supplies no wait interval.
     """
     code = validate_concept_code(code, terminology)
     sections, upstream = _includes(include)

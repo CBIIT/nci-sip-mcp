@@ -170,9 +170,10 @@ def _verify_registry_pin(response: Any, requested: str | None) -> None:
         raise PlatformError(
             "release_mismatch",
             "caDSR did not confirm the requested registry release. "
+            "Served release data is unavailable. Use resolve_registry_release for "
+            "current registry state, not the state of the failed response. "
             "Retry after the platform fixes its pinning.",
             requested=requested,
-            served=[actual] if isinstance(actual, str) and actual else [],
             source="cadsr",
         )
 

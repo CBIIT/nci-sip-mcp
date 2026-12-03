@@ -402,6 +402,10 @@ def get_data_element(
 
     registryRelease is left unset today (C-1: caDSR publishes no registry release).
 
+    If served release data is unavailable, release_mismatch names resolve_registry_release
+    for current registry state, not the state of the failed response. An error with
+    unavailable retry timing may be repeated; it supplies no wait interval.
+
     Returns the data element with provenance (the registry alone for unpinned content); nested
     permissible values and schemes carry provenance. Its conceptAssociations section lists the
     concepts behind the element. Association and value-meaning concepts carry terminology

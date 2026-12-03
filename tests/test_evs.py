@@ -22,18 +22,22 @@ class EVSTest(unittest.TestCase):
         verify_release([{"version": "26.06e"}, {"version": "26.06e"}], "26.06e")
         for concepts, served in (
             ([{"version": "26.07a"}], ["26.07a"]),
-            ([{"version": "26.06e"}, {}], ["unknown"]),
+            ([{"version": "26.06e"}, {}], None),
             ([{"version": "26.06e"}, {"version": "26.05d"}], ["26.05d"]),
         ):
             with self.subTest(concepts=concepts), self.assertRaises(EVSResponseError) as raised:
                 verify_release(concepts, "26.06e")
             self.assertEqual(
                 str(raised.exception),
-                "EVS served content of another release than the one requested",
+                "EVS served content of another release than the one requested"
+                if served is not None
+                else "Served release data is unavailable. Use resolve_release for the "
+                "current release, not the release of the failed response.",
             )
             self.assertEqual(
                 raised.exception.details,
-                {"requested": "26.06e", "served": served, "source": "evs"},
+                {"requested": "26.06e", "source": "evs"}
+                | ({"served": served} if served is not None else {}),
             )
 
     def test_normalize_concept_includes_required_provenance(self):

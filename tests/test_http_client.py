@@ -716,14 +716,15 @@ class CredentialsStayOutTest(ServerTestCase):
                         "surface": "evs",
                         "attempts": 2,
                         "status": status,
-                        "retryAfter": "[redacted]",
                     },
                 )
+                self.assertIn("Retry timing is unavailable", str(error))
+                self.assertIn("Repeat the original call", str(error))
                 self.assertEqual(self.waits, [7.0 if canary == "7" else 0.25])
                 self.assertEqual(len(server.seen), 2)
                 self.assertEqual([record.status for record in records], [status, status])
                 # A numeric canary can occur coincidentally in ports, hashes and timing.
-                # Exact details above own its redaction; the text canary checks all output.
+                # Exact details above own its omission; the text canary checks all output.
                 if canary == KEY:
                     output = [str(error), error.details, records, logs.output]
                     self.assertNotIn(canary, repr(output))
