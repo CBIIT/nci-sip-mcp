@@ -119,7 +119,15 @@ class InputContractTest(ServerFixture):
             max_attempts=1,
             user_agent=product_user_agent(),
         )
-        values = (key, encoded, encoded_credential, "Sun, 06 Nov 1994 08:49:37 GMT " + encoded, "")
+        values = (
+            key,
+            encoded,
+            encoded_credential,
+            "Sun, 06 Nov 1994 08:49:37 GMT " + encoded,
+            "",
+            "Sun, 31 Feb 1994 08:49:37 GMT",
+            "\uff11\uff15",
+        )
         for case, value in enumerate(values, 1):
             with self.subTest(case=case):
 
