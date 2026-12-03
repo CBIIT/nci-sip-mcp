@@ -8,6 +8,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlsplit
 
+from mcp.shared.exceptions import MCPError
+
 from fakes import FakeResponse, FakeSSIS, concept, data_element, terminology_row
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cadsr import CaDSRClient
@@ -70,6 +72,10 @@ class InputContractTest(ServerFixture):
     def index_error(self, operation):
         if operation == "lookup":
             return invoke(self.context, "lookup", code="C3262")
+        if operation == "index_resource":
+            with self.assertRaises(MCPError) as raised:
+                self.read("ncit://index/manifest/26.06e")
+            return json.loads(str(raised.exception))
         return self.call("search_concepts", query="Neoplasm", mode="semantic")[1]
 
     def test_stored_release_errors_keep_only_verifiable_details(self):
@@ -82,7 +88,7 @@ class InputContractTest(ServerFixture):
                 None,
                 self.context.embedding_provider,
             )
-            for operation in ("lookup", "search_concepts"):
+            for operation in ("lookup", "search_concepts", "index_resource"):
                 with self.subTest(case=case, operation=operation):
                     error = self.index_error(operation)["error"]
                     self.assertEqual(error["code"], "release_mismatch")
