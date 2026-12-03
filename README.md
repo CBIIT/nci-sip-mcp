@@ -29,7 +29,7 @@ The repository holds four deliverables:
 - **The MCP server** with its local NCIt index: [QUICKSTART.md](QUICKSTART.md).
 - **The acceptance suite** that it and its successors are measured by:
   [acceptance/README.md](acceptance/README.md).
-- **The documentation site**, these documents as a searchable website:
+- **The documentation site**, these documents as a [searchable website](https://cbiit.github.io/nci-sip-mcp/):
   [docs/documentation-site.md](docs/documentation-site.md).
 - **The admin interface**, the validation dashboard for acceptance and benchmark runs:
   [docs/local-validation.md](docs/local-validation.md).

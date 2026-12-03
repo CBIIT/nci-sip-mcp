@@ -21,10 +21,10 @@ audited, and this file does not change them. Two of them:
   [`release-notes/`](https://github.com/CBIIT/nci-sip-mcp/tree/main/release-notes) directory.
   Separately, the published release [v0.43.1](https://github.com/CBIIT/nci-sip-mcp/releases/tag/v0.43.1)
   was independently reviewed as release-notes evidence. The badge does not cite that release.
-- **sites_https = Met** is the maintainer's attestation. It is not independently verified: no
-  public documentation site exists yet, and no host was probed. Publishing the site and its HTTPS
-  evidence belong to [#646](https://github.com/CBIIT/nci-sip-mcp/issues/646); the owner disposition
-  stays open until then.
+- **sites_https = Met** is the maintainer's attestation. On 3 December 2026, a GET of the
+  [public documentation site](https://cbiit.github.io/nci-sip-mcp/) returned HTTP 200 over
+  certificate-verified HTTPS. This single-URL observation is not an audit of every project site
+  or of the host's security.
 
 Code scanning alert 20 (CII-Best-Practices) was dismissed on 26 Nov 2026 as a stale InProgress
 observation, because the badge reached passing after the earlier 15:52Z Scorecard observation

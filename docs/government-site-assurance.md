@@ -201,9 +201,9 @@ platform integration. This review does not change repository visibility or intro
 identity service or institutional login for local users. Agency policy and production settings
 remain owner/platform decisions.
 
-Once #646 deploys the site from `main`, a GitHub Pages project site serves the same validated
-static documentation that CI builds. That host is not an approved agency deployment: the government
-banner's official-domain statements do not apply to it, and it has none of the companion
+On 3 December 2026, the [public GitHub Pages site](https://cbiit.github.io/nci-sip-mcp/)
+returned HTTP 200 over certificate-verified HTTPS. That host is not an approved agency deployment:
+the government banner's official-domain statements do not apply to it, and it has none of the companion
 container's health route, custom headers or application logs. GitHub documents its own logging
 of Pages visitors' IP addresses for security; that is GitHub's practice, not this repository's.
 The deployed-service checks above stay pending for an approved deployment.
