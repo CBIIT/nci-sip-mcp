@@ -5,8 +5,8 @@ EVS's concept endpoints return any projection (`include`) of a concept, alone
 ?list=`), and one relation list of a concept on its own
 (`/api/v1/concept/{terminology}/{code}/roles`, operations OP-E10, E11,
 E14 to E17, E20). Rather than one recording per request form, the fixture set records
-each concept once, and three rules compose the answer EVS gives; `record.py` checks the
-composition against real projections, batches and relation lists:
+each concept once, and three rules compose projections, batches and relation lists
+from the retained recordings:
 
 - project by include: an answer holds the base keys and the keys each include value
   adds (the manifest's table); a request without include gets the default. EVS

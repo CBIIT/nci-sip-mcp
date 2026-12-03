@@ -21,7 +21,6 @@ pdm run acceptance-expected update acceptance/fixture.json  # rewrite the expect
 pdm run acceptance-status                            # regenerate the functional-status tables
 pdm run acceptance-selftest                          # the harness's own tests
 SELFTEST_SHARD=1/8 pdm run acceptance-selftest       # one of eight shards, as CI runs them
-pdm run acceptance-record                            # re-record fixtures/recorded/ from live
 pdm run acceptance-craft                             # record the crafted fixtures' digest
 pdm run acceptance-register                          # regenerate request-forms/ from the manifest
 pdm run acceptance-stories                           # regenerate the complete domain story catalogue
@@ -32,9 +31,16 @@ pdm run spec-render                                  # regenerate docs/specifica
 The [request identification guide](../docs/request-identification.md) describes the acceptance
 distribution's separate local identity utility. Governed live requests and the release preflight
 send the product `User-Agent` `nci-sip-mcp/<version> (+https://github.com/CBIIT/nci-sip-mcp)`.
-The recorder and the citation reads send
+Citation reads send
 `nci-sip-acceptance/<version> (+https://github.com/CBIIT/nci-sip-mcp)`. None of them sends an
 installation identity.
+
+`pdm run acceptance-record` is disabled: every invocation, including `--help`, exits 2
+with the refusal on stderr before reading the manifest, contacting any service or writing
+fixtures. Use the existing fixtures or `pdm run acceptance-craft` for local crafting.
+Selected, permitted recording
+remains [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449); historical manifest origins
+are not execution permission. Fixture validation and local crafting remain available.
 
 ## Managed live environments
 
@@ -47,7 +53,7 @@ settings grant no upstream access and do not enable the disabled live workflow.
 Managed live execution requires the furnished `.venv`, isolated CLI and unified profile, with
 no proxy and same-origin redirects. Custom commands, remote/fixture settings, upstream overrides,
 proxy/Python/native-loader injection and blocked-surface credentials fail before launch; later
-injection is filtered. This assumes a trusted installation, not an OS sandbox or recorder guard.
+injection is filtered. This assumes a trusted installation, not an OS sandbox.
 
 Set live preparation to `NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample'`; the harness supplies
 validated argv without a shell. The shell-expanded fixture command below is rejected live.
@@ -62,8 +68,24 @@ authenticity. Combined reports and the [local portal](../docs/local-validation.m
 recorded name, origins and hash; null origins are labelled disabled and historical absence adds
 no table. Combined CLI input is validated before rendering. Fixture reports/outcomes are unchanged.
 
+The compiled request grants include the configured EVS licence header for both the selected
+EVS REST and EVS FHIR destinations. Matching still requires the declared destination and request
+form; a licence key does not permit another origin or a blocked surface.
+
 Selected-environment stdio benchmarking reuses this managed launcher and refusal lifecycle;
 [Benchmark](../docs/benchmark.md) owns its commands, selector boundary and measurement limits.
+
+### Unbudgeted live execution
+
+These routes select destinations but do not share the bounded serial run's aggregate
+request ledger. The counts below describe defaults, not traffic permission or a request cap.
+Per-request retries and tool deadlines do not create an aggregate run budget.
+
+| Route | Default work before retries | Aggregate upstream request budget |
+| --- | --- | --- |
+| Live preparation (`nci-sip-mcp index-sample`) | The current manifest selects 135 codes: one release-discovery request and two batches of at most 100 concepts, or 3 requests per successful preparation. The default allows up to 3 attempts per request. | None. Preparation is outside the controlled serial lane. |
+| Live parallel acceptance | Serial unless `-n` is supplied. The documented `-n 4` run has four worker sessions; with preparation, four private indexes require 12 preparation requests before retries. Further requests depend on selected cases, server caching, discovery and failures; there is no fixed total. | None shared across workers. Live parallel execution remains available; controlled adoption and refusal of unsupported routes belong to [#480](https://github.com/CBIIT/nci-sip-mcp/issues/480). |
+| Live stdio benchmark (`scripts.benchmark --mode live`) | 20 cold calls, one unmeasured priming call and 20 warm calls per case: 41 tool calls per case, 410 across the default 10 cases. Nested work, discovery, caching and retries determine upstream requests, so tool-call counts are not request counts. | None. This is separate from the bounded HTTP benchmark's client-request budget. |
 
 ### Bounded serial execution
 
@@ -233,8 +255,9 @@ nullable metadata is text or null when supplied, and optional omitted metadata s
 fields remain nonblank text. A null metadata field means the producing answer supplied none;
 search and match results are not backfilled from a separate detail lookup.
 
-A test that passes against fixtures and fails live means a fixture is wrong (corrected by
-re-recording, under change control) or the live service has changed: both are findings. One
+A test that passes against fixtures and fails live may mean a fixture is wrong or the live
+service has changed: both are findings. The recording route is disabled until #449; neither
+a mismatch nor upstream access authorizes a fixture refresh. One
 that passes live and fails against fixtures means the server behaves differently against
 different upstreams: a defect.
 
@@ -466,7 +489,7 @@ decides whether a report is an acceptance report, `spec.py` reads the specificat
 `../spec/` (the required tools among it), `requirements.py` checks the tests' citations of its
 requirements, `document.py` renders it as `../docs/specification.md`, and `suite.py` holds the
 rules of a run. `concepts.py` composes EVS concept answers from one recording per
-concept, `record.py` records the set from live,
+concept, `record.py` inventories historical recordings and refuses live recording,
 `craft.py` crafts, in memory, the scenarios EVS does not produce on demand, `register.py` writes the
 register of request forms (`request-forms/`), `expected.py` compares a report with the expected
 outcomes (`expected/fixture.json`) and rewrites them, and `status.py` writes the functional-status

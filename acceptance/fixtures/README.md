@@ -6,14 +6,14 @@ whether it was **recorded** from a live service (and when) or **crafted** for a 
 service does not produce on demand (and which requirement it stands in for).
 
 - `manifest.yaml`: the pinned release (NCIt `ncit_26.09d`), the concept rules, what each
-  scenario provokes, every request `pdm run acceptance-record` records, with its operation and
+  scenario provokes, every historical recorded request, with its operation and
   rationale, and the digest of the crafted fixtures (`crafted:`).
-- `recorded/<surface>/`: captured from the live service by `acceptance-record` (EVS and its FHIR
+- `recorded/<surface>/`: was captured from the live service by the former `acceptance-record` (EVS and its FHIR
   surface, the caDSR APIs and the caDSR export folder, the Shared SI façade and SPARQL
   endpoint); concepts in `recorded/evs/concepts/`.
 - `crafted/<requirement>/`: the form a requirement prescribes where the service does not answer
-  it yet, carrying a recording's answer (`acceptance-record`, the manifest's `derived`), or
-  crafted outright, in memory, by `craft.py` (for example caDSR's capped keyword search).
+  it yet, derived from retained recordings (the manifest's `derived`) or crafted outright,
+  in memory, by `craft.py` (for example caDSR's capped keyword search).
 - `scenarios/<group>/<name>/`: the fixtures of one scenario, which answer before the ordinary
   ones while a test selects it (`@pytest.mark.scenario("<group>/<name>")`). A `settings.json`
   there holds the `NCI_SIP_*` settings the scenario's server process starts with. Only recorded
@@ -21,8 +21,8 @@ service does not produce on demand (and which requirement it stands in for).
 
 ## Scenarios
 
-The scenario fixtures are recorded from live where EVS produces the
-case on demand (`acceptance-record`) and crafted otherwise by `src/nci_sip_acceptance/craft.py`,
+The scenario fixtures include historical live recordings where EVS produced the
+case on demand and are crafted otherwise by `src/nci_sip_acceptance/craft.py`,
 from the recorded set where they change a real answer. Crafted fixtures are not files: they are
 built in memory whenever the set loads, and the manifest's `crafted:` line holds the digest of
 what `craft.py` makes now, so a change to them shows in review as that one line. To review a
@@ -32,20 +32,17 @@ provokes; the register below lists them with how each is made and its requests.
 
 ## Recording
 
-After `pdm run acceptance-record` or a change to `craft.py`, run `pdm run acceptance-craft` and
-`pdm run acceptance-register`: the self-tests check that the crafted digest and the register are
-current.
-`acceptance-record` re-records the set from live and writes nothing unless every check
-holds: the live monthly release is still the pinned one; every request answers with the status
-its entry expects; every concept recording is one the fixture server accepts and the composed
-concept answers equal real ones; every derived fixture comes from a recording of the pinned
-release; and no file under `recorded/`, and no derived fixture, is left over. The set grows with
-the tests: a test that needs another upstream answer adds its request to the manifest and
-re-records. Re-pinning the release is a re-recording under change control. The fixture set is
-versioned on its own: a re-recording or a re-pinning makes a new fixture-set version,
-independent of the suite's. A full re-recording takes about three and a half minutes: caDSR
-is slow (a concept query 24 s, the CRDC list 29 s), and the set leaves out what is slower still
-(a classification scheme of 2008601's size took 149 s, a context query passed 180 s).
+Every `pdm run acceptance-record` invocation refuses before contact or fixture changes until
+selected recording is delivered in [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449). Historical origins grant
+no execution permission. Existing recordings and derivation inputs are preserved; their
+inventory and statuses remain checked offline. Each recording's date is its file's
+`recorded_on` field.
+
+After a change to `craft.py`, run `pdm run acceptance-craft` and
+`pdm run acceptance-register`: the self-tests check that the crafted digest and register are
+current. A test that needs another upstream answer cannot add a recording until #449
+delivers selected recording, with separate approval for the refresh or re-pin. The
+fixture-set version stays independent of the suite's.
 
 ## Request forms
 
@@ -77,8 +74,8 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   does not name, its request body, and the basic authentication the contract requires. Their
   content evidence is fixture-only. The current suite does not mark these content tests
   live-capable, so its combined PASS table is not live verification; see the
-  [validation evidence](../../docs/benchmark.md). With credentials the recorder records the answers instead,
-  taking the credential from the operator's environment and writing it into no fixture.
+  [validation evidence](../../docs/benchmark.md). Credentials do not enable the disabled recorder;
+  selected recording remains #449 and any protected recording needs separate approval.
 
 The Shared SI Service's behaviour is in the ordinary fixtures too:
 

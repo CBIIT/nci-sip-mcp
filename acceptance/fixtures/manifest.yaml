@@ -1,6 +1,6 @@
-# The fixture set: its pin, the concept rules, the scenarios, and what
-# `pdm run acceptance-record` records (fixtures/README.md). Re-pinning the release is a
-# re-recording under change control (docs/specification.md §5).
+# The frozen fixture inventory: its pin, concept rules, scenarios and historical requests
+# (fixtures/README.md). The recorder is disabled until #449; this manifest grants no
+# live execution permission. A future refresh or re-pin needs separate change control.
 
 evs:
   release: ncit_26.09d
@@ -31,7 +31,9 @@ evs:
     # (operations OP-E10, E11, E14 to E17, E20).
     relations: [parents, children, roles, inverseRoles, associations, inverseAssociations, maps]
 
-# The base URL of each recorded surface; a fixture's path is relative to it.
+# Historical source map retained as evidence and input for #449; fixture paths are
+# relative to these bases. tests/test_config.py also ties server defaults to this map.
+# This is not live permission: environments.yaml owns executable destinations.
 surfaces:
   evs: https://api-evsrest.nci.nih.gov
   evs-fhir: https://api-evsrest.nci.nih.gov/fhir/r4
@@ -1935,7 +1937,8 @@ record:
        C173175, C181977, C186611, C189261, C213627, C213629, C213633, C222394,
        C222395, C223537]
 
-  # Real projections and batches the composed answers are checked against.
+  # Historical comparison inventory retained as input for #449. No current command
+  # executes these samples or compares the composed answers with live responses.
   samples:
     - /api/v1/concept/ncit_26.09d/C4817
     - /api/v1/concept/ncit_26.09d/C4817?include=minimal

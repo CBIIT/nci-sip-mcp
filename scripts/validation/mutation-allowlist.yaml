@@ -1141,11 +1141,13 @@
   mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
   reason: "Approved #478 comment6812961428; exact native focused SURVIVED at 03bfe686/native-1 with 225-call original/restored controls (478-canonical-code-sensitivity-data-02), not full mapped-route execution. Including the nested RequestGrant representation exposes only its public method; its own URL/header/body/credential exclusions remain. No complete repr format is promised; explicit binding/admission is unchanged. Retain the production exclusion."
 # Approved: #478 comment 6811810793; full native24ec result400 SURVIVED.
+# Rebound in #681 after removing the duplicate header-list assignment; the identity
+# assignment and sort_keys mutation are unchanged (source AST comparison).
 - file: "acceptance/src/nci_sip_acceptance/request_catalogue.py"
   qualname: "compile_policy"
   operator: "boolean:literal"
-  site: "/body/19/value/0/func/0/value/0/args/0/left/0/left/0/left/0/left/0/left/0/left/0/func/0/value/0/keywords/0/value/0"
-  context: "7aee6a6b1d205779de030f88fdc20048d22951ad9d542d9964eb8bc99d6669a3"
+  site: "/body/18/value/0/func/0/value/0/args/0/left/0/left/0/left/0/left/0/left/0/left/0/func/0/value/0/keywords/0/value/0"
+  context: "f0a43787cb3fb5bcaa7d2b2a94b439a55e2e8872a428fada1ee3826456cc592d"
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Approved #478 comment6811810793; full native SURVIVED at 24ec9dd/result400. The alternate JSON member order remains deterministic: environment_record fixes field and SURFACES order independently of caller mapping order. Both encodings bind all normalized nonsecret inputs and all three raw reviewed documents; credentials remain excluded and privately bound. This new compiler digest has no external encoding/vector contract. Keep production sorting and the established Authorization HMAC vectors."

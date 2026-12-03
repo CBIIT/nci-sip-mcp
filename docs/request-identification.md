@@ -20,7 +20,7 @@ Three forms exist. `<v>` is the installed package version.
 |---|---|
 | Server and core, installation id configured | `nci-sip-mcp/<v> (installation=<32 lowercase hex>; +https://github.com/CBIIT/nci-sip-mcp)` |
 | Server and core, no id configured | `nci-sip-mcp/<v> (+https://github.com/CBIIT/nci-sip-mcp)` |
-| Acceptance recorder and citation reads | `nci-sip-acceptance/<v> (+https://github.com/CBIIT/nci-sip-mcp)` |
+| Acceptance citation reads | `nci-sip-acceptance/<v> (+https://github.com/CBIIT/nci-sip-mcp)` |
 
 - **Governed acceptance runs and the release preflight** send the second form: product only, never
   an installation id. A server launched by the acceptance suite receives none: the suite strips
@@ -176,11 +176,11 @@ retention):
 
 - `installation` is an opaque identifier for one deployment. It is not a secret and not a
   credential. Requests without it come from a deployment that has none configured, from acceptance
-  or CI traffic, or from the recorder (a different product token).
+  or CI traffic, or from citation reads (a different product token).
 - `X-Correlation-ID` joins one request to the audit record of the call that made it. Send us the
   value and the time and we find the call from our stderr records. Requests made outside a call
   carry `User-Agent` only and no correlation id: the installer's EVS and caDSR reachability checks,
-  the Shared SI contract script, and the recorder and citation reads.
+  the Shared SI contract script, and citation reads. The recorder is disabled until #449.
 - Both fields are self-reported. They are meant for monitoring and assistance, not authentication
   or access control.
 

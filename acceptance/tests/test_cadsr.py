@@ -770,8 +770,8 @@ def test_a_search_the_platform_caps_reports_the_cap_and_no_total(tools, recorded
     )
 
 
-# Crafted to the published contracts (PASS fixture only until credentials let the recorder
-# replace them): CDE Match and the context list refuse an anonymous caller.
+# Crafted to the published contracts and fixture-only. Replacement needs verified access
+# and approved selected recording (#449); credentials alone do not enable recording.
 CREDENTIALED = "scenarios/cadsr/credentialed"
 
 

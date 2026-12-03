@@ -2,15 +2,15 @@
 
     pdm run acceptance-craft [--fixtures DIR] [--check] [--out DIR]
 
-Each scenario is built here, from the recorded set where it changes a real answer, so
-that it follows a re-recording, or from scratch where it is synthetic. Every crafted
+Each scenario is built here from the retained recordings where it changes a real answer,
+or from scratch where it is synthetic. Every crafted
 fixture names the requirement it stands in for. No fixture file is written:
 `fixture_server.load_fixtures` builds these fixtures in memory whenever the set loads. The
 command records their digest in the manifest (`crafted:`), so every change to them shows as
 that one line; `--check` exits 1 when the line is stale, and `--out DIR` writes the fixtures
 under DIR to read, for example to diff what a change to this file does. The scenarios recorded
 from live (`release/unknown`, `batch/silent-drop`, `retired/with-replacement`, the refusal of
-`license/restricted`) come from `record.py`.
+`license/restricted`) use retained live recordings.
 
 Synthetic concepts use codes from C99000000 up, which NCIt does not use.
 """
