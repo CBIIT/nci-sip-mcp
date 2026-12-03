@@ -281,6 +281,13 @@ class InputContractTest(ServerFixture):
         )
         self.assertTrue(failed)
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        requested_codes = [
+            code
+            for method, _terminology, codes in self.evs.calls
+            if method == "get_concepts_by_codes"
+            for code in codes
+        ]
+        self.assertNotIn(returned_text, requested_codes)
         self.assertNotIn(returned_text, result["error"]["message"])
 
         self.evs.concepts["C3262"]["children"] = original
