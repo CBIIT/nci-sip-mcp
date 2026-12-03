@@ -123,15 +123,19 @@ class ValueSetTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertEqual(opened.call_count, 0)
 
-    def test_mismatch_is_exact_with_requested_and_served_and_no_members(self):
-        for version in ("26.09D", " 26.09d", "26.08e"):
+    def test_mismatch_preserves_only_verifiable_release_details_and_no_members(self):
+        for version, details in (
+            ("26.09D", {"requested": "26.09d", "served": ["26.09D"], "source": "evs"}),
+            (" 26.09d", {"requested": "26.09d", "source": "evs"}),
+            ("26.08e", {"requested": "26.09d", "served": ["26.08e"], "source": "evs"}),
+        ):
             with self.subTest(version=version):
                 self.raw["version"] = version
                 result, opened = self.reply()
                 self.assertEqual(result["error"]["code"], "release_mismatch")
                 self.assertEqual(
                     result["error"]["details"],
-                    {"requested": "26.09d", "served": [version], "source": "evs"},
+                    details,
                 )
                 self.assertNotIn("members", result)
                 self.assertEqual(opened.call_count, 1)

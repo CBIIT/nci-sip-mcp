@@ -5,14 +5,47 @@ import json
 import logging
 from contextlib import contextmanager
 from copy import deepcopy
+from email.message import Message
 from urllib.parse import urlencode
 
 from nci_sip_mcp.audit import JsonFormatter
 from nci_sip_mcp.config import DEFAULT_EXCLUSION_ROLE_CODES
-from nci_sip_mcp.evs import INDEX_INCLUDE, LOOKUP_INCLUDE, EVSNotFoundError, verify_content
+from nci_sip_mcp.evs import (
+    INDEX_INCLUDE,
+    LOOKUP_INCLUDE,
+    EVSClient,
+    EVSNotFoundError,
+    verify_content,
+)
 from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 from nci_sip_mcp.traffic_identity import product_user_agent
+
+
+class FakeResponse:
+    def __init__(self, payload, headers=None):
+        self.payload = payload
+        # Header names are case-insensitive, as on a real response.
+        self.status = 200
+        self.headers = Message()
+        for name, value in (headers or {}).items():
+            self.headers[name] = value
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, limit):
+        if isinstance(self.payload, Exception):
+            raise self.payload
+        return self.payload[:limit]
+
+    def read1(self, limit):
+        payload = self.read(limit)
+        self.payload = self.payload[len(payload) :]
+        return payload
 
 
 class FakeIndex:
@@ -165,6 +198,8 @@ class FakeEVS:
     """
 
     def __init__(self, concepts=(), version="26.06e", descendants=None):
+        # Joined reads use the owning client's redactor; the fake still issues no HTTP.
+        self.http = EVSClient("https://evs.test", user_agent=product_user_agent()).http
         self.release = release(version)
         self.rows = None
         self.concepts = {item["code"]: item for item in concepts}
@@ -202,7 +237,7 @@ class FakeEVS:
             if self.catalogues is None
             else self.catalogues[kind]
         )
-        verify_content(rows, release)
+        verify_content(rows, release, redact=self.http._redact)
         return rows
 
     def get_terminologies(self, terminology=None, *, latest=False, tag=None):
@@ -223,7 +258,7 @@ class FakeEVS:
         if code not in self.concepts:
             raise EVSNotFoundError(f"{code} not found")
         raw = self._concept(code, include)
-        verify_content([raw], release)
+        verify_content([raw], release, redact=self.http._redact)
         return raw
 
     def get_concepts_by_codes(self, codes, release, include=INDEX_INCLUDE):
@@ -233,7 +268,7 @@ class FakeEVS:
         known = [
             self._concept(code, include) for code in dict.fromkeys(codes) if code in self.concepts
         ]
-        verify_content(known, release)
+        verify_content(known, release, redact=self.http._redact)
         return known[1:] + known[:1]
 
     def get_descendants(self, code, max_level, release):

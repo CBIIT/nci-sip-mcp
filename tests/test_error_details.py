@@ -119,7 +119,7 @@ class DetailKeysTest(HandlerTestCase):
 
     def verify_release_error(self):
         try:
-            verify_release([{"version": "x"}], "y")
+            verify_release([{"version": "x"}], "y", redact=str)
         except Exception as error:  # noqa: BLE001
             return from_the_exception(error)
         raise AssertionError("another release was accepted")

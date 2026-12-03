@@ -145,11 +145,11 @@ class CaDSRContentTest(CaDSRFixture):
             ("search_data_elements", {"query": "Q"}, {"DataElements": [element()]}),
             ("list_contexts", {}, {"contextNames": ["TEST"]}),
         ):
-            for echo, served in (
-                ({}, []),
-                ({"registryRelease": "other"}, ["other"]),
-                ({"registryRelease": 42}, []),
-                ({"registryRelease": ""}, []),
+            for echo in (
+                {},
+                {"registryRelease": "other"},
+                {"registryRelease": 42},
+                {"registryRelease": ""},
             ):
                 with self.subTest(operation=operation, echo=echo):
                     server = self.serve(reply({"registryReleases": [row]}), reply(payload | echo))
@@ -159,10 +159,11 @@ class CaDSRContentTest(CaDSRFixture):
                         result["error"]["details"],
                         {
                             "requested": "known",
-                            "served": served,
                             "source": "cadsr",
                         },
                     )
+                    self.assertIn("unavailable", result["error"]["message"])
+                    self.assertIn("resolve_registry_release", result["error"]["message"])
                     self.assertEqual(set(result), {"error"})
                     self.assertEqual(len(server.seen), 2)
 

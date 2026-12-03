@@ -851,15 +851,21 @@ class ErrorModelTest(HandlerTestCase):
             with self.subTest(operation):
                 self.assertFalse(is_error_record(result), result)
 
-    def test_a_release_error_names_the_releases_and_the_next_step(self):
+    def test_a_release_error_keeps_releases_in_details_and_names_the_next_step(self):
         self.index()
         self.evs.release = release("26.07d", "2026-07-27")
         self.evs.concepts["C3262"] = dict(NEOPLASM, version="26.07d")
 
-        message = invoke(self.context, "lookup", "C3262")["error"]["message"]
+        error = invoke(self.context, "lookup", "C3262")["error"]
 
-        for expected in ("26.07d", "26.06e", "index-build", "index-activate", "live_only"):
-            self.assertIn(expected, message)
+        self.assertEqual(
+            error["details"],
+            {"requested": "26.07d", "served": ["26.06e"], "source": "index"},
+        )
+        for expected in ("index-build", "index-activate", "live_only"):
+            self.assertIn(expected, error["message"])
+        for version in ("26.07d", "26.06e"):
+            self.assertNotIn(version, error["message"])
 
     def test_ambiguous_monthly_releases_are_listed_in_the_error(self):
         self.evs.rows = TWO_LATEST

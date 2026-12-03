@@ -439,7 +439,10 @@ class SeamTest(unittest.TestCase):
 
     def test_gdc_individual_maps_must_name_the_requested_release(self):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
-        for version in ("26.05d", None):
+        for version, details in (
+            ("26.05d", {"requested": "26.06e", "served": ["26.05d"], "source": "evs"}),
+            (None, {"requested": "26.06e", "source": "evs"}),
+        ):
             with (
                 self.subTest(version=version),
                 patch.object(
@@ -456,7 +459,7 @@ class SeamTest(unittest.TestCase):
                     "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
                 )
                 self.assertEqual(result["error"]["code"], "release_mismatch")
-                self.assertEqual(result["error"]["details"]["served"], [version or "unknown"])
+                self.assertEqual(result["error"]["details"], details)
 
     def test_gdc_checks_mapset_release_before_requesting_maps(self):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())

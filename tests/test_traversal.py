@@ -605,7 +605,7 @@ class TraversalTest(unittest.TestCase):
             walk(client, max_depth=2)
 
         self.assertNotIsInstance(raised.exception, EVSNotFoundError)
-        self.assertIn("C2", str(raised.exception))
+        self.assertEqual(str(raised.exception), "EVS relations refer to concepts it does not serve")
 
     def test_every_concept_of_a_level_is_checked_against_the_release(self):
         client = FakeEVS(
@@ -783,7 +783,7 @@ class TraversalTest(unittest.TestCase):
                     walk(client, max_depth=1, edge_types=[edge_type])
 
                 key = "relatedCode" if edge_type == "role" else "code"
-                self.assertIn(f"{edge_type} relation of C1 without a {key}", str(raised.exception))
+                self.assertIn(f"{edge_type} relation without a usable {key}", str(raised.exception))
 
     def test_nothing_unexpanded_when_everything_fits(self):
         result = walk(chain(), max_depth=3)

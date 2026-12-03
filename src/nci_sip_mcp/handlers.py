@@ -8,7 +8,6 @@ from itertools import batched
 from typing import Annotated, Any, cast, get_args
 
 from ncit_index.errors import NoActiveIndexError
-from ncit_index.index import require_index_release
 from ncit_index.records import IndexManifest
 
 from . import indexing
@@ -37,7 +36,7 @@ from .evs import (
     normalize_concept,
 )
 from .http_client import UpstreamError, UpstreamUnavailableError
-from .index_adapter import manifest_record, results_truncation
+from .index_adapter import index_release_error, manifest_record, results_truncation
 from .indexing import full_build
 from .invocation import error_record
 from .models import (
@@ -411,15 +410,8 @@ def lookup(
     try:
         release = _release(context)
         if manifest and manifest.release_version != release.version:
-            raise PlatformError(
-                "release_mismatch",
-                f"The current {release.channel} release is {release.version} but the active "
-                f"index holds {manifest.release_version}. Build the current release with "
-                "`index-build` and activate its passing build with `index-activate`, "
-                "or use live_only to read live EVS without consulting the index.",
-                requested=release.version,
-                served=[manifest.release_version],
-                source="index",
+            raise index_release_error(
+                release.version, manifest.release_version, current_channel=release.channel
             )
         raw = context.evs.get_concept(code, release=release)
     except UpstreamUnavailableError as exc:
@@ -592,5 +584,6 @@ def index_resource(context: Context, release: str) -> dict[str, Any]:
             "No active NCIt index is available. Run index-build and index-activate first.",
             capability="NCIt index",
         )
-    require_index_release(active, release)
+    if active.release_version != release:
+        raise index_release_error(release, active.release_version)
     return active.to_result()

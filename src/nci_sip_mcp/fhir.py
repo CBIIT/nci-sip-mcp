@@ -1,5 +1,6 @@
 """EVS FHIR R4 expansion, with the A3.2 verified unpinned fallback."""
 
+from collections.abc import Callable
 from typing import Any
 
 from .evs import EVSResponseError, _object_list, verify_release
@@ -24,7 +25,7 @@ def expand(
     # EVS rejects system-version and enumerates only latest monthly subsets.
     # Do not try an unsupported pin or cache an unverified expansion.
     raw = client.get_json("/ValueSet/$expand", params)
-    _verify_value_set(raw, release, canonical)
+    _verify_value_set(raw, release, canonical, redact=client._redact)
     provenance = _provenance(raw, release, client.url("/ValueSet/$expand", params))
     members = [_member(row, provenance, canonical) for row in _contains(raw)]
     if active_only:
@@ -37,14 +38,16 @@ def expand(
     } | ({"provenance": provenance} if not page else {})
 
 
-def _verify_value_set(raw: Any, release: ReleaseContext, canonical: str) -> None:
+def _verify_value_set(
+    raw: Any, release: ReleaseContext, canonical: str, *, redact: Callable[[str], str]
+) -> None:
     if not isinstance(raw, dict) or raw.get("resourceType") != "ValueSet":
         raise EVSResponseError("EVS FHIR returned no ValueSet")
     if raw.get("url") != canonical or raw.get("title") != release.terminology:
         raise EVSResponseError("EVS FHIR returned another value set or terminology")
     if not isinstance(raw.get("version"), str) or not raw["version"]:
         raise EVSResponseError("EVS FHIR returned a missing or invalid ValueSet version")
-    verify_release([raw], release.version)
+    verify_release([raw], release.version, redact=redact)
 
 
 def _contains(raw: dict[str, Any]) -> list[dict[str, Any]]:

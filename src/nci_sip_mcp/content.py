@@ -53,7 +53,6 @@ from .release_selection import implicit_selection, select
 from .traversal import BATCH_SIZE, traverse_ncit
 from .validation import (
     MAX_INDEX_SEARCH_LIMIT,
-    NCIT_CODE_FORM,
     ConceptInclude,
     CrossDomainTerminology,
     HierarchyDirection,
@@ -62,16 +61,10 @@ from .validation import (
     RetiredSelection,
     bounded,
     validate_choice,
+    validate_concept_code,
     validate_expansion_options,
-    validate_identifier,
     validate_text_target,
 )
-
-
-def _code(code: str, terminology: str) -> str:
-    if terminology == "ncit":
-        return validate_identifier(code, NCIT_CODE_FORM, "code")
-    return code
 
 
 def _record(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -135,7 +128,7 @@ def get_concept(
     not_found when the code is absent; release_not_available when the release is not served;
     upstream_unavailable when EVS cannot answer.
     """
-    code = _code(code, terminology)
+    code = validate_concept_code(code, terminology)
     sections, upstream = _includes(include)
     selected = select(context, terminology, release)
     raw = context.evs.get_concept(
@@ -243,7 +236,7 @@ def expand_value_set(
     supplied = [value for value in (valueSet, code) if value is not None]
     if len(supplied) != 1:
         raise InputValidationError("Supply exactly one of valueSet or code", "valueSet")
-    identifier = _code(supplied[0], terminology)
+    identifier = validate_concept_code(supplied[0], terminology)
     count = validate_expansion_options(count, offset, activeOnly)
     selected = select(context, terminology, release)
     return fhir.expand(context.fhir, selected, identifier, count, offset, activeOnly)
@@ -281,7 +274,7 @@ def get_concept_mappings(
 def _concept_rows(
     context: Context, terminology: str, release: str | None, code: str, section: str
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    code = _code(code, terminology)
+    code = validate_concept_code(code, terminology)
     selected = select(context, terminology, release)
     raw = context.evs.get_concept(code, release=selected, include=f"minimal,{section}")
     if raw.get("code") != code:
@@ -339,7 +332,7 @@ def resolve_retired_code(
     not_found for an unknown code; upstream_unavailable when the replacement history cannot be
     read, never an empty list in its place.
     """
-    code = _code(code, terminology)
+    code = validate_concept_code(code, terminology)
     selected = select(context, terminology, release)
     concept = get_concept(context, terminology, code, release)
     result = {key: value for key, value in concept.items() if key != "name"}
@@ -440,7 +433,7 @@ def _empty_provenance(release: ReleaseContext) -> dict[str, Any]:
 def _batch_codes(codes: list[str], terminology: str) -> list[str]:
     if len(codes) > HARD_MAX_BATCH_CODES:
         raise InputValidationError(f"codes accepts at most {HARD_MAX_BATCH_CODES} entries", "codes")
-    return [_code(code, terminology) for code in codes]
+    return [validate_concept_code(code, terminology) for code in codes]
 
 
 def _batch_target(
@@ -785,7 +778,7 @@ def get_concept_hierarchy(
     release was (start a new session or name a release); not_found for an unknown code.
     Sessionless 2026-07-28 HTTP resolves omitted releases per call.
     """
-    code = _code(code, terminology)
+    code = validate_concept_code(code, terminology)
     validate_choice(direction, get_args(HierarchyDirection), "direction")
     if direction != "pathsToRoot":
         depth = bounded(depth, HARD_MAX_DEPTH, "depth")
@@ -970,7 +963,7 @@ def get_concept_neighborhood(
     the role and association catalogues (no graph is returned); bound_exceeded before any graph
     exists when the request limit is spent; not_found for an unknown code.
     """
-    code = _code(code, terminology)
+    code = validate_concept_code(code, terminology)
     selected_kinds = _kinds(kinds)
     if not isinstance(includeNegative, bool):
         raise InputValidationError("includeNegative must be boolean", "includeNegative")

@@ -3,11 +3,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from fakes import concept, release
+from fakes import FakeResponse, concept, release
 from nci_sip_mcp.evs import EVSClient, EVSReleaseMismatchError, EVSResponseError
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 from test_server import ServerFixture
 
 
@@ -41,7 +40,10 @@ class PinnedClientTest(unittest.TestCase):
 
     def test_single_and_batch_payloads_fail_closed_on_missing_or_different_version(self):
         client = EVSClient("https://example.invalid", user_agent=product_user_agent())
-        for version in (None, "different"):
+        for version, details in (
+            (None, {"requested": "26.06e", "source": "evs"}),
+            ("different", {"requested": "26.06e", "served": ["different"], "source": "evs"}),
+        ):
             raw = concept("C1", version=version)
             for method, payload in (("get_concept", raw), ("get_concepts_by_codes", [raw])):
                 with (
@@ -50,8 +52,7 @@ class PinnedClientTest(unittest.TestCase):
                     self.assertRaises(EVSReleaseMismatchError) as raised,
                 ):
                     getattr(client, method)("C1" if method == "get_concept" else ["C1"], release())
-                self.assertEqual(raised.exception.details["requested"], "26.06e")
-                self.assertEqual(raised.exception.details["served"], [version or "unknown"])
+                self.assertEqual(raised.exception.details, details)
 
     def test_matching_version_does_not_make_another_terminology_acceptable(self):
         client = EVSClient("https://example.invalid", user_agent=product_user_agent())
@@ -123,6 +124,21 @@ class TerminologyContentTest(ServerFixture):
         )
         self.assertNotIn("error", result)
         return result
+
+    def test_non_string_codes_are_invalid_before_platform_access(self):
+        # Given a programmatic caller, invalid types must not become platform requests.
+        for code in (None, 17, [], {}):
+            with self.subTest(code=code):
+                result = invoke(
+                    self.context,
+                    "get_concept",
+                    terminology="other",
+                    release="old",
+                    code=code,
+                )
+                self.assertEqual(result["error"]["code"], "invalid_request")
+                self.assertEqual(result["error"]["details"]["parameter"], "code")
+        self.assertEqual(self.evs.calls, [])
 
     def test_lookup_preserves_the_requested_terminology_release_and_upstream_attribution(self):
         result = self.content("get_concept")

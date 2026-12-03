@@ -63,8 +63,16 @@ Terminology = Annotated[
 ]
 Code = Annotated[
     str,
-    Described("Code of the concept in that terminology, for example C3262 for NCIt."),
+    Described(
+        "Code of the concept in that terminology, for example C3262 for NCIt. "
+        "Unusable concept identifiers are refused before platform access."
+    ),
 ]
+RELEASE_DETAIL_GUIDANCE = (
+    "When served release data is unavailable, resolve_release returns current "
+    "release information, not the state of the failed response."
+)
+
 Release = Annotated[
     str | None,
     Described(
@@ -73,7 +81,7 @@ Release = Annotated[
         "channel, kept for stateful handshake HTTP sessions and stdio connections. "
         "Sessionless 2026-07-28 HTTP resolves per call, even in stateful mode; "
         "pass the release from the first result's provenance to keep it stable. "
-        "Other terminologies need it.",
+        "Other terminologies need it. " + RELEASE_DETAIL_GUIDANCE,
         pattern=RELEASE_FORM,
     ),
 ]
@@ -84,7 +92,8 @@ NcitRelease = Annotated[
         "of the configured channel, kept for stateful handshake HTTP sessions "
         "and stdio connections. "
         "Sessionless 2026-07-28 HTTP resolves per call, even in stateful mode; "
-        "pass the release from the first result's provenance to keep it stable.",
+        "pass the release from the first result's provenance to keep it stable. "
+        + RELEASE_DETAIL_GUIDANCE,
         pattern=RELEASE_FORM,
     ),
 ]
@@ -92,7 +101,9 @@ RegistryRelease = Annotated[
     str | None,
     Described(
         "caDSR publishes no registry-level release yet (C-1); leave unset. Once one exists "
-        "it becomes mandatory and a mismatch fails closed, as release does for NCIt."
+        "it becomes mandatory and a mismatch fails closed, as release does for NCIt. "
+        "Unverifiable served data is omitted; resolve_registry_release returns current "
+        "registry state, not the state of the failed response."
     ),
 ]
 Cursor = Annotated[

@@ -1364,7 +1364,7 @@ class MutationExecutionTest(unittest.TestCase):
             line = next(
                 number
                 for number, text in enumerate((scratch / source).read_text().splitlines(), 1)
-                if text.strip() == "code = _code(code, terminology)"
+                if text.strip() == "code = validate_concept_code(code, terminology)"
             )
             self.assertEqual(set(mapping[source][line]), {f"{node}|setup"})
             self.assertEqual(selection({"fixture": mapping}, source, line, line), {"fixture": []})

@@ -36,6 +36,22 @@ class CostlyDescendants(list):
         yield {"code": "C3", "level": "unprocessed invalid level"}
 
 
+class CostlyCode(str):
+    """Inspecting a valid target's membership can consume the processing budget."""
+
+    def __new__(cls, value, clock):
+        code = super().__new__(cls, value)
+        code.clock = clock
+        code.charged = False
+        return code
+
+    def __hash__(self):
+        if not self.charged:
+            self.clock.advance(51)
+            self.charged = True
+        return super().__hash__()
+
+
 class ReconciliationClock:
     """Start charging identity encoding after another kind admits the shared target."""
 
@@ -230,7 +246,7 @@ class DeadlineCpuTest(unittest.TestCase):
                 concept(
                     "C2",
                     children=[
-                        {"code": CostlyText("C3", self.clock)},
+                        {"code": CostlyCode("C3", self.clock)},
                         {"code": "C4"},
                     ],
                 ),

@@ -129,6 +129,19 @@ def pinned(**arguments):
     return {"terminology": "ncit", "release": "26.06e"} | arguments
 
 
+def _tool_guidance_references(name):
+    direct = {
+        "find_data_elements_for_concept": {"get_data_element"},
+        "ground_value": {"get_data_element"},
+    }.get(name, set())
+    resolvers = {"release": "resolve_release", "registryRelease": "resolve_registry_release"}
+    return direct | {
+        tool
+        for argument, tool in resolvers.items()
+        if re.search(rf"\b{argument}\b", TOOLS[name]["inputs"])
+    }
+
+
 @patch("nci_sip_mcp.server.configure_logging")
 class ServerStartupTest(unittest.TestCase):
     def test_missing_or_incompatible_mcp_package_is_explained(self, _):
@@ -352,7 +365,7 @@ class ServerTest(ServerFixture):
             self.assertNotIn("\n\n", first.group(1), name)
             self.assertIsNone(banned.search(first.group(1)), (name, first.group(1)))
 
-    def test_no_description_names_another_served_tool(self, _):
+    def test_descriptions_name_only_documented_workflow_and_error_steps(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
 
         def texts(tool):
@@ -369,10 +382,7 @@ class ServerTest(ServerFixture):
                 for other in tools
                 if other != name and any(re.search(rf"\b{other}\b", t) for t in texts(tool))
             }
-            expected = {
-                "find_data_elements_for_concept": {"get_data_element"},
-                "ground_value": {"get_data_element"},
-            }.get(name, set())
+            expected = _tool_guidance_references(name)
             self.assertEqual(named, expected, name)
 
     def test_the_instructions_carry_the_tool_selection_map_and_the_release_rule_once(self, _):
