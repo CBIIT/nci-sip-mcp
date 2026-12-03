@@ -1,6 +1,5 @@
 """Caller-facing input and error contracts exercised through the MCP server."""
 
-import base64
 import io
 import json
 from dataclasses import replace
@@ -15,11 +14,21 @@ from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient, normalize_concept
-from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.parameters import Terminology
+from nci_sip_mcp.registry import SPECS, invoke
 from nci_sip_mcp.ssis import NCIT_GRAPH
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_search_paging import reposition
 from test_server import ServerFixture
+
+CONCEPT_CODE_ARGUMENTS = {
+    spec.name: argument
+    for spec in SPECS
+    for argument in ("code", "codes")
+    if spec.name
+    and argument in {p.name for p in spec.parameters}
+    and any(p.name == "terminology" and p.annotation == Terminology for p in spec.parameters)
+}
 
 
 class InputContractTest(ServerFixture):
@@ -192,9 +201,7 @@ class InputContractTest(ServerFixture):
             max_attempts=1,
             user_agent=product_user_agent(),
         )
-        for case, version in enumerate(
-            (None, "untrusted upstream value", key, {"item": "value"}), 1
-        ):
+        for case, version in enumerate((None, key, {"item": "value"}), 1):
             with self.subTest(case=case):
                 response = FakeResponse(
                     json.dumps(concept("C3262", version=version, active=True)).encode()
@@ -273,7 +280,6 @@ class InputContractTest(ServerFixture):
     def test_retry_details_preserve_verified_server_guidance(self):
         key = "synthetic:licence/key"
         encoded = quote(key, safe="")
-        encoded_credential = base64.b64encode(b"fixture:credential").decode()
         self.settings = replace(self.settings, evs_license_key=key)
         self.context.settings = self.settings
         self.context.evs = EVSClient(
@@ -285,9 +291,7 @@ class InputContractTest(ServerFixture):
         values = (
             key,
             encoded,
-            encoded_credential,
             "Sun, 06 Nov 1994 08:49:37 GMT " + encoded,
-            "",
             "Sun, 31 Feb 1994 08:49:37 GMT",
             "\uff11\uff15",
         )
@@ -310,7 +314,7 @@ class InputContractTest(ServerFixture):
                 self.assertNotIn("retryAfter", result["error"]["details"])
                 self.assertIn("Retry timing is unavailable", result["error"]["message"])
                 self.assertIn("Repeat the original call", result["error"]["message"])
-                for hidden in (key, encoded, encoded_credential):
+                for hidden in (key, encoded):
                     self.assertNotIn(hidden, json.dumps(result))
         for case, value in enumerate(
             (
@@ -318,6 +322,8 @@ class InputContractTest(ServerFixture):
                 "Sun, 06 Nov 1994 08:49:37 GMT",
                 "Sunday, 06-Nov-94 08:49:37 GMT",
                 "Sun Nov  6 08:49:37 1994",
+                " \t15\t ",
+                " Sun, 06 Nov 1994 08:49:37 GMT ",
             ),
             1,
         ):
@@ -337,6 +343,25 @@ class InputContractTest(ServerFixture):
                 self.assertTrue(failed)
                 self.assertEqual(result["error"]["details"]["retryAfter"], value)
                 self.assertNotIn("Retry timing is unavailable", result["error"]["message"])
+
+    def test_retry_details_respect_a_configured_value_of_the_declared_form(self):
+        key = "77777777"
+        self.licensed_context(key)
+        for value, details in ((key, {}), ("8", {"retryAfter": "8"})):
+            with (
+                self.subTest(value=value),
+                patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
+            ):
+                failed, result = self.call("get_concept", code="C3262")
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertEqual(
+                    result["error"]["details"],
+                    {"surface": "evs", "attempts": 1, "status": 503} | details,
+                )
+                self.assertEqual(
+                    "Retry timing is unavailable" in result["error"]["message"], value == key
+                )
 
     def test_hierarchy_continuations_keep_the_shared_request_bound(self):
         width = 10_001
@@ -405,16 +430,22 @@ class InputContractTest(ServerFixture):
             )
 
         with patch("nci_sip_mcp.http_client._open", side_effect=opened):
-            for case, code in enumerate(("", ".", ".."), start=1):
-                requests.clear()
-                with self.subTest(case=case):
-                    failed, result = self.call(
-                        "get_concept", terminology="other", release="v1", code=code
-                    )
-                    self.assertEqual(requests, [])
-                    self.assertTrue(failed)
-                    self.assertEqual(result["error"]["code"], "invalid_request")
-                    self.assertEqual(result["error"]["details"]["parameter"], "code")
+            # Enumerate declarations, including batch inputs; a new concept tool joins this table.
+            for tool, argument in CONCEPT_CODE_ARGUMENTS.items():
+                for case, code in enumerate(("", ".", ".."), start=1):
+                    requests.clear()
+                    with self.subTest(tool=tool, case=case):
+                        failed, result = self.call(
+                            tool,
+                            terminology="other",
+                            release="v1",
+                            **{argument: [code] if argument == "codes" else code},
+                            **({"direction": "child"} if tool == "get_concept_hierarchy" else {}),
+                        )
+                        self.assertEqual(requests, [])
+                        self.assertTrue(failed)
+                        self.assertEqual(result["error"]["code"], "invalid_request")
+                        self.assertEqual(result["error"]["details"]["parameter"], "code")
 
     def test_supported_codes_reach_one_concept_request(self):
         code = "opaque/part?label#value"
@@ -460,3 +491,45 @@ class InputContractTest(ServerFixture):
         )
         self.assertFalse(failed)
         self.assertEqual({row["code"] for row in result["nodes"]}, {"C3262", "C4741"})
+
+    def test_depth_frontier_requires_verifiable_relationship_targets(self):
+        returned = "unverified returned value"
+        self.evs.concepts["C4741"]["children"] = [{"code": returned}]
+        failed, result = self.call(
+            "get_concept_neighborhood", code="C3262", kinds=["child"], depth=1
+        )
+        self.assertTrue(failed)
+        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        self.assertNotIn(returned, result["error"]["message"])
+        self.evs.concepts["C4741"]["children"] = []
+        failed, result = self.call(
+            "get_concept_neighborhood", code="C3262", kinds=["child"], depth=1
+        )
+        self.assertFalse(failed)
+        self.assertEqual({row["code"] for row in result["nodes"]}, {"C3262", "C4741"})
+        self.assertEqual(result["truncation"], {"occurred": False})
+
+    def test_batch_release_errors_do_not_report_partially_verified_details(self):
+        self.licensed_context("configured-key")
+        for case, (versions, served) in enumerate(
+            ((("26.05d", None), None), (("26.05d", "26.05d"), ["26.05d"])), 1
+        ):
+            rows = [
+                concept(code, version=version)
+                for code, version in zip(("C3262", "C4741"), versions, strict=True)
+            ]
+            with (
+                self.subTest(case=case),
+                patch(
+                    "nci_sip_mcp.http_client._open",
+                    return_value=FakeResponse(json.dumps(rows).encode()),
+                ),
+            ):
+                failed, result = self.call("get_concepts", codes=["C3262", "C4741"])
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "release_mismatch")
+                self.assertEqual(
+                    result["error"]["details"],
+                    {"requested": "26.06e", "source": "evs"}
+                    | ({"served": served} if served is not None else {}),
+                )

@@ -10,7 +10,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from fakes import FakeResponse, concept, release
 from nci_sip_mcp.errors import PlatformError
-from nci_sip_mcp.evs import EVSClient, EVSNotFoundError, EVSResponseError, concept_path
+from nci_sip_mcp.evs import (
+    EVSClient,
+    EVSNotFoundError,
+    EVSReleaseMismatchError,
+    EVSResponseError,
+    concept_path,
+)
 from nci_sip_mcp.http_client import (
     UpstreamRejectedError,
     UpstreamTimeoutError,
@@ -27,6 +33,47 @@ def http_error(status, body=b""):
 @patch("nci_sip_mcp.http_client.time.sleep")
 @patch("nci_sip_mcp.http_client._open")
 class EVSClientTest(unittest.TestCase):
+    def test_self_described_content_methods_preserve_only_verified_release_details(
+        self, urlopen, _sleep
+    ):
+        # get_concept's MCP case owns the single-record path; these own the other client paths.
+        key = "26.synthetic"
+        client = EVSClient(
+            "https://example.invalid", license_key=key, user_agent=product_user_agent()
+        )
+        selected = release()
+        cases = (
+            ("get_concepts_by_codes", (["C1"], selected), lambda row: [row]),
+            ("get_relationship_catalogue", (selected, "role"), lambda row: [row]),
+            ("get_index_page", (selected, 0), lambda row: {"total": 1, "concepts": [row]}),
+            (
+                "search_concepts",
+                (selected, "Concept", "lexical", 0, 10),
+                lambda row: {"total": 1, "concepts": [row]},
+            ),
+            ("get_replacements", ("C1", selected), lambda row: [row]),
+            ("get_paths_to_root", ("C1", selected), lambda row: [[row]]),
+            (
+                "get_gdc_mapset",
+                (selected,),
+                lambda row: {"code": "NCIt_Maps_To_GDC", "version": row["version"]},
+            ),
+        )
+        for method, arguments, payload in cases:
+            for case, (version, served) in enumerate(((key, None), ("26.05d", ["26.05d"])), 1):
+                urlopen.return_value = FakeResponse(
+                    json.dumps(payload(concept("C1", version=version))).encode()
+                )
+                with self.subTest(method=method, case=case):
+                    with self.assertRaises(EVSReleaseMismatchError) as raised:
+                        getattr(client, method)(*arguments)
+                    self.assertEqual(
+                        raised.exception.details,
+                        {"requested": "26.06e", "source": "evs"}
+                        | ({"served": served} if served is not None else {}),
+                    )
+                    self.assertNotIn(key, str(raised.exception))
+
     def test_gdc_mapset_and_page_use_the_api_paths_and_verify_release(self, urlopen, sleep):
         client = self.client()
         urlopen.return_value = FakeResponse(b'{"code":"NCIt_Maps_To_GDC","version":"26.06e"}')
