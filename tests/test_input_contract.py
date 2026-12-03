@@ -8,16 +8,174 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlsplit
 
-from fakes import FakeResponse, concept, data_element, terminology_row
+from fakes import FakeResponse, FakeSSIS, concept, data_element, terminology_row
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cadsr import CaDSRClient
-from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.context import Context
+from nci_sip_mcp.evs import EVSClient, normalize_concept
+from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.ssis import NCIT_GRAPH
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_search_paging import reposition
 from test_server import ServerFixture
 
 
 class InputContractTest(ServerFixture):
+    def licensed_context(self, key):
+        self.settings = replace(
+            self.settings,
+            evs_base_url="https://example.invalid",
+            evs_fhir_base_url="https://example.invalid/fhir",
+            evs_license_key=key,
+        )
+        self.context = Context(
+            self.settings,
+            evs=EVSClient(
+                self.settings.evs_base_url,
+                license_key=key,
+                max_attempts=1,
+                user_agent=product_user_agent(),
+            ),
+            index=self.context.index,
+            embedding_provider=self.context.embedding_provider,
+        )
+
+    def test_graph_errors_keep_only_verifiable_release_details(self):
+        # Given independently identified graphs, a mismatch reports only a verified release.
+        self.context.ssis = FakeSSIS(self.settings)
+        for case, (version, served) in enumerate(
+            (("unverified returned value", None), ("26.05d", ["26.05d"])), 1
+        ):
+            with self.subTest(case=case):
+                self.context.ssis.graphs[0]["version"] = version
+                failed, result = self.call(
+                    "find_data_elements_for_concept",
+                    conceptCode="C3262",
+                    release="26.06e",
+                    expandDescendants=True,
+                )
+                self.assertTrue(failed)
+                error = result["error"]
+                self.assertEqual(error["code"], "release_mismatch")
+                self.assertEqual(
+                    error["details"],
+                    {"requested": "26.06e", "source": NCIT_GRAPH}
+                    | ({"served": served} if served is not None else {}),
+                )
+                if served is None:
+                    self.assertIn("unavailable", error["message"])
+                    self.assertIn("resolve_release", error["message"])
+                    self.assertNotIn(version, error["message"])
+
+    def index_error(self, operation):
+        if operation == "lookup":
+            return invoke(self.context, "lookup", code="C3262")
+        return self.call("search_concepts", query="Neoplasm", mode="semantic")[1]
+
+    def test_stored_release_errors_keep_only_verifiable_details(self):
+        # Portable operator inputs need not have passed through the MCP build command.
+        for case, (version, served) in enumerate(
+            (("unverified stored value", None), ("26.05d", ["26.05d"])), 1
+        ):
+            self.local_index.upsert_concepts(
+                [normalize_concept(concept("C3262", version=version), None, "active_cache")],
+                None,
+                self.context.embedding_provider,
+            )
+            for operation in ("lookup", "search_concepts"):
+                with self.subTest(case=case, operation=operation):
+                    error = self.index_error(operation)["error"]
+                    self.assertEqual(error["code"], "release_mismatch")
+                    self.assertEqual(
+                        error["details"],
+                        {"requested": "26.06e", "source": "index"}
+                        | ({"served": served} if served is not None else {}),
+                    )
+                    if served is None:
+                        self.assertIn("unavailable", error["message"])
+                        self.assertIn("resolve_release", error["message"])
+                        self.assertNotIn(version, error["message"])
+
+    def versioned_reply(self, tool, version):
+        if tool == "resolve_stored_value":
+            bodies = [
+                [terminology_row()],
+                {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
+                {
+                    "total": 1,
+                    "maps": [
+                        {
+                            "mapsetCode": "NCIt_Maps_To_GDC",
+                            "source": "ncit",
+                            "target": "GDC",
+                            "sourceCode": "C3262",
+                            "sourceTerminologyVersion": version,
+                            "targetName": "Stored value",
+                            "targetCode": "field",
+                        }
+                    ],
+                },
+            ]
+            arguments = {"conceptCode": "C3262", "commons": "GDC", "release": "26.06e"}
+        else:
+            bodies = [
+                {
+                    "resourceType": "ValueSet",
+                    "url": "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl?fhir_vs=C1",
+                    "title": "ncit",
+                    "version": version,
+                    "expansion": {"total": 0},
+                }
+            ]
+            arguments = {"valueSet": "C1"}
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            side_effect=[FakeResponse(json.dumps(body).encode()) for body in bodies],
+        ):
+            return self.call(tool, **arguments)
+
+    def test_content_errors_follow_the_declared_detail_contract(self):
+        # Given a configured client, every mismatch path uses that client's credential check.
+        key = "26.synthetic"
+        self.licensed_context(key)
+        for tool in ("resolve_stored_value", "expand_value_set"):
+            for case, (version, served) in enumerate(((key, None), ("26.05d", ["26.05d"])), 1):
+                with self.subTest(tool=tool, case=case):
+                    failed, result = self.versioned_reply(tool, version)
+                    self.assertTrue(failed)
+                    self.assertEqual(result["error"]["code"], "release_mismatch")
+                    self.assertEqual(
+                        result["error"]["details"],
+                        {"requested": "26.06e", "source": "evs"}
+                        | ({"served": served} if served is not None else {}),
+                    )
+                    self.assertNotIn(key, json.dumps(result))
+
+    def retry_failure(self, value):
+        def opened(request, _timeout):
+            raise HTTPError(
+                request.full_url,
+                503,
+                "Unavailable",
+                {} if value is None else {"Retry-After": value},
+                io.BytesIO(b"{}"),
+            )
+
+        return opened
+
+    def test_absent_retry_values_do_not_claim_unavailable_timing(self):
+        self.licensed_context("configured-key")
+        for case, value in enumerate((None, ""), 1):
+            with (
+                self.subTest(case=case),
+                patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
+            ):
+                failed, result = self.call("get_concept", code="C3262")
+            self.assertTrue(failed)
+            self.assertEqual(result["error"]["code"], "upstream_unavailable")
+            self.assertNotIn("retryAfter", result["error"]["details"])
+            self.assertNotIn("Retry timing is unavailable", result["error"]["message"])
+
     def test_release_errors_keep_only_verifiable_details(self):
         key = "synthetic-licence-key"
         self.settings = replace(self.settings, evs_license_key=key)
