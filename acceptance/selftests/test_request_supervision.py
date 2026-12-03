@@ -16,6 +16,7 @@ import sys
 import textwrap
 import threading
 import time
+import traceback
 from contextlib import closing, contextmanager
 from functools import partial
 from pathlib import Path
@@ -1478,7 +1479,27 @@ def test_registration_race_preserves_caller_custody_and_shutdown_bound(
         controller.start()
         try:
             assert arrived.wait(3)
-            assert finished.wait(0.5), "Registration blocked bounded admission closure"
+            try:
+                assert finished.wait(0.5), "Registration blocked bounded admission closure"
+            except AssertionError as error:
+                labels = {controller.ident: "controller", registrar.ident: "registrar"}
+                error.add_note(
+                    f"controller={controller.ident}, registrar={registrar.ident}\n"
+                    + "\n".join(
+                        f"Thread {labels.get(identity, 'other')} ({identity}):\n"
+                        + "".join(traceback.format_stack(frame))
+                        for identity, frame in sys._current_frames().items()
+                    )
+                )
+                # Another 1 s plus the original 0.5 s leaves 1.5 s of the helpers' 3 s guards.
+                started = time.monotonic()
+                settled = finished.wait(1.0)
+                elapsed = time.monotonic() - started
+                error.add_note(
+                    f"Further closure wait: finished={settled}, elapsed={elapsed:.6f}s, "
+                    f"release={release.is_set()}"
+                )
+                raise
         finally:
             release.set()
             registrar.join(timeout=3)
