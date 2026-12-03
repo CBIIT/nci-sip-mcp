@@ -299,6 +299,54 @@ class MatchingTest(ServerTestCase):
         self.assertTrue(result["provenance"]["sourceUri"].endswith(VM_MATCH))
         self.assertEqual(self.hint, {"ttlMs": 0, "cacheScope": "private"})
 
+    def test_only_explicit_success_and_string_zero_allow_omitted_vm_matches(self):
+        cases = (
+            ({"numberOfMatches": "0"}, {"type": "S"}, False),
+            ({"numberOfMatches": "0"}, {"type": "E"}, True),
+            ({"numberOfMatches": "1"}, {"type": "S"}, True),
+            ({"numberOfMatches": 0}, {"type": "S"}, True),
+            ({"numberOfMatches": "00"}, {"type": "S"}, True),
+            ({}, {"type": "S"}, True),
+            ({"numberOfMatches": "0"}, None, True),
+            ({"numberOfMatches": "0"}, {"type": "I"}, True),
+            ({"numberOfMatches": "0"}, {"type": "s"}, True),
+            ({"numberOfMatches": "0", "matches": None}, {"type": "S"}, True),
+            ({"numberOfMatches": "0", "matches": {}}, {"type": "S"}, True),
+            ({"numberOfMatches": "0", "matches": [None]}, {"type": "S"}, True),
+        )
+        for fields, envelope, error in cases:
+            with self.subTest(fields=fields, envelope=envelope):
+                body = {"matchResults": [{"name": "Martian"} | fields]}
+                if envelope is not None:
+                    body["apiResponse"] = envelope
+                result = self.call(
+                    self.serve(reply(body)), "match_value_meanings", values=["Martian"]
+                )
+                if error:
+                    self.assertEqual(result.get("error", {}).get("code"), "upstream_unavailable")
+                    self.assertNotIn("matches", result)
+                else:
+                    self.assertEqual(result.get("matches"), [])
+                    self.assertNotIn("error", result)
+
+    def test_dictionary_keeps_an_unmatched_column_with_successful_unmatched_samples(self):
+        empty = {
+            "matchResults": [{"name": "Martian", "numberOfMatches": "0"}],
+            "apiResponse": {"type": "S"},
+        }
+        server = self.serve(reply(cde_response("Q")), reply(empty))
+
+        result = self.call(
+            server,
+            "harmonize_data_dictionary",
+            columns=[{"name": "Q", "sampleValues": ["Martian"]}],
+        )
+
+        self.assertNotIn("error", result)
+        self.assertEqual(result["unmatched"], ["Q"])
+        self.assertEqual(result["columns"][0]["matches"], [])
+        self.assertEqual(result["columns"][0]["permissibleValueAlignment"], [])
+
     def test_access_denied_names_credentials_and_does_not_retry_a_different_shape(self):
         server = self.serve(Reply(401))
         result = self.call(server, entities=[{"name": "Q"}])

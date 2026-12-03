@@ -585,6 +585,30 @@ def test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule(t
 
 @pytest.mark.tool("match_value_meanings")
 @pytest.mark.requirement("match_value_meanings-1")
+def test_a_successful_no_match_group_preserves_the_other_values_matches(tools, recorded):
+    """Reproduce MAP-02's mixed condition with recorded Male, not its unrecorded input.
+
+    Martian's exact zero-match group is the owner's 30 November observation on #638.
+    """
+    (answer,) = recorded(VM_MATCH)["response"]["body"]["matchResults"]
+
+    content = _ok(
+        tools.call(
+            "match_value_meanings", {"values": ["Male", "Martian"], "strictness": "restricted"}
+        )
+    )
+
+    assert [match["item"]["publicId"] for match in content.get("matches", [])] == [
+        match["itemId"] for match in answer["matches"]
+    ]
+    empty = _ok(tools.call("match_value_meanings", {"values": ["Martian"]}))
+    assert empty.get("matches") == []
+    assert empty["provenance"]["release"] == {"registry": "cadsr"}
+    assert empty["provenance"]["sourceUri"].endswith("/vmMatch/v1/vmMatch")
+
+
+@pytest.mark.tool("match_value_meanings")
+@pytest.mark.requirement("match_value_meanings-1")
 @pytest.mark.live_capable
 def test_more_values_than_the_tool_takes_is_an_invalid_request(tools):
     most = TOOLS["match_value_meanings"]["lists"]["values"]
