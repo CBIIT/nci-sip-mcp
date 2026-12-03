@@ -12,7 +12,6 @@ from ncit_index.errors import (
     IndexCursorError,
     IndexEvaluationError,
     IndexModelRevisionError,
-    IndexReleaseError,
     IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
@@ -54,7 +53,6 @@ logger = logging.getLogger(__name__)
 _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     IndexCapabilityError: ("capability_unavailable", ""),
     IndexCursorError: ("cursor_expired", ""),
-    IndexReleaseError: ("release_mismatch", ""),
     RequestBudgetError: ("bound_exceeded", "Ask for fewer start codes or a smaller traversal."),
     InputValidationError: ("invalid_request", "Correct the argument and call again."),
     EVSNotFoundError: (

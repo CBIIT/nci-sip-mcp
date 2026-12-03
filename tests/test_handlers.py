@@ -862,7 +862,7 @@ class ErrorModelTest(HandlerTestCase):
             error["details"],
             {"requested": "26.07d", "served": ["26.06e"], "source": "index"},
         )
-        for expected in ("index-build", "index-activate"):
+        for expected in ("index-build", "index-activate", "live_only"):
             self.assertIn(expected, error["message"])
         for version in ("26.07d", "26.06e"):
             self.assertNotIn(version, error["message"])

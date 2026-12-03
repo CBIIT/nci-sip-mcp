@@ -112,7 +112,7 @@ class InputContractTest(ServerFixture):
                         self.assertNotIn(version, error["message"])
 
     def versioned_reply(self, tool, version):
-        if tool == "resolve_stored_value":
+        if tool in ("resolve_stored_value", "ground_value"):
             bodies = [
                 [terminology_row()],
                 {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
@@ -132,6 +132,9 @@ class InputContractTest(ServerFixture):
                 },
             ]
             arguments = {"conceptCode": "C3262", "commons": "GDC", "release": "26.06e"}
+            if tool == "ground_value":
+                bodies.insert(1, concept("C3262", active=True))
+                self.context.ssis = FakeSSIS(self.settings)
         else:
             bodies = [
                 {
@@ -150,10 +153,10 @@ class InputContractTest(ServerFixture):
             return self.call(tool, **arguments)
 
     def test_content_errors_follow_the_declared_detail_contract(self):
-        # Given a configured client, every mismatch path uses that client's credential check.
+        # Fine-grained and workflow errors use the configured client's credential check.
         key = "26.synthetic"
         self.licensed_context(key)
-        for tool in ("resolve_stored_value", "expand_value_set"):
+        for tool in ("resolve_stored_value", "expand_value_set", "ground_value"):
             for case, (version, served) in enumerate(((key, None), ("26.05d", ["26.05d"])), 1):
                 with self.subTest(tool=tool, case=case):
                     failed, result = self.versioned_reply(tool, version)
@@ -186,10 +189,10 @@ class InputContractTest(ServerFixture):
                 patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
             ):
                 failed, result = self.call("get_concept", code="C3262")
-            self.assertTrue(failed)
-            self.assertEqual(result["error"]["code"], "upstream_unavailable")
-            self.assertNotIn("retryAfter", result["error"]["details"])
-            self.assertNotIn("Retry timing is unavailable", result["error"]["message"])
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertNotIn("retryAfter", result["error"]["details"])
+                self.assertNotIn("Retry timing is unavailable", result["error"]["message"])
 
     def test_release_errors_keep_only_verifiable_details(self):
         key = "synthetic-licence-key"
