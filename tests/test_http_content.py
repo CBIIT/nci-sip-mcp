@@ -1,23 +1,29 @@
 """POST and explicit export text use the existing bounded, audited HTTP path."""
 
 import json
+import tempfile
 import unittest
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from functools import partial
 from io import BytesIO
 from itertools import product
+from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs
 from urllib.request import Request
 from urllib.response import addinfourl
 
+from fakes import concept, terminology_row
 from nci_sip_mcp import http_client
 from nci_sip_mcp.audit import audited
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
 from nci_sip_mcp.cadsr import DATA_API, EXPORT_FOLDER, VM_MATCH, CaDSRClient
-from nci_sip_mcp.config import Settings
+from nci_sip_mcp.config import BASE_URL_VARIABLES, Settings
+from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import PlatformError, correlated
 from nci_sip_mcp.http_client import (
     UpstreamRejectedError,
@@ -25,7 +31,10 @@ from nci_sip_mcp.http_client import (
     UpstreamUnavailableError,
 )
 from nci_sip_mcp.invocation import call
+from nci_sip_mcp.models import live_provenance
+from nci_sip_mcp.registry import OPERATIONS, ToolSpec, invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
+from ncit_index.embeddings import HashingEmbeddingProvider
 from test_http_client import Reply, ServerTestCase
 
 CREDENTIAL = "fixture-user:fixture-pass"
@@ -250,3 +259,122 @@ class HttpsRedirectDispatchTest(unittest.TestCase):
                 processor.https_response(request, response)
             self.assertEqual(refused.exception.code, 302)
             dispatched.assert_not_called()
+
+
+class UpstreamModeProvenanceTest(ServerTestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name)
+        self.element = {
+            "publicId": "2200604",
+            "version": "4.0",
+            "longName": "Age",
+            "workflowStatus": "RELEASED",
+            "registrationStatus": "Qualified",
+            "dateModified": "2026-08-25",
+        }
+
+    def context(self, server, mode):
+        return Context(
+            Settings(
+                data_dir=self.path,
+                upstream_mode=mode,
+                evs_max_attempts=1,
+                **dict.fromkeys(BASE_URL_VARIABLES, server.url),
+            ),
+            embedding_provider=HashingEmbeddingProvider(),
+        )
+
+    def test_upstream_mode_changes_only_the_serving_label_of_a_repeated_read(self):
+        """Given the same loopback CDE, registry reads label their configured mode, not the URL."""
+        reply = Reply(body=json.dumps({"DataElement": self.element}).encode())
+        server = self.serve(reply, reply, reply)
+        when = "2026-12-04T00:00:00Z"
+        for mode in ("fixture", "live", "fixture"):
+            with (
+                self.subTest(mode=mode),
+                patch("nci_sip_mcp.models.utc_now_iso", return_value=when),
+            ):
+                result = invoke(
+                    self.context(server, mode),
+                    "get_data_element",
+                    publicId="2200604",
+                    version="4.0",
+                    _correlation_id="mode-call",
+                )
+                self.assertNotIn("error", result, result)
+                self.assertEqual(result["provenance"]["servedBy"], mode)
+                self.assertEqual(
+                    result,
+                    self.element
+                    | {
+                        "provenance": {
+                            "release": {"registry": "cadsr"},
+                            "source": "cadsr_rest",
+                            "servedBy": mode,
+                            "retrievedAt": when,
+                            "correlationId": "mode-call",
+                            "sourceUri": server.url + DATA_API + "/DataElement/2200604?version=4.0",
+                            "upstream": {
+                                "publicId": "2200604",
+                                "version": "4.0",
+                                "dateModified": "2026-08-25",
+                            },
+                        }
+                    },
+                )
+        self.assertEqual(len(server.seen), 3)
+
+    def test_an_index_populated_in_fixture_mode_still_serves_index_fallback(self):
+        rows = Reply(body=json.dumps([terminology_row()]).encode())
+        server = self.serve(
+            rows, Reply(body=json.dumps([concept("C3262", "Neoplasm")]).encode()), rows, Reply(503)
+        )
+        context = self.context(server, "fixture")
+        manifest = invoke(context, "index_codes", ["C3262"])
+        self.assertEqual(manifest["provenance"]["servedBy"], "index")
+        fallback = invoke(context, "lookup", "C3262")
+        self.assertEqual(fallback["provenance"]["servedBy"], "index")
+        self.assertEqual(fallback["provenance"]["source"], "evs_index")
+        self.assertEqual(fallback["fallback"]["reason"], "upstream_unavailable")
+        self.assertNotIn("sourceUri", fallback["provenance"])
+        self.assertNotIn("upstream", fallback["provenance"])
+
+    def test_concurrent_contexts_keep_their_own_upstream_modes(self):
+        reply = Reply(body=json.dumps({"DataElement": self.element}).encode())
+        server = self.serve(reply, reply)
+        barrier = Barrier(2)
+
+        def read(mode):
+            context = self.context(server, mode)
+            fetch = context.cadsr.get_data_element
+
+            def overlap(*args, **kwargs):
+                barrier.wait(timeout=10)
+                return fetch(*args, **kwargs)
+
+            with patch.object(context.cadsr, "get_data_element", side_effect=overlap):
+                return invoke(context, "get_data_element", publicId="2200604")
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(read, ("fixture", "live")))
+        self.assertEqual([r["provenance"]["servedBy"] for r in results], ["fixture", "live"])
+
+    def test_a_failed_nested_fixture_call_restores_the_live_call(self):
+        server = self.serve()
+        fixture = self.context(server, "fixture")
+
+        def outer(context: Context):
+            child = invoke(fixture, "get_data_element", publicId="invalid")
+            return {
+                "child": child,
+                "provenance": live_provenance({"registry": "cadsr"}, "cadsr_rest"),
+            }
+
+        spec = ToolSpec(outer, "cadsr", dict, False)
+        with patch.dict(OPERATIONS, {spec.operation: spec}):
+            result = invoke(self.context(server, "live"), spec.operation)
+        self.assertEqual(result["child"]["error"]["code"], "invalid_request")
+        self.assertEqual(result["provenance"]["servedBy"], "live")
+        self.assertEqual(server.seen, [])
