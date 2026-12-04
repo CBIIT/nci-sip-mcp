@@ -329,6 +329,18 @@ class MatchingTest(ServerTestCase):
                     self.assertEqual(result.get("matches"), [])
                     self.assertNotIn("error", result)
 
+    def test_an_invalid_omission_in_either_group_position_fails_the_whole_call(self):
+        matched = {"name": "Q", "matches": [vm_row()]}
+        omitted = {"name": "Martian", "numberOfMatches": "1"}
+        for groups in ([matched, omitted], [omitted, matched]):
+            with self.subTest(order=[group["name"] for group in groups]):
+                server = self.serve(reply({"matchResults": groups, "apiResponse": {"type": "S"}}))
+
+                result = self.call(server, "match_value_meanings", values=["Q", "Martian"])
+
+                self.assertEqual(result.get("error", {}).get("code"), "upstream_unavailable")
+                self.assertNotIn("matches", result)
+
     def test_dictionary_keeps_an_unmatched_column_with_successful_unmatched_samples(self):
         empty = {
             "matchResults": [{"name": "Martian", "numberOfMatches": "0"}],
