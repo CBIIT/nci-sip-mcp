@@ -5,6 +5,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from fakes import concept, release, terminology_row
+from nci_sip_mcp.bounds import Budget, budgeted
 from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
@@ -147,15 +148,7 @@ class IndexedSearchTest(ServerFixture):
         self.assertEqual(continued["error"]["code"], "cursor_expired")
 
 
-class LiveSearchTest(ServerFixture):
-    def test_duplicate_search_identities_fail_instead_of_concealing_missing_matches(self):
-        row = concept("C1", active=True)
-        for mode in ("lexical", "typeahead"):
-            with self.subTest(mode=mode), self.replies([{"total": 2, "concepts": [row, row]}]):
-                result = self.search(mode=mode)
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertNotIn("results", result)
-
+class SearchFixture(ServerFixture):
     def setUp(self):
         super().setUp()
         self.context.evs = EVSClient(
@@ -174,6 +167,16 @@ class LiveSearchTest(ServerFixture):
             "nci_sip_mcp.http_client._open",
             side_effect=[FakeResponse(json.dumps(body).encode()) for body in bodies],
         )
+
+
+class LiveSearchTest(SearchFixture):
+    def test_duplicate_search_identities_fail_instead_of_concealing_missing_matches(self):
+        row = concept("C1", active=True)
+        for mode in ("lexical", "typeahead"):
+            with self.subTest(mode=mode), self.replies([{"total": 2, "concepts": [row, row]}]):
+                result = self.search(mode=mode)
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertNotIn("results", result)
 
     def test_lexical_pages_preserve_order_highlights_and_stop_at_the_last_page(self):
         first = concept(
@@ -202,9 +205,7 @@ class LiveSearchTest(ServerFixture):
         self.assertEqual(page["totalKnown"], 2)
         provenance = page["results"][0]["concept"]["provenance"]
         self.assertEqual(provenance["upstream"], {"terminology": "ncit", "version": "26.06e"})
-        self.assertEqual(
-            provenance["sourceUri"], "https://evs.invalid/api/v1/concept/ncit_26.06e/C2"
-        )
+        self.assertEqual(provenance["sourceUri"], opened.call_args_list[0].args[0].full_url)
         self.assertIn("fromRecord=1", opened.call_args_list[1].args[0].full_url)
 
     def test_typeahead_omits_score_and_highlight_and_encodes_the_whole_query(self):
@@ -215,9 +216,7 @@ class LiveSearchTest(ServerFixture):
         self.assertEqual(set(result["results"][0]), {"concept"})
         provenance = result["results"][0]["concept"]["provenance"]
         self.assertEqual(provenance["upstream"], {"terminology": "ncit", "version": "26.06e"})
-        self.assertEqual(
-            provenance["sourceUri"], "https://evs.invalid/api/v1/concept/ncit_26.06e/C1"
-        )
+        self.assertEqual(provenance["sourceUri"], opened.call_args.args[0].full_url)
         params = parse_qs(urlsplit(opened.call_args.args[0].full_url).query)
         self.assertEqual(params["term"], [query])
         self.assertEqual(params["type"], ["startsWith"])
@@ -357,6 +356,159 @@ class LiveSearchTest(ServerFixture):
         with self.replies([[metadata], {"total": 1, "concepts": [row]}]):
             result = self.search(retired="only")
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+
+class FilteredSearchTest(SearchFixture):
+    def catalog(self, name="FDA_UNII_Code"):
+        return [{"code": "P319", "name": name, "terminology": "ncit", "version": "26.06e"}]
+
+    def filtered(self, **arguments):
+        params = {
+            "terminology": "ncit",
+            "release": "26.06e",
+            "property": "FDA_UNII_Code",
+            "propertyValue": "R16CO5Y76E",
+            "limit": 1,
+        } | arguments
+        return self.session(lambda client: client.call_tool("search_concepts", params))
+
+    def test_queryless_property_lookup_reads_the_pinned_catalog_then_returns_the_match(self):
+        """Given a UNII without a name, MCP returns the pinned match, not a missing-query error."""
+        row = concept("C287", "Aspirin", active=True)
+        for property_name in ("FDA_UNII_Code", "P319"):
+            with (
+                self.subTest(property=property_name),
+                self.replies([self.catalog(), {"total": 1, "concepts": [row]}]) as opened,
+            ):
+                result = self.filtered(property=property_name)
+                self.assertFalse(result.is_error, result.structured_content)
+                data = result.structured_content
+                self.assertEqual(data["results"][0]["concept"]["code"], "C287")
+                self.assertEqual(data["totalKnown"], 1)
+                self.assertNotIn("matchedOn", data["results"][0])
+                self.assertEqual(
+                    data["results"][0]["concept"]["provenance"]["sourceUri"],
+                    opened.call_args_list[1].args[0].full_url,
+                )
+                urls = [call.args[0].full_url for call in opened.call_args_list]
+                self.assertEqual(
+                    urls[0],
+                    "https://evs.invalid/api/v1/metadata/ncit_26.06e/properties?include=minimal",
+                )
+                params = parse_qs(urlsplit(urls[1]).query)
+                self.assertNotIn("term", params)
+                self.assertEqual(params["property"], [property_name])
+                self.assertEqual(params["value"], ["R16CO5Y76E"])
+
+    def test_unknown_property_is_refused_after_one_catalog_read_with_case_sensitive_guidance(self):
+        for name in ("UNII", "fda_unii_code", "p319"):
+            with self.subTest(property=name), self.replies([self.catalog()]) as opened:
+                result = self.filtered(property=name)
+                self.assertTrue(result.is_error, result.structured_content)
+                error = result.structured_content["error"]
+                self.assertEqual(error["code"], "invalid_request")
+                self.assertEqual(error["details"]["parameter"], "property")
+                self.assertIn("not listed for this release", error["message"])
+                self.assertIn("case-sensitive", error["message"])
+                self.assertIn("get_concept", error["message"])
+                self.assertIn("properties", error["message"])
+                self.assertEqual(opened.call_count, 1)
+
+    def test_known_property_with_no_value_match_is_empty_success_with_the_actual_search_uri(self):
+        with self.replies([self.catalog(), {"total": 0}]) as opened:
+            result = self.filtered(propertyValue="no-match")
+        self.assertFalse(result.is_error, result.structured_content)
+        data = result.structured_content
+        self.assertEqual((data["results"], data["totalKnown"]), ([], 0))
+        self.assertNotIn("nextCursor", data)
+        self.assertEqual(data["provenance"]["sourceUri"], opened.call_args_list[1].args[0].full_url)
+
+    def test_property_catalog_is_not_cached_across_calls_and_spends_the_request_budget(self):
+        with self.replies([self.catalog(), {"total": 0}, self.catalog(), {"total": 0}]) as opened:
+            for _ in range(2):
+                result = self.filtered()
+                self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(
+            len([c for c in opened.call_args_list if "/metadata/" in c.args[0].full_url]), 2
+        )
+        with budgeted(Budget(requests=1)), self.replies([self.catalog()]) as opened:
+            data = self.search(query=None, property="FDA_UNII_Code", propertyValue="x")
+        self.assertEqual(data["error"]["code"], "bound_exceeded")
+        self.assertEqual(data["error"]["details"]["reached"], 1)
+        self.assertEqual(opened.call_count, 1)
+
+    def test_indexed_filters_are_refused_before_io_with_both_owner_approved_next_steps(self):
+        words = "Resend with mode lexical or typeahead to filter by words."
+        meaning = (
+            "To search by meaning within a subset, run the search without filters and keep the "
+            "results that get_concept_subsets or expand_value_set places in the subset."
+        )
+        for mode in ("semantic", "hybrid"):
+            for selector in (
+                {"subset": "C157225"},
+                {"property": "FDA_UNII_Code", "propertyValue": "x"},
+            ):
+                with self.subTest(mode=mode, selector=selector), self.replies([]) as opened:
+                    result = self.filtered(query="kinase", mode=mode, **selector)
+                    self.assertTrue(result.is_error, result.structured_content)
+                    error = result.structured_content["error"]
+                    self.assertEqual(error["code"], "invalid_request")
+                    self.assertIn(words, error["message"])
+                    self.assertIn(meaning, error["message"])
+                    self.assertEqual(opened.call_count, 0)
+
+    def test_subset_alone_and_non_ncit_subset_calls_have_actionable_local_refusals(self):
+        with self.replies([]) as opened:
+            alone = self.filtered(property=None, propertyValue=None, subset="C157225")
+            other = self.filtered(
+                query="x", terminology="go", property=None, propertyValue=None, subset="*"
+            )
+        self.assertTrue(alone.is_error, alone.structured_content)
+        self.assertIn("expand_value_set", alone.structured_content["error"]["message"])
+        self.assertTrue(other.is_error, other.structured_content)
+        self.assertIn("NCIt only", other.structured_content["error"]["message"])
+        self.assertEqual(opened.call_count, 0)
+
+    def test_subset_filters_and_cursor_arguments_keep_exact_values_and_page_provenance(self):
+        for subset in ("C157225", "*"):
+            with (
+                self.subTest(subset=subset),
+                self.replies(
+                    [
+                        {"total": 2, "concepts": [concept("C1", active=True)]},
+                        {"total": 2, "concepts": [concept("C2", active=True)]},
+                    ]
+                ) as opened,
+            ):
+                first = self.filtered(query="a", property=None, propertyValue=None, subset=subset)
+                self.assertFalse(first.is_error, first.structured_content)
+                cursor = first.structured_content["nextCursor"]
+                last = self.filtered(
+                    query="a", property=None, propertyValue=None, subset=subset, cursor=cursor
+                )
+                self.assertFalse(last.is_error, last.structured_content)
+                self.assertEqual(
+                    [first.structured_content["totalKnown"], last.structured_content["totalKnown"]],
+                    [2, 2],
+                )
+                self.assertNotIn("nextCursor", last.structured_content)
+                for reply, call in zip((first, last), opened.call_args_list, strict=True):
+                    self.assertEqual(
+                        reply.structured_content["results"][0]["concept"]["provenance"][
+                            "sourceUri"
+                        ],
+                        call.args[0].full_url,
+                    )
+                    self.assertEqual(
+                        parse_qs(urlsplit(call.args[0].full_url).query)["subset"], [subset]
+                    )
+            with self.replies([]) as opened:
+                changed = self.filtered(
+                    query="a", property=None, propertyValue=None, subset=None, cursor=cursor
+                )
+            self.assertTrue(changed.is_error, changed.structured_content)
+            self.assertEqual(changed.structured_content["error"]["details"]["parameter"], "cursor")
+            self.assertEqual(opened.call_count, 0)
 
 
 def reposition(value, offset):
