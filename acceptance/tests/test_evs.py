@@ -93,7 +93,7 @@ def test_a_resolved_release_is_never_cached(tools, pinned):
 @pytest.mark.tool("get_concept")
 @pytest.mark.requirement("get_concept-3", "X-1", "X-7")
 @pytest.mark.live_capable
-def test_a_discovered_release_identifies_the_concept_and_its_provenance(tools):
+def test_a_discovered_release_identifies_the_concept_and_its_provenance(tools, target):
     # Two bounded tool calls; no historical fixture release is assumed in live mode.
     discovery = tools.call("resolve_release", {"terminology": "ncit", "channel": "monthly"})
     assert not discovery.is_error, discovery.content
@@ -125,7 +125,7 @@ def test_a_discovered_release_identifies_the_concept_and_its_provenance(tools):
     assert release_identity.get("identifier") == version, provenance
     assert release_identity.get("terminology") == "ncit", provenance
     assert provenance.get("source") == "evs_rest", provenance
-    assert provenance.get("servedBy") == "live", provenance
+    assert provenance.get("servedBy") == target.mode, provenance
     assert urlsplit(provenance.get("sourceUri", "")).path.endswith(
         f"/concept/ncit_{version}/{CONCEPT}"
     ), provenance

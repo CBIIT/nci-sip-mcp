@@ -224,6 +224,13 @@ upstream requests it made while it started. A test marked
 `live_capable` also runs in live mode, unless it selects a scenario; every other test runs
 against fixtures only.
 
+Upstream item provenance must report the declared mode exactly: `servedBy: fixture` in a
+fixture run, `servedBy: live` in a live run. Discovery and the registry resource assert that
+value from the harness target's mode, not the endpoint hostname. NCIt index provenance stays
+`index` in either mode, including lookup's index fallback. Source, URL, release, retrieval time
+and upstream origin fields are not relabeled; report-level execution mode remains separate
+from an individual item's serving location.
+
 Live coverage has 47 marked cases out of 966; 46 can run live, since the retired-concept
 scenario remains fixture-only. Alongside protocol, discovery, argument and cache checks,
 content checks discover the current monthly NCIt release for concept identity, includes,

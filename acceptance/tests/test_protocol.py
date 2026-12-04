@@ -522,7 +522,7 @@ def test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer(
 @pytest.mark.gate
 @pytest.mark.requirement("P-9")
 @pytest.mark.parametrize(("key", "template"), READS)
-def test_a_resource_read_carries_a_provenance_record(server, pinned, key, template):
+def test_a_resource_read_carries_a_provenance_record(server, pinned, key, template, target):
     read = _read(server, pinned, template)
 
     assert isinstance(read.content, dict), read.content
@@ -535,6 +535,8 @@ def test_a_resource_read_carries_a_provenance_record(server, pinned, key, templa
     assert [{name: each.get(name) for name in stated} for each in provenances] == [stated] * len(
         provenances
     )
+    if key == "registry":
+        assert [each.get("servedBy") for each in provenances] == [target.mode] * len(provenances)
     if RESOURCES[key]["group"] == "cadsr":
         assert [each.get("release") for each in provenances] == [UNPINNED_REGISTRY] * len(
             provenances

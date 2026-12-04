@@ -484,7 +484,8 @@ It returns a specification concept record with upstream name, active/status and 
 `models.py` holds the records that every tool result is built from: `ProvenanceEnvelope`
 (the specification's provenance record, field for field, written in camelCase by `to_dict`),
 `TraversalProvenance` (adds the traversal record's fields) and `Truncation` (the truncation
-record). `live_provenance` builds the envelope of an item read live in this call, `attribution_of`
+record). `live_provenance` builds the envelope of an item read from the configured upstream in
+this call, `attribution_of`
 carries the licence text upstream sent (none when it sent none; a non-text value is
 `upstream_unavailable`; `with_attribution` applies it to a shared record), and `results_cut` is the one
 truncation record of a list cut at its limit. `cadsr_content.refuse_pinned` is the one C-1 refusal of a
@@ -497,6 +498,15 @@ the release report. The correlation identifier is read from
 that every item and error of a call carries the same. The stored form of a concept
 (`NcitConcept.to_stored`) keeps the full EVS payload; the result form leaves it out unless the
 CLI asks.
+
+`registry.invoke` binds `context.settings.upstream_mode` once through
+`models.upstream_provenance`, a resettable call-local context variable. The envelope's
+`to_dict` selects `servedBy: fixture` for upstream reads in fixture mode and `live` otherwise;
+this also covers concept and traversal envelopes without handler parameters. Index and cache
+labels are unchanged, as are source, sourceUri, upstream origin, release and retrievedAt.
+Lookup's existing cached-copy fallback is NCIt index content and stays `index`, including
+when fixture mode populated the index. The server declares response-cache hints but does not
+store a separate response cache.
 
 ## Audit and diagnostics
 

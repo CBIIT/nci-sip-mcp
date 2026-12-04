@@ -27,6 +27,7 @@ from .caching import invocation_policy
 from .config import DEFAULT_CALL_DEADLINE_SECONDS
 from .context import Context
 from .invocation import call
+from .models import upstream_provenance
 from .permissions import require
 from .release_selection import selection_scope
 from .results import (
@@ -735,7 +736,11 @@ def invoke(
     def produce() -> dict[str, Any]:
         require(spec.operation)
         validate_text_lengths(spec.arguments(args, kwargs))
-        with invocation_policy(resolution=spec.resolution), selection_scope():
+        with (
+            invocation_policy(resolution=spec.resolution),
+            selection_scope(),
+            upstream_provenance(fixture=context.settings.upstream_mode == "fixture"),
+        ):
             if not spec.deadline:
                 return spec.handler(context, **spec.arguments(args, kwargs))
             with deadline_scope(context.settings.call_deadline_seconds):
