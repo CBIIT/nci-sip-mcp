@@ -344,10 +344,11 @@ class UpstreamModeProvenanceTest(ServerTestCase):
     def test_concurrent_contexts_keep_their_own_upstream_modes(self):
         reply = Reply(body=json.dumps({"DataElement": self.element}).encode())
         server = self.serve(reply, reply)
+        contexts = {mode: self.context(server, mode) for mode in ("fixture", "live")}
         barrier = Barrier(2)
 
         def read(mode):
-            context = self.context(server, mode)
+            context = contexts[mode]
             fetch = context.cadsr.get_data_element
 
             def overlap(*args, **kwargs):
