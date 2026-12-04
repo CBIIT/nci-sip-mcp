@@ -60,7 +60,7 @@ from nci_sip_mcp.bounds import CallDeadlineError, deadline_scope
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.request_policy import Exchange
 
-http_client._OPENER = build_opener(ProxyHandler({}), http_client._SameOriginRedirects())
+http_client._OPENER = build_opener(ProxyHandler({}), http_client._RefuseRedirects())
 settings = json.loads(Path(sys.argv[1]).read_text())
 sys.stdin.readline()  # The parent authorizes the participant before releasing its child.
 import nci_sip_acceptance.request_budget as module

@@ -176,6 +176,14 @@ activates no furnished caller or live access and changes no native/benchmark rep
 
 ### Explicit controlled HTTP transport
 
+The server's ordinary upstream `HttpClient` refuses every 3xx, including same-origin redirects,
+as `upstream_unavailable` after one entered attempt, without retry or following Location.
+The per-attempt request log retains the status; completion telemetry retains its existing
+response code and outbound count. Operators check the configured upstream base URL rather
+than relying on redirect following. The separately implemented controlled provider below
+already refuses redirects; installer, benchmark-to-MCP and other non-upstream transports do
+not share this opener and are unchanged.
+
 Given an owner-approved `authorization` and an owned `Path` directory, inject the provider
 into a client inside its supervised run:
 

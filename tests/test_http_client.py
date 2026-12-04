@@ -1018,6 +1018,7 @@ class CachedPolicyTest(ServerTestCase):
 
 
 class NoRedirect(HTTPRedirectHandler):
+    # urllib calls this by name in the independent buffered-provider double.
     def redirect_request(self, *args, **kwargs):
         return None
 

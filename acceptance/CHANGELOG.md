@@ -14,6 +14,11 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- #407 (A5.2, A5.3, A7.5): the furnished server's upstream launcher retains proxy refusal
+  and now shares the server's refusal of every 3xx, including same-origin redirects. Local
+  receiver tests cover the launcher and the server's JSON/match/export paths; the independent
+  controlled provider and managed MCP HTTP transport are unchanged. No fixture content or
+  expected outcome is changed.
 - #465 (explicit controlled transport): `ControlledHttpPolicy` binds direct verified-TLS HTTP
   to immutable exact grants, shared presend leases, framed progress receipts and sanitized
   failure-preserving cleanup (A5.2, A6.4, A7.5). Owned-loopback TLS and registered-child tests
