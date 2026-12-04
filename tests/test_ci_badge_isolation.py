@@ -79,6 +79,7 @@ class BadgeTokenBoundaryTest(unittest.TestCase):
                 "pages-package",
                 "pages-deploy",
                 "pages-deploy-schedule",
+                "documentation-audit",
             },
         )
         self.assertEqual(WORKFLOW["jobs"]["coverage"]["needs"], "selftest")

@@ -111,6 +111,15 @@ The companion image job consumes this same-run artifact rather than rebuilding i
 documentation producer runs on every PR; a missing or unsuccessful producer cannot be
 silently replaced. CI caches Playwright's browser binaries by runner and dependency lock,
 but installs Linux system libraries on every run; cache reuse is not a promised speedup.
+The separate `documentation audit` CI job installs the locked npm packages with scripts disabled
+and runs `npm audit --prefix docs/site-assets --audit-level high`. Audit failure records `found`,
+an error annotation and a summary without failing that CI job or holding a server release;
+the independent Audit workflow's `npm audit` job supplies the failing check. Pages deployment
+and its branch-dispatch scheduling twin additionally require the CI output to be the literal
+`none`; missing output or an audit registry/network error does not permit deployment. Artifact
+builds, browser checks and companion verification still run independently of this verdict.
+This checks the same-run audit snapshot, not advisories published after it or an already served
+older site. The [merge-clearance rule](../CONTRIBUTING.md#the-gates) remains unchanged.
 Download and serve it over HTTP to review that commit. Uploading this artifact neither deploys
 a website nor promotes pull-request content into a release. The lifetime is an engineering
 retention setting, not an agency records schedule.

@@ -114,6 +114,12 @@ transient failures. The browser suite has a 90-second internal deadline inside a
 step, with separate job headroom for teardown and diagnostic upload. SHA-bound diagnostics
 contain only named identity, timing, install/test log and JUnit files; only the validated
 same-SHA site can feed the companion images.
+The documentation artifact and browser checks are independent of CI's `documentation audit`
+verdict. Hosted Pages deployment requires that job's same-run output to be the literal `none`;
+an audit failure, including a registry/network error, blocks Pages but not the CI run or a server
+release. Audit's separate `npm audit` job fails visibly; the
+[merge-clearance rule](../CONTRIBUTING.md#the-gates) still applies. These are snapshot checks,
+not continuous scanning, removal of an already served site or a vulnerability-free guarantee.
 The identity record labels the installed full Chromium executable as inventory. The
 supported `pw:browser` diagnostics in the named browser test log record the actual launch
 executable; the unchanged default-headless journeys use the separately pinned headless shell.

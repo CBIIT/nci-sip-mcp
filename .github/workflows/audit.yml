@@ -16,6 +16,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Visible advisory failure; only CI's audit verdict gates Pages, not server releases.
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci --prefix docs/site-assets --ignore-scripts
+      - run: npm audit --prefix docs/site-assets --audit-level high
+
   # Audit every locked group and platform, not just the runner's installed packages.
   # The local acceptance project has no external advisory identity; exclude only that line.
   # PDM's --no-markers filters to the current platform before stripping: normalize after export.

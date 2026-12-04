@@ -607,7 +607,10 @@ pytest's original report. Local report files live under ignored `tmp/` directori
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. |
 | Tests and coverage | The suite passes before each push and in CI; CI fails below the coverage minimum of standard 3 and warns when the aim is missed |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
+| Documentation npm advisory audit (CI only) | CI's `documentation audit` reports the unchanged `npm audit --prefix docs/site-assets --audit-level high` verdict without failing CI on audit failure; Pages requires `advisories == 'none'`. Audit's separate `npm audit` job fails visibly on the same command. An npm advisory blocks Pages deployment, not a server release; installation or reporting failures still fail CI |
 | Dependency audit (CI only) | Every Python and npm package in the committed locks is at least five days old; no external Python package in any PDM-locked group has a known vulnerability (pip-audit across all platform markers, on every change and weekly; only the local acceptance project is excluded); no pull request brings one in at high severity (dependency review). Dependabot groups weekly updates for Actions, both Dockerfile directories and the documentation npm tree after a seven-day cooldown. Dependabot cannot update `pdm.lock`, so `pdm run lock` is the only Python lock command. [SECURITY.md](SECURITY.md) says how to report a vulnerability |
+
+The Audit workflow's `npm audit` job is not a ruleset-required check, but the owner's clearance rule requires every pull-request workflow to succeed, so an open high advisory holds other merges until the lock is fixed, as `pip-audit` does for Python.
 
 The [`$/` self-repository syntax](https://github.blog/changelog/2026-07-30-reference-same-repository-actions-with-self-repository-syntax/)
 resolves local actions and reusable workflows at the running commit without a checkout.
@@ -640,7 +643,7 @@ The owner approves changes to required contexts or repository rulesets separatel
 | `CodeQL` | GitHub default setup (integration 57789) |
 | `pip-audit` | Audit |
 
-`required` waits for every other CI job and rejects failure, cancellation, missing or unknown
+`required` waits for every non-deploy CI job and rejects failure, cancellation, missing or unknown
 results. Only `mutation`, `image`, `companions` and `coverage-badges` may be skipped by their
 declared conditions. Their dependencies are also gate inputs, so a failed producer still fails
 the gate. Local run and Local installer remain unrequired because their PR triggers are
@@ -651,12 +654,18 @@ path-filtered. CodeQL is GitHub-managed default setup, not a workflow file in th
 GitHub Pages serves the documentation that CI's `documentation` job built and validated in the
 same run. `pages-package` checks that artifact's `build.json` names the run's commit and that it
 holds no symbolic links, then packages it on every event. `pages-deploy` publishes it only for
-a push to `main` whose `required` check succeeded, and only if a lookup just before deployment
+a push to `main` whose `required` check succeeded and whose same-run `documentation-audit`
+output is the literal `none`, and only if a lookup just before deployment
 still finds that commit at `main`; a run already superseded at that check skips deployment and
 says so in its run summary. The check and the deployment are separate steps, so this is not an
 atomic guarantee. A non-publishing job, `pages-deploy-schedule`, has the same dependencies and the
 deploy condition with only its push-to-`main` clause replaced by a branch dispatch, so a dispatched
 run shows whether that condition schedules after the pull-request-only `mutation` job is skipped.
+The audit step alone may fail without failing its CI job; its reporter records `found`, an error
+annotation and a summary when the audit did not pass. Missing or unknown output never deploys.
+The independent Audit workflow keeps the red signal visible. This is a same-run audit snapshot,
+not continuous scanning; a registry/network audit failure also blocks deployment. Local run
+keeps the documented hard-failing audit command and can still fail on a new advisory.
 Pages serves static files: the companion container's health route, custom
 headers and application logs do not apply there; GitHub's own Pages logging is GitHub's, not this
 repository's.

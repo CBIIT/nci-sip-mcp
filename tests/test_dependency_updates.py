@@ -159,6 +159,30 @@ class DependencyLockPolicyTest(unittest.TestCase):
 
 
 class DependencyAuditWorkflowTest(unittest.TestCase):
+    def test_npm_audit_is_a_separate_visible_failure_without_required_authority(self) -> None:
+        workflow = read_yaml(".github/workflows/audit.yml")
+        self.assertEqual(
+            workflow["jobs"].get("npm-audit"),
+            {
+                "name": "npm audit",
+                "runs-on": "ubuntu-24.04",
+                "timeout-minutes": 5,
+                "permissions": {"contents": "read"},
+                "steps": [
+                    {
+                        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                        "with": {"persist-credentials": False},
+                    },
+                    {
+                        "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+                        "with": {"node-version": "24", "package-manager-cache": False},
+                    },
+                    {"run": "npm ci --prefix docs/site-assets --ignore-scripts"},
+                    {"run": "npm audit --prefix docs/site-assets --audit-level high"},
+                ],
+            },
+        )
+
     def test_audit_checks_age_then_vulnerabilities(self):
         workflow = read_yaml(".github/workflows/audit.yml")
         self.assertEqual(
