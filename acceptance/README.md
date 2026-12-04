@@ -51,7 +51,8 @@ A caDSR-enabled map needs #480's reviewed bounded reader and separate access app
 settings grant no upstream access and do not enable the disabled live workflow.
 
 Managed live execution requires the furnished `.venv`, isolated CLI and unified profile, with
-no proxy and same-origin redirects. Custom commands, remote/fixture settings, upstream overrides,
+no proxy and no followed upstream redirects. Its launcher reuses the server's 3xx refusal.
+Custom commands, remote/fixture settings, upstream overrides,
 proxy/Python/native-loader injection and blocked-surface credentials fail before launch; later
 injection is filtered. This assumes a trusted installation, not an OS sandbox.
 

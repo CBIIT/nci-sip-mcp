@@ -1,15 +1,37 @@
 """POST and explicit export text use the existing bounded, audited HTTP path."""
 
 import json
+import unittest
+from collections import defaultdict
+from email.message import Message
+from functools import partial
+from io import BytesIO
+from itertools import product
+from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs
+from urllib.request import Request
+from urllib.response import addinfourl
 
+from nci_sip_mcp import http_client
+from nci_sip_mcp.audit import audited
+from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
+from nci_sip_mcp.cadsr import DATA_API, EXPORT_FOLDER, VM_MATCH, CaDSRClient
+from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import PlatformError, correlated
 from nci_sip_mcp.http_client import (
     UpstreamRejectedError,
     UpstreamTooLargeError,
     UpstreamUnavailableError,
 )
+from nci_sip_mcp.invocation import call
+from nci_sip_mcp.traffic_identity import product_user_agent
 from test_http_client import Reply, ServerTestCase
+
+CREDENTIAL = "fixture-user:fixture-pass"
+# Mock credential for these tests; not a real secret (secret-scanning alert 2).
+AUTHORIZATION = "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzcw=="
+PATHS = {"json": f"{DATA_API}/DataElement/1", "match": VM_MATCH, "export": EXPORT_FOLDER}
 
 
 class HttpContentTest(ServerTestCase):
@@ -124,3 +146,107 @@ class HttpContentTest(ServerTestCase):
                 with self.assertRaises(error):
                     client.get_text("/exports/")
                 self.assertEqual([(r.attempt, r.failure) for r in records], [(1, failure)])
+
+
+class UpstreamRedirectTest(ServerTestCase):
+    def test_redirects_never_reach_a_target_or_retry_for_json_match_or_export(self) -> None:
+        for status, kind, cross_origin in product(
+            (300, 301, 302, 303, 304, 307, 308, 399),
+            ("json", "match", "export"),
+            (False, True),
+        ):
+            with self.subTest(status=status, kind=kind, cross_origin=cross_origin):
+                target = self.serve()
+                location = (target.url if cross_origin else "") + "/private-redirect-target"
+                self.assert_refused(status, kind, location, target)
+
+    def test_missing_or_unusable_location_does_not_change_the_status_refusal(self) -> None:
+        for location in (None, "http://[private-invalid-host", "file:///private-redirect-target"):
+            with self.subTest(location=location):
+                self.assert_refused(302, "json", location, self.serve())
+
+    def assert_refused(self, status: int, kind: str, location: str | None, target) -> None:
+        headers = {} if location is None else {"Location": location}
+        source = self.serve(Reply(status, body=b"", headers=headers))
+        cadsr = CaDSRClient(
+            Settings(
+                cadsr_base_url=source.url,
+                cadsr_ftp_url=source.url,
+                cadsr_credential=CREDENTIAL,
+            ),
+            user_agent=product_user_agent(),
+        )
+        transport = {"json": cadsr.http, "match": cadsr.match_http, "export": cadsr.export_http}[
+            kind
+        ]
+        requests, waits = [], []
+        transport.on_request = requests.append
+        transport.sleep = waits.append
+        action = {
+            "json": partial(cadsr.http.get_json, PATHS[kind]),
+            "match": partial(cadsr.match_http.post_json, VM_MATCH, [{"entity": "fixture"}]),
+            "export": partial(cadsr.export_http.get_text, EXPORT_FOLDER),
+        }[kind]
+        with (
+            self.assertLogs("nci_sip_mcp", level="DEBUG") as diagnostics,
+            budgeted(Budget(requests=1)),
+            deadline_scope(60),
+            audited("redirect-test", {}, {}, (CREDENTIAL, AUTHORIZATION)) as completion,
+        ):
+            result = call("redirect-test", lambda: {"content": action()})
+            completion.result = result
+
+        self.assertEqual(result.get("error", {}).get("code"), "upstream_unavailable")
+        error = result["error"]
+        self.assertEqual(error["details"], {"surface": "cadsr", "status": status, "attempts": 1})
+        self.assertTrue(
+            error["message"].endswith(
+                "Check the configured base URL and credentials for this upstream."
+            )
+        )
+        self.assertNotIn("private-", json.dumps(result))
+        self.assertEqual([path for path, _ in source.seen], [PATHS[kind]])
+        self.assertEqual(target.seen, [])
+        self.assertEqual(waits, [])
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(
+            (requests[0].status, requests[0].attempt, requests[0].failure),
+            (status, 1, "http_status"),
+        )
+        expected = {"json": AUTHORIZATION, "match": AUTHORIZATION, "export": None}[kind]
+        self.assertEqual(source.seen[0][1].get("authorization"), expected)
+        self.assertNotIn(CREDENTIAL, json.dumps(result))
+        self.assertNotIn(AUTHORIZATION, json.dumps(result))
+        events = defaultdict(list)
+        for entry in diagnostics.records:
+            row = json.loads(entry.getMessage())
+            events[row["event"]].append(row)
+        self.assertEqual([row["status"] for row in events["upstream_request"]], [status])
+        self.assertEqual(
+            [row["responseCode"] for row in events["call_completed"]], ["upstream_unavailable"]
+        )
+        self.assertEqual([row["outboundRequests"] for row in events["call_completed"]], [1])
+
+
+class HttpsRedirectDispatchTest(unittest.TestCase):
+    def test_registered_https_processor_refuses_before_dispatch(self) -> None:
+        """HTTPS uses a separate urllib alias; HTTP receivers cannot guard that binding."""
+        opener = http_client._OPENER
+        processor = next(
+            handler
+            for handler in opener.process_response["https"]
+            if isinstance(handler, http_client._RefuseRedirects)
+        )
+        request = Request("https://source.invalid/read")
+        request.timeout = 5
+        headers = Message()
+        headers["Location"] = "https://target.invalid/must-not-arrive"
+        with (
+            addinfourl(BytesIO(b""), headers, request.full_url, code=302) as response,
+            patch.object(opener, "open", return_value=response) as dispatched,
+        ):
+            response.msg = "Found"
+            with self.assertRaises(HTTPError) as refused:
+                processor.https_response(request, response)
+            self.assertEqual(refused.exception.code, 302)
+            dispatched.assert_not_called()

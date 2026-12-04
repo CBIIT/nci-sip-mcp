@@ -244,10 +244,15 @@ def test_launcher_refuses_untrusted_installation_before_cli(
     assert not marker.exists()
 
 
-@pytest.fixture
-def redirect_receivers():
+@pytest.fixture(params=["same-origin", "cross-origin"])
+def redirect_receivers(request):
     with FixtureServer(FixtureSet({}, {})) as forbidden:
-        redirect = Response(302, {"Location": forbidden.url + "/must-not-arrive"})
+        location = (
+            forbidden.url + "/must-not-arrive"
+            if request.param == "cross-origin"
+            else "/must-not-arrive"
+        )
+        redirect = Response(302, {"Location": location})
         fixtures = load_fixtures(FIXTURES)
         redirected = replace(
             fixtures,
@@ -260,7 +265,7 @@ def redirect_receivers():
 
 
 @pytest.mark.parametrize("credential", [None, "private-marker"])
-def test_furnished_child_never_forwards_cross_origin_redirect_or_credentials(
+def test_furnished_child_never_follows_redirect_or_forwards_credentials(
     tmp_path, credential, redirect_receivers
 ):
     selected, forbidden = redirect_receivers

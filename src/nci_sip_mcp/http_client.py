@@ -10,6 +10,8 @@ it is returned: a failure masked as a success is an `upstream_unavailable` error
 A credential is sent only to the platform the client was made for, and appears in no log record,
 hook record, error message or error detail (A7.5).
 HTTP protocol and transport failures use server-owned wording, never upstream exception text.
+Every 3xx is refused without following Location or retrying, so one response cannot dispatch
+unaccounted redirect hops or reuse an earlier hop's timeout.
 """
 
 from __future__ import annotations
@@ -29,11 +31,11 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from functools import partial
 from http import HTTPStatus
-from http.client import HTTPException, HTTPMessage, IncompleteRead
-from typing import IO, Any
+from http.client import HTTPException, HTTPResponse, IncompleteRead
+from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urlencode
+from urllib.request import HTTPErrorProcessor, Request, build_opener
 
 from .audit import emit, hashed, requested
 from .bounds import (
@@ -202,35 +204,20 @@ def _require_transport_entry(controlled: ControlledRequest | None, attempt: _Att
         raise RequestPolicyError("transport") from None
 
 
-def _origin(url: str) -> tuple[str, str]:
-    parts = urlsplit(url)
-    return parts.scheme, parts.netloc.lower()
+class _RefuseRedirects(HTTPErrorProcessor):
+    """Reject every 3xx before urllib inspects Location or dispatches another request."""
+
+    def http_response(self, request: Request, response: HTTPResponse) -> HTTPResponse:
+        if HTTPStatus.MULTIPLE_CHOICES <= response.status < HTTPStatus.BAD_REQUEST:
+            raise HTTPError(
+                request.full_url, response.status, "redirect refused", response.headers, response
+            )
+        return super().http_response(request, response)
+
+    https_response = http_response
 
 
-class _SameOriginRedirects(HTTPRedirectHandler):
-    """Follow a redirect only within the origin that was asked.
-
-    urllib copies a request's headers, credentials included, to the redirect target.
-    """
-
-    def redirect_request(
-        self,
-        req: Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: HTTPMessage,
-        newurl: str,
-    ) -> Request | None:
-        if _origin(newurl) != _origin(req.full_url):
-            raise HTTPError(req.full_url, code, "redirect to another origin refused", headers, fp)
-        # urllib can turn a redirected POST into a GET and discard the match body.
-        if req.get_method() == "POST":
-            raise HTTPError(req.full_url, code, "POST redirect refused", headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-_OPENER = build_opener(_SameOriginRedirects)
+_OPENER = build_opener(_RefuseRedirects)
 
 
 def _open(request: Request, timeout: float) -> Any:
@@ -359,8 +346,9 @@ def _declared_length(response: Any) -> int:
 class HttpClient:
     """Read JSON, post JSON/forms, or read bounded export text under one base URL.
 
-    `credentials` are headers sent on every request of this client and to no other host: a
-    redirect to another origin is refused. `on_request`, `sleep` and `jitter` are public so
+    `credentials` are headers sent on every request of this client and to no other host:
+    every 3xx is refused without following Location, retrying or changing the method.
+    `on_request`, `sleep` and `jitter` are public so
     that the caller can set the request-log hook and a test can replace the clock and the
     random source. A hook that raises is logged by its exception type and otherwise ignored:
     it never changes the result of a call, nor the error of a failing one.

@@ -259,6 +259,8 @@ ignore_names = [
     # Python invokes module-level PEP 562 hooks for missing attributes.
     "__getattr__",
     "pytest_*", "do_*", "log_message", "close_connection",
+    # urllib calls these handler methods by name.
+    "https_response", "redirect_request",
     # Pytest invokes the mutation item; allowlist identity is serialized through asdict.
     "runtest", "mutated",
     # http.server/socketserver callbacks for the standalone documentation host.
