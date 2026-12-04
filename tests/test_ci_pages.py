@@ -71,11 +71,12 @@ PACKAGE = {
 # the pull-request-only mutation job was skipped; the explicit result clauses still decide.
 DEPLOY_CONDITION = (
     "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
-    "needs.required.result == 'success' && needs.pages-package.result == 'success' }}"
+    "needs.required.result == 'success' && needs.pages-package.result == 'success' && "
+    "needs.documentation-audit.outputs.advisories == 'none' }}"
 )
 DEPLOY = {
     "name": "pages deploy",
-    "needs": ["pages-package", "required"],
+    "needs": ["pages-package", "required", "documentation-audit"],
     "if": DEPLOY_CONDITION,
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": 15,
@@ -108,7 +109,7 @@ MAIN_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 BRANCH_DISPATCH = "github.event_name == 'workflow_dispatch'"
 SCHEDULE_TWIN = {
     "name": "pages deploy schedule twin",
-    "needs": ["pages-package", "required"],
+    "needs": ["pages-package", "required", "documentation-audit"],
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": 5,
     "permissions": {},
@@ -118,9 +119,10 @@ SCHEDULE_TWIN = {
             "env": {
                 "REQUIRED": "${{ needs.required.result }}",
                 "PACKAGE": "${{ needs.pages-package.result }}",
+                "ADVISORIES": "${{ needs.documentation-audit.outputs.advisories }}",
             },
             "run": 'echo "Scheduled on $GITHUB_EVENT_NAME: required=$REQUIRED, '
-            'pages-package=$PACKAGE" >> "$GITHUB_STEP_SUMMARY"\n',
+            'pages-package=$PACKAGE, advisories=$ADVISORIES" >> "$GITHUB_STEP_SUMMARY"\n',
         },
     ],
 }

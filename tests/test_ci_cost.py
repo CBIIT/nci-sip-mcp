@@ -59,6 +59,7 @@ class CiCostTest(unittest.TestCase):
                 "audit.yml": {
                     "pip-audit": "ubuntu-24.04",
                     "dependency-review": "ubuntu-24.04",
+                    "npm-audit": "ubuntu-24.04",
                 },
                 "branch-cleanup.yml": {"cleanup": "ubuntu-24.04"},
                 "ci.yml": {
@@ -66,6 +67,7 @@ class CiCostTest(unittest.TestCase):
                     "changes": "ubuntu-24.04",
                     "companions": "ubuntu-24.04",
                     "documentation": "ubuntu-24.04",
+                    "documentation-audit": "ubuntu-24.04",
                     "pages-package": "ubuntu-24.04",
                     "pages-deploy": "ubuntu-24.04",
                     "pages-deploy-schedule": "ubuntu-24.04",

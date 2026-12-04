@@ -16,7 +16,6 @@ PREPARE = r"""mkdir -p tmp/documentation-ci
 test ! -e "$PLAYWRIGHT_BROWSERS_PATH"
 printf 'browser_directory_initially_absent=true\n' > tmp/documentation-ci/phase-timings.txt
 time npm ci --prefix docs/site-assets --ignore-scripts
-time npm audit --prefix docs/site-assets --audit-level high
 time npm run build --prefix docs/site-assets
 node <<'JS'
 const fs = require('node:fs');
@@ -46,6 +45,105 @@ fs.writeFileSync('tmp/documentation-ci/identity.json', JSON.stringify(identity, 
 console.log(JSON.stringify(identity));
 JS
 """
+
+AUDIT_REPORT = """case "$AUDIT_OUTCOME" in
+  success) advisories=none ;;
+  failure)
+    advisories=found
+    echo "::error::The documentation npm audit did not pass; Pages deployment is blocked. See the npm audit log."
+    ;;
+  *) echo "::error::Unknown documentation npm audit outcome."; exit 1 ;;
+esac
+echo "advisories=$advisories" >> "$GITHUB_OUTPUT"
+echo "Documentation npm audit: advisories=$advisories; Pages requires none." | tee -a "$GITHUB_STEP_SUMMARY"
+"""  # noqa: E501 - exact workflow shell contract
+
+DOCUMENTATION_AUDIT = {
+    "name": "documentation audit",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": 5,
+    "permissions": {"contents": "read"},
+    "outputs": {"advisories": "${{ steps.report.outputs.advisories }}"},
+    "steps": [
+        {
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {"persist-credentials": False},
+        },
+        {
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {"node-version": "24", "package-manager-cache": False},
+        },
+        {"run": "npm ci --prefix docs/site-assets --ignore-scripts"},
+        {
+            "name": "Audit documentation dependencies",
+            "id": "audit",
+            "continue-on-error": True,
+            "run": "npm audit --prefix docs/site-assets --audit-level high",
+        },
+        {
+            "name": "Report the Pages audit verdict",
+            "id": "report",
+            "shell": "bash",
+            "env": {"AUDIT_OUTCOME": "${{ steps.audit.outcome }}"},
+            "run": AUDIT_REPORT,
+        },
+    ],
+}
+
+
+class DocumentationAuditWorkflowTest(unittest.TestCase):
+    def test_documentation_audit_reports_without_failing_the_ci_run(self) -> None:
+        self.assertEqual(JOBS.get("documentation-audit"), DOCUMENTATION_AUDIT)
+
+    def test_actual_reporter_allows_only_a_successful_audit_to_report_none(self) -> None:
+        job = JOBS.get("documentation-audit")
+        self.assertIsNotNone(job, "CI needs an independent documentation audit producer")
+        reporter = next(step for step in job["steps"] if step.get("id") == "report")
+        clear = "Documentation npm audit: advisories=none; Pages requires none.\n"
+        found = "Documentation npm audit: advisories=found; Pages requires none.\n"
+        error = (
+            "::error::The documentation npm audit did not pass; "
+            "Pages deployment is blocked. See the npm audit log.\n"
+        )
+        unknown = "::error::Unknown documentation npm audit outcome.\n"
+        cases = (
+            ("success", "", 0, "advisories=none\n", clear, clear),
+            ("failure", "", 0, "advisories=found\n", found, error + found),
+            *((value, "", 1, "", "", unknown) for value in ("", "skipped", "cancelled", "other")),
+            ("success", "output", 1, "", "", ""),
+            ("success", "summary", 1, "advisories=none\n", "", clear),
+        )
+        for outcome, broken, code, output, summary, stdout in cases:
+            with (
+                self.subTest(outcome=outcome, broken=broken),
+                tempfile.TemporaryDirectory() as name,
+            ):
+                root = Path(name)
+                written = root / "output"
+                written.touch()
+                reported = root / "summary"
+                reported.touch()
+                blocked = root / "blocked"
+                blocked.mkdir()
+                result = subprocess.run(  # noqa: S603 - actual repository-owned workflow step
+                    ["bash", "-eo", "pipefail", "-c", reporter["run"]],  # noqa: S607
+                    env={
+                        "PATH": os.environ["PATH"],
+                        "AUDIT_OUTCOME": outcome,
+                        "GITHUB_OUTPUT": str(blocked if broken == "output" else written),
+                        "GITHUB_STEP_SUMMARY": str(blocked if broken == "summary" else reported),
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(written.read_text(), output)
+                self.assertEqual(reported.read_text(), summary)
+                self.assertEqual(result.stdout, stdout)
+
+
 IDENTITY = r"""node <<'JS'
 const fs = require('node:fs');
 const path = require('node:path');
