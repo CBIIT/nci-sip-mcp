@@ -222,8 +222,8 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | An address outside the supported resource forms produces an error, not invented content. | 2 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L432) |
 | Reading each resource gives the declared data format and agrees with its tool on identity and, where applicable, release. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L497) |
 | Resource content identifies its source and retrieval time, including the unpinned caDSR registry state. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L522) |
-| Each resource carries reuse duration and sharing rules appropriate to its content. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L544) |
-| The index description identifies its concept count, embedding configuration, build time and provenance. | 1 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L559) |
+| Each resource carries reuse duration and sharing rules appropriate to its content. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L546) |
+| The index description identifies its concept count, embedding configuration, build time and provenance. | 1 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L561) |
 
 <details>
 <summary>Exact executable cases (27)</summary>
@@ -236,13 +236,13 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 - <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L522)
 - <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[registry]</code> — [source](../acceptance/tests/test_protocol.py#L522)
 - <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[release]</code> — [source](../acceptance/tests/test_protocol.py#L522)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[concept]</code> — [source](../acceptance/tests/test_protocol.py#L544)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L544)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L544)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[data_element-publicId]</code> — [source](../acceptance/tests/test_protocol.py#L544)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L544)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[registry]</code> — [source](../acceptance/tests/test_protocol.py#L544)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[release]</code> — [source](../acceptance/tests/test_protocol.py#L544)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[concept]</code> — [source](../acceptance/tests/test_protocol.py#L546)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L546)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L546)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[data_element-publicId]</code> — [source](../acceptance/tests/test_protocol.py#L546)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L546)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[registry]</code> — [source](../acceptance/tests/test_protocol.py#L546)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[release]</code> — [source](../acceptance/tests/test_protocol.py#L546)
 - <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[concept]</code> — [source](../acceptance/tests/test_protocol.py#L497)
 - <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L497)
 - <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L497)
@@ -254,7 +254,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 - <code>acceptance/tests/test_protocol.py::test_a_uri_no_resource_or_template_matches_is_an_error_and_never_content[ncit://nothing/x]</code> — [source](../acceptance/tests/test_protocol.py#L432)
 - <code>acceptance/tests/test_protocol.py::test_prompts_list_names_the_prompts_of_the_profile_with_their_arguments</code> — [source](../acceptance/tests/test_protocol.py#L346)
 - <code>acceptance/tests/test_protocol.py::test_resources_list_the_concrete_resources_and_templates_list_the_templates_of_the_profile</code> — [source](../acceptance/tests/test_protocol.py#L418)
-- <code>acceptance/tests/test_protocol.py::test_the_index_manifest_states_what_the_index_holds[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L559)
+- <code>acceptance/tests/test_protocol.py::test_the_index_manifest_states_what_the_index_holds[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L561)
 
 </details>
 

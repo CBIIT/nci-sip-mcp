@@ -225,7 +225,7 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `NCI_SIP_PROFILE` | `unified` | `evs`, `cadsr` or `unified`. Selects twelve EVS tools, ten caDSR tools, or all 29 tools including cross-domain and workflows. Unified also exposes four furnished prompts: the templates of `spec/prompts.yaml` with the arguments substituted, which make no content calls. Resources follow their group. CLI commands remain available in every profile |
-| `NCI_SIP_UPSTREAM_MODE` | `live` | `live` or `fixture`; selects the five base URLs below as a set (next paragraph) |
+| `NCI_SIP_UPSTREAM_MODE` | `live` | `live` or `fixture`; selects the five base URLs below as a set and the serving label of upstream reads (next paragraph) |
 | `NCI_SIP_EVS_BASE_URL` | `https://api-evsrest.nci.nih.gov` | EVS REST endpoint (`http` or `https`) |
 | `NCI_SIP_EVS_FHIR_BASE_URL` | `https://api-evsrest.nci.nih.gov/fhir/r4` | EVS FHIR endpoint; an operator-set URL must be on the platform that issued the EVS licence key, which is sent to both REST and FHIR |
 | `NCI_SIP_CADSR_BASE_URL` | `https://cadsrapi.cancer.gov/rad` | caDSR REST endpoint. Staging is `https://cadsrapi-stage.cancer.gov/rad` and needs the NIH VPN; when its host name does not resolve, the error suggests checking the VPN |
@@ -292,6 +292,11 @@ a missing one stops startup, naming it, rather than silently falling back to pro
 origins are not checked against the [access policy](#upstream-access-and-ssis-transition). The
 server adds the platform's own paths to each base URL. A setting set to an empty value is
 rejected: unset it instead.
+
+An item read from those endpoints in this call reports `servedBy: fixture` in fixture mode
+and `servedBy: live` otherwise, even when live mode addresses a local stub. The configured
+mode determines the label, not the hostname. NCIt index items and lookup's index fallback
+remain `servedBy: index`; source, URL, upstream origin, release and retrieval time are unchanged.
 
 ## Limits and reasons
 
@@ -595,11 +600,11 @@ not. The same fields everywhere:
 | --- | --- |
 | `release` | `{terminology, identifier, date}` of the terminology release the item was read from; `date` is left out when EVS gave none |
 | `source` | `evs_rest` for EVS REST, `evs_fhir` for EVS FHIR expansion, `evs_index` for the local NCIt index |
-| `servedBy` | `live` or `index` |
+| `servedBy` | `live` or `fixture` for a configured-upstream read, following `NCI_SIP_UPSTREAM_MODE`; `index` for local NCIt content. The record also permits `cache`; the current lookup fallback reports `index` |
 | `retrievedAt` | When the item was retrieved; for an indexed concept, when it was indexed |
-| `sourceUri` | The upstream URL read for the item or resource, including query parameters. A cached live answer retains its original URL. Absent on NCIt index items and when no upstream URL was read |
+| `sourceUri` | The upstream URL read for the item or resource, including query parameters. A cached upstream answer retains its original URL. Absent on NCIt index items and when no upstream URL was read |
 | `correlationId` | The call's `_meta.correlationId`, or one the server generated; the same in every item of the call and in the error record |
-| `upstream` | Origin fields the platform supplied, unchanged, including in a cached live answer. Result-level provenance retains the origin of the concept, mapset or graphs read even when no rows match. Absent on NCIt index items and where no answer supplied origin fields (release reports, caDSR call-level provenance and empty search pages) |
+| `upstream` | Origin fields the platform supplied, unchanged, including in a cached upstream answer. Result-level provenance retains the origin of the concept, mapset or graphs read even when no rows match. Absent on NCIt index items and where no answer supplied origin fields (release reports, caDSR call-level provenance and empty search pages) |
 | `attribution` | Licence or copyright text supplied upstream for that item. Omitted when none was supplied; an edge's licence is not copied onto its target concept |
 | `graphs`, `registry` | The graph-joined tools name both graph identities; cross-domain results include `registry` where caDSR content participates. An unpublished registry has no invented release identifier |
 

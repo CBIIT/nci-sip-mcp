@@ -33,6 +33,7 @@ requirements, for the harness's own tests.
     wrong-terminology items name another terminology than the one requested         (X-1)
     invalid-result    a result its outputSchema refuses                             (X-6)
     no-served-by      provenance without servedBy                                   (X-7)
+    wrong-served-by   upstream provenance names the opposite execution mode          (X-7/P-9)
     no-correlation   provenance without a generated correlation id                  (X-7)
     wrong-correlation provenance ignores the caller's correlation id                (X-7)
     no-source-uri    a live concept without its upstream URL                        (X-7)
@@ -213,6 +214,7 @@ from nci_sip_acceptance.spec import (
 )
 
 DEFECT = os.environ.get("COMPLIANT_SERVER_DEFECT", "")
+MODE = os.environ.get("NCI_SIP_UPSTREAM_MODE", "live")
 PROFILE = os.environ.get("COMPLIANT_SERVER_PROFILE", "evs")
 PAGE_SIZE = int(os.environ.get("COMPLIANT_SERVER_PAGE_SIZE", "0"))
 TRANSPORT = os.environ.get("COMPLIANT_SERVER_TRANSPORT", "stdio")
@@ -486,6 +488,10 @@ def _retrieved() -> str:
     return "today" if DEFECT == "bad-timestamp" else datetime.now(UTC).isoformat()
 
 
+def _served_by() -> str:
+    return ("live" if MODE == "fixture" else "fixture") if DEFECT == "wrong-served-by" else MODE
+
+
 def _provenance(name: str, arguments: dict, correlation: str, answer: dict) -> dict:
     release = "26.08e" if DEFECT == "wrong-release" else arguments.get("release")
     terminology = "mdr" if DEFECT == "wrong-terminology" else arguments.get("terminology")
@@ -493,7 +499,7 @@ def _provenance(name: str, arguments: dict, correlation: str, answer: dict) -> d
         "release": {"terminology": terminology, "identifier": release},
         "source": "evs_rest",
         "retrievedAt": _retrieved(),
-        "servedBy": "live",
+        "servedBy": _served_by(),
         "correlationId": correlation,
         "upstream": _upstream(name, arguments),
         "sourceUri": "https://example.invalid/api/v1/version",
@@ -984,7 +990,7 @@ def _ordinary_answer(name: str, arguments: dict, correlation: str) -> tuple[obje
 
 
 def _cached_origin(content: object, cached: bool) -> object:
-    """One cache-hit defect; the normal stub keeps the original live source facts."""
+    """One cache-hit defect; the normal stub keeps the original upstream source facts."""
 
     if cached and DEFECT == "cache-loses-origin" and isinstance(content, dict):
         provenance = content.get("provenance", {})
@@ -1189,7 +1195,7 @@ def _registry_resource(tool_answer: dict, _values: dict[str, str]) -> dict:
         "release": release,
         "source": "cadsr_export",
         "retrievedAt": _retrieved(),
-        "servedBy": "live",
+        "servedBy": _served_by(),
         "correlationId": uuid4().hex,
     }
     return state | {"provenance": provenance}

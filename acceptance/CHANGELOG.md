@@ -19,6 +19,14 @@ fixture set pinned to NCIt 26.09d.
   receiver tests cover the launcher and the server's JSON/match/export paths; the independent
   controlled provider and managed MCP HTTP transport are unchanged. No fixture content or
   expected outcome is changed.
+- #540 (A4.1, X-7, P-9): upstream item provenance must report the declared execution mode,
+  `fixture` or `live`; discovery and registry-resource checks enforce the exact value and
+  reject the opposite mode. Index provenance and other source/origin fields are unchanged.
+  The registry resource's stated mapping retains its source while its summary distinguishes
+  the two modes; the general provenance enum already includes fixture. Owner decisions
+  [A](https://github.com/CBIIT/nci-sip-mcp/issues/540#issuecomment-7417918263) and
+  [A1](https://github.com/CBIIT/nci-sip-mcp/issues/540#issuecomment-7422829603).
+  No fixture content, static suite version or intended fixture outcome changes.
 - #465 (explicit controlled transport): `ControlledHttpPolicy` binds direct verified-TLS HTTP
   to immutable exact grants, shared presend leases, framed progress receipts and sanitized
   failure-preserving cleanup (A5.2, A6.4, A7.5). Owned-loopback TLS and registered-child tests

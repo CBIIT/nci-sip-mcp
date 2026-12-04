@@ -32,6 +32,7 @@ def test_discovery_to_content_passes_with_valid_identity(outcomes):
         "wrong-release",
         "wrong-terminology",
         "no-served-by",
+        "wrong-served-by",
         "no-correlation",
         "wrong-correlation",
         "no-upstream",

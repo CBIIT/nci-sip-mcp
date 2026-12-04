@@ -7,6 +7,9 @@ without importing the optional `mcp` package.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime
 from typing import Any
@@ -17,6 +20,19 @@ from ncit_index.records import IndexManifest as StoredManifest
 from .errors import PlatformError, call_correlation_id
 from .validation import Polarity
 
+_fixture_upstream: ContextVar[bool] = ContextVar("fixture_upstream", default=False)
+
+
+@contextmanager
+def upstream_provenance(*, fixture: bool) -> Iterator[None]:
+    """Keep upstream mode local to one invocation; nested calls restore their caller's mode."""
+
+    token = _fixture_upstream.set(fixture)
+    try:
+        yield
+    finally:
+        _fixture_upstream.reset(token)
+
 
 def utc_now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
@@ -26,7 +42,7 @@ def utc_now_iso() -> str:
 class ProvenanceEnvelope:
     """The provenance record of one returned item (A4.4), field for field.
 
-    Index items carry neither `source_uri` nor `upstream`. Live answers retain their source
+    Index items carry neither `source_uri` nor `upstream`. Upstream answers retain their source
     facts when cached; `upstream` describes the item or the resource actually read, even when
     a filter leaves no items, and is absent when the answer supplied no origin (A4.3).
     """
@@ -44,7 +60,9 @@ class ProvenanceEnvelope:
         data: dict[str, Any] = {
             "release": self.release,
             "source": self.source,
-            "servedBy": self.served_by,
+            "servedBy": "fixture"
+            if self.served_by == "live" and _fixture_upstream.get()
+            else self.served_by,
             "retrievedAt": self.retrieved_at,
             "correlationId": self.correlation_id,
         }
@@ -65,10 +83,11 @@ def live_provenance(
     upstream: dict[str, Any] | None = None,
     attribution: str | None = None,
 ) -> dict[str, Any]:
-    """The provenance record of an item read live from upstream in this call (A4.4).
+    """The provenance of an item read from the configured upstream in this call (A4.4).
 
     The retrieval time and correlation id are the server's own; everything else is carried
     forward from the call or from what upstream supplied, and a missing one stays missing.
+    The registry's upstream mode makes servedBy fixture or live; index/cache labels are unchanged.
     """
 
     return ProvenanceEnvelope(

@@ -89,7 +89,8 @@ def resolve_release(
     """Find the current release of an EVS terminology in its monthly or weekly channel.
 
     Returns the terminology, channel, version and date of the release, the other versions EVS
-    serves in alternatives, and provenance naming the live EVS listing. Use it to learn which
+    serves in alternatives, and provenance naming the configured EVS listing (servedBy fixture
+    in fixture mode, live otherwise). Use it to learn which
     release to name in later calls.
 
     release_not_available when no single release is latest in that channel; upstream_unavailable
@@ -124,7 +125,8 @@ def list_terminologies(context: Context) -> dict[str, Any]:
     otherwise), because EVS can mark both channels latest; every other terminology at its sole
     latest release.
 
-    Returns terminologies, each with its name, release and live EVS provenance, and, where EVS
+    Returns terminologies, each with its name, release and EVS provenance (servedBy fixture
+    in fixture mode, live otherwise), and, where EVS
     sends them, its channel tags, the status value that marks a retired concept
     (retiredStatusValue) and its licence text as the provenance's attribution. Use it to see what
     can be read, at which release, and whether retired concepts can be told apart.
@@ -356,7 +358,7 @@ def search(
 
     Each hit's concept carries a `provenance` record: `source` is
     `evs_index`, `servedBy` is `index` and `retrievedAt` is when the concept
-    was indexed; it has no `sourceUri` or `upstream`, which only a live read
+    was indexed; it has no `sourceUri` or `upstream`, which only an upstream read
     carries. A search with no hit carries the `provenance` itself.
     `truncation` is `{occurred: false}` unless `limit` left scored concepts
     out; it then names the `results` bound and how many were `omitted`,
@@ -386,12 +388,12 @@ def _concept_uri(context: Context, code: str, pinned_terminology: str) -> str:
 def lookup(
     context: Context, code: str, live_only: bool = False, include_raw: bool = False
 ) -> dict[str, Any]:
-    """Look up one NCIt concept by code (C followed by digits, no leading zero) in live EVS.
+    """Look up one NCIt concept by code (C followed by digits, no leading zero) in configured EVS.
 
     The request is pinned to the current release of the configured channel
     (`NCI_SIP_RELEASE_CHANNEL`, monthly by default), resolved afresh for this call and
-    named by the concept's `provenance.release`; a live answer has
-    `provenance.source: evs_rest` and `servedBy: live`, and
+    named by the concept's `provenance.release`; an upstream answer has
+    `provenance.source: evs_rest` and `servedBy: fixture` in fixture mode (`live` otherwise), and
     `provenance.upstream` holds the terminology and version EVS gave it. A
     code that release does not contain returns `not_found`. If EVS cannot
     be reached and the concept is in the local index, it is served from

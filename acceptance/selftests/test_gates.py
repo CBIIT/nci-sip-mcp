@@ -155,6 +155,7 @@ UNIFIED_DEFECTS = [
     ("manifest-other-release", P9_CONTENT, "index_manifest"),
     ("registry-identifier", P9_CONTENT, "registry"),
     ("registry-identifier", P9_PROVENANCE, "registry"),
+    ("wrong-served-by", P9_PROVENANCE, "registry"),
     ("resource-no-provenance", P9_PROVENANCE),
     ("bad-timestamp", P9_PROVENANCE),
     ("resource-no-ttl", P9_CACHING),
