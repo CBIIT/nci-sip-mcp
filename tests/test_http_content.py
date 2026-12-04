@@ -1,11 +1,19 @@
 """POST and explicit export text use the existing bounded, audited HTTP path."""
 
 import json
+import unittest
 from collections import defaultdict
+from email.message import Message
 from functools import partial
+from io import BytesIO
 from itertools import product
+from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs
+from urllib.request import Request
+from urllib.response import addinfourl
 
+from nci_sip_mcp import http_client
 from nci_sip_mcp.audit import audited
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
 from nci_sip_mcp.cadsr import DATA_API, EXPORT_FOLDER, VM_MATCH, CaDSRClient
@@ -21,6 +29,7 @@ from nci_sip_mcp.traffic_identity import product_user_agent
 from test_http_client import Reply, ServerTestCase
 
 CREDENTIAL = "fixture-user:fixture-pass"
+# Mock credential for these tests; not a real secret (secret-scanning alert 2).
 AUTHORIZATION = "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzcw=="
 PATHS = {"json": f"{DATA_API}/DataElement/1", "match": VM_MATCH, "export": EXPORT_FOLDER}
 
@@ -217,3 +226,27 @@ class UpstreamRedirectTest(ServerTestCase):
             [row["responseCode"] for row in events["call_completed"]], ["upstream_unavailable"]
         )
         self.assertEqual([row["outboundRequests"] for row in events["call_completed"]], [1])
+
+
+class HttpsRedirectDispatchTest(unittest.TestCase):
+    def test_registered_https_processor_refuses_before_dispatch(self) -> None:
+        """HTTPS uses a separate urllib alias; HTTP receivers cannot guard that binding."""
+        opener = http_client._OPENER
+        processor = next(
+            handler
+            for handler in opener.process_response["https"]
+            if isinstance(handler, http_client._RefuseRedirects)
+        )
+        request = Request("https://source.invalid/read")
+        request.timeout = 5
+        headers = Message()
+        headers["Location"] = "https://target.invalid/must-not-arrive"
+        with (
+            addinfourl(BytesIO(b""), headers, request.full_url, code=302) as response,
+            patch.object(opener, "open", return_value=response) as dispatched,
+        ):
+            response.msg = "Found"
+            with self.assertRaises(HTTPError) as refused:
+                processor.https_response(request, response)
+            self.assertEqual(refused.exception.code, 302)
+            dispatched.assert_not_called()
