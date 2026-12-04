@@ -999,6 +999,30 @@ def cadsr_match_without_a_concept(recorded: Recorded) -> Documents:
     }
 
 
+def cadsr_match_without_matches(recorded: Recorded) -> Documents:
+    """The owner's 30 November #638 no-match group, alone and beside recorded Male groups.
+
+    This crafts the mixed MAP-02 condition, not its unrecorded White/caucasian/other input.
+    """
+    origin = "recorded/cadsr/vm-match-male.json"
+    source = recorded(origin)
+    unmatched = {"name": "Martian", "numberOfMatches": "0"}
+    matched = source["response"]["body"]["matchResults"]
+    variants = (("no-matches", [unmatched]), ("mixed-matches", [*matched, unmatched]))
+    return {
+        f"crafted/OP-M02/vm-match-{name}.json": crafted(
+            "match_value_meanings-1: successful zero-match omission observed by the owner "
+            "on 30 November 2026, https://github.com/CBIIT/nci-sip-mcp/issues/638; "
+            "matched Male groups unchanged from recorded/cadsr/vm-match-male.json",
+            source["request"] | {"body": [{"name": row["name"]} for row in rows]},
+            response=source["response"]
+            | {"body": source["response"]["body"] | {"matchResults": rows}},
+        )
+        | {"derived_from": origin}
+        for name, rows in variants
+    }
+
+
 def cadsr_html_for_json(recorded: Recorded) -> Documents:
     """A request that asks for JSON answered with the HTML caDSR sends without Accept: the
     server reports an upstream error, never content parsed from the HTML (X-15)."""
@@ -1485,6 +1509,7 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     cadsr_concept_sources,
     cadsr_html_for_json,
     cadsr_match_without_a_concept,
+    cadsr_match_without_matches,
     upstream_masked_error,
     ssis_query_rejected,
 )

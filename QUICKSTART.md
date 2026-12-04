@@ -763,6 +763,12 @@ match results do not trigger a detail lookup to fill one. Request `include: [ref
 for all upstream document rows, including question texts, references and templates, unchanged.
 The section is absent unless requested.
 
+`match_value_meanings` accepts an omitted upstream `matches` list only when that group has
+`numberOfMatches: "0"` (the string) and the response has `apiResponse.type: "S"`. The value
+contributes no match records; matches for other values remain in platform order. An
+all-unmatched call returns `matches: []` with the usual provenance. Every other omission and
+every present malformed list remains `upstream_unavailable`, never a partial success.
+
 ### Select result sections and pages
 
 Search first, then read the chosen record: `search_concepts` returns concept summaries

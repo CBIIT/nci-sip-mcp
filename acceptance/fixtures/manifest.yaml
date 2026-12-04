@@ -1972,4 +1972,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:04b4adac500ef216b49618c9c3d863245279646e2df0040d3285c8839fdcd87c
+crafted: sha256:3e8ff6171ab89f371f4902925af9f2b9fca3ef5105090a38c50f266a816942b9
