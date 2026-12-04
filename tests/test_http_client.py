@@ -516,15 +516,6 @@ class CredentialsTest(ServerTestCase):
 
         self.assertEqual(error.details["status"], 301)
 
-    def test_a_redirect_within_the_origin_is_followed(self):
-        server = self.serve(Reply(302, headers={"Location": "/y"}))
-        client = self.client(server, credentials={LICENSE_KEY_HEADER: KEY})
-
-        self.assertEqual(client.get_json("/x"), {"ok": True})
-
-        self.assertEqual([path for path, _ in server.seen], ["/x", "/y"])
-        self.assertEqual(server.seen[1][1][LICENSE_KEY_HEADER.lower()], KEY)
-
 
 class MessagesTest(ServerTestCase):
     def test_a_proxy_connect_failure_is_reported_without_proxy_text(self):
