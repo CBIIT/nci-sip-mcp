@@ -3,9 +3,12 @@ import base64
 import hashlib
 import json
 import logging
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from threading import Barrier
@@ -14,6 +17,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import yaml
+from mcp.shared.exceptions import MCPError
 from mcp.types import JSONRPCMessage
 from pydantic import TypeAdapter
 
@@ -25,9 +29,11 @@ from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import current_correlation_id
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamUnavailableError
+from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from nci_sip_mcp.registry import SPECS, invoke
 from nci_sip_mcp.server import _audit_tools, _validate_inputs
 from nci_sip_mcp.traffic_identity import product_user_agent
+from ncit_index.index import LocalIndex
 from test_evs_client import FakeResponse, http_error
 from test_http_client import Reply, ServerTestCase
 from test_index import normalized
@@ -149,6 +155,37 @@ def compact_text(value):
 
 
 class AuditAdapterTest(ServerFixture):
+    def test_explicit_mcp_release_audit_does_not_claim_a_discovery_channel(self):
+        for channel in ("monthly", "weekly"):
+            self.settings = replace(self.settings, release_channel=channel)
+            self.context.settings = self.settings
+            for code, failed in (("C3262", False), ("C999", True)):
+                correlation = f"explicit-{channel}-{code}"
+                with self.subTest(channel=channel, code=code), captured() as stream:
+                    result = self.session(
+                        lambda client, code=code, correlation=correlation: client.call_tool(
+                            "get_concept", pinned(code=code), meta={"correlationId": correlation}
+                        )
+                    )
+                    (record,) = records(stream)
+                    content = result.structured_content
+                    self.assertEqual(result.is_error, failed, content)
+                    if failed:
+                        self.assertEqual(content["error"]["code"], "not_found")
+                        self.assertEqual(content["error"]["correlationId"], correlation)
+                    else:
+                        self.assertEqual(content["code"], code)
+                        self.assertEqual(content["provenance"]["release"]["identifier"], "26.06e")
+                        self.assertNotIn("channel", content["provenance"]["release"])
+                    self.assertEqual(record["correlationId"], correlation)
+                    self.assertEqual(record["release"]["selection"], "explicit")
+                    self.assertNotIn("channel", record["release"]["selected"])
+                    self.assertEqual(
+                        record["release"]["selected"],
+                        {"terminology": "ncit", "version": "26.06e", "date": None},
+                    )
+        self.assertFalse(any(call[0] == "get_terminologies" for call in self.evs.calls))
+
     def test_mcp_runtime_error_is_recorded_before_the_sdk_handles_it(self):
         self.evs.errors["get_concept"] = RuntimeError("runtime canary")
         with captured() as stream:
@@ -185,7 +222,6 @@ class AuditAdapterTest(ServerFixture):
                 "selection": "explicit",
                 "selected": {
                     "terminology": "ncit",
-                    "channel": "monthly",
                     "version": "26.06e",
                     "date": None,
                 },
@@ -543,6 +579,124 @@ class RegistryAuditPrivacyTest(ServerFixture):
         )
         self.assertEqual(list(record["parameters"].values()), [digest_record("C3262")])
         self.assertEqual(record["correlationId"], "hidden-tool")
+
+
+class IndexStorageProtocolTest(ServerFixture):
+    message = (
+        "Index storage is unavailable. Check that the index file is readable and writable "
+        "and that nothing else holds it."
+    )
+
+    def index_at(self, path, *, credentials=False):
+        provider = self.context.embedding_provider
+        self.settings = replace(
+            self.settings,
+            data_dir=path,
+            evs_license_key="license-secret-4711" if credentials else None,
+            cadsr_credential="operator:password-secret-6722" if credentials else None,
+        )
+        index = LocalIndex(path)
+        index.upsert_concepts(
+            normalized([concept("C3262", "Neoplasm", active=True)]), None, provider
+        )
+        self.context = Context(
+            self.settings, evs=self.evs, index=LocalIndexAdapter(index), embedding_provider=provider
+        )
+        return index
+
+    def fault(self, index, kind):
+        if kind == "corrupt":
+            index.db_path.write_bytes(b"not a database" * 100)
+            return nullcontext()
+        if kind == "cannot_open":
+            index.db_path.unlink()
+            index.db_path.mkdir()
+            return nullcontext()
+        failure = sqlite3.OperationalError("sqlite-diagnostic-canary")
+        failure.sqlite_errorcode = {
+            "locked": sqlite3.SQLITE_BUSY,
+            "readonly": sqlite3.SQLITE_READONLY,
+        }[kind]
+        return patch("ncit_index.index.sqlite3.connect", side_effect=failure)
+
+    def test_index_storage_mcp_error_excludes_private_path_and_sqlite_text(self):
+        base = self.settings.data_dir
+        for kind in ("corrupt", "cannot_open", "locked", "readonly"):
+            index = self.index_at(base / kind / "secret-directory-canary")
+            with self.subTest(kind=kind), self.fault(index, kind), captured():
+                result = self.session(
+                    lambda client: client.call_tool(
+                        "search_concepts",
+                        pinned(query="Neoplasm", mode="semantic"),
+                        meta={"correlationId": "storage-error"},
+                    )
+                )
+                self.assertTrue(result.is_error, result.structured_content)
+                error = result.structured_content["error"]
+                self.assertEqual(
+                    error,
+                    {
+                        "code": "internal_error",
+                        "message": self.message,
+                        "correlationId": "storage-error",
+                    },
+                )
+                wire = json.dumps(result.structured_content) + result.content[0].text
+                self.assertNotIn(str(index.db_path), wire)
+                self.assertNotIn("secret-directory-canary", wire)
+                self.assertNotIn("sqlite-diagnostic-canary", wire)
+        self.index_at(base / "healthy")
+        valid = self.session(
+            lambda client: client.call_tool(
+                "search_concepts", pinned(query="Neoplasm", mode="semantic")
+            )
+        )
+        self.assertFalse(valid.is_error, valid.structured_content)
+        self.assertEqual(valid.structured_content["results"][0]["concept"]["code"], "C3262")
+
+    def test_index_resource_error_excludes_private_path_and_sqlite_text(self):
+        index = self.index_at(self.settings.data_dir / "secret-resource-directory")
+        with self.fault(index, "corrupt"), captured(), self.assertRaises(MCPError) as raised:
+            self.read("ncit://index/manifest/26.06e")
+        text = str(raised.exception)
+        self.assertIn("internal_error", text)
+        self.assertIn(self.message, text)
+        self.assertNotIn(str(index.db_path), text)
+        self.assertNotIn("secret-resource-directory", text)
+        self.assertNotIn("not a database", text)
+
+    def test_index_file_diagnostic_is_private_structured_and_credential_redacted(self):
+        path = self.settings.data_dir / "license-secret-4711" / "password-secret-6722"
+        index = self.index_at(path, credentials=True)
+        with self.fault(index, "corrupt"), captured() as stream:
+            result = self.session(
+                lambda client: client.call_tool(
+                    "search_concepts",
+                    pinned(query="Neoplasm", mode="hybrid"),
+                    meta={"correlationId": "storage-private"},
+                )
+            )
+        self.assertTrue(result.is_error, result.structured_content)
+        public = json.dumps(result.structured_content) + result.content[0].text
+        for secret in ("license-secret-4711", "password-secret-6722"):
+            self.assertNotIn(secret, public)
+            self.assertNotIn(secret, stream.getvalue())
+        diagnostics = records(stream, "index_storage_failed")
+        self.assertEqual(len(diagnostics), 1, stream.getvalue())
+        record = diagnostics[0]
+        self.assertEqual(
+            set(record), {"timestamp", "level", "event", "correlationId", "errorType", "indexFile"}
+        )
+        self.assertEqual(record["level"], "ERROR")
+        self.assertEqual(record["errorType"], "IndexStorageError")
+        self.assertEqual(record["correlationId"], "storage-private")
+        self.assertEqual(
+            record["indexFile"],
+            str(index.db_path)
+            .replace("license-secret-4711", "[redacted]")
+            .replace("password-secret-6722", "[redacted]"),
+        )
+        self.assertNotIn("not a database", stream.getvalue())
 
 
 class AuditDiagnosticPrivacyTest(unittest.TestCase):
