@@ -6,8 +6,11 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -28,6 +31,16 @@ REVIEWED_ORIGINS = {
 
 # "i/n": run the i-th of n shards of the self-tests (CI's selftest jobs).
 SHARD_VARIABLE = "SELFTEST_SHARD"
+
+
+@contextmanager
+def unreachable_port() -> Iterator[int]:
+    """Reserve a loopback endpoint without listening until the caller's check finishes."""
+    # Closing before the check lets another fixture reuse the port and answer the request.
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    yield port
 
 
 def shard(nodeids: list[str], spec: str) -> set[str]:
