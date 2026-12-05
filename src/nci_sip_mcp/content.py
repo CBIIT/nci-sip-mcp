@@ -626,16 +626,15 @@ def search_concepts(
         if value is not None:
             arguments[name] = value
     cursors.validate_before_selection(cursor, arguments, indexed=indexed)
-    with budgeted(current_budget() or Budget()):
-        selected = select(context, terminology, release)
-        arguments["release"] = selected.version
-        position = cursors.decode(cursor, arguments, indexed=indexed)
-        try:
-            status = _retired_status(context, selected) if retired == "only" else None
-            handler = _indexed_search if indexed else _live_search
-            return handler(context, selected, arguments, position, status)
-        except EVSReleaseNotFoundError as error:
-            _search_release_failure(context, selected, cursor, error)
+    selected = select(context, terminology, release)
+    arguments["release"] = selected.version
+    position = cursors.decode(cursor, arguments, indexed=indexed)
+    try:
+        status = _retired_status(context, selected) if retired == "only" else None
+        handler = _indexed_search if indexed else _live_search
+        return handler(context, selected, arguments, position, status)
+    except EVSReleaseNotFoundError as error:
+        _search_release_failure(context, selected, cursor, error)
 
 
 def _search_release_failure(
