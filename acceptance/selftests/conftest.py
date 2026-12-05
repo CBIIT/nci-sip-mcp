@@ -39,8 +39,7 @@ def unreachable_port() -> Iterator[int]:
     # Closing before the check lets another fixture reuse the port and answer the request.
     with socket.socket() as reserved:
         reserved.bind(("127.0.0.1", 0))
-        port = reserved.getsockname()[1]
-    yield port
+        yield reserved.getsockname()[1]
 
 
 def shard(nodeids: list[str], spec: str) -> set[str]:

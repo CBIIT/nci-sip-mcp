@@ -94,7 +94,11 @@ def stub(tmp_path_factory, request):
 
     directory = tmp_path_factory.mktemp("stub")
     port = free_port()
-    target = nullcontext(free_port())
+    target = (
+        unreachable_port()
+        if getattr(request, "param", None) == "unreachable"
+        else nullcontext(free_port())
+    )
     with target as fixture_port:
         environment = {
             "NCI_SIP_EVS_BASE_URL": f"http://127.0.0.1:{fixture_port}/evs",
