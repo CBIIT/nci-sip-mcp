@@ -50,7 +50,9 @@ HTTPAuthMode = Literal["trusted-local", "required"]
 HTTPSessions = Literal["stateful", "stateless"]
 ReleaseSelection = Literal["explicit", "session-held", "freshly-resolved"]
 ConceptInclude = Literal["synonyms", "definitions", "properties", "semanticType"]
-PublicSearchMode = Literal["lexical", "typeahead", "semantic", "hybrid"]
+IndexedSearchMode = Literal["semantic", "hybrid"]
+PublicSearchMode = Literal["lexical", "typeahead", IndexedSearchMode]
+INDEXED_SEARCH_MODES = frozenset(get_args(IndexedSearchMode))
 RetiredSelection = Literal["include", "only"]
 RelationshipKind = Literal["role", "association"]
 Polarity = Literal["positive", "negative"]
@@ -75,7 +77,7 @@ DataElementInclude = Literal[
     "referenceDocuments",
     "dataElementConcept",
 ]
-RegistrySearchMode = Literal["lexical", "semantic", "hybrid"]
+RegistrySearchMode = Literal["lexical", IndexedSearchMode]
 DataElementConceptRole = Literal["objectClass", "property", "representationTerm"]
 GraphConceptRole = Literal["objectClass", "property", "valueMeaning"]
 GRAPH_CONCEPT_ROLES = frozenset(get_args(GraphConceptRole))
@@ -276,6 +278,11 @@ def _text_length(value: str, path: str) -> None:
         raise InputValidationError(
             f"Use at most {maximum} Unicode code points; never shortened", path
         )
+
+
+def search_target_parameter(query: str | None, query_parameter: str = "query") -> str:
+    """Attribute the combined target ceiling to supplied query text, else the required value."""
+    return query_parameter if query is not None else "propertyValue"
 
 
 def validate_text_target(url: str, parameter: str) -> None:

@@ -373,6 +373,24 @@ class FilteredSearchTest(SearchFixture):
         } | arguments
         return self.session(lambda client: client.call_tool("search_concepts", params))
 
+    def test_empty_property_catalog_is_an_upstream_error_without_search(self):
+        with self.replies([[]]) as opened:
+            result = self.filtered()
+        self.assertTrue(result.is_error, result.structured_content)
+        self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+        self.assertNotIn("results", result.structured_content)
+        self.assertEqual(opened.call_count, 1)
+
+    def test_queryless_oversized_target_names_the_required_value_field_before_io(self):
+        with self.replies([]) as opened:
+            result = self.filtered(propertyValue="😀" * 1000)
+        self.assertTrue(result.is_error, result.structured_content)
+        error = result.structured_content["error"]
+        self.assertEqual(error["code"], "invalid_request")
+        self.assertEqual(error["details"]["parameter"], "propertyValue")
+        self.assertIn("Encoded request target", error["details"]["reason"])
+        self.assertEqual(opened.call_count, 0)
+
     def test_queryless_property_lookup_reads_the_pinned_catalog_then_returns_the_match(self):
         """Given a UNII without a name, MCP returns the pinned match, not a missing-query error."""
         row = concept("C287", "Aspirin", active=True)

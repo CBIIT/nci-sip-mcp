@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 from fakes import FakeResponse, concept, release
-from nci_sip_mcp.errors import PlatformError
+from nci_sip_mcp.errors import InputValidationError, PlatformError
 from nci_sip_mcp.evs import (
     EVSClient,
     EVSNotFoundError,
@@ -33,6 +33,23 @@ def http_error(status, body=b""):
 @patch("nci_sip_mcp.http_client.time.sleep")
 @patch("nci_sip_mcp.http_client._open")
 class EVSClientTest(unittest.TestCase):
+    def test_queryless_search_target_attributes_the_combined_limit_to_property_value(
+        self, opened, _sleep
+    ):
+        with self.assertRaises(InputValidationError) as refused:
+            self.client().search_concepts(
+                release(),
+                None,
+                "lexical",
+                0,
+                1,
+                property="FDA_UNII_Code",
+                property_value="😀" * 1000,
+            )
+        self.assertEqual(refused.exception.details["parameter"], "propertyValue")
+        self.assertIn("Encoded request target", str(refused.exception))
+        self.assertEqual(opened.call_count, 0)
+
     def test_self_described_content_methods_preserve_only_verified_release_details(
         self, urlopen, _sleep
     ):

@@ -16,7 +16,12 @@ from .models import NcitConcept, utc_now_iso
 from .request_policy import (
     LICENSE_KEY_HEADER as LICENSE_KEY_HEADER,  # noqa: PLC0414 - public export.
 )
-from .validation import RelationshipKind, release_value, validate_text_target
+from .validation import (
+    RelationshipKind,
+    release_value,
+    search_target_parameter,
+    validate_text_target,
+)
 
 if TYPE_CHECKING:
     from .release import ReleaseContext
@@ -446,7 +451,7 @@ class EVSClient:
             property_value=property_value,
             subset=subset,
         )
-        validate_text_target(self.uri(path, params), "query")
+        validate_text_target(self.uri(path, params), search_target_parameter(query))
         data = _object(
             self._get_existing(path, params),
             "search page",
@@ -470,6 +475,8 @@ class EVSClient:
             ),
             "property catalogue",
         )
+        if not rows:
+            raise EVSResponseError("EVS returned an empty property catalogue")
         for row in rows:
             for field in ("code", "name"):
                 if not isinstance(row.get(field), str) or not row[field]:

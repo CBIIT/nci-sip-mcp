@@ -52,6 +52,7 @@ from .release import ReleaseContext, resolve_evs_release
 from .release_selection import implicit_selection, select
 from .traversal import BATCH_SIZE, traverse_ncit
 from .validation import (
+    INDEXED_SEARCH_MODES,
     MAX_INDEX_SEARCH_LIMIT,
     NCIT_SUBSET_FORM,
     ConceptInclude,
@@ -61,6 +62,7 @@ from .validation import (
     PublicSearchMode,
     RetiredSelection,
     bounded,
+    search_target_parameter,
     validate_choice,
     validate_concept_code,
     validate_expansion_options,
@@ -595,7 +597,7 @@ def search_concepts(
     """
     limit = bounded(limit, MAX_INDEX_SEARCH_LIMIT, "limit")
     _search_options(query, mode, retired, terminology, property, propertyValue, subset)
-    indexed = mode in ("semantic", "hybrid")
+    indexed = mode in INDEXED_SEARCH_MODES
     _search_target(
         context,
         terminology,
@@ -660,7 +662,7 @@ def _search_target(
     property_value: str | None = None,
     subset: str | None = None,
 ) -> None:
-    if mode in ("semantic", "hybrid"):
+    if mode in INDEXED_SEARCH_MODES:
         return
     # Admission precedes discovery; the actual request checks its resolved fields again.
     pinned = terminology + "_"
@@ -676,9 +678,7 @@ def _search_target(
         property_value=property_value,
         subset=subset,
     )
-    validate_text_target(
-        context.evs.uri(path, params), parameter if query is not None else "propertyValue"
-    )
+    validate_text_target(context.evs.uri(path, params), search_target_parameter(query, parameter))
 
 
 def _indexed_search(
@@ -890,7 +890,7 @@ def _subset_option(subset: str | None, terminology: str) -> None:
 
 
 def _filtered_mode(mode: str, terminology: str, property: str | None, subset: str | None) -> None:
-    indexed = mode in ("semantic", "hybrid")
+    indexed = mode in INDEXED_SEARCH_MODES
     if indexed and (property is not None or subset is not None):
         raise InputValidationError(
             "Resend with mode lexical or typeahead to filter by words. "
