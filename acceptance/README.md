@@ -517,6 +517,12 @@ request log, and `stories.py` renders the domain-readable story of every test fr
 `fixtures/` holds the fixtures ([fixtures/README.md](fixtures/README.md)), `tests/` the suite,
 `selftests/` the tests of the harness itself.
 
+The endpoint-negative self-tests use `selftests/conftest.py`'s `unreachable_port`: bind without
+listening → run the check while the socket remains open → close on success or failure.
+No-fresh-traffic probes reserve the stub's upstream target and use a separate real fixture
+listener. Endpoint diagnostics accompany failures. Tests that start a listener at a selected
+port keep their existing allocation path.
+
 The suite's version is the repository's nearest `vX.Y.Z` tag, derived at install time as the server's
 is; the fixture set is versioned apart, by its pinned release and recording dates.
 

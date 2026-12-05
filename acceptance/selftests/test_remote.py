@@ -7,6 +7,7 @@ started once for the tests of this module (a hook that restarts it, restart_stub
 restarts it with a scenario's settings).
 """
 
+import errno
 import json
 import os
 import socket
@@ -15,6 +16,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -23,7 +25,7 @@ from types import SimpleNamespace
 import pytest
 from restart_stub import stop
 
-from conftest import LICENCE_KEY, STAND_IN
+from conftest import LICENCE_KEY, STAND_IN, unreachable_port
 from nci_sip_acceptance import client, environments
 from nci_sip_acceptance import remote as remote_module
 from nci_sip_acceptance.client import Target, open_remote_session, wait_for_endpoint
@@ -84,36 +86,45 @@ class Stub:
 
 
 @pytest.fixture(scope="module")
-def stub(tmp_path_factory):
+def stub(tmp_path_factory, request):
     """The compliant server, running over HTTP on a port of its own, which reaches a fixture
     server at `fixture_port`, answers 401 to a request without the credential and keeps the
-    credential each request brought."""
+    credential each request brought. The unreachable variant reserves its fixture target
+    without listening; other tests start a real fixture listener there."""
 
     directory = tmp_path_factory.mktemp("stub")
-    port, fixture_port = free_port(), free_port()
-    environment = {
-        "NCI_SIP_EVS_BASE_URL": f"http://127.0.0.1:{fixture_port}/evs",
-        "COMPLIANT_SERVER_PORT": str(port),
-        "COMPLIANT_SERVER_AUTHORIZATION": CREDENTIAL,
-        "COMPLIANT_SERVER_AUTH_LOG": str(directory / "credentials.log"),
-        "COMPLIANT_SERVER_PROFILE": "evs",
-        "COMPLIANT_SERVER_NO_CACHE": "1",
-        "RESTART_PID_FILE": str(directory / "server.pid"),
-        "RESTART_RECORD": str(directory / "restarts.log"),
-    }
-    started = Stub(
-        f"http://127.0.0.1:{port}/mcp",
-        fixture_port,
-        environment,
-        directory / "credentials.log",
-        directory / "restarts.log",
+    port = free_port()
+    target = (
+        unreachable_port()
+        if getattr(request, "param", None) == "unreachable"
+        else nullcontext(free_port())
     )
-    subprocess.run(  # noqa: S603
-        [sys.executable, str(RESTART_STUB)], env=os.environ | environment, check=True
-    )
-    assert wait_for_endpoint(started.url, CREDENTIAL, 60) is None
-    yield started
-    stop(Path(environment["RESTART_PID_FILE"]))
+    with target as fixture_port:
+        environment = {
+            "NCI_SIP_EVS_BASE_URL": f"http://127.0.0.1:{fixture_port}/evs",
+            "COMPLIANT_SERVER_PORT": str(port),
+            "COMPLIANT_SERVER_AUTHORIZATION": CREDENTIAL,
+            "COMPLIANT_SERVER_AUTH_LOG": str(directory / "credentials.log"),
+            "COMPLIANT_SERVER_PROFILE": "evs",
+            "COMPLIANT_SERVER_NO_CACHE": "1",
+            "RESTART_PID_FILE": str(directory / "server.pid"),
+            "RESTART_RECORD": str(directory / "restarts.log"),
+        }
+        started = Stub(
+            f"http://127.0.0.1:{port}/mcp",
+            fixture_port,
+            environment,
+            directory / "credentials.log",
+            directory / "restarts.log",
+        )
+        subprocess.run(  # noqa: S603
+            [sys.executable, str(RESTART_STUB)], env=os.environ | environment, check=True
+        )
+        try:
+            assert wait_for_endpoint(started.url, CREDENTIAL, 60) is None
+            yield started
+        finally:
+            stop(Path(environment["RESTART_PID_FILE"]))
 
 
 @pytest.fixture
@@ -143,6 +154,20 @@ def remote(compliant, monkeypatch, stub):
         return result, found
 
     return run
+
+
+@pytest.fixture
+def separate_fixture(request: pytest.FixtureRequest, stub: Stub) -> Iterator[FixtureServer]:
+    """A real fixture listener distinct from the unreachable stub target."""
+    with FixtureServer(FixtureSet({}, {})) as upstream:
+        request.node.add_report_section(
+            "call",
+            "endpoints",
+            json.dumps(
+                {"elsewhere": upstream.url, "fixture_port": stub.fixture_port, "listener": stub.url}
+            ),
+        )
+        yield upstream
 
 
 def outcomes_of(report):
@@ -258,23 +283,36 @@ def test_the_state_hook_gives_scenario_and_own_server_tests_a_server_of_their_ow
     ]
 
 
+@pytest.mark.parametrize("stub", ["unreachable"], indirect=True)
 def test_dependent_tests_fail_when_the_server_does_not_reach_the_fixture_server(
     remote, monkeypatch, stub
 ):
-    elsewhere = free_port()
+    monkeypatch.setattr(sys.modules[__name__], "free_port", lambda: stub.fixture_port)
+    with socket.socket() as contender, pytest.raises(OSError) as refused:
+        contender.bind(("127.0.0.1", free_port()))
+    assert refused.value.errno == errno.EADDRINUSE
+    with socket.socket() as connection:
+        connection.settimeout(0.2)
+        assert connection.connect_ex(("127.0.0.1", stub.fixture_port)) != 0
+    elsewhere = 0
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_FIXTURE_BIND", f"127.0.0.1:{elsewhere}")
 
     result, report = remote(TOOLS_LIST)
 
-    assert result.ret == 1
+    assert result.ret == 1, {
+        "elsewhere": elsewhere,
+        "fixture_port": stub.fixture_port,
+        "listener": result.stdout.str(),
+    }
     result.stdout.fnmatch_lines(["*the server under test does not reach the fixture server*"])
     assert outcomes_of(report) == {TOOLS_LIST.partition("::")[2]: "failed"}
 
 
 def test_every_dependent_test_fails_when_the_server_does_not_answer(remote, monkeypatch):
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_URL", f"http://127.0.0.1:{free_port()}/mcp")
+    with unreachable_port() as port:
+        monkeypatch.setenv("NCI_SIP_ACCEPTANCE_URL", f"http://127.0.0.1:{port}/mcp")
 
-    result, report = remote(TOOLS_LIST, "tests/test_echo.py")
+        result, report = remote(TOOLS_LIST, "tests/test_echo.py")
 
     assert outcomes_of(report) == {
         TOOLS_LIST.partition("::")[2]: "failed",
@@ -483,13 +521,16 @@ def test_a_state_hook_that_does_not_return_fails_the_test(stub, tmp_path):
 
 
 def test_a_server_that_does_not_come_back_fails_the_test(tmp_path):
-    gone = Stub(f"http://127.0.0.1:{free_port()}/mcp", 0, {}, tmp_path, tmp_path)
+    with unreachable_port() as port:
+        gone = Stub(f"http://127.0.0.1:{port}/mcp", 0, {}, tmp_path, tmp_path)
 
-    with (
-        pytest.raises(pytest.fail.Exception, match="does not answer \\(nothing within 0\\.3 s\\)"),
-        hook_for(gone, tmp_path, "true", timeout=0.3) as hook,
-    ):
-        hook.apply(("a/one",), {})
+        with (
+            pytest.raises(
+                pytest.fail.Exception, match="does not answer \\(nothing within 0\\.3 s\\)"
+            ),
+            hook_for(gone, tmp_path, "true", timeout=0.3) as hook,
+        ):
+            hook.apply(("a/one",), {})
 
 
 def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connection_and_is_silent(
@@ -593,17 +634,15 @@ def test_a_server_that_asks_the_fixture_server_passes_the_probe_and_leaves_its_l
         assert upstream.log() == []
 
 
-def test_a_server_that_asks_nothing_of_the_fixture_server_fails_the_probe(stub):
-    with (
-        FixtureServer(FixtureSet({}, {}), ("127.0.0.1", free_port())) as upstream,
-        pytest.raises(pytest.fail.Exception, match="does not reach the fixture server"),
-    ):
-        probe(stub.url, CREDENTIAL, upstream, PINNED)
+@pytest.mark.parametrize("stub", ["unreachable"], indirect=True)
+def test_a_server_that_asks_nothing_of_the_fixture_server_fails_the_probe(stub, separate_fixture):
+    with pytest.raises(pytest.fail.Exception, match="does not reach the fixture server"):
+        probe(stub.url, CREDENTIAL, separate_fixture, PINNED)
 
 
 def test_a_server_that_gives_no_answer_fails_the_probe_without_its_message(stub):
-    with pytest.raises(pytest.fail.Exception) as ended:
-        probe(f"http://127.0.0.1:{free_port()}/mcp", CREDENTIAL, None, PINNED)
+    with unreachable_port() as port, pytest.raises(pytest.fail.Exception) as ended:
+        probe(f"http://127.0.0.1:{port}/mcp", CREDENTIAL, None, PINNED)
 
     assert ended.value.msg.startswith("the server under test does not answer (")
     assert CREDENTIAL not in ended.value.msg
@@ -626,19 +665,21 @@ def reached_directly(upstream):
     return upstream.log()
 
 
-def test_a_request_to_the_fixture_server_before_the_probe_does_not_pass_it(stub):
-    with FixtureServer(FixtureSet({}, {}), ("127.0.0.1", free_port())) as upstream:
-        assert reached_directly(upstream)
+@pytest.mark.parametrize("stub", ["unreachable"], indirect=True)
+def test_a_request_to_the_fixture_server_before_the_probe_does_not_pass_it(stub, separate_fixture):
+    assert reached_directly(separate_fixture)
 
-        with pytest.raises(pytest.fail.Exception, match="does not reach the fixture server"):
-            probe(stub.url, CREDENTIAL, upstream, PINNED)
+    with pytest.raises(pytest.fail.Exception, match="does not reach the fixture server"):
+        probe(stub.url, CREDENTIAL, separate_fixture, PINNED)
 
 
-def test_what_the_server_asked_while_it_started_counts_as_reaching_the_fixture_server(stub):
-    with FixtureServer(FixtureSet({}, {}), ("127.0.0.1", free_port())) as upstream:
-        probe(stub.url, CREDENTIAL, upstream, PINNED, [{"fixture": "recorded/x.json"}])
+@pytest.mark.parametrize("stub", ["unreachable"], indirect=True)
+def test_what_the_server_asked_while_it_started_counts_as_reaching_the_fixture_server(
+    stub, separate_fixture
+):
+    probe(stub.url, CREDENTIAL, separate_fixture, PINNED, [{"fixture": "recorded/x.json"}])
 
-        assert upstream.log() == []
+    assert separate_fixture.log() == []
 
 
 def test_requests_without_a_fixture_while_the_server_started_fail_the_probe(stub):
