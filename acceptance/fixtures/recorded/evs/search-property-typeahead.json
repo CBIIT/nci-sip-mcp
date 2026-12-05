@@ -1,0 +1,64 @@
+{
+ "kind": "recorded",
+ "recorded_on": "2026-12-04",
+ "request": {
+  "surface": "evs",
+  "method": "GET",
+  "path": "/api/v1/concept/ncit_26.09d/search",
+  "params": {
+   "include": [
+    "minimal,highlights"
+   ],
+   "pageSize": [
+    "1"
+   ],
+   "fromRecord": [
+    "0"
+   ],
+   "type": [
+    "startsWith"
+   ],
+   "term": [
+    "asp"
+   ],
+   "property": [
+    "FDA_UNII_Code"
+   ],
+   "value": [
+    "R16CO5Y76E"
+   ]
+  }
+ },
+ "response": {
+  "status": 200,
+  "body": {
+   "total": 1,
+   "timeTaken": 14,
+   "parameters": {
+    "term": "asp",
+    "type": "startsWith",
+    "include": "minimal,highlights",
+    "fromRecord": 0,
+    "pageSize": 1,
+    "property": [
+     "FDA_UNII_Code"
+    ],
+    "value": "R16CO5Y76E",
+    "terminology": [
+     "ncit_26.09d"
+    ]
+   },
+   "concepts": [
+    {
+     "code": "C287",
+     "name": "Aspirin",
+     "terminology": "ncit",
+     "version": "26.09d",
+     "conceptStatus": "DEFAULT",
+     "leaf": true,
+     "active": true
+    }
+   ]
+  }
+ }
+}

@@ -53,6 +53,7 @@ from .release_selection import implicit_selection, select
 from .traversal import BATCH_SIZE, traverse_ncit
 from .validation import (
     MAX_INDEX_SEARCH_LIMIT,
+    NCIT_SUBSET_FORM,
     ConceptInclude,
     CrossDomainTerminology,
     HierarchyDirection,
@@ -63,6 +64,7 @@ from .validation import (
     validate_choice,
     validate_concept_code,
     validate_expansion_options,
+    validate_identifier,
     validate_text_target,
 )
 
@@ -306,10 +308,15 @@ def _mapping_record(row: dict[str, Any], provenance: dict[str, Any]) -> dict[str
 
 
 def project_concept(
-    context: Context, release: ReleaseContext, raw: dict[str, Any], sections: list[ConceptInclude]
+    context: Context,
+    release: ReleaseContext,
+    raw: dict[str, Any],
+    sections: list[ConceptInclude],
+    *,
+    source_uri: str | None = None,
 ) -> dict[str, Any]:
     """Project retrieved concept content without changing the call's release selection."""
-    uri = context.evs.uri(concept_path(release.pinned_terminology, raw["code"]))
+    uri = source_uri or context.evs.uri(concept_path(release.pinned_terminology, raw["code"]))
     concept = normalize_concept(raw, release_date=release.date, source="live_evs")
     result = _record(raw, concept.provenance(uri).to_dict())
     return result | {section: _section(raw, section) for section in sections}
@@ -501,7 +508,10 @@ def list_relationships(
 def search_concepts(
     context: Context,
     terminology: Terminology,
-    query: Annotated[str, Described("Text to search for, for example kinase inhibitor.")],
+    query: Annotated[
+        str | None,
+        Described("Text to search for. Leave unset only with both property and propertyValue."),
+    ] = None,
     release: Release = None,
     mode: Annotated[
         PublicSearchMode,
@@ -520,12 +530,46 @@ def search_concepts(
             "retired ones."
         ),
     ] = "include",
+    property: Annotated[
+        str | None,
+        Described(
+            "One EVS property code or name, paired with propertyValue; checked case-sensitively "
+            "against this release's property catalogue."
+        ),
+    ] = None,
+    propertyValue: Annotated[
+        str | None,
+        Described(
+            "Exact EVS property value, paired with property; preserved without trimming "
+            "or case folding."
+        ),
+    ] = None,
+    subset: Annotated[
+        str | None,
+        Described(
+            "One NCIt subset code, or * meaning belongs to at least one subset. "
+            "NCIt only; lexical/typeahead only.",
+            pattern=NCIT_SUBSET_FORM,
+        ),
+    ] = None,
 ) -> dict[str, Any]:
-    """Find concepts of a terminology whose name, synonyms or definitions match a text, a page at a
-    time.
+    """Find concepts by text or an exact property value, with optional NCIt subset selection, a
+    page at a time.
+
+    property and propertyValue must be given together; query may be omitted only with that pair.
+    Each property-filtered call reads EVS's property catalogue for the pinned release and compares
+    the property exactly by code or name, case-sensitively. An unlisted property is invalid_request
+    with guidance to get_concept include properties; a known property with no value match is empty
+    success. The catalogue is not cached across calls and its request shares accounting/budgets.
+    Property alone is not offered. subset is one NCIt code or * (belongs to at least one subset);
+    other terminologies, partial wildcards and lists are invalid_request. Subset alone needs query
+    or the property pair; expand_value_set lists its members.
 
     semantic and hybrid rank by meaning from the local NCIt index, NCIt only; leaving retired
-    concepts out and the upstream search types are not offered.
+    concepts out and the upstream search types are not offered. Any filter with those indexed
+    modes is invalid_request before release/index work: resend with lexical/typeahead to filter
+    by words, or search without filters and keep results whose membership get_concept_subsets
+    or expand_value_set confirms. Filter inputs are never silently ignored.
 
     Returns results with the concept's code, name, active flag, and the status and leaf flag EVS
     gives where it gives them, but no sections, so read a concept by code for its definitions.
@@ -534,6 +578,9 @@ def search_concepts(
     back unchanged as cursor for the next page. Lexical and typeahead keep EVS order and have no
     scores. Semantic and hybrid carry a score (not comparable between queries) and matchedOn
     naming name, synonym or definition; exact preferred names win ties.
+    Every lexical/typeahead hit, and an empty page, names the actual search-page URL in sourceUri
+    with all text, type, paging, status and filter parameters. Other tools' URIs are unchanged.
+    Cursors bind the exact applied filters, and values are not trimmed or case folded.
 
     Text beyond its published maxLength is invalid_request, never shortened. URL-carried
     text also has a 7,000-byte encoded request-target ceiling including filters and pins.
@@ -547,9 +594,19 @@ def search_concepts(
     resolves omitted releases per call.
     """
     limit = bounded(limit, MAX_INDEX_SEARCH_LIMIT, "limit")
-    _search_options(query, mode, retired)
+    _search_options(query, mode, retired, terminology, property, propertyValue, subset)
     indexed = mode in ("semantic", "hybrid")
-    _search_target(context, terminology, release, query, mode, limit)
+    _search_target(
+        context,
+        terminology,
+        release,
+        query,
+        mode,
+        limit,
+        property=property,
+        property_value=propertyValue,
+        subset=subset,
+    )
     arguments = {
         "tool": "search_concepts",
         "terminology": terminology,
@@ -559,34 +616,49 @@ def search_concepts(
         "limit": limit,
         "retired": retired,
     }
-    if indexed and terminology != "ncit":
-        raise InputValidationError("The interim index supports only ncit", "terminology")
+    for name, value in (
+        ("property", property),
+        ("propertyValue", propertyValue),
+        ("subset", subset),
+    ):
+        if value is not None:
+            arguments[name] = value
     cursors.validate_before_selection(cursor, arguments, indexed=indexed)
-    selected = select(context, terminology, release)
-    arguments["release"] = selected.version
-    position = cursors.decode(cursor, arguments, indexed=indexed)
-    try:
-        status = _retired_status(context, selected) if retired == "only" else None
-        handler = _indexed_search if indexed else _live_search
-        return handler(context, selected, arguments, position, status)
-    except EVSReleaseNotFoundError:
-        if _keep_release_error(cursor):
-            raise
-        _expired_release(context, selected)
+    with budgeted(current_budget() or Budget()):
+        selected = select(context, terminology, release)
+        arguments["release"] = selected.version
+        position = cursors.decode(cursor, arguments, indexed=indexed)
+        try:
+            status = _retired_status(context, selected) if retired == "only" else None
+            handler = _indexed_search if indexed else _live_search
+            return handler(context, selected, arguments, position, status)
+        except EVSReleaseNotFoundError as error:
+            _search_release_failure(context, selected, cursor, error)
 
 
-def _keep_release_error(cursor: str | None) -> bool:
-    return cursor is None or implicit_selection()
+def _search_release_failure(
+    context: Context,
+    selected: ReleaseContext,
+    cursor: str | None,
+    error: EVSReleaseNotFoundError,
+) -> NoReturn:
+    if cursor is None or implicit_selection():
+        raise error
+    _expired_release(context, selected)
 
 
 def _search_target(
     context: Context,
     terminology: str,
     release: str | None,
-    query: str,
+    query: str | None,
     mode: str,
     limit: int,
     parameter: str = "query",
+    *,
+    property: str | None = None,
+    property_value: str | None = None,
+    subset: str | None = None,
 ) -> None:
     if mode in ("semantic", "hybrid"):
         return
@@ -594,8 +666,19 @@ def _search_target(
     pinned = terminology + "_"
     if release is not None:
         pinned += release
-    path, params = search_request(pinned, query, mode, 0, limit)
-    validate_text_target(context.evs.uri(path, params), parameter)
+    path, params = search_request(
+        pinned,
+        query,
+        mode,
+        0,
+        limit,
+        property=property,
+        property_value=property_value,
+        subset=subset,
+    )
+    validate_text_target(
+        context.evs.uri(path, params), parameter if query is not None else "propertyValue"
+    )
 
 
 def _indexed_search(
@@ -646,6 +729,27 @@ def _live_search(
     position: cursors.Position,
     status: str | None,
 ) -> dict[str, Any]:
+    filters = {
+        key: value
+        for key, value in (
+            ("property", arguments.get("property")),
+            ("property_value", arguments.get("propertyValue")),
+            ("subset", arguments.get("subset")),
+        )
+        if value is not None
+    }
+    if "property" in arguments:
+        _property_catalog(context, selected, arguments["property"])
+    path, params = search_request(
+        selected.pinned_terminology,
+        arguments["query"],
+        arguments["mode"],
+        position.offset,
+        arguments["limit"],
+        status,
+        **filters,
+    )
+    uri = context.evs.uri(path, params)
     total, rows = context.evs.search_concepts(
         selected,
         arguments["query"],
@@ -653,14 +757,15 @@ def _live_search(
         position.offset,
         arguments["limit"],
         status,
+        **filters,
     )
-    results = [_live_match(context, selected, row, arguments["mode"], status) for row in rows]
+    results = [_live_match(context, selected, row, arguments["mode"], status, uri) for row in rows]
     result = _search_page(results, total, arguments, position)
     if not rows:
         result["provenance"] = live_provenance(
             release_ref(selected.terminology, selected.version, selected.date),
             "evs_rest",
-            uri=context.evs.uri(concept_path(selected.pinned_terminology) + "/search"),
+            uri=uri,
         )
     return result
 
@@ -671,12 +776,15 @@ def _live_match(
     raw: dict[str, Any],
     mode: str,
     status: str | None,
+    uri: str,
 ) -> dict[str, Any]:
     if not isinstance(raw.get("code"), str) or not raw["code"]:
         raise EVSResponseError("EVS search returned a concept without its code")
     if status and (raw.get("conceptStatus") != status or raw.get("active") is not False):
         raise EVSResponseError("EVS search did not honor the requested retired status")
-    return {"concept": project_concept(context, selected, raw, [])} | _live_highlight(raw, mode)
+    return {
+        "concept": project_concept(context, selected, raw, [], source_uri=uri)
+    } | _live_highlight(raw, mode)
 
 
 def _live_highlight(raw: dict[str, Any], mode: str) -> dict[str, str]:
@@ -740,11 +848,79 @@ def _expired_release(context: Context, selected: ReleaseContext) -> NoReturn:
     ) from None
 
 
-def _search_options(query: str, mode: str, retired: str) -> None:
+def _search_options(
+    query: str | None,
+    mode: str,
+    retired: str,
+    terminology: str,
+    property: str | None,
+    property_value: str | None,
+    subset: str | None,
+) -> None:
     validate_choice(mode, get_args(PublicSearchMode), "mode")
     validate_choice(retired, get_args(RetiredSelection), "retired")
-    if not isinstance(query, str) or not query.strip():
-        raise InputValidationError("query must not be blank", "query")
+    _property_pair(property, property_value)
+    _subset_option(subset, terminology)
+    _filtered_mode(mode, terminology, property, subset)
+    _search_query(query, property, subset)
+
+
+def _search_text(value: str, parameter: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise InputValidationError(f"{parameter} must not be blank", parameter)
+
+
+def _property_pair(property: str | None, value: str | None) -> None:
+    for name, text in (("property", property), ("propertyValue", value)):
+        if text is not None:
+            _search_text(text, name)
+    if (property is None) != (value is None):
+        missing = "property" if property is None else "propertyValue"
+        raise InputValidationError("Provide both property and propertyValue", missing)
+    if property is not None and "," in property:
+        raise InputValidationError("Provide one property code or name, not a list", "property")
+
+
+def _subset_option(subset: str | None, terminology: str) -> None:
+    if subset is None:
+        return
+    validate_identifier(subset, NCIT_SUBSET_FORM, "subset")
+    if terminology != "ncit":
+        raise InputValidationError("subset applies to NCIt only", "subset")
+
+
+def _filtered_mode(mode: str, terminology: str, property: str | None, subset: str | None) -> None:
+    indexed = mode in ("semantic", "hybrid")
+    if indexed and (property is not None or subset is not None):
+        raise InputValidationError(
+            "Resend with mode lexical or typeahead to filter by words. "
+            "To search by meaning within a subset, run the search without filters and keep the "
+            "results that get_concept_subsets or expand_value_set places in the subset.",
+            "mode",
+        )
+    if indexed and terminology != "ncit":
+        raise InputValidationError("The interim index supports only ncit", "terminology")
+
+
+def _search_query(query: str | None, property: str | None, subset: str | None) -> None:
+    if query is not None:
+        _search_text(query, "query")
+        return
+    if property is None:
+        step = " Use expand_value_set for listing a subset's members." if subset is not None else ""
+        raise InputValidationError(
+            "Provide query or both property and propertyValue." + step, "query"
+        )
+
+
+def _property_catalog(context: Context, release: ReleaseContext, property: str) -> None:
+    rows = context.evs.get_properties(release)
+    if not any(property in names for names in rows):
+        raise InputValidationError(
+            "The property is not listed for this release; names are case-sensitive. "
+            "Use get_concept with include properties to see valid property names.",
+            "property",
+        )
 
 
 def get_concept_hierarchy(

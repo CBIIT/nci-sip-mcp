@@ -540,6 +540,9 @@ SPECS = (
             "limit": "plain",
             "cursor": "hash",
             "retired": "plain",
+            "property": "hash",
+            "propertyValue": "hash",
+            "subset": "hash",
         },
     ),
     ToolSpec(

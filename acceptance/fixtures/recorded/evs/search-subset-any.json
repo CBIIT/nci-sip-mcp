@@ -1,0 +1,61 @@
+{
+ "kind": "recorded",
+ "recorded_on": "2026-12-04",
+ "request": {
+  "surface": "evs",
+  "method": "GET",
+  "path": "/api/v1/concept/ncit_26.09d/search",
+  "params": {
+   "include": [
+    "minimal,highlights"
+   ],
+   "pageSize": [
+    "1"
+   ],
+   "fromRecord": [
+    "0"
+   ],
+   "type": [
+    "contains"
+   ],
+   "term": [
+    "acetylation"
+   ],
+   "subset": [
+    "*"
+   ]
+  }
+ },
+ "response": {
+  "status": 200,
+  "body": {
+   "total": 89,
+   "timeTaken": 28,
+   "parameters": {
+    "term": "acetylation",
+    "type": "contains",
+    "include": "minimal,highlights",
+    "fromRecord": 0,
+    "pageSize": 1,
+    "subset": [
+     "*"
+    ],
+    "terminology": [
+     "ncit_26.09d"
+    ]
+   },
+   "concepts": [
+    {
+     "code": "C16255",
+     "name": "Acetylation",
+     "terminology": "ncit",
+     "version": "26.09d",
+     "highlight": "<em>Acetylation</em>",
+     "conceptStatus": "DEFAULT",
+     "leaf": false,
+     "active": true
+    }
+   ]
+  }
+ }
+}

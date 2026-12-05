@@ -78,6 +78,15 @@ missing argument with HTTP 200 (X-15).
 | OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?term=transgender&type=startsWith&include=minimal,highlights&fromRecord=0&pageSize=10&conceptStatus=Retired_Concept` | 200 | recorded | Typeahead for retired concepts alone: startsWith honours conceptStatus as contains does. | `recorded/evs/search-retired-typeahead.json` |
 | OP-E08 | `GET evs /api/v1/concept/go_2026-07-26/search?term=obsolete&type=contains&include=minimal,highlights&fromRecord=0&pageSize=10` | 200 | recorded | A lexical search of GO, whose listing names a retired status ("true") that is no concept status: searched by default, it is answered; retired only is refused (search_concepts-7). | `recorded/evs/search-go-obsolete.json` |
 | OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?term=qqxyzzyqq&type=contains&include=minimal,highlights&fromRecord=0&pageSize=10` | 200 | recorded | A search matching nothing: empty is not an error. | `recorded/evs/search-no-match.json` |
+| OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&property=FDA_UNII_Code&value=R16CO5Y76E` | 200 | recorded | Property/value-only search, without a term. | `recorded/evs/search-property-value.json` |
+| OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=startsWith&term=asp&property=FDA_UNII_Code&value=R16CO5Y76E` | 200 | recorded | Typeahead with the same property/value constraint. | `recorded/evs/search-property-typeahead.json` |
+| OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&term=a&subset=C157225` | 200 | recorded | First one-row page of subset-scoped search. | `recorded/evs/search-subset-page-1.json` |
+| OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=1&type=contains&term=a&subset=C157225` | 200 | recorded | Second one-row page of the identical subset-scoped search. | `recorded/evs/search-subset-page-2.json` |
+| OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=startsWith&term=acet&subset=C157225` | 200 | recorded | Typeahead constrained to the same subset. | `recorded/evs/search-subset-typeahead.json` |
+| OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&term=acetylation&subset=%2A` | 200 | recorded | Search with the upstream any-subset selector. | `recorded/evs/search-subset-any.json` |
+| OP-E06 | `GET evs /api/v1/metadata/ncit_26.09d/properties?include=minimal` | 200 | recorded | Pinned property catalogue using the minimal projection. | `recorded/evs/properties-minimal.json` |
+| OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&property=FDA_UNII_Code&value=R16CO5Y76E&subset=C157225` | 200 | recorded | Property/value-only search combined with a subset constraint. | `recorded/evs/search-property-subset-empty.json` |
+| OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&property=FDA_UNII_Code&value=R16CO5Y76E-294-NO-MATCH` | 200 | recorded | Property/value-only search with the approved no-match value. | `recorded/evs/search-property-no-match.json` |
 | OP-E13 | `GET evs /api/v1/concept/ncit_26.09d/C4817/pathsToRoot?include=minimal` | 200 | recorded | The paths from the concept to the root of the hierarchy. | `recorded/evs/paths-to-root.json` |
 | OP-E12 | `GET evs /api/v1/concept/ncit_26.09d/C4817/descendants?maxLevel=2` | 200 | recorded | The descendants of C4817 to two levels (27), each with its level: the route a cohort or hierarchy to depth 2 may take in place of a children walk (expand_cohort's default maxDepth). | `recorded/evs/descendants-c4817-level-2.json` |
 | OP-E21 | `GET evs /api/v1/history/ncit_26.09d/C4817/replacements` | 200 | recorded | An active code's replacements, one code. | `recorded/evs/replacement-active.json` |
@@ -1425,7 +1434,7 @@ Each request: An unknown release answers 404 on every content path: the server f
 
 ### `release/mismatch`
 
-Every payload that reports the pinned release names 26.08e instead, the unpinned forms included; release discovery is left as recorded. Crafted, 186 fixtures, for A3.4: the content served names another release than the one requested.
+Every payload that reports the pinned release names 26.08e instead, the unpinned forms included; release discovery is left as recorded. Crafted, 193 fixtures, for A3.4: the content served names another release than the one requested.
 
 ### `release/two-latest`
 

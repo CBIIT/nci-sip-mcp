@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 from dataclasses import replace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -508,6 +509,139 @@ class FilteredSearchTest(SearchFixture):
                 )
             self.assertTrue(changed.is_error, changed.structured_content)
             self.assertEqual(changed.structured_content["error"]["details"]["parameter"], "cursor")
+            self.assertEqual(opened.call_count, 0)
+
+    def test_catalog_failure_or_malformed_rows_never_become_empty_search_success(self):
+        for body in (
+            {"apiResponse": {"type": "E", "message": "unavailable"}},
+            {},
+            [{"code": "P319", "name": None}],
+            [{"code": None, "name": "FDA_UNII_Code"}],
+        ):
+            with self.subTest(body=body), self.replies([body]) as opened:
+                result = self.filtered()
+            self.assertTrue(result.is_error, result.structured_content)
+            self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+            self.assertNotIn("results", result.structured_content)
+            self.assertEqual(opened.call_count, 1)
+
+    def test_catalog_from_another_release_is_rejected_before_search(self):
+        rows = [self.catalog()[0] | {"version": "26.05d"}]
+        with self.replies([rows]) as opened:
+            result = self.filtered()
+        self.assertTrue(result.is_error, result.structured_content)
+        self.assertEqual(result.structured_content["error"]["code"], "release_mismatch")
+        self.assertEqual(opened.call_count, 1)
+
+    def test_invalid_scalar_filters_and_incomplete_pairs_are_refused_before_io(self):
+        for changes in (
+            {"property": None},
+            {"propertyValue": None},
+            {"property": ""},
+            {"propertyValue": " "},
+            {"property": ["P319"]},
+            {"propertyValue": ["x"]},
+            {"property": "P319,P106"},
+            {"subset": "C1,C2"},
+            {"subset": "C1*"},
+            {"subset": "**"},
+            {"subset": ["C1"]},
+            {"subset": "c1"},
+        ):
+            with self.subTest(changes=changes), self.replies([]) as opened:
+                result = self.filtered(**changes)
+            self.assertTrue(result.is_error, result.structured_content)
+            self.assertEqual(result.structured_content["error"]["code"], "invalid_request")
+            self.assertEqual(opened.call_count, 0)
+
+    def test_each_filter_scalar_limit_is_published_and_enforced_without_shortening(self):
+        for field, value in (
+            ("property", "x" * 1000),
+            ("propertyValue", "x" * 1000),
+            ("subset", "C" + "1" * 999),
+        ):
+            with (
+                self.subTest(field=field),
+                self.replies(
+                    [self.catalog(value if field == "property" else "FDA_UNII_Code"), {"total": 0}]
+                ) as opened,
+            ):
+                result = self.filtered(**{field: value})
+            self.assertFalse(result.is_error, result.structured_content)
+            key = "value" if field == "propertyValue" else field
+            self.assertEqual(
+                parse_qs(urlsplit(opened.call_args_list[1].args[0].full_url).query)[key], [value]
+            )
+            with self.replies([]) as opened:
+                oversized = self.filtered(**{field: value + ("1" if field == "subset" else "x")})
+            self.assertTrue(oversized.is_error, oversized.structured_content)
+            self.assertEqual(oversized.structured_content["error"]["code"], "invalid_request")
+            self.assertEqual(opened.call_count, 0)
+
+    def test_filter_text_is_encoded_once_and_combined_target_is_bounded_before_catalog(self):
+        value = "é & other=value / +?"
+        with self.replies([self.catalog(), {"total": 0}]) as opened:
+            result = self.filtered(propertyValue=value, query="asp", mode="typeahead")
+        self.assertFalse(result.is_error, result.structured_content)
+        params = parse_qs(urlsplit(opened.call_args_list[1].args[0].full_url).query)
+        self.assertEqual(params["value"], [value])
+        self.assertEqual(params["type"], ["startsWith"])
+        with self.replies([]) as opened:
+            oversized = self.filtered(query="é" * 1000, propertyValue="é" * 1000)
+        self.assertTrue(oversized.is_error, oversized.structured_content)
+        self.assertIn("Encoded request target", oversized.structured_content["error"]["message"])
+        self.assertEqual(opened.call_count, 0)
+
+    def test_catalog_and_search_attempts_are_audited_with_hashed_filters(self):
+        disabled = logging.root.manager.disable
+        self.addCleanup(logging.disable, disabled)
+        logging.disable(logging.NOTSET)
+        with (
+            self.replies([self.catalog(), {"total": 0}]),
+            self.assertLogs("nci_sip_mcp", level="DEBUG") as logs,
+        ):
+            result = self.search(
+                query=None, property="FDA_UNII_Code", propertyValue="R16CO5Y76E", subset="C157225"
+            )
+        self.assertEqual(result["totalKnown"], 0)
+        events = [json.loads(record.getMessage()) for record in logs.records]
+        completed = [e for e in events if e["event"] == "call_completed"]
+        self.assertEqual([e["outboundRequests"] for e in completed], [2])
+        diagnostic = "\n".join(logs.output)
+        for text in ("FDA_UNII_Code", "R16CO5Y76E", "C157225"):
+            self.assertNotIn(text, diagnostic)
+
+    def test_property_filters_are_passed_through_for_another_terminology(self):
+        catalog = [{"code": "PX", "name": "Other", "terminology": "go", "version": "1.0"}]
+        row = concept("GO1", "Other concept", active=True, terminology="go", version="1.0")
+        with self.replies([catalog, {"total": 1, "concepts": [row]}]) as opened:
+            result = self.filtered(
+                terminology="go", release="1.0", property="PX", propertyValue="v"
+            )
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(result.structured_content["results"][0]["concept"]["terminology"], "go")
+        self.assertIn(
+            "/metadata/go_1.0/properties?include=minimal", opened.call_args_list[0].args[0].full_url
+        )
+        self.assertEqual(
+            parse_qs(urlsplit(opened.call_args_list[1].args[0].full_url).query)["property"], ["PX"]
+        )
+
+    def test_property_cursor_rejects_changes_to_each_selector_before_catalog_read(self):
+        with self.replies([self.catalog(), {"total": 2, "concepts": [concept("C1", active=True)]}]):
+            first = self.filtered()
+        self.assertFalse(first.is_error, first.structured_content)
+        cursor = first.structured_content["nextCursor"]
+        for change in (
+            {"property": "P319"},
+            {"propertyValue": "other"},
+            {"subset": "C157225"},
+            {"property": None, "propertyValue": None, "query": "kinase"},
+        ):
+            with self.subTest(change=change), self.replies([]) as opened:
+                result = self.filtered(cursor=cursor, **change)
+            self.assertTrue(result.is_error, result.structured_content)
+            self.assertEqual(result.structured_content["error"]["details"]["parameter"], "cursor")
             self.assertEqual(opened.call_count, 0)
 
 

@@ -1,0 +1,61 @@
+{
+ "kind": "recorded",
+ "recorded_on": "2026-12-04",
+ "request": {
+  "surface": "evs",
+  "method": "GET",
+  "path": "/api/v1/concept/ncit_26.09d/search",
+  "params": {
+   "include": [
+    "minimal,highlights"
+   ],
+   "pageSize": [
+    "1"
+   ],
+   "fromRecord": [
+    "0"
+   ],
+   "type": [
+    "contains"
+   ],
+   "term": [
+    "a"
+   ],
+   "subset": [
+    "C157225"
+   ]
+  }
+ },
+ "response": {
+  "status": 200,
+  "body": {
+   "total": 51,
+   "timeTaken": 63,
+   "parameters": {
+    "term": "a",
+    "type": "contains",
+    "include": "minimal,highlights",
+    "fromRecord": 0,
+    "pageSize": 1,
+    "subset": [
+     "C157225"
+    ],
+    "terminology": [
+     "ncit_26.09d"
+    ]
+   },
+   "concepts": [
+    {
+     "code": "C157206",
+     "name": "Adsorption",
+     "terminology": "ncit",
+     "version": "26.09d",
+     "highlight": "<em>Adsorption</em>",
+     "conceptStatus": "DEFAULT",
+     "leaf": true,
+     "active": true
+    }
+   ]
+  }
+ }
+}

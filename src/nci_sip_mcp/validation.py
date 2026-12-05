@@ -98,6 +98,8 @@ HTTP_AUTH_MODES = frozenset(get_args(HTTPAuthMode))
 TERMINOLOGY_FORM = "^[a-z][a-z0-9_]*$"
 RELEASE_FORM = "^[A-Za-z0-9][A-Za-z0-9._-]*$"
 NCIT_CODE_FORM = "^C[1-9][0-9]*$"
+# EVS subset selection accepts one NCIt code or its documented single-star selector.
+NCIT_SUBSET_FORM = r"^(?:C[1-9][0-9]*|\*)$"
 REGISTRY_ID_FORM = "^[1-9][0-9]*$"
 ITEM_VERSION_FORM = "^[0-9]+([.][0-9]+)?$"
 NCIT_CODE_RE = re.compile(NCIT_CODE_FORM)
@@ -212,6 +214,9 @@ def validate_search(
 # URL queries must leave room for path/filter encoding. Recheck recorded EVS URL ceilings
 # (HTTP 400 at 8,046 bytes) before raising this owner-approved semantic bound.
 MAX_QUERY_TEXT = 1000
+# Owner-approved #294 scalar-filter work bound, aligned with the query budget, not an EVS
+# maximum. Re-measure real property names/values and combined encoded URLs before raising.
+MAX_SEARCH_FILTER_TEXT = 1000
 # CDE 6148373 v1 has 1,011 code points in the July 2026 export (text SHA-256
 # 0c579c0318b0d9c0e8afc23a84b07700372d3ccfd998c70941a8bd417076938e).
 # 2,000 leaves room beyond that incomplete snapshot; remeasure the export before changing.
@@ -228,6 +233,9 @@ MAX_TEXT_TARGET_BYTES = 7000
 
 TEXT_LIMITS = {
     "query": MAX_QUERY_TEXT,
+    "property": MAX_SEARCH_FILTER_TEXT,
+    "propertyValue": MAX_SEARCH_FILTER_TEXT,
+    "subset": MAX_SEARCH_FILTER_TEXT,
     "questionText": MAX_QUESTION_TEXT,
     "text": MAX_MATCH_TEXT,
     "entities.name": MAX_MATCH_TEXT,

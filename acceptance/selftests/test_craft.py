@@ -49,7 +49,8 @@ def upstream():
 def get(running, surface, path, headers=None):
     """Status and parsed body of one request to the fixture server."""
 
-    url = running.base_url(surface) + quote(path, safe="/?=&,:$")
+    # Manifest paths may already percent-encode parameter values; do not encode them twice.
+    url = running.base_url(surface) + quote(path, safe="/?=&,:$%")
     try:
         with urlopen(Request(url, headers=headers or {}), timeout=10) as response:  # noqa: S310
             return response.status, json.loads(response.read() or "null")

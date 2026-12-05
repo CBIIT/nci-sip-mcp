@@ -6,11 +6,12 @@ whether it was **recorded** from a live service (and when) or **crafted** for a 
 service does not produce on demand (and which requirement it stands in for).
 
 - `manifest.yaml`: the pinned release (NCIt `ncit_26.09d`), the concept rules, what each
-  scenario provokes, every historical recorded request, with its operation and
+  scenario provokes, every recorded request, with its operation and
   rationale, and the digest of the crafted fixtures (`crafted:`).
-- `recorded/<surface>/`: was captured from the live service by the former `acceptance-record` (EVS and its FHIR
-  surface, the caDSR APIs and the caDSR export folder, the Shared SI façade and SPARQL
-  endpoint); concepts in `recorded/evs/concepts/`.
+- `recorded/<surface>/`: responses captured from live services, historically by
+  `acceptance-record` (EVS and its FHIR surface, the caDSR APIs and export folder, the Shared SI
+  façade and SPARQL endpoint), or by individually selected read-only requests;
+  concepts in `recorded/evs/concepts/`.
 - `crafted/<requirement>/`: the form a requirement prescribes where the service does not answer
   it yet, derived from retained recordings (the manifest's `derived`) or crafted outright,
   in memory, by `craft.py` (for example caDSR's capped keyword search).
@@ -32,17 +33,18 @@ provokes; the register below lists them with how each is made and its requests.
 
 ## Recording
 
-Every `pdm run acceptance-record` invocation refuses before contact or fixture changes until
-selected recording is delivered in [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449). Historical origins grant
-no execution permission. Existing recordings and derivation inputs are preserved; their
-inventory and statuses remain checked offline. Each recording's date is its file's
-`recorded_on` field.
+An issue in flight may add an individually selected read-only recording under the
+[owner's authorization](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7418019735).
+The issue plan states how the response is captured and checked; the file preserves the real
+response unaltered, its actual `recorded_on` date and its manifest entry. Existing recordings
+and derivation inputs are preserved, not refreshed. Historical origins grant no execution
+permission. Every bulk `pdm run acceptance-record` invocation still refuses before contact or
+fixture changes until [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449).
 
 After a change to `craft.py`, run `pdm run acceptance-craft` and
 `pdm run acceptance-register`: the self-tests check that the crafted digest and register are
-current. A test that needs another upstream answer cannot add a recording until #449
-delivers selected recording, with separate approval for the refresh or re-pin. The
-fixture-set version stays independent of the suite's.
+current. A refresh or re-pin needs separate approval. The fixture-set version stays independent
+of the suite's.
 
 ## Request forms
 
@@ -125,7 +127,8 @@ the loader refuses one, since it would answer before a scenario's recording.
 ## Content and terms
 
 The recorded content is as the EVS REST API (`api-evsrest.nci.nih.gov`) serves it publicly,
-without a licence key, retrieved on 2 October 2026 from NCI Thesaurus™ release 26.09d, which NCI
+without a licence key, retrieved on 2 October 2026 and, for #294's nine individually selected
+requests, 4 December 2026 from NCI Thesaurus™ release 26.09d, which NCI
 releases under the Creative Commons Attribution 4.0 International licence
 ([terms of use](https://evs.nci.nih.gov/ftp1/NCI_Thesaurus/ThesaurusTermsofUse.htm)). The caDSR
 content is as the caDSR APIs (`cadsrapi.cancer.gov`) and the export folder

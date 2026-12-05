@@ -329,9 +329,14 @@ def _texts(name: str, arguments: dict, headers: dict[str, str]) -> tuple[str, Bo
         query = "&".join(f"{key}={text.replace(' ', '%20')}" for key, text in texts.items())
         return "?" + query, None
     if DEFECT == "text-twice":
-        texts |= {"filter": "name:" + next(iter(texts.values()))}
+        texts = _duplicated_texts(texts)
     headers["Content-Type"] = "application/json"
     return "", json.dumps(texts).encode()
+
+
+def _duplicated_texts(texts: dict[str, str]) -> dict[str, str]:
+    """Each field's hostile value is duplicated, not only the first free-text field."""
+    return texts | {f"filter_{key}": "name:" + text for key, text in texts.items()}
 
 
 def _leak(headers: dict[str, str]) -> None:

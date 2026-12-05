@@ -1,6 +1,7 @@
-# The frozen fixture inventory: its pin, concept rules, scenarios and historical requests
-# (fixtures/README.md). The recorder is disabled until #449; this manifest grants no
-# live execution permission. A future refresh or re-pin needs separate change control.
+# The fixture inventory: its pin, concept rules, scenarios and recorded requests
+# (fixtures/README.md). Individually issue-selected read-only recordings are allowed;
+# the bulk recorder stays disabled until #449. This manifest grants no live execution
+# permission; existing recordings stay unchanged and a refresh or re-pin needs separate approval.
 
 evs:
   release: ncit_26.09d
@@ -219,6 +220,52 @@ record:
       rationale: 'A search matching nothing: empty is not an error.'
       surface: evs
       path: /api/v1/concept/ncit_26.09d/search?term=qqxyzzyqq&type=contains&include=minimal,highlights&fromRecord=0&pageSize=10
+    # Individually selected anonymous GETs for #294, recorded without alteration on 4 December 2026.
+    - fixture: recorded/evs/search-property-value.json
+      operation: OP-E08
+      rationale: Property/value-only search, without a term.
+      surface: evs
+      path: /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&property=FDA_UNII_Code&value=R16CO5Y76E
+    - fixture: recorded/evs/search-property-typeahead.json
+      operation: OP-E08
+      rationale: Typeahead with the same property/value constraint.
+      surface: evs
+      path: /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=startsWith&term=asp&property=FDA_UNII_Code&value=R16CO5Y76E
+    - fixture: recorded/evs/search-subset-page-1.json
+      operation: OP-E08
+      rationale: First one-row page of subset-scoped search.
+      surface: evs
+      path: /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&term=a&subset=C157225
+    - fixture: recorded/evs/search-subset-page-2.json
+      operation: OP-E08
+      rationale: Second one-row page of the identical subset-scoped search.
+      surface: evs
+      path: /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=1&type=contains&term=a&subset=C157225
+    - fixture: recorded/evs/search-subset-typeahead.json
+      operation: OP-E08
+      rationale: Typeahead constrained to the same subset.
+      surface: evs
+      path: /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=startsWith&term=acet&subset=C157225
+    - fixture: recorded/evs/search-subset-any.json
+      operation: OP-E08
+      rationale: Search with the upstream any-subset selector.
+      surface: evs
+      path: /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&term=acetylation&subset=%2A
+    - fixture: recorded/evs/properties-minimal.json
+      operation: OP-E06
+      rationale: Pinned property catalogue using the minimal projection.
+      surface: evs
+      path: /api/v1/metadata/ncit_26.09d/properties?include=minimal
+    - fixture: recorded/evs/search-property-subset-empty.json
+      operation: OP-E08
+      rationale: Property/value-only search combined with a subset constraint.
+      surface: evs
+      path: /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&property=FDA_UNII_Code&value=R16CO5Y76E&subset=C157225
+    - fixture: recorded/evs/search-property-no-match.json
+      operation: OP-E08
+      rationale: Property/value-only search with the approved no-match value.
+      surface: evs
+      path: /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&property=FDA_UNII_Code&value=R16CO5Y76E-294-NO-MATCH
     # Hierarchy.
     - fixture: recorded/evs/paths-to-root.json
       operation: OP-E13
@@ -1972,4 +2019,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:3e8ff6171ab89f371f4902925af9f2b9fca3ef5105090a38c50f266a816942b9
+crafted: sha256:bf1c8491ce377a22d3f96d3932d07f767df3413ab4de5fd5f9ef2db5321a4f32

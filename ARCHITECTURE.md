@@ -368,10 +368,12 @@ snapshots in the same transaction and deletes them after the commit. Distributio
 
 ### Search
 
-1. The CLI invokes `handlers.search`; MCP invokes `content.search_concepts` through the
-   same registry. The MCP entry pins the caller's release. Lexical/typeahead search passes
-   EVS order through without scores, preserving only lexical highlights. Semantic/hybrid
-   search uses the exact NCIt index and requires the optional NumPy `index` extra.
+#### Index search
+
+1. The CLI invokes `handlers.search`; MCP semantic/hybrid invokes `content.search_concepts`
+   through the same registry. The MCP entry pins the caller's release. Indexed search uses
+   the exact NCIt index and requires the optional NumPy `index` extra. EVS-only selectors
+   are refused before release/index work, with both word-search and client membership routes.
 2. Both callers use `IndexPort.search_page`. `LocalIndexAdapter` validates the search and
    converts records; the package verifies embedding compatibility and the requested release
    inside the read transaction. Package events reach audit through an injected callback.
@@ -396,7 +398,29 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    the internal build id. An activation expires indexed cursors even if the release is
    unchanged. EVS cursors expire when their pinned release is withdrawn. The CLI constructs
    its one-page truncation on the MCP side, with an exact count of omitted concepts.
-   An empty result carries provenance for its selected source.
+    An empty result carries provenance for its selected source.
+
+#### EVS search
+
+1. MCP lexical/typeahead validates the scalar selectors before release work. A complete
+   property/propertyValue pair permits query omission; subset is one NCIt code or the single
+   star. Incomplete pairs, subset alone, lists and partial wildcards are invalid requests.
+2. Existing release selection pins the request and cursor checks bind every applied selector.
+   Absent selector keys stay absent, preserving older unfiltered cursor arguments. The v1
+   encoder writes UTF-8 JSON to avoid expanding Unicode into escapes; the ceiling and legacy
+   decoder remain unchanged.
+3. Each property-filtered call reads the pinned EVS property catalogue and validates the
+   supplied code/name exactly, case-sensitively. Only validated code/name pairs leave the
+   client parser; no catalogue is retained across calls. Its HTTP attempt shares budget,
+   deadline and audit accounting, and failures follow the existing error path.
+4. `evs.search_request` builds the same encoded path/parameters for admission, transport and
+   provenance. It maps propertyValue to value, omits term only when query is absent, and
+   combines selectors with the existing paging/type/status options. The actual resolved
+   request is checked against the encoded-target ceiling again.
+5. EVS order, totals and optional lexical highlights are projected without scores. Every hit,
+   or an empty page, names the actual search URL, not a concept address. Index provenance
+   and other content-tool URIs are unchanged. Shared registry invocation connects this flow
+   to the same correlation, fixture/live serving label and cache-hint scopes as index search.
 
 ### CLI lookup and the concept resource
 

@@ -223,6 +223,23 @@
     tests/test_evs.py::test_lexical_search_returns_the_platform_s_matches_in_its_order_a_page_at_a_time: Lexical search preserves source order, paging, highlights and known total without introducing a score.
     tests/test_evs.py::test_typeahead_returns_the_platform_s_prefix_matches_in_its_order: Prefix suggestions preserve source order and omit unsupported scores and highlights.
 
+- id: filtered-search
+  title: Search by a property value or NCIt subset without silently losing selectors
+  goal: As a terminology user, I want exact property lookup and subset selection tied to the release actually searched.
+  given: EVS publishes a release-specific property catalogue and ordered filtered search pages.
+  when: I supply a complete property pair, a subset code or the single-star selector, and continue pages or request an unsupported combination.
+  then: Property names are checked case-sensitively against the fresh catalogue, source pages and totals are preserved, and invalid combinations name actionable next steps rather than run an unfiltered search.
+  tests:
+    tests/test_evs.py::test_property_filters_return_the_platform_page: A property pair returns the source's exact page or genuine empty result, with the actual search URL.
+    tests/test_evs.py::test_subset_code_and_star_preserve_the_platform_page: A subset code or the single-star selector preserves the platform's page and provenance.
+    tests/test_evs.py::test_subset_search_continuation_preserves_filters_totals_and_each_page_uri: Continued subset pages retain filters and total while naming their own requested page.
+    tests/test_evs.py::test_unlisted_property_is_invalid_with_release_and_case_sensitive_guidance: An unlisted or differently cased name is refused with the release-specific catalogue guidance.
+    tests/test_evs.py::test_property_catalog_failure_is_not_empty_search_success: Failure to read the catalogue remains an upstream error, never a no-match answer.
+    tests/test_evs.py::test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps: Indexed filters are refused with both the word-filter and client-composition routes named.
+    tests/test_evs.py::test_incomplete_or_multiple_search_selectors_are_invalid: Incomplete pairs, subset alone and lists or partial wildcards are invalid requests.
+    tests/test_evs.py::test_subset_on_another_terminology_is_invalid_before_search: A subset selector on another terminology is refused as NCIt-only.
+    tests/test_evs.py::test_filtered_search_cursor_rejects_removed_changed_or_added_selectors: Removing, changing or adding a selector cannot continue the previous search.
+
 - id: indexed-search
   title: Search the prepared terminology index with transparent ranking
   goal: As an analyst, I want indexed search results tied to the selected terminology release and an explicit error when that index cannot serve my request.

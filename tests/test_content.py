@@ -569,7 +569,8 @@ class LiveContentBoundaryTest(ServerFixture):
         self.assertEqual(empty["results"], [])
         self.assertEqual(
             empty["provenance"]["sourceUri"],
-            "https://evs.test/api/v1/concept/ncit_26.06e/search",
+            "https://evs.test/api/v1/concept/ncit_26.06e/search?term=One&type=contains"
+            "&include=minimal%2Chighlights&fromRecord=0&pageSize=1",
         )
 
     def test_malformed_live_match_code_fails_at_content_boundary(self):
