@@ -77,7 +77,8 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   content evidence is fixture-only. The current suite does not mark these content tests
   live-capable, so its combined PASS table is not live verification; see the
   [validation evidence](../../docs/benchmark.md). Credentials do not enable the disabled recorder;
-  selected recording remains #449 and any protected recording needs separate approval.
+  single issue-selected recordings follow the owner-approved exception above, while any
+  protected recording still needs separate approval and the bulk recorder remains disabled.
 
 The Shared SI Service's behaviour is in the ordinary fixtures too:
 

@@ -26,8 +26,7 @@ membership selection with `get_concept_subsets` or `expand_value_set`. Subset al
 
 Property alone, the mapset list, REST paged subset members and full concept history are named
 not offered. Existing FHIR expansion and unfiltered indexed search remain available. No new
-setting or index migration is required. Owner re-evaluation of semantic subset composition
-is separate from this increment; no full-index build or live schedule is enabled here.
+setting or index migration is required.
 
 ## Security
 

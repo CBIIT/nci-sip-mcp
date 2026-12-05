@@ -568,9 +568,9 @@ def search_concepts(
     or the property pair; expand_value_set lists its members.
 
     semantic and hybrid rank by meaning from the local NCIt index, NCIt only; leaving retired
-    concepts out and the upstream search types are not offered. Any filter with those indexed
-    modes is invalid_request before release/index work: resend with lexical/typeahead to filter
-    by words, or search without filters and keep results whose membership get_concept_subsets
+    concepts out and the upstream search types are not offered. A well-formed filter with those
+    indexed modes is invalid_request before release/index work: resend with lexical/typeahead to
+    filter by words, or search without filters and keep results whose membership get_concept_subsets
     or expand_value_set confirms. Filter inputs are never silently ignored.
 
     Returns results with the concept's code, name, active flag, and the status and leaf flag EVS

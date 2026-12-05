@@ -122,7 +122,7 @@ search_concepts:
     with guidance to get_concept include properties. A known property with no matching value
     is empty success. Property alone is not offered; propertyValue alone is invalid_request. Subset
     alone is invalid_request naming expand_value_set for listing members; subset on another
-    terminology is invalid_request before network work. Filters with semantic or hybrid are
+    terminology is invalid_request before network work. Well-formed filters with semantic or hybrid are
     invalid_request before release/index work, naming both routes: lexical/typeahead to filter
     by words, or an unfiltered meaning search whose results the caller keeps by membership
     from get_concept_subsets or expand_value_set. Each page's sourceUri is the actual search

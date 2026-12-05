@@ -273,8 +273,10 @@ fields remain nonblank text. A null metadata field means the producing answer su
 search and match results are not backfilled from a separate detail lookup.
 
 A test that passes against fixtures and fails live may mean a fixture is wrong or the live
-service has changed: both are findings. The recording route is disabled until #449; neither
-a mismatch nor upstream access authorizes a fixture refresh. One
+service has changed: both are findings. The bulk `acceptance-record` command stays disabled
+until #449; single issue-selected read-only recordings follow the owner-approved exception
+in [the fixture guide](fixtures/README.md). Neither a mismatch nor upstream access authorizes
+refreshing an existing recording. One
 that passes live and fails against fixtures means the server behaves differently against
 different upstreams: a defect.
 

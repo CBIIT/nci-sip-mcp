@@ -398,7 +398,7 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    the internal build id. An activation expires indexed cursors even if the release is
    unchanged. EVS cursors expire when their pinned release is withdrawn. The CLI constructs
    its one-page truncation on the MCP side, with an exact count of omitted concepts.
-    An empty result carries provenance for its selected source.
+   An empty indexed result carries the index's provenance.
 
 #### EVS search
 
