@@ -46,8 +46,9 @@ from .release import RegistryMetadataError
 logger = logging.getLogger(__name__)
 
 # Expected failures: each exception type, the error code it is reported under, and the
-# caller's next step, which is appended to the exception's message. An exception gets the
-# entry of its nearest listed class, and its `details` attribute, if any, goes into the
+# caller's next step, appended to its message (the storage error's safe message only).
+# An exception gets the entry of its nearest listed class, and its `details` attribute
+# (except private storage context), if any, goes into the
 # record. Anything else is a bug and propagates. A `PlatformError` is reported as it is,
 # with the message its raiser wrote.
 _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
@@ -113,19 +114,34 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
 _EXPECTED_ERRORS = (*_ERROR_CODES, PlatformError)
 
 
-def _platform_error(exc: Exception) -> PlatformError:
+def platform_error(exc: Exception) -> PlatformError:
     if isinstance(exc, PlatformError):
         return exc
     code, next_step = next(_ERROR_CODES[cls] for cls in type(exc).__mro__ if cls in _ERROR_CODES)
-    details = getattr(exc, "details", {})
-    message = with_next_step(str(exc), next_step) if next_step else str(exc)
+    if isinstance(exc, IndexStorageError):
+        # A typed file path is private operator context, not an exception message.
+        # Never log str(exc): SQLite prose and file context do not belong in public errors.
+        if exc.index_file is not None:
+            emit(
+                logger,
+                logging.ERROR,
+                "index_storage_failed",
+                errorType=type(exc).__name__,
+                indexFile=str(exc.index_file),
+            )
+        details = {}
+        text = IndexStorageError.public_message
+    else:
+        details = getattr(exc, "details", {})
+        text = str(exc)
+    message = with_next_step(text, next_step) if next_step else text
     return PlatformError(code, message, **details)
 
 
 def error_record(exc: Exception) -> dict[str, Any]:
     """The error record of an expected failure, for a result that embeds it (no audit warning)."""
 
-    return serialise(_platform_error(exc))
+    return serialise(platform_error(exc))
 
 
 def call(operation: str, action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -134,6 +150,6 @@ def call(operation: str, action: Callable[[], dict[str, Any]]) -> dict[str, Any]
     try:
         return action()
     except _EXPECTED_ERRORS as exc:
-        error = _platform_error(exc)
+        error = platform_error(exc)
         emit(logger, logging.WARNING, "call_failed", tool=operation, responseCode=error.code)
         return serialise(error)

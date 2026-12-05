@@ -838,7 +838,9 @@ def _retired_status(context: Context, selected: ReleaseContext) -> str:
 
 
 def _expired_release(context: Context, selected: ReleaseContext) -> NoReturn:
-    current = resolve_evs_release(context.evs, selected.terminology, selected.channel)
+    current = resolve_evs_release(
+        context.evs, selected.terminology, context.settings.release_channel
+    )
     raise PlatformError(
         "cursor_expired",
         "EVS no longer serves the cursor release. Restart with the current release.",

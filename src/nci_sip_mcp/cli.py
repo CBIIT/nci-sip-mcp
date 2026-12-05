@@ -13,12 +13,15 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, TextIO
 
-from .audit import emit
+from ncit_index.errors import IndexStorageError
+
+from .audit import audited, emit, secrets
 from .config import Settings, configure_logging, require_local_stdio_access
 from .config_snapshot import serving_snapshot
 from .context import Context
 from .errors import PlatformError, correlated, is_error_record, serialise, with_next_step
-from .registry import SPECS, cli_arguments, invoke
+from .invocation import platform_error
+from .registry import OPERATIONS, SPECS, cli_arguments, invoke
 from .server import create_mcp
 from .transport import run_http
 from .validation import TRANSPORTS
@@ -70,6 +73,25 @@ def _configuration_error(exc: ValueError) -> PlatformError:
     details = {"parameter": named.group(), "reason": str(exc)} if named else {}
     message = with_next_step(str(exc), "Fix the environment variable and rerun.")
     return PlatformError("invalid_request", message, **details)
+
+
+def _startup_error(args: argparse.Namespace, settings: Settings, exc: Exception) -> PlatformError:
+    if isinstance(exc, IndexStorageError):
+        operation = getattr(args, "operation", "serve")
+        spec = OPERATIONS.get(operation)
+        arguments = {p.name: getattr(args, p.name) for p in spec.parameters} if spec else {}
+        with audited(
+            operation,
+            arguments,
+            spec.audit if spec else {},
+            secrets(settings.evs_license_key, settings.cadsr_credential),
+        ) as record:
+            error = platform_error(exc)
+            record.result = serialise(error)
+        return error
+    emit(logger, logging.DEBUG, "startup_failed", errorType=type(exc).__name__)
+    message = with_next_step(f"{type(exc).__name__}: {exc}", "Fix the cause named and rerun.")
+    return PlatformError("internal_error", message)
 
 
 def main() -> int:
@@ -128,9 +150,7 @@ def _main(args: argparse.Namespace) -> int:
     except PlatformError as error:
         return _print_result(serialise(error), errors)
     except _STARTUP_ERRORS as exc:
-        emit(logger, logging.DEBUG, "startup_failed", errorType=type(exc).__name__)
-        message = with_next_step(f"{type(exc).__name__}: {exc}", "Fix the cause named and rerun.")
-        return _print_result(serialise(PlatformError("internal_error", message)), errors)
+        return _print_result(serialise(_startup_error(args, settings, exc)), errors)
     return _print_result(_run(context, args), sys.stdout)
 
 

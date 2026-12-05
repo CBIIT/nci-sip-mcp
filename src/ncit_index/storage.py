@@ -259,7 +259,7 @@ def _open_lease(path: Path) -> sqlite3.Connection:
             lock.close()
         if exc.sqlite_errorcode == sqlite3.SQLITE_BUSY:
             raise
-        raise IndexStorageError(f"{exc} ({path})") from exc
+        raise IndexStorageError(str(exc), index_file=path) from exc
     return lock
 
 

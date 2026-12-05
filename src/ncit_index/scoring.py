@@ -6,6 +6,7 @@ import heapq
 import re
 import sqlite3
 from collections.abc import Iterator, Sequence
+from pathlib import Path
 from typing import Any, NamedTuple
 
 from .errors import IndexCapabilityError, IndexCompatibilityError, IndexStorageError
@@ -79,7 +80,9 @@ def _vector_blob(row: sqlite3.Row, width: int, path: str) -> bytes:
         or not isinstance(row[2], bytes)
         or len(row[2]) != len(row[1]) * width * 4
     ):
-        raise IndexStorageError(f"Stored vector length does not match the manifest ({path})")
+        raise IndexStorageError(
+            "Stored vector length does not match the manifest", index_file=Path(path)
+        )
     return row[2]
 
 
@@ -88,7 +91,7 @@ def _cosines(np: Any, rows: list[sqlite3.Row], query: Any, path: str) -> Any:
     blobs = [_vector_blob(row, width, path) for row in rows]
     matrix = np.frombuffer(b"".join(blobs), dtype="<f4").reshape(-1, width)
     if not np.isfinite(matrix).all():
-        raise IndexStorageError(f"Stored vectors contain non-finite values ({path})")
+        raise IndexStorageError("Stored vectors contain non-finite values", index_file=Path(path))
     scores = np.zeros(len(matrix), dtype=np.float32)
     for start in range(0, len(matrix), CHUNK_SIZE):
         chunk = matrix[start : start + CHUNK_SIZE]

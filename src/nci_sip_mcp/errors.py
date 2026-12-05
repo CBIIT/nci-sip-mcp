@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Literal
@@ -146,7 +146,7 @@ def serialise(error: PlatformError) -> dict[str, Any]:
     return {"error": record}
 
 
-def is_error_record(result: dict[str, Any]) -> bool:
+def is_error_record(result: Mapping[str, Any]) -> bool:
     """Whether a result is an error record, as `serialise` builds it."""
 
     return set(result) == {"error"}
