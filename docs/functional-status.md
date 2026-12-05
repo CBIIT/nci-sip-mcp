@@ -11,6 +11,8 @@ The planned in-process MCP concept call was **unexecuted**, blocked by discovery
 new native live-suite run or UAT. The cause and issuing layer of the 403 are unknown.
 [First result and independent disposition](https://github.com/CBIIT/nci-sip-mcp/issues/461#issuecomment-6830205261).
 
+**5 December 2026 — manual native live acceptance (#381):** the [single release-discovery/C4817 case](evidence/acceptance-live-manual/2026-12-05.json) passed against EVS NCIt **26.11e** (not fixture pin 26.09d), asserting `servedBy: live`, with **4 logical requests, 4 attempts and 4 transport entries** ([accounting](evidence/acceptance-live-manual/2026-12-05.summary.json), [provenance](evidence/acceptance-live-manual/2026-12-05.yaml)); this is a local manual observation, not scheduled-main evidence or a broader live-suite result.
+
 **Current access policy (not part of the 12 November checkpoint).** No caDSR service is
 prohibited; small spot tests are permitted and larger tests are announced to the upstream teams
 first, with a request count before any larger automated run. SSIS queries stay bounded, with no

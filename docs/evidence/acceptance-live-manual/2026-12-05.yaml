@@ -1,0 +1,53 @@
+kind: manual-single-node-native-acceptance
+date: '2026-12-05'
+started: '2026-12-05T06:10:08Z'
+finished: '2026-12-05T06:10:15Z'
+source_sha: f1eb0025e9f93905910fbf52db91c8ad5aa33b70
+mode: live
+transport: stdio
+environment: evs-only
+environment_policy_sha256: bae8838ec1ba3c4bf3c2ab5a0b04a192632b2f72a220cd45c29277a1b72a4c5b
+compiled_request_policy_sha256: 2a2c4e1a94929f880afc855cffaca8c24fdc933e7bd023a3e297e79e36a2cbfa
+suite_version: 0.44.0
+suite_digest: ae50beb45017d63e418b19c42630b3614dde4bfe54d25d0139bc00a635353f21
+fixture_set: 'ncit_26.09d, recorded 2026-12-04'
+node: tests/test_evs.py::test_a_discovered_release_identifies_the_concept_and_its_provenance
+concept: C4817
+selected_release:
+  terminology: ncit
+  channel: monthly
+  version: 26.11e
+  date: '2026-11-30'
+selected_release_evidence:
+  source: retained-first-run-server-completion-records
+  sha256: 667e709e57605e97ddf19ee10501f631beb1c613169a9c7d1f9904be3da7b4cf
+  discovery_correlation: e0e3f0f88efc4f028fd6637284753155
+  concept_correlation: acceptance-live-concept
+asserted_served_by: live
+outcome: passed
+completion: completed
+command_exit_code: 0
+selected_cases: 1
+finished_cases: 1
+worker_crashes: 0
+logical_requests: 4
+attempts: 4
+transport_entries: 4
+observed_body_bytes: 27702
+peak_active: 1
+summary_state: completed
+observation_complete: true
+native_report:
+  file: 2026-12-05.json
+  bytes: 4997
+  sha256: 17d18d96be9f82aa248986413d552e279707877f35d1b2a0a6b1b03172911632
+accounting_summary:
+  file: 2026-12-05.summary.json
+  bytes: 470
+  sha256: 265f203c971fa72b7e591f179b04015618c4fad54d8b3935870b79d386f3ad11
+  original_bytes: 469
+  original_sha256: a4e89df9fda7b325d8cd02517b35a0256a426ba0df396a22231c139dfcb2b11d
+  serialization: Terminal LF added by the standard end-of-file hook; JSON values unchanged and private original retained.
+run_plan: https://github.com/CBIIT/nci-sip-mcp/issues/381#issuecomment-7433118727
+run_plan_approval: https://github.com/CBIIT/nci-sip-mcp/issues/381#issuecomment-7433127135
+scope: Local manual observation of release discovery and the C4817 read only; not scheduled-main evidence or a broader live-suite result.

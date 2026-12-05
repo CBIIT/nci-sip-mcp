@@ -1,0 +1,218 @@
+{
+  "mode": "live",
+  "transport": "stdio",
+  "run": {
+    "exit_status": 0,
+    "selected": 1,
+    "finished": 1,
+    "worker_crashes": 0
+  },
+  "completion": "completed",
+  "failed_gates": [],
+  "unrun_gates": [],
+  "tools_list_bytes": 211541,
+  "tools": {
+    "resolve_release": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_concept": {
+      "group": "evs",
+      "outcome": "PASS",
+      "gates_only": false,
+      "counts": {
+        "passed": 1
+      }
+    },
+    "get_concepts": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "search_concepts": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_concept_hierarchy": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "expand_value_set": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_concept_neighborhood": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_concept_subsets": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_concept_mappings": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "resolve_retired_code": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "list_relationships": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "list_terminologies": {
+      "group": "evs",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "resolve_registry_release": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_data_element": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "search_data_elements": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "match_data_elements": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "match_value_meanings": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_form": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_permissible_value": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_code_map": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "list_contexts": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "list_classification_schemes": {
+      "group": "cadsr",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "find_data_elements_for_concept": {
+      "group": "cross-domain",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_concept_for_permissible_value": {
+      "group": "cross-domain",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "resolve_stored_value": {
+      "group": "cross-domain",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "get_release_alignment": {
+      "group": "cross-domain",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "ground_value": {
+      "group": "workflow",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "expand_cohort": {
+      "group": "workflow",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    },
+    "harmonize_data_dictionary": {
+      "group": "workflow",
+      "outcome": "NO TESTS",
+      "gates_only": false,
+      "counts": {}
+    }
+  },
+  "tests": {
+    "tests/test_evs.py::test_a_discovered_release_identifies_the_concept_and_its_provenance": {
+      "tool": "get_concept",
+      "gate": false,
+      "outcome": "passed",
+      "unmatched": []
+    }
+  },
+  "environment": {
+    "name": "evs-only",
+    "origins": {
+      "evs": "https://api-evsrest.nci.nih.gov",
+      "evs-fhir": "https://api-evsrest.nci.nih.gov/fhir/r4",
+      "cadsr": null,
+      "cadsr-ftp": null,
+      "cadsr-contracts": null,
+      "ssis": null,
+      "ssis-sparql": null
+    },
+    "policy_sha256": "bae8838ec1ba3c4bf3c2ab5a0b04a192632b2f72a220cd45c29277a1b72a4c5b"
+  },
+  "suite": {
+    "version": "0.44.0",
+    "fixture_set": "ncit_26.09d, recorded 2026-12-04",
+    "digest": "ae50beb45017d63e418b19c42630b3614dde4bfe54d25d0139bc00a635353f21"
+  }
+}
