@@ -381,6 +381,37 @@ class FilteredSearchTest(SearchFixture):
         self.assertNotIn("results", result.structured_content)
         self.assertEqual(opened.call_count, 1)
 
+    def test_blank_or_nontext_catalog_identity_is_an_upstream_error_not_a_caller_error(self):
+        for field, value, property_name in (
+            ("code", "", "FDA_UNII_Code"),
+            ("name", "", "P319"),
+            ("code", 319, "FDA_UNII_Code"),
+            ("name", ["FDA_UNII_Code"], "P319"),
+        ):
+            row = self.catalog()[0] | {field: value}
+            with (
+                self.subTest(field=field, value=value),
+                self.replies([[row], {"total": 0}]) as opened,
+            ):
+                result = self.filtered(property=property_name)
+                self.assertTrue(result.is_error, result.structured_content)
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+                self.assertEqual(opened.call_count, 1)
+
+    def test_missing_property_partner_is_named_exactly_with_query_present(self):
+        for change, missing in (
+            ({"property": None}, "property"),
+            ({"propertyValue": None}, "propertyValue"),
+        ):
+            with self.subTest(missing=missing), self.replies([{"total": 0}]) as opened:
+                result = self.filtered(query="kinase", **change)
+                self.assertTrue(result.is_error, result.structured_content)
+                self.assertEqual(result.structured_content["error"]["code"], "invalid_request")
+                self.assertEqual(
+                    result.structured_content["error"]["details"]["parameter"], missing
+                )
+                self.assertEqual(opened.call_count, 0)
+
     def test_queryless_oversized_target_names_the_required_value_field_before_io(self):
         with self.replies([]) as opened:
             result = self.filtered(propertyValue="😀" * 1000)
