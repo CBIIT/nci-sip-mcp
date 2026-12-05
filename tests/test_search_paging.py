@@ -391,6 +391,79 @@ class FilteredSearchTest(SearchFixture):
         self.assertIn("Encoded request target", error["details"]["reason"])
         self.assertEqual(opened.call_count, 0)
 
+    def test_value_without_property_with_query_is_invalid_before_any_request(self):
+        with self.replies([{"total": 0}]) as opened:
+            result = self.filtered(query="kinase", property=None)
+        self.assertTrue(result.is_error, result.structured_content)
+        self.assertEqual(result.structured_content["error"]["code"], "invalid_request")
+        self.assertEqual(result.structured_content["error"]["details"]["parameter"], "property")
+        self.assertEqual(opened.call_count, 0)
+
+    def test_subset_only_indexed_filters_have_both_next_steps_without_io(self):
+        words = "Resend with mode lexical or typeahead to filter by words."
+        meaning = (
+            "To search by meaning within a subset, run the search without filters and keep the "
+            "results that get_concept_subsets or expand_value_set places in the subset."
+        )
+        for mode in ("semantic", "hybrid"):
+            with self.subTest(mode=mode), self.replies([]) as opened:
+                result = self.filtered(
+                    query="kinase", property=None, propertyValue=None, subset="C157225", mode=mode
+                )
+            self.assertTrue(result.is_error, result.structured_content)
+            error = result.structured_content["error"]
+            self.assertEqual(error["code"], "invalid_request")
+            self.assertIn(words, error["message"])
+            self.assertIn(meaning, error["message"])
+            self.assertEqual(opened.call_count, 0)
+
+    def test_blank_query_with_complete_property_pair_is_invalid_before_catalog(self):
+        for query in ("", " ", "\t\n"):
+            with self.subTest(query=query), self.replies([self.catalog(), {"total": 0}]) as opened:
+                result = self.filtered(query=query)
+            self.assertTrue(result.is_error, result.structured_content)
+            self.assertEqual(result.structured_content["error"]["code"], "invalid_request")
+            self.assertEqual(result.structured_content["error"]["details"]["parameter"], "query")
+            self.assertEqual(opened.call_count, 0)
+
+    def test_property_continuation_rechecks_catalog_preserves_value_and_omits_term(self):
+        value = " R16CO5Y76E "
+        arguments = {"query": None, "property": "FDA_UNII_Code", "propertyValue": value, "limit": 1}
+        replies = [
+            self.catalog(),
+            {"total": 2, "concepts": [concept("C1", active=True)]},
+            self.catalog(),
+            {"total": 2, "concepts": [concept("C2", active=True)]},
+        ]
+        budget = Budget(requests=4)
+        with self.replies(replies) as opened, budgeted(budget):
+            first = self.search(**arguments)
+            self.assertNotIn("error", first, first)
+            first_attempts = budget.attempts
+            last = self.search(**arguments, cursor=first["nextCursor"])
+        urls = [call.args[0].full_url for call in opened.call_args_list]
+        catalog_url = "https://evs.invalid/api/v1/metadata/ncit_26.06e/properties?include=minimal"
+        self.assertEqual([url for url in urls if "/metadata/" in url], [catalog_url, catalog_url])
+        self.assertNotIn("error", last, last)
+        self.assertEqual([first_attempts, budget.attempts - first_attempts], [2, 2])
+        self.assertEqual(
+            [first["results"][0]["concept"]["code"], last["results"][0]["concept"]["code"]],
+            ["C1", "C2"],
+        )
+        for page, index, offset in ((first, 1, "0"), (last, 3, "1")):
+            params = parse_qs(urlsplit(urls[index]).query, keep_blank_values=True)
+            self.assertNotIn("term", params)
+            self.assertEqual(params.get("property"), ["FDA_UNII_Code"])
+            self.assertEqual(params.get("value"), [value])
+            self.assertEqual(params.get("fromRecord"), [offset])
+            source_params = parse_qs(
+                urlsplit(page["results"][0]["concept"]["provenance"]["sourceUri"]).query,
+                keep_blank_values=True,
+            )
+            self.assertNotIn("term", source_params)
+            self.assertEqual(source_params.get("value"), [value])
+            self.assertEqual(source_params, params)
+
     def test_queryless_property_lookup_reads_the_pinned_catalog_then_returns_the_match(self):
         """Given a UNII without a name, MCP returns the pinned match, not a missing-query error."""
         row = concept("C287", "Aspirin", active=True)
