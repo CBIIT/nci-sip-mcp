@@ -13,7 +13,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())
-VERSIONS = {"pdm": "2.29.2", "hishel": "1.2.1", "unearth": "0.18.2", "virtualenv": "21.15.2"}
+VERSIONS = {"pdm": "2.29.8", "hishel": "2.0.0", "unearth": "0.19.0", "virtualenv": "21.15.2"}
 INSTALL = "Install PDM from hashed requirements"
 PDM_SCRIPT = "import sys\nsys.stdout.write('PDM, version {version}\\n')\n"
 

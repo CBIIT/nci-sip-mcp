@@ -156,9 +156,9 @@ if Path(sys.prefix).resolve() != (home / "venv").resolve():
 if selected is None or Path(selected).resolve() != (home / "bin/pdm").resolve():
     raise SystemExit("Unexpected PDM executable")
 expected: dict[str, str] = {
-    "pdm": "2.29.2",
-    "hishel": "1.2.1",
-    "unearth": "0.18.2",
+    "pdm": "2.29.8",
+    "hishel": "2.0.0",
+    "unearth": "0.19.0",
     "virtualenv": "21.15.2",
 }
 for name, required in expected.items():

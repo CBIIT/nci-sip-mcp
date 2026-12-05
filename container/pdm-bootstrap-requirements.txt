@@ -3,16 +3,17 @@
 # It is independent of pdm.lock. Edit it only by the recipe below; re-resolving on a later date
 # can yield different dependency versions, which the five-day age check (scripts/dependency_age.py) covers.
 #
-# Resolved 2026-11-23 with PDM 2.29.2 on CPython 3.14.10 (pip 26.2.2, which honours
+# Resolved 2026-12-05 with PDM 2.29.8 on CPython 3.14.10 (pip 26.2.2, which honours
 # PIP_UPLOADED_PRIOR_TO), `--exclude-newer 5d`. The resolver venv is seeded from the four roots under
 # the same five-day cutoff, not from this file: its hashes are Linux x86_64 wheels and do not install
 # on macOS.
 #
 # Refresh recipe, in an empty scratch directory:
 #   python3.14 -m venv tool
-#   PIP_UPLOADED_PRIOR_TO=P5D tool/bin/pip install --only-binary :all: pdm==2.29.2 hishel==1.2.1 unearth==0.18.2 virtualenv==21.15.2
-#   (write the pyproject.toml below)
-#   PDM_IGNORE_ACTIVE_VENV=1 tool/bin/pdm lock --python 3.14 --platform manylinux_2_39_x86_64 --exclude-newer 5d
+#   PIP_UPLOADED_PRIOR_TO=P5D tool/bin/pip install --only-binary :all: -c constraints.txt pdm==2.29.8 hishel==2.0.0 unearth==0.19.0 virtualenv==21.15.2
+#   (write the pyproject.toml below; constraints.txt holds this file's current pins,
+#    with only approved root/required-closure updates)
+#   PDM_IGNORE_ACTIVE_VENV=1 tool/bin/pdm lock --python 3.14 --platform manylinux_2_39_x86_64 --exclude-newer 5d --override constraints.txt
 #   PDM_IGNORE_ACTIVE_VENV=1 tool/bin/pdm export -f requirements -o raw.txt --no-markers
 #   Keep each package's pin and only the sha256 of its `.whl` files listed in pdm.lock
 #   (drop the sdist hashes) and drop extras such as `[httpx]` from the names (--no-deps installs
@@ -23,7 +24,7 @@
 #   name = "pdm-bootstrap-resolve"
 #   version = "0"
 #   requires-python = ">=3.14"
-#   dependencies = ["pdm==2.29.2", "hishel==1.2.1", "unearth==0.18.2", "virtualenv==21.15.2"]
+#   dependencies = ["pdm==2.29.8", "hishel==2.0.0", "unearth==0.19.0", "virtualenv==21.15.2"]
 #
 # Keep the four roots equal to the pins in .github/actions/setup/action.yml and
 # .github/workflows/local-run.yml (tests/test_tool_bootstrap.py compares them).
@@ -41,18 +42,18 @@ dep-logic==0.8.0 \
     --hash=sha256:269715dfcc615615d038d045f5f849576febdd552028db8a7d290a928f0571d5
 distlib==0.4.4 \
     --hash=sha256:cf09d55b1e85a89576b036aeb71550bfd68320f3f21761ca329eadadad918638
-filelock==4.2.12 \
-    --hash=sha256:21decfec02f116ed4c954433cdb31f28c3b346b784543177b6d7059da2702ee9
+filelock==4.3.2 \
+    --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b
 findpython==0.9.0 \
     --hash=sha256:0d58e63106cab47a48793cc7b51faba3956caa46b3b8043c92d738bfef5e2a33
 h11==0.16.0 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
-hishel==1.2.1 \
-    --hash=sha256:5e1c1e38f4c970eeef69bc8528e85fd5c02eab15a22f9845d30fc880da32b881
-httpcore==1.0.9 \
-    --hash=sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55
-httpx==0.28.1 \
-    --hash=sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad
+hishel==2.0.0 \
+    --hash=sha256:3e96613d05a13d08d4ee22621dff3aebcdffbe41472efc2b5d4d01d6bd254983
+httpcore2==2.17.0 \
+    --hash=sha256:72e3674317e5d6bdfc4ca5ea52e4b05302b0b185f95eecfb7dd9399230c51a6f
+httpx2==2.17.0 \
+    --hash=sha256:4345a932391496a082b65929f72260dbc9ce5cd2d21bcb28d00f0569935a6eb1
 id==1.6.1 \
     --hash=sha256:f5ec41ed2629a508f5d0988eda142e190c9c6da971100612c4de9ad9f9b237ca
 idna==3.20 \
@@ -64,16 +65,16 @@ markdown-it-py==4.3.0 \
 mdurl==0.1.2 \
     --hash=sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8
 msgpack==1.2.4 \
-    --hash=sha256:55e6106d2d085af42b2de72efeb38ed255241a24b32295ca889707c1d679c442 \
     --hash=sha256:5d65b791ce4283e02b6267742ad540899155e1b32887b9cbdda47f38f5a076b5 \
-    --hash=sha256:cfa86432bf329d6b976f5a00ad4c9064fd51736e4967a52526750236345cc2da \
-    --hash=sha256:e7ae8cf6012372cecb43016132d1b87ccc2ebb8ae5ab5078687399e82423386a
+    --hash=sha256:55e6106d2d085af42b2de72efeb38ed255241a24b32295ca889707c1d679c442 \
+    --hash=sha256:e7ae8cf6012372cecb43016132d1b87ccc2ebb8ae5ab5078687399e82423386a \
+    --hash=sha256:cfa86432bf329d6b976f5a00ad4c9064fd51736e4967a52526750236345cc2da
 packaging==26.3 \
     --hash=sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
 pbs-installer==2026.10.25 \
     --hash=sha256:19158e6fe4c941a230fdd017e48562ccea8a1d9320d9ffb30b38826d516b375b
-pdm==2.29.2 \
-    --hash=sha256:b17dcc9b55b94694d63afc56053afb7d580e963bb038c753df2cd18fda71182d
+pdm==2.29.8 \
+    --hash=sha256:8074e77113916332ff39a7a8c466e6478a48de8b000bf3221cf0373cef7b0bf4
 platformdirs==4.14.7 \
     --hash=sha256:391513b74707c42335fff3ea17eaac657a7ee9ffcadd809634d34ea594d0122c
 pygments==2.21.0 \
@@ -98,8 +99,8 @@ truststore==0.10.5 \
     --hash=sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
-unearth==0.18.2 \
-    --hash=sha256:31fd55d67c0e46a1ebb78993a2010568e6c4231334a3207d18d5d4a549d8d692
+unearth==0.19.0 \
+    --hash=sha256:f12c65341303ece9bee986db35ac8aa0d17df4fa000c728a76c8c3798b1f4cf1
 urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
 virtualenv==21.15.2 \
