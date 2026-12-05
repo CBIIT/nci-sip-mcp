@@ -5,7 +5,7 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
-from fakes import FakeEVS, concept, release, terminology_row
+from fakes import FakeEVS, captured, concept, records, release, terminology_row
 from nci_sip_mcp import invocation as invocation_module
 from nci_sip_mcp.bounds import RequestBudgetError
 from nci_sip_mcp.config import Settings
@@ -685,7 +685,7 @@ class FailureHandlingTest(HandlerTestCase):
         self.assertEqual(self.context.index.get_active_manifest().build_id, replacement.build_id)
         self.assertIsNone(self.context.index.get_concept_snapshot("C3262")[1])
 
-    def test_unusable_database_is_reported_with_its_path(self):
+    def test_unusable_database_has_private_operator_path_and_safe_errors(self):
         self.index()
         database = self.path / "nci_si.sqlite3"
         database.write_bytes(b"not a database" * 100)
@@ -699,10 +699,21 @@ class FailureHandlingTest(HandlerTestCase):
         }
         for operation, call in calls.items():
             with self.subTest(operation):
-                with self.assertLogs("nci_sip_mcp", level="WARNING"):
+                with self.assertLogs("nci_sip_mcp", level="WARNING") as logs:
                     result = call()
                 self.assert_error(result, "internal_error")
-                self.assertIn(str(database), result["error"]["message"])
+                self.assertNotIn(str(database), result["error"]["message"])
+                diagnostics = [
+                    record.structured
+                    for record in logs.records
+                    if record.structured.get("event") == "index_storage_failed"
+                ]
+                self.assertEqual(len(diagnostics), 1, logs.output)
+                self.assertEqual(diagnostics[0]["indexFile"], str(database))
+                self.assertEqual(diagnostics[0]["errorType"], "IndexStorageError")
+                self.assertEqual(diagnostics[0]["correlationId"], result["error"]["correlationId"])
+                self.assertEqual(diagnostics[0]["level"], "ERROR")
+                self.assertNotIn("not a database", "\n".join(logs.output))
 
     def test_misuse_of_the_index_is_not_disguised_as_a_result(self):
         # IndexBuildError is a bug at the boundary, not an expected failure: it propagates.
@@ -813,16 +824,23 @@ class ErrorModelTest(HandlerTestCase):
             (IndexStorageError("locked"), "internal_error", "readable and writable", None),
         )
         for exception, code, step, details in failures:
-            with self.subTest(type(exception).__name__):
+            with self.subTest(type(exception).__name__), captured() as stream:
                 self.evs.errors = {"get_concept": exception}
 
                 result = invoke(self.context, "lookup", "C3262", live_only=True)
 
                 self.assert_error(result, code)
                 message = result["error"]["message"]
-                self.assertTrue(message.startswith(str(exception).rstrip(".")), message)
+                prefix = (
+                    "Index storage is unavailable"
+                    if isinstance(exception, IndexStorageError)
+                    else str(exception).rstrip(".")
+                )
+                self.assertTrue(message.startswith(prefix), message)
                 self.assertIn(step, message)
                 self.assertEqual(result["error"].get("details"), details)
+                if isinstance(exception, IndexStorageError):
+                    self.assertEqual(records(stream, "index_storage_failed"), [])
 
     def test_a_timeout_falls_back_to_the_cache_like_any_outage(self):
         self.index()

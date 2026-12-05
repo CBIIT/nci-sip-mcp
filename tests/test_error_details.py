@@ -58,7 +58,7 @@ def from_the_client(answer, call=lambda client: client.get_api_version()):
 
 
 def from_the_exception(error):
-    reported = invocation_module._platform_error(error)
+    reported = invocation_module.platform_error(error)
     return reported.code, reported.details
 
 

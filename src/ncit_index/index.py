@@ -242,7 +242,7 @@ class LocalIndex:
         except sqlite3.Error as exc:
             # The primary result code is the low byte; the rest names the sub-case.
             if (exc.sqlite_errorcode or 0) & 0xFF in _STORAGE_ERROR_CODES:
-                raise IndexStorageError(f"{exc} ({self.db_path})") from exc
+                raise IndexStorageError(str(exc), index_file=self.db_path) from exc
             raise
 
     def _init_db(self) -> None:

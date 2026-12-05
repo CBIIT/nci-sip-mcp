@@ -560,7 +560,7 @@ class ReleaseSelectionBoundaryTest(ServerFixture):
                 result = invoke(self.context, "get_concept", terminology="ncit", code="C3262")
         self.assertEqual(result["error"]["details"], {"requested": "26.06e", "source": "evs"})
 
-    def test_explicit_release_retains_weekly_channel_and_accepts_long_identifiers(self):
+    def test_explicit_release_omits_channel_and_accepts_long_identifiers(self):
         self.context.settings = replace(self.settings, release_channel="weekly")
         self.evs.release = release("2026.09-weekly", channel="weekly")
         self.evs.concepts = {"C1": concept("C1", active=True, version="2026.09-weekly")}
@@ -571,9 +571,7 @@ class ReleaseSelectionBoundaryTest(ServerFixture):
             )
         self.assertNotIn("error", result)
         self.assertEqual(result["provenance"]["release"]["identifier"], "2026.09-weekly")
-        self.assertEqual(
-            captured.records[-1].structured["release"]["selected"]["channel"], "weekly"
-        )
+        self.assertNotIn("channel", captured.records[-1].structured["release"]["selected"])
 
     def test_expired_explicit_cursor_discovers_the_configured_weekly_release(self):
         self.context.settings = replace(self.settings, release_channel="weekly")

@@ -1,5 +1,6 @@
 """Failures of local storage, build selection and retrieval."""
 
+from pathlib import Path
 from typing import Any
 
 
@@ -29,6 +30,13 @@ class NoActiveIndexError(RuntimeError):
 
 class IndexStorageError(RuntimeError):
     """The database file cannot be opened, read or written."""
+
+    public_message = "Index storage is unavailable."
+
+    def __init__(self, message: str, *, index_file: Path | None = None) -> None:
+        self.index_file = index_file
+        context = f"{message} ({index_file})" if index_file is not None else message
+        super().__init__(context)
 
 
 class IndexCapabilityError(RuntimeError):

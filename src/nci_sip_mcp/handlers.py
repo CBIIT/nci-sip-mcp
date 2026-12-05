@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from itertools import batched
 from typing import Annotated, Any, cast, get_args
 
@@ -47,6 +47,7 @@ from .models import (
 )
 from .parameters import Described, Terminology
 from .release import ReleaseContext, current_terminologies, resolve_evs_release, served_evs_release
+from .results import ReleaseFields
 from .traversal import (
     select_edge_types,
     traverse_ncit,
@@ -108,7 +109,7 @@ def resolve_release(
     }
 
 
-def _alternatives(rows: list[dict[str, Any]], selected: dict[str, Any]) -> list[str]:
+def _alternatives(rows: list[dict[str, Any]], selected: ReleaseFields) -> list[str]:
     rows = [row for row in rows if row.get("terminology") == selected["terminology"]]
     versions = [str(row.get("version") or "") for row in rows]
     if not all(versions):
@@ -185,7 +186,7 @@ def release_info(context: Context) -> dict[str, Any]:
     says whether the CLI search can use the index: it is false when there is
     none or when it was built with other embedding settings."""
 
-    def evs_status(fetch: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    def evs_status(fetch: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]:
         try:
             return fetch()
         except (EVSError, UpstreamError, PlatformError) as exc:
@@ -215,7 +216,7 @@ def release_info(context: Context) -> dict[str, Any]:
     return report | {"provenance": _release_provenance(context, selected)}
 
 
-def _release_provenance(context: Context, selected: dict[str, Any]) -> dict[str, Any]:
+def _release_provenance(context: Context, selected: Mapping[str, Any]) -> dict[str, Any]:
     """The provenance of the release report: the selected release, read from EVS now."""
 
     return live_provenance(

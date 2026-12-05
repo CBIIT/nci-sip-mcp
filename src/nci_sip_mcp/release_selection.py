@@ -87,9 +87,7 @@ def select(context: Context, terminology: str, release: str | None) -> ReleaseCo
     validate_terminology(terminology)
     if release is not None:
         validate_identifier(release, RELEASE_FORM, "release")
-        selected = ReleaseContext(
-            terminology, context.settings.release_channel, release, None, f"{terminology}_{release}"
-        )
+        selected = ReleaseContext(terminology, None, release, None, f"{terminology}_{release}")
         audit.release_selection("explicit", selected.to_dict())
         return selected
     if terminology != "ncit":

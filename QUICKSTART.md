@@ -746,6 +746,8 @@ CLI invocations and HTTP calls without a session resolve independently. Discover
 remain fresh, and resource URIs keep an explicit release. Completion audit records name the
 selection as `explicit`, `session-held` or `freshly-resolved`. Implicit NCIt calls use
 `ttlMs: 0` / `cacheScope: private`; explicit-release calls retain `86,400,000/public`.
+An explicit content pin has no `channel` field in the audit's selected release, never a null
+channel. Real discovery channels and the release metadata resource's channel remain unchanged.
 
 Bounds above their maxima clamp, and invalid arguments are `invalid_request`. Live concept and
 graph reads accept any EVS terminology: NCIt codes follow their C-number form and other codes are
@@ -985,6 +987,11 @@ Credentials and echoed credentials are redacted, even in correlation metadata an
 messages and raw upstream bodies are excluded; external diagnostic messages are hashed.
 The diagnostic log level does not disable audit completion records. The platform remains the
 authority for audit, quotas and authorisation; this server adds no audit database.
+On index storage failure, `index_storage_failed` privately identifies the known `indexFile`,
+exception `errorType` and correlation identifier on stderr. That typed file context is not
+exception prose: SQLite messages are not logged, and configured credentials in the path are
+redacted. The MCP/CLI error record contains neither the database path nor SQLite text;
+CLI operators use the stderr diagnostic to locate the file, including startup failures.
 
 ## Errors
 
@@ -1032,7 +1039,7 @@ EVS wraps in a success status but that is an error envelope, an error
 | `capability_unavailable` | The requested terminology or operation is not supported yet, or an index resource has no active index; the MCP tool descriptions name the interim limits; a published caDSR registry pin on form lookup, matching or grounding (capability `pinned form lookup`, `pinned matching` or `pinned grounding`), because those APIs have no `registryRelease` field yet ([cadsr-match-parameters](docs/upstream/cadsr.md#cadsr-match-parameters)); no unpinned match is labelled pinned | `capability` |
 | `cursor_expired` | EVS no longer serves a hierarchy or live-search cursor’s release, or the active indexed-search build changed; restart the query. Same-release build replacement also expires a cursor, with equal release identifiers | `cursorRelease`, `currentRelease` |
 | `permission_denied` | Secured caller policy denies the operation, is missing, unavailable or expired; contact the service operator to review access | None; restricted identifiers and required permissions are not disclosed |
-| `internal_error` | `search` or `evaluate` was called before an index was built, the index was built with other embedding settings than the runtime uses, SQLite could not open, read or write the index file named in the message, a production evaluation or sample-isolation check refused an operator command, the selected build is unavailable or a concurrent writer changed the active build, (CLI only) the index, the embedding model or the MCP package could not be loaded at startup, or the selected relationship catalogue lacks configured exclusion codes | `missingCodes` for missing exclusions only; absent for other causes |
+| `internal_error` | `search` or `evaluate` was called before an index was built, the index was built with other embedding settings than the runtime uses, index storage could not be opened/read/written (safe error text; the private stderr diagnostic names the file), a production evaluation or sample-isolation check refused an operator command, the selected build is unavailable or a concurrent writer changed the active build, (CLI only) the index, the embedding model or the MCP package could not be loaded at startup, or the selected relationship catalogue lacks configured exclusion codes | `missingCodes` for missing exclusions only; absent for other causes |
 
 The CLI `release-info` command succeeds during an EVS outage:
 the `evs_api` and `selected_release` fields then hold an error record

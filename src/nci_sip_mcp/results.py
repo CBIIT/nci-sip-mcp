@@ -640,11 +640,18 @@ class TraversalResult(TypedDict):
     max_edges: int
 
 
-class SelectedRelease(TypedDict):
+class ReleaseFields(TypedDict):
     terminology: str
-    channel: ReleaseChannel
     version: str
     date: str | None
+
+
+class ReleaseSelectionRecord(ReleaseFields):
+    channel: NotRequired[ReleaseChannel]
+
+
+class SelectedRelease(ReleaseFields):
+    channel: ReleaseChannel
 
 
 class ResolvedReleaseResult(SelectedRelease):

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import nci_sip_mcp
-from fakes import FakeEVS, concept, release
+from fakes import FakeEVS, captured, concept, records, release
 from nci_sip_mcp import cli
 from nci_sip_mcp.cli import build_parser, main
 from nci_sip_mcp.config import Settings
@@ -75,6 +75,65 @@ class ParserTest(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 build_parser().parse_args(argv)
+
+
+class StorageOperatorCLITest(unittest.TestCase):
+    def storage_case(self, root, confidential):
+        tail = "license-secret-4711/password-secret-6722" if confidential else "operator-index"
+        path = Path(root) / tail
+        path.mkdir(parents=True)
+        database = path / "nci_si.sqlite3"
+        database.write_bytes(b"not a database" * 100)
+        environment = {
+            key: value for key, value in os.environ.items() if not key.startswith("NCI_SIP_")
+        }
+        environment.update(NCI_SIP_DATA_DIR=str(path), NCI_SIP_LOG_LEVEL="ERROR")
+        hidden = ("license-secret-4711", "password-secret-6722") if confidential else ()
+        if confidential:
+            environment.update(
+                NCI_SIP_EVS_LICENSE_KEY=hidden[0],
+                NCI_SIP_CADSR_CREDENTIAL="operator:" + hidden[1],
+            )
+        return environment, database, hidden
+
+    def diagnostic_rows(self, text, event):
+        rows = [json.loads(line) for line in text.splitlines()]
+        return [row for row in rows if row["event"] == event]
+
+    def test_cli_storage_error_identifies_the_private_file_on_stderr(self):
+        with tempfile.TemporaryDirectory() as root:
+            for confidential in (False, True):
+                with self.subTest(confidential=confidential):
+                    environment, database, hidden = self.storage_case(root, confidential)
+                    ran = subprocess.run(
+                        [sys.executable, "-m", "nci_sip_mcp.cli", "index-builds"],
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=30,
+                    )
+                    self.assertEqual(ran.returncode, 1, ran.stderr)
+                    error = json.loads(ran.stdout)["error"]
+                    self.assertEqual(error["code"], "internal_error")
+                    for forbidden in (str(database), "not a database", *hidden):
+                        self.assertNotIn(forbidden, ran.stdout)
+                    diagnostics = self.diagnostic_rows(ran.stderr, "index_storage_failed")
+                    self.assertEqual(len(diagnostics), 1, ran.stderr)
+                    diagnostic = diagnostics[0]
+                    expected_file = str(database)
+                    for secret in hidden:
+                        expected_file = expected_file.replace(secret, "[redacted]")
+                        self.assertNotIn(secret, ran.stderr)
+                    self.assertEqual(diagnostic["indexFile"], expected_file)
+                    self.assertEqual(diagnostic["errorType"], "IndexStorageError")
+                    self.assertEqual(diagnostic["correlationId"], error["correlationId"])
+                    self.assertEqual(diagnostic["level"], "ERROR")
+                    self.assertNotIn("not a database", ran.stderr)
+                    completions = self.diagnostic_rows(ran.stderr, "call_completed")
+                    self.assertEqual(len(completions), 1, ran.stderr)
+                    self.assertEqual(completions[0]["status"], "error")
+                    self.assertEqual(completions[0]["responseCode"], "internal_error")
 
 
 @patch("nci_sip_mcp.cli.configure_logging")
@@ -334,18 +393,36 @@ class MainTest(unittest.TestCase):
             "data dir is a file": occupied,
             "corrupt database": corrupt,
         }.items():
-            with self.subTest(label):
+            with self.subTest(label), captured() as diagnostics:
                 code, result, _ = self.run_cli(
                     "search", "tumor", context="real", NCI_SIP_DATA_DIR=str(data_dir)
                 )
                 self.assertEqual((code, result["error"]["code"]), (1, "internal_error"))
-                self.assertIn(str(data_dir), result["error"]["message"])
+                if label == "corrupt database":
+                    self.assertNotIn(str(data_dir), result["error"]["message"])
+                    self.assertIn(str(data_dir / "nci_si.sqlite3"), diagnostics.getvalue())
+                    self.assertNotIn("not a database", diagnostics.getvalue())
+                else:
+                    self.assertIn(str(data_dir), result["error"]["message"])
 
     def test_value_error_at_startup_is_reported(self, _):
-        with patch("nci_sip_mcp.cli.Context", side_effect=ValueError("bad model name")):
+        with (
+            captured() as stream,
+            patch("nci_sip_mcp.cli.Context", side_effect=ValueError("bad model name")),
+        ):
             code, result, _ = self.run_cli("release-info", context="real")
 
         self.assertEqual((code, result["error"]["code"]), (1, "internal_error"))
+        diagnostics = records(stream, "startup_failed")
+        self.assertEqual(len(diagnostics), 1, stream.getvalue())
+        diagnostic = diagnostics[0]
+        self.assertEqual(
+            set(diagnostic), {"timestamp", "level", "event", "correlationId", "errorType"}
+        )
+        self.assertEqual(diagnostic["level"], "DEBUG")
+        self.assertEqual(diagnostic["errorType"], "ValueError")
+        self.assertEqual(diagnostic["correlationId"], result["error"]["correlationId"])
+        self.assertNotIn("bad model name", stream.getvalue())
 
     def test_serve_runs_the_server_and_keeps_stdout_for_the_protocol(self, _):
         server = MagicMock()

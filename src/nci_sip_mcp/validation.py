@@ -90,7 +90,7 @@ DatasetName = Literal["ncit", "ssis_ncit_graph", "ssis_cadsr_graph", "cadsr_expo
 
 PROFILES = frozenset(get_args(Profile))
 UPSTREAM_MODES = frozenset(get_args(UpstreamMode))
-RELEASE_CHANNELS = frozenset(get_args(ReleaseChannel))
+RELEASE_CHANNELS: frozenset[ReleaseChannel] = frozenset(get_args(ReleaseChannel))
 TRANSPORTS = frozenset(get_args(Transport))
 HTTP_SESSIONS = frozenset(get_args(HTTPSessions))
 HTTP_AUTH_MODES = frozenset(get_args(HTTPAuthMode))
@@ -165,10 +165,11 @@ def validate_expansion_options(count: int, offset: int, active_only: bool) -> in
     return count
 
 
-def validate_channel(channel: str) -> str:
-    if channel not in RELEASE_CHANNELS:
-        raise InputValidationError("channel must be monthly or weekly", "channel")
-    return channel
+def validate_channel(channel: str) -> ReleaseChannel:
+    for choice in RELEASE_CHANNELS:
+        if channel == choice:
+            return choice
+    raise InputValidationError("channel must be monthly or weekly", "channel")
 
 
 def _is_int(value: object) -> bool:

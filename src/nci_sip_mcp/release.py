@@ -17,9 +17,12 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from .errors import PlatformError, with_next_step
+from .results import ReleaseSelectionRecord
 from .validation import (
     RELEASE_CHANNELS,
     RELEASE_FORM,
+    ReleaseChannel,
+    validate_channel,
 )
 
 if TYPE_CHECKING:
@@ -31,19 +34,21 @@ class ReleaseContext:
     """One release of an EVS terminology, as one call pins its requests to it."""
 
     terminology: str
-    channel: str
+    channel: ReleaseChannel | None
     version: str
     date: str | None
     # The path segment that addresses exactly this release, for example `ncit_26.09d`.
     pinned_terminology: str
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
+    def to_dict(self) -> ReleaseSelectionRecord:
+        result: ReleaseSelectionRecord = {
             "terminology": self.terminology,
-            "channel": self.channel,
             "version": self.version,
             "date": self.date,
         }
+        if self.channel is not None:
+            result["channel"] = self.channel
+        return result
 
 
 CHANNEL_NEXT_STEP = (
@@ -79,7 +84,7 @@ def resolve_evs_release(evs: EVSClient, terminology: str, channel: str) -> Relea
     _verify_selection(row, terminology, channel)
     return ReleaseContext(
         terminology=terminology,
-        channel=channel,
+        channel=validate_channel(channel),
         version=str(row["version"]),
         date=row.get("date"),
         pinned_terminology=row.get("terminologyVersion") or f"{terminology}_{row['version']}",
@@ -138,19 +143,19 @@ def served_evs_release(
     )
 
 
-def _served_channel(row: dict[str, Any], version: str, preferred: str) -> str:
+def _served_channel(row: dict[str, Any], version: str, preferred: str) -> ReleaseChannel:
     tags = row.get("tags")
     tags = tags if isinstance(tags, dict) else {}
     channels = {channel for channel in RELEASE_CHANNELS if tags.get(channel) == "true"}
     if preferred in channels:
-        return preferred
+        return validate_channel(preferred)
     if len(channels) != 1:
         raise _not_available(
             "EVS does not identify this release's channel",
             version,
             next_step="Retry after its metadata is corrected",
         )
-    return channels.pop()
+    return validate_channel(channels.pop())
 
 
 def _one_release_row(rows: list[dict[str, Any]], requested: str) -> dict[str, Any]:

@@ -354,6 +354,7 @@ class StorageTest(IndexTestCase):
             with self.assertRaises(IndexStorageError) as raised:
                 call()
             self.assertIn(str(index.db_path), str(raised.exception))
+            self.assertEqual(getattr(raised.exception, "index_file", None), index.db_path)
 
     def test_storage_failures_are_recognised_by_primary_code_whatever_the_sub_case(self):
         index = self.build()
@@ -395,6 +396,9 @@ class StorageTest(IndexTestCase):
             LocalIndex(self.path)
 
         self.assertIn(str(self.path / "nci_si.sqlite3"), str(raised.exception))
+        self.assertEqual(
+            getattr(raised.exception, "index_file", None), self.path / "nci_si.sqlite3"
+        )
 
     def test_search_reads_one_snapshot_while_the_release_is_replaced(self):
         index = self.build()

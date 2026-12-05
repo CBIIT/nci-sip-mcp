@@ -13,10 +13,13 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from .errors import correlated, current_correlation_id, is_error_record
 from .validation import ReleaseSelection
+
+if TYPE_CHECKING:
+    from .results import ReleaseSelectionRecord
 
 type AuditClass = Literal["plain", "hash"]
 logger = logging.getLogger(__name__)
@@ -163,7 +166,7 @@ class Audit:
     result_size: int | None = None
     error_type: str | None = None
     release_source: ReleaseSelection | None = None
-    selected_release: dict[str, Any] | None = None
+    selected_release: ReleaseSelectionRecord | None = None
 
     def finish(self) -> None:
         outcome = _outcome(self.result, self.result_size)
@@ -195,7 +198,7 @@ class Audit:
 _active: ContextVar[Audit | None] = ContextVar("audit_call", default=None)
 
 
-def release_selection(source: ReleaseSelection, selected: dict[str, Any] | None) -> None:
+def release_selection(source: ReleaseSelection, selected: ReleaseSelectionRecord | None) -> None:
     """Retain the effective release even when the content request fails."""
     if active := _active.get():
         active.release_source, active.selected_release = source, selected
