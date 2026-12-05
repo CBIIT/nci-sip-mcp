@@ -713,11 +713,11 @@ class LocalRunWorkflowTest(unittest.TestCase):
         self.assertEqual(
             steps["Install Python and PDM (Linux)"]["run"],
             "uv python install 3.14\n"
-            "uv tool install --exclude-newer 5d --with 'hishel==1.2.1' "
-            "--with 'unearth==0.18.2' --with 'virtualenv==21.15.2' 'pdm==2.29.2'\n",
+            "uv tool install --exclude-newer 5d --with 'hishel==2.0.0' "
+            "--with 'unearth==0.19.0' --with 'virtualenv==21.15.2' 'pdm==2.29.8'\n",
         )
         requirements = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
-        self.assertIn("\npdm==2.29.2 \\\n", requirements)
+        self.assertIn("\npdm==2.29.8 \\\n", requirements)
 
     def test_the_workflow_exists_beside_the_others(self):
         self.assertEqual(

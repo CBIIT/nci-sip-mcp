@@ -61,7 +61,7 @@ class ToolBootstrapTest(unittest.TestCase):
             )
 
     def supported(self):
-        return {"pdm": "2.29.2", "hishel": "1.2.1", "unearth": "0.18.2", "virtualenv": "21.15.2"}
+        return {"pdm": "2.29.8", "hishel": "2.0.0", "unearth": "0.19.0", "virtualenv": "21.15.2"}
 
     def test_supported_tool_reports_the_complete_actual_inventory(self):
         result = self.execute(self.supported() | {"pip": "26.2.2"})
@@ -69,10 +69,10 @@ class ToolBootstrapTest(unittest.TestCase):
         self.assertEqual(
             json.loads(result.stdout),
             [
-                ["hishel", "1.2.1"],
-                ["pdm", "2.29.2"],
+                ["hishel", "2.0.0"],
+                ["pdm", "2.29.8"],
                 ["pip", "26.2.2"],
-                ["unearth", "0.18.2"],
+                ["unearth", "0.19.0"],
                 ["virtualenv", "21.15.2"],
             ],
         )
@@ -81,7 +81,7 @@ class ToolBootstrapTest(unittest.TestCase):
         for name, value in (
             ("virtualenv", "21.3.1"),
             ("pdm", "2.29.6"),
-            ("hishel", "2.0.0"),
+            ("hishel", "1.2.1"),
             ("unearth", "0.17.5"),
         ):
             with self.subTest(name=name):
@@ -178,7 +178,7 @@ class BootstrapPipEvidenceTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
 
-BOOTSTRAP_ROOTS = {"pdm": "2.29.2", "hishel": "1.2.1", "unearth": "0.18.2", "virtualenv": "21.15.2"}
+BOOTSTRAP_ROOTS = {"pdm": "2.29.8", "hishel": "2.0.0", "unearth": "0.19.0", "virtualenv": "21.15.2"}
 
 
 class BootstrapRequirementsTest(unittest.TestCase):
