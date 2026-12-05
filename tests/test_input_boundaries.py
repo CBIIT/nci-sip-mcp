@@ -26,7 +26,7 @@ from test_transport import http_app
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/cadsr-longest-question.json").read_text())
 EXPECTED = {
-    "search_concepts": {"query": 1000},
+    "search_concepts": {"query": 1000, "property": 1000, "propertyValue": 1000, "subset": 1000},
     "search_data_elements": {"query": 1000},
     "get_data_element": {"questionText": 2000},
     "match_data_elements": {
