@@ -80,11 +80,14 @@ get_concepts:
 search_concepts:
   title: Terminology search
   group: evs
-  inputs: (terminology, release?, query, mode?, limit?, cursor?, retired?)
-  patterns: {terminology: *terminology, release: *release}
-  free_text: [query]
+  inputs: (terminology, release?, query?, mode?, limit?, cursor?, retired?, property?, propertyValue?, subset?)
+  patterns: {terminology: *terminology, release: *release, subset: "^(?:C[1-9][0-9]*|\\*)$"}
+  free_text: [query, propertyValue]
   text_limits:
     query: &query_limit {maxLength: 1000, why: "Owner-selected search-phrase work bound; ordinary text fits the EVS URL budget, but Unicode expansion needs the separate encoded-target guard; reassess real queries and encoding before raising it."}
+    property: &filter_text_limit {maxLength: 1000, why: "Owner-approved single-filter input-work bound, aligned with the query budget, not an EVS maximum; remeasure real property names/values and combined encoded URLs before raising it."}
+    propertyValue: *filter_text_limit
+    subset: *filter_text_limit
   encoded_target: &encoded_target
     maximumBytes: 7000
     why: "EVS returned HTTP 400 at 8,046 request-target bytes; 7,000 retains the existing conservative batch margin (ARCHITECTURE.md, EVS request targets); for caDSR this is conservative server policy, not a measured ceiling; remeasure deployment capacity and encoded filters/pins before changing it."
@@ -96,7 +99,10 @@ search_concepts:
   values: {mode: [lexical, typeahead, semantic, hybrid], retired: [include, only]}
   bounds: {limit: {default: 10, maximum: 1000}}
   defaults: {mode: lexical, retired: include}
-  not_offered: {retired: [exclude], evs_type: [match, phrase, AND, OR, fuzzy]}
+  not_offered:
+    retired: [exclude]
+    evs_type: [match, phrase, AND, OR, fuzzy]
+    property_presence: [without_value]
   summary: >-
     Ranked search of a terminology; semantic and hybrid from the interim NCIt index (M4.1).
     Local lexical candidate selection uses the first 64 tokens in order to bound FTS work;
@@ -108,6 +114,20 @@ search_concepts:
     for NCIt alone. Every mode takes the same two values. Search cannot leave retired
     concepts out: the platform offers no such selection, and each result's active and status
     let a caller drop them itself.
+    Lexical and typeahead accept one property code/name with one exact propertyValue, and
+    one NCIt subset code or the single * (belongs to at least one subset), conjoined with
+    any text. query may be omitted only with both property and propertyValue. Property names
+    are compared exactly and case-sensitively with EVS's property catalogue for the pinned
+    release, read anew in each property-filtered call; an unknown property is invalid_request
+    with guidance to get_concept include properties. A known property with no matching value
+    is empty success. Property alone is not offered; propertyValue alone is invalid_request. Subset
+    alone is invalid_request naming expand_value_set for listing members; subset on another
+    terminology is invalid_request before network work. Well-formed filters with semantic or hybrid are
+    invalid_request before release/index work, naming both routes: lexical/typeahead to filter
+    by words, or an unfiltered meaning search whose results the caller keeps by membership
+    from get_concept_subsets or expand_value_set. Each page's sourceUri is the actual search
+    request including all parameters, for filtered and unfiltered searches; cursors bind every
+    applied filter. Property/value text is preserved without trimming or case folding.
 get_concept_hierarchy:
   title: Concept hierarchy
   group: evs
@@ -139,6 +159,7 @@ expand_value_set:
   values: {terminology: [ncit]}
   bounds: {count: {default: 200, maximum: 1000}}
   defaults: {offset: 0, activeOnly: false}
+  not_offered: {rest_paged_subset_members: [subsetMembers]} # OP-E19, not FHIR $expand.
   summary: >-
     The members of a value set, paged and bounded by the tool itself. It pages by count and offset, as FHIR $expand
     does, in place of a cursor (the exception to M6.1); activeOnly is false unless given.
@@ -182,6 +203,7 @@ get_concept_mappings:
   patterns: {terminology: *terminology, release: *release, code: *code}
   returns: "{ mappings[] }"
   items: ["mappings[]"]
+  not_offered: {mapset_list: [mapset]} # OP-E23, not the concept's own maps.
   summary: >-
     The maps the platform carries on a concept, from it to other terminologies, unchanged and
     each with its target's version where the platform gives one; maps into the terminology
@@ -194,6 +216,7 @@ resolve_retired_code:
   patterns: {terminology: *terminology, release: *release, code: *code}
   returns: "{ code, terminology, active, status?, replacements[] }"
   items: [".", "replacements[]"]
+  not_offered: {full_concept_history: [history]}
   summary: >-
     Whether a code is retired (active false, as the platform publishes it), its status, and
     what the platform names as replacing it: replacements is an empty list, present, where the

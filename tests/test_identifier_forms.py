@@ -13,6 +13,7 @@ FORMS = {
     "terminology": validation.TERMINOLOGY_FORM,
     "release": validation.RELEASE_FORM,
     "code": validation.NCIT_CODE_FORM,
+    "subset": validation.NCIT_SUBSET_FORM,
     "conceptCode": validation.NCIT_CODE_FORM,
     "valueSet": validation.NCIT_CODE_FORM,
     "codes": validation.NCIT_CODE_FORM,

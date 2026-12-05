@@ -1114,6 +1114,10 @@ def test_free_text_reaches_the_platform_as_one_value_equal_to_it(
         key: value for key, value in _pinned_call(name, pinned).items() if key not in left_out
     }
 
+    if (name, path) == ("search_concepts", "propertyValue"):
+        # This free-text field is meaningful only with its required property partner.
+        arguments |= {"property": "FDA_UNII_Code", "limit": 1}
+
     tools.call(name, _with_text(arguments, path, HOSTILE_TEXT))
 
     holding = {value for entry in upstream.log() for value in _values(entry) if MARKER in value}

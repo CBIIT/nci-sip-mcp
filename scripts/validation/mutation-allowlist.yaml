@@ -242,11 +242,13 @@
   mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
   reason: "The sole production constructor explicitly supplies walk.deadline_exhausted; dataclass.replace retains or explicitly replaces it. No production caller consumes the default, while actual deadline/continuation behavior remains independently tested."
 # Approved: #288 comment 6554671330; fresh SURVIVED at 53ab0e8.
+# #294 re-key: only the surrounding SPECS search-audit fields changed; both CLI ToolSpecs
+# and their reviewed mutations are AST-identical to base fe51553.
 - file: "src/nci_sip_mcp/registry.py"
   qualname: "<module>"
   operator: "boolean:literal"
   site: "/value/0/elts/39/args/3"
-  context: "a0310369b873a417be30ac6d11f0182b397d9d530e056ea11f45de21c8cca532"
+  context: "d69b04b1febf8941ddcf2a300c28952e6e97c53f5a7b3590d35a0d428c9731a3"
   original: "bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9"
   mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
   reason: "index_build is CLI-only with no MCP name. invocation_policy computes the resolution hint, but CLI emits only the payload and no production caller consumes this operation's cache hint. Deadline and operator exposure contracts are unchanged."
@@ -255,7 +257,7 @@
   qualname: "<module>"
   operator: "boolean:literal"
   site: "/value/0/elts/40/args/3"
-  context: "a0310369b873a417be30ac6d11f0182b397d9d530e056ea11f45de21c8cca532"
+  context: "d69b04b1febf8941ddcf2a300c28952e6e97c53f5a7b3590d35a0d428c9731a3"
   original: "bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9"
   mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
   reason: "index_builds is CLI-only with no MCP name. invocation_policy computes the resolution hint, but CLI emits only the payload and no production caller consumes this operation's cache hint. Deadline and operator exposure contracts are unchanged."

@@ -15,6 +15,7 @@ GROUPS = (
             "concept-detail",
             "batch-concepts",
             "lexical-search",
+            "filtered-search",
             "indexed-search",
             "search-retired",
             "hierarchy",

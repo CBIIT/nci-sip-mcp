@@ -16,7 +16,12 @@ from .models import NcitConcept, utc_now_iso
 from .request_policy import (
     LICENSE_KEY_HEADER as LICENSE_KEY_HEADER,  # noqa: PLC0414 - public export.
 )
-from .validation import RelationshipKind, release_value, validate_text_target
+from .validation import (
+    RelationshipKind,
+    release_value,
+    search_target_parameter,
+    validate_text_target,
+)
 
 if TYPE_CHECKING:
     from .release import ReleaseContext
@@ -51,18 +56,32 @@ def concept_path(terminology: str, code: str = "") -> str:
 
 
 def search_request(
-    terminology: str, query: str, mode: str, offset: int, limit: int, status: str | None = None
+    terminology: str,
+    query: str | None,
+    mode: str,
+    offset: int,
+    limit: int,
+    status: str | None = None,
+    *,
+    property: str | None = None,
+    property_value: str | None = None,
+    subset: str | None = None,
 ) -> tuple[str, dict[str, object]]:
     """Share the search path and parameters between admission and the actual request."""
     params: dict[str, object] = {
-        "term": query,
         "type": "contains" if mode == "lexical" else "startsWith",
         "include": "minimal,highlights",
         "fromRecord": offset,
         "pageSize": limit,
     }
+    if query is not None:
+        # Retain the existing parameter order for ordinary searches.
+        params = {"term": query} | params
     if status is not None:
         params["conceptStatus"] = status
+    for name, value in (("property", property), ("value", property_value), ("subset", subset)):
+        if value is not None:
+            params[name] = value
     return concept_path(terminology) + "/search", params
 
 
@@ -410,17 +429,29 @@ class EVSClient:
     def search_concepts(
         self,
         release: ReleaseContext,
-        query: str,
+        query: str | None,
         mode: str,
         offset: int,
         limit: int,
         status: str | None = None,
+        *,
+        property: str | None = None,
+        property_value: str | None = None,
+        subset: str | None = None,
     ) -> tuple[int, list[dict[str, Any]]]:
         """Preserve the pinned platform page and validate its declared total."""
         path, params = search_request(
-            release.pinned_terminology, query, mode, offset, limit, status
+            release.pinned_terminology,
+            query,
+            mode,
+            offset,
+            limit,
+            status,
+            property=property,
+            property_value=property_value,
+            subset=subset,
         )
-        validate_text_target(self.uri(path, params), "query")
+        validate_text_target(self.uri(path, params), search_target_parameter(query))
         data = _object(
             self._get_existing(path, params),
             "search page",
@@ -434,6 +465,24 @@ class EVSClient:
         _validate_search_page(rows, total, offset, limit)
         verify_content(rows, release, redact=self.http._redact)
         return total, rows
+
+    def get_properties(self, release: ReleaseContext) -> list[tuple[str, str]]:
+        """Read the release's own property codes/names without retaining a catalogue."""
+        rows = _object_list(
+            self._get_existing(
+                f"/api/v1/metadata/{quote(release.pinned_terminology, safe='')}/properties",
+                {"include": "minimal"},
+            ),
+            "property catalogue",
+        )
+        if not rows:
+            raise EVSResponseError("EVS returned an empty property catalogue")
+        for row in rows:
+            for field in ("code", "name"):
+                if not isinstance(row.get(field), str) or not row[field]:
+                    raise EVSResponseError("EVS returned a property catalogue without codes/names")
+        verify_content(rows, release, redact=self.http._redact)
+        return [(row["code"], row["name"]) for row in rows]
 
     def get_concept(
         self,

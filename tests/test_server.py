@@ -133,6 +133,7 @@ def _tool_guidance_references(name):
     direct = {
         "find_data_elements_for_concept": {"get_data_element"},
         "ground_value": {"get_data_element"},
+        "search_concepts": {"get_concept", "get_concept_subsets", "expand_value_set"},
     }.get(name, set())
     resolvers = {"release": "resolve_release", "registryRelease": "resolve_registry_release"}
     return direct | {
@@ -509,7 +510,17 @@ class ServerTest(ServerFixture):
 
         self.assertEqual(
             defaults("search_concepts"),
-            {"release": None, "limit": 10, "mode": "lexical", "cursor": None, "retired": "include"},
+            {
+                "query": None,
+                "release": None,
+                "limit": 10,
+                "mode": "lexical",
+                "cursor": None,
+                "retired": "include",
+                "property": None,
+                "propertyValue": None,
+                "subset": None,
+            },
         )
         self.assertEqual(defaults("get_concept"), {"release": None, "include": None})
         self.assertEqual(

@@ -22,7 +22,9 @@ def encode(arguments: dict[str, Any], offset: int, build_id: str | None = None) 
     record = {"v": 1, "arguments": arguments, "offset": offset}
     if build_id is not None:
         record["build"] = build_id
-    payload = json.dumps(record, separators=(",", ":"))
+    # UTF-8 keeps accepted Unicode filter text within the existing token ceiling; v1 and
+    # decoding of older escaped JSON are unchanged (#294).
+    payload = json.dumps(record, separators=(",", ":"), ensure_ascii=False)
     return base64.urlsafe_b64encode(payload.encode()).decode()
 
 

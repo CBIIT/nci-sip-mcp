@@ -9,7 +9,7 @@ import math
 import re
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
@@ -281,12 +281,10 @@ ABSENT = "(absent)"
 
 
 def _search(tools, pinned, recording, mode, **arguments):
-    """The search a recording answers, by its term and page size, in `mode`."""
-
-    params = recording["request"]["params"]
-    query, (size,) = params["term"][0], params["pageSize"]
-    search = {"query": query, "mode": mode, "limit": int(size)}
-    return tools.call("search_concepts", {**pinned, **search, **arguments})
+    """The recorded page, including its selectors and optional term, in `mode`."""
+    return tools.call(
+        "search_concepts", {**pinned, **_search_arguments(recording, mode), **arguments}
+    )
 
 
 def _matches(result):
@@ -334,6 +332,229 @@ def test_typeahead_returns_the_platform_s_prefix_matches_in_its_order(tools, pin
     result = _search(tools, pinned, recording, "typeahead")
 
     assert _matches(result) == _recorded_matches(recording)
+
+
+PROPERTY_SEARCHES = [
+    ("search-property-value.json", "lexical"),
+    ("search-property-typeahead.json", "typeahead"),
+    ("search-property-subset-empty.json", "lexical"),
+    ("search-property-no-match.json", "lexical"),
+]
+SUBSET_SEARCHES = [
+    ("search-subset-typeahead.json", "typeahead"),
+    ("search-subset-any.json", "lexical"),
+]
+
+
+def _search_arguments(recording, mode):
+    params = recording["request"]["params"]
+    result = {"mode": mode, "limit": int(params["pageSize"][0])}
+    for key, argument in (
+        ("term", "query"),
+        ("property", "property"),
+        ("value", "propertyValue"),
+        ("subset", "subset"),
+    ):
+        if key in params:
+            result[argument] = params[key][0]
+    return result
+
+
+def _assert_search_page(result, recording, pin, mode, fixture):
+    assert not result.is_error, result.content
+    content = result.content
+    assert isinstance(content, dict), content
+    total = content.get("totalKnown")
+    assert type(total) is int and total >= 0, content
+    assert len(content["results"]) <= min(total, int(recording["request"]["params"]["pageSize"][0]))
+    if fixture:
+        assert total == recording["response"]["body"]["total"], content
+        assert _matches(result) == _recorded_matches(recording), content
+        _assert_search_projection(
+            content["results"], recording["response"]["body"].get("concepts", [])
+        )
+    else:
+        assert all("score" not in row for row in content["results"]), content
+        if mode == "typeahead":
+            assert all("matchedOn" not in row for row in content["results"]), content
+    _assert_search_origins(content, recording, pin)
+
+
+def _assert_search_projection(results, concepts):
+    for result, raw in zip(results, concepts, strict=True):
+        expected = {key: raw[key] for key in ("code", "terminology", "name", "active")}
+        if raw.get("conceptStatus") not in (None, ""):
+            expected["status"] = raw["conceptStatus"]
+        if raw.get("leaf") is not None:
+            expected["leaf"] = raw["leaf"]
+        assert {
+            key: value for key, value in result["concept"].items() if key != "provenance"
+        } == expected
+
+
+def _assert_search_origins(content, recording, pin):
+    provenances = [row["concept"]["provenance"] for row in content["results"]] or [
+        content["provenance"]
+    ]
+    params = recording["request"]["params"]
+    path = f"/api/v1/concept/ncit_{pin['release']}/search"
+    for provenance in provenances:
+        uri = urlsplit(provenance["sourceUri"])
+        assert uri.path.endswith(path), provenance
+        assert parse_qs(uri.query, keep_blank_values=True) == params, provenance
+        assert provenance["release"]["identifier"] == pin["release"], provenance
+        assert provenance["source"] == "evs_rest", provenance
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-9", "X-7")
+@pytest.mark.live_capable
+@pytest.mark.parametrize(("file", "mode"), PROPERTY_SEARCHES)
+def test_property_filters_return_the_platform_page(
+    tools, content_pin, target, recorded, file, mode
+):
+    recording = recorded("recorded/evs/" + file)
+    result = tools.call("search_concepts", content_pin | _search_arguments(recording, mode))
+    _assert_search_page(result, recording, content_pin, mode, target.mode == "fixture")
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-10", "X-7")
+@pytest.mark.live_capable
+@pytest.mark.parametrize(("file", "mode"), SUBSET_SEARCHES)
+def test_subset_code_and_star_preserve_the_platform_page(
+    tools, content_pin, target, recorded, file, mode
+):
+    recording = recorded("recorded/evs/" + file)
+    result = tools.call("search_concepts", content_pin | _search_arguments(recording, mode))
+    _assert_search_page(result, recording, content_pin, mode, target.mode == "fixture")
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-10", "X-17")
+@pytest.mark.live_capable
+def test_subset_search_continuation_preserves_filters_totals_and_each_page_uri(
+    tools, content_pin, target, recorded
+):
+    first = recorded("recorded/evs/search-subset-page-1.json")
+    second = recorded("recorded/evs/search-subset-page-2.json")
+    arguments = content_pin | _search_arguments(first, "lexical")
+    page = tools.call("search_concepts", arguments)
+    _assert_search_page(page, first, content_pin, "lexical", target.mode == "fixture")
+    cursor = page.content.get("nextCursor")
+    assert isinstance(cursor, str) and cursor, page.content
+    following = tools.call("search_concepts", arguments | {"cursor": cursor})
+    _assert_search_page(following, second, content_pin, "lexical", target.mode == "fixture")
+    assert page.content["totalKnown"] == following.content["totalKnown"]
+    assert {r["concept"]["code"] for r in page.content["results"]}.isdisjoint(
+        r["concept"]["code"] for r in following.content["results"]
+    )
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-9")
+@pytest.mark.parametrize("property", ["UNII", "fda_unii_code", "p319"])
+def test_unlisted_property_is_invalid_with_release_and_case_sensitive_guidance(
+    tools, pinned, property
+):
+    result = tools.call(
+        "search_concepts",
+        pinned | {"property": property, "propertyValue": "R16CO5Y76E", "limit": 1},
+    )
+    assert error_code(result) == "invalid_request", result.content
+    message = result.content["error"]["message"]
+    assert all(
+        text in message
+        for text in ("not listed for this release", "case-sensitive", "get_concept", "properties")
+    ), message
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-9")
+@pytest.mark.scenario("upstream/unavailable")
+def test_property_catalog_failure_is_not_empty_search_success(tools, pinned):
+    result = tools.call(
+        "search_concepts",
+        pinned | {"property": "FDA_UNII_Code", "propertyValue": "R16CO5Y76E", "limit": 1},
+    )
+    assert error_code(result) == "upstream_unavailable", result.content
+    assert "results" not in result.content, result.content
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-11")
+@pytest.mark.live_capable
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+@pytest.mark.parametrize(
+    "selectors",
+    [{"subset": "C157225"}, {"property": "FDA_UNII_Code", "propertyValue": "R16CO5Y76E"}],
+)
+def test_indexed_filters_are_invalid_with_both_word_and_meaning_next_steps(
+    tools, pinned, mode, selectors
+):
+    result = tools.call("search_concepts", pinned | {"query": "a", "mode": mode} | selectors)
+    assert error_code(result) == "invalid_request", result.content
+    message = result.content["error"]["message"]
+    assert "Resend with mode lexical or typeahead to filter by words." in message, message
+    assert (
+        "To search by meaning within a subset, run the search without filters and keep the "
+        "results that get_concept_subsets or expand_value_set places in the subset."
+    ) in message, message
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-11")
+@pytest.mark.live_capable
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"property": "FDA_UNII_Code"},
+        {"propertyValue": "x"},
+        {"subset": "C157225"},
+        {"query": "a", "subset": "C1*"},
+        {"query": "a", "subset": "C1,C2"},
+        {"query": "a", "property": "P319,P106", "propertyValue": "x"},
+    ],
+)
+def test_incomplete_or_multiple_search_selectors_are_invalid(tools, pinned, arguments):
+    result = tools.call("search_concepts", pinned | arguments)
+    assert error_code(result) == "invalid_request", result.content
+    if "subset" in arguments and "query" not in arguments:
+        assert "expand_value_set" in result.content["error"]["message"], result.content
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-10")
+@pytest.mark.live_capable
+def test_subset_on_another_terminology_is_invalid_before_search(tools):
+    result = tools.call(
+        "search_concepts", {"terminology": "go", "release": "1.0", "query": "a", "subset": "*"}
+    )
+    assert error_code(result) == "invalid_request", result.content
+    assert "NCIt only" in result.content["error"]["message"], result.content
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("X-17", "search_concepts-10")
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"subset": None},
+        {"subset": "C157198"},
+        {"property": "FDA_UNII_Code", "propertyValue": "R16CO5Y76E"},
+    ],
+)
+def test_filtered_search_cursor_rejects_removed_changed_or_added_selectors(
+    tools, pinned, recorded, change
+):
+    recording = recorded("recorded/evs/search-subset-page-1.json")
+    arguments = pinned | _search_arguments(recording, "lexical")
+    first = tools.call("search_concepts", arguments)
+    assert not first.is_error, first.content
+    cursor = first.content.get("nextCursor")
+    assert cursor, first.content
+    result = tools.call("search_concepts", arguments | {"cursor": cursor} | change)
+    assert error_code(result) == "invalid_request", result.content
 
 
 # A lexical search whose first page holds retired concepts with the others, recorded as the

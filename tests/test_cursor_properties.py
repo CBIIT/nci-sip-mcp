@@ -5,6 +5,7 @@ they are not a regression for a known defect, and they are not fuzzing in Scorec
 """
 
 import base64
+import json
 import string
 import unittest
 
@@ -40,6 +41,30 @@ NOISE = st.text(max_size=MAX_CURSOR_LENGTH + 1) | st.binary(max_size=2048).map(
 
 
 class CursorRoundTripTest(unittest.TestCase):
+    def test_unicode_search_filters_fit_the_existing_cursor_ceiling(self):
+        arguments = {
+            "tool": "search_concepts",
+            "terminology": "ncit",
+            "release": "26.09d",
+            "query": "é" * 1000,
+            "mode": "lexical",
+            "limit": 1,
+            "retired": "include",
+            "property": "FDA_UNII_Code",
+            "propertyValue": "R16CO5Y76E",
+            "subset": "C157225",
+        }
+        token = encode(arguments, 1)
+        self.assertLessEqual(len(token), MAX_CURSOR_LENGTH)
+        self.assertEqual(decode(token, arguments), Position(1))
+
+    def test_legacy_escaped_json_tokens_still_continue_the_same_arguments(self):
+        arguments = {"query": "é", "propertyValue": "R16CO5Y76E"}
+        token = base64.urlsafe_b64encode(
+            json.dumps({"v": 1, "arguments": arguments, "offset": 1}).encode()
+        ).decode()
+        self.assertEqual(decode(token, arguments), Position(1))
+
     @given(ARGUMENTS, OFFSETS)
     def test_a_plain_cursor_returns_its_position(self, arguments, offset):
         token = encode(arguments, offset)

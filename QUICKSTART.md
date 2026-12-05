@@ -309,6 +309,7 @@ points per scalar, including each nested string. Oversized input is refused with
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | HTTP shutdown drain | 20 s | Deployment SIGTERM drain policy, not a request timeout; coordinate with the deployment termination grace period ([transport](docs/transport.md#admission-and-readiness)) |
 | `search_concepts.query`, `search_data_elements.query` | 1,000 | Search phrases, with bounded search work; reassess real queries and encoding ([field reasons](spec/tools.yaml)) |
+| `search_concepts.property`, `propertyValue`, `subset` | 1,000 each | Single-filter input-work bound, aligned with the query allowance, not an EVS maximum; remeasure real names/values and combined encoded URLs ([field reasons](spec/tools.yaml)) |
 | `get_data_element.questionText` | 2,000 | July 2026 preferred-question-text maximum was 1,011 (CDE 6148373 v1); snapshot gaps warrant headroom; remeasure broader exports ([hashes and reason](spec/tools.yaml)) |
 | `ground_value.text`; CDE-match `entities[].name`, `userTip`, `permissibleValues[]`; `match_value_meanings.values[]` | 2,000 each | Short grounding/matching inputs, with bounded body work; reassess legitimate inputs ([field reasons](spec/tools.yaml)) |
 | Dictionary `columns[].name`, `description`, `sampleValues[]` | 10,000 each | Richer dictionary metadata in bodies; reassess real dictionaries and matching work ([field reasons](spec/tools.yaml)) |
@@ -587,6 +588,42 @@ Result:
 The result is shortened to the seed, one subtype and the edge between them: the full
 result holds four nodes and three edges, and the `truncation` record is as returned.
 
+## Filter EVS searches
+
+`search_concepts` accepts one EVS property code or name with one exact `propertyValue`, and
+one NCIt `subset` code or `*` (belongs to at least one subset). Selectors are scalars, not
+lists. `query` may be omitted only with both property fields:
+
+```json
+{"terminology":"ncit","property":"FDA_UNII_Code","propertyValue":"R16CO5Y76E"}
+```
+
+Add text or a subset to narrow the same request, for example:
+
+```json
+{"terminology":"ncit","query":"acetylation","subset":"C157225","mode":"lexical"}
+```
+
+Every property-filtered call reads EVS's property catalogue for the pinned release. Codes and
+names are matched exactly and case-sensitively; the catalogue is not cached across calls.
+Unknown properties are `invalid_request`; a known property with no matching value is empty
+success. `get_concept` with `include: ["properties"]` shows valid names. Property/value text
+is not trimmed or case-folded. Both catalogue and search requests count in the existing
+deadline, request budget and completion audit; filter arguments are hashed in diagnostics.
+
+Filters work in lexical/typeahead only. For semantic/hybrid, remove filters and keep the ranked
+results whose membership `get_concept_subsets` or `expand_value_set` confirms, or resend in
+lexical/typeahead mode to filter by words. Subset without text or a complete property pair is
+invalid; `expand_value_set` lists members. Subset on another terminology is invalid before
+network work. Property alone, the mapset list, REST paged subset members and full concept
+history are not offered; existing FHIR expansion remains available.
+
+**Visible provenance change:** lexical/typeahead hits and empty pages now name the actual
+search-page URL in `sourceUri`, including text, type, paging, status and filters, rather than
+a concept address. Other tools' URLs are unchanged. Cursors bind the exact selectors; null
+and omission are the same absence, while changing or removing a selector cannot continue
+the old search. Unicode cursor encoding retains the existing limit and reads older tokens.
+
 ## Provenance and truncation
 
 Every item a tool returns carries a `provenance` record (the specification's
@@ -724,7 +761,7 @@ The tools, generated from `spec/tools.yaml` by `pdm run quickstart-tools`:
 | `resolve_release` | EVS | Which release of a terminology is current, by channel (without one, the channel configured, A3.6.2); called explicitly for discovery; NCIt content calls may instead omit release under X-22. |
 | `get_concept` | EVS | One concept with the detail selected. |
 | `get_concepts` | EVS | Many concepts in one platform call, with the detail selected. |
-| `search_concepts` | EVS | Ranked search of a terminology; semantic and hybrid from the interim NCIt index (M4.1). Local lexical candidate selection uses the first 64 tokens in order to bound FTS work; only longer token sequences change lexical/hybrid ranking; vector search uses the whole text. Retired concepts are returned with the others (retired include, the default, as the platform returns them), or alone (retired only), where retirement is a concept status the search can select: the listing's metadata.retiredStatusValue is among its metadata.conceptStatuses, and that status is what is sent. On 2 October 2026 this holds for NCIt alone. Every mode takes the same two values. Search cannot leave retired concepts out: the platform offers no such selection, and each result's active and status let a caller drop them itself. |
+| `search_concepts` | EVS | Ranked search of a terminology; semantic and hybrid from the interim NCIt index (M4.1). Local lexical candidate selection uses the first 64 tokens in order to bound FTS work; only longer token sequences change lexical/hybrid ranking; vector search uses the whole text. Retired concepts are returned with the others (retired include, the default, as the platform returns them), or alone (retired only), where retirement is a concept status the search can select: the listing's metadata.retiredStatusValue is among its metadata.conceptStatuses, and that status is what is sent. On 2 October 2026 this holds for NCIt alone. Every mode takes the same two values. Search cannot leave retired concepts out: the platform offers no such selection, and each result's active and status let a caller drop them itself. Lexical and typeahead accept one property code/name with one exact propertyValue, and one NCIt subset code or the single * (belongs to at least one subset), conjoined with any text. query may be omitted only with both property and propertyValue. Property names are compared exactly and case-sensitively with EVS's property catalogue for the pinned release, read anew in each property-filtered call; an unknown property is invalid_request with guidance to get_concept include properties. A known property with no matching value is empty success. Property alone is not offered; propertyValue alone is invalid_request. Subset alone is invalid_request naming expand_value_set for listing members; subset on another terminology is invalid_request before network work. Well-formed filters with semantic or hybrid are invalid_request before release/index work, naming both routes: lexical/typeahead to filter by words, or an unfiltered meaning search whose results the caller keeps by membership from get_concept_subsets or expand_value_set. Each page's sourceUri is the actual search request including all parameters, for filtered and unfiltered searches; cursors bind every applied filter. Property/value text is preserved without trimming or case folding. |
 | `get_concept_hierarchy` | EVS | A concept's parents, children or paths to the root, bounded. nodes holds the concepts reached, not the one asked about, and limit is a page that the cursor continues. pathsToRoot returns each path the platform gives in paths, the codes from the concept to the root in the platform's order, with each concept on them once in nodes; depth, limit and cursor do not apply to it. For parent/child, deadline exhaustion preserves verified partial content without nextCursor; the first actual bound stays, otherwise truncation.bound is deadline with limit/reached in milliseconds. Ask for less depth or retry. Before any verified start, or for pathsToRoot, deadline exhaustion is upstream_unavailable, never partial paths. |
 | `expand_value_set` | EVS | The members of a value set, paged and bounded by the tool itself. It pages by count and offset, as FHIR $expand does, in place of a cursor (the exception to M6.1); activeOnly is false unless given. |
 | `get_concept_neighborhood` | EVS | Bounded traversal across roles and associations with a budget per kind; nodes holds the concept asked about at depth 0 and those reached, and maxNodes counts them all. Given, budgetPerKind bounds the nodes each kind adds; not given, the tool shares maxNodes among the kinds asked so that none present is starved, in a way of its own. Negative assertions are returned marked, with the nodes they reach, which are not followed further unless includeNegative. Deadline exhaustion preserves the verified partial graph with per-kind truncation and the first actual bound; otherwise truncation.bound is deadline with limit/reached in milliseconds. Ask for less depth or fewer kinds, or retry; before any verified start, it is upstream_unavailable. |

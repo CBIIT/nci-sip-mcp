@@ -43,6 +43,7 @@ from nci_sip_mcp.validation import (
     MAX_MATCH_TEXT,
     MAX_QUERY_TEXT,
     MAX_QUESTION_TEXT,
+    MAX_SEARCH_FILTER_TEXT,
     MAX_TEXT_TARGET_BYTES,
     PROFILES,
     RELEASE_CHANNELS,
@@ -752,6 +753,9 @@ class DocumentationTest(unittest.TestCase):
             ),
             "HTTP shutdown drain": f"{GRACEFUL_SHUTDOWN_SECONDS:g} s",
             "`search_concepts.query`, `search_data_elements.query`": f"{MAX_QUERY_TEXT:,}",
+            "`search_concepts.property`, `propertyValue`, `subset`": (
+                f"{MAX_SEARCH_FILTER_TEXT:,} each"
+            ),
             "`get_data_element.questionText`": f"{MAX_QUESTION_TEXT:,}",
             "`ground_value.text`; CDE-match `entities[].name`, `userTip`, `permissibleValues[]`; "
             "`match_value_meanings.values[]`": f"{MAX_MATCH_TEXT:,} each",

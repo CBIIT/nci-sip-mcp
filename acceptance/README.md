@@ -231,13 +231,22 @@ value from the harness target's mode, not the endpoint hostname. NCIt index prov
 and upstream origin fields are not relabeled; report-level execution mode remains separate
 from an individual item's serving location.
 
-Live coverage has 47 marked cases out of 966; 46 can run live, since the retired-concept
-scenario remains fixture-only. Alongside protocol, discovery, argument and cache checks,
+Live-capable cases are explicitly marked; scenario cases remain fixture-only.
+Alongside protocol, discovery, argument and cache checks,
 content checks discover the current monthly NCIt release for concept identity, includes,
 paths, maps, relationship catalogues and cross-domain CDE discovery. They check contracts
 and matching release provenance, not historical names, counts or order; fixture mode retains
 the exact recorded comparisons. These bounded calls prepare no index. Upstream errors and
 mismatched provenance fail, never become `not_live`.
+
+Property and subset search cases compare the exact recorded page, every page total and the
+actual search URL in fixture mode. Their live branches use the discovered content pin and
+contract checks rather than historical totals/ranking. A property call reads EVS's pinned
+catalogue first, without a retained list; unknown/case-mismatched names fail with guidance,
+while a known property with no value match remains empty success. Indexed-filter refusals
+must name both word filtering and client-side membership selection. These cases enable no
+scheduled workflow or broader native-runner scope. Recorded input helpers permit omitted
+term only for a complete property pair, and cursor tests cover adding/removing selectors.
 
 Both CDE identity/version and include families run anonymously. Their six sections come
 from the data element API's DataElement response (ValueDomain, DataElementConcept,
@@ -264,8 +273,10 @@ fields remain nonblank text. A null metadata field means the producing answer su
 search and match results are not backfilled from a separate detail lookup.
 
 A test that passes against fixtures and fails live may mean a fixture is wrong or the live
-service has changed: both are findings. The recording route is disabled until #449; neither
-a mismatch nor upstream access authorizes a fixture refresh. One
+service has changed: both are findings. The bulk `acceptance-record` command stays disabled
+until #449; single issue-selected read-only recordings follow the owner-approved exception
+in [the fixture guide](fixtures/README.md). Neither a mismatch nor upstream access authorizes
+refreshing an existing recording. One
 that passes live and fails against fixtures means the server behaves differently against
 different upstreams: a defect.
 

@@ -17,7 +17,7 @@ class StoryPagesTest(unittest.TestCase):
         published = re.findall(r"<code>(.*?)</code>", "".join(pages.values()))
         self.assertCountEqual(published, cases)
         self.assertNotIn("<code>", pages["behavioural-tests.md"])
-        self.assertEqual(len(pages), 48)
+        self.assertEqual(len(pages), 49)
 
     def test_story_has_context_return_links_and_collapsed_executable_evidence(self):
         pages = partition_catalogue(self.source)

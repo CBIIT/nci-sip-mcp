@@ -14,6 +14,20 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- #294 (search_concepts-9/-10/-11, X-7, X-17, X-24, P-11): scalar property/propertyValue
+  and NCIt subset selectors extend lexical/typeahead search, with query optional only for a
+  complete property pair. Every property call checks the pinned EVS catalogue without caching
+  it; unknown/case-mismatched names and indexed filter combinations are refused with the
+  owner-approved guidance. Search sourceUri deliberately becomes the actual requested page
+  for filtered and unfiltered calls. Nine selected read-only requests were recorded unchanged
+  on 2026-12-04 against ncit_26.09d; no older recording was refreshed and the manifest recorder
+  remains disabled. Property alone and the mapset-list, REST subset-member and full-history
+  features are named not_offered. Owner decisions
+  [7426142847](https://github.com/CBIIT/nci-sip-mcp/issues/294#issuecomment-7426142847) through
+  [7427548351](https://github.com/CBIIT/nci-sip-mcp/issues/294#issuecomment-7427548351), and
+  per-request recording authorization [7418019735](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7418019735).
+  Existing passed outcomes are retained; new cases are expected to pass. The issue stays open
+  for the separate owner test plan and re-evaluation; this change enables no live workflow.
 - #407 (A5.2, A5.3, A7.5): the furnished server's upstream launcher retains proxy refusal
   and now shares the server's refusal of every 3xx, including same-origin redirects. Local
   receiver tests cover the launcher and the server's JSON/match/export paths; the independent

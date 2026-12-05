@@ -170,10 +170,10 @@ get_concepts-3:
   statement: The concepts come back in request order, never in the upstream's order.
   basis: [get_concepts]
 search_concepts-1:
-  statement: lexical search returns the platform's matches in the platform's order, a page at a time, each with the platform's highlight as matchedOn and no score, and the platform's total as totalKnown.
+  statement: lexical search returns the platform's matches in the platform's order, a page at a time, with matchedOn exactly where the platform supplies a highlight and no score, and the platform's total as totalKnown; a queryless property lookup adds no highlight the platform supplied none for.
   basis: [search_concepts, search_result, A9.2]
 search_concepts-2:
-  statement: typeahead returns the platform's prefix matches in the platform's order, with neither matchedOn nor score, since the platform gives neither.
+  statement: With query, typeahead returns the platform's prefix matches in the platform's order; without query a complete property pair selects the platform's property matches. Neither carries matchedOn nor score.
   basis: [search_concepts, search_result, A9.2]
 search_concepts-3:
   statement: semantic and hybrid return concepts of the interim index, each with a score, in descending order of score, matchedOn naming the field matched (name, synonym or definition), and provenance naming the index's release, with source evs_index and servedBy index; a query equal to a concept's preferred name returns that concept on the first page. They rank every indexed concept of the terminology, with no score threshold, so totalKnown is the size of the index set; the page and the cursor bound what is returned. Local lexical candidate selection uses only the first 64 tokens in order to bound FTS work, affecting lexical/hybrid ranking only for longer sequences; vector search uses the whole query. The suite does not judge score values, the order beyond that, or which other concepts semantic search returns.
@@ -193,6 +193,15 @@ search_concepts-7:
 search_concepts-8:
   statement: Without an index, semantic and hybrid are capability_unavailable, never an empty result. The terminology is served but its index is not there yet, unlike a mode the terminology is never searched in (search_concepts-4).
   basis: [search_concepts, M1.2, A2.5]
+search_concepts-9:
+  statement: A complete property/propertyValue pair selects EVS matches by the unchanged exact value, with optional query. Every property-filtered call first reads the pinned release's EVS property catalogue and compares property exactly by code or name, case-sensitively, without retaining a catalogue across calls. An unknown property is invalid_request naming the release-specific list, case sensitivity and get_concept include properties; a catalogue failure is an ordinary upstream error. A known property with no value match is genuine empty success. Catalogue requests share the call's budget and audit accounting. Property filters are passed through for every terminology.
+  basis: [search_concepts, search_result, A2.5, A3.1, A5.2, A6.1, A9.1]
+search_concepts-10:
+  statement: A single NCIt subset code or the single * selects EVS subset matches, conjoined with any query and property pair, preserving platform order and totalKnown. The single * means membership of at least one subset; other wildcards and lists are invalid_request. Subset on another terminology is invalid_request before any network call. Each lexical/typeahead item's sourceUri, or an empty page's provenance, names the actual pinned search page with all text/type/paging/status/filter parameters. Every continuation remains bound to its applied filters.
+  basis: [search_concepts, search_result, provenance, A4.1, A7.6, M6.1]
+search_concepts-11:
+  statement: Property without propertyValue is not offered and invalid_request; propertyValue without property is invalid_request. Query may be omitted only with a complete property pair; subset alone is invalid_request whose message also names expand_value_set for listing members. Blank or malformed scalar inputs and comma-separated property/subset lists are invalid_request, never silently omitted. A well-formed filter with semantic/hybrid is invalid_request before release/index work; its message names both next steps, lexical/typeahead for word filtering and an unfiltered meaning search followed by membership selection with get_concept_subsets or expand_value_set. Input lengths and complete encoded targets keep their published bounds.
+  basis: [search_concepts, A2.5, A7.7, A9.5]
 get_concept_hierarchy-1:
   statement: A depth above the maximum is applied as the maximum; no node is deeper, and a hierarchy that continues below it is reported as truncation by depth, with the depth applied as the limit.
   basis: [get_concept_hierarchy, node, A5.2, A5.4]
