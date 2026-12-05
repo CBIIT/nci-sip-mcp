@@ -21,7 +21,7 @@ from pip_audit._cli import audit
 from pip_audit._service.interface import Dependency, VulnerabilityID, VulnerabilityResult
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCAL_ACCEPTANCE = "-e ./acceptance#egg=nci-sip-acceptance\n"
+LOCAL_ACCEPTANCE = "-e ./acceptance\n"
 # The exporter may be real or provide bounded fixtures; the audit always runs its real CLI.
 PDM_BOUNDARY = """
 pdm() {
@@ -165,8 +165,8 @@ class DependencyAuditInputTest(unittest.TestCase):
     def test_only_the_known_local_project_is_excluded(self):
         result, requirements, _ = execute_audit(LOCAL_ACCEPTANCE + "audit-safe==1.0\n")
 
-        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(requirements, "audit-safe==1.0\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             json.loads(result.stdout),
             {"dependencies": [{"name": "audit-safe", "version": "1.0", "vulns": []}], "fixes": []},
@@ -184,6 +184,11 @@ class DependencyAuditInputTest(unittest.TestCase):
 
     def test_unexpected_editable_or_url_cannot_be_reported_as_a_clean_audit(self):
         for requirement, error in (
+            (
+                "-e ./acceptance#egg=nci-sip-acceptance\n",
+                "requirement nci-sip-acceptance is not pinned: "
+                "nci-sip-acceptance from ./acceptance",
+            ),
             (
                 "-e ./another-project#egg=another-project\n",
                 "requirement another-project is not pinned: another-project from ./another-project",
