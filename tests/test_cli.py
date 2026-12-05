@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import nci_sip_mcp
-from fakes import FakeEVS, captured, concept, release
+from fakes import FakeEVS, captured, concept, records, release
 from nci_sip_mcp import cli
 from nci_sip_mcp.cli import build_parser, main
 from nci_sip_mcp.config import Settings
@@ -406,10 +406,23 @@ class MainTest(unittest.TestCase):
                     self.assertIn(str(data_dir), result["error"]["message"])
 
     def test_value_error_at_startup_is_reported(self, _):
-        with patch("nci_sip_mcp.cli.Context", side_effect=ValueError("bad model name")):
+        with (
+            captured() as stream,
+            patch("nci_sip_mcp.cli.Context", side_effect=ValueError("bad model name")),
+        ):
             code, result, _ = self.run_cli("release-info", context="real")
 
         self.assertEqual((code, result["error"]["code"]), (1, "internal_error"))
+        diagnostics = records(stream, "startup_failed")
+        self.assertEqual(len(diagnostics), 1, stream.getvalue())
+        diagnostic = diagnostics[0]
+        self.assertEqual(
+            set(diagnostic), {"timestamp", "level", "event", "correlationId", "errorType"}
+        )
+        self.assertEqual(diagnostic["level"], "DEBUG")
+        self.assertEqual(diagnostic["errorType"], "ValueError")
+        self.assertEqual(diagnostic["correlationId"], result["error"]["correlationId"])
+        self.assertNotIn("bad model name", stream.getvalue())
 
     def test_serve_runs_the_server_and_keeps_stdout_for_the_protocol(self, _):
         server = MagicMock()
