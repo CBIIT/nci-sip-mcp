@@ -766,6 +766,41 @@ class FilteredSearchTest(SearchFixture):
             self.assertEqual(result.structured_content["error"]["details"]["parameter"], "cursor")
             self.assertEqual(opened.call_count, 0)
 
+    def test_registry_rejects_nontext_search_inputs_without_transport(self):
+        """Without MCP type validation, registry callers still receive malformed-text errors."""
+        for change, parameter in (
+            ({"query": ["kinase"]}, "query"),
+            ({"property": ["P319"], "propertyValue": "x"}, "property"),
+            ({"query": None, "property": "P319", "propertyValue": 319}, "propertyValue"),
+        ):
+            with self.subTest(parameter=parameter), self.replies([]) as opened:
+                result = self.search(**change)
+                self.assertEqual(result["error"]["code"], "invalid_request")
+                self.assertEqual(result["error"]["details"]["parameter"], parameter)
+                self.assertEqual(opened.call_count, 0)
+        with self.replies([{"total": 1, "concepts": [concept("C1", active=True)]}]):
+            valid = self.search(query="kinase")
+        self.assertNotIn("error", valid, valid)
+        self.assertEqual(valid["results"][0]["concept"]["code"], "C1")
+
+    def test_registry_validates_subset_form_before_transport_and_keeps_valid_selections(self):
+        """Registry callers receive the subset-form refusal even without MCP schema validation."""
+        page = {"total": 1, "concepts": [concept("C1", active=True)]}
+        for subset in ("", " ", "c1", "C1,C2", "C1*", "**", ["C1"]):
+            with self.subTest(subset=subset), self.replies([page]) as opened:
+                result = self.search(subset=subset)
+            self.assertIn("error", result, result)
+            self.assertEqual(result["error"]["code"], "invalid_request")
+            self.assertEqual(result["error"]["details"]["parameter"], "subset")
+            self.assertEqual(opened.call_count, 0)
+        for subset in ("*", "C157225"):
+            with self.subTest(subset=subset), self.replies([page]) as opened:
+                valid = self.search(subset=subset)
+            self.assertNotIn("error", valid, valid)
+            self.assertEqual(valid["results"][0]["concept"]["code"], "C1")
+            params = parse_qs(urlsplit(opened.call_args[0][0].full_url).query)
+            self.assertEqual(params["subset"], [subset])
+
 
 def reposition(value, offset):
     payload = json.loads(base64.urlsafe_b64decode(value))
