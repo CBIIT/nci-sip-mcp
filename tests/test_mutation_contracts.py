@@ -1681,7 +1681,10 @@ class MutationEvidenceContractsTest(unittest.TestCase):
                 "    assert status == 0\n"
                 "    assert marker.read_text() == 'True'\n"
             )
-            baseline, data = runner.run_domain(root, "unit", [], 20, baseline=True)
+            # Four workers flush subprocess coverage after the assertion passes;
+            # the full covered suite exhausted 20s there. This is a hang guard,
+            # not a latency contract; remeasure after worker/coverage changes.
+            baseline, data = runner.run_domain(root, "unit", [], 120, baseline=True)
             self.assertEqual(baseline["outcome"], "SURVIVED", baseline)
             mutants, _ = source.candidates("scripts/validation/mutation_run.py", original)
             mutant = next(
