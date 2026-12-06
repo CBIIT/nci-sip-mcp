@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Annotated, Any, NoReturn, get_args
 
@@ -504,6 +505,11 @@ def search_data_elements(
     list of 1,000 rows reports upstream_cap, omitted at least one and exact false. totalKnown
     appears only when the platform gives a count.
 
+    The cursor binds the applied list's ordered publicId/numeric-version identities, not
+    item text. A changed identity, order or length is invalid_request; restart without a
+    cursor. Older cursors without a fingerprint also require one restart. Text edits keep
+    their current content and each page's own provenance.
+
     upstream_unavailable when the route fails, or when any of the up to 1,000 rows it returned
     lacks its longName, workflowStatus or registrationStatus (the whole call fails, even for a
     row beyond the requested page); when caDSR answers with its
@@ -523,7 +529,7 @@ def search_data_elements(
         "limit": size,
         "registryRelease": registryRelease,
     }
-    position = cursors.decode(cursor, args)
+    position = cursors.decode(cursor, args, fingerprinted=True)
     release = _pin(context, registryRelease)
     if mode != "lexical":
         _unavailable(f"{mode} data-element search (OP-C04)")
@@ -533,7 +539,10 @@ def search_data_elements(
     provenance = _provenance(context, release, path, params)
     rows = response["DataElements"]
     records = [{"dataElement": _element(row, [], provenance)} for row in rows[:_SEARCH_CAP]]
-    result = _page(records, "results", position.offset, size, args, provenance)
+    identities = [
+        (row["dataElement"]["publicId"], row["dataElement"]["version"]) for row in records
+    ]
+    result = _page(records, "results", position, size, args, provenance, identities)
     result["truncation"] = _search_truncation(len(rows), response.get("numRecords"))
     count = response.get("numRecords")
     if type(count) is int:
@@ -599,18 +608,27 @@ def _validate_count(length: int, count: Any) -> None:
 def _page(
     rows: list[dict[str, Any]],
     key: str,
-    offset: int,
+    position: cursors.Position,
     size: int,
     args: dict[str, Any],
     provenance: dict[str, Any],
+    identities: Sequence[str | tuple[str, str]],
 ) -> dict[str, Any]:
+    offset = position.offset
     if offset and offset >= len(rows):
         # The list is fetched again per page; one that shrank is not a clean last page.
-        raise InputValidationError("The cursor position is beyond this list", "cursor")
+        raise InputValidationError(
+            "The cursor position is beyond this list. Restart the list without a cursor.", "cursor"
+        )
+    fingerprint = cursors.list_fingerprint(identities)
+    if offset and position.fingerprint != fingerprint:
+        raise InputValidationError(
+            "The list changed between pages. Restart the list without a cursor.", "cursor"
+        )
     page = rows[offset : offset + size]
     result: dict[str, Any] = {key: page}
     if offset + size < len(rows):
-        result["nextCursor"] = cursors.encode(args, offset + size)
+        result["nextCursor"] = cursors.encode(args, offset + size, fingerprint=fingerprint)
     if not page:
         result["provenance"] = provenance
     return result
@@ -634,12 +652,16 @@ def list_contexts(
     bound to the applied limit and pin. caDSR supplies no context definitions, so none are
     invented.
 
+    The cursor also binds the complete ordered context-name list. A renamed, reordered,
+    lengthened or shortened list is invalid_request; restart without a cursor. Older
+    cursors without a fingerprint also require one restart.
+
     upstream_unavailable when caDSR cannot answer; release_not_available for a pin that is not
     published.
     """
     size = bounded(limit, 1000, "limit")
     args = {"tool": "list_contexts", "limit": size, "registryRelease": registryRelease}
-    position = cursors.decode(cursor, args)
+    position = cursors.decode(cursor, args, fingerprinted=True)
     release = _pin(context, registryRelease)
     names = context.cadsr.list_contexts(registry_release=registryRelease)
     provenance = _provenance(
@@ -647,7 +669,7 @@ def list_contexts(
     )
     rows = [{"name": name, "provenance": provenance} for name in names]
     select_cache_hint(resolution=False, unpinned=registryRelease is None)
-    return _page(rows, "contexts", position.offset, size, args, provenance)
+    return _page(rows, "contexts", position, size, args, provenance, names)
 
 
 def list_classification_schemes(
@@ -922,6 +944,11 @@ def get_code_map(
     value-level binding, valueLevelBinding is false and values []. nextCursor continues, bound
     to all arguments. Nothing is guessed from the Model API.
 
+    The cursor binds the filtered list's ordered dataElement publicId/numeric-version
+    identities, not map text or values. A changed identity, order or length is
+    invalid_request; restart without a cursor. Older cursors without a fingerprint also
+    require one restart. Edited content is served with each page's own provenance.
+
     invalid_request for a source other than CRDC, a bad id, or a cursor used with other
     arguments; upstream_unavailable when the crosswalk cannot be read.
     """
@@ -935,12 +962,15 @@ def get_code_map(
         "limit": size,
         "registryRelease": registryRelease,
     }
-    position = cursors.decode(cursor, args)
+    position = cursors.decode(cursor, args, fingerprinted=True)
     release = _pin(context, registryRelease)
     maps, provenance = read_code_maps(context, release, registryRelease)
     selected = _select_maps(maps, targetContext, dataElementId)
     select_cache_hint(resolution=False, unpinned=registryRelease is None)
-    return _page(selected, "codeMaps", position.offset, size, args, provenance)
+    identities = [
+        (row["dataElement"]["publicId"], row["dataElement"]["version"]) for row in selected
+    ]
+    return _page(selected, "codeMaps", position, size, args, provenance, identities)
 
 
 def _select_maps(

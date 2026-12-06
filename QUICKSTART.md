@@ -857,6 +857,14 @@ pages; `pathsToRoot` does not use depth, limit or cursor. `expand_value_set` ins
 until the returned `total` is reached. It has no cursor. `list_relationships` has no caller
 size or section selector.
 
+caDSR list cursors (`search_data_elements`, `list_contexts`, CRDC `get_code_map`) also bind
+the ordered identities of the complete applied list. A reordered, lengthened, shortened
+or identity-changed list is `invalid_request`: restart that tool without `cursor`.
+Pre-fingerprint caDSR list cursors require the same one-time restart. Item text may change
+without changing identity or order; the next page serves current text with its own provenance,
+not a full-content snapshot. Context names are their identities; element/map identities are
+public IDs and numeric item versions. Returned version spellings stay unchanged.
+
 Paging and truncation are different: `search_concepts` has no `truncation` field, and
 an absent cursor does not prove a graph is complete. Read any applicable
 [truncation record](#provenance-and-truncation), including per-kind cuts, and
