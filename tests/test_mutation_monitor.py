@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import yaml
+from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = """\
@@ -25,7 +25,7 @@ set -euo pipefail
 
 class MutationMonitorTest(unittest.TestCase):
     def test_mutation_is_not_a_ci_job_or_a_required_dependency(self):
-        jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+        jobs = workflow_yaml((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
         self.assertNotIn("mutation", jobs, "Mutation must not affect CI's conclusion")
         self.assertEqual(
             jobs["required"]["needs"],
@@ -49,7 +49,7 @@ class MutationMonitorTest(unittest.TestCase):
         )
 
     def test_monitor_runs_main_diffs_and_scheduled_rechecks_without_ci_dependencies(self):
-        monitor = yaml.safe_load((ROOT / ".github/workflows/mutation-monitor.yml").read_text())
+        monitor = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())
         self.assertEqual(
             monitor,
             {
@@ -84,7 +84,7 @@ class MutationMonitorTest(unittest.TestCase):
                         "timeout-minutes": 300,
                         "steps": [
                             {
-                                "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                                "uses": "actions/checkout@PIN",
                                 "with": {"fetch-depth": 0, "persist-credentials": False},
                             },
                             {"uses": "$/.github/actions/setup"},
@@ -112,9 +112,7 @@ class MutationMonitorTest(unittest.TestCase):
                             {
                                 "name": "Retain raw mutation results",
                                 "if": "always()",
-                                "uses": (
-                                    "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
-                                ),
+                                "uses": ("actions/upload-artifact@PIN"),
                                 "with": {
                                     "name": "mutation-results-${{ github.sha }}",
                                     "path": (
@@ -154,7 +152,7 @@ class MutationMonitorTest(unittest.TestCase):
         )
 
     def test_branch_verifier_calls_the_same_monitor_without_publication_dependencies(self):
-        jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+        jobs = workflow_yaml((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
         self.assertEqual(
             jobs["mutation-monitor-twin"],
             {
@@ -172,7 +170,7 @@ class MutationMonitorTest(unittest.TestCase):
                 self.assertNotIn("EMPTY", summary)
 
     def test_monitor_retains_output_without_hiding_the_producer_exit_status(self):
-        command = yaml.safe_load((ROOT / ".github/workflows/mutation-monitor.yml").read_text())[
+        command = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())[
             "jobs"
         ]["mutation"]["steps"][2]["run"]
         producer = 'pdm() { echo \'{"outcome":"INFRA"}\'; return "$PRODUCER_EXIT"; };\n'
@@ -200,7 +198,7 @@ class MutationMonitorTest(unittest.TestCase):
                     )
 
     def summarize(self, content):
-        command = yaml.safe_load((ROOT / ".github/workflows/mutation-monitor.yml").read_text())[
+        command = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())[
             "jobs"
         ]["mutation"]["steps"][3]["run"]
         with TemporaryDirectory() as directory:

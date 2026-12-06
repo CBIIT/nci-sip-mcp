@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import yaml
+from fakes import workflow_yaml
 
-WORKFLOW = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())
+WORKFLOW = workflow_yaml(Path(".github/workflows/ci.yml").read_text())
 JOBS = WORKFLOW["jobs"]
 SHA = "a" * 40
 OTHER = "b" * 40
@@ -53,7 +53,7 @@ PACKAGE = {
     "steps": [
         PRODUCER_REFUSAL,
         {
-            "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+            "uses": "actions/download-artifact@PIN",
             "with": {"name": "documentation-preview-${{ github.sha }}", "path": "tmp/pages-site"},
         },
         {
@@ -62,7 +62,7 @@ PACKAGE = {
             "run": PACKAGE_CHECK,
         },
         {
-            "uses": "actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9",
+            "uses": "actions/upload-pages-artifact@PIN",
             "with": {"path": "tmp/pages-site"},
         },
     ],
@@ -94,7 +94,7 @@ DEPLOY = {
             "name": "Deploy the same-run site",
             "id": "deployment",
             "if": "steps.fresh.outputs.deploy == 'true'",
-            "uses": "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346",
+            "uses": "actions/deploy-pages@PIN",
         },
         {
             "name": "Record the deployment",

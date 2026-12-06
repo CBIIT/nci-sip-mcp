@@ -34,8 +34,9 @@ runs:
     - name: Produce complete vulnerability report and SBOM
       shell: bash
       run: |
-        docker run --rm -v "$PWD/tmp/image:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy docker.io/aquasec/trivy@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa image --input /evidence/image.tar --scanners vuln --format json --output /evidence/scan.json
-        docker run --rm -v "$PWD/tmp/image:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy docker.io/aquasec/trivy@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa image --input /evidence/image.tar --format cyclonedx --output /evidence/sbom.cdx.json
+        trivy="$(cat container/trivy-image.txt)"
+        docker run --rm -v "$PWD/tmp/image:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image --input /evidence/image.tar --scanners vuln --format json --output /evidence/scan.json
+        docker run --rm -v "$PWD/tmp/image:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image --input /evidence/image.tar --format cyclonedx --output /evidence/sbom.cdx.json
     - name: Enforce zero High and Critical
       shell: bash
       env:

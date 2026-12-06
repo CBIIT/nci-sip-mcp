@@ -8,7 +8,7 @@ import sys
 import unittest
 from pathlib import Path
 
-import yaml
+from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -23,14 +23,14 @@ CONTEXTS = {
 
 
 def workflow(name: str):
-    return yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text())
+    return workflow_yaml((WORKFLOWS / f"{name}.yml").read_text())
 
 
 def context_producers() -> dict[str, str]:
     return {
         job.get("name", name): value["name"]
         for path in WORKFLOWS.glob("*.yml")
-        for value in [yaml.safe_load(path.read_text())]
+        for value in [workflow_yaml(path.read_text())]
         for name, job in value["jobs"].items()
     }
 
@@ -142,11 +142,11 @@ class RequiredWorkflowTest(unittest.TestCase):
                 "permissions": {"contents": "read"},
                 "steps": [
                     {
-                        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                        "uses": "actions/checkout@PIN",
                         "with": {"persist-credentials": False},
                     },
                     {
-                        "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+                        "uses": "actions/setup-python@PIN",
                         "with": {"python-version": "3.14"},
                     },
                     {
@@ -179,7 +179,7 @@ class RequiredWorkflowTest(unittest.TestCase):
 def run_steps():
     """Enumerate workflow and composite-action run steps, not generated shell files."""
     for path in (ROOT / ".github").rglob("*.yml"):
-        value = yaml.safe_load(path.read_text())
+        value = workflow_yaml(path.read_text())
         groups = [job.get("steps", []) for job in value.get("jobs", {}).values()]
         groups.append(value.get("runs", {}).get("steps", []))
         for steps in groups:

@@ -56,6 +56,7 @@ These are the owner's rules. They apply to every change.
   could observe and must be able to fail on a regression. A test of a workflow or other
   configuration file asserts the exact value of each property it protects (a job's condition,
   permissions, dependencies, environment and commands), never a substring or one member of a list.
+  For version and digest pins only, tests read values from their authoritative source and assert full form and cross-consumer consistency rather than repeating them; every other configuration property retains exact-value assertions.
 - **Coverage: the checked minimum is 95%, the aim is above 98%.** Local `pdm run test` checks the
   core and scripts together. CI checks both the combined core-and-scripts and core-only minimums,
   and warns on the combined core-and-scripts aim; the acceptance harness checks its own minimum

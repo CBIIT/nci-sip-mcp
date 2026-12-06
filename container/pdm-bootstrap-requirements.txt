@@ -10,9 +10,10 @@
 #
 # Refresh recipe, in an empty scratch directory:
 #   python3.14 -m venv tool
-#   PIP_UPLOADED_PRIOR_TO=P5D tool/bin/pip install --only-binary :all: -c constraints.txt pdm==2.29.8 hishel==2.0.0 unearth==0.19.0 virtualenv==21.15.2
+#   PIP_UPLOADED_PRIOR_TO=P5D tool/bin/pip install --only-binary :all: -c constraints.txt -r roots.txt
 #   (write the pyproject.toml below; constraints.txt holds this file's current pins,
 #    with only approved root/required-closure updates)
+#   python3.14 -c 'import json; from pathlib import Path; print("dependencies = " + json.dumps(Path("roots.txt").read_text().splitlines()))' >> pyproject.toml
 #   PDM_IGNORE_ACTIVE_VENV=1 tool/bin/pdm lock --python 3.14 --platform manylinux_2_39_x86_64 --exclude-newer 5d --override constraints.txt
 #   PDM_IGNORE_ACTIVE_VENV=1 tool/bin/pdm export -f requirements -o raw.txt --no-markers
 #   Keep each package's pin and only the sha256 of its `.whl` files listed in pdm.lock
@@ -24,10 +25,11 @@
 #   name = "pdm-bootstrap-resolve"
 #   version = "0"
 #   requires-python = ">=3.14"
-#   dependencies = ["pdm==2.29.8", "hishel==2.0.0", "unearth==0.19.0", "virtualenv==21.15.2"]
+#   (the command above appends dependencies from roots.txt)
 #
-# Keep the four roots equal to the pins in .github/actions/setup/action.yml and
-# .github/workflows/local-run.yml (tests/test_tool_bootstrap.py compares them).
+# Before entering the scratch directory, extract roots.txt from this file in the checkout:
+#   sed -En '/^(pdm|hishel|unearth|virtualenv)==/s/ .*//p' container/pdm-bootstrap-requirements.txt > /path/to/scratch/roots.txt
+# The setup guard and Linux local route read these four roots directly; macOS resolves its own wheels.
 anyio==4.16.0 \
     --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
 anysqlite==0.0.5 \

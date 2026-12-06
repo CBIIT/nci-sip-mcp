@@ -48,6 +48,7 @@ runs:
         "$PDM_TOOL_HOME/venv/bin/python" - <<'PYTHON'
         import json
         import os
+        import re
         from importlib.metadata import PackageNotFoundError, distributions, version
         from pathlib import Path
         import shutil
@@ -59,12 +60,19 @@ runs:
             raise SystemExit("Unexpected PDM tool interpreter")
         if selected is None or Path(selected).resolve() != (home / "bin/pdm").resolve():
             raise SystemExit("Unexpected PDM executable")
-        expected: dict[str, str] = {
-            "pdm": "2.29.8",
-            "hishel": "2.0.0",
-            "unearth": "0.19.0",
-            "virtualenv": "21.15.2",
-        }
+        requirements = Path(os.environ["GITHUB_ACTION_PATH"]) / "../../../container/pdm-bootstrap-requirements.txt"
+        pins: dict[str, str] = {}
+        for line in requirements.read_text().replace("\\\n", " ").splitlines():
+            if not line.strip() or line.startswith("#"):
+                continue
+            match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([^\s=]+)(?:\s+--hash=sha256:[a-f0-9]{64})+\s*", line)
+            if match is None or match[1] in pins:
+                raise SystemExit("Invalid PDM bootstrap requirements")
+            pins[match[1]] = match[2]
+        roots = ("pdm", "hishel", "unearth", "virtualenv")
+        if not set(roots) <= pins.keys():
+            raise SystemExit("Missing PDM bootstrap root")
+        expected = {name: pins[name] for name in roots}
         for name, required in expected.items():
             try:
                 installed = version(name)

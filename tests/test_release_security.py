@@ -8,17 +8,18 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import yaml
 from scripts import release_ci
+
+from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = "a" * 40
-PROVENANCE = "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
-SBOM = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
+PROVENANCE = "actions/attest-build-provenance@PIN"
+SBOM = "actions/attest@PIN"
 
 
 def release_workflow():
-    return yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
+    return workflow_yaml((ROOT / ".github/workflows/release.yml").read_text())
 
 
 def ci_run(**changes):
@@ -178,7 +179,7 @@ class ReleaseAttestationContractTest(unittest.TestCase):
         )
 
     def test_guard_job_name_is_shared_with_the_workflow_contract(self):
-        audit = yaml.safe_load((ROOT / ".github/workflows/audit.yml").read_text())
+        audit = workflow_yaml((ROOT / ".github/workflows/audit.yml").read_text())
         self.assertEqual(
             audit["jobs"]["pip-audit"]["name"], getattr(release_ci, "AUDIT_JOB_NAME", None)
         )
@@ -245,7 +246,7 @@ class ReleaseAttestationContractTest(unittest.TestCase):
                 "permissions": {"contents": "write"},
                 "steps": [
                     {
-                        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                        "uses": "actions/checkout@PIN",
                         "with": {
                             "ref": "${{ needs.release.outputs.image_sha }}",
                             "persist-credentials": False,

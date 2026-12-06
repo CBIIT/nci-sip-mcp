@@ -3,10 +3,10 @@
 import unittest
 from pathlib import Path
 
-import yaml
+from fakes import workflow_yaml
 
 WORKFLOWS = Path(__file__).parent.parent / ".github" / "workflows"
-CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+CHECKOUT = "actions/checkout@PIN"
 PREVIEW_SCRIPT = """\
 set -euo pipefail
 base="${BASE_SHA:-$(git rev-parse refs/remotes/origin/main)}"
@@ -50,7 +50,7 @@ SUMMARY_STEP = {
 
 
 def load(name):
-    return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+    return workflow_yaml((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
 class ReleaseWorkflowTest(unittest.TestCase):

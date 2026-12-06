@@ -1,6 +1,7 @@
 """Local hooks and CI run the exact gates assigned to their boundaries."""
 
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -42,6 +43,23 @@ def install_hooks(repository, environment=None):
 
 
 class RuffHooksTest(unittest.TestCase):
+    def test_external_hook_revisions_keep_full_version_tags_and_agree_by_repository(self):
+        revisions = {}
+        for repository in configuration()["repos"]:
+            if repository["repo"] == "local":
+                continue
+            revision = repository["rev"]
+            self.assertIsNotNone(re.fullmatch(r"v[0-9]+(?:\.[0-9]+){2}", revision))
+            self.assertEqual(revisions.setdefault(repository["repo"], revision), revision)
+        self.assertEqual(
+            set(revisions),
+            {
+                "https://github.com/pre-commit/pre-commit-hooks",
+                "https://github.com/gitleaks/gitleaks",
+                "https://github.com/zizmorcore/zizmor-pre-commit",
+            },
+        )
+
     def test_both_ruff_hooks_run_without_the_cache(self):
         entries = {
             hook["id"]: hook["entry"]

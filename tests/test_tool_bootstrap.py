@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import subprocess
 import sys
 import unittest
@@ -11,6 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import yaml
+
+from fakes import bootstrap_roots
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,6 +34,7 @@ class ToolBootstrapTest(unittest.TestCase):
         wrong_executable=False,
         missing_interpreter=False,
         wrong_interpreter=False,
+        requirements=None,
     ):
         with TemporaryDirectory() as directory:
             home = Path(directory)
@@ -51,9 +53,21 @@ class ToolBootstrapTest(unittest.TestCase):
             if wrong_interpreter:
                 (environment / "pyvenv.cfg").unlink()
             path = str(home / "bin") if not wrong_executable else "/usr/bin"
+            action = home / ".github/actions/setup"
+            action.mkdir(parents=True)
+            (home / "container").mkdir()
+            source = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
+            (home / "container/pdm-bootstrap-requirements.txt").write_text(
+                source if requirements is None else requirements
+            )
             return subprocess.run(  # noqa: S603 - the actual repository-owned guard in an isolated environment.
                 ["/bin/bash", "-euo", "pipefail", "-c", self.guard()],
-                env=os.environ | {"PDM_TOOL_HOME": str(home), "PATH": path + ":/usr/bin:/bin"},
+                env=os.environ
+                | {
+                    "PDM_TOOL_HOME": str(home),
+                    "PATH": path + ":/usr/bin:/bin",
+                    "GITHUB_ACTION_PATH": str(action),
+                },
                 capture_output=True,
                 text=True,
                 check=False,
@@ -61,21 +75,36 @@ class ToolBootstrapTest(unittest.TestCase):
             )
 
     def supported(self):
-        return {"pdm": "2.29.8", "hishel": "2.0.0", "unearth": "0.19.0", "virtualenv": "21.15.2"}
+        return bootstrap_roots()
 
     def test_supported_tool_reports_the_complete_actual_inventory(self):
         result = self.execute(self.supported() | {"pip": "26.2.2"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             json.loads(result.stdout),
-            [
-                ["hishel", "2.0.0"],
-                ["pdm", "2.29.8"],
-                ["pip", "26.2.2"],
-                ["unearth", "0.19.0"],
-                ["virtualenv", "21.15.2"],
-            ],
+            sorted([name, value] for name, value in (self.supported() | {"pip": "26.2.2"}).items()),
         )
+
+    def test_guard_accepts_an_updated_root_only_at_the_requirements_version(self):
+        source = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
+        current = self.supported()["pdm"]
+        updated = source.replace(f"pdm=={current} ", "pdm==99.1.0 ")
+        result = self.execute(self.supported() | {"pdm": "99.1.0"}, requirements=updated)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        old = self.execute(self.supported(), requirements=updated)
+        self.assertEqual((old.returncode, old.stderr), (1, "Unsupported PDM tool distribution\n"))
+
+    def test_duplicate_or_malformed_requirement_cannot_authorize_a_tool(self):
+        source = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
+        for extra in (
+            "pdm==99.1.0 --hash=sha256:" + "a" * 64 + "\n",
+            "other>=1 --hash=sha256:" + "a" * 64 + "\n",
+        ):
+            with self.subTest(extra=extra):
+                result = self.execute(self.supported(), requirements=source + extra)
+                self.assertEqual(
+                    (result.returncode, result.stderr), (1, "Invalid PDM bootstrap requirements\n")
+                )
 
     def test_vulnerable_or_incompatible_distribution_fails_before_installation(self):
         for name, value in (
@@ -178,7 +207,7 @@ class BootstrapPipEvidenceTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
 
-BOOTSTRAP_ROOTS = {"pdm": "2.29.8", "hishel": "2.0.0", "unearth": "0.19.0", "virtualenv": "21.15.2"}
+BOOTSTRAP_ROOTS = ("pdm", "hishel", "unearth", "virtualenv")
 
 
 class BootstrapRequirementsTest(unittest.TestCase):
@@ -189,22 +218,34 @@ class BootstrapRequirementsTest(unittest.TestCase):
         return [" ".join(line.split()) for line in lines]
 
     def test_the_four_roots_equal_every_pin_the_bootstrap_is_checked_against(self):
-        pins = {}
-        for line in self.requirements():
-            name, _, rest = line.partition("==")
-            pins[name] = rest.split()[0]
-        self.assertEqual({name: pins.get(name) for name in BOOTSTRAP_ROOTS}, BOOTSTRAP_ROOTS)
-        setup = (ROOT / ".github/actions/setup/action.yml").read_text()
-        guard = dict(re.findall(r'"(\w+)": "([\d.]+)"', setup))
-        self.assertEqual(guard, BOOTSTRAP_ROOTS)
-        local = (ROOT / ".github/workflows/local-run.yml").read_text()
-        installed = re.findall(r"--with '(\w+)==([\d.]+)'", local) + re.findall(
-            r"'(pdm)==([\d.]+)'", local
+        self.assertEqual(tuple(bootstrap_roots()), BOOTSTRAP_ROOTS)
+        # This is the Linux route's root-only input, not the platform-specific wheel closure.
+        command = (
+            "sed -En '/^(pdm|hishel|unearth|virtualenv)==/s/ .*//p' "
+            + "container/pdm-bootstrap-requirements.txt"
         )
-        self.assertEqual(dict(installed), BOOTSTRAP_ROOTS)
+        result = subprocess.run(  # noqa: S603 - the fixed root extractor in this checkout.
+            [
+                "/bin/bash",
+                "-euo",
+                "pipefail",
+                "-c",
+                command,
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(
+            sorted(result.stdout.splitlines()),
+            sorted(f"{name}=={value}" for name, value in bootstrap_roots().items()),
+        )
 
     def test_every_requirement_is_an_exact_pin_with_only_sha256_hashes(self):
         lines = self.requirements()
+        names = [line.partition("==")[0] for line in lines]
+        self.assertEqual(len(set(names)), len(names))
         self.assertGreater(len(lines), len(BOOTSTRAP_ROOTS))
         for line in lines:
             with self.subTest(line=line.split()[0]):

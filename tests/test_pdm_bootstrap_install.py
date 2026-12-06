@@ -11,9 +11,10 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+from fakes import bootstrap_roots
+
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())
-VERSIONS = {"pdm": "2.29.8", "hishel": "2.0.0", "unearth": "0.19.0", "virtualenv": "21.15.2"}
 INSTALL = "Install PDM from hashed requirements"
 PDM_SCRIPT = "import sys\nsys.stdout.write('PDM, version {version}\\n')\n"
 
@@ -47,7 +48,7 @@ def write_wheel(directory, name, version, requires=(), scripts=None):
 
 def requirement_lines(wheelhouse, *, pdm_requires=(), tamper=False):
     lines = []
-    for name, version in VERSIONS.items():
+    for name, version in bootstrap_roots().items():
         requires = pdm_requires if name == "pdm" else ()
         wheel = write_wheel(wheelhouse, name, version, requires, name == "pdm")
         digest = "0" * 64 if tamper and name == "unearth" else sha256(wheel)
@@ -98,11 +99,15 @@ class BootstrapInstallTest(unittest.TestCase):
             result = self.bash(step(INSTALL)["run"], environment)
             published = Path(environment["GITHUB_PATH"]).read_text().splitlines()
             home = root / "temp/pdm-tool"
-            guard = self.guard(home, published) if result.returncode == 0 else None
+            guard = self.guard(home, published, root) if result.returncode == 0 else None
             return result, guard, published, (home / "bin/pdm").exists()
 
-    def guard(self, home, published):
-        environment = {"PDM_TOOL_HOME": str(home), "PATH": f"{published[0]}:/usr/bin:/bin"}
+    def guard(self, home, published, root):
+        environment = {
+            "PDM_TOOL_HOME": str(home),
+            "PATH": f"{published[0]}:/usr/bin:/bin",
+            "GITHUB_ACTION_PATH": str(root / ".github/actions/setup"),
+        }
         return self.bash(step("Verify PDM tool environment")["run"], environment)
 
     def bash(self, script, environment):

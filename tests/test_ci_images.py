@@ -1,6 +1,7 @@
 """Image selection fails safe on the event's actual Git change set."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,70 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ImageWorkflowTest(unittest.TestCase):
+    def test_scanner_consumers_keep_exact_commands_and_read_one_full_image_pin(self):
+        pin = (ROOT / "container/trivy-image.txt").read_text()
+        self.assertIsNotNone(re.fullmatch(r"docker\.io/aquasec/trivy@sha256:[a-f0-9]{64}\n", pin))
+        action = yaml.safe_load((ROOT / ".github/actions/image/action.yml").read_text())
+        scan = [
+            step
+            for step in action["runs"]["steps"]
+            if step.get("name") == "Produce complete vulnerability report and SBOM"
+        ]
+        self.assertEqual(
+            scan,
+            [
+                {
+                    "name": "Produce complete vulnerability report and SBOM",
+                    "shell": "bash",
+                    "run": 'trivy="$(cat container/trivy-image.txt)"\n'
+                    'docker run --rm -v "$PWD/tmp/image:/evidence" '
+                    '-v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image '
+                    "--input /evidence/image.tar --scanners vuln --format json "
+                    "--output /evidence/scan.json\n"
+                    'docker run --rm -v "$PWD/tmp/image:/evidence" '
+                    '-v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image '
+                    "--input /evidence/image.tar --format cyclonedx "
+                    "--output /evidence/sbom.cdx.json\n",
+                }
+            ],
+        )
+        ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        companions = [
+            step
+            for step in ci["jobs"]["companions"]["steps"]
+            if step.get("name") == "Scan every companion and retain SBOMs"
+        ]
+        self.assertEqual(
+            companions,
+            [
+                {
+                    "name": "Scan every companion and retain SBOMs",
+                    "env": {
+                        "ENFORCE": "${{ github.event_name != 'pull_request' || "
+                        "needs.changes.outputs.dependencies != 'false' }}"
+                    },
+                    "run": "mkdir -p tmp/companion-security\n"
+                    'trivy="$(cat container/trivy-image.txt)"\n'
+                    "for image in docs admin; do\n"
+                    '  docker save --output "tmp/companion-security/$image.tar" '
+                    '"nci-si-$image:local"\n'
+                    '  docker run --rm -v "$PWD/tmp/companion-security:/evidence" '
+                    '-v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image '
+                    '--input "/evidence/$image.tar" --scanners vuln --format json '
+                    '--output "/evidence/$image-scan.json"\n'
+                    '  docker run --rm -v "$PWD/tmp/companion-security:/evidence" '
+                    '-v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image '
+                    '--input "/evidence/$image.tar" --format cyclonedx '
+                    '--output "/evidence/$image-sbom.cdx.json"\n'
+                    "done\n"
+                    "pdm run python scripts/image_scan.py tmp/companion-security/docs-scan.json "
+                    '--enforce "$ENFORCE"\n'
+                    "pdm run python scripts/image_scan.py tmp/companion-security/admin-scan.json "
+                    '--enforce "$ENFORCE"\n',
+                }
+            ],
+        )
+
     def test_selection_publishes_one_dependency_flag_alongside_existing_image_decisions(self):
         jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
         self.assertEqual(
