@@ -3,7 +3,7 @@
 # It is independent of pdm.lock. Edit it only by the recipe below; re-resolving on a later date
 # can yield different dependency versions, which the five-day age check (scripts/dependency_age.py) covers.
 #
-# Resolved 2026-12-05 with PDM 2.29.8 on CPython 3.14.10 (pip 26.2.2, which honours
+# Resolved 2026-12-06 with PDM 2.29.8 on CPython 3.14.10 (pip 26.3, which honours
 # PIP_UPLOADED_PRIOR_TO), `--exclude-newer 5d`. The resolver venv is seeded from the four roots under
 # the same five-day cutoff, not from this file: its hashes are Linux x86_64 wheels and do not install
 # on macOS.
@@ -105,5 +105,5 @@ unearth==0.19.0 \
     --hash=sha256:f12c65341303ece9bee986db35ac8aa0d17df4fa000c728a76c8c3798b1f4cf1
 urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
-virtualenv==21.15.2 \
-    --hash=sha256:fb8c62c7c328e0238061c721068f06b7bc6bd10f7a0f5987195cef1008837ee6
+virtualenv==21.15.14 \
+    --hash=sha256:816503d7826a2269abc03f7f0dd48ffd3b63db1958a7a3cbeea5a70dd7fe0ff1
