@@ -304,65 +304,6 @@ class MutationOperatorsTest(unittest.TestCase):
                     self.assertEqual(mutant.qualname, "outer.inner")
                     self.assertTrue(changed.startswith(b"# \xc3\xa9\ndef outer():"))
 
-    def test_ci_runs_pr_mutation_on_every_pull_request_to_main(self):
-        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-        self.assertEqual(
-            workflow["jobs"]["mutation"],
-            {
-                "name": "mutation (diff)",
-                "if": "github.event_name == 'pull_request' && github.base_ref == 'main'",
-                "permissions": {"contents": "read"},
-                "runs-on": "ubuntu-24.04",
-                "timeout-minutes": 300,
-                "strategy": {"fail-fast": False, "matrix": {"shard": [1, 2, 3, 4, 5, 6]}},
-                "needs": ["test", "unit-coverage", "selftest", "coverage", "acceptance"],
-                "steps": [
-                    {
-                        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-                        "with": {
-                            "fetch-depth": 0,
-                            "persist-credentials": False,
-                        },
-                    },
-                    {"uses": "$/.github/actions/setup"},
-                    {
-                        "uses": (
-                            "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
-                        ),
-                        "with": {
-                            "pattern": "mutation-coverage-${{ github.sha }}-*",
-                            "path": "tmp/mutation-coverage",
-                        },
-                    },
-                    {
-                        "name": "Mutate every changed Python site",
-                        "env": {
-                            "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
-                            "HEAD_SHA": "${{ github.sha }}",
-                            "SHARD": "${{ matrix.shard }}/6",
-                        },
-                        "run": (
-                            'pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" '
-                            '--shard "$SHARD" -n 2 --coverage-dir tmp/mutation-coverage'
-                        ),
-                    },
-                    {
-                        "name": "Retain raw mutation results",
-                        "if": "always()",
-                        "uses": (
-                            "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
-                        ),
-                        "with": {
-                            "name": "mutation-results-${{ github.sha }}-${{ matrix.shard }}",
-                            "path": "tmp/mutation-runs/",
-                            "if-no-files-found": "warn",
-                            "retention-days": 30,
-                        },
-                    },
-                ],
-            },
-        )
-
     def test_fixed_operators_change_only_valid_utf8_source_and_are_killed_by_real_assertions(self):
         source = (
             "events = []\n"

@@ -12,7 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
-ALLOWED_SKIPS = ("mutation", "image", "companions", "coverage-badges")
+ALLOWED_SKIPS = ("image", "companions", "coverage-badges")
 CONTEXTS = {
     "required": "CI",
     "conventional commit subject": "PR title",
@@ -80,6 +80,11 @@ class RequiredCommandTest(unittest.TestCase):
         result = self.run_gate({"changes": {"result": "failure"}, "image": {"result": "skipped"}})
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("changes", result.stderr)
+
+    def test_retired_mutation_job_is_not_an_allowed_skip(self):
+        result = self.run_gate({"mutation": {"result": "skipped"}})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("mutation", result.stderr)
 
     def test_only_declared_conditional_jobs_can_skip_across_the_whole_ci_graph(self):
         for name in set(workflow("ci")["jobs"]) - {"required"}:

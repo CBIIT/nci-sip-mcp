@@ -74,7 +74,6 @@ class BadgeTokenBoundaryTest(unittest.TestCase):
             - {
                 "selftest",
                 "coverage-badges",
-                "mutation",
                 "required",
                 "pages-package",
                 "pages-deploy",
