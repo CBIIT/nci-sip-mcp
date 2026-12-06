@@ -204,7 +204,7 @@ class MutationCliContractsTest(unittest.TestCase):
                     self.assertTrue(wait_for(marker.exists), (root / "controller.log").read_text())
                     owned = json.loads(marker.read_text())
                     self.assertNotEqual(owned["group"], os.getpgrp())
-                    self.assertEqual(owned["pid"], owned["group"])
+                    self.assertEqual(os.getpgid(owned["pid"]), owned["group"])
                     controller.send_signal(signal.SIGTERM)
                     controller.wait(timeout=30)
                     self.assertTrue(wait_for(lambda: not running(owned["pid"])))
@@ -1621,7 +1621,7 @@ class MutationEvidenceContractsTest(unittest.TestCase):
                 },
             )
 
-    def test_unit_baseline_is_serial_and_other_baselines_use_explicit_workers(self):
+    def test_all_baselines_use_four_explicit_workers(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             project(root, "def answer():\n    return True\n")
@@ -1638,24 +1638,14 @@ class MutationEvidenceContractsTest(unittest.TestCase):
             (root / "acceptance/conftest.py").write_text(
                 plugin + "def pytest_addoption(parser):\n    parser.addoption('--report')\n"
             )
-            for domain, cwd, expected in (
-                ("unit", root, {"controller": {"worker": False, "count": 0}}),
-                (
-                    "selftest",
-                    root / "acceptance",
-                    {
-                        "controller": {"worker": False, "count": 4},
-                        **{f"gw{i}": {"worker": True, "count": None} for i in range(4)},
-                    },
-                ),
-                (
-                    "fixture",
-                    root / "acceptance",
-                    {
-                        "controller": {"worker": False, "count": 4},
-                        **{f"gw{i}": {"worker": True, "count": None} for i in range(4)},
-                    },
-                ),
+            expected = {
+                "controller": {"worker": False, "count": 4},
+                **{f"gw{i}": {"worker": True, "count": None} for i in range(4)},
+            }
+            for domain, cwd in (
+                ("unit", root),
+                ("selftest", root / "acceptance"),
+                ("fixture", root / "acceptance"),
             ):
                 with self.subTest(domain=domain):
                     for path in cwd.glob("worker-*.json"):
@@ -2291,13 +2281,25 @@ class MutationEvidenceContractsTest(unittest.TestCase):
 
     def test_baseline_failure_names_the_domain_and_cannot_become_a_successful_map(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             project(root, "def answer():\n    return True\n", "assert False")
             failed, _ = runner.run_domain(root, "unit", [], 30, baseline=True)
             self.assertEqual(failed["outcome"], "INFRA", failed)
             self.assertEqual(
                 set(failed),
-                {"outcome", "node", "phase", "kind", "domain", "log", "elapsed_seconds"},
+                {"outcome", "status", "failures", "domain", "log", "elapsed_seconds"},
+            )
+            self.assertEqual(failed["status"], 2)
+            self.assertEqual(
+                failed["failures"],
+                [
+                    {
+                        "node": "tests/test_example.py::test_value",
+                        "phase": "call",
+                        "outcome": "failed",
+                        "assertion": True,
+                    }
+                ],
             )
             with self.assertRaisesRegex(ValueError, "Baseline unit failed:.*INFRA"):
                 runner.baseline(root, 30)

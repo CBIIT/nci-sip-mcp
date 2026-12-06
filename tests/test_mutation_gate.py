@@ -1321,7 +1321,8 @@ class MutationExecutionTest(unittest.TestCase):
             unrelated = "tests/test_example.py::test_unrelated"
             self.assertCountEqual(
                 json_lines(launches),
-                [[incidental, consumer, unrelated], [incidental, consumer], [consumer], [consumer]],
+                [[incidental, consumer, unrelated]] * 4
+                + [[incidental, consumer], [consumer], [consumer]],
             )
 
     def test_prepared_fixture_stdio_rpc_reaches_source_with_honest_setup_fallback(self):
