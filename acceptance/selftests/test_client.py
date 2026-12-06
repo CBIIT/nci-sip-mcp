@@ -9,7 +9,6 @@ import pytest
 from mcp.shared.exceptions import MCPError
 
 import conftest
-from conftest import STAND_IN, unreachable_port
 from nci_sip_acceptance import client
 from nci_sip_acceptance.client import (
     AUTHORIZATION_VARIABLE,
@@ -63,7 +62,13 @@ def test_standalone_harness_collects_without_server(compliant, monkeypatch, remo
             monkeypatch.delenv(PREPARE_VARIABLE)
             monkeypatch.setenv(URL_VARIABLE, endpoint.url + "/mcp")
         result = compliant.runpytest_subprocess(
-            "tests/test_protocol.py", "--collect-only", "-q", "-p", "without_server", "-p", STAND_IN
+            "tests/test_protocol.py",
+            "--collect-only",
+            "-q",
+            "-p",
+            "without_server",
+            "-p",
+            conftest.STAND_IN,
         )
         assert endpoint.log() == []
     assert (compliant.path / "core-availability").read_text() == "absent"
@@ -418,7 +423,7 @@ def test_the_operator_sets_the_fixture_mode_and_every_upstream_on_a_remote_serve
 
 
 def test_waiting_for_an_endpoint_that_does_not_answer_ends_with_the_time_given():
-    with unreachable_port() as port:
+    with conftest.unreachable_port() as port:
         url = f"http://127.0.0.1:{port}/mcp"
 
         assert wait_for_endpoint(url, None, 0.2) == "nothing within 0.2 s"
@@ -430,7 +435,7 @@ def test_an_unreachable_endpoint_releases_its_socket_after_success_or_failure(mo
     monkeypatch.setattr(conftest.socket, "socket", lambda: reserved)
 
     ending = pytest.raises(RuntimeError, match="check stopped") if stop else nullcontext()
-    with ending, unreachable_port():
+    with ending, conftest.unreachable_port():
         assert reserved.fileno() != -1
         if stop:
             raise RuntimeError("check stopped")

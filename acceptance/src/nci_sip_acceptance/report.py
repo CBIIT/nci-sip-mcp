@@ -561,8 +561,10 @@ def render(
         f"Run modes: {modes}.",
         *_environment_lines(live_environment),
         "",
-        "| Tool | Group | Outcome | Tests passed / failed / no fixture / not run "
-        "| Upstream limitation |",
+        (
+            "| Tool | Group | Outcome | Tests passed / failed / no fixture / not run "
+            "| Upstream limitation |"
+        ),
         "|---|---|---|---|---|",
     ]
     lines += [_row(name, row, *combined[name]) for name, row in report["tools"].items()]

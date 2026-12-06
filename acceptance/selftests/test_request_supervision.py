@@ -24,9 +24,15 @@ from types import SimpleNamespace
 
 import pytest
 
-import nci_sip_acceptance
 import nci_sip_mcp
-from nci_sip_acceptance import request_budget, request_children, request_supervision
+from nci_sip_acceptance import (
+    __file__ as acceptance_file,
+)
+from nci_sip_acceptance import (
+    request_budget,
+    request_children,
+    request_supervision,
+)
 from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
 from nci_sip_mcp.http_client import RequestPolicyError
 
@@ -113,6 +119,7 @@ def kill_pending_owned_worker(child):
         if child.poll() is None:
             child.kill()
     except ProcessLookupError:
+        # The worker may disappear between poll() and kill(); no signal is then needed.
         pass
     except BaseException as error:  # noqa: BLE001 - return teardown failures without masking setup.
         return [error]
@@ -546,9 +553,7 @@ def test_registered_short_worker_is_reaped_and_streams_closed(tmp_path):
     destination = tmp_path / "child.json"
     descriptor = tmp_path / "descriptor.json"
     descriptor.write_text(json.dumps(owner.run.descriptor.to_record()))
-    roots = [
-        str(Path(package.__file__).parents[1]) for package in (nci_sip_acceptance, nci_sip_mcp)
-    ]
+    roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
     script = (
         "import sys,json; from pathlib import Path; "
         "sys.path[:0]=sys.argv[1:3]; import nci_sip_acceptance,nci_sip_mcp; "
@@ -586,7 +591,7 @@ def test_registered_short_worker_is_reaped_and_streams_closed(tmp_path):
         assert child.stdin.closed and child.stdout.closed and child.stderr.closed
     assert json.loads(destination.read_text()) == [
         sys.executable,
-        nci_sip_acceptance.__file__,
+        acceptance_file,
         nci_sip_mcp.__file__,
     ]
     assert json.loads((owner.run.directory / "summary.json").read_text())["state"] == "completed"
@@ -596,9 +601,7 @@ def test_zero_exit_worker_with_pending_read_refuses_live_admission(tmp_path, mon
     owner = supervisor(tmp_path)
     descriptor = tmp_path / "descriptor.json"
     descriptor.write_text(json.dumps(owner.run.descriptor.to_record()))
-    roots = [
-        str(Path(package.__file__).parents[1]) for package in (nci_sip_acceptance, nci_sip_mcp)
-    ]
+    roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
     script = (
         "import sys,json,os; from pathlib import Path; sys.path[:0]=sys.argv[1:3]; "
         "sys.stdin.buffer.read(1); "
@@ -640,6 +643,7 @@ def test_zero_exit_worker_with_pending_read_refuses_live_admission(tmp_path, mon
                 with owner.run.logical(authorization().grants[0]):
                     admitted = True
             except RequestPolicyError:
+                # Expected refusal: the assertions below check admission and budget state.
                 pass
             assert admitted is False
             snapshot = owner.run.snapshot()
@@ -1234,9 +1238,7 @@ def test_closed_constructor_cannot_overwrite_completed_summary(tmp_path):
 @pytest.mark.parametrize("owner_state", ["paused", "lost"])
 def test_actual_controller_loss_refuses_attached_participant(tmp_path, owner_state):
     descriptor = tmp_path / "controller.json"
-    roots = [
-        str(Path(package.__file__).parents[1]) for package in (nci_sip_acceptance, nci_sip_mcp)
-    ]
+    roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
     script = """
 import sys,json
 from pathlib import Path

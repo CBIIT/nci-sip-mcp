@@ -5,7 +5,6 @@ import json
 import logging
 import sqlite3
 import tempfile
-import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
@@ -45,7 +44,7 @@ def digest(value):
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-class AuditRecordTest(unittest.TestCase):
+class AuditRecordTest(TestCase):
     def test_nonfinite_numbers_are_strings_in_nested_audit_values(self):
         value = {"numbers": [float("inf"), float("-inf"), float("nan"), 1.5]}
         self.assertEqual(json.loads(compact(value)), {"numbers": ["inf", "-inf", "nan", 1.5]})
@@ -699,7 +698,7 @@ class IndexStorageProtocolTest(ServerFixture):
         self.assertNotIn("not a database", stream.getvalue())
 
 
-class AuditDiagnosticPrivacyTest(unittest.TestCase):
+class AuditDiagnosticPrivacyTest(TestCase):
     def test_request_and_retry_diagnostics_hash_each_original_value(self):
         client = EVSClient(
             "https://example.invalid", retry_backoff_seconds=0, user_agent=product_user_agent()
