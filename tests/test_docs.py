@@ -895,7 +895,7 @@ class DocumentationTest(unittest.TestCase):
             "NIH VPN",
             "run policy",
             "Acceptance(live) stays disabled",
-            "last recorded 401 on 2026-11-24",
+            "last recorded 401 on 2026-12-05",
             "cause is not inferred",
         ):
             with self.subTest(statement=statement):

@@ -16,6 +16,9 @@ below). The caDSR credential is issued for staging only and its protected access
 (last recorded 401, #383; a 25 November collaborator MCP run returned staging CDE Match matches for three observations with credential identity unknown, #383 7176019142), so CDE Match and the lists-of-values API are tested against
 fixtures crafted from the published contracts; the data element API, vmMatch and
 Form API 2.0 are anonymous and may be tested live.
+On 2 December 2026 a collaborator's MCP run recorded five staging CDE Match, five vmMatch
+and two Form API OK observations; its server version and credential identity are unknown,
+and it records no lists-of-values call ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
 The ordered delivery queue is in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649).
 `docs/functional-status.md` gives dated functional status and evidence, linked from README.md;
 QUICKSTART.md holds the usage details.

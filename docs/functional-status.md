@@ -25,6 +25,13 @@ not an MCP acceptance run, and access is unverified. The earlier 23 November rec
 
 ## What the evidence covers
 
+On 2 December 2026 a collaborator's MCP run recorded 198 observation rows across 51 use cases:
+139 OK, 14 PAGED, 18 PARTIAL, 3 EMPTY, 16 GAP, 4 GAP_CONFIRMED and 4 ERROR
+([recomputed counts and limits](upstream/collaborator-2026-12-02.md)). Five OK observations cite
+staging CDE Match, five cite vmMatch and two cite Form API; these groups overlap. Server version
+and credential identity are unknown, and no lists-of-values call is recorded. These are the
+collaborator runner's labels, not native acceptance outcomes or a new acceptance verdict.
+
 | Evidence | Source and time | Result and limits |
 |---|---|---|
 | Full MCP fixture acceptance | Main CI [43244797057](https://github.com/CBIIT/nci-sip-mcp/actions/runs/43244797057), source `52521535f34c28288b3b6615d0bea33548f8af88`; artifact created 2026-11-12T15:15:43Z | 1,005 passed, 0 failed/skipped, selected = finished = 1,005, no worker crashes or failed/unrun gates. Every node/outcome matches that source's expected file. Artifact creation is not the test start time. |
