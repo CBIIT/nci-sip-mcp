@@ -40,7 +40,12 @@ def run_gate(kind, content, exit_code=0, enforce=False, output=False, broken=Non
             report.write_text(content if isinstance(content, str) else json.dumps(content))
         blocked = root / "blocked"
         blocked.mkdir()
-        output_paths = {"output": str(blocked), "missing-output": ""}
+        environment = os.environ | {
+            "GITHUB_STEP_SUMMARY": str(blocked if broken == "summary" else summary),
+            "GITHUB_OUTPUT": {"output": str(blocked)}.get(broken, str(written)),
+        }
+        if broken == "missing-output":
+            environment.pop("GITHUB_OUTPUT", None)
         argv = [
             sys.executable,
             "-m",
@@ -57,11 +62,7 @@ def run_gate(kind, content, exit_code=0, enforce=False, output=False, broken=Non
         result = subprocess.run(  # noqa: S603 - real gate and fixed local report files
             argv,
             cwd=ROOT,
-            env=os.environ
-            | {
-                "GITHUB_STEP_SUMMARY": str(blocked if broken == "summary" else summary),
-                "GITHUB_OUTPUT": output_paths.get(broken, str(written)),
-            },
+            env=environment,
             capture_output=True,
             text=True,
             timeout=10,

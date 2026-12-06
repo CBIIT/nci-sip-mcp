@@ -25,6 +25,7 @@ class ContainerGateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "scan.json"
             summary = Path(directory) / "summary.md"
+            output = Path(directory) / "outputs"
             report.write_text(
                 json.dumps(
                     {
@@ -45,7 +46,8 @@ class ContainerGateTest(unittest.TestCase):
             )
             result = subprocess.run(  # noqa: S603 - real gate and fixed, offline scan report
                 [sys.executable, image_scan.__file__, str(report), "--enforce", "false"],
-                env=os.environ | {"GITHUB_STEP_SUMMARY": str(summary)},
+                env=os.environ
+                | {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output)},
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -55,6 +57,7 @@ class ContainerGateTest(unittest.TestCase):
             self.assertIn("::warning::", result.stdout)
             self.assertIn("publishing is blocked", result.stdout)
             self.assertIn("publishing is blocked", summary.read_text())
+            self.assertFalse(output.exists(), "Image scans must not publish Pages verdict outputs")
 
     def test_report_only_scans_still_refuse_missing_or_malformed_evidence(self):
         reports = (
