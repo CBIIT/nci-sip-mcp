@@ -4,7 +4,7 @@ The server uses deterministic tools and workflows. It has no internal generative
 planner or generated SPARQL/SQL. Semantic search can use an embedding model; that is
 retrieval, not answer generation. An external MCP client may supply its own LLM.
 
-[#179](https://github.com/CBIIT/nci-si-mcp/issues/179)
+[#179](https://github.com/CBIIT/nci-sip-mcp/issues/179)
 investigates the Semantic Infrastructure (SI) team's orchestration proposal without presuming that a server-side
 planner improves on the existing workflows.
 
@@ -104,7 +104,7 @@ Actual-model evaluation still needs approved provider/model revision, full-trans
 data/retention/region/training policy, egress and spend. Live caDSR validation still
 needs credentials. Domain review, natural-language answer support and paired candidate
 evidence remain unmeasured. Following the 8 October 2026 deferral,
-[#180](https://github.com/CBIIT/nci-si-mcp/issues/180) was closed as not planned: no unmet client
+[#180](https://github.com/CBIIT/nci-sip-mcp/issues/180) was closed as not planned: no unmet client
 need justifies server-side generation. Reopening requires a demonstrated need clients cannot
 meet and an approved A9.2 amendment. The
 [research strategy](deferred-capabilities.md) defines evidence for reconsideration; this report

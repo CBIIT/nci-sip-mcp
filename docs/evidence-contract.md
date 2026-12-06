@@ -1,7 +1,7 @@
 # Validation run evidence
 
 The [Phase 7 companion plan](portal-plan.md), issue
-[#191](https://github.com/CBIIT/nci-si-mcp/issues/191), changes no MCP record or tool.
+[#191](https://github.com/CBIIT/nci-sip-mcp/issues/191), changes no MCP record or tool.
 
 All local features work for repository users without application login. Public engineering CI
 remains public. Only UAT/PROD administrative instances require platform authentication and

@@ -35,7 +35,7 @@ against the chosen runtime before generating a client or configuring its trust b
 The direct reference is this repository's `6b8e911d8885d1398efbb850ae0667be9f34fa47`
 milestone commit, its locked MCP SDK 2.2.0 and 964 fixture acceptance cases. Its supported
 protocol evidence includes 2026-07-28 and 2025-11-25. Fixture-backed caDSR behavior remains
-distinct from live credentialed validation. [#186](https://github.com/CBIIT/nci-si-mcp/pull/186)
+distinct from live credentialed validation. [#186](https://github.com/CBIIT/nci-sip-mcp/pull/186)
 records passing direct-server CI, including HTTP fixture acceptance.
 
 ## Compatibility matrix

@@ -62,7 +62,7 @@ are fixed on the active branch; these checks do not certify the complete deploye
 ### Repository verification, 8 October 2026
 
 The packaging checks ran on PR #206 head `30662ecd379c1013f9dfb02f3b76b7ce26c3e655`;
-[CI run 37846044387](https://github.com/CBIIT/nci-si-mcp/actions/runs/37846044387)
+[CI run 37846044387](https://github.com/CBIIT/nci-sip-mcp/actions/runs/37846044387)
 passed both container jobs and all test/quality jobs. Both companion scans reported zero
 findings at every severity on that run. Source at the start of #196 is milestone merge
 `064a901`; the typography/navigation changes below are part of #196, whose PR records the
