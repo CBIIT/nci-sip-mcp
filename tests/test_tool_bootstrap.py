@@ -12,6 +12,8 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+from test_pin_contract import bootstrap_roots
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -33,6 +35,7 @@ class ToolBootstrapTest(unittest.TestCase):
         wrong_executable=False,
         missing_interpreter=False,
         wrong_interpreter=False,
+        requirements=None,
     ):
         with TemporaryDirectory() as directory:
             home = Path(directory)
@@ -51,9 +54,21 @@ class ToolBootstrapTest(unittest.TestCase):
             if wrong_interpreter:
                 (environment / "pyvenv.cfg").unlink()
             path = str(home / "bin") if not wrong_executable else "/usr/bin"
+            action = home / ".github/actions/setup"
+            action.mkdir(parents=True)
+            (home / "container").mkdir()
+            source = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
+            (home / "container/pdm-bootstrap-requirements.txt").write_text(
+                source if requirements is None else requirements
+            )
             return subprocess.run(  # noqa: S603 - the actual repository-owned guard in an isolated environment.
                 ["/bin/bash", "-euo", "pipefail", "-c", self.guard()],
-                env=os.environ | {"PDM_TOOL_HOME": str(home), "PATH": path + ":/usr/bin:/bin"},
+                env=os.environ
+                | {
+                    "PDM_TOOL_HOME": str(home),
+                    "PATH": path + ":/usr/bin:/bin",
+                    "GITHUB_ACTION_PATH": str(action),
+                },
                 capture_output=True,
                 text=True,
                 check=False,
@@ -61,7 +76,7 @@ class ToolBootstrapTest(unittest.TestCase):
             )
 
     def supported(self):
-        return {"pdm": "2.29.8", "hishel": "2.0.0", "unearth": "0.19.0", "virtualenv": "21.15.2"}
+        return bootstrap_roots()
 
     def test_supported_tool_reports_the_complete_actual_inventory(self):
         result = self.execute(self.supported() | {"pip": "26.2.2"})
@@ -76,6 +91,27 @@ class ToolBootstrapTest(unittest.TestCase):
                 ["virtualenv", "21.15.2"],
             ],
         )
+
+    def test_guard_accepts_an_updated_root_only_at_the_requirements_version(self):
+        source = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
+        current = self.supported()["pdm"]
+        updated = source.replace(f"pdm=={current} ", "pdm==99.1.0 ")
+        result = self.execute(self.supported() | {"pdm": "99.1.0"}, requirements=updated)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        old = self.execute(self.supported(), requirements=updated)
+        self.assertEqual((old.returncode, old.stderr), (1, "Unsupported PDM tool distribution\n"))
+
+    def test_duplicate_or_malformed_requirement_cannot_authorize_a_tool(self):
+        source = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
+        for extra in (
+            "pdm==99.1.0 --hash=sha256:" + "a" * 64 + "\n",
+            "other>=1 --hash=sha256:" + "a" * 64 + "\n",
+        ):
+            with self.subTest(extra=extra):
+                result = self.execute(self.supported(), requirements=source + extra)
+                self.assertEqual(
+                    (result.returncode, result.stderr), (1, "Invalid PDM bootstrap requirements\n")
+                )
 
     def test_vulnerable_or_incompatible_distribution_fails_before_installation(self):
         for name, value in (
