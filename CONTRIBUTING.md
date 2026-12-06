@@ -706,6 +706,45 @@ declared conditions. Their dependencies are also gate inputs, so a failed produc
 the gate. Local run and Local installer remain unrequired because their PR triggers are
 path-filtered. CodeQL is GitHub-managed default setup, not a workflow file in this checkout.
 
+### Applied branch protections
+
+```text
+PR head → required checks + resolved threads + security/secret rules → lane-specific merge
+```
+
+At the PR head, the active default-branch ruleset requires a pull request, resolved review
+threads and an up-to-date branch. Read-only readback on 6 December 2026
+(`gh api repos/CBIIT/nci-sip-mcp/rulesets/24348347` and
+`gh api repos/CBIIT/nci-sip-mcp/rules/branches/main`) reports
+`strict_required_status_checks_policy: true`, the five contexts above, no bypass actors,
+and protection against branch deletion and non-fast-forward pushes. The base approving-review
+count remains zero; code-owner review, stale-review dismissal and last-push approval remain
+false. The API separately reports `require_extra_approval_for_unattributed_changes: true`;
+the base count is not a claim about that additional condition. This is
+the owner's accepted single-maintainer limitation, not independent review
+([decision](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7288842494)); reassess
+before a production transition or when eligible independent staffing becomes available.
+
+At the required-check step, thread resolution is a separately approved rule. Only strict
+status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint
+`2026-12-04T19:36:14Z`. The owner decided **keep** on 4 December
+([decision](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7417917579)). That record
+says the five PRs #695, #697, #699, #703 and #704 each had a merge base equal to main and needed
+no rebase; it is a dated observation, not a comparative baseline or an automatic rollback.
+The 6 December API readback confirms strict checks remain configured. This documentation
+changes no setting and authorizes no loosening.
+
+At the security/secret step, the same readback reports CodeQL
+`security_alerts_threshold: high_or_higher`, `alerts_threshold: none`, and required resolution
+of provider/custom/generic secret patterns. CodeQL's rule does not cover merge-queue groups
+or Dependabot PRs analyzed by default setup; secret merge protection does not cover AI-detected
+secrets and requires scanning to finish
+([settings receipt and limits](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7289194889)).
+Readback establishes configuration, not an end-to-end blocked-merge experiment. A resolved
+thread is not approval or permission to ignore an open Code Quality remark. The
+[6–13 December delivery trial](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617)
+determines who merges each lane; strict checks still require the branch to be current.
+
 ### Public documentation site
 
 GitHub Pages serves the documentation that CI's `documentation` job built and validated in the
