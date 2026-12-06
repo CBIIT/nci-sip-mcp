@@ -160,7 +160,8 @@ class CaDSRContentTest(CaDSRFixture):
                         {
                             "requested": "known",
                             "source": "cadsr",
-                        },
+                        }
+                        | ({"withheld": ["served"]} if "registryRelease" in echo else {}),
                     )
                     self.assertIn("unavailable", result["error"]["message"])
                     self.assertIn("resolve_registry_release", result["error"]["message"])

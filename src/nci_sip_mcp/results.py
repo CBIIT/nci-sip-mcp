@@ -31,7 +31,7 @@ class ErrorRecord(TypedDict):
     code: ErrorCode
     message: str
     correlationId: str
-    details: NotRequired[dict[str, Any]]
+    details: NotRequired[dict[str, object]]
 
 
 class ErrorResult(TypedDict):

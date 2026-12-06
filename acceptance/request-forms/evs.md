@@ -204,6 +204,70 @@ Every upstream request, whatever its surface and path, gets a closed connection,
 
 429 with `Retry-After` on the release query, then the answer. Crafted, 2 fixtures, for E-7, P-1: back-off honoured and counted.
 
+### `error-details/served-valid`
+
+Three batch concepts name checkable mismatched release versions, with punctuation and numeric-leading spellings. Crafted, 3 fixtures, for X-3, X-15: checkable served versions.
+
+### `error-details/served-invalid`
+
+Three batch concepts name uncheckable release versions, including a URI and a leading underscore. Crafted, 3 fixtures, for X-3, X-15: checkable served versions.
+
+### `error-details/served-empty`
+
+Three batch concepts supply empty release version fields. Crafted, 3 fixtures, for X-3, X-15: checkable served versions.
+
+### `error-details/served-nontext`
+
+Three batch concepts supply null, object and array release version fields. Crafted, 3 fixtures, for X-3, X-15: checkable served versions.
+
+### `error-details/served-absent`
+
+Three batch concepts omit their release version fields. Crafted, 3 fixtures, for X-3, X-15: checkable served versions.
+
+### `error-details/served-partial`
+
+One mismatched version is checkable, one is not, and one matches the requested pin. Crafted, 3 fixtures, for X-3, X-15: checkable served versions.
+
+### `error-details/served-credential`
+
+Three batch versions contain the configured synthetic EVS licence key. Crafted, 3 fixtures, for X-3, X-15: checkable served versions.
+
+### `error-details/retry-absent`
+
+A terminal 429 omits Retry-After; one attempt avoids back-off waits. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
+### `error-details/retry-empty`
+
+A terminal 429 supplies empty Retry-After. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
+### `error-details/retry-invalid`
+
+A terminal 429 supplies prose instead of RFC 9110 Retry-After. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
+### `error-details/retry-ows`
+
+A terminal 429 supplies numeric Retry-After with trailing space and tab. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
+### `error-details/retry-digits`
+
+A terminal 429 supplies numeric Retry-After with leading zeroes. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
+### `error-details/retry-imf`
+
+A terminal 429 supplies the IMF-fixdate HTTP-date form. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
+### `error-details/retry-rfc850`
+
+A terminal 429 supplies the obsolete RFC 850 HTTP-date form. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
+### `error-details/retry-asctime`
+
+A terminal 429 supplies the obsolete asctime HTTP-date form. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
+### `error-details/retry-credential`
+
+A terminal 429 supplies the configured synthetic EVS licence key in Retry-After. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
+
 ### `license/restricted`
 
 403 without the licence key; invented content with it. Recorded. Crafted, 10 fixtures, for A7.5: EVS refuses every request for mdr without the licence key. Crafted, 11 fixtures, for E-7, A7.5: the licence key sent from configuration.

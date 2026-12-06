@@ -77,7 +77,10 @@ def _record(record: dict[str, Any]) -> list[str]:
     ]
     header = [f"### {record['title']}", "", cell(record["about"]), ""]
     table = [*header, "| Field | Content | Rule |", "|---|---|---|", *rows, ""]
-    return [*table, *_detail_keys(record.get("detail_keys", {}))]
+    keys = record.get("detail_keys", {})
+    if common := record.get("common_detail_keys"):
+        keys = {"all codes": common, **keys}
+    return [*table, *_detail_keys(keys)]
 
 
 def _detail_keys(keys: dict[str, dict[str, str]]) -> list[str]:

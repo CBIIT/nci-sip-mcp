@@ -41,7 +41,7 @@ class PinnedClientTest(unittest.TestCase):
     def test_single_and_batch_payloads_fail_closed_on_missing_or_different_version(self):
         client = EVSClient("https://example.invalid", user_agent=product_user_agent())
         for version, details in (
-            (None, {"requested": "26.06e", "source": "evs"}),
+            (None, {"requested": "26.06e", "source": "evs", "withheld": ["served"]}),
             ("different", {"requested": "26.06e", "served": ["different"], "source": "evs"}),
         ):
             raw = concept("C1", version=version)

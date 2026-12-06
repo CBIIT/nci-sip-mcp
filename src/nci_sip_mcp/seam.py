@@ -111,6 +111,7 @@ def _verify_graph_release(graphs: list[GraphIdentity], selected: ReleaseContext)
                 "release, not the failed graph's release; ask the provider to check the graph.",
                 requested=selected.version,
                 source=NCIT_GRAPH,
+                withheld=["served"],
             )
         raise PlatformError(
             "release_mismatch",

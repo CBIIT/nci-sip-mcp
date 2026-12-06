@@ -21,11 +21,13 @@ from nci_sip_mcp.evs import EVSClient, verify_release
 from nci_sip_mcp.permissions import authority_scope
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
+from nci_sip_mcp.validation import ErrorDetailKey
 from test_docs import QUICKSTART, section
 from test_evs_client import FakeResponse
 from test_handlers import NEOPLASM, HandlerTestCase, release
 
 SPEC_KEYS = {code: set(keys) for code, keys in RECORDS["error"]["detail_keys"].items()}
+COMMON_KEYS = set(RECORDS["error"].get("common_detail_keys", {}))
 # Codes not exercised by these raise sites; cursor tests cover cursor_expired separately.
 UNRAISED = {"cursor_expired"}
 
@@ -132,15 +134,18 @@ class DetailKeysTest(HandlerTestCase):
         self.assertEqual(set(sites), set(SPEC_KEYS) - UNRAISED)
         for code, cases in sites.items():
             with self.subTest(code):
-                self.assertTrue(all(keys <= SPEC_KEYS[code] for keys in cases), cases)
-                self.assertEqual(set().union(*cases), SPEC_KEYS[code])
+                self.assertTrue(all(keys <= SPEC_KEYS[code] | COMMON_KEYS for keys in cases), cases)
+                self.assertEqual(set().union(*cases) - COMMON_KEYS, SPEC_KEYS[code])
 
 
 class SpecTest(unittest.TestCase):
     def test_the_specification_names_the_keys_of_every_code(self):
         self.assertEqual(set(SPEC_KEYS), set(get_args(ErrorCode)))
+        self.assertEqual(COMMON_KEYS, {"withheld"})
+        self.assertEqual(set(get_args(ErrorDetailKey)), set().union(*SPEC_KEYS.values()))
 
     def test_quickstart_names_the_same_keys_as_the_specification(self):
+        self.assertIn("`details.withheld`", section(QUICKSTART, "Errors"))
         rows = {
             re.match(r"\| `(\w+)`", row).group(1): set(re.findall(r"`(\w+)`", row.split("|")[3]))
             for row in section(QUICKSTART, "Errors").splitlines()

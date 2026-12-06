@@ -441,7 +441,7 @@ class SeamTest(unittest.TestCase):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
         for version, details in (
             ("26.05d", {"requested": "26.06e", "served": ["26.05d"], "source": "evs"}),
-            (None, {"requested": "26.06e", "source": "evs"}),
+            (None, {"requested": "26.06e", "source": "evs", "withheld": ["served"]}),
         ):
             with (
                 self.subTest(version=version),

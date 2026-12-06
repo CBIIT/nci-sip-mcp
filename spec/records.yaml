@@ -1037,12 +1037,20 @@ error:
       content: >-
         An object holding what the caller needs for its next step, such as the release requested
         and the release served, the bound, its limit and the amount reached, or the surface,
-        status and attempts of a failed upstream request
+        status and attempts of a failed upstream request. The optional withheld list names
+        declared detail keys whose value was received but was not returned; an absent value
+        is not withheld. A partly returned list names its key when an element was withheld.
+        The completion audit names withheld keys, never their withheld values
       optional: true
       of: A2.5
     correlationId:
       content: The call's correlation identifier
       of: M7.1
+  common_detail_keys:
+    withheld: >-
+      Optional list of declared detail keys whose received value was wholly or partly
+      withheld. Entries name keys from detail_keys, not upstream field names or values;
+      omit the list when nothing was withheld
   detail_keys:
     permission_denied: {}
     invalid_request:
@@ -1056,13 +1064,21 @@ error:
       found: The releases the channel's query named, where it named more than one (A3.6.3)
     release_mismatch:
       requested: The release that was asked for
-      served: The list of releases the content came from, one element where it is a single release
+      served: >-
+        The list of releases the content came from, one element where it is a single release.
+        Return elements matching the release pattern in tools.yaml unchanged; omit other
+        received elements and mark served in withheld. caDSR has no stated registry identifier
+        form (A3.8.1), so its received registry identifiers stay withheld
       source: Where the content came from, evs, cadsr or index
     upstream_unavailable:
       surface: The platform that failed, such as evs; for deadline exhaustion, where known
       status: The HTTP status of the last failed request, where there was one
       attempts: The number of requests made; for deadline exhaustion, all outbound requests actually started across the call, including retries
-      retryAfter: The Retry-After the platform sent, where it sent one
+      retryAfter: >-
+        The Retry-After the platform sent, returned unchanged only when its complete value
+        matches RFC 9110 Retry-After: 1*DIGIT or HTTP-date (including the two obsolete date
+        forms). A received value not returned is marked retryAfter in withheld; no retry
+        time is converted or invented
     timeout:
       surface: The platform that did not answer, such as evs
       seconds: The seconds waited for each attempt

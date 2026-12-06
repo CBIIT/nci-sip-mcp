@@ -126,7 +126,7 @@ class ValueSetTest(ServerFixture):
     def test_mismatch_preserves_only_verifiable_release_details_and_no_members(self):
         for version, details in (
             ("26.09D", {"requested": "26.09d", "served": ["26.09D"], "source": "evs"}),
-            (" 26.09d", {"requested": "26.09d", "source": "evs"}),
+            (" 26.09d", {"requested": "26.09d", "source": "evs", "withheld": ["served"]}),
             ("26.08e", {"requested": "26.09d", "served": ["26.08e"], "source": "evs"}),
         ):
             with self.subTest(version=version):

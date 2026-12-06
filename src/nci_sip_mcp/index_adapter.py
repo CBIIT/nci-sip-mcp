@@ -45,6 +45,7 @@ def index_release_error(
             "release, not the stored content's release. Rebuild and activate the index.",
             requested=requested,
             source="index",
+            withheld=["served"],
         )
     message = "The index holds another release. Rebuild it for the requested release."
     if current_channel is not None:
