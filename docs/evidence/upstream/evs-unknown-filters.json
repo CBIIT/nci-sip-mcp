@@ -1,0 +1,173 @@
+{
+  "kind": "dated upstream observation summary",
+  "source": "API-assessment retained 5 December request trace and original search bodies",
+  "requests": [
+    {
+      "name": "f-property-known",
+      "method": "GET",
+      "url": "https://api-evsrest.nci.nih.gov/api/v1/concept/ncit_26.11e/search?include=minimal&fromRecord=0&pageSize=5&property=FDA_UNII_Code&value=R16CO5Y76E",
+      "credential_sent": false,
+      "correlation_id": "e152ec0f3f9e4c659714b9ec75dcf158",
+      "started_utc": "2026-12-05T20:25:49.215416+00:00",
+      "status": 200,
+      "bytes": 324,
+      "sha256": "eab4a3e59d27ab4e97f3dfa4c0019699ec29c8b3681ce77e127eeeabc6299733",
+      "body": {
+        "total": 1,
+        "timeTaken": 8,
+        "parameters": {
+          "type": "contains",
+          "include": "minimal",
+          "fromRecord": 0,
+          "pageSize": 5,
+          "property": [
+            "FDA_UNII_Code"
+          ],
+          "value": "R16CO5Y76E",
+          "terminology": [
+            "ncit_26.11e"
+          ]
+        },
+        "concepts": [
+          {
+            "code": "C287",
+            "name": "Aspirin",
+            "terminology": "ncit",
+            "version": "26.11e",
+            "conceptStatus": "DEFAULT",
+            "leaf": true,
+            "active": true
+          }
+        ]
+      },
+      "computed_body_sha256": "eab4a3e59d27ab4e97f3dfa4c0019699ec29c8b3681ce77e127eeeabc6299733"
+    },
+    {
+      "name": "f-property-unknown",
+      "method": "GET",
+      "url": "https://api-evsrest.nci.nih.gov/api/v1/concept/ncit_26.11e/search?include=minimal&fromRecord=0&pageSize=5&property=UNII&value=R16CO5Y76E",
+      "credential_sent": false,
+      "correlation_id": "c5366430a422460099470b394c8107aa",
+      "started_utc": "2026-12-05T20:25:50.107632+00:00",
+      "status": 200,
+      "bytes": 178,
+      "sha256": "de15704e4064f747931d9ff5a0753ce41efe6e8c9b877949f111ddf2c56b8fc5",
+      "body": {
+        "total": 0,
+        "timeTaken": 13,
+        "parameters": {
+          "type": "contains",
+          "include": "minimal",
+          "fromRecord": 0,
+          "pageSize": 5,
+          "property": [
+            "UNII"
+          ],
+          "value": "R16CO5Y76E",
+          "terminology": [
+            "ncit_26.11e"
+          ]
+        }
+      },
+      "computed_body_sha256": "de15704e4064f747931d9ff5a0753ce41efe6e8c9b877949f111ddf2c56b8fc5"
+    },
+    {
+      "name": "f-property-case",
+      "method": "GET",
+      "url": "https://api-evsrest.nci.nih.gov/api/v1/concept/ncit_26.11e/search?include=minimal&fromRecord=0&pageSize=5&property=fda_unii_code&value=R16CO5Y76E",
+      "credential_sent": false,
+      "correlation_id": "878444e8ca714f069bcea6ab117596c0",
+      "started_utc": "2026-12-05T20:25:51.074035+00:00",
+      "status": 200,
+      "bytes": 186,
+      "sha256": "feb7775a594901428b9cae125c44a81e72b343a89ea6e299d7a4c892eee91b4e",
+      "body": {
+        "total": 0,
+        "timeTaken": 9,
+        "parameters": {
+          "type": "contains",
+          "include": "minimal",
+          "fromRecord": 0,
+          "pageSize": 5,
+          "property": [
+            "fda_unii_code"
+          ],
+          "value": "R16CO5Y76E",
+          "terminology": [
+            "ncit_26.11e"
+          ]
+        }
+      },
+      "computed_body_sha256": "feb7775a594901428b9cae125c44a81e72b343a89ea6e299d7a4c892eee91b4e"
+    },
+    {
+      "name": "f-subset-code",
+      "method": "GET",
+      "url": "https://api-evsrest.nci.nih.gov/api/v1/concept/ncit_26.11e/search?include=minimal&fromRecord=0&pageSize=5&term=acetylation&subset=C157225",
+      "credential_sent": false,
+      "correlation_id": "61d9d95b4f4b4d4d924028429e326100",
+      "started_utc": "2026-12-05T20:25:53.748229+00:00",
+      "status": 200,
+      "bytes": 324,
+      "sha256": "74beb08a9cec54bfc6aa88b17a28f6b741306949469085c49acd87820e52bd42",
+      "body": {
+        "total": 1,
+        "timeTaken": 34,
+        "parameters": {
+          "term": "acetylation",
+          "type": "contains",
+          "include": "minimal",
+          "fromRecord": 0,
+          "pageSize": 5,
+          "subset": [
+            "C157225"
+          ],
+          "terminology": [
+            "ncit_26.11e"
+          ]
+        },
+        "concepts": [
+          {
+            "code": "C16255",
+            "name": "Acetylation",
+            "terminology": "ncit",
+            "version": "26.11e",
+            "conceptStatus": "DEFAULT",
+            "leaf": false,
+            "active": true
+          }
+        ]
+      },
+      "computed_body_sha256": "74beb08a9cec54bfc6aa88b17a28f6b741306949469085c49acd87820e52bd42"
+    },
+    {
+      "name": "f-subset-unknown",
+      "method": "GET",
+      "url": "https://api-evsrest.nci.nih.gov/api/v1/concept/ncit_26.11e/search?include=minimal&fromRecord=0&pageSize=5&term=acetylation&subset=C99999999",
+      "credential_sent": false,
+      "correlation_id": "4ee89584eb8d42078dfc0eda26170428",
+      "started_utc": "2026-12-05T20:25:55.519983+00:00",
+      "status": 200,
+      "bytes": 181,
+      "sha256": "8e833c1d4a99b360bb2e342e3ee3c2bd8932e8c00c13ef67b9f6a38d20f0d334",
+      "body": {
+        "total": 0,
+        "timeTaken": 31,
+        "parameters": {
+          "term": "acetylation",
+          "type": "contains",
+          "include": "minimal",
+          "fromRecord": 0,
+          "pageSize": 5,
+          "subset": [
+            "C99999999"
+          ],
+          "terminology": [
+            "ncit_26.11e"
+          ]
+        }
+      },
+      "computed_body_sha256": "8e833c1d4a99b360bb2e342e3ee3c2bd8932e8c00c13ef67b9f6a38d20f0d334"
+    }
+  ]
+}

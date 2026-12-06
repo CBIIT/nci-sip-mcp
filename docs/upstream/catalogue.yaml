@@ -130,18 +130,73 @@ entries:
 
   - id: evs-inactive-expansion
     team: evs
-    title: Define inactive membership and expansion paging
+    title: Define inactive membership, expansion paging and text filtering
     platform: OP-F05; A8.3; A9.5
     requirements: [expand_value_set-1, expand_value_set-2]
     tests: ["tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive", "tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all"]
-    evidence: [acceptance/fixtures/recorded/evs-fhir/expand-c85492.json, acceptance/request-forms/evs.md]
+    evidence: [acceptance/fixtures/recorded/evs-fhir/expand-c85492.json, acceptance/request-forms/evs.md, docs/evidence/upstream/evs-fhir-filter.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42
-    observation: The recorded expansion ignores count, offset and activeOnly. Whether production ever emits inactive members marked contains.inactive remains unknown; valueset/inactive-members crafts that case.
-    reproduction: Compare expansion with and without count/offset/activeOnly; request an upstream example known to include an inactive member.
-    expected: State whether inactive members are returned, mark them explicitly, and honor or explicitly document pagination/filter behavior.
-    impact: Live evidence cannot currently demonstrate inactive filtering; full expansions require local slicing.
-    workaround: Filter only members marked inactive and slice the retrieved expansion locally; never issue one lookup per member.
-    acceptance: A provided inactive-member example is excluded by activeOnly and included otherwise, with consistent totals/pages and bounded request counts.
+    observation: >-
+      The recorded expansion ignores count, offset and activeOnly. Whether production ever
+      emits inactive members marked contains.inactive remains unknown; valueset/inactive-members
+      crafts that case. The retained 4 December 2026 summary records a declared word-prefix
+      text filter but 534 of 534 C85492 members returned with filter=method, although only
+      63 displays contain that word. Its filtered HTTP body was not located by filename searches
+      under the cited evidence directory; other filenames and archives were not searched.
+      The linked summary labels those counts as a transcription, not a recomputation.
+      Two small 6 December reads independently returned HTTP 200, release 26.11e, total 534 and
+      534 members for both method and an unmatched sentinel filter; their member arrays are
+      identical. The new response JSON values and original body hashes are retained separately
+      from the 4 December report.
+    reproduction: Compare count/offset/activeOnly and ask for an inactive-member example. For text filtering, compare the linked method and unmatched-sentinel requests on C85492 with the declared TerminologyCapabilities semantics; distinguish the retained 4 December summary from the new 6 December response bodies.
+    expected: State whether inactive members are returned, mark them explicitly, and honor declared pagination and text-filter semantics or explicitly reject unsupported controls.
+    impact: Live evidence cannot currently demonstrate inactive filtering; full expansions require local slicing, and a declared text filter returns unfiltered members in the measured C85492 requests.
+    workaround: Filter only members marked inactive and slice the retrieved expansion locally as the existing specification permits; never issue one lookup per member. The MCP exposes no text-filter argument, and no local text-filter implementation is added. The frozen Phase 5 tests cover count/offset and inactive membership, not this additional filter observation.
+    acceptance: A provided inactive-member example is excluded by activeOnly and included otherwise, with consistent totals/pages and bounded request counts. A declared text filter selects matching members, an unmatched sentinel returns none, and unsupported controls are explicit failures rather than unfiltered successes.
+
+  - id: evs-release-retention
+    team: evs
+    title: Define release retention and advance withdrawal notice
+    platform: A3.8.1; OP-E05
+    requirements: [X-2, X-3]
+    tests: ["tests/test_crosscutting.py::test_a_release_the_platform_does_not_serve_fails_closed"]
+    evidence: [docs/evidence/upstream/evs-retention.json]
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/702#issuecomment-7445101050
+    observation: >-
+      The original 3 December 2026 terminology listing exposes metadata.maxVersions:
+      3 on the three served NCIt rows, but 1 on each of six served hl7v30 rows.
+      A projection and counts from those original rows are retained in the linked summary.
+      Inference: maxVersions alone is not a retention guarantee; confirm its scope and
+      exceptions against EVS's published field semantics.
+      The reviewed listing supplies neither a retention period nor an advance withdrawal
+      notice; this is not an exhaustive search of every EVS policy document.
+    reproduction: Read /api/v1/metadata/terminologies, group rows by terminology, and compare the served counts with each row's metadata.maxVersions; use the retained dated rows rather than assuming today's listing is identical.
+    expected: Publish the scope and meaning of maxVersions, retention periods and exceptions, and a machine-readable advance withdrawal schedule for release-pinned callers.
+    impact: Callers cannot plan how long a pinned release will remain available from a count that differs from the served inventory.
+    workaround: Use the served release listing and fail closed when an explicit or session-held release disappears; do not infer a retention window or switch a pin to a newer release. The linked frozen Phase 5 test guards unavailable-release refusal, not an upstream retention promise.
+    acceptance: Published retention semantics explain the NCIt and hl7v30 inventories; withdrawal notices name affected releases and effective dates before removal, and unserved pins remain explicit failures.
+
+  - id: evs-unknown-search-filters
+    team: evs
+    title: Distinguish unknown search filters from genuine no-match results
+    platform: OP-E08; A2.5; X-15
+    requirements: [search_concepts-1, search_concepts-9, search_concepts-10, X-4]
+    tests: ["tests/test_evs.py::test_lexical_search_returns_the_platform_s_matches_in_its_order_a_page_at_a_time"]
+    evidence: [docs/evidence/upstream/evs-unknown-filters.json]
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/702#issuecomment-7445101050
+    observation: >-
+      Original 5 December 2026 requests to ncit_26.11e search returned HTTP 200 and total 0
+      for property UNII, property fda_unii_code and subset C99999999. Positive controls
+      FDA_UNII_Code with value R16CO5Y76E and subset C157225 with term acetylation each
+      returned total 1. The exact response bodies and hashes are retained in the linked
+      summary. These unknown filter values are not the separate ignored-unknown-query-parameter
+      observation. The owner already required release-specific property validation in
+      #294 comment 7427508800; this record adds no new server or subset-validation rule.
+    reproduction: Repeat the linked property/value and term/subset requests against the same pinned release, comparing unknown values and exact-case positive controls; inspect status and total, not only whether concepts are absent.
+    expected: Reject an unknown property or subset explicitly, while preserving a genuine empty success for a known filter whose value or query has no match; publish case-sensitive names and codes.
+    impact: A caller cannot distinguish a misspelled or unknown filter from an actual absence of matching concepts using HTTP 200 and total 0 alone.
+    workaround: The current MCP reads EVS's release-specific property catalogue and rejects unknown properties before search, without retaining its own catalogue (content._property_catalog). Consult EVS metadata for direct calls; no local subset catalogue or replacement search is built. The linked frozen Phase 5 test covers lexical page/result shape and predates the property-filter regression checks.
+    acceptance: Unknown properties, wrong-case property names and unknown subsets produce documented invalid-request results; known filters with no match remain empty successes with truthful provenance.
 
   - id: cadsr-registry
     team: cadsr

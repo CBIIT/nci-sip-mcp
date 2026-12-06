@@ -1,0 +1,66 @@
+{
+  "kind": "dated upstream observation summary",
+  "source": "API-assessment retained 3 December request trace and original terminology body",
+  "source_request": {
+    "name": "d-evs-terminologies",
+    "method": "GET",
+    "url": "https://api-evsrest.nci.nih.gov/api/v1/metadata/terminologies",
+    "credential_sent": false,
+    "correlation_id": "a20bf7b92b6c424aac47856ac666a344",
+    "started_utc": "2026-12-03T23:08:47.298109+00:00",
+    "status": 200,
+    "bytes": 25188,
+    "sha256": "cb467c21e441f4cdeba52e43da95bdb0258cd9ee6020524c1f11ddf3cffa54e0"
+  },
+  "rows": [
+    {
+      "terminology": "hl7v30",
+      "version": "2025_07",
+      "maxVersions": 1
+    },
+    {
+      "terminology": "hl7v30",
+      "version": "2023_02",
+      "maxVersions": 1
+    },
+    {
+      "terminology": "ncit",
+      "version": "26.10d",
+      "maxVersions": 3
+    },
+    {
+      "terminology": "hl7v30",
+      "version": "2024_11",
+      "maxVersions": 1
+    },
+    {
+      "terminology": "ncit",
+      "version": "26.11e",
+      "maxVersions": 3
+    },
+    {
+      "terminology": "hl7v30",
+      "version": "2025_11",
+      "maxVersions": 1
+    },
+    {
+      "terminology": "hl7v30",
+      "version": "2024_07",
+      "maxVersions": 1
+    },
+    {
+      "terminology": "hl7v30",
+      "version": "2023_11",
+      "maxVersions": 1
+    },
+    {
+      "terminology": "ncit",
+      "version": "26.09d",
+      "maxVersions": 3
+    }
+  ],
+  "served_counts": {
+    "hl7v30": 6,
+    "ncit": 3
+  }
+}
