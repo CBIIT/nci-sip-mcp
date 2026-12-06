@@ -37,7 +37,7 @@ a diagnosis of the underlying TLS failure.
 
 | Command | What it does |
 | --- | --- |
-| `pdm run test` | The whole suite, with the coverage minimum |
+| `pdm run test` | The whole suite on available cores, with the coverage minimum |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
 | `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the full changed-site catalogue runs in the main mutation monitor |
@@ -52,7 +52,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run acceptance -n 4 --dist worksteal --report=fixture.json` | The acceptance suite on four workers, with the report CI compares ([the ratchet](acceptance/README.md#ci-the-ratchet-on-expected-outcomes)) |
 | `pdm run acceptance-expected check acceptance/fixture.json` | The report against `acceptance/expected/fixture.json`, test by test |
 | `pdm run acceptance-status` | Regenerate the functional-status tables from fixture expected outcomes and stored scheduled-live evidence |
-| `pdm run acceptance-selftest` | The acceptance harness's own tests, on four workers |
+| `pdm run acceptance-selftest` | The acceptance harness's own tests, on available cores |
 | `pdm run acceptance-index-codes` | Print the sample concept codes the suite indexes before a run |
 | `pdm run acceptance-record` | Disabled until #449: every invocation refuses before contact or fixture changes |
 | `pdm run acceptance-craft` | Record the digest of the crafted fixtures in the manifest; `--out DIR` writes them to read |
@@ -80,13 +80,11 @@ Focused local tests or mutations can prove the sensitivity of a specific asserti
 replace the monitor. Unit tests, acceptance self-tests, fixture-ratchet checks and hooks remain
 required.
 
-CI's existing unit, harness self-test and prepared-fixture jobs collect per-test and child-phase
-coverage once. Each job's generated config (`mutation_coverage configure`) names that job's own
-absolute data file (`.coverage` at the root for unit, `acceptance/.coverage` for the harness
-domains), so a child started from another working directory writes beside it and is combined.
-They retain one-day diagnostic fragments bound to the checked-out commit and tracked input
-bytes. The separate monitor computes its own baselines once; it does not wait for CI or download
-these fragments. The command still accepts fragments through `--coverage-dir` for diagnostics.
+CI's unit and harness jobs use ordinary worker/subprocess coverage from the tracked configurations;
+the prepared fixture keeps its report and ratchet without mutation-only coverage. These producers
+run no mutation probe, collect no per-test mutation contexts and export no mutation fragments.
+The separate monitor computes its own baselines; it does not wait for CI. The command still
+accepts manually produced fragments through `--coverage-dir` for diagnostics.
 A missing, incomplete, malformed or mismatched import fails as `INFRA`, even for an empty
 catalogue; it never silently reruns a baseline.
 A fixture execution must exit zero to export a baseline, even if its ratchet expects failures.
@@ -505,8 +503,9 @@ not contain every runner phase. An `EMPTY` diff creates no scheduler directory.
 
 ## Coverage badges
 
-CI runs the unit suite in four sorted round-robin partitions, each serial with a 10-minute
-budget. `--unit-shard K/N` selects a partition without affecting nested pytest child runs.
+CI runs the unit suite in four sorted round-robin partitions, each using its runner's available
+cores with a 15-minute hang guard. `--unit-shard K/N` selects a partition without affecting nested
+pytest child collection.
 Each partition retains JUnit evidence and one-day coverage data. The `unit-coverage` job
 requires all four files, combines them, enforces 95% floors over the core-and-scripts measurement
 and separately over `src/nci_sip_mcp` plus `src/ncit_index`, and reports the above-98% aim over
@@ -515,9 +514,8 @@ the combined measurement; individual partitions do not enforce a partial coverag
 also remains serial and unsharded.
 
 CI exports separate JSON coverage reports for the combined unit suite and the combined harness
-self-tests. The harness runs in eight sorted round-robin shards, each with four workers;
-shared subprocess mutation coverage needs more shards than ordinary local self-tests. Each job
-keeps its ten-minute bound; add shards when measured jobs exceed about four minutes.
+self-tests. The harness keeps eight sorted round-robin shards, each using its runner's available
+cores and retaining its ten-minute hang guard. Revisit balancing from the measured job timings.
 A read-only job renders the three badge JSON files; a separate writer downloads
 that run's data without checking out or executing repository code. After every CI gate
 passes on a push to `main`, the writer publishes measured

@@ -121,7 +121,7 @@ parse_squash_commits = true
 
 [tool.pdm.scripts]
 # `test` is the whole suite with the coverage minimum; `pytest` runs a selection without it.
-test = "pytest --cov --cov-report=term-missing"
+test = "pytest -n auto --dist worksteal --cov --cov-report=term-missing"
 pytest = "pytest"
 mutation-gate = "python -m scripts.validation.mutation_gate"
 # The fast check before a commit; the commit itself runs every hook.
@@ -132,9 +132,8 @@ lock = "python -m scripts.dependency_lock"
 # The acceptance suite against the server (fixture mode unless NCI_SIP_ACCEPTANCE_MODE says
 # otherwise), and the harness's own tests with its coverage minimum.
 acceptance = { cmd = "pytest", working_dir = "acceptance" }
-# Four workers: the self-tests wait on server processes, and four overlap those waits on the
-# two-CPU CI runners; more measured no faster.
-acceptance-selftest = { cmd = "pytest selftests -n 4 --dist worksteal --cov --cov-report=term-missing", working_dir = "acceptance" }
+# Use the executing machine's available cores; callers can override xdist arguments explicitly.
+acceptance-selftest = { cmd = "pytest selftests -n auto --dist worksteal --cov --cov-report=term-missing", working_dir = "acceptance" }
 acceptance-http = "python -m scripts.acceptance_http"
 operator-worker = "python -m scripts.operator_worker"
 benchmark-http = "python -m scripts.benchmark_http_cli"

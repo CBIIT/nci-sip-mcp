@@ -492,12 +492,9 @@ jobs:
   test:
     name: test (3.14, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # Serial partitions preserve child/phase ownership; the complete suite exceeded 10 minutes.
-    # This is a hang guard, not a speed target. On 2026-11-25 one shard needed about 580 s of
-    # tests plus about 40 s of setup (PR #624, run 45519973640, shard 2/4, cancelled at 10:00
-    # after "748 passed"), and main's shard 3 took 9:37. 518f8ac set 10 minutes when the shards
-    # were introduced; stride sharding reshuffles them whenever tests are added. Re-measure the
-    # slowest shard's pytest time and revisit the balancing when any shard passes 12 minutes.
+    # Partitions bound each job's work; xdist uses the available cores within each partition.
+    # Fifteen minutes is a hang guard, not a speed target. Re-measure the slowest pytest step
+    # and its setup before changing that guard or the partitioning.
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -512,14 +509,11 @@ jobs:
       # The minimum applies to the combined partitions in unit-coverage, not each partition.
       # Includes the recorded retrieval sample and activation gate with a test-only hashing
       # calibration. It tests execution and arithmetic, not real-model retrieval quality.
-      - name: Configure shared unit coverage
-        run: pdm run python -m scripts.validation.mutation_coverage configure unit --output tmp/mutation-config
       - name: Test, including recorded retrieval evaluation
         env:
           PYTHONPATH: ${{ github.workspace }}
-          COVERAGE_PROCESS_START: ${{ github.workspace }}/tmp/mutation-config/.coveragerc
           UNIT_SHARD: ${{ matrix.shard }}
-        run: pdm run test --unit-shard "$UNIT_SHARD" -n 0 -p scripts.validation.mutation_probe --cov-config=tmp/mutation-config/.coveragerc --cov-context=test --cov-fail-under=0 --cov-report= --junitxml=tmp/test-results/unit.xml -vv --durations=20 -o faulthandler_timeout=60
+        run: pdm run test --unit-shard "$UNIT_SHARD" --cov-fail-under=0 --cov-report= --junitxml=tmp/test-results/unit.xml -vv --durations=20 -o faulthandler_timeout=60
       - name: Summarize test results
         if: ${{ !cancelled() }}
         run: pdm run python scripts/junit_summary.py tmp/test-results/unit.xml "Unit tests" >> "$GITHUB_STEP_SUMMARY"
@@ -534,18 +528,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: unit-coverage-${{ strategy.job-index }}
-          path: .coverage
+          path: tmp/coverage/unit/.coverage
           include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-      - name: Export shared unit coverage
-        env:
-          UNIT_SHARD: ${{ matrix.shard }}
-        run: pdm run python -m scripts.validation.mutation_coverage export unit --data .coverage --shard "$UNIT_SHARD" --output tmp/mutation-coverage/unit.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: mutation-coverage-${{ github.sha }}-unit-${{ strategy.job-index }}
-          path: tmp/mutation-coverage/unit.json
           if-no-files-found: error
           retention-days: 1
 
@@ -608,13 +592,9 @@ jobs:
       # Pytest's exit status 0 (all passed) and 1 (some failed) are both a run; the verdict is the
       # comparison below. Any other status (usage error, interruption, a crash) or a missing
       # report is a run that did not happen.
-      - name: Configure shared fixture coverage
-        run: pdm run python -m scripts.validation.mutation_coverage configure fixture --output tmp/mutation-config
       - name: Run the suite against the fixtures
-        id: fixture
         env:
           PYTHONPATH: ${{ github.workspace }}
-          COVERAGE_PROCESS_START: ${{ github.workspace }}/tmp/mutation-config/.coveragerc
           NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE: required
           NCI_SIP_ACCEPTANCE_SECURITY_SERVER: python ../scripts/permissions_fixture.py
           # The README's prepare step: it builds the interim NCIt index every server starts from.
@@ -622,9 +602,8 @@ jobs:
         run: |
           status=0
           started="$(date +%s)"
-          pdm run acceptance -n 4 --dist worksteal -p scripts.validation.mutation_probe --cov --cov-config=../tmp/mutation-config/.coveragerc --cov-context=test --cov-fail-under=0 --cov-report= --report=fixture.json || status=$?
+          pdm run acceptance -n auto --dist worksteal --report=fixture.json || status=$?
           seconds=$(( $(date +%s) - started ))
-          echo "status=$status" >> "$GITHUB_OUTPUT"
           echo "Fixture run: ${seconds} s of the 600 s limit, exit status ${status}." >> "$GITHUB_STEP_SUMMARY"
           if [ "$seconds" -ge 420 ]; then
             echo "::warning title=The acceptance run is slow::It took ${seconds} s; shard it before the 10-minute limit."
@@ -686,19 +665,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Export shared fixture coverage
-        env:
-          FIXTURE_STATUS: ${{ steps.fixture.outputs.status }}
-        run: |
-          test "$FIXTURE_STATUS" -eq 0
-          pdm run python -m scripts.validation.mutation_coverage export fixture --data acceptance/.coverage --shard 1/1 --output tmp/mutation-coverage/fixture.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: mutation-coverage-${{ github.sha }}-fixture
-          path: tmp/mutation-coverage/fixture.json
-          if-no-files-found: error
-          retention-days: 1
-
   # Included in the aggregate required check alongside the stdio fixture run.
   acceptance-http:
     name: acceptance (HTTP fixture)
@@ -723,8 +689,6 @@ jobs:
   # The acceptance harness's own tests, shared out between eight jobs that run at once
   # (selftests/conftest.py); each keeps its coverage data for the coverage job. They set the
   # pace of CI: add a shard when one takes more than about four minutes.
-  # Shared coverage (d80d18b) adds per-test contexts requiring CTracer, measured
-  # about 1.4–1.7x slower than the ordinary SysMonitor self-test run.
   selftest:
     name: selftest (${{ matrix.shard }})
     runs-on: ubuntu-24.04
@@ -740,12 +704,9 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       # The minimum applies to the shards together, in the coverage job.
-      - name: Configure shared selftest coverage
-        run: pdm run python -m scripts.validation.mutation_coverage configure selftest --output tmp/mutation-config
-      - run: pdm run acceptance-selftest -p scripts.validation.mutation_probe --cov-config=../tmp/mutation-config/.coveragerc --cov-context=test --cov-fail-under=0 --cov-report= --junitxml=tmp/test-results/selftest.xml
+      - run: pdm run acceptance-selftest --cov-fail-under=0 --cov-report= --junitxml=tmp/test-results/selftest.xml
         env:
           PYTHONPATH: ${{ github.workspace }}
-          COVERAGE_PROCESS_START: ${{ github.workspace }}/tmp/mutation-config/.coveragerc
           SELFTEST_SHARD: ${{ matrix.shard }}
       - name: Summarize test results
         if: ${{ !cancelled() }}
@@ -761,18 +722,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: selftest-coverage-${{ strategy.job-index }}
-          path: acceptance/.coverage
+          path: tmp/coverage/harness/.coverage
           include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-      - name: Export shared selftest coverage
-        env:
-          SELFTEST_SHARD: ${{ matrix.shard }}
-        run: pdm run python -m scripts.validation.mutation_coverage export selftest --data acceptance/.coverage --shard "$SELFTEST_SHARD" --output tmp/mutation-coverage/selftest.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: mutation-coverage-${{ github.sha }}-selftest-${{ strategy.job-index }}
-          path: tmp/mutation-coverage/selftest.json
           if-no-files-found: error
           retention-days: 1
 
