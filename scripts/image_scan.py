@@ -63,7 +63,7 @@ def main() -> int:
         for item in blocked:
             print(f"{item['Severity']} {item['VulnerabilityID']} {item['PkgName']}")
         print(f"Publication gate: {len(blocked)} High/Critical findings (fixable or not)")
-        return report_findings(len(blocked), "Image scan", args.enforce == "true")
+        return report_findings(len(blocked), "Image scan", args.enforce == "true", False)
     except OSError, ValueError:
         print(
             "::error::Image scan evidence is missing or invalid; rerun the scan before publishing.",

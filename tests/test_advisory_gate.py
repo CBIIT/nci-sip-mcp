@@ -40,6 +40,7 @@ def run_gate(kind, content, exit_code=0, enforce=False, output=False, broken=Non
             report.write_text(content if isinstance(content, str) else json.dumps(content))
         blocked = root / "blocked"
         blocked.mkdir()
+        output_paths = {"output": str(blocked), "missing-output": ""}
         argv = [
             sys.executable,
             "-m",
@@ -59,7 +60,7 @@ def run_gate(kind, content, exit_code=0, enforce=False, output=False, broken=Non
             env=os.environ
             | {
                 "GITHUB_STEP_SUMMARY": str(blocked if broken == "summary" else summary),
-                "GITHUB_OUTPUT": str(blocked if broken == "output" else written),
+                "GITHUB_OUTPUT": output_paths.get(broken, str(written)),
             },
             capture_output=True,
             text=True,
@@ -70,6 +71,34 @@ def run_gate(kind, content, exit_code=0, enforce=False, output=False, broken=Non
 
 
 class AdvisoryGateTest(unittest.TestCase):
+    def test_default_reporting_does_not_publish_unrequested_step_outputs(self):
+        result, summary, output = run_gate("pip", pip_report())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("0 finding(s)", summary)
+        self.assertEqual(output, "")
+
+    def test_partial_python_records_cannot_be_promoted_to_verified_findings(self):
+        clean = pip_report()
+        dependency = clean["dependencies"][0]
+        rows = (
+            (clean | {"error": {}}, 0),
+            (clean | {"fixes": {}}, 0),
+            ({"dependencies": [dependency | {"skip_reason": "unavailable"}], "fixes": []}, 0),
+            ({"dependencies": [dependency | {"error": {}}], "fixes": []}, 0),
+            ({"dependencies": [dependency | {"name": ""}], "fixes": []}, 0),
+            ({"dependencies": [dependency | {"version": ""}], "fixes": []}, 0),
+            ({"dependencies": [dependency | {"vulns": {}}], "fixes": []}, 0),
+            ({"dependencies": [dependency | {"vulns": [{}]}], "fixes": []}, 1),
+            ({"dependencies": [dependency | {"vulns": [{"id": ""}]}], "fixes": []}, 1),
+        )
+        for report, exit_code in rows:
+            with self.subTest(report=report):
+                result, _, output = run_gate("pip", report, exit_code, output=True)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("evidence", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(output, "")
+
     def test_validated_findings_enforce_or_warn_without_changing_the_publication_verdict(self):
         for kind, report in (("pip", pip_report(True)), ("npm", npm_report("high"))):
             for enforce, code, annotation in ((False, 0, "::warning::"), (True, 1, "::error::")):
@@ -152,6 +181,13 @@ class AdvisoryGateTest(unittest.TestCase):
             },
             clean | {"vulnerabilities": {"fixture": {"severity": "high"}}},
             clean | {"vulnerabilities": {"fixture": {"severity": "typo"}}},
+            clean
+            | {
+                "metadata": {
+                    "dependencies": {"total": 1},
+                    "vulnerabilities": clean["metadata"]["vulnerabilities"] | {"total": 1},
+                }
+            },
         )
         for report in reports:
             with self.subTest(report=report):
@@ -161,7 +197,7 @@ class AdvisoryGateTest(unittest.TestCase):
                 self.assertEqual(output, "")
 
     def test_output_or_summary_failure_cannot_claim_a_completed_audit(self):
-        for broken in ("output", "summary"):
+        for broken in ("output", "summary", "missing-output"):
             with self.subTest(broken=broken):
                 result, _, _ = run_gate("npm", npm_report(), output=True, broken=broken)
                 self.assertEqual(result.returncode, 1, result.stderr)

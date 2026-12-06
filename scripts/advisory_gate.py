@@ -103,7 +103,7 @@ def _write_report(message: str, verdict: AuditVerdict, output: bool) -> None:
             stream.write(message + "\n")
 
 
-def report_findings(count: int, label: str, enforce: bool, output: bool = False) -> int:
+def report_findings(count: int, label: str, enforce: bool, output: bool) -> int:
     # A finding blocks its artifact's publication, and a PR only for dependency-bearing paths.
     message = f"{label}: {count} finding(s)" + ("; publishing is blocked." if count else ".")
     verdict: AuditVerdict = "found" if count else "none"
@@ -124,7 +124,7 @@ def main() -> int:
     readers = {"pip": pip_findings, "npm": npm_findings}
     try:
         count = readers[args.kind](json.loads(args.report.read_text(encoding="utf-8")))
-        if args.exit_code not in (0, 1) or args.exit_code != int(bool(count)):
+        if args.exit_code != int(bool(count)):
             raise ValueError("Audit command failed or its verdict disagrees with its report")
         return report_findings(
             count, f"{args.kind} audit", args.enforce == "true", args.output_advisories

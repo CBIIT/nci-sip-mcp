@@ -101,7 +101,7 @@ class ImageSelectionTest(unittest.TestCase):
         result = subprocess.run(  # noqa: S603 - real local entry point, fixed arguments, no shell
             [sys.executable, "-P", "-m", "scripts.ci_images", event, base, head],
             cwd=self.root,
-            env={"PATH": os.environ["PATH"], "PYTHONPATH": str(ROOT)},
+            env=os.environ | {"PYTHONPATH": str(ROOT)},
             capture_output=True,
             text=True,
             check=False,

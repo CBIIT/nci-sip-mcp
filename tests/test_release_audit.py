@@ -91,6 +91,79 @@ def guard(runs=DEFAULT, jobs=DEFAULT, status=0):
 
 
 class ReleaseAuditGuardTest(unittest.TestCase):
+    def test_invalid_response_shapes_are_not_misreported_as_missing_audits(self):
+        reports = (
+            ([], "Audit response must contain its pages"),
+            ({"workflow_runs": []}, "Audit response must contain its pages"),
+            ([None], "Audit page must be an object"),
+            (
+                [{"total_count": True, "workflow_runs": [audit_run()]}],
+                "Audit page has no complete inventory",
+            ),
+            (
+                [{"total_count": 1, "workflow_runs": {"run": audit_run()}}],
+                "Audit page has no complete inventory",
+            ),
+        )
+        for runs, reason in reports:
+            with self.subTest(runs=runs):
+                result, _ = guard(runs=runs)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(reason, result.stderr)
+                self.assertIn("gh workflow run release.yml", result.stderr)
+
+    def test_malformed_job_names_are_not_misreported_as_a_missing_python_job(self):
+        for name in ("", 1):
+            with self.subTest(name=name):
+                result, _ = guard(jobs=pages("jobs", [audit_job(name=name)]))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Audit job has no name", result.stderr)
+                self.assertIn("gh workflow run release.yml", result.stderr)
+
+    def test_empty_inventories_name_the_missing_evidence_not_a_malformed_page(self):
+        result, _ = guard(runs=pages("workflow_runs", []))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("No Audit run for the main commit", result.stderr)
+        result, _ = guard(jobs=pages("jobs", []))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Audit has no unique Python audit job", result.stderr)
+
+    def test_malformed_job_identity_and_page_shapes_refuse_with_a_controlled_next_step(self):
+        reports = (
+            [None],
+            [{"total_count": True, "jobs": [audit_job()]}],
+            [{"total_count": -1, "jobs": []}],
+            [{"total_count": 1, "jobs": {"job": audit_job()}}],
+            pages("jobs", [None]),
+            pages("jobs", [audit_job(id=0)]),
+            pages("jobs", [audit_job(id=True)]),
+            pages("jobs", [audit_job(id="20")]),
+            pages("jobs", [audit_job(name=1)]),
+            pages("jobs", [audit_job(name="")]),
+        )
+        for jobs in reports:
+            with self.subTest(jobs=jobs):
+                result, _ = guard(jobs=jobs)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("gh workflow run release.yml", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_malformed_run_rows_and_repeated_run_ids_cannot_authorize_release(self):
+        reports = (
+            pages("workflow_runs", [None]),
+            pages("workflow_runs", [audit_run(id=0)]),
+            pages("workflow_runs", [audit_run(id=True)]),
+            pages("workflow_runs", [audit_run(run_attempt=0)]),
+            pages("workflow_runs", [audit_run(run_attempt="2")]),
+            pages("workflow_runs", [audit_run(run_attempt=1), audit_run()]),
+        )
+        for runs in reports:
+            with self.subTest(runs=runs):
+                result, _ = guard(runs=runs)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("gh workflow run release.yml", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
     def test_duplicate_job_identities_with_different_names_cannot_authorize_release(self):
         result, _ = guard(jobs=pages("jobs", [audit_job(), audit_job(name="npm audit")]))
         self.assertEqual(result.returncode, 1, result.stderr)

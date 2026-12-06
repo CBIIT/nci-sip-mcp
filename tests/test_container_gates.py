@@ -59,12 +59,47 @@ class ContainerGateTest(unittest.TestCase):
     def test_report_only_scans_still_refuse_missing_or_malformed_evidence(self):
         reports = (
             None,
+            [],
+            False,
             {},
             {"Results": []},
             {"Results": [{}]},
+            {"Results": [[]]},
+            {"Results": [{"Target": ""}]},
             {"Results": [{"Target": "image", "Vulnerabilities": None}]},
             {"Results": [{"Target": "image", "Vulnerabilities": [{}]}]},
+            {"Results": [{"Target": "image", "Vulnerabilities": [None]}]},
             {"Results": [{"Target": "image", "Vulnerabilities": [{"Severity": "typo"}]}]},
+            {
+                "Results": [
+                    {
+                        "Target": "image",
+                        "Vulnerabilities": [
+                            {"Severity": "typo", "VulnerabilityID": "id", "PkgName": "pkg"}
+                        ],
+                    }
+                ]
+            },
+            {
+                "Results": [
+                    {
+                        "Target": "image",
+                        "Vulnerabilities": [
+                            {"Severity": "HIGH", "VulnerabilityID": "", "PkgName": "pkg"}
+                        ],
+                    }
+                ]
+            },
+            {
+                "Results": [
+                    {
+                        "Target": "image",
+                        "Vulnerabilities": [
+                            {"Severity": "HIGH", "VulnerabilityID": "id", "PkgName": 1}
+                        ],
+                    }
+                ]
+            },
         )
         for content in reports:
             with self.subTest(report=content), tempfile.TemporaryDirectory() as directory:
@@ -171,6 +206,8 @@ class ContainerGateTest(unittest.TestCase):
                 )
                 self.assertEqual(process.returncode, status, process.stderr)
                 self.assertIn(f"Publication gate: {status} High/Critical findings", process.stdout)
+                if status:
+                    self.assertIn(f"{severity} example package", process.stdout)
 
     def test_rendered_lock_pins_the_versions_pdm_locks(self):
         rendered = container_lock.LOCK.read_text()

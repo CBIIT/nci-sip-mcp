@@ -37,7 +37,7 @@ def _page(value: object, key: str) -> tuple[int, list[object]]:
     if not isinstance(value, dict):
         raise ValueError("Audit page must be an object")
     count, rows = value.get("total_count"), value.get(key)
-    if type(count) is not int or count < 0 or not isinstance(rows, list):
+    if type(count) is not int or not isinstance(rows, list):
         raise ValueError("Audit page has no complete inventory")
     return count, rows
 
