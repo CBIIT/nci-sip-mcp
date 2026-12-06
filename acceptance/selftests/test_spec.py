@@ -190,7 +190,7 @@ def test_the_specification_names_every_setting_the_suite_gives_a_server_and_when
     assert set(rows) == given
     # A row names exactly the scenarios that set its setting, so that a server's team can read
     # when each is set.
-    named = {setting: set(re.findall(r"`(\w+/[\w-]+)`", when)) for setting, when in rows.items()}
+    named = {setting: set(re.findall(r"`([\w-]+/[\w-]+)`", when)) for setting, when in rows.items()}
     assert named == {setting: set(scenarios.get(setting, [])) for setting in rows}
 
 

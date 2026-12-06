@@ -166,8 +166,14 @@ def test_the_specification_document_is_what_spec_renders(pytester, monkeypatch):
         "| `servedBy` | Where the answer came from: one of `live`, `cache`, `index`, `fixture`"
         " | A4.1 |" in on_disk
     )
-    assert "| `details` | An object holding what the caller needs for its next step," in on_disk
-    assert "failed upstream request (optional) | A2.5 |" in on_disk
+    assert (
+        "| `details` | An object holding what the caller needs for its next step, such as the "
+        "release requested and the release served, the bound, its limit and the amount reached, "
+        "or the surface, status and attempts of a failed upstream request. The optional withheld "
+        "list names declared detail keys whose value was received but was not returned; an absent "
+        "value is not withheld. A partly returned list names its key when an element was withheld. "
+        "The completion audit names withheld keys, never their withheld values (optional) | A2.5 |"
+    ) in on_disk
     # A field's forms, and an input list's maximum, as tools.yaml and records.yaml state them.
     assert (
         "the terminology form `{ terminology, identifier, date }`: the terminology and the"

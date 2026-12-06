@@ -36,8 +36,9 @@ timeout or a log level sets it.
 | `NCI_SIP_UPSTREAM_MODE` | Always | `fixture` or `live` |
 | `NCI_SIP_DATA_DIR` | Always | A directory of the server's own, fresh for each server; a copy of the prepare command's where one is given |
 | `NCI_SIP_EVS_BASE_URL`, `NCI_SIP_EVS_FHIR_BASE_URL`, `NCI_SIP_CADSR_BASE_URL`, `NCI_SIP_CADSR_FTP_URL`, `NCI_SIP_SSIS_SPARQL_URL` | Always | Fixture bases or selected live origins; blocked live surfaces use an owned refusal URL. A base URL, to which the server adds the platform's own paths as it does to the production one (`…/evs` + `/api/v1/…`; `…/cadsr` + `/NCIAPI/1.0/api/…`; `…/ssis-sparql` + `/sparql`) |
-| `NCI_SIP_EVS_LICENSE_KEY` | Live mode, from the operator; the `license/restricted` and `license/attributed` scenarios | The key, sent as the `X-EVSRESTAPI-License-Key` header on EVS requests |
-| `NCI_SIP_CADSR_CREDENTIAL` | Fixture `cadsr/credentialed` and `cadsr/match-timeout` scenarios only; refused live | `user:password`, sent as HTTP Basic authentication (`Authorization: Basic` and its base64), as every caDSR contract declares |
+| `NCI_SIP_EVS_LICENSE_KEY` | Live mode, from the operator; the `license/restricted`, `license/attributed`, `error-details/served-credential` and `error-details/retry-credential` scenarios | The key, sent as the `X-EVSRESTAPI-License-Key` header on EVS requests |
+| `NCI_SIP_CADSR_CREDENTIAL` | Fixture `cadsr/credentialed`, `cadsr/match-timeout` and `error-details/registry-credential` scenarios only; refused live | `user:password`, sent as HTTP Basic authentication (`Authorization: Basic` and its base64), as every caDSR contract declares |
+| `NCI_SIP_EVS_MAX_ATTEMPTS` | The `error-details/retry-absent`, `error-details/retry-empty`, `error-details/retry-invalid`, `error-details/retry-ows`, `error-details/retry-digits`, `error-details/retry-imf`, `error-details/retry-rfc850`, `error-details/retry-asctime` and `error-details/retry-credential` scenarios | `1`, so each terminal HTTP failure tests its metadata without retry waits |
 | `NCI_SIP_TIMEOUT_SECONDS` | The `upstream/unavailable` scenario | Seconds an upstream request may take |
 | `NCI_SIP_MATCH_TIMEOUT_SECONDS` | The `cadsr/match-timeout` scenario | Seconds a caDSR match request may take |
 | `NCI_SIP_LOG_LEVEL` | The `license/restricted` scenario | `DEBUG`, so that a secret logged as a detail shows |
