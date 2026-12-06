@@ -726,12 +726,19 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
         procedures = documented_procedures()
         self.assertEqual(len(procedures), 3)
         public = procedures[0]
+        released_install = (
+            '"$INSTALLER_VENV/bin/python" -m pip install "nci-sip-mcp @ '
+            'git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"'
+        )
+        pre_sip_install = (
+            '"$INSTALLER_VENV/bin/python" -m pip install "nci-si-mcp @ '
+            'git+https://github.com/CBIIT/nci-sip-mcp@${PRE_SIP_TAG}"'
+        )
         self.assertEqual(
             public,
             [
                 '"$PYTHON" -m venv "$INSTALLER_VENV"',
-                '"$INSTALLER_VENV/bin/python" -m pip install "nci-sip-mcp @ '
-                'git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"',
+                released_install,
                 '"$INSTALLER_VENV/bin/nci-sip-install" check --target local',
                 '"$INSTALLER_VENV/bin/nci-sip-install" run --target local --transport stdio --data-dir "$STDIO_ROOT" --non-interactive',
                 '"$INSTALLER_VENV/bin/nci-sip-install" status --target local --transport stdio --data-dir "$STDIO_ROOT"',
@@ -750,8 +757,7 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
             [
                 "PRE_SIP_TAG=v0.39.2",
                 '"$PYTHON" -m venv "$INSTALLER_VENV"',
-                '"$INSTALLER_VENV/bin/python" -m pip install "nci-si-mcp @ '
-                'git+https://github.com/CBIIT/nci-sip-mcp@${PRE_SIP_TAG}"',
+                pre_sip_install,
                 '"$INSTALLER_VENV/bin/nci-si-install" check --target local',
                 '"$INSTALLER_VENV/bin/nci-si-install" run --target local --transport stdio --data-dir "$STDIO_ROOT" --non-interactive',
                 '"$INSTALLER_VENV/bin/nci-si-install" status --target local --transport stdio --data-dir "$STDIO_ROOT"',
@@ -785,12 +791,15 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
     def test_legacy_installer_keeps_its_separate_complete_old_origin_procedure(self):
         procedures = documented_procedures()
         self.assertEqual(len(procedures), 3)
+        legacy_install = (
+            '"$INSTALLER_VENV/bin/python" -m pip install "nci-si-mcp @ '
+            'git+https://github.com/CBIIT/nci-si-mcp@${LEGACY_RELEASE_TAG}"'
+        )
         self.assertEqual(
             procedures[2],
             [
                 '"$PYTHON" -m venv "$INSTALLER_VENV"',
-                '"$INSTALLER_VENV/bin/python" -m pip install "nci-si-mcp @ '
-                'git+https://github.com/CBIIT/nci-si-mcp@${LEGACY_RELEASE_TAG}"',
+                legacy_install,
             ],
         )
 
