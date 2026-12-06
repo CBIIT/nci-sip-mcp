@@ -214,6 +214,8 @@ No verification runs only after merge: provide a pull-request twin or an explici
 
 ## How work is done
 
+> **Trial, 6–13 December 2026:** the [owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617) overrides this section and the clearance, closeout and queue rules for the trial.
+
 1. **Delivery.** Issue → `issue/<n>-<slug>` from `main` → red commit, green commit → local
    gates → Conventional Commit PR into `main` → CI, including mutation → review → exact-head
    clearance → blank-body squash → check `main` and the release → delete the branch.
