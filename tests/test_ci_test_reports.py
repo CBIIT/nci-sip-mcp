@@ -115,17 +115,12 @@ class TestReportWorkflowTest(unittest.TestCase):
                     },
                     {"uses": "$/.github/actions/setup"},
                     {
-                        "name": "Configure shared unit coverage",
-                        "run": "pdm run python -m scripts.validation.mutation_coverage configure unit --output tmp/mutation-config",
-                    },
-                    {
                         "name": "Test, including recorded retrieval evaluation",
                         "env": {
                             "PYTHONPATH": "${{ github.workspace }}",
-                            "COVERAGE_PROCESS_START": "${{ github.workspace }}/tmp/mutation-config/.coveragerc",
                             "UNIT_SHARD": "${{ matrix.shard }}",
                         },
-                        "run": 'pdm run test --unit-shard "$UNIT_SHARD" -n 0 -p scripts.validation.mutation_probe --cov-config=tmp/mutation-config/.coveragerc --cov-context=test --cov-fail-under=0 --cov-report= --junitxml=tmp/test-results/unit.xml -vv --durations=20 -o faulthandler_timeout=60',
+                        "run": 'pdm run test --unit-shard "$UNIT_SHARD" --cov-fail-under=0 --cov-report= --junitxml=tmp/test-results/unit.xml -vv --durations=20 -o faulthandler_timeout=60',
                     },
                     {
                         "name": "Summarize test results",
@@ -147,22 +142,8 @@ class TestReportWorkflowTest(unittest.TestCase):
                         "uses": UPLOAD,
                         "with": {
                             "name": "unit-coverage-${{ strategy.job-index }}",
-                            "path": ".coverage",
+                            "path": "tmp/coverage/unit/.coverage",
                             "include-hidden-files": True,
-                            "if-no-files-found": "error",
-                            "retention-days": 1,
-                        },
-                    },
-                    {
-                        "name": "Export shared unit coverage",
-                        "env": {"UNIT_SHARD": "${{ matrix.shard }}"},
-                        "run": 'pdm run python -m scripts.validation.mutation_coverage export unit --data .coverage --shard "$UNIT_SHARD" --output tmp/mutation-coverage/unit.json',
-                    },
-                    {
-                        "uses": UPLOAD,
-                        "with": {
-                            "name": "mutation-coverage-${{ github.sha }}-unit-${{ strategy.job-index }}",
-                            "path": "tmp/mutation-coverage/unit.json",
                             "if-no-files-found": "error",
                             "retention-days": 1,
                         },

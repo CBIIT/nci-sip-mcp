@@ -76,6 +76,7 @@ class PrePushTestHookTest(unittest.TestCase):
                 "stages": ["pre-push"],
                 "pass_filenames": False,
                 "always_run": True,
+                "verbose": True,
             },
         )
 
