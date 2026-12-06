@@ -45,6 +45,21 @@ def digest(value):
 
 
 class AuditRecordTest(TestCase):
+    def test_completion_deduplicates_embedded_withheld_keys_without_scanning_raw_payloads(self):
+        def withheld(keys):
+            return {"error": {"code": "upstream_unavailable", "details": {"withheld": keys}}}
+
+        with captured() as stream, audited("workflow", {}, {}, ()) as record:
+            record.result = {
+                "rows": [withheld(["served"]), withheld(["retryAfter", "served"])],
+                "raw": withheld(["untrusted-key"]),
+                "provenance": withheld(["untrusted-origin"]),
+            }
+        (completion,) = records(stream)
+        self.assertEqual(completion["withheld"], ["retryAfter", "served"])
+        self.assertEqual(completion["responseCode"], "ok")
+        self.assertNotIn("untrusted", stream.getvalue())
+
     def test_nonfinite_numbers_are_strings_in_nested_audit_values(self):
         value = {"numbers": [float("inf"), float("-inf"), float("nan"), 1.5]}
         self.assertEqual(json.loads(compact(value)), {"numbers": ["inf", "-inf", "nan", 1.5]})

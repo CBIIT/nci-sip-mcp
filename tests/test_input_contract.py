@@ -625,3 +625,20 @@ class InputContractTest(ServerFixture):
                     },
                 )
                 self.assertNotIn("withheld", schema.get("required", []))
+
+    def test_http_date_leap_seconds_are_preserved_as_retry_metadata(self):
+        self.licensed_context("configured-key")
+        for value in (
+            "Sat, 31 Dec 2016 23:59:60 GMT",
+            "Saturday, 31-Dec-16 23:59:60 GMT",
+            "Sat Dec 31 23:59:60 2016",
+        ):
+            with (
+                self.subTest(value=value),
+                patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
+            ):
+                failed, result = self.call("get_concept", code="C3262")
+            self.assertTrue(failed)
+            self.assertEqual(result["error"]["code"], "upstream_unavailable")
+            self.assertEqual(result["error"]["details"].get("retryAfter"), value)
+            self.assertNotIn("withheld", result["error"]["details"])
