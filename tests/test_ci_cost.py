@@ -64,6 +64,7 @@ class CiCostTest(unittest.TestCase):
                 },
                 "branch-cleanup.yml": {"cleanup": "ubuntu-24.04"},
                 "ci.yml": {
+                    "mutation-monitor-twin": None,
                     "advisory-policy": "ubuntu-24.04",
                     "required": "ubuntu-24.04",
                     "changes": "ubuntu-24.04",

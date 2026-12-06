@@ -122,9 +122,16 @@ class RequiredWorkflowTest(unittest.TestCase):
         # not a publishing input; its workflow must still pass before clearance.
         self.assertEqual(
             set(gate["needs"]),
-            set(jobs) - {"required", "pages-deploy", "pages-deploy-schedule", "advisory-policy"},
+            set(jobs)
+            - {
+                "required",
+                "pages-deploy",
+                "pages-deploy-schedule",
+                "advisory-policy",
+                "mutation-monitor-twin",
+            },
         )
-        self.assertEqual(len(gate["needs"]), len(jobs) - 4)
+        self.assertEqual(len(gate["needs"]), len(jobs) - 5)
         self.assertEqual(
             {key: value for key, value in gate.items() if key != "needs"},
             {

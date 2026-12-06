@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-ALLOWED_SKIPS = frozenset({"mutation", "image", "companions", "coverage-badges"})
+ALLOWED_SKIPS = frozenset({"image", "companions", "coverage-badges"})
 
 
 def job_result(name: str, row: object) -> str:

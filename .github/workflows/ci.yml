@@ -22,43 +22,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  mutation:
-    name: mutation (diff)
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    permissions:
-      contents: read
-    runs-on: ubuntu-24.04
-    needs: [test, unit-coverage, selftest, coverage, acceptance]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: $/.github/actions/setup
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          pattern: mutation-coverage-${{ github.sha }}-*
-          path: tmp/mutation-coverage
-      - name: Mutate every changed Python site
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
-          SHARD: ${{ matrix.shard }}/6
-        run: pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --shard "$SHARD" -n 2 --coverage-dir tmp/mutation-coverage
-      - name: Retain raw mutation results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: mutation-results-${{ github.sha }}-${{ matrix.shard }}
-          path: tmp/mutation-runs/
-          # An EMPTY shard never starts a scheduler; nonempty evidence is checked before clearance.
-          if-no-files-found: warn
-          retention-days: 30
+  # Pre-merge branch verification calls the same monitor; never runs on PR/main pushes.
+  mutation-monitor-twin:
+    if: github.event_name == 'workflow_dispatch'
+    uses: $/.github/workflows/mutation-monitor.yml
+    with:
+      base_sha: ${{ inputs.base_sha }}
 
   changes:
     name: image selection
@@ -352,7 +321,7 @@ jobs:
   pages-deploy:
     name: pages deploy
     needs: [pages-package, required, documentation-audit]
-    # !cancelled() replaces the implicit success(), which skipped this job after the PR-only mutation job.
+    # Explicit result checks decide publication even when a conditional CI ancestor skips.
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -399,8 +368,8 @@ jobs:
           echo "Deployed $GITHUB_SHA to $PAGE_URL" >> "$GITHUB_STEP_SUMMARY"
 
   # Non-publishing scheduling twin of pages-deploy: the same needs and condition with only the
-  # push-to-main clause replaced by a branch dispatch, where mutation is skipped as on main. A run
-  # of this job shows that the deploy condition schedules after that skipped ancestor.
+  # push-to-main clause replaced by a branch dispatch. A run
+  # of this job shows that the deploy condition schedules without publishing.
   pages-deploy-schedule:
     name: pages deploy schedule twin
     needs: [pages-package, required, documentation-audit]
@@ -874,7 +843,7 @@ jobs:
 
   required:
     name: required
-    needs: [mutation, changes, companions, documentation, documentation-audit, pages-package, image, quality, test, unit-coverage, acceptance, acceptance-http, selftest, coverage, coverage-badges-render, coverage-badges]
+    needs: [changes, companions, documentation, documentation-audit, pages-package, image, quality, test, unit-coverage, acceptance, acceptance-http, selftest, coverage, coverage-badges-render, coverage-badges]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -894,7 +863,6 @@ jobs:
 
   coverage-badges:
     name: publish coverage badges
-    # mutation is PR-only; its deliberate main skip must not suppress publication.
     needs: [changes, quality, test, unit-coverage, coverage, acceptance, acceptance-http, image, documentation, companions, coverage-badges-render]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04

@@ -12,12 +12,14 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = """\
 set -euo pipefail
-echo '## Mutation monitor: survivors and execution evidence' >> "$GITHUB_STEP_SUMMARY"
-echo '```json' >> "$GITHUB_STEP_SUMMARY"
-jq -c 'select(.outcome == "SURVIVED" or .outcome == "NO_TESTS" or
-  .outcome == "INFRA" or .outcome == "SUMMARY" or .outcome == "EMPTY")' \\
-  "$RUNNER_TEMP/mutation.jsonl" >> "$GITHUB_STEP_SUMMARY"
-echo '```' >> "$GITHUB_STEP_SUMMARY"
+{
+  echo '## Mutation monitor: survivors and execution evidence'
+  echo '```json'
+  jq -c 'select(.outcome == "SURVIVED" or .outcome == "NO_TESTS" or
+    .outcome == "INFRA" or .outcome == "SUMMARY" or .outcome == "EMPTY")' \\
+    "$RUNNER_TEMP/mutation.jsonl"
+  echo '```'
+} >> "$GITHUB_STEP_SUMMARY"
 """
 
 
@@ -55,6 +57,15 @@ class MutationMonitorTest(unittest.TestCase):
                 True: {
                     "push": {"branches": ["main"]},
                     "schedule": [{"cron": "41 7 * * 1"}],
+                    "workflow_call": {
+                        "inputs": {
+                            "base_sha": {
+                                "description": "Ancestor commit for the monitored diff",
+                                "required": True,
+                                "type": "string",
+                            }
+                        }
+                    },
                     "workflow_dispatch": {
                         "inputs": {
                             "base_sha": {
@@ -140,6 +151,17 @@ class MutationMonitorTest(unittest.TestCase):
             "```json\n"
             + "\n".join(json.dumps(row, separators=(",", ":")) for row in rows[:5])
             + "\n```\n",
+        )
+
+    def test_branch_verifier_calls_the_same_monitor_without_publication_dependencies(self):
+        jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+        self.assertEqual(
+            jobs["mutation-monitor-twin"],
+            {
+                "if": "github.event_name == 'workflow_dispatch'",
+                "uses": "$/.github/workflows/mutation-monitor.yml",
+                "with": {"base_sha": "${{ inputs.base_sha }}"},
+            },
         )
 
     def test_missing_or_malformed_monitor_output_cannot_report_a_clean_summary(self):

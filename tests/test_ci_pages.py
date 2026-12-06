@@ -67,8 +67,7 @@ PACKAGE = {
         },
     ],
 }
-# !cancelled() replaces the implicit success(), which skips the job whenever an ancestor such as
-# the pull-request-only mutation job was skipped; the explicit result clauses still decide.
+# Explicit result clauses decide publication even when a conditional CI ancestor skips.
 DEPLOY_CONDITION = (
     "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
     "needs.required.result == 'success' && needs.pages-package.result == 'success' && "
@@ -158,7 +157,14 @@ class PagesWorkflowTest(unittest.TestCase):
     def test_required_waits_for_packaging_but_not_for_deployment(self):
         self.assertEqual(
             set(JOBS["required"]["needs"]),
-            set(JOBS) - {"required", "pages-deploy", "pages-deploy-schedule", "advisory-policy"},
+            set(JOBS)
+            - {
+                "required",
+                "pages-deploy",
+                "pages-deploy-schedule",
+                "advisory-policy",
+                "mutation-monitor-twin",
+            },
         )
 
     def test_the_schedule_twin_is_the_deploy_condition_on_a_branch_dispatch(self):
