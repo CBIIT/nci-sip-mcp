@@ -84,10 +84,12 @@ def native_tree(monkeypatch, request):
                     str(python),
                     "-I",
                     "-c",
-                    "import json,sys;import nci_sip_acceptance.client as c;"
-                    "import nci_sip_mcp.http_client as h;print(json.dumps([sys.prefix,"
-                    "c.__file__,h.__file__,c.open_session.__wrapped__.__code__.co_filename,"
-                    "h.HttpClient.get_json.__code__.co_filename]))",
+                    (
+                        "import json,sys;import nci_sip_acceptance.client as c;"
+                        "import nci_sip_mcp.http_client as h;print(json.dumps([sys.prefix,"
+                        "c.__file__,h.__file__,c.open_session.__wrapped__.__code__.co_filename,"
+                        "h.HttpClient.get_json.__code__.co_filename]))"
+                    ),
                 ],
                 env=env,
                 capture_output=True,
@@ -954,7 +956,8 @@ StderrTransfer.finish = stderr_finish
         assert receiver.contacts == 1
     directory = tree / "acceptance/tmp"
     receipt = json.loads((directory / "native-postspawn.json").read_text())
-    assert type(receipt.pop("returncode")) is int
+    returncode = receipt.pop("returncode")
+    assert type(returncode) is int
     assert receipt == {
         "waited": True,
         "process_closed": True,

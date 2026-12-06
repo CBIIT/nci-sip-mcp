@@ -788,7 +788,7 @@ class SearchTest(IndexTestCase):
         self.assertEqual(vector_hits[0].concept.code, "C7")
         bm25_matches = {f"C{number}" for number in range(6, 60, 10)}
         by_code = {hit.concept.code: hit for hit in hybrid_hits}
-        self.assertTrue(bm25_matches <= set(by_code))
+        self.assertLessEqual(bm25_matches, set(by_code))
         # A BM25 candidate is given a vector score too, not only its BM25 score.
         self.assertTrue(any(by_code[code].score_components["vector"] > 0 for code in bm25_matches))
 

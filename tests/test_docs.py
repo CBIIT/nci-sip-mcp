@@ -1196,12 +1196,16 @@ class DocumentationTest(unittest.TestCase):
         self.assertEqual(
             commands,
             [
-                "`gh attestation verify oci://ghcr.io/cbiit/nci-sip-mcp@sha256:<digest> "
-                "--repo CBIIT/nci-sip-mcp --signer-workflow "
-                "CBIIT/nci-sip-mcp/.github/workflows/release.yml`.",
-                "`gh attestation verify oci://ghcr.io/cbiit/nci-si-mcp@sha256:<digest> "
-                "--repo CBIIT/nci-si-mcp --signer-workflow "
-                "CBIIT/nci-si-mcp/.github/workflows/release.yml`.",
+                (
+                    "`gh attestation verify oci://ghcr.io/cbiit/nci-sip-mcp@sha256:<digest> "
+                    "--repo CBIIT/nci-sip-mcp --signer-workflow "
+                    "CBIIT/nci-sip-mcp/.github/workflows/release.yml`."
+                ),
+                (
+                    "`gh attestation verify oci://ghcr.io/cbiit/nci-si-mcp@sha256:<digest> "
+                    "--repo CBIIT/nci-si-mcp --signer-workflow "
+                    "CBIIT/nci-si-mcp/.github/workflows/release.yml`."
+                ),
             ],
         )
 
