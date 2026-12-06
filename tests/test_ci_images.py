@@ -252,6 +252,32 @@ class ImageSelectionTest(unittest.TestCase):
 
 
 class ChangePathFailureTest(unittest.TestCase):
+    def test_unterminated_git_output_cannot_hide_a_dependency_change(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = root / "git"
+            git.write_text(
+                f"#!{sys.executable}\nimport sys\n"
+                "assert sys.argv[1:4] == ['diff', '--name-only', '--no-renames']\n"
+                "sys.stdout.buffer.write(b'tests/only.py\\0pdm.loc')\n"
+            )
+            git.chmod(0o755)
+            result = subprocess.run(  # noqa: S603 - real selector and fixed Git-output boundary
+                [sys.executable, "-m", "scripts.ci_images", "pull_request", "a" * 40, "b" * 40],
+                cwd=ROOT,
+                env=os.environ | {"PATH": directory + os.pathsep + os.environ["PATH"]},
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(
+                dict(line.split("=", 1) for line in result.stdout.splitlines()),
+                {"image": "true", "companions": "true", "dependencies": "true"},
+            )
+            self.assertIn("evidence is unavailable", result.stderr)
+
     def test_git_timeout_reports_no_trustworthy_change_set(self):
         with patch.object(
             ci_images.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 30)

@@ -91,6 +91,12 @@ def guard(runs=DEFAULT, jobs=DEFAULT, status=0):
 
 
 class ReleaseAuditGuardTest(unittest.TestCase):
+    def test_duplicate_job_identities_with_different_names_cannot_authorize_release(self):
+        result, _ = guard(jobs=pages("jobs", [audit_job(), audit_job(name="npm audit")]))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("gh workflow run release.yml", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_newest_schedule_and_manual_audits_protect_the_same_main_commit(self):
         for event in ("schedule", "workflow_dispatch"):
             with self.subTest(event=event):
