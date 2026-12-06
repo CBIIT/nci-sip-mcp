@@ -471,6 +471,39 @@ class MutationOperatorsTest(unittest.TestCase):
 
 
 class MutationExecutionTest(unittest.TestCase):
+    def test_cli_parallelizes_unit_baseline_and_keeps_mutant_runs_serial(self):
+        # Given a unit baseline and its selected assertion owners, the CLI must
+        # collect coverage on four workers but measure each mutant serially.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            project(root, "def answer():\n    return True\n")
+            modes = root / "unit-modes.jsonl"
+            (root / "tests/conftest.py").write_text(
+                "import json, os, pytest\nfrom pathlib import Path\n"
+                "@pytest.fixture(autouse=True)\n"
+                "def execution_mode(request):\n"
+                f"    with Path({str(modes)!r}).open('a') as stream:\n"
+                "        stream.write(json.dumps({\n"
+                "            'coverage': request.config.getoption('cov_context'),\n"
+                "            'workers': os.environ.get('PYTEST_XDIST_WORKER_COUNT'),\n"
+                "        }) + '\\n')\n"
+            )
+
+            status, rows = command(root, "--paths", "src/example.py")
+
+            self.assertEqual(status, 0, rows)
+            self.assertEqual(
+                json_lines(modes),
+                [{"coverage": "test", "workers": "4"}] + [{"coverage": None, "workers": None}] * 3,
+            )
+            self.assertEqual(
+                [
+                    (row["outcome"], row["domain"], row["kind"], row["node"])
+                    for row in mutant_rows(rows)
+                ],
+                [("KILLED", "unit", "assertion", "tests/test_example.py::test_value")] * 3,
+            )
+
     def test_aggregate_cost_overflow_keeps_complete_summary_and_candidate_bytes(self):
         # Given valid individual timings, an unreportable aggregate must fail
         # closed after all candidate identities and summary counts are emitted.
