@@ -4,7 +4,7 @@
 [metadata]
 groups = ["default", "acceptance", "audit", "build", "docs", "embeddings", "index", "lint", "release", "server", "test"]
 strategy = ["inherit_metadata"]
-lock_version = "4.6.0"
+lock_version = "4.5.1"
 content_hash = "sha256:7c5304dbd0800cbda9b270ea945e45d96921aeb25b53eb88435609d9b1e4a2c2"
 
 [[metadata.targets]]
@@ -116,8 +116,8 @@ requires_python = ">=3.10"
 summary = "httplib2 caching for requests"
 groups = ["audit"]
 dependencies = [
-    "CacheControl==0.15.0,>=0.13.0",
-    "filelock>=3.8.0; extra == \"filecache\"",
+    "CacheControl==0.15.0",
+    "filelock>=3.8.0",
 ]
 files = [
     {file = "cachecontrol-0.15.0-py3-none-any.whl", hash = "sha256:10b7ab4387355ad9361d5b89bc0f6758e48099017be173241c4e0f20d9e1dad2"},
@@ -439,7 +439,7 @@ requires_python = ">=3.11"
 summary = "Code coverage measurement for Python"
 groups = ["test"]
 dependencies = [
-    "coverage==7.18.0,>=7.10.6",
+    "coverage==7.18.0",
 ]
 files = [
     {file = "coverage-7.18.0-cp314-cp314-android_24_arm64_v8a.whl", hash = "sha256:58ddff21a6a4e9aef487c5cc72124b1a2c75452df9b23075934a02580f28e06c"},
@@ -639,22 +639,22 @@ groups = ["embeddings"]
 marker = "platform_system == \"Linux\""
 dependencies = [
     "cuda-toolkit==13.2.2",
-    "nvidia-cublas==13.4.1.3.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cublas\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cublas\"",
-    "nvidia-cublas==13.4.1.3.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cusolver\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cusolver\"",
-    "nvidia-cuda-cupti==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cupti\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cupti\"",
-    "nvidia-cuda-nvrtc==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cublas\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cublas\"",
-    "nvidia-cuda-nvrtc==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"nvrtc\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"nvrtc\"",
-    "nvidia-cuda-runtime==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cudart\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cudart\"",
-    "nvidia-cufft==12.2.0.57.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cufft\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cufft\"",
-    "nvidia-cufile==1.17.1.22.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cufile\"",
-    "nvidia-cusolver==12.2.0.11.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cusolver\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cusolver\"",
-    "nvidia-cusparse==12.7.10.12.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cusolver\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cusolver\"",
-    "nvidia-cusparse==12.7.10.12.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cusparse\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cusparse\"",
-    "nvidia-nvjitlink<14,>=13.2.86; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cufft\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cufft\"",
-    "nvidia-nvjitlink<14,>=13.2.86; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cusolver\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cusolver\"",
-    "nvidia-nvjitlink<14,>=13.2.86; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"cusparse\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"cusparse\"",
-    "nvidia-nvjitlink<14,>=13.2.86; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"nvjitlink\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"nvjitlink\"",
-    "nvidia-nvtx==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" and extra == \"nvtx\" or sys_platform == \"win32\" and platform_machine == \"AMD64\" and extra == \"nvtx\"",
+    "nvidia-cublas==13.4.1.3.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cublas==13.4.1.3.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cuda-cupti==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cuda-nvrtc==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cuda-nvrtc==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cuda-runtime==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cufft==12.2.0.57.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cufile==1.17.1.22.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\"",
+    "nvidia-cusolver==12.2.0.11.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cusparse==12.7.10.12.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-cusparse==12.7.10.12.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-nvjitlink<14,>=13.2.86; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-nvjitlink<14,>=13.2.86; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-nvjitlink<14,>=13.2.86; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-nvjitlink<14,>=13.2.86; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
+    "nvidia-nvtx==13.2.86.*; (platform_machine == \"aarch64\" or platform_machine == \"x86_64\") and sys_platform == \"linux\" or sys_platform == \"win32\" and platform_machine == \"AMD64\"",
 ]
 files = [
     {file = "cuda_toolkit-13.2.2-py2.py3-none-any.whl", hash = "sha256:d12edc1aad1356236a2ee10c0d794b1aff5d3e79bfeca54867c3bb8e5afd87b0"},
@@ -1365,7 +1365,7 @@ files = [
 
 [[package]]
 name = "nci-sip-acceptance"
-version = "0.44.4.dev10"
+version = "0.44.5.dev1"
 requires_python = ">=3.14"
 editable = true
 path = "./acceptance"
@@ -2002,8 +2002,8 @@ requires_python = ">=3.9"
 summary = "JSON Web Token implementation in Python"
 groups = ["acceptance", "server"]
 dependencies = [
-    "cryptography>=3.4.0; extra == \"crypto\"",
-    "pyjwt==2.15.1,>=2.10.1",
+    "cryptography>=3.4.0",
+    "pyjwt==2.15.1",
 ]
 files = [
     {file = "pyjwt-2.15.1-py3-none-any.whl", hash = "sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193"},
