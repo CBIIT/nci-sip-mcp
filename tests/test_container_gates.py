@@ -315,7 +315,7 @@ class ContainerGateTest(unittest.TestCase):
 
 
 class BaseImageTest(unittest.TestCase):
-    def test_every_amazon_linux_stanza_uses_one_base_digest_and_the_same_upgrade(self):
+    def test_every_amazon_linux_stanza_uses_one_base_digest(self):
         root = Path(__file__).resolve().parents[1]
         base = re.compile(
             r"FROM (public\.ecr\.aws/amazonlinux/amazonlinux@sha256:[a-f0-9]{64})(.*)"
@@ -337,5 +337,46 @@ class BaseImageTest(unittest.TestCase):
                 self.assertIsNotNone(match)
                 self.assertEqual([match[2], *froms[1:]], stages)
                 digests.add(match[1])
-                self.assertEqual(lines.count("RUN dnf -y upgrade --refresh"), 1)
         self.assertEqual(len(digests), 1)
+
+    def test_published_base_stages_upgrade_install_and_clean_in_one_layer(self):
+        root = Path(__file__).resolve().parents[1]
+        for name, packages in (
+            ("Dockerfile", "python3.14 libgomp"),
+            ("container/Admin.Dockerfile", "python3.14 libgomp"),
+            ("container/Docs.Dockerfile", "python3.14"),
+            ("container/Dockerfile.resolve", "python3.14 python3.14-pip"),
+        ):
+            source = (root / name).read_text().split("FROM base AS dependencies", 1)[0]
+            with self.subTest(dockerfile=name):
+                commands = [line for line in source.splitlines() if line.startswith("RUN dnf ")]
+                expected = (
+                    [
+                        "RUN dnf -y upgrade --refresh",
+                        f"RUN dnf -y install {packages}",
+                    ]
+                    if name.endswith(".resolve")
+                    else [
+                        f"RUN dnf -y upgrade --refresh && dnf -y install {packages} "
+                        "&& dnf clean all"
+                    ]
+                )
+                self.assertEqual(commands, expected)
+
+    def test_server_build_removes_pip_before_copying_the_runtime_environment(self):
+        source = Path("Dockerfile").read_text()
+        dependencies = source.split("FROM base AS dependencies\n", 1)[1].split(
+            "FROM base AS runtime\n", 1
+        )[0]
+        self.assertEqual(
+            [line for line in dependencies.splitlines() if line.startswith("RUN ")],
+            [
+                "RUN dnf -y install python3.14-pip",
+                "RUN python3.14 -m venv /opt/venv",
+                "RUN /opt/venv/bin/python -m pip install --require-hashes --only-binary=:all: "
+                "--no-compile --no-cache-dir -r /build/requirements.txt",
+                "RUN /opt/venv/bin/python -m pip install --no-deps --no-index "
+                "--no-compile /build/*.whl",
+                "RUN /opt/venv/bin/python -m pip uninstall --yes pip",
+            ],
+        )
