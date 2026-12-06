@@ -707,6 +707,7 @@ class CredentialsStayOutTest(ServerTestCase):
                         "surface": "evs",
                         "attempts": 2,
                         "status": status,
+                        "withheld": ["retryAfter"],
                     },
                 )
                 self.assertIn("Retry timing is unavailable", str(error))

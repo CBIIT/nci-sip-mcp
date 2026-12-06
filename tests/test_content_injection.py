@@ -71,7 +71,7 @@ class ContentInjectionErrorTest(ServerFixture):
         self.assertEqual(error["code"], "release_mismatch")
         self.assertEqual(
             error["details"],
-            {"requested": "26.06e", "source": "evs"},
+            {"requested": "26.06e", "source": "evs", "withheld": ["served"]},
         )
         self.assertEqual(
             error["message"],

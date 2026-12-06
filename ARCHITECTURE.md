@@ -148,7 +148,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `http_auth.py` | Operator-installed authentication integration, verified issuer/identity binding and required-startup validation | `permissions.py`, optional MCP authentication package |
 | `registry.py` | Declares each operation once with its handler, output union, optional cache default and adapter exposure. Handlers that own the complete cache policy omit the default. Derives input models, CLI arguments and MCP parameters from handler signatures; selects tools by profile and invokes all producers through one boundary. Carries each tool's group metadata and read-only, idempotent, non-destructive, open-world annotations (M1.4). | `handlers.py`, `invocation.py`, `caching.py`, `results.py` |
 | `context.py` | Holds injectable settings, clients, read-only index port and embedding provider; constructs the local read adapter by default. No operator accessor. | EVS client, `index_port.py`, `index_adapter.py`, `ncit_index.embeddings` |
-| `audit.py` | Emits one redacted JSON completion record per invocation, classifies parameters from the registry, counts actual HTTP attempts in request-scoped state, and formats diagnostics. | Correlation context, standard-library logging and SHA-256 |
+| `audit.py` | Emits one redacted JSON completion record per invocation, classifies parameters from the registry, counts actual HTTP attempts in request-scoped state, and formats diagnostics. Completion records name withheld error-detail keys, including embedded errors, without recording their withheld values. | Correlation context, standard-library logging and SHA-256 |
 | `handlers.py` | Validates inputs, orchestrates use cases, pins EVS requests to the configured release channel, enforces index compatibility and implements lookup fallback. Owns tool contracts and pinned resource content; absent and mismatched indexes are explicit errors. | `context.py`, release, traversal, evaluation |
 | `catalogue.py` | Reads release-pinned roles and associations once per call, validates row identities and the configured terminology-specific exclusion set, and projects relationship records with polarity by code. Missing exclusions fail the listing and neighborhood call with internal_error and missingCodes; no startup reads or cross-call cache. | EVS client, models, configuration |
 | `cursor.py` | Encodes continuation positions with applied arguments, index identity or an ordered caDSR list fingerprint. Validates cursor structure before discovery; release checks bind the independently selected release, and caDSR continuations compare item identities/order after refetching. | standard library, errors |
@@ -730,6 +730,23 @@ the source concept and its release; the map's target version remains separate. S
 text passes through, with item attribution taking precedence over the source concept's.
 Empty results retain source provenance. Subset membership endpoints and incoming cross-domain
 mapsets are separate capabilities.
+
+### Error-detail selection
+
+1. EVS, caDSR, index and HTTP raisers receive an error-relevant value and check its declared
+   form before adding it to an error. EVS/index served releases use the tool's release form;
+   caDSR has no stated registry-identifier form, so a received mismatch stays withheld.
+2. Checkable release elements and complete RFC 9110 Retry-After values remain unchanged.
+   The raiser adds `details.withheld` when a received value or list element is not returned;
+   absent source fields add no marker. Calendar validation accepts HTTP-date leap seconds
+   without converting the error metadata to a delay; retry scheduling is unchanged.
+3. `errors.serialise` carries the selected details through the existing single error path.
+   `results.ErrorRecord.details` remains a dictionary. `server._serve_schemas` publishes
+   the optional withheld-key list with its closed key vocabulary, retaining every other
+   detail shape without Python 3.15-only TypedDict syntax or value-dropping validation.
+4. `audit._outcome` collects withheld keys from error envelopes, including embedded errors.
+   It ignores raw payloads and provenance and adds sorted, unique key names to completion
+   records; no withheld values are retained or logged.
 
 ### Retired code resolution
 

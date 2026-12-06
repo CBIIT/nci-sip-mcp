@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from mcp.shared.exceptions import MCPError
 
-from fakes import FakeResponse, FakeSSIS, concept, data_element, terminology_row
+from fakes import FakeResponse, FakeSSIS, captured, concept, data_element, records, terminology_row
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.context import Context
@@ -71,7 +71,7 @@ class InputContractTest(ServerFixture):
                 self.assertEqual(
                     error["details"],
                     {"requested": "26.06e", "source": NCIT_GRAPH}
-                    | ({"served": served} if served is not None else {}),
+                    | ({"served": served} if served is not None else {"withheld": ["served"]}),
                 )
                 if served is None:
                     self.assertIn("unavailable", error["message"])
@@ -104,7 +104,7 @@ class InputContractTest(ServerFixture):
                     self.assertEqual(
                         error["details"],
                         {"requested": "26.06e", "source": "index"}
-                        | ({"served": served} if served is not None else {}),
+                        | ({"served": served} if served is not None else {"withheld": ["served"]}),
                     )
                     if served is None:
                         self.assertIn("unavailable", error["message"])
@@ -165,7 +165,7 @@ class InputContractTest(ServerFixture):
                     self.assertEqual(
                         result["error"]["details"],
                         {"requested": "26.06e", "source": "evs"}
-                        | ({"served": served} if served is not None else {}),
+                        | ({"served": served} if served is not None else {"withheld": ["served"]}),
                     )
                     self.assertNotIn(key, json.dumps(result))
 
@@ -181,7 +181,7 @@ class InputContractTest(ServerFixture):
 
         return opened
 
-    def test_absent_retry_values_do_not_claim_unavailable_timing(self):
+    def test_absent_retry_values_are_distinct_from_received_empty_values(self):
         self.licensed_context("configured-key")
         for case, value in enumerate((None, ""), 1):
             with (
@@ -192,7 +192,14 @@ class InputContractTest(ServerFixture):
                 self.assertTrue(failed)
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("retryAfter", result["error"]["details"])
-                self.assertNotIn("Retry timing is unavailable", result["error"]["message"])
+                self.assertEqual(
+                    result["error"]["details"],
+                    {"surface": "evs", "attempts": 1, "status": 503}
+                    | ({"withheld": ["retryAfter"]} if value is not None else {}),
+                )
+                self.assertEqual(
+                    "Retry timing is unavailable" in result["error"]["message"], value is not None
+                )
 
     def test_release_errors_keep_only_verifiable_details(self):
         key = "synthetic-licence-key"
@@ -215,6 +222,7 @@ class InputContractTest(ServerFixture):
                 error = result["error"]
                 self.assertEqual(error["code"], "release_mismatch")
                 self.assertNotIn("served", error["details"])
+                self.assertEqual(error["details"]["withheld"], ["served"])
                 self.assertIn("unavailable", error["message"])
                 self.assertIn("resolve_release", error["message"])
                 self.assertIn(
@@ -257,7 +265,10 @@ class InputContractTest(ServerFixture):
         self.assertTrue(failed)
         self.assertEqual(result["error"]["code"], "release_mismatch")
         self.assertNotIn("served", result["error"]["details"])
-        self.assertEqual(result["error"]["details"], {"requested": "R1", "source": "cadsr"})
+        self.assertEqual(
+            result["error"]["details"],
+            {"requested": "R1", "source": "cadsr", "withheld": ["served"]},
+        )
         self.assertIn("unavailable", result["error"]["message"])
         self.assertIn("resolve_registry_release", result["error"]["message"])
         self.assertIn(
@@ -297,6 +308,10 @@ class InputContractTest(ServerFixture):
             "Sun, 06 Nov 1994 08:49:37 GMT " + encoded,
             "Sun, 31 Feb 1994 08:49:37 GMT",
             "\uff11\uff15",
+            " \t15\t ",
+            " Sun, 06 Nov 1994 08:49:37 GMT ",
+            "+15",
+            "15\n",
         )
         for case, value in enumerate(values, 1):
             with self.subTest(case=case):
@@ -315,6 +330,7 @@ class InputContractTest(ServerFixture):
                 self.assertTrue(failed)
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("retryAfter", result["error"]["details"])
+                self.assertEqual(result["error"]["details"]["withheld"], ["retryAfter"])
                 self.assertIn("Retry timing is unavailable", result["error"]["message"])
                 self.assertIn("Repeat the original call", result["error"]["message"])
                 for hidden in (key, encoded):
@@ -322,11 +338,11 @@ class InputContractTest(ServerFixture):
         for case, value in enumerate(
             (
                 "15",
+                "00015",
+                "0",
                 "Sun, 06 Nov 1994 08:49:37 GMT",
                 "Sunday, 06-Nov-94 08:49:37 GMT",
                 "Sun Nov  6 08:49:37 1994",
-                " \t15\t ",
-                " Sun, 06 Nov 1994 08:49:37 GMT ",
             ),
             1,
         ):
@@ -350,7 +366,7 @@ class InputContractTest(ServerFixture):
     def test_retry_details_respect_a_configured_value_of_the_declared_form(self):
         key = "77777777"
         self.licensed_context(key)
-        for value, details in ((key, {}), ("8", {"retryAfter": "8"})):
+        for value, details in ((key, {"withheld": ["retryAfter"]}), ("8", {"retryAfter": "8"})):
             with (
                 self.subTest(value=value),
                 patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
@@ -512,10 +528,15 @@ class InputContractTest(ServerFixture):
         self.assertEqual({row["code"] for row in result["nodes"]}, {"C3262", "C4741"})
         self.assertEqual(result["truncation"], {"occurred": False})
 
-    def test_batch_release_errors_do_not_report_partially_verified_details(self):
+    def test_batch_release_errors_return_every_verified_release_and_mark_partial_omissions(self):
         self.licensed_context("configured-key")
         for case, (versions, served) in enumerate(
-            ((("26.05d", None), None), (("26.05d", "26.05d"), ["26.05d"])), 1
+            (
+                (("26.05d", None), {"served": ["26.05d"], "withheld": ["served"]}),
+                (("26.05d", "26.05d"), {"served": ["26.05d"]}),
+                (("26.05d", "26.06e"), {"served": ["26.05d", "26.06e"]}),
+            ),
+            1,
         ):
             rows = [
                 concept(code, version=version)
@@ -533,6 +554,91 @@ class InputContractTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "release_mismatch")
                 self.assertEqual(
                     result["error"]["details"],
-                    {"requested": "26.06e", "source": "evs"}
-                    | ({"served": served} if served is not None else {}),
+                    {"requested": "26.06e", "source": "evs"} | served,
                 )
+
+    def test_an_absent_release_value_does_not_claim_a_received_value_was_withheld(self):
+        self.licensed_context("configured-key")
+        row = concept("C3262")
+        del row["version"]
+        with patch(
+            "nci_sip_mcp.http_client._open", return_value=FakeResponse(json.dumps(row).encode())
+        ):
+            failed, result = self.call("get_concept", code="C3262")
+        self.assertTrue(failed)
+        self.assertEqual(result["error"]["code"], "release_mismatch")
+        self.assertEqual(result["error"]["details"], {"requested": "26.06e", "source": "evs"})
+        self.assertIn("resolve_release", result["error"]["message"])
+
+    def test_completion_audit_names_withheld_keys_without_values_or_cross_call_carryover(self):
+        self.licensed_context("configured-key")
+        for value in ("unchecked-returned-value", "15", None):
+            with (
+                self.subTest(value=value),
+                captured() as stream,
+                patch("nci_sip_mcp.server.configure_logging"),
+                patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
+            ):
+                failed, result = self.call("get_concept", code="C3262")
+            self.assertTrue(failed)
+            (completion,) = records(stream)
+            self.assertEqual(completion["responseCode"], "upstream_unavailable")
+            if value == "unchecked-returned-value":
+                self.assertEqual(result["error"]["details"]["withheld"], ["retryAfter"])
+                self.assertEqual(completion["withheld"], ["retryAfter"])
+                self.assertNotIn(value, stream.getvalue())
+            else:
+                self.assertNotIn("withheld", completion)
+                self.assertNotIn("withheld", result["error"]["details"])
+
+    def test_every_published_error_schema_declares_the_withheld_detail_keys(self):
+        listing = self.session(lambda client: client.list_tools())
+        for tool in listing.tools:
+            with self.subTest(tool=tool.name):
+                details = tool.output_schema["$defs"]["ErrorRecord"]["properties"]["details"]
+                schema = tool.output_schema["$defs"].get("ErrorDetails", details)
+                self.assertIn("withheld", schema.get("properties", {}))
+                marker = schema["properties"]["withheld"]
+                self.assertEqual(marker["type"], "array")
+                self.assertEqual(
+                    set(marker["items"]["enum"]),
+                    {
+                        "parameter",
+                        "reason",
+                        "identifiers",
+                        "requested",
+                        "source",
+                        "found",
+                        "served",
+                        "surface",
+                        "status",
+                        "attempts",
+                        "retryAfter",
+                        "seconds",
+                        "bound",
+                        "limit",
+                        "reached",
+                        "capability",
+                        "cursorRelease",
+                        "currentRelease",
+                        "missingCodes",
+                    },
+                )
+                self.assertNotIn("withheld", schema.get("required", []))
+
+    def test_http_date_leap_seconds_are_preserved_as_retry_metadata(self):
+        self.licensed_context("configured-key")
+        for value in (
+            "Sat, 31 Dec 2016 23:59:60 GMT",
+            "Saturday, 31-Dec-16 23:59:60 GMT",
+            "Sat Dec 31 23:59:60 2016",
+        ):
+            with (
+                self.subTest(value=value),
+                patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
+            ):
+                failed, result = self.call("get_concept", code="C3262")
+            self.assertTrue(failed)
+            self.assertEqual(result["error"]["code"], "upstream_unavailable")
+            self.assertEqual(result["error"]["details"].get("retryAfter"), value)
+            self.assertNotIn("withheld", result["error"]["details"])

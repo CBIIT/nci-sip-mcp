@@ -19,6 +19,7 @@ from .parameters import Described
 from .permissions import AuthorityResolver
 from .registry import SPECS, ToolSpec, invoke, servable_prompts
 from .release_selection import SessionRelease, session_scope
+from .validation import ErrorDetailKey
 
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
@@ -198,6 +199,15 @@ def _serve_schemas(mcp: Any, name: str) -> None:
     tool.parameters = _served_input_schema(_drop_titles(tool.parameters))
     metadata = tool.fn_metadata
     metadata.output_schema = {"title": f"{name} result", **_drop_titles(metadata.output_schema)}
+    # Keep arbitrary existing detail values as dictionaries, including on Python 3.14;
+    # the shared omission marker alone has a newly declared, closed value shape.
+    if record := metadata.output_schema.get("$defs", {}).get("ErrorRecord"):
+        record["properties"]["details"]["properties"] = {
+            "withheld": {
+                "type": "array",
+                "items": {"type": "string", "enum": list(get_args(ErrorDetailKey))},
+            }
+        }
 
 
 def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:

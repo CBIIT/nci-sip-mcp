@@ -70,7 +70,8 @@ Code = Annotated[
 ]
 RELEASE_DETAIL_GUIDANCE = (
     "When served release data is unavailable, resolve_release returns current "
-    "release information, not the state of the failed response."
+    "release information, not the state of the failed response. "
+    "details.withheld names received detail values not returned; checkable served releases remain."
 )
 
 Release = Annotated[
@@ -102,7 +103,8 @@ RegistryRelease = Annotated[
     Described(
         "caDSR publishes no registry-level release yet (C-1); leave unset. Once one exists "
         "it becomes mandatory and a mismatch fails closed, as release does for NCIt. "
-        "Unverifiable served data is omitted; resolve_registry_release returns current "
+        "Unverifiable received served data is omitted and marked in details.withheld; "
+        "resolve_registry_release returns current "
         "registry state, not the state of the failed response."
     ),
 ]

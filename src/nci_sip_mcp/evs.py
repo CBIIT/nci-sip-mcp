@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -150,31 +150,40 @@ def verify_release(
 ) -> None:
     """Fail unless every concept payload was served from the release that was requested."""
 
+    served, unavailable, withheld = _served_releases(concepts, release_version, redact)
+    if not unavailable and served <= {release_version}:
+        return
+    details: dict[str, object] = {"requested": release_version, "source": "evs"}
+    if served:
+        details["served"] = sorted(served)
+    if withheld:
+        details["withheld"] = ["served"]
+    message = (
+        "Served release data is unavailable. Use resolve_release for the "
+        "current release, not the release of the failed response."
+        if unavailable
+        else "EVS served content of another release than the one requested"
+    )
+    raise EVSReleaseMismatchError(message, **details)
+
+
+def _served_releases(
+    concepts: Iterable[Mapping[str, object]], requested: str, redact: Callable[[str], str]
+) -> tuple[set[str], bool, bool]:
     served: set[str] = set()
-    unavailable = False
+    unavailable = withheld = False
     for raw in concepts:
         value = raw.get("version")
-        if value == release_version:
+        if value == requested:
+            served.add(requested)
             continue
         version = release_value(value)
         if version is None or redact(version) != version:
             unavailable = True
+            withheld |= "version" in raw
         else:
             served.add(version)
-    if unavailable:
-        raise EVSReleaseMismatchError(
-            "Served release data is unavailable. Use resolve_release for the "
-            "current release, not the release of the failed response.",
-            requested=release_version,
-            source="evs",
-        )
-    if served:
-        raise EVSReleaseMismatchError(
-            "EVS served content of another release than the one requested",
-            requested=release_version,
-            served=sorted(served),
-            source="evs",
-        )
+    return served, unavailable, withheld
 
 
 def verify_content(

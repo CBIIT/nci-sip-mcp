@@ -175,6 +175,11 @@ def _verify_registry_pin(response: Any, requested: str | None) -> None:
             "Retry after the platform fixes its pinning.",
             requested=requested,
             source="cadsr",
+            **(
+                {"withheld": ["served"]}
+                if isinstance(response, dict) and "registryRelease" in response
+                else {}
+            ),
         )
 
 

@@ -23,6 +23,9 @@
   then: Both responses follow the declared structure, and the declaration admits valid errors while rejecting malformed ones.
   tests:
     tests/test_protocol.py::test_every_output_schema_admits_the_error_record_and_refuses_a_malformed_one: Every tool has a valid result schema that accepts the defined errors but rejects an unknown or missing error code.
+    tests/test_error_details.py::test_a_release_mismatch_keeps_verified_versions_and_marks_only_received_omissions: Release mismatch details retain every checkable source version, preserve partial verified lists, and distinguish absent fields from supplied but withheld values without exposing credentials.
+    tests/test_error_details.py::test_a_registry_mismatch_does_not_invent_a_served_identifier_form: Unconfirmed registry pins never invent a caDSR identifier form; supplied values are marked withheld while upstream omission remains unmarked.
+    tests/test_error_details.py::test_retry_after_is_exact_source_text_or_an_explicit_withheld_key: Retry-After preserves leading zeroes and each RFC 9110 HTTP-date spelling exactly; empty, invalid, whitespace-padded and credential-bearing values are withheld with an explicit key.
     tests/test_crosscutting.py::test_a_result_validates_against_the_declared_output_schema: Actual successful results conform to each tool's declared result structure.
     tests/test_crosscutting.py::test_an_error_validates_against_the_declared_output_schema: Actual failure results conform to that structure too.
     tests/test_crosscutting.py::test_a_result_is_an_object: The answer is a named record rather than an unlabelled list or scalar.

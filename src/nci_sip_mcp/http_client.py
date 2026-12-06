@@ -67,7 +67,7 @@ logger = logging.getLogger(__name__)
 # for error metadata. Retry scheduling continues to use _retry_after_seconds.
 _HTTP_DAY = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)"
 _HTTP_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
-_HTTP_TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
+_HTTP_TIME = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:(?:[0-5][0-9]|60)"
 _HTTP_DATE = re.compile(
     rf"(?:{_HTTP_DAY}, [0-9]{{2}} {_HTTP_MONTH} [0-9]{{4}} {_HTTP_TIME} GMT"
     rf"|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), "
@@ -159,6 +159,8 @@ class _Transient(Exception):  # noqa: N818 - control flow inside this module, ne
         retry_after = _retry_after_detail(self.retry_after, redact)
         if retry_after is not None:
             details["retryAfter"] = retry_after
+        elif self.retry_after is not None:
+            details["withheld"] = ["retryAfter"]
         return details
 
 
@@ -299,12 +301,17 @@ def _retry_after_seconds(value: str | None) -> float | None:
 def _retry_after_detail(value: str | None, redact: Callable[[str], str]) -> str | None:
     if not value or redact(value) != value:
         return None
-    text = value.strip(" \t")
-    if text.isascii() and text.isdecimal():
+    if value.isascii() and value.isdecimal():
         return value
-    if _HTTP_DATE.fullmatch(text) and _retry_after_seconds(text) is not None:
-        return value
-    return None
+    if _HTTP_DATE.fullmatch(value) is None:
+        return None
+    try:
+        # Validate the calendar without computing a delay. datetime cannot represent an
+        # RFC 9110 leap second; validate that instant's other fields at second 59 instead.
+        parsedate_to_datetime(value.replace(":60", ":59"))
+    except TypeError, ValueError:
+        return None
+    return value
 
 
 def _timed_out(failure: Exception) -> bool:
@@ -742,7 +749,7 @@ class HttpClient:
             message = with_next_step(
                 message, f"The host name did not resolve; {self.unresolved_hint}."
             )
-        if failure.retry_after and "retryAfter" not in last_http:
+        if "retryAfter" in last_http.get("withheld", []):
             message = with_next_step(
                 message,
                 "Retry timing is unavailable. Repeat the original call "

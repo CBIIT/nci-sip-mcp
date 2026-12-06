@@ -102,6 +102,22 @@ Every upstream request, whatever its surface and path, gets a closed connection,
 
 429 with `Retry-After` on the release query, then the answer. Crafted, 2 fixtures, for E-7, P-1: back-off honoured and counted.
 
+### `error-details/registry-identifier`
+
+Published registry-pin content names a different identifier; no caDSR served identifier form is declared. Crafted, 1 fixture, for X-3, X-15, X-21: no invented caDSR served-identifier form. Crafted, 1 fixture, for C-1: a published registry release, named in every answer and accepted on every content call.
+
+### `error-details/registry-empty`
+
+Published registry-pin content supplies an empty registryRelease. Crafted, 1 fixture, for X-3, X-15, X-21: no invented caDSR served-identifier form. Crafted, 1 fixture, for C-1: a published registry release, named in every answer and accepted on every content call.
+
+### `error-details/registry-absent`
+
+Published registry-pin content omits registryRelease. Crafted, 1 fixture, for X-3, X-15, X-21: no invented caDSR served-identifier form. Crafted, 1 fixture, for C-1: a published registry release, named in every answer and accepted on every content call.
+
+### `error-details/registry-credential`
+
+Published registry-pin content names the configured synthetic caDSR credential. Crafted, 1 fixture, for X-3, X-15, X-21: no invented caDSR served-identifier form. Crafted, 1 fixture, for C-1: a published registry release, named in every answer and accepted on every content call.
+
 ### `cadsr/with-registry-release`
 
 caDSR publishes a registry release: /registry/releases names one, and a data element asked with it is answered with the release echoed (C-1). Crafted, 3 fixtures, for C-1: a published registry release, named in every answer and accepted on every content call.

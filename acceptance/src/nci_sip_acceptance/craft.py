@@ -603,6 +603,95 @@ def upstream_rate_limited(recorded: Recorded) -> Documents:
     }
 
 
+def error_details_served(recorded: Recorded) -> Documents:
+    """Batch mismatches with verified versions, withheld values, or absent version fields."""
+    versions = {
+        "valid": ["Release-1_2.3", "Z99", "7"],
+        "invalid": ["not a version", "https://example.org/release", "_suffix"],
+        "empty": ["", "", ""],
+        "nontext": [None, {}, []],
+        "absent": [],
+        "partial": ["26.08e", "not a version", "26.09d"],
+        "credential": [LICENCE_KEY, LICENCE_KEY, LICENCE_KEY],
+    }
+    documents = {}
+    for name, values in versions.items():
+        for position, code in enumerate(("C4817", "C12578", "C116977")):
+            raw = recorded(f"recorded/evs/{CONCEPTS}/{code}.json")["response"]["body"]
+            body = {key: value for key, value in raw.items() if key != "version"}
+            if values:
+                body["version"] = values[position]
+            documents |= recording(
+                f"error-details/served-{name}", "X-3, X-15: checkable served versions", body
+            )
+    documents["scenarios/error-details/served-credential/settings.json"] = {
+        "NCI_SIP_EVS_LICENSE_KEY": LICENCE_KEY
+    }
+    return documents
+
+
+def error_details_registry(recorded: Recorded) -> Documents:
+    """A registry pin's content cannot confirm an absent or uncheckable identifier."""
+    source = cadsr_with_registry_release(recorded)
+    documents = {}
+    variants = (("identifier", "2026.07.03"), ("empty", ""), ("credential", CADSR_CREDENTIAL))
+    for name, value in variants:
+        documents |= _registry_error_details(source, name, {"registryRelease": value})
+    documents |= _registry_error_details(source, "absent", {})
+    documents["scenarios/error-details/registry-credential/settings.json"] = {
+        "NCI_SIP_CADSR_CREDENTIAL": CADSR_CREDENTIAL
+    }
+    return documents
+
+
+def _registry_error_details(source: Documents, name: str, fields: dict[str, str]) -> Documents:
+    prefix = "scenarios/cadsr/with-registry-release/"
+    listing = source[f"{prefix}registry-releases.json"]
+    element = copy.deepcopy(source[f"{prefix}data-element-2200604.json"])
+    body = element["response"]["body"]
+    element["response"]["body"] = {
+        key: value for key, value in body.items() if key != "registryRelease"
+    } | fields
+    element["requirement"] = "X-3, X-15, X-21: no invented caDSR served-identifier form"
+    scenario = f"scenarios/error-details/registry-{name}"
+    return {
+        f"{scenario}/registry-releases.json": listing,
+        f"{scenario}/data-element-2200604.json": element,
+    }
+
+
+def error_details_retry_after(recorded: Recorded) -> Documents:
+    """Terminal 429 responses preserve exact Retry-After text without real back-off waits."""
+    headers = {
+        "absent": {},
+        "empty": {"Retry-After": ""},
+        "invalid": {"Retry-After": "try again soon"},
+        "ows": {"Retry-After": "0007 \t"},
+        "digits": {"Retry-After": "0007"},
+        "imf": {"Retry-After": "Sun, 06 Nov 1994 08:49:37 GMT"},
+        "rfc850": {"Retry-After": "Sunday, 06-Nov-94 08:49:37 GMT"},
+        "asctime": {"Retry-After": "Sun Nov  6 08:49:37 1994"},
+        "credential": {"Retry-After": LICENCE_KEY},
+    }
+    source = recorded(f"recorded/evs/{CONCEPTS}/C4817.json")
+    request = source["request"] | {
+        "params": {},
+        "ignored": {"include": "the refusal applies to every include"},
+    }
+    documents = {}
+    for name, fields in headers.items():
+        scenario = f"scenarios/error-details/retry-{name}"
+        documents[f"{scenario}/concept.json"] = crafted(
+            "X-15: exact RFC 9110 Retry-After or an explicit withheld key",
+            request,
+            response={"status": 429, "headers": fields, "body": {"message": "Too Many Requests"}},
+        )
+        documents[f"{scenario}/settings.json"] = {"NCI_SIP_EVS_MAX_ATTEMPTS": "1"}
+    credential_settings = documents["scenarios/error-details/retry-credential/settings.json"]
+    credential_settings["NCI_SIP_EVS_LICENSE_KEY"] = LICENCE_KEY
+    return documents
+
+
 # Invented content: no licence key is available to record EVS's answer with one.
 LICENSED_CONCEPT = {
     "code": "10000000",
@@ -1495,6 +1584,9 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     valueset_inactive_members,
     upstream_unavailable,
     upstream_rate_limited,
+    error_details_served,
+    error_details_registry,
+    error_details_retry_after,
     license_restricted,
     license_attributed,
     release_one_surface_behind,

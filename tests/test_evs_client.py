@@ -87,7 +87,7 @@ class EVSClientTest(unittest.TestCase):
                     self.assertEqual(
                         raised.exception.details,
                         {"requested": "26.06e", "source": "evs"}
-                        | ({"served": served} if served is not None else {}),
+                        | ({"served": served} if served is not None else {"withheld": ["served"]}),
                     )
                     self.assertNotIn(key, str(raised.exception))
 

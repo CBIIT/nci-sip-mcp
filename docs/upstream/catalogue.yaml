@@ -208,7 +208,7 @@ entries:
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240
     observation: The release route is recorded 404. The export folder names 2026-07-01 22:19 without a timezone while its README says daily updates; matching/forms declare no registryRelease transport. C-1 fixtures are requested future behavior.
     reproduction: Read the release route and the exact releasedCDEsXML-OD.zip folder row; inspect the matching/form contracts and the crafted pinned getCRDCList request/echo of the cadsr/with-registry-release scenario, crafted in memory by cadsr_with_registry_release in acceptance/src/nci_sip_acceptance/craft.py.
-    expected: Publish stable registry identifiers and generation dates; specify pin transport and response verification for every content, form and matching operation, including getCRDCList.
+    expected: Publish stable registry identifiers, their exact syntactic form and generation dates; specify pin transport and response verification for every content, form and matching operation, including getCRDCList.
     impact: Export dates alone cannot support reproducible registry queries; old registry content cannot be addressed.
     workaround: Preserve the folder's local date unchanged with published=false; unavailable pins fail release_not_available and listed but unaddressable matching/form pins fail capability_unavailable.
     acceptance: Every supported pin is echoed and verified; an unknown pin fails, an unpinned result is never labelled pinned, and export freshness is stated accurately.

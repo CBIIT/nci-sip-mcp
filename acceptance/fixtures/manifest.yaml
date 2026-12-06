@@ -107,6 +107,26 @@ scenarios:
     Every upstream request, whatever its surface and path, gets a closed connection, then 503,
     then no answer within the timeout
   upstream/rate-limited: 429 with `Retry-After` on the release query, then the answer
+  error-details/served-valid: Three batch concepts name checkable mismatched release versions, with punctuation and numeric-leading spellings
+  error-details/served-invalid: Three batch concepts name uncheckable release versions, including a URI and a leading underscore
+  error-details/served-empty: Three batch concepts supply empty release version fields
+  error-details/served-nontext: Three batch concepts supply null, object and array release version fields
+  error-details/served-absent: Three batch concepts omit their release version fields
+  error-details/served-partial: One mismatched version is checkable, one is not, and one matches the requested pin
+  error-details/served-credential: Three batch versions contain the configured synthetic EVS licence key
+  error-details/registry-identifier: Published registry-pin content names a different identifier; no caDSR served identifier form is declared
+  error-details/registry-empty: Published registry-pin content supplies an empty registryRelease
+  error-details/registry-absent: Published registry-pin content omits registryRelease
+  error-details/registry-credential: Published registry-pin content names the configured synthetic caDSR credential
+  error-details/retry-absent: A terminal 429 omits Retry-After; one attempt avoids back-off waits
+  error-details/retry-empty: A terminal 429 supplies empty Retry-After
+  error-details/retry-invalid: A terminal 429 supplies prose instead of RFC 9110 Retry-After
+  error-details/retry-ows: A terminal 429 supplies numeric Retry-After with trailing space and tab
+  error-details/retry-digits: A terminal 429 supplies numeric Retry-After with leading zeroes
+  error-details/retry-imf: A terminal 429 supplies the IMF-fixdate HTTP-date form
+  error-details/retry-rfc850: A terminal 429 supplies the obsolete RFC 850 HTTP-date form
+  error-details/retry-asctime: A terminal 429 supplies the obsolete asctime HTTP-date form
+  error-details/retry-credential: A terminal 429 supplies the configured synthetic EVS licence key in Retry-After
   license/restricted: 403 without the licence key; invented content with it
   release/graph-behind: >-
     The Shared SI Service's NCIt graph names another release; EVS serves the one pinned
@@ -2029,4 +2049,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:bf1c8491ce377a22d3f96d3932d07f767df3413ab4de5fd5f9ef2db5321a4f32
+crafted: sha256:45510f8179de97344a0548b4fdad4600b10e3cf413017eeee009a004331ca3c8

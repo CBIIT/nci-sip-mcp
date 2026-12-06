@@ -147,11 +147,26 @@ def _release_ref(provenance: Any) -> dict[str, Any] | None:
 def _outcome(result: dict[str, Any] | None, size: int | None) -> dict[str, Any]:
     if result is None:
         return {"responseCode": "internal_error", "resultSize": None, "truncation": None}
+    withheld = sorted(_withheld_keys(result))
     return {
         "responseCode": result["error"]["code"] if is_error_record(result) else "ok",
         "resultSize": len(compact(result).encode("utf-8")) if size is None else size,
         "truncation": result.get("truncation"),
+        **({"withheld": withheld} if withheld else {}),
     }
+
+
+def _withheld_keys(value: object) -> set[str]:
+    if isinstance(value, list):
+        return set().union(*(_withheld_keys(item) for item in value))
+    if not isinstance(value, dict):
+        return set()
+    if is_error_record(value):
+        return set(value["error"].get("details", {}).get("withheld", []))
+    # Raw source objects are not error envelopes, even when they contain an "error" key.
+    return set().union(
+        *(_withheld_keys(item) for key, item in value.items() if key not in {"raw", "provenance"})
+    )
 
 
 @dataclass
