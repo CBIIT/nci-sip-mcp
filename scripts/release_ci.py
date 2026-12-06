@@ -74,8 +74,15 @@ def _job(value: object, identifier: int) -> dict:
     return value
 
 
-def _require_python_job(rows: list[object], identifier: int) -> None:
+def _audit_jobs(rows: list[object], identifier: int) -> list[dict]:
     jobs = [_job(row, identifier) for row in rows]
+    if len({job["id"] for job in jobs}) != len(jobs):
+        raise ValueError("Audit job inventory repeats identities")
+    return jobs
+
+
+def _require_python_job(rows: list[object], identifier: int) -> None:
+    jobs = _audit_jobs(rows, identifier)
     matching = [job for job in jobs if job.get("name") == AUDIT_JOB_NAME]
     if len(matching) != 1:
         raise ValueError("Audit has no unique Python audit job")
