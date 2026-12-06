@@ -1,10 +1,116 @@
-"""Refuse a manual release unless the newest CI run validated its exact main SHA."""
+"""Require exact-main CI and newest-attempt Python audit evidence before publication."""
 
+import argparse
 import json
 import os
 import subprocess
 import sys
 from dataclasses import dataclass
+
+AUDIT_JOB_NAME = "pip-audit"
+
+
+@dataclass(frozen=True, slots=True)
+class AuditRun:
+    identifier: int
+    attempt: int
+
+
+def _positive_integer(value: object) -> int:
+    if type(value) is not int or value < 1:
+        raise ValueError("Audit run has an invalid identity")
+    return value
+
+
+def _audit_run(value: object, sha: str) -> AuditRun:
+    if not isinstance(value, dict):
+        raise ValueError("Audit run must be an object")
+    expected = {"head_sha": sha, "head_branch": "main", "path": ".github/workflows/audit.yml"}
+    if any(value.get(key) != item for key, item in expected.items()):
+        raise ValueError("Audit run identity does not match the main commit")
+    if value.get("event") not in ("push", "schedule", "workflow_dispatch"):
+        raise ValueError("Audit run was not a main audit")
+    return AuditRun(_positive_integer(value.get("id")), _positive_integer(value.get("run_attempt")))
+
+
+def _page(value: object, key: str) -> tuple[int, list[object]]:
+    if not isinstance(value, dict):
+        raise ValueError("Audit page must be an object")
+    count, rows = value.get("total_count"), value.get(key)
+    if type(count) is not int or not isinstance(rows, list):
+        raise ValueError("Audit page has no complete inventory")
+    return count, rows
+
+
+def _records(value: object, key: str) -> list[object]:
+    if not isinstance(value, list) or not value:
+        raise ValueError("Audit response must contain its pages")
+    pages = [_page(item, key) for item in value]
+    rows: list[object] = []
+    for _, page in pages:
+        rows.extend(page)
+    if any(count != len(rows) for count, _ in pages):
+        raise ValueError("Audit inventory is incomplete")
+    return rows
+
+
+def _newest_audit(rows: list[object], sha: str) -> AuditRun:
+    if not rows:
+        raise ValueError("No Audit run for the main commit")
+    runs = [_audit_run(row, sha) for row in rows]
+    if len({run.identifier for run in runs}) != len(runs):
+        raise ValueError("Audit run inventory repeats identities")
+    return max(runs, key=lambda run: run.identifier)
+
+
+def _job(value: object, identifier: int) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError("Audit job must be an object")
+    _positive_integer(value.get("id"))
+    if _positive_integer(value.get("run_id")) != identifier:
+        raise ValueError("Audit job belongs to a different run")
+    if not isinstance(value.get("name"), str) or not value["name"]:
+        raise ValueError("Audit job has no name")
+    return value
+
+
+def _audit_jobs(rows: list[object], identifier: int) -> list[dict]:
+    jobs = [_job(row, identifier) for row in rows]
+    if len({job["id"] for job in jobs}) != len(jobs):
+        raise ValueError("Audit job inventory repeats identities")
+    return jobs
+
+
+def _require_python_job(rows: list[object], identifier: int) -> None:
+    jobs = _audit_jobs(rows, identifier)
+    matching = [job for job in jobs if job.get("name") == AUDIT_JOB_NAME]
+    if len(matching) != 1:
+        raise ValueError("Audit has no unique Python audit job")
+    if matching[0].get("status") != "completed" or matching[0].get("conclusion") != "success":
+        raise ValueError("Python audit has not completed successfully")
+
+
+def _audit_api(route: str) -> object:
+    try:
+        output = subprocess.check_output(  # noqa: S603 - fixed gh API command, no shell
+            ["gh", "api", "--paginate", "--slurp", route],  # noqa: S607 - runner tool
+            stderr=subprocess.PIPE,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ValueError("Audit API request failed") from error
+    return json.loads(output)
+
+
+def verify_audit(repository: str, sha: str) -> None:
+    route = (
+        f"repos/{repository}/actions/workflows/audit.yml/runs"
+        f"?head_sha={sha}&branch=main&per_page=100"
+    )
+    run = _newest_audit(_records(_audit_api(route), "workflow_runs"), sha)
+    jobs = (
+        f"repos/{repository}/actions/runs/{run.identifier}/attempts/{run.attempt}/jobs?per_page=100"
+    )
+    _require_python_job(_records(_audit_api(jobs), "jobs"), run.identifier)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,13 +167,20 @@ def verify_ci(repository: str, sha: str) -> None:
 
 
 def main() -> int:
-    sha = sys.argv[1]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sha")
+    parser.add_argument("--audit", action="store_true")
+    args = parser.parse_args()
     try:
-        verify_ci(os.environ["GITHUB_REPOSITORY"], sha)
+        verify = verify_audit if args.audit else verify_ci
+        verify(os.environ["GITHUB_REPOSITORY"], args.sha)
     except ValueError as error:
-        print(
-            f"Release refused: {error}. Require successful CI for this main SHA.", file=sys.stderr
+        next_step = (
+            "Wait for a successful Audit, then run gh workflow run release.yml."
+            if args.audit
+            else "Require successful CI for this main SHA."
         )
+        print(f"Release refused: {error}. {next_step}", file=sys.stderr)
         return 1
     return 0
 

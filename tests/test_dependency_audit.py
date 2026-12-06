@@ -31,6 +31,8 @@ pdm() {
             fail) printf 'export failed\\n' >&2; return 23 ;;
             fixture) cp "$EXPORT_INPUT" "${@: -1}" ;;
         esac
+    elif [[ "$1" == run && "$2" == python ]]; then
+        "$AUDIT_PYTHON" "${@:3}"
     else
         "$AUDIT_PYTHON" "$AUDIT_FIXTURE" "${@:3}"
     fi
@@ -50,8 +52,23 @@ def audit_block() -> str:
     return matches[0]
 
 
+def checked_audit_block() -> str:
+    steps = yaml.safe_load((ROOT / ".github/workflows/audit.yml").read_text())["jobs"]["pip-audit"][
+        "steps"
+    ]
+    reporters = [
+        step["run"] for step in steps if step.get("name") == "Report project audit verdict"
+    ]
+    if not reporters:
+        return audit_block()
+    return (
+        "set +e\n(\nset -e\n" + audit_block() + "\n)\n"
+        "AUDIT_EXIT=$?\nexport AUDIT_EXIT\nset -e\n" + reporters[0]
+    )
+
+
 def execute_audit(
-    contents: str = "", *, mode: str = "fixture"
+    contents: str = "", *, mode: str = "fixture", checked: bool = False, enforce: bool = True
 ) -> tuple[subprocess.CompletedProcess[str], str, bool]:
     with TemporaryDirectory(prefix="audit workflow ") as directory:
         root = Path(directory)
@@ -72,11 +89,14 @@ def execute_audit(
             "PDM_COMMAND": shutil.which("pdm") or "pdm",
             "PDM_EXPORT_PROJECT": str(project),
             # The test module is also the offline auditor entry point, and imports the launcher.
-            "PYTHONPATH": str(ROOT / "test_support"),
+            "PYTHONPATH": os.pathsep.join((str(ROOT), str(ROOT / "test_support"))),
             "AUDIT_PYTHON": sys.executable,
             "AUDIT_FIXTURE": str(Path(__file__).resolve()),
             "AUDIT_INVOKED": str(invoked),
             "PIP_AUDIT_VULNERABILITY_SERVICE": "pypi",
+            "GITHUB_OUTPUT": str(root / "outputs"),
+            "GITHUB_STEP_SUMMARY": str(root / "summary"),
+            "ENFORCE": str(enforce).lower(),
         }
         result = launch(
             [
@@ -86,7 +106,7 @@ def execute_audit(
                 "-eo",
                 "pipefail",
                 "-c",
-                PDM_BOUNDARY + audit_block(),
+                PDM_BOUNDARY + (checked_audit_block() if checked else audit_block()),
             ],
             root,
             environment,
@@ -117,6 +137,23 @@ class OfflineAdvisories:
 
 
 class DependencyAuditInputTest(unittest.TestCase):
+    def test_real_python_finding_warns_for_an_unrelated_pr(self):
+        result, requirements, _ = execute_audit(
+            "audit-vulnerable==1.0\n", checked=True, enforce=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(requirements, "audit-vulnerable==1.0\n")
+        self.assertIn("::warning::", result.stdout)
+        self.assertIn("publishing is blocked", result.stdout)
+        self.assertIn("PYSEC-2099-1", result.stdout)
+
+    def test_execution_errors_are_not_report_only_findings(self):
+        result, requirements, _ = execute_audit("audit-safe\n", checked=True, enforce=False)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(requirements, "audit-safe\n")
+        self.assertNotIn("::warning::", result.stdout)
+        self.assertIn("requirement audit-safe is not pinned", result.stderr)
+
     def locked_inventory(self):
         packages = tomllib.loads((ROOT / "pdm.lock").read_text())["package"]
         local = [package for package in packages if "path" in package]

@@ -314,6 +314,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
             [
                 "Check out main",
                 "Decide whether this commit is released",
+                "Require the exact-main Python audit",
                 "Set up release tooling",
                 "Prepare release notes",
                 "Semantic release",

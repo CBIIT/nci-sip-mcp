@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import call, patch
 
 import yaml
+from advisory_contract import ENFORCE, captured, reporter
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_SCRIPT = ROOT / "scripts" / "dependency_lock.py"
@@ -168,6 +169,8 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                 "runs-on": "ubuntu-24.04",
                 "timeout-minutes": 5,
                 "permissions": {"contents": "read"},
+                "needs": ["changes"],
+                "if": "${{ !cancelled() }}",
                 "steps": [
                     {
                         "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -177,8 +180,33 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                         "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
                         "with": {"node-version": "24", "package-manager-cache": False},
                     },
+                    {
+                        "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+                        "with": {"python-version": "3.14"},
+                    },
                     {"run": "npm ci --prefix docs/site-assets --ignore-scripts"},
-                    {"run": "npm audit --prefix docs/site-assets --audit-level high"},
+                    {
+                        "name": "Audit documentation dependencies",
+                        "id": "audit",
+                        "continue-on-error": True,
+                        "run": captured(
+                            "npm audit --prefix docs/site-assets --audit-level high",
+                            "npm-audit.json",
+                            "--json",
+                        ),
+                    },
+                    {
+                        "name": "Report the npm audit verdict",
+                        "if": "${{ !cancelled() }}",
+                        "env": {
+                            "AUDIT_EXIT": "${{ steps.audit.outputs.exit_code }}",
+                            "ENFORCE": ENFORCE,
+                        },
+                        "run": (
+                            'python3 -m scripts.advisory_gate npm "$RUNNER_TEMP/npm-audit.json" '
+                            '--exit-code "$AUDIT_EXIT" --enforce "$ENFORCE"'
+                        ),
+                    },
                 ],
             },
         )
@@ -207,7 +235,13 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
         job = workflow["jobs"]["pip-audit"]
         self.assertEqual(
             {key: value for key, value in job.items() if key != "steps"},
-            {"name": "pip-audit", "runs-on": "ubuntu-24.04", "timeout-minutes": 10},
+            {
+                "name": "pip-audit",
+                "runs-on": "ubuntu-24.04",
+                "timeout-minutes": 10,
+                "needs": ["changes"],
+                "if": "${{ !cancelled() }}",
+            },
         )
         self.assertEqual(
             job["steps"],
@@ -223,24 +257,63 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                 },
                 {
                     "name": "Audit every locked dependency group",
+                    "id": "project",
+                    "if": "${{ !cancelled() }}",
+                    "continue-on-error": True,
                     "run": (
                         "pdm export -G :all --without-hashes --no-extras "
                         '-o "$RUNNER_TEMP/all-requirements.txt"\n'
                         "sed -e '\\|^-e \\./acceptance$|d' "
                         "-e 's/;.*//' "
                         '"$RUNNER_TEMP/all-requirements.txt" > "$RUNNER_TEMP/requirements.txt"\n'
-                        'pdm run pip-audit -r "$RUNNER_TEMP/requirements.txt" '
-                        "--no-deps --disable-pip --strict\n"
+                        + captured(
+                            'pdm run pip-audit -r "$RUNNER_TEMP/requirements.txt" '
+                            "--no-deps --disable-pip --strict",
+                            "project-audit.json",
+                        )
                     ),
                 },
                 {
                     "name": "Audit the actual PDM tool environment",
+                    "id": "bootstrap",
+                    "if": "${{ !cancelled() }}",
+                    "continue-on-error": True,
                     "env": {"PDM_TOOL_HOME": "${{ runner.temp }}/pdm-tool"},
                     "run": (
                         'tool_site="$("$PDM_TOOL_HOME/venv/bin/python" -c '
                         '\'import sysconfig; print(sysconfig.get_path("purelib"))\')"\n'
-                        'pdm run pip-audit --path "$tool_site" --strict\n'
+                        + captured(
+                            'pdm run pip-audit --path "$tool_site" --strict', "bootstrap-audit.json"
+                        )
                     ),
+                },
+                {
+                    "name": "Report project audit verdict",
+                    "if": "${{ !cancelled() }}",
+                    "env": {
+                        "AUDIT_EXIT": "${{ steps.project.outputs.exit_code }}",
+                        "ENFORCE": ENFORCE,
+                    },
+                    "run": reporter("pip", "project-audit.json"),
+                },
+                {
+                    "name": "Report bootstrap audit verdict",
+                    "if": "${{ !cancelled() }}",
+                    "env": {
+                        "AUDIT_EXIT": "${{ steps.bootstrap.outputs.exit_code }}",
+                        "ENFORCE": ENFORCE,
+                    },
+                    "run": reporter("pip", "bootstrap-audit.json"),
+                },
+                {
+                    "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+                    "if": "${{ !cancelled() }}",
+                    "with": {
+                        "name": "python-audit-evidence",
+                        "path": "${{ runner.temp }}/*-audit.json",
+                        "if-no-files-found": "warn",
+                        "retention-days": 30,
+                    },
                 },
             ],
         )

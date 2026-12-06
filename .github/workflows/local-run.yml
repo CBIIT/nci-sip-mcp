@@ -492,13 +492,22 @@ jobs:
           node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' || fail "Node.js $(node --version) is older than 24"
 
       # docs/local-guide.md, "Host documentation and companion", without foreground servers.
-      - name: Build the documentation site
+      - name: Install documentation dependencies
         # The admin image copies portal assets directly; only host documentation needs this site.
         if: matrix.host_docs
         run: |
           pdm install -G docs
           npm ci --prefix docs/site-assets --ignore-scripts
-          npm audit --prefix docs/site-assets --audit-level high
+
+      # Audit owns PR npm verdicts (enforcing dependency changes, reporting otherwise).
+      # Local run proves setup; a second audit here would block unrelated PRs on a new advisory.
+      - name: Audit documentation dependencies
+        if: matrix.host_docs && github.event_name != 'pull_request'
+        run: npm audit --prefix docs/site-assets --audit-level high
+
+      - name: Build the documentation site
+        if: matrix.host_docs
+        run: |
           npm run build --prefix docs/site-assets
           pdm run docs-build
 

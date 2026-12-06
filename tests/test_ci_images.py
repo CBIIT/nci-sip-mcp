@@ -16,6 +16,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ImageWorkflowTest(unittest.TestCase):
+    def test_selection_publishes_one_dependency_flag_alongside_existing_image_decisions(self):
+        jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
+        self.assertEqual(
+            jobs["changes"]["outputs"],
+            {
+                "image": "${{ steps.select.outputs.image }}",
+                "companions": "${{ steps.select.outputs.companions }}",
+                "dependencies": "${{ steps.select.outputs.dependencies }}",
+            },
+        )
+
     def test_selector_installs_its_python_runtime_before_executing(self):
         jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
         steps = jobs["changes"]["steps"]
@@ -90,7 +101,7 @@ class ImageSelectionTest(unittest.TestCase):
         result = subprocess.run(  # noqa: S603 - real local entry point, fixed arguments, no shell
             [sys.executable, "-P", "-m", "scripts.ci_images", event, base, head],
             cwd=self.root,
-            env={"PATH": os.environ["PATH"], "PYTHONPATH": str(ROOT)},
+            env=os.environ | {"PYTHONPATH": str(ROOT)},
             capture_output=True,
             text=True,
             check=False,
@@ -99,10 +110,57 @@ class ImageSelectionTest(unittest.TestCase):
         decisions = dict(line.split("=", 1) for line in result.stdout.splitlines())
         return decisions, result
 
-    def assert_selection(self, base, head, image, companions, event="pull_request"):
+    def assert_selection(
+        self, base, head, image, companions, event="pull_request", dependencies="false", code=0
+    ):
         decisions, result = self.selected(base, head, event)
-        self.assertEqual(decisions, {"image": image, "companions": companions}, result.stderr)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            decisions,
+            {"image": image, "companions": companions, "dependencies": dependencies},
+            result.stderr,
+        )
+        self.assertEqual(result.returncode, code, result.stderr)
+
+    def test_dependency_flag_matches_only_the_four_approved_path_families(self):
+        paths = (
+            "pyproject.toml",
+            "pdm.lock",
+            "acceptance/pyproject.toml",
+            "container/requirements-amd64.txt",
+            "container/companion-requirements.txt",
+            "container/pdm-bootstrap-requirements.txt",
+            "src/nci_sip_mcp/server-requirements.txt",
+            "docs/site-assets/package.json",
+            "docs/site-assets/package-lock.json",
+            "Dockerfile",
+            "Dockerfile.new",
+            "New.Dockerfile",
+            "nested/Dockerfile",
+            "nested/Dockerfile.new",
+            "nested/deeper/New.Dockerfile",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                base = self.git("rev-parse", "HEAD")
+                head = self.commit(path)
+                self.assert_selection(base, head, "true", "true", dependencies="true")
+
+    def test_renaming_a_dependency_input_out_of_the_family_still_enforces_findings(self):
+        base = self.commit("pdm.lock")
+        (self.root / "tests").mkdir()
+        self.git("mv", "pdm.lock", "tests/old-lock.txt")
+        self.git("commit", "-m", "test: rename dependency input")
+        self.assert_selection(
+            base, self.git("rev-parse", "HEAD"), "true", "true", dependencies="true"
+        )
+
+    def test_deleting_a_dependency_input_still_enforces_findings(self):
+        base = self.commit("pdm.lock")
+        self.git("rm", "pdm.lock")
+        self.git("commit", "-m", "test: remove dependency input")
+        self.assert_selection(
+            base, self.git("rev-parse", "HEAD"), "true", "true", dependencies="true"
+        )
 
     def test_unknown_inputs_select_both_and_only_known_noninputs_skip(self):
         cases = (
@@ -123,6 +181,11 @@ class ImageSelectionTest(unittest.TestCase):
             ("src/new_package/README.md", "true", "true"),
             ("scripts/ci_images.py", "true", "true"),
             (".github/workflows/ci.yml", "true", "true"),
+            (".github/actions/new/action.yml", "true", "true"),
+            ("nested/pyproject.toml", "true", "true"),
+            ("nested/package-lock.json", "true", "true"),
+            ("pdm.lock.bak", "true", "true"),
+            ("scripts/requirements.txt", "true", "true"),
         )
         for path, image, companions in cases:
             with self.subTest(path=path):
@@ -152,7 +215,7 @@ class ImageSelectionTest(unittest.TestCase):
             for start, end in ((invalid, head), (base, invalid)):
                 with self.subTest(base=start, head=end):
                     before = set(self.root.iterdir())
-                    self.assert_selection(start, end, "true", "true")
+                    self.assert_selection(start, end, "true", "true", dependencies="true", code=1)
                     self.assertEqual(set(self.root.iterdir()), before)
 
     def test_renames_count_both_paths_and_deletions_still_select(self):
@@ -170,19 +233,53 @@ class ImageSelectionTest(unittest.TestCase):
     def test_empty_or_unavailable_diff_and_main_select_both(self):
         base = self.git("rev-parse", "HEAD")
         head = self.commit("tests/test_only.py")
-        for event, start, end in (
-            ("pull_request", head, head),
-            ("pull_request", "0" * 40, head),
-            ("pull_request", base, "0" * 40),
-            ("push", base, head),
+        for event, start, end, dependencies, code in (
+            ("pull_request", head, head, "false", 0),
+            ("pull_request", "0" * 40, head, "true", 1),
+            ("pull_request", base, "0" * 40, "true", 1),
+            ("push", base, head, "true", 0),
         ):
             with self.subTest(event=event, base=start, head=end):
-                self.assert_selection(start, end, "true", "true", event)
+                self.assert_selection(
+                    start,
+                    end,
+                    "true",
+                    "true",
+                    event,
+                    dependencies=dependencies,
+                    code=code,
+                )
 
 
 class ChangePathFailureTest(unittest.TestCase):
+    def test_unterminated_git_output_cannot_hide_a_dependency_change(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = root / "git"
+            git.write_text(
+                f"#!{sys.executable}\nimport sys\n"
+                "assert sys.argv[1:4] == ['diff', '--name-only', '--no-renames']\n"
+                "sys.stdout.buffer.write(b'tests/only.py\\0pdm.loc')\n"
+            )
+            git.chmod(0o755)
+            result = subprocess.run(  # noqa: S603 - real selector and fixed Git-output boundary
+                [sys.executable, "-m", "scripts.ci_images", "pull_request", "a" * 40, "b" * 40],
+                cwd=ROOT,
+                env=os.environ | {"PATH": directory + os.pathsep + os.environ["PATH"]},
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(
+                dict(line.split("=", 1) for line in result.stdout.splitlines()),
+                {"image": "true", "companions": "true", "dependencies": "true"},
+            )
+            self.assertIn("evidence is unavailable", result.stderr)
+
     def test_git_timeout_reports_no_trustworthy_change_set(self):
         with patch.object(
             ci_images.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 30)
         ):
-            self.assertEqual(ci_images.changed_paths("a" * 40, "b" * 40), [])
+            self.assertIsNone(ci_images.changed_paths("a" * 40, "b" * 40))

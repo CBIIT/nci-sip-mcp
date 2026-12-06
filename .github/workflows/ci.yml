@@ -67,6 +67,7 @@ jobs:
     outputs:
       image: ${{ steps.select.outputs.image }}
       companions: ${{ steps.select.outputs.companions }}
+      dependencies: ${{ steps.select.outputs.dependencies }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -112,6 +113,8 @@ jobs:
       - name: Verify real runtime boundaries and fixture results
         run: pdm run python -m scripts.companion_smoke
       - name: Scan every companion and retain SBOMs
+        env:
+          ENFORCE: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
         run: |
           mkdir -p tmp/companion-security
           for image in docs admin; do
@@ -119,8 +122,8 @@ jobs:
             docker run --rm -v "$PWD/tmp/companion-security:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy docker.io/aquasec/trivy@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa image --input "/evidence/$image.tar" --scanners vuln --format json --output "/evidence/$image-scan.json"
             docker run --rm -v "$PWD/tmp/companion-security:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy docker.io/aquasec/trivy@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa image --input "/evidence/$image.tar" --format cyclonedx --output "/evidence/$image-sbom.cdx.json"
           done
-          pdm run python scripts/image_scan.py tmp/companion-security/docs-scan.json
-          pdm run python scripts/image_scan.py tmp/companion-security/admin-scan.json
+          pdm run python scripts/image_scan.py tmp/companion-security/docs-scan.json --enforce "$ENFORCE"
+          pdm run python scripts/image_scan.py tmp/companion-security/admin-scan.json --enforce "$ENFORCE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: ${{ always() }}
         with:
@@ -146,27 +149,28 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
       - run: npm ci --prefix docs/site-assets --ignore-scripts
       - name: Audit documentation dependencies
         id: audit
         continue-on-error: true
-        run: npm audit --prefix docs/site-assets --audit-level high
+        run: |
+          set +e
+          npm audit --prefix docs/site-assets --audit-level high --json > "$RUNNER_TEMP/npm-audit.json"
+          audit_exit=$?
+          set -e
+          printf 'exit_code=%s\n' "$audit_exit" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/npm-audit.json"
+          exit "$audit_exit"
       - name: Report the Pages audit verdict
         id: report
         shell: bash
+        if: ${{ !cancelled() }}
         env:
-          AUDIT_OUTCOME: ${{ steps.audit.outcome }}
-        run: |
-          case "$AUDIT_OUTCOME" in
-            success) advisories=none ;;
-            failure)
-              advisories=found
-              echo "::error::The documentation npm audit did not pass; Pages deployment is blocked. See the npm audit log."
-              ;;
-            *) echo "::error::Unknown documentation npm audit outcome."; exit 1 ;;
-          esac
-          echo "advisories=$advisories" >> "$GITHUB_OUTPUT"
-          echo "Documentation npm audit: advisories=$advisories; Pages requires none." | tee -a "$GITHUB_STEP_SUMMARY"
+          AUDIT_EXIT: ${{ steps.audit.outputs.exit_code }}
+        run: python3 -m scripts.advisory_gate npm "$RUNNER_TEMP/npm-audit.json" --exit-code "$AUDIT_EXIT" --enforce false --output-advisories
 
   documentation:
     name: documentation artifact
@@ -425,6 +429,78 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/image
+        with:
+          enforce: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
+
+  advisory-policy:
+    name: advisory policy twin (${{ matrix.case }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: dependency-finding, path: pyproject.toml, enforce: "true", fixture: found, producer_exit: 1, expected_status: 1}
+          - {case: unrelated-finding, path: docs/only.md, enforce: "false", fixture: found, producer_exit: 1, expected_status: 0}
+          - {case: dependency-clean, path: pyproject.toml, enforce: "true", fixture: none, producer_exit: 0, expected_status: 0}
+          - {case: unrelated-clean, path: docs/only.md, enforce: "false", fixture: none, producer_exit: 0, expected_status: 0}
+          - {case: dependency-error, path: pyproject.toml, enforce: "true", fixture: error, producer_exit: 23, expected_status: 1}
+          - {case: unrelated-error, path: docs/only.md, enforce: "false", fixture: error, producer_exit: 23, expected_status: 1}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Select real dependency paths
+        id: paths
+        env:
+          CHANGE_PATH: ${{ matrix.path }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/advisory-paths"
+          cd "$RUNNER_TEMP/advisory-paths"
+          git init --initial-branch=main
+          git config user.name "Test role"
+          git config user.email "test@example.invalid"
+          git commit --allow-empty -m "test: initial"
+          base="$(git rev-parse HEAD)"
+          mkdir -p "$(dirname "$CHANGE_PATH")"
+          printf 'fixture\n' > "$CHANGE_PATH"
+          git add -- "$CHANGE_PATH"
+          git commit -m "test: changed path"
+          head="$(git rev-parse HEAD)"
+          PYTHONPATH="$GITHUB_WORKSPACE" python3 -m scripts.ci_images \
+            pull_request "$base" "$head" >> "$GITHUB_OUTPUT"
+      - name: Require the fixed gate verdicts
+        env:
+          ENFORCE: ${{ steps.paths.outputs.dependencies }}
+          EXPECTED_ENFORCE: ${{ matrix.enforce }}
+          FIXTURE: ${{ matrix.fixture }}
+          PRODUCER_EXIT: ${{ matrix.producer_exit }}
+          EXPECTED_STATUS: ${{ matrix.expected_status }}
+        run: |
+          test "$ENFORCE" = "$EXPECTED_ENFORCE"
+          for kind in pip npm image; do
+            set +e
+            if [ "$kind" = image ]; then
+              python3 -m scripts.image_scan "tests/fixtures/advisories/$kind-$FIXTURE.json" --enforce "$ENFORCE" > "$RUNNER_TEMP/$kind-gate.log" 2>&1
+            else
+              python3 -m scripts.advisory_gate "$kind" "tests/fixtures/advisories/$kind-$FIXTURE.json" --exit-code "$PRODUCER_EXIT" --enforce "$ENFORCE" > "$RUNNER_TEMP/$kind-gate.log" 2>&1
+            fi
+            gate_exit=$?
+            set -e
+            cat "$RUNNER_TEMP/$kind-gate.log"
+            test "$gate_exit" = "$EXPECTED_STATUS"
+            case "$FIXTURE" in
+              found) grep -F 'publishing is blocked' "$RUNNER_TEMP/$kind-gate.log" ;;
+              none) grep -F '0 finding(s)' "$RUNNER_TEMP/$kind-gate.log" ;;
+              error) grep -F 'evidence' "$RUNNER_TEMP/$kind-gate.log" ;;
+            esac
+          done
 
   # The pre-commit hooks, on all files. A commit checks only the files it changes,
   # so this also catches a file that a change elsewhere (a rule, a pin) put in breach.

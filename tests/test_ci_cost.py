@@ -57,12 +57,14 @@ class CiCostTest(unittest.TestCase):
             {
                 "acceptance-live.yml": {"acceptance-live": "ubuntu-24.04"},
                 "audit.yml": {
+                    "changes": "ubuntu-24.04",
                     "pip-audit": "ubuntu-24.04",
                     "dependency-review": "ubuntu-24.04",
                     "npm-audit": "ubuntu-24.04",
                 },
                 "branch-cleanup.yml": {"cleanup": "ubuntu-24.04"},
                 "ci.yml": {
+                    "advisory-policy": "ubuntu-24.04",
                     "required": "ubuntu-24.04",
                     "changes": "ubuntu-24.04",
                     "companions": "ubuntu-24.04",
