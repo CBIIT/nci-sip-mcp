@@ -3,6 +3,7 @@ parallel run steals work."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -54,6 +55,70 @@ def suite_line(workflow, job, name):
 
 
 class AcceptanceGateWorkflowTest(unittest.TestCase):
+    def test_ratchet_creates_its_base_directory_and_preserves_the_checker_exit(self):
+        command = step("ci.yml", "acceptance", "Compare the outcomes with the expected ones")["run"]
+        expected = (WORKFLOWS.parents[1] / "acceptance/expected/fixture.json").read_bytes()
+        for checker_exit in (0, 17):
+            with self.subTest(checker_exit=checker_exit), TemporaryDirectory() as directory:
+                root = Path(directory)
+                baseline = root / "acceptance/expected/fixture.json"
+                baseline.parent.mkdir(parents=True)
+                baseline.write_bytes(expected)
+                environment = os.environ | {
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": os.devnull,
+                    "GIT_AUTHOR_NAME": "Ratchet fixture",
+                    "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                    "GIT_COMMITTER_NAME": "Ratchet fixture",
+                    "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+                }
+                for arguments in (
+                    ("init", "--initial-branch=main", "--template="),
+                    ("add", "acceptance/expected/fixture.json"),
+                    ("commit", "-m", "test: fixture baseline"),
+                ):
+                    subprocess.run(  # noqa: S603 - fixed Git setup in an owned empty repository
+                        [shutil.which("git"), *arguments],
+                        cwd=root,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                        timeout=10,
+                    )
+                base = subprocess.check_output(  # noqa: S603 - the owned baseline commit
+                    [shutil.which("git"), "rev-parse", "HEAD"],
+                    cwd=root,
+                    env=environment,
+                    text=True,
+                    timeout=10,
+                ).strip()
+                baseline.write_text('{"different": true}\n')
+                result = subprocess.run(  # noqa: S603 - actual fixed workflow, controlled checker
+                    [
+                        "/bin/bash",
+                        "-euo",
+                        "pipefail",
+                        "-c",
+                        'pdm() { echo "checker output"; return "$CHECKER_EXIT"; };\n' + command,
+                    ],
+                    cwd=root,
+                    env=environment
+                    | {
+                        "EVENT_NAME": "pull_request",
+                        "PR_BASE_SHA": base,
+                        "DISPATCH_BASE_SHA": "",
+                        "GITHUB_STEP_SUMMARY": str(root / "summary"),
+                        "CHECKER_EXIT": str(checker_exit),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, checker_exit, result.stderr)
+                self.assertEqual((root / "tmp/base-fixture.json").read_bytes(), expected)
+
     def test_fixture_ratchet_uses_the_event_or_ancestry_checked_dispatch_base(self):
         compare = step("ci.yml", "acceptance", "Compare the outcomes with the expected ones")
         self.assertEqual(
@@ -92,6 +157,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                 'ancestor of HEAD."\n'
                 "    exit 1\n"
                 "  fi\n"
+                "  mkdir -p tmp\n"
                 '  git show "$BASE_SHA:acceptance/expected/fixture.json" > tmp/base-fixture.json\n'
                 "  arguments=(--base tmp/base-fixture.json "
                 '--base-sha "$BASE_SHA" '
