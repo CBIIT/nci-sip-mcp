@@ -135,6 +135,14 @@ then checks the draft and makes it public last, because a published (immutable) 
 no assets. Audit and CodeQL also run on main; neither replaces
 the image scan. [Publication recovery](#scan-policy-and-publication) is described below.
 
+The server runtime carries no `pip`; the build stage removes it after installing the wheel,
+and the image check verifies that it cannot be imported. Published image base stages upgrade,
+install their existing packages and clean the package cache in one layer. PR and branch-dispatch
+CI retain `image-size-server`, `image-size-docs` and `image-size-admin` artifacts and summaries:
+the base Dockerfile is rebuilt with the candidate's current context, wheel, locks and build
+arguments, then compared with the candidate image. These isolate Dockerfile changes; they are
+not measurements of historical release images. Smoke and vulnerability checks remain separate.
+
 ### Local builds and dependency lock
 
 Run `pdm build --no-sdist` in a tagged checkout, then

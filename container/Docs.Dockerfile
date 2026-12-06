@@ -1,7 +1,5 @@
 FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda
-RUN dnf -y upgrade --refresh
-RUN dnf -y install python3.14
-RUN dnf clean all
+RUN dnf -y upgrade --refresh && dnf -y install python3.14 && dnf clean all
 COPY site /site
 COPY scripts /app/scripts
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

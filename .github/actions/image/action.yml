@@ -28,6 +28,10 @@ runs:
         version="$(pdm run python -c 'from importlib.metadata import version; print(version("nci-sip-mcp"))')"
         docker build --platform linux/amd64 --load --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" --build-arg "VERSION=$version" --build-arg "REVISION=$(git rev-parse HEAD)" --build-arg "SOURCE=https://github.com/$REPOSITORY" -t nci-sip-mcp:verified .
         docker save --output tmp/image/image.tar nci-sip-mcp:verified
+    - name: Require a runtime without pip
+      shell: bash
+      run: |
+        docker run --rm --platform linux/amd64 --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges --entrypoint /opt/venv/bin/python nci-sip-mcp:verified -c 'import importlib.util; assert importlib.util.find_spec("pip") is None'
     - name: Exercise the built image
       shell: bash
       run: pdm run python -m scripts.container_smoke nci-sip-mcp:verified

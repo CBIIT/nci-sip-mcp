@@ -1,0 +1,61 @@
+name: Compare Dockerfile image sizes
+description: Build the base Dockerfile with current inputs and report both image sizes.
+inputs:
+  name:
+    description: "Evidence name: server, docs or admin"
+    required: true
+  image:
+    description: Already built candidate image
+    required: true
+  context:
+    description: Candidate build context
+    required: true
+  dockerfile:
+    description: Tracked Dockerfile path
+    required: true
+  base-sha:
+    description: Base commit for the Dockerfile comparison
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Compare the base Dockerfile with the candidate
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        IMAGE: ${{ inputs.image }}
+        CONTEXT: ${{ inputs.context }}
+        DOCKERFILE: ${{ inputs.dockerfile }}
+        BASE_SHA: ${{ inputs.base-sha }}
+      run: |
+        set -euo pipefail
+        directory="$RUNNER_TEMP/image-size-$NAME"
+        mkdir -p "$directory"
+        git show "$BASE_SHA:$DOCKERFILE" > "$directory/Dockerfile"
+        version="$(pdm run python -c \
+          'from importlib.metadata import version; print(version("nci-sip-mcp"))')"
+        docker build --platform linux/amd64 --load \
+          --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" \
+          --build-arg "VERSION=$version" --build-arg "REVISION=$(git rev-parse HEAD)" \
+          --build-arg "SOURCE=https://github.com/$GITHUB_REPOSITORY" \
+          -f "$directory/Dockerfile" -t "nci-si-size-$NAME:before" "$CONTEXT"
+        before="$(docker image inspect --format '{{.Size}}' "nci-si-size-$NAME:before")"
+        after="$(docker image inspect --format '{{.Size}}' "$IMAGE")"
+        jq -n --arg image "$IMAGE" --arg dockerfile "$DOCKERFILE" \
+          --arg base "$BASE_SHA" --arg head "$GITHUB_SHA" \
+          --argjson before "$before" --argjson after "$after" \
+          '{image: $image, dockerfile: $dockerfile, base: $base, head: $head,
+            beforeBytes: $before, afterBytes: $after, changeBytes: ($after - $before)}' \
+          > "$directory/sizes.json"
+        {
+          echo '## Dockerfile size comparison (same current build inputs)'
+          echo '```json'
+          cat "$directory/sizes.json"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: image-size-${{ inputs.name }}
+        path: ${{ runner.temp }}/image-size-${{ inputs.name }}/sizes.json
+        if-no-files-found: error
+        retention-days: 30
