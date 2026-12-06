@@ -317,18 +317,25 @@ class ContainerGateTest(unittest.TestCase):
 class BaseImageTest(unittest.TestCase):
     def test_every_amazon_linux_stanza_uses_one_base_digest_and_the_same_upgrade(self):
         root = Path(__file__).resolve().parents[1]
-        base = re.compile(r"^FROM (public\.ecr\.aws/amazonlinux/amazonlinux@sha256:[a-f0-9]{64})")
+        base = re.compile(
+            r"FROM (public\.ecr\.aws/amazonlinux/amazonlinux@sha256:[a-f0-9]{64})(.*)"
+        )
         digests = set()
-        for name in (
-            "Dockerfile",
-            "container/Admin.Dockerfile",
-            "container/Docs.Dockerfile",
-            "container/Dockerfile.resolve",
+        for name, stages in (
+            ("Dockerfile", [" AS base", "FROM base AS dependencies", "FROM base AS runtime"]),
+            (
+                "container/Admin.Dockerfile",
+                [" AS base", "FROM base AS dependencies", "FROM base AS runtime"],
+            ),
+            ("container/Docs.Dockerfile", [""]),
+            ("container/Dockerfile.resolve", [" AS resolve", "FROM scratch AS report"]),
         ):
             lines = (root / name).read_text().splitlines()
             with self.subTest(dockerfile=name):
-                froms = [match.group(1) for line in lines if (match := base.match(line))]
-                self.assertEqual(len(froms), 1)
-                digests.update(froms)
+                froms = [line for line in lines if line.startswith("FROM ")]
+                match = base.fullmatch(froms[0])
+                self.assertIsNotNone(match)
+                self.assertEqual([match[2], *froms[1:]], stages)
+                digests.add(match[1])
                 self.assertEqual(lines.count("RUN dnf -y upgrade --refresh"), 1)
         self.assertEqual(len(digests), 1)

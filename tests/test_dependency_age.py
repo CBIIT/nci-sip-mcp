@@ -4,13 +4,14 @@ import importlib.util
 import io
 import json
 import re
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "dependency_age.py"
@@ -68,15 +69,25 @@ class DependencyAgeTest(unittest.TestCase):
             for package in module.locked_packages()
             if isinstance(package, module.DirectWheel)
         ]
+        lock = (ROOT / "container/requirements-amd64.txt").read_text().replace("\\\n", " ")
+        (line,) = [line for line in lock.splitlines() if " @ " in line]
+        match = re.fullmatch(r"torch @ (\S+)\s+--hash=sha256:([a-f0-9]{64})", line)
+        self.assertIsNotNone(match)
+        url, digest = match.groups()
+        self.assertEqual(urlsplit(url).netloc, "download.pytorch.org")
+        self.assertEqual(urlsplit(url).scheme, "https")
+        self.assertEqual(urlsplit(url).query, "")
+        self.assertEqual(urlsplit(url).fragment, "")
+        filename = unquote(urlsplit(url).path.rsplit("/", 1)[1])
+        packages = tomllib.loads((ROOT / "pdm.lock").read_text())["package"]
+        (torch,) = [package for package in packages if package["name"] == "torch"]
+        self.assertEqual(
+            filename, f"torch-{torch['version']}+cpu-cp314-cp314-manylinux_2_28_x86_64.whl"
+        )
+        self.assertEqual(urlsplit(url).path.rsplit("/", 1)[0], "/whl/cpu")
         self.assertEqual(
             wheels,
-            [
-                module.DirectWheel(
-                    "torch-2.14.1+cpu-cp314-cp314-manylinux_2_28_x86_64.whl",
-                    "35103e180214793207f95d7e12e100ecba3ace6f5fb37e1fcefbb07e096ed180",
-                    "https://download.pytorch.org/whl/cpu/torch/",
-                )
-            ],
+            [module.DirectWheel(filename, digest, "https://download.pytorch.org/whl/cpu/torch/")],
         )
 
     def test_direct_wheels_use_index_filename_hash_and_upload_time(self):

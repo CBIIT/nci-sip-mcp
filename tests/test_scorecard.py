@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+from fakes import workflow_yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = yaml.safe_load("""
 name: Scorecard
@@ -34,23 +36,23 @@ jobs:
       security-events: write
       id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@PIN
         with:
           persist-credentials: false
-      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5
+      - uses: ossf/scorecard-action@PIN
         with:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
           fail_on_publish_error: true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@PIN
         if: always()
         with:
           name: scorecard-sarif
           path: results.sarif
           retention-days: 5
           if-no-files-found: error
-      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea
+      - uses: github/codeql-action/upload-sarif@PIN
         if: always()
         with:
           sarif_file: results.sarif
@@ -65,7 +67,7 @@ class ScorecardWorkflowTest(unittest.TestCase):
     def test_only_declared_jobs_can_write_attestations_or_security_results(self):
         actual = {}
         for path in (ROOT / ".github/workflows").glob("*.yml"):
-            value = yaml.safe_load(path.read_text())
+            value = workflow_yaml(path.read_text())
             for name, job in value["jobs"].items():
                 permissions = job.get("permissions", value.get("permissions", {}))
                 writes = privileged_writes(permissions)
@@ -83,7 +85,7 @@ class ScorecardWorkflowTest(unittest.TestCase):
     def test_exact_workflow_has_one_restricted_job_and_no_pr_trigger(self):
         path = ROOT / ".github/workflows/scorecard.yml"
         self.assertTrue(path.is_file(), "The Scorecard publication workflow must exist")
-        self.assertEqual(yaml.safe_load(path.read_text()), EXPECTED)
+        self.assertEqual(workflow_yaml(path.read_text()), EXPECTED)
 
     def test_badge_identifies_repository_security_not_acceptance(self):
         document = (ROOT / "README.md").read_text()

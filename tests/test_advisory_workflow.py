@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-import yaml
+from fakes import workflow_yaml
 
 PATHS = """mkdir -p "$RUNNER_TEMP/advisory-paths"
 cd "$RUNNER_TEMP/advisory-paths"
@@ -44,14 +44,14 @@ done
 
 class AdvisoryWorkflowTest(unittest.TestCase):
     def test_failed_selection_cannot_skip_the_required_audit_context(self):
-        jobs = yaml.safe_load(Path(".github/workflows/audit.yml").read_text())["jobs"]
+        jobs = workflow_yaml(Path(".github/workflows/audit.yml").read_text())["jobs"]
         self.assertEqual(
             {name: jobs[name].get("if") for name in ("pip-audit", "npm-audit")},
             {"pip-audit": "${{ !cancelled() }}", "npm-audit": "${{ !cancelled() }}"},
         )
 
     def test_branch_twin_has_exact_read_only_authority_and_fixed_policy_cases(self):
-        jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
+        jobs = workflow_yaml(Path(".github/workflows/ci.yml").read_text())["jobs"]
         self.assertEqual(
             jobs.get("advisory-policy"),
             {
@@ -117,11 +117,11 @@ class AdvisoryWorkflowTest(unittest.TestCase):
                 },
                 "steps": [
                     {
-                        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                        "uses": "actions/checkout@PIN",
                         "with": {"persist-credentials": False},
                     },
                     {
-                        "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+                        "uses": "actions/setup-python@PIN",
                         "with": {"python-version": "3.14"},
                     },
                     {
@@ -146,7 +146,7 @@ class AdvisoryWorkflowTest(unittest.TestCase):
         )
 
     def test_audit_reuses_the_complete_git_path_selector_without_extra_authority(self):
-        jobs = yaml.safe_load(Path(".github/workflows/audit.yml").read_text())["jobs"]
+        jobs = workflow_yaml(Path(".github/workflows/audit.yml").read_text())["jobs"]
         self.assertEqual(
             jobs.get("changes"),
             {
@@ -156,11 +156,11 @@ class AdvisoryWorkflowTest(unittest.TestCase):
                 "outputs": {"dependencies": "${{ steps.select.outputs.dependencies }}"},
                 "steps": [
                     {
-                        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                        "uses": "actions/checkout@PIN",
                         "with": {"fetch-depth": 0, "persist-credentials": False},
                     },
                     {
-                        "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+                        "uses": "actions/setup-python@PIN",
                         "with": {"python-version": "3.14"},
                     },
                     {

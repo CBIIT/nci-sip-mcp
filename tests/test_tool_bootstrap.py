@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import subprocess
 import sys
 import unittest
@@ -12,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
-from test_pin_contract import bootstrap_roots
+from fakes import bootstrap_roots
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -83,13 +82,7 @@ class ToolBootstrapTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             json.loads(result.stdout),
-            [
-                ["hishel", "2.0.0"],
-                ["pdm", "2.29.8"],
-                ["pip", "26.2.2"],
-                ["unearth", "0.19.0"],
-                ["virtualenv", "21.15.2"],
-            ],
+            sorted([name, value] for name, value in (self.supported() | {"pip": "26.2.2"}).items()),
         )
 
     def test_guard_accepts_an_updated_root_only_at_the_requirements_version(self):
@@ -214,7 +207,7 @@ class BootstrapPipEvidenceTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
 
-BOOTSTRAP_ROOTS = {"pdm": "2.29.8", "hishel": "2.0.0", "unearth": "0.19.0", "virtualenv": "21.15.2"}
+BOOTSTRAP_ROOTS = ("pdm", "hishel", "unearth", "virtualenv")
 
 
 class BootstrapRequirementsTest(unittest.TestCase):
@@ -225,22 +218,31 @@ class BootstrapRequirementsTest(unittest.TestCase):
         return [" ".join(line.split()) for line in lines]
 
     def test_the_four_roots_equal_every_pin_the_bootstrap_is_checked_against(self):
-        pins = {}
-        for line in self.requirements():
-            name, _, rest = line.partition("==")
-            pins[name] = rest.split()[0]
-        self.assertEqual({name: pins.get(name) for name in BOOTSTRAP_ROOTS}, BOOTSTRAP_ROOTS)
-        setup = (ROOT / ".github/actions/setup/action.yml").read_text()
-        guard = dict(re.findall(r'"(\w+)": "([\d.]+)"', setup))
-        self.assertEqual(guard, BOOTSTRAP_ROOTS)
-        local = (ROOT / ".github/workflows/local-run.yml").read_text()
-        installed = re.findall(r"--with '(\w+)==([\d.]+)'", local) + re.findall(
-            r"'(pdm)==([\d.]+)'", local
+        self.assertEqual(tuple(bootstrap_roots()), BOOTSTRAP_ROOTS)
+        # This is the Linux route's root-only input, not the platform-specific wheel closure.
+        result = subprocess.run(
+            [
+                "/bin/bash",
+                "-euo",
+                "pipefail",
+                "-c",
+                "sed -En '/^(pdm|hishel|unearth|virtualenv)==/s/ .*//p' "
+                "container/pdm-bootstrap-requirements.txt",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
         )
-        self.assertEqual(dict(installed), BOOTSTRAP_ROOTS)
+        self.assertEqual(
+            sorted(result.stdout.splitlines()),
+            sorted(f"{name}=={value}" for name, value in bootstrap_roots().items()),
+        )
 
     def test_every_requirement_is_an_exact_pin_with_only_sha256_hashes(self):
         lines = self.requirements()
+        names = [line.partition("==")[0] for line in lines]
+        self.assertEqual(len(set(names)), len(names))
         self.assertGreater(len(lines), len(BOOTSTRAP_ROOTS))
         for line in lines:
             with self.subTest(line=line.split()[0]):

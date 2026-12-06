@@ -86,10 +86,11 @@ jobs:
           ENFORCE: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
         run: |
           mkdir -p tmp/companion-security
+          trivy="$(cat container/trivy-image.txt)"
           for image in docs admin; do
             docker save --output "tmp/companion-security/$image.tar" "nci-si-$image:local"
-            docker run --rm -v "$PWD/tmp/companion-security:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy docker.io/aquasec/trivy@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa image --input "/evidence/$image.tar" --scanners vuln --format json --output "/evidence/$image-scan.json"
-            docker run --rm -v "$PWD/tmp/companion-security:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy docker.io/aquasec/trivy@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa image --input "/evidence/$image.tar" --format cyclonedx --output "/evidence/$image-sbom.cdx.json"
+            docker run --rm -v "$PWD/tmp/companion-security:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image --input "/evidence/$image.tar" --scanners vuln --format json --output "/evidence/$image-scan.json"
+            docker run --rm -v "$PWD/tmp/companion-security:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image --input "/evidence/$image.tar" --format cyclonedx --output "/evidence/$image-sbom.cdx.json"
           done
           pdm run python scripts/image_scan.py tmp/companion-security/docs-scan.json --enforce "$ENFORCE"
           pdm run python scripts/image_scan.py tmp/companion-security/admin-scan.json --enforce "$ENFORCE"

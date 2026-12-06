@@ -5,10 +5,10 @@
 import unittest
 from pathlib import Path
 
-import yaml
+from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-UPLOAD = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+UPLOAD = "actions/upload-artifact@PIN"
 
 
 def report_positions(steps):
@@ -29,7 +29,7 @@ def report_positions(steps):
 
 class TestReportWorkflowTest(unittest.TestCase):
     def test_report_steps_have_exact_paths_conditions_and_artifact_names(self):
-        jobs = yaml.safe_load(ROOT.joinpath(".github/workflows/ci.yml").read_text())["jobs"]
+        jobs = workflow_yaml(ROOT.joinpath(".github/workflows/ci.yml").read_text())["jobs"]
         self.assertEqual(
             jobs["selftest"]["strategy"],
             {
@@ -96,7 +96,7 @@ class TestReportWorkflowTest(unittest.TestCase):
                 )
 
     def test_unit_producer_still_fails_normally_and_writes_junit(self):
-        workflow = yaml.safe_load(ROOT.joinpath(".github/workflows/ci.yml").read_text())
+        workflow = workflow_yaml(ROOT.joinpath(".github/workflows/ci.yml").read_text())
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(
             workflow["jobs"]["test"],
@@ -110,7 +110,7 @@ class TestReportWorkflowTest(unittest.TestCase):
                 },
                 "steps": [
                     {
-                        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                        "uses": "actions/checkout@PIN",
                         "with": {"fetch-depth": 0, "persist-credentials": False},
                     },
                     {"uses": "$/.github/actions/setup"},
@@ -153,7 +153,7 @@ class TestReportWorkflowTest(unittest.TestCase):
         )
 
     def test_unit_coverage_requires_every_partition_before_enforcing_the_floor(self):
-        workflow = yaml.safe_load(ROOT.joinpath(".github/workflows/ci.yml").read_text())
+        workflow = workflow_yaml(ROOT.joinpath(".github/workflows/ci.yml").read_text())
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(
             workflow["jobs"].get("unit-coverage"),
@@ -164,12 +164,12 @@ class TestReportWorkflowTest(unittest.TestCase):
                 "timeout-minutes": 10,
                 "steps": [
                     {
-                        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                        "uses": "actions/checkout@PIN",
                         "with": {"fetch-depth": 0, "persist-credentials": False},
                     },
                     {"uses": "$/.github/actions/setup"},
                     {
-                        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+                        "uses": "actions/download-artifact@PIN",
                         "with": {"pattern": "unit-coverage-*", "path": "unit-coverage"},
                     },
                     {

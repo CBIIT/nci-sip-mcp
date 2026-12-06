@@ -14,9 +14,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import tomli_w
-import yaml
 from pdm_launch import create_project, pdm_command
 from pdm_stand_in import changed, hostile_selectors, outer_stand_in, tree
+
+from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / ".github/workflows/release.yml"
@@ -31,7 +32,7 @@ INSTALL = (
 
 
 def workflow():
-    return yaml.safe_load(RELEASE.read_text(encoding="utf-8"))
+    return workflow_yaml(RELEASE.read_text(encoding="utf-8"))
 
 
 def git(root, *arguments, env=None):
@@ -141,9 +142,10 @@ def _release_from_history(
     )
 
 
-GUARD_RUN = """"$PDM_TOOL_HOME/venv/bin/python" - <<'PYTHON'
+GUARD_RUN = r""""$PDM_TOOL_HOME/venv/bin/python" - <<'PYTHON'
 import json
 import os
+import re
 from importlib.metadata import PackageNotFoundError, distributions, version
 from pathlib import Path
 import shutil
@@ -155,12 +157,19 @@ if Path(sys.prefix).resolve() != (home / "venv").resolve():
     raise SystemExit("Unexpected PDM tool interpreter")
 if selected is None or Path(selected).resolve() != (home / "bin/pdm").resolve():
     raise SystemExit("Unexpected PDM executable")
-expected: dict[str, str] = {
-    "pdm": "2.29.8",
-    "hishel": "2.0.0",
-    "unearth": "0.19.0",
-    "virtualenv": "21.15.2",
-}
+requirements = Path(os.environ["GITHUB_ACTION_PATH"]) / "../../../container/pdm-bootstrap-requirements.txt"
+pins: dict[str, str] = {}
+for line in requirements.read_text().replace("\\\n", " ").splitlines():
+    if not line.strip() or line.startswith("#"):
+        continue
+    match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([^\s=]+)(?:\s+--hash=sha256:[a-f0-9]{64})+\s*", line)
+    if match is None or match[1] in pins:
+        raise SystemExit("Invalid PDM bootstrap requirements")
+    pins[match[1]] = match[2]
+roots = ("pdm", "hishel", "unearth", "virtualenv")
+if not set(roots) <= pins.keys():
+    raise SystemExit("Missing PDM bootstrap root")
+expected = {name: pins[name] for name in roots}
 for name, required in expected.items():
     try:
         installed = version(name)
@@ -170,7 +179,7 @@ for name, required in expected.items():
         raise SystemExit("Unsupported PDM tool distribution")
 print(json.dumps(sorted((item.metadata["Name"], item.version) for item in distributions())))
 PYTHON
-"""
+"""  # noqa: E501 - independent complete guard command.
 PIP_REPORT_RUN = r""""$PDM_TOOL_HOME/venv/bin/python" - <<'PYTHON'
 import json
 import os
@@ -247,7 +256,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertEqual(
             workflow()["jobs"]["image"]["steps"][0],
             {
-                "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "uses": "actions/checkout@PIN",
                 "with": {
                     "ref": "${{ needs.release.outputs.image_sha }}",
                     "fetch-depth": 0,
@@ -259,7 +268,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
             steps[0],
             {
                 "name": "Check out main",
-                "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "uses": "actions/checkout@PIN",
                 "with": {"ref": "main", "fetch-depth": 0, "persist-credentials": False},
             },
         )
@@ -324,12 +333,17 @@ class ReleaseWorkflowTest(unittest.TestCase):
             ],
         )
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
-        self.assertEqual(
-            project["dependency-groups"]["release"], ["python-semantic-release==10.7.0"]
-        )
+        (selected,) = project["dependency-groups"]["release"]
+        self.assertRegex(selected, r"^python-semantic-release==[0-9]+(?:\.[0-9]+)+$")
+        packages = tomllib.loads((ROOT / "pdm.lock").read_text())["package"]
+        (locked,) = [
+            package for package in packages if package["name"] == "python-semantic-release"
+        ]
+        self.assertEqual(selected, "python-semantic-release==" + locked["version"])
+        self.assertEqual(locked["groups"], ["release"])
 
     def test_setup_composite_isolates_release_installation_and_cache(self):
-        setup = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())
+        setup = workflow_yaml((ROOT / ".github/actions/setup/action.yml").read_text())
         self.assertEqual(
             setup["inputs"],
             {
@@ -345,7 +359,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 "using": "composite",
                 "steps": [
                     {
-                        "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+                        "uses": "actions/setup-python@PIN",
                         "id": "py",
                         "with": {"python-version": "3.14"},
                     },
@@ -389,7 +403,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     },
                     {
                         "if": "inputs.release-only != 'true'",
-                        "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+                        "uses": "actions/cache@PIN",
                         "with": {
                             "path": (
                                 ".venv\n__pypackages__\n"
@@ -412,27 +426,6 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 ],
             },
         )
-
-    def test_external_actions_are_approved_and_immutable(self):
-        files = [*ROOT.glob(".github/workflows/*.yml"), *ROOT.glob(".github/actions/**/action.yml")]
-        found = []
-        for path in files:
-            found.extend(re.findall(r"^\s*(?:- )?uses: (\S+)", path.read_text(), re.MULTILINE))
-        self.assertTrue(found)
-        for action in found:
-            with self.subTest(action=action):
-                if action.startswith(("./", "$/")):
-                    continue
-                if action.startswith(("ossf/", "github/")):
-                    self.assertIn(
-                        action,
-                        {
-                            "ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5",
-                            "github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea",
-                        },
-                    )
-                    continue
-                self.assertRegex(action, r"^(?:actions|pdm-project)/[^@]+@[a-f0-9]{40}$")
 
 
 class LockedReleaseCliTest(unittest.TestCase):
@@ -496,7 +489,7 @@ class LockedReleaseCliTest(unittest.TestCase):
             self.assertEqual(changed(before, tree(outer)), {})
 
     def assert_dry_run_selects_only_the_release_group(self):
-        setup = yaml.safe_load((ROOT / ".github/actions/setup/action.yml").read_text())
+        setup = workflow_yaml((ROOT / ".github/actions/setup/action.yml").read_text())
         command = setup["runs"]["steps"][-1]["run"].splitlines()[-1].split()
         self.assertEqual(command[0], "pdm")
         with TemporaryDirectory() as directory:

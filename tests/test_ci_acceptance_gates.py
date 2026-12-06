@@ -10,8 +10,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import yaml
 from scripts import github_setup as module
+
+from fakes import workflow_yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
 FIXTURE_STEP = "Run the suite against the fixtures"
@@ -30,7 +31,7 @@ LIVE_STEP = "Run the suite against the live services"
 
 
 def jobs(workflow):
-    return yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"]
+    return workflow_yaml((WORKFLOWS / workflow).read_text())["jobs"]
 
 
 def step(workflow, job, name):
@@ -177,12 +178,12 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
         self.assertEqual(
             [entry.get("name", entry.get("uses")) for entry in job["steps"]],
             [
-                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "actions/checkout@PIN",
                 "$/.github/actions/setup",
                 FIXTURE_STEP,
                 "Compare the outcomes with the expected ones",
                 "Render the per-tool report",
-                "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+                "actions/upload-artifact@PIN",
             ],
         )
         self.assertEqual(
@@ -249,7 +250,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
         self.assertEqual(
             [entry.get("name", entry.get("uses", entry.get("run"))) for entry in job["steps"]],
             [
-                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "actions/checkout@PIN",
                 "$/.github/actions/setup",
                 (
                     "pdm run acceptance-selftest --cov-fail-under=0 --cov-report= "
@@ -257,7 +258,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                 ),
                 "Summarize test results",
                 "Upload test results",
-                "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+                "actions/upload-artifact@PIN",
             ],
         )
 
@@ -271,7 +272,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
             uploads,
             [
                 {
-                    "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+                    "uses": "actions/upload-artifact@PIN",
                     "if": "always()",
                     "with": {
                         "name": "acceptance-live",
@@ -284,7 +285,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                 }
             ],
         )
-        workflow = yaml.safe_load((WORKFLOWS / "acceptance-live.yml").read_text())
+        workflow = workflow_yaml((WORKFLOWS / "acceptance-live.yml").read_text())
         job = workflow["jobs"]["acceptance-live"]
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(job.get("permissions"), None)

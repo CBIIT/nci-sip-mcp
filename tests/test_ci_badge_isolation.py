@@ -4,9 +4,9 @@ import json
 import unittest
 from pathlib import Path
 
-import yaml
+from fakes import workflow_yaml
 
-WORKFLOW = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())
+WORKFLOW = workflow_yaml(Path(".github/workflows/ci.yml").read_text())
 
 PUBLICATION = (
     """\
@@ -92,7 +92,7 @@ class BadgeTokenBoundaryTest(unittest.TestCase):
 
     def test_no_checkout_retains_credentials_for_repository_code(self):
         for path in Path(".github/workflows").glob("*.yml"):
-            for job in yaml.safe_load(path.read_text())["jobs"].values():
+            for job in workflow_yaml(path.read_text())["jobs"].values():
                 for step in job.get("steps", []):
                     if step.get("uses", "").startswith("actions/checkout@"):
                         self.assertIs(step["with"]["persist-credentials"], False)
@@ -105,9 +105,7 @@ class BadgeTokenBoundaryTest(unittest.TestCase):
         )
         self.assertEqual(len(writer["steps"]), 2, "Only download and fixed publication belong here")
         actions = [step["uses"] for step in writer["steps"] if "uses" in step]
-        self.assertEqual(
-            actions, ["actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"]
-        )
+        self.assertEqual(actions, ["actions/download-artifact@PIN"])
         self.assertEqual(writer["permissions"], {"contents": "write"})
         download = next(step for step in writer["steps"] if "uses" in step)
         self.assertEqual(

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from fakes import workflow_yaml
+
 # ruff: noqa: E501 - exact workflow command snapshot intentionally preserves literal lines
 
 ROOT = Path(__file__).parent.parent
@@ -57,11 +59,11 @@ steps:
           assert addresses and addresses <= {"127.0.0.1", "::1"}, (host, addresses)
           print(host, sorted(addresses))
       PY
-  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+  - uses: actions/checkout@PIN
     with: {ref: '${{ needs.prepare.outputs.ref }}', fetch-depth: 0, persist-credentials: false}
   - name: Install Python
     id: python
-    uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+    uses: actions/setup-python@PIN
     with: {python-version: '3.14'}
   - name: Prepare unreleased source (CI only)
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
@@ -302,7 +304,7 @@ outputs:
   ref: ${{ steps.source.outputs.ref }}
   tag: ${{ steps.source.outputs.tag }}
 steps:
-  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+  - uses: actions/checkout@PIN
     with: {fetch-depth: 0, persist-credentials: false}
   - name: Select exact source
     id: source
@@ -343,7 +345,7 @@ steps:
 
 
 def workflow():
-    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    return workflow_yaml(WORKFLOW.read_text(encoding="utf-8"))
 
 
 def job():
@@ -422,7 +424,7 @@ def clone_release_fixture(parent: Path, source_root: Path = ROOT) -> Path:
 
 
 def run_local_run_source_selection(repository, scratch, event, source_root: Path = ROOT):
-    workflow = yaml.safe_load((source_root / ".github/workflows/local-run.yml").read_text())
+    workflow = workflow_yaml((source_root / ".github/workflows/local-run.yml").read_text())
     step = next(
         item
         for item in workflow["jobs"]["local-run"]["steps"]
@@ -456,7 +458,7 @@ def run_installer_source_selection(
     input_tag="",
     source_root: Path = ROOT,
 ):
-    workflow_data = yaml.safe_load(
+    workflow_data = workflow_yaml(
         (source_root / ".github/workflows/local-installer.yml").read_text()
     )
     step = next(
@@ -623,7 +625,7 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
         self.assertEqual(candidate_help.returncode, 0, candidate_help.stderr)
 
     def test_both_origin_rewrites_resolve_the_selected_local_commit(self):
-        local_run = yaml.safe_load((WORKFLOW.parent / "local-run.yml").read_text())
+        local_run = workflow_yaml((WORKFLOW.parent / "local-run.yml").read_text())
         scripts = [step["run"] for step in named_steps() if "run" in step]
         scripts += [step.get("run", "") for step in local_run["jobs"]["local-run"]["steps"]]
         mappings = [script for script in scripts if "insteadOf" in script]
@@ -700,7 +702,7 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
         )
 
     def test_release_workflow_calls_the_reusable_workflow_without_a_pr_trigger(self):
-        release = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
+        release = workflow_yaml(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
         self.assertNotIn("pull_request", release[True])
         self.assertEqual(
             release["jobs"]["local-installer"],

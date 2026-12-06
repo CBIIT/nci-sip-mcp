@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import yaml
+from fakes import workflow_yaml
 
 ROOT = Path(__file__).parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -646,7 +646,7 @@ def probe_run(command, url):
 
 
 def load(path):
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return workflow_yaml(path.read_text(encoding="utf-8"))
 
 
 def job():
@@ -748,11 +748,11 @@ class LocalRunWorkflowTest(unittest.TestCase):
         self.assertEqual(
             steps["Install Python and PDM (Linux)"]["run"],
             "uv python install 3.14\n"
-            "uv tool install --exclude-newer 5d --with 'hishel==2.0.0' "
-            "--with 'unearth==0.19.0' --with 'virtualenv==21.15.2' 'pdm==2.29.8'\n",
+            "uv tool install --exclude-newer 5d --with-requirements "
+            "<(sed -En '/^(pdm|hishel|unearth|virtualenv)==/s/ .*//p' "
+            "container/pdm-bootstrap-requirements.txt) pdm"
+            "\n",
         )
-        requirements = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
-        self.assertIn("\npdm==2.29.8 \\\n", requirements)
 
     def test_it_runs_only_when_intended(self):
         self.assertEqual(load(LOCAL_RUN)[True], TRIGGERS)
@@ -793,8 +793,8 @@ class LocalRunWorkflowTest(unittest.TestCase):
         self.assertEqual(
             [s["uses"] for s in job()["steps"] if "uses" in s],
             [
-                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-                "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+                "actions/checkout@PIN",
+                "actions/download-artifact@PIN",
             ],
         )
 
@@ -812,7 +812,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
         self.assertEqual(
             prepare["steps"][0],
             {
-                "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "uses": "actions/checkout@PIN",
                 "with": {"fetch-depth": 0, "persist-credentials": False},
             },
         )

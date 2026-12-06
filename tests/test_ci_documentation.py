@@ -8,10 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import yaml
 from advisory_contract import captured, npm_report
 
-JOBS = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
+from fakes import workflow_yaml
+
+JOBS = workflow_yaml(Path(".github/workflows/ci.yml").read_text())["jobs"]
 
 
 PREPARE = r"""mkdir -p tmp/documentation-ci
@@ -61,15 +62,15 @@ DOCUMENTATION_AUDIT = {
     "outputs": {"advisories": "${{ steps.report.outputs.advisories }}"},
     "steps": [
         {
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "uses": "actions/checkout@PIN",
             "with": {"persist-credentials": False},
         },
         {
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "uses": "actions/setup-node@PIN",
             "with": {"node-version": "24", "package-manager-cache": False},
         },
         {
-            "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+            "uses": "actions/setup-python@PIN",
             "with": {"python-version": "3.14"},
         },
         {"run": "npm ci --prefix docs/site-assets --ignore-scripts"},
@@ -295,16 +296,16 @@ class DocumentationWorkflowTest(unittest.TestCase):
         self.assertEqual(
             [step.get("uses") for step in steps],
             [
-                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "actions/checkout@PIN",
                 "$/.github/actions/setup",
-                "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+                "actions/setup-node@PIN",
                 None,
                 None,
                 None,
                 None,
                 None,
-                "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-                "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+                "actions/upload-artifact@PIN",
+                "actions/upload-artifact@PIN",
             ],
         )
         for name in ("Install pinned Chromium", "Run browser journeys"):
@@ -323,7 +324,7 @@ class DocumentationWorkflowTest(unittest.TestCase):
             diagnostics,
             {
                 "name": "Retain documentation diagnostics",
-                "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+                "uses": "actions/upload-artifact@PIN",
                 "if": "${{ always() }}",
                 "timeout-minutes": 1,
                 "with": {
@@ -440,7 +441,7 @@ class DocumentationWorkflowTest(unittest.TestCase):
             },
             "Upload validated site": {
                 "name": "Upload validated site",
-                "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+                "uses": "actions/upload-artifact@PIN",
                 "if": "${{ success() }}",
                 "timeout-minutes": 1,
                 "with": {
