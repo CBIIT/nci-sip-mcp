@@ -3,11 +3,13 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
+from advisory_contract import captured, npm_report
 
 JOBS = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
 
@@ -46,17 +48,10 @@ console.log(JSON.stringify(identity));
 JS
 """
 
-AUDIT_REPORT = """case "$AUDIT_OUTCOME" in
-  success) advisories=none ;;
-  failure)
-    advisories=found
-    echo "::error::The documentation npm audit did not pass; Pages deployment is blocked. See the npm audit log."
-    ;;
-  *) echo "::error::Unknown documentation npm audit outcome."; exit 1 ;;
-esac
-echo "advisories=$advisories" >> "$GITHUB_OUTPUT"
-echo "Documentation npm audit: advisories=$advisories; Pages requires none." | tee -a "$GITHUB_STEP_SUMMARY"
-"""  # noqa: E501 - exact workflow shell contract
+AUDIT_REPORT = (
+    'python3 -m scripts.advisory_gate npm "$RUNNER_TEMP/npm-audit.json" '
+    '--exit-code "$AUDIT_EXIT" --enforce false --output-advisories'
+)
 
 DOCUMENTATION_AUDIT = {
     "name": "documentation audit",
@@ -73,18 +68,25 @@ DOCUMENTATION_AUDIT = {
             "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
             "with": {"node-version": "24", "package-manager-cache": False},
         },
+        {
+            "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+            "with": {"python-version": "3.14"},
+        },
         {"run": "npm ci --prefix docs/site-assets --ignore-scripts"},
         {
             "name": "Audit documentation dependencies",
             "id": "audit",
             "continue-on-error": True,
-            "run": "npm audit --prefix docs/site-assets --audit-level high",
+            "run": captured(
+                "npm audit --prefix docs/site-assets --audit-level high", "npm-audit.json", "--json"
+            ),
         },
         {
             "name": "Report the Pages audit verdict",
             "id": "report",
             "shell": "bash",
-            "env": {"AUDIT_OUTCOME": "${{ steps.audit.outcome }}"},
+            "if": "${{ !cancelled() }}",
+            "env": {"AUDIT_EXIT": "${{ steps.audit.outputs.exit_code }}"},
             "run": AUDIT_REPORT,
         },
     ],
@@ -95,43 +97,38 @@ class DocumentationAuditWorkflowTest(unittest.TestCase):
     def test_documentation_audit_reports_without_failing_the_ci_run(self) -> None:
         self.assertEqual(JOBS.get("documentation-audit"), DOCUMENTATION_AUDIT)
 
-    def test_actual_reporter_allows_only_a_successful_audit_to_report_none(self) -> None:
+    def test_actual_reporter_distinguishes_a_finding_from_an_execution_error(self) -> None:
         job = JOBS.get("documentation-audit")
         self.assertIsNotNone(job, "CI needs an independent documentation audit producer")
         reporter = next(step for step in job["steps"] if step.get("id") == "report")
-        clear = "Documentation npm audit: advisories=none; Pages requires none.\n"
-        found = "Documentation npm audit: advisories=found; Pages requires none.\n"
-        error = (
-            "::error::The documentation npm audit did not pass; "
-            "Pages deployment is blocked. See the npm audit log.\n"
-        )
-        unknown = "::error::Unknown documentation npm audit outcome.\n"
+        clear = "npm audit: 0 finding(s).\n"
+        found = "npm audit: 1 finding(s); publishing is blocked.\n"
         cases = (
-            ("success", "", 0, "advisories=none\n", clear, clear),
-            ("failure", "", 0, "advisories=found\n", found, error + found),
-            *((value, "", 1, "", "", unknown) for value in ("", "skipped", "cancelled", "other")),
-            ("success", "output", 1, "", "", ""),
-            ("success", "summary", 1, "advisories=none\n", "", clear),
+            (npm_report(), "0", 0, "advisories=none\n", clear, clear),
+            (npm_report("high"), "1", 0, "advisories=found\n", found, "::warning::" + found),
+            (npm_report() | {"error": {}}, "1", 1, "", "", ""),
+            (npm_report(), "", 2, "", "", ""),
         )
-        for outcome, broken, code, output, summary, stdout in cases:
+        for report, exit_code, code, output, summary, stdout in cases:
             with (
-                self.subTest(outcome=outcome, broken=broken),
-                tempfile.TemporaryDirectory() as name,
+                self.subTest(report=report, exit_code=exit_code),
+                tempfile.TemporaryDirectory(prefix="docs audit ") as name,
             ):
                 root = Path(name)
                 written = root / "output"
                 written.touch()
                 reported = root / "summary"
                 reported.touch()
-                blocked = root / "blocked"
-                blocked.mkdir()
+                (root / "npm-audit.json").write_text(json.dumps(report))
                 result = subprocess.run(  # noqa: S603 - actual repository-owned workflow step
                     ["bash", "-eo", "pipefail", "-c", reporter["run"]],  # noqa: S607
                     env={
-                        "PATH": os.environ["PATH"],
-                        "AUDIT_OUTCOME": outcome,
-                        "GITHUB_OUTPUT": str(blocked if broken == "output" else written),
-                        "GITHUB_STEP_SUMMARY": str(blocked if broken == "summary" else reported),
+                        "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+                        "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+                        "RUNNER_TEMP": str(root),
+                        "AUDIT_EXIT": exit_code,
+                        "GITHUB_OUTPUT": str(written),
+                        "GITHUB_STEP_SUMMARY": str(reported),
                     },
                     capture_output=True,
                     text=True,

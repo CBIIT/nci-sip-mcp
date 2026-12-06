@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import yaml
+from scripts import release_ci
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = "a" * 40
@@ -130,6 +131,58 @@ class ReleaseGuardTest(unittest.TestCase):
 
 
 class ReleaseAttestationContractTest(unittest.TestCase):
+    def test_common_preparation_requires_audit_for_automatic_manual_and_retry_paths(self):
+        jobs = release_workflow()["jobs"]
+        release = jobs["release"]
+        self.assertEqual(
+            release["if"],
+            "github.event_name == 'workflow_dispatch' || "
+            "(github.event.workflow_run.conclusion == 'success' && "
+            " github.event.workflow_run.event == 'push' && "
+            " github.event.workflow_run.head_branch == 'main')",
+        )
+        audit = [step for step in release["steps"] if step.get("id") == "audit"]
+        self.assertEqual(
+            audit,
+            [
+                {
+                    "name": "Require the exact-main Python audit",
+                    "id": "audit",
+                    "if": "steps.guard.outputs.skip == 'false'",
+                    "env": {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"},
+                    "run": 'python3 -m scripts.release_ci "$(git rev-parse HEAD)" --audit',
+                }
+            ],
+        )
+        names = [step.get("name") for step in release["steps"]]
+        self.assertLess(
+            names.index("Require the exact-main Python audit"),
+            names.index("Set up release tooling"),
+        )
+        self.assertEqual(
+            {
+                name: {"needs": jobs[name]["needs"], "if": jobs[name]["if"]}
+                for name in ("image", "local-installer", "publish")
+            },
+            {
+                "image": {"needs": "release", "if": "needs.release.outputs.image_tag != ''"},
+                "local-installer": {
+                    "needs": "release",
+                    "if": "needs.release.outputs.image_tag != ''",
+                },
+                "publish": {
+                    "needs": ["release", "image", "local-installer"],
+                    "if": "needs.release.outputs.image_tag != ''",
+                },
+            },
+        )
+
+    def test_guard_job_name_is_shared_with_the_workflow_contract(self):
+        audit = yaml.safe_load((ROOT / ".github/workflows/audit.yml").read_text())
+        self.assertEqual(
+            audit["jobs"]["pip-audit"]["name"], getattr(release_ci, "AUDIT_JOB_NAME", None)
+        )
+
     def test_attestation_identity_and_sbom_follow_successful_publication(self):
         steps = release_workflow()["jobs"]["image"]["steps"]
         attestations = [step for step in steps if step.get("uses") in (PROVENANCE, SBOM)]

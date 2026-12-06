@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +21,67 @@ def locked_version(name: str) -> str:
 
 
 class ContainerGateTest(unittest.TestCase):
+    def test_unrelated_pr_scan_reports_findings_without_failing_the_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "scan.json"
+            summary = Path(directory) / "summary.md"
+            report.write_text(
+                json.dumps(
+                    {
+                        "Results": [
+                            {
+                                "Target": "fixture-image",
+                                "Vulnerabilities": [
+                                    {
+                                        "Severity": "HIGH",
+                                        "VulnerabilityID": "example",
+                                        "PkgName": "package",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                )
+            )
+            result = subprocess.run(  # noqa: S603 - real gate and fixed, offline scan report
+                [sys.executable, image_scan.__file__, str(report), "--enforce", "false"],
+                env=os.environ | {"GITHUB_STEP_SUMMARY": str(summary)},
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("::warning::", result.stdout)
+            self.assertIn("publishing is blocked", result.stdout)
+            self.assertIn("publishing is blocked", summary.read_text())
+
+    def test_report_only_scans_still_refuse_missing_or_malformed_evidence(self):
+        reports = (
+            None,
+            {},
+            {"Results": []},
+            {"Results": [{}]},
+            {"Results": [{"Target": "image", "Vulnerabilities": None}]},
+            {"Results": [{"Target": "image", "Vulnerabilities": [{}]}]},
+            {"Results": [{"Target": "image", "Vulnerabilities": [{"Severity": "typo"}]}]},
+        )
+        for content in reports:
+            with self.subTest(report=content), tempfile.TemporaryDirectory() as directory:
+                report = Path(directory) / "scan.json"
+                if content is not None:
+                    report.write_text(json.dumps(content))
+                result = subprocess.run(  # noqa: S603 - real gate with fixed invalid evidence
+                    [sys.executable, image_scan.__file__, str(report), "--enforce", "false"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("evidence", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
     def test_generation_keeps_cpu_roots_and_hashes_for_each_resolved_dependency(self):
         pins = {"torch": "2.14.1", "numpy": "2.5.0", "sentence-transformers": "5.1.0"}
         with tempfile.TemporaryDirectory() as directory:
@@ -87,6 +149,7 @@ class ContainerGateTest(unittest.TestCase):
                         {
                             "Results": [
                                 {
+                                    "Target": "fixture-image",
                                     "Vulnerabilities": [
                                         {
                                             "Severity": severity,
@@ -94,7 +157,7 @@ class ContainerGateTest(unittest.TestCase):
                                             "PkgName": "package",
                                             "FixedVersion": "",
                                         }
-                                    ]
+                                    ],
                                 }
                             ]
                         }
@@ -193,11 +256,16 @@ class ContainerGateTest(unittest.TestCase):
 
     def test_scan_blocks_high_and_critical_even_without_a_fix(self):
         vulnerabilities = [
-            {"Severity": "HIGH", "VulnerabilityID": "one", "FixedVersion": ""},
-            {"Severity": "CRITICAL", "VulnerabilityID": "two", "FixedVersion": "1.1"},
-            {"Severity": "MEDIUM", "VulnerabilityID": "three"},
+            {"Severity": "HIGH", "VulnerabilityID": "one", "PkgName": "one", "FixedVersion": ""},
+            {
+                "Severity": "CRITICAL",
+                "VulnerabilityID": "two",
+                "PkgName": "two",
+                "FixedVersion": "1.1",
+            },
+            {"Severity": "MEDIUM", "VulnerabilityID": "three", "PkgName": "three"},
         ]
-        report = {"Results": [{"Vulnerabilities": vulnerabilities}]}
+        report = {"Results": [{"Target": "fixture-image", "Vulnerabilities": vulnerabilities}]}
         self.assertEqual(
             [v["VulnerabilityID"] for v in image_scan.findings(report)], ["one", "two"]
         )
