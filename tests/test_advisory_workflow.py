@@ -43,6 +43,13 @@ done
 
 
 class AdvisoryWorkflowTest(unittest.TestCase):
+    def test_failed_selection_cannot_skip_the_required_audit_context(self):
+        jobs = yaml.safe_load(Path(".github/workflows/audit.yml").read_text())["jobs"]
+        self.assertEqual(
+            {name: jobs[name].get("if") for name in ("pip-audit", "npm-audit")},
+            {"pip-audit": "${{ !cancelled() }}", "npm-audit": "${{ !cancelled() }}"},
+        )
+
     def test_branch_twin_has_exact_read_only_authority_and_fixed_policy_cases(self):
         jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
         self.assertEqual(

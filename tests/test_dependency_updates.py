@@ -170,6 +170,7 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                 "timeout-minutes": 5,
                 "permissions": {"contents": "read"},
                 "needs": ["changes"],
+                "if": "${{ !cancelled() }}",
                 "steps": [
                     {
                         "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -239,6 +240,7 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                 "runs-on": "ubuntu-24.04",
                 "timeout-minutes": 10,
                 "needs": ["changes"],
+                "if": "${{ !cancelled() }}",
             },
         )
         self.assertEqual(
