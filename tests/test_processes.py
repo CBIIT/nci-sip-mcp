@@ -161,14 +161,15 @@ class WaitUntilTest(unittest.TestCase):
 
 
 class ExitOnSigtermTest(unittest.TestCase):
+    # A parent can signal as soon as it reads ready, before the child's print returns.
+    # Publish that marker only after entering the region that catches the interruption.
     def test_sigterm_raises_keyboard_interrupt(self):
         with TemporaryDirectory() as directory:
             marker = Path(directory) / "cleaned"
             script = (
                 "import sys,time; from pathlib import Path; "
-                "from scripts.processes import exit_on_sigterm; exit_on_sigterm(); "
-                "print('ready',flush=True)\n"
-                "try:\n    time.sleep(300)\n"
+                "from scripts.processes import exit_on_sigterm; exit_on_sigterm()\n"
+                "try:\n    print('ready',flush=True)\n    time.sleep(300)\n"
                 "except KeyboardInterrupt:\n    Path(sys.argv[1]).write_text('cleaned')\n"
             )
             child = subprocess.Popen(  # noqa: S603 - fixed test child
@@ -178,18 +179,20 @@ class ExitOnSigtermTest(unittest.TestCase):
                 cwd=Path(__file__).parents[1],
             )
             try:
-                child.stdout.readline()
+                self.assertEqual(child.stdout.readline().strip(), "ready")
                 child.send_signal(signal.SIGTERM)
                 self.assertEqual(child.wait(timeout=10), 0)
             finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
                 child.stdout.close()
             self.assertEqual(marker.read_text(), "cleaned")
 
     def test_a_second_sigterm_during_cleanup_does_not_interrupt_unwinding(self):
         script = (
-            "import sys,time; from scripts.processes import exit_on_sigterm; exit_on_sigterm(); "
-            "print('ready',flush=True)\n"
-            "try:\n    time.sleep(300)\n"
+            "import sys,time; from scripts.processes import exit_on_sigterm; exit_on_sigterm()\n"
+            "try:\n    print('ready',flush=True)\n    time.sleep(300)\n"
             "except KeyboardInterrupt:\n"
             "    print('cleaning',flush=True)\n"
             "    sys.stdin.readline()\n"

@@ -643,6 +643,7 @@ jobs:
               echo "::error title=Base is not an ancestor::$BASE_SHA must be an ancestor of HEAD."
               exit 1
             fi
+            mkdir -p tmp
             git show "$BASE_SHA:acceptance/expected/fixture.json" > tmp/base-fixture.json
             arguments=(--base tmp/base-fixture.json --base-sha "$BASE_SHA" --approvals acceptance/expected/regressions.yaml)
           fi
