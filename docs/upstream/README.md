@@ -73,7 +73,7 @@ None.
 | [Publish registry identity and a verifiable pin contract](cadsr.md#cadsr-registry) | caDSR | C-1; OP-C08; OP-C06; OP-M01; OP-M02; OP-C12 |
 | [Retain twelve months of dated caDSR exports](cadsr.md#cadsr-export-retention) | caDSR | C-1; A3.8.2 |
 | [Serve keyword search with named filters and visible caps](cadsr.md#cadsr-search) | caDSR | C-3; OP-C03 |
-| [Specify matching model and threshold controls](cadsr.md#cadsr-match-parameters) | caDSR | C-6; OP-M01 |
+| [Clarify Engine controls and Match 2.0 compatibility](cadsr.md#cadsr-match-parameters) | caDSR | C-6; OP-M01 |
 | [Provide access for CDE Match and lists of values](cadsr.md#cadsr-access) | caDSR | C-6; OP-M01; OP-C13 |
 | [Reconcile matching request and sentinel semantics](cadsr.md#cadsr-match-wire) | caDSR | C-6; OP-M01; OP-M02 |
 | [Bound common-value matching latency](cadsr.md#cadsr-match-latency) | caDSR | C-6; OP-M02 |

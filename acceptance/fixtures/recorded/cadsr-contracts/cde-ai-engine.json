@@ -1,0 +1,542 @@
+{
+  "kind": "recorded",
+  "recorded_on": "2026-12-06",
+  "request": {
+    "surface": "cadsr-contracts",
+    "method": "GET",
+    "path": "/pub.swagger:getSwaggerJsonDoc",
+    "params": {
+      "radName": [
+        "cdeai.api.producer.v2:cdeai_rad"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "swagger": "2.0",
+      "info": {
+        "description": "API for calling the CDE Engine.\r\n\r\nSwagger JSON: [swagger.json](https://cadsrapi.cancer.gov/invoke/pub.swagger:getSwaggerJsonDoc?radName=cdeai.api.producer.v2:cdeai_rad)",
+        "version": "1.0",
+        "title": "CDE AI Engine"
+      },
+      "host": "cadsrapi.cancer.gov",
+      "basePath": "/rad/cdeai.api.producer.v2:cdeai_rad",
+      "schemes": [
+        "https"
+      ],
+      "consumes": [
+        "application/json"
+      ],
+      "produces": [
+        "application/json"
+      ],
+      "security": [
+        {
+          "Basic Auth": []
+        }
+      ],
+      "paths": {
+        "/getEmbeddingVariants": {
+          "get": {
+            "description": "Retrieves the list of embedding variants to use in the call to performCDEAIMatch.",
+            "operationId": "getEmbeddingVariants_GET_1",
+            "parameters": [],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "schema": {
+                  "$ref": "#/definitions/getEmbeddingVariants_GET_response"
+                }
+              },
+              "401": {
+                "description": "Access Denied"
+              }
+            }
+          }
+        },
+        "/performCDEAIMatch": {
+          "post": {
+            "description": "Examples:\r\n\r\nNo PV or VM data.\r\n{\r\n  \"match_limit\": 10,\r\n  \"cde_model_variant\": [\"CDEMeta-SapBERT\"],\r\n  \"cde_match_threshold\": 0.5,\r\n  \"pv_match_threshold\": 0.5,\r\n  \"source_entities\": [\r\n    {\r\n      \"sequence_id\": \"1\",\r\n      \"entity_text\": \"CML Disease Phase Category\"\r\n    }\r\n  ],\r\n  \"compute_auc\": true\r\n}\r\n\r\nWith PV or VM data.\r\n{\r\n  \"match_limit\": 10,\r\n  \"cde_model_variant\": [\"CDEMeta-SapBERT\"],\r\n  \"pv_vm_model_variant\": [\"PV-sapBERT\"],\r\n  \"cde_match_threshold\": 0.5,\r\n  \"pv_match_threshold\": 0.5,\r\n  \"source_entities\": [\r\n    {\r\n      \"sequence_id\": \"1\",\r\n      \"entity_text\": \"Gender\",\r\n      \"pvs\": [\r\n        {\"pv\": \"Male\"},\r\n        {\"pv\": \"Female\"}\r\n      ]\r\n    }\r\n  ],\r\n  \"compute_auc\": true\r\n}\r\n\r\nWith filter data.\r\n{\r\n  \"match_limit\": 10,\r\n  \"workflow_statuses\" : \"RELEASED\",\r\n  \"registration_statuses\" : \"Standard\",\r\n  \"context_names\" : [ \"ABTC\", \"AECC\", \"AHRQ\", \"AMC\" ],\r\n  \"cde_model_variant\": [\"CDEMeta-SapBERT\"],\r\n  \"cde_match_threshold\": 0.5,\r\n  \"pv_match_threshold\": 0.5,\r\n  \"source_entities\": [\r\n    {\r\n      \"sequence_id\": \"1\",\r\n      \"entity_text\": \"CML Disease Phase Category\"\r\n    }\r\n  ],\r\n  \"compute_auc\": true\r\n}\r\n",
+            "operationId": "performCDEAIMatch_POST_2",
+            "parameters": [
+              {
+                "in": "body",
+                "name": "matchRequest",
+                "required": true,
+                "schema": {
+                  "$ref": "#/definitions/matchRequest"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "schema": {
+                  "$ref": "#/definitions/performCDEAIMatch_POST_response"
+                }
+              },
+              "401": {
+                "description": "Access Denied"
+              }
+            }
+          }
+        }
+      },
+      "securityDefinitions": {
+        "Basic Auth": {
+          "description": "",
+          "type": "basic"
+        }
+      },
+      "definitions": {
+        "performCDEAIMatch_POST_response": {
+          "type": "object",
+          "required": [
+            "apiResponse"
+          ],
+          "properties": {
+            "matchResponse": {
+              "$ref": "#/definitions/matchResponse"
+            },
+            "apiResponse": {
+              "$ref": "#/definitions/apiResponse"
+            }
+          }
+        },
+        "pvAnalysis": {
+          "type": "object",
+          "required": [
+            "cde_pv_count",
+            "f1_pv",
+            "matched_pv_count",
+            "precision_like",
+            "pv_matches",
+            "recall_like",
+            "source_pv_count"
+          ],
+          "properties": {
+            "source_pv_count": {
+              "type": "integer",
+              "description": "Number of PV's passed in."
+            },
+            "cde_pv_count": {
+              "type": "integer",
+              "description": "Number of PV's for the CDE."
+            },
+            "matched_pv_count": {
+              "type": "integer",
+              "description": "Number of source PV's that matched PVs in the CDE"
+            },
+            "precision_like": {
+              "type": "number",
+              "description": "precision"
+            },
+            "recall_like": {
+              "type": "number",
+              "description": "recall"
+            },
+            "f1_pv": {
+              "type": "number"
+            },
+            "pv_matches": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/pvMatch"
+              }
+            }
+          },
+          "description": "PV analysis.  If PVs were passed in."
+        },
+        "variantResults": {
+          "type": "object",
+          "required": [
+            "cde_candidates",
+            "cde_model_variant"
+          ],
+          "properties": {
+            "cde_model_variant": {
+              "type": "string",
+              "description": "CDe model variant used to return results"
+            },
+            "pv_model_variant": {
+              "type": "string",
+              "description": "PV model variant used."
+            },
+            "cde_candidates": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/cdeCandidate"
+              }
+            }
+          },
+          "description": "List of results by variant."
+        },
+        "embeddingVariant": {
+          "type": "object",
+          "required": [
+            "description",
+            "dimensions",
+            "fine_tuned",
+            "label",
+            "model_base",
+            "model_family",
+            "source_field",
+            "speed_tier"
+          ],
+          "properties": {
+            "label": {
+              "type": "string",
+              "description": "Human-readable variant identifier (used by clients as the selection value)."
+            },
+            "model_base": {
+              "type": "string",
+              "description": "Underlying model name or checkpoint."
+            },
+            "model_family": {
+              "type": "string",
+              "description": "Model family label (e.g., MiniLM, MPNet, SapBERT)."
+            },
+            "source_field": {
+              "type": "string",
+              "description": "Which field(s) were embedded to produce vectors."
+            },
+            "fine_tuned": {
+              "type": "boolean",
+              "description": "Whether this variant is fine-tuned."
+            },
+            "dimensions": {
+              "type": "integer",
+              "description": "Embedding dimensionality."
+            },
+            "speed_tier": {
+              "type": "string",
+              "description": "Relative performance tier label (see meta.speed_tiers)."
+            },
+            "description": {
+              "type": "string",
+              "description": "Variant description for display in UIs."
+            }
+          },
+          "description": "List of embedding variants used for permissible value matching."
+        },
+        "sourcePV": {
+          "type": "object",
+          "required": [
+            "pv"
+          ],
+          "properties": {
+            "pv": {
+              "type": "string",
+              "description": "Permissible Value Name"
+            },
+            "vm": {
+              "type": "string",
+              "description": "Value Meaning Name"
+            }
+          },
+          "description": "Optional - List of Permissible Values"
+        },
+        "matchRequest": {
+          "type": "object",
+          "required": [
+            "cde_model_variant",
+            "match_limit",
+            "source_entities"
+          ],
+          "properties": {
+            "match_limit": {
+              "type": "integer",
+              "description": "How many matches do you want returned. Default is 10."
+            },
+            "workflow_statuses": {
+              "type": "string",
+              "description": "Optional - Restrict matches to CDEs with this workflow status (single value). Valid Values are: RELEASED, DRAFT NEW, DRAFT MOD, RELEASED-NON-COMPLIANT,  RETIRES ARCHIVED"
+            },
+            "registration_statuses": {
+              "type": "string",
+              "description": "Optional - Restrict matches to CDEs with this registration status (single value).\r\nPreferred Standard, Standard, Qualified, Recorded, Candidate, Incomplete, Application, Superseded, Retired, Historical"
+            },
+            "context_names": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "cde_model_variant": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pv_vm_model_variant": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "cde_match_threshold": {
+              "type": "number",
+              "description": "CDE similarity threshold. Number between 0 and 1.  Anything above this score will be returned in the results. Default value is .5"
+            },
+            "pv_match_threshold": {
+              "type": "number",
+              "description": "PV similarity threshold. Number between 0 and 1.  Anything above this score will be returned in the results. Default value is .5"
+            },
+            "source_entities": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/sourceEntity"
+              }
+            },
+            "sort_metric": {
+              "type": "string",
+              "description": "cde_sim|recall_like|precision_like|f1_pv|auc_roc|auc_pr"
+            },
+            "compute_auc": {
+              "type": "boolean"
+            }
+          }
+        },
+        "matchResult": {
+          "type": "object",
+          "required": [
+            "entity_text",
+            "sequence_id",
+            "system_message",
+            "variant_results"
+          ],
+          "properties": {
+            "sequence_id": {
+              "type": "string",
+              "description": "Sequence ID"
+            },
+            "entity_text": {
+              "type": "string",
+              "description": "Entity text used for matching"
+            },
+            "source_pvs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "system_message": {
+              "type": "string",
+              "description": "System message."
+            },
+            "variant_results": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/variantResults"
+              }
+            }
+          },
+          "description": "match Results"
+        },
+        "cdeCandidate": {
+          "type": "object",
+          "required": [
+            "cde_context",
+            "cde_id",
+            "cde_name",
+            "cde_score",
+            "cde_version",
+            "rank"
+          ],
+          "properties": {
+            "rank": {
+              "type": "integer",
+              "description": "Rank"
+            },
+            "cde_id": {
+              "type": "string",
+              "description": "CDE public ID"
+            },
+            "cde_version": {
+              "type": "string",
+              "description": "CDE version"
+            },
+            "cde_name": {
+              "type": "string",
+              "description": "CDE name"
+            },
+            "cde_context": {
+              "type": "string",
+              "description": "CDE context"
+            },
+            "cde_score": {
+              "type": "number",
+              "description": "Similarity score"
+            },
+            "matched_field": {
+              "type": "string",
+              "description": "Winning vector item_id (e.g. definition, short_name, question:123). Usually multifield for DEMAP variants."
+            },
+            "matched_text": {
+              "type": "string",
+              "description": "Text value used for the winning vector match (typically the vec_text/source text)."
+            },
+            "pv_analysis": {
+              "$ref": "#/definitions/pvAnalysis"
+            }
+          },
+          "description": "List of CDEs"
+        },
+        "apiResponse": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "S Success, E Error, W Warning, I Info, A Abort"
+            },
+            "message": {
+              "type": "string",
+              "description": "Message text"
+            },
+            "service": {
+              "type": "string",
+              "description": "service that errorred"
+            },
+            "time": {
+              "type": "string",
+              "description": "Date and time of error"
+            },
+            "ssnid": {
+              "type": "string",
+              "description": "session id"
+            },
+            "callStack": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/callstackItem"
+              }
+            }
+          }
+        },
+        "sourceEntity": {
+          "type": "object",
+          "required": [
+            "entity_text",
+            "sequence_id"
+          ],
+          "properties": {
+            "sequence_id": {
+              "type": "string",
+              "description": "Sequence Number"
+            },
+            "entity_text": {
+              "type": "string",
+              "description": "Entity Text.  Text to search for"
+            },
+            "pvs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/sourcePV"
+              }
+            }
+          },
+          "description": "List of Entity Data wanting to be searched."
+        },
+        "embeddingVariantsCatalog": {
+          "type": "object",
+          "required": [
+            "cde",
+            "pv"
+          ],
+          "properties": {
+            "cde": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/embeddingVariant"
+              }
+            },
+            "pv": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/embeddingVariant"
+              }
+            }
+          }
+        },
+        "getEmbeddingVariants_GET_response": {
+          "type": "object",
+          "required": [
+            "apiResponse",
+            "embedding_variants"
+          ],
+          "properties": {
+            "embedding_variants": {
+              "$ref": "#/definitions/embeddingVariantsCatalog"
+            },
+            "apiResponse": {
+              "$ref": "#/definitions/apiResponse"
+            }
+          }
+        },
+        "pvMatch": {
+          "type": "object",
+          "required": [
+            "cde_pv",
+            "pv_similarity_score",
+            "source_pv"
+          ],
+          "properties": {
+            "source_pv": {
+              "type": "string",
+              "description": "Source PV"
+            },
+            "cde_pv": {
+              "type": "string",
+              "description": "CDE pv"
+            },
+            "pv_similarity_score": {
+              "type": "number",
+              "description": "Similarity score"
+            }
+          },
+          "description": "List of Matched PVs"
+        },
+        "callstackItem": {
+          "type": "object",
+          "required": [
+            "flowStep",
+            "service"
+          ],
+          "properties": {
+            "service": {
+              "type": "string"
+            },
+            "flowStep": {
+              "type": "string"
+            }
+          },
+          "description": "call stack. To be used by support."
+        },
+        "matchResponse": {
+          "type": "object",
+          "required": [
+            "results"
+          ],
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/matchResult"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "recording": {
+    "source_uri": "https://cadsrapi.cancer.gov/invoke/pub.swagger:getSwaggerJsonDoc?radName=cdeai.api.producer.v2:cdeai_rad",
+    "batch_started_utc": "2026-12-06T16:15:26Z",
+    "correlation_id": "sip-683-contract-20261206",
+    "original_body_sha256": "dd60a9e9762c06a275787368860a546ce5df818712297d7804d0942f11ba4c38"
+  }
+}

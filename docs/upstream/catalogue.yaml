@@ -197,18 +197,30 @@ entries:
 
   - id: cadsr-match-parameters
     team: cadsr
-    title: Specify matching model and threshold controls
+    title: Clarify Engine controls and Match 2.0 compatibility
     platform: C-6; OP-M01
     requirements: [match_data_elements-1]
     tests: ["tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored"]
-    evidence: [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json]
+    evidence: [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr-contracts/cde-ai-engine.json, docs/evidence/cadsr-ai-engine/access.json, docs/upstream/cadsr-ai-engine.md]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42
-    observation: The published matching contract does not take the requested modelVariant and similarityThreshold controls. The [CDE AI Engine evaluation dated 25 October 2026](cadsr-ai-engine.md) records the team's retrieval/reranking report separately from the unknown Engine contract fields and recommends waiting for contract and comparison evidence.
-    reproduction: Compare the contract's declared headers/body with those two caller parameters; fixture tests assert rejection, not upstream support.
-    expected: Name supported models, threshold range/meaning and their request fields, or explicitly exclude them from the service contract.
-    impact: Callers cannot tune model choice or threshold consistently across implementations.
-    workaround: Reject both parameters as invalid_request rather than silently ignoring them.
-    acceptance: Supported controls measurably affect the declared result semantics; unsupported values fail explicitly and are never dropped.
+    observation: >-
+      Match 2.0 does not take modelVariant or similarityThreshold. The distinct CDE AI
+      Engine 1.0 contract was found in the collaborator's 2 December package and rechecked
+      anonymously on production on 6 December 2026 (HTTP 200). It declares
+      cde_model_variant, pv_vm_model_variant, cde_match_threshold and pv_match_threshold,
+      GET getEmbeddingVariants and POST performCDEAIMatch under
+      /rad/cdeai.api.producer.v2:cdeai_rad, with Basic Auth. The two threshold descriptions
+      state 0–1 and default 0.5, without JSON Schema bounds. The project's recorded
+      credentialed staging GET on 3 December returned 401; anonymous staging and production
+      operation GETs also returned 401. The [updated evaluation](cadsr-ai-engine.md)
+      supersedes the 25 October contract-discovery blocker, not the need for authorized
+      compatibility and paired-quality evidence. These are different API fields, not
+      proven aliases for the existing MCP parameters.
+    reproduction: Compare the two recorded contracts; inspect the Engine's matchRequest definition and recorded access refusals. The frozen Phase 5 fixture test guards current Match 2.0 parameter rejection, not Engine operation availability.
+    expected: Explicitly document Match 2.0's excluded controls and the Engine's model identifiers, threshold semantics and runtime bounds; clarify response compatibility and supported access without treating the APIs as interchangeable.
+    impact: The current MCP cannot tune Match 2.0 through Engine-only fields; adopting the Engine requires an authorized compatibility evaluation and a separate owner decision.
+    workaround: Continue to reject unsupported Match 2.0 parameters as invalid_request. Keep the discovered Engine contract and dated access evidence separate; no adapter switch, argument translation or alternate-origin retry is implemented here.
+    acceptance: Match 2.0 exclusions and Engine controls are unambiguous; supported Engine controls measurably affect declared result semantics under authorized access, unsupported values fail explicitly, and any MCP adoption follows a separate specification decision.
 
   - id: cadsr-access
     team: cadsr
@@ -218,7 +230,32 @@ entries:
     tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says", "tests/test_cadsr.py::test_the_contexts_are_the_registry_s_context_names", "tests/test_workflow.py::test_each_column_is_matched_once_and_the_unmatched_are_listed"]
     evidence: [acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json, acceptance/fixtures/recorded/cadsr/context-names-refused.json, acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json, docs/evidence/phase-5/benchmark-live.json, docs/upstream/collaborator-2026-12-02.md]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966334217
-    observation: Anonymous calls are recorded 401. A credential has been issued for caDSR staging only; protected staging attempts were recorded as 401 on 24 November 2026 (https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516; direct HTTP, not an MCP acceptance run), cause not inferred, and access is unverified. On 25 November 2026 a collaborator's MCP run (unified stdio client; [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142)) recorded returned staging CDE Match matches for three observations, `MAP-07.match`, `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching operation succeeds. Whether that run held a credential, and which, is unknown, so it does not show that the earlier credential was restored, explain the 401s, or establish lists-of-values, contexts or AI Engine access. On 2 December 2026 the same collaborator's MCP run recorded five staging CDE Match, five vmMatch and two Form API OK observations, with overlapping groups ([counts, IDs and limits](collaborator-2026-12-02.md)); its server version and credential identity are unknown, and it records no lists-of-values call. The issued credential's separate 5 December direct-HTTP request still returned 401 ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7432534180)). The unrelated-input CDE Match case still returns a malformed-match error (#639). Credentialed fixture answers follow published contracts and are crafted. Live matching and harmonization measurements returned upstream errors. The [CDE AI Engine evaluation dated 25 October 2026](cadsr-ai-engine.md) found no Engine contract or documented anonymous Stage endpoint in the reviewed sources; that historical evaluation is re-examined separately in [#683](https://github.com/CBIIT/nci-sip-mcp/issues/683).
+    observation: >-
+      Anonymous calls are recorded 401. A credential has been issued for caDSR staging only;
+      protected staging attempts were recorded as 401 on 24 November 2026
+      (https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516; direct HTTP,
+      not an MCP acceptance run), cause not inferred, and access is unverified.
+      On 25 November 2026 a collaborator's MCP run (unified stdio client;
+      [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142))
+      recorded returned staging CDE Match matches for three observations, `MAP-07.match`,
+      `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching
+      operation succeeds. Whether that run held a credential, and which, is unknown, so it
+      does not show that the earlier credential was restored, explain the 401s, or establish
+      lists-of-values, contexts or AI Engine access.
+      On 2 December 2026 the same collaborator's MCP run recorded five staging CDE Match,
+      five vmMatch and two Form API OK observations, with overlapping groups
+      ([counts, IDs and limits](collaborator-2026-12-02.md)); its server version and
+      credential identity are unknown, and it records no lists-of-values call.
+      The issued credential's separate 5 December direct-HTTP request still returned 401
+      ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7432534180)).
+      The unrelated-input CDE Match case still returns a malformed-match error (#639).
+      Credentialed fixture answers follow published contracts and are crafted. Live matching
+      and harmonization measurements returned upstream errors.
+      The 25 October 2026 Engine evaluation could not find its contract in the sources then
+      reviewed. The [updated Engine evaluation dated 6 December 2026](cadsr-ai-engine.md)
+      records the separately published Basic Auth contract, anonymous operation refusals and
+      the 3 December credentialed staging refusal; that resolves contract discovery, not
+      authorized operation access or parity with Match 2.0.
     reproduction: Repeat the recorded anonymous requests; after access is provided, re-record with an environment-supplied credential and never write its value to evidence.
     expected: Restore or verify authorized access for this project's staging credential, or provide a documented public tier, with a stable access policy.
     impact: The issued credential and contexts or lists-of-values access remain unverified. Matching and dictionary harmonization have limited live collaborator evidence from 25 November and 2 December, not proof of every matching input or environment.

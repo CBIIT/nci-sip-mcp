@@ -1,71 +1,97 @@
-# CDE AI Engine: contract evaluation
+# CDE AI Engine: published contract and access
 
-**Reviewed 25 October 2026 (UTC). Recommendation: WAIT.** No CDE AI Engine contract
-or documented anonymous Stage endpoint was found in the sources reviewed below.
-This is a contract-discovery blocker, not proof that the API is absent or inaccessible.
-No paired case comparison was run; retrieval quality and latency remain unmeasured.
+**Contract discovered in the collaborator's 2 December 2026 package; rechecked 6 December 2026.**
+The 25 October “WAIT, no contract found” finding is superseded. The Engine is a distinct
+published API, not a new name for Match 2.0. This record does not adopt it.
 
-## Dated evidence and its limits
+```text
+1 Portal and published Engine contract → 2 Engine operations and access evidence
+3 Published Match 2.0 contract         → 4 Existing MCP matching adapter (unchanged)
+2 + 4 → 5 Paired compatibility/quality evaluation (not run) → 6 Adoption/spec decision
+```
 
-- **Team-reported, 8 October 2026:** the [owner-relayed team response](team-responses-2026-10-08.md)
-  describes a purpose-built retrieval/reranking pipeline with customized SapBERT,
-  on Stage then, with production expected at the end of October. It says the vector
-  database is private and the supported interface is the CDE AI Engine API.
-  That report supplies neither an endpoint nor a schema. The production date is a
-  forecast; neither environment's current availability was independently verified.
-- **Observed, 25 October 2026:** the public [NCI API Portal menu][portal] lists
-  CDE Match, linking to the [Match 2.0 documentation][match-page].
-  It has no separately named CDE AI Engine entry. The [linked Match JSON contract][match-json]
-  is anonymously readable, identifies version `2.0`, host `cadsrapi.cancer.gov`,
-  and the operation below. Reading that contract does not demonstrate anonymous
-  operation access or establish that Match 2.0 is the AI Engine.
-- **Existing project evidence, reviewed 25 October 2026:** the 3 October
-  [recorded Match contract](../../acceptance/fixtures/recorded/cadsr-contracts/cde-match.json)
-  and [anonymous refusal](../../acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json)
-  underpin the current adapter; the latter records HTTP 401, not a new measurement.
+## 1. Published Engine contract
 
-## Contract and status comparison
+At Stage 1, the portal entry is “CDE Semantic Match”; its downloadable Swagger document
+identifies `info.title: CDE AI Engine`, `info.version: 1.0` and
+`basePath: /rad/cdeai.api.producer.v2:cdeai_rad`. The collaborator package includes a
+staging contract captured 27 November; the project's production contract was read on
+3 December and again on 6 December. Both production reads returned the same body SHA-256,
+`dd60a9e9762c06a275787368860a546ce5df818712297d7804d0942f11ba4c38`
+([recorded contract](../../acceptance/fixtures/recorded/cadsr-contracts/cde-ai-engine.json)).
+This is the original HTTP-body hash, not the hash of its fixture envelope.
 
-Match 2.0 cells distinguish the public contract observed on 25 October from this
-repository's handling in [the matching adapter](../../src/nci_sip_mcp/cadsr_matching.py),
-[client](../../src/nci_sip_mcp/cadsr.py) and
-[offline contract tests](../../tests/test_cadsr_matching.py). Engine unknowns must
-not be filled from Match 2.0 or from the team's implementation description.
+At Stage 1, the contract declares HTTPS, JSON and Basic Auth; it names production host
+`cadsrapi.cancer.gov`. The staging URL is separately established by the retained staging
+request, not inferred from that production host.
 
-| Field | Current CDE Match 2.0 | CDE AI Engine / blocker as of 25 October 2026 |
-|---|---|---|
-| Environment and URL | Contract: HTTPS `cadsrapi.cancer.gov`, base `/rad/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad`, `POST /cdeMatch`. No Stage URL declared there. | Stage reported 8 October; production forecast end October. Authoritative Stage/production URLs and current status unknown. |
-| Access | Contract declares Basic Auth and `401 Access Denied`; recorded anonymous operation gets 401. Project uses crafted matching fixtures pending issued credentials. | Access policy, anonymous tier and credential mechanism unknown. Match credentials/policy cannot be assumed to apply. |
-| Input and filters | One `apiinput` object: required `entity`, optional `entityUserTip`, `pvvmData` (`name`, `userTip`). Headers: `matchLimit`, registration/workflow status, contexts, classification public ID/version, value-domain type. | Body, batching, filters and required headers unknown. |
-| Output and ranking | `apiResponse` plus `matchResults` object, entity/counts and matches with CDE public ID/version, score, rule and matched text. Adapter preserves platform order and requires score/rule/text and core CDE metadata. | Retrieval/reranking is team-reported; response schema, score meaning, ordering and rule/explanation fields unknown. |
-| Model / threshold | Neither `modelVariant` nor `similarityThreshold` declared; adapter refuses supplied controls with `invalid_request` (C-6). | Customized SapBERT reported; model revision, selectable controls, threshold range/meaning unknown. |
-| Caps / pagination | Contract `matchLimit` defaults to 10; no maximum or continuation field declared. MCP accepts 1–10 entities, caps requested matches at 100 per entity and slices returned matches. These are MCP bounds. | Input/result caps, truncation signals and continuation semantics unknown. |
-| Failures | Contract declares 200/401 and `apiResponse.type` S/E/W/I/A. MCP rejects malformed or masked-error results and fails the whole call on an entity failure. | Status/error schema, no-match distinction, partial failures and retry semantics unknown. |
-| Registry provenance | Item public ID/version, but no registry-release pin transport declared. MCP refuses matching pins and never labels an unpinned result pinned (C-1). | Registry snapshot, refresh cadence, pin transport and response verification unknown. |
-| Latency / usage | No SLO, quota or rate limit declared in reviewed contract. MCP's default 45-second match timeout is a local budget, not an upstream guarantee. | Latency, timeout, quota, rate limits and usage/data-handling constraints unknown; no live comparison measurements. |
+## 2. Engine operations and recorded access
 
-## Decision and unblock request
+| Stage 2 operation | Published request and result |
+|---|---|
+| `GET /getEmbeddingVariants` | Returns `embedding_variants` with separate `cde`/`pv` catalogues. Variant records declare labels, model base/family, source field, dimensions, fine-tuning, speed tier and description. |
+| `POST /performCDEAIMatch` | One `matchRequest` object; required `match_limit`, `cde_model_variant` array and `source_entities` array. Each entity requires `sequence_id` and `entity_text`; optional PVs require `pv` and may supply `vm`. |
 
-**WAIT** rather than adopt or run both: the team's description makes this a candidate,
-but no discovered contract permits a supported request or a field-level compatibility
-decision. Through the project coordinator, request the caDSR team's authoritative
-contract URL/version, environment URLs/status and access policy, plus the missing
-schema, controls, limits, errors, provenance and operational constraints above.
+At Stage 2, optional controls are `pv_vm_model_variant`, `cde_match_threshold`,
+`pv_match_threshold`, `context_names`, `workflow_statuses`, `registration_statuses`,
+`sort_metric` and `compute_auc` (`definitions.matchRequest` in the recorded contract).
+The two thresholds are described as numbers between 0 and 1, with default 0.5; that prose
+is not a JSON Schema minimum/maximum or a verified runtime bound. `sort_metric` describes
+`cde_sim|recall_like|precision_like|f1_pv|auc_roc|auc_pr`, but supplies no schema enum.
+Threshold inclusivity, metric definitions, model/index revisions, continuation, maximum
+batch/result sizes, quotas, refresh cadence and registry-release pinning remain unspecified
+in the reviewed contract.
 
-Once a documented anonymous Stage operation is available, compare representative
-CDE matching cases with Match 2.0 where access allows and record date, inputs,
-environment/contract/model/registry identities, ordered candidates, scores/rules,
-failures, counts and timings. If a key is required but unavailable, record that
-access blocker and stop. Do not infer endpoints, reuse another API's credential
-scheme, access the private vector database or build a local caDSR copy.
+At Stage 2, the matching response declares per-entity variant results and ranked candidates
+with CDE ID/version/name/context/score, optional matched field/text and PV analysis.
+Its top-level `apiResponse` is required, while `matchResponse` is optional
+(`definitions.performCDEAIMatch_POST_response`). The contract lists 200 and 401 responses;
+it does not fully establish no-match, partial-failure or masked-error semantics.
 
-The [assisted evaluation](../assisted-evaluation.md) supplies fixed behavioral recipes
-and recorded/crafted responses, including dictionary matching and unmatched columns.
-Those correlated fixture cases are **not an independent domain relevance benchmark**;
-their perfect score cannot establish Engine accuracy, live performance or superiority.
-Any later adoption needs paired evidence and a separate implementation issue;
-tool-contract changes remain an owner decision in `spec/`.
+| Stage 2 contact | Recorded outcome; scope |
+|---|---|
+| Production contract, anonymous GET, 6 December | HTTP 200; reading a contract does not prove operation access. |
+| Production `getEmbeddingVariants`, anonymous GET, 6 December | HTTP 401; no credential was sent. |
+| Staging `getEmbeddingVariants`, anonymous GET, 3 December | HTTP 401. |
+| Staging `getEmbeddingVariants`, credentialed assessment, 3 December `23:42:33.187576+00:00` | HTTP 401, empty body; correlation `be3dba2bae2f4b0f9490ab466f5f2a5e`. The recorded request identifies `credential_sent: true` and the staging origin; [the issued-credential record](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7418750132) identifies the file used by that assessment. |
 
-[portal]: https://cadsrapi.cancer.gov/NCIAPIPortal/menu.dsp
-[match-page]: https://cadsrapi.cancer.gov/NCIAPI/2.0/cdeMatch.html
-[match-json]: https://cadsrapi.cancer.gov/invoke/pub.swagger:getSwaggerJsonDoc?radName=NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad
+At Stage 2, the [access evidence](../evidence/cadsr-ai-engine/access.json) preserves
+the dated requests and refusal metadata without a credential value. No new credentialed
+request was made for this documentation change. The reason for the staging refusal is
+unknown; neither the 401 nor the contract proves production/staging entitlement parity.
+The collaborator reports successful Engine requests and threshold effects in its supplied
+analysis ([intake](https://github.com/CBIIT/nci-sip-mcp/issues/682#issuecomment-7361318047));
+that is separate from this project's issued-credential refusal and is not a paired quality
+evaluation of the current adapter.
+
+## 3–4. Existing Match 2.0 and MCP adapter
+
+At Stage 3, the [recorded Match 2.0 contract](../../acceptance/fixtures/recorded/cadsr-contracts/cde-match.json)
+declares `POST /cdeMatch` under `/rad/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad`, one `apiinput`
+object with `entity` and optional `entityUserTip`/`pvvmData`, and header-based filters.
+It does not declare the Engine's model or threshold fields.
+
+At Stage 4, the [existing adapter](../../src/nci_sip_mcp/cadsr_matching.py) continues to use
+Match 2.0, preserving its result order and score/rule/text contract. Caller parameters
+`modelVariant` and `similarityThreshold` remain `invalid_request` because **that API**
+does not take them. Engine control names and response shapes cannot be substituted into
+the adapter by changing its base URL. No tool, output record, local bound or fixture outcome
+changes in this evaluation.
+
+## 5–6. Connection and adoption decision
+
+At Stage 5, a later comparison must exercise the Engine and Match 2.0 with authorized access,
+recording request/contract/model/registry identities, ordered candidates, scores, failures,
+counts and timings for the same caller scenarios. Access refusal must remain visible rather
+than trigger an alternate-origin request. The project's fixed fixture recipes are not an
+independent domain relevance benchmark; retrieval success does not establish semantic
+equivalence, accuracy or superiority.
+
+At Stage 6, adoption needs a separate owner decision and implementation issue. Any tool-contract
+change remains a `spec/` decision. This record resolves the contract-discovery question;
+authorized-operation compatibility, paired retrieval quality, latency and data-handling policy
+remain unestablished. No private-vector-database access or local caDSR copy is proposed.
+
+Historical sources: [8 October team response](team-responses-2026-10-08.md),
+[portal](https://cadsrapi.cancer.gov/NCIAPIPortal/menu.dsp),
+[published Engine JSON](https://cadsrapi.cancer.gov/invoke/pub.swagger:getSwaggerJsonDoc?radName=cdeai.api.producer.v2:cdeai_rad).
