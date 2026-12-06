@@ -63,6 +63,14 @@ STEPS = [
         "matrix.host_docs",
     ),
     (
+        "Install documentation dependencies",
+        "matrix.host_docs",
+    ),
+    (
+        "Audit documentation dependencies",
+        "matrix.host_docs && github.event_name != 'pull_request'",
+    ),
+    (
         "Build the documentation site",
         "matrix.host_docs",
     ),
@@ -101,6 +109,7 @@ DOCUMENTS = {
     "Install Node.js (macOS)": "QUICKSTART.md",
     "Install nvm and Node.js (Linux)": "QUICKSTART.md",
     "Build the documentation site": "docs/local-guide.md",
+    "Install documentation dependencies": "docs/local-guide.md",
     "Build selected local container images": "docs/local-guide.md",
 }
 
@@ -121,6 +130,10 @@ status=$?
 
 # What exists only in CI, by step name (the whole step) or by exact line, and why.
 CI_ONLY = {
+    "Audit documentation dependencies": "the condition is CI-only: on pull requests the npm "
+    "verdict is owned by Audit's npm job, enforcing dependency-changing PRs and reporting "
+    "otherwise. Local run proves the documented setup; a second audit verdict would block "
+    "unrelated PRs on a new advisory. The documented command is checked exactly in its owning test",
     "Resolve prohibited caDSR and Shared SI hosts to loopback (CI only)": "defense in depth: "
     "the listed caDSR and Shared SI names resolve to loopback for resolvers that read "
     "/etc/hosts; not an egress guarantee",
@@ -706,6 +719,28 @@ def undocumented_lines(step_name, run, documents):
 
 
 class LocalRunWorkflowTest(unittest.TestCase):
+    def test_pr_audit_is_owned_by_audit_while_main_keeps_the_documented_command(self):
+        audit = [step for step in steps() if step["name"] == "Audit documentation dependencies"]
+        command = "npm audit --prefix docs/site-assets --audit-level high"
+        self.assertEqual(
+            audit,
+            [
+                {
+                    "name": "Audit documentation dependencies",
+                    "if": "matrix.host_docs && github.event_name != 'pull_request'",
+                    "run": command,
+                }
+            ],
+        )
+        self.assertEqual(
+            [
+                line
+                for line in documented_commands("docs/local-guide.md")
+                if line.startswith("npm audit ")
+            ],
+            [command],
+        )
+
     def test_linux_bootstrap_uses_secure_compatible_pdm_at_the_independently_pinned_ci_version(
         self,
     ):
