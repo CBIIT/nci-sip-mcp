@@ -69,7 +69,9 @@ None.
 | [Consistent active and retired search filters](evs.md#evs-retired) | EVS | OP-E08; A8.3; A9.3 |
 | [Carry upstream licence text with concepts and maps](evs.md#evs-licence) | EVS | OP-E05; OP-E20; A7.3; X-19 |
 | [Address subset, mapset and FHIR content states explicitly](evs.md#evs-pinned-forms) | EVS | OP-E06; OP-E23; OP-E24; OP-E25; OP-F05 |
-| [Define inactive membership and expansion paging](evs.md#evs-inactive-expansion) | EVS | OP-F05; A8.3; A9.5 |
+| [Define inactive membership, expansion paging and text filtering](evs.md#evs-inactive-expansion) | EVS | OP-F05; A8.3; A9.5 |
+| [Define release retention and advance withdrawal notice](evs.md#evs-release-retention) | EVS | A3.8.1; OP-E05 |
+| [Distinguish unknown search filters from genuine no-match results](evs.md#evs-unknown-search-filters) | EVS | OP-E08; A2.5; X-15 |
 | [Publish registry identity and a verifiable pin contract](cadsr.md#cadsr-registry) | caDSR | C-1; OP-C08; OP-C06; OP-M01; OP-M02; OP-C12 |
 | [Retain twelve months of dated caDSR exports](cadsr.md#cadsr-export-retention) | caDSR | C-1; A3.8.2 |
 | [Serve keyword search with named filters and visible caps](cadsr.md#cadsr-search) | caDSR | C-3; OP-C03 |

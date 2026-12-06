@@ -1,0 +1,146 @@
+{
+  "kind": "dated upstream observation summary",
+  "source": "API-assessment retained 4 December summary and request trace; filtered HTTP body not located by **/*expand* filename searches under the cited evidence directory. Other filenames and archives were not searched.",
+  "summary_sha256": "0f3a169c83ea492b8509c657be0ea283b741e20b2dbacb4dc51ba2d70ae5db22",
+  "requests": [
+    {
+      "name": "fhir-terminology-capabilities",
+      "method": "GET",
+      "url": "https://api-evsrest.nci.nih.gov/fhir/r4/metadata?mode=terminology",
+      "credential_sent": false,
+      "correlation_id": "87a7570c9911439fab80bac94694bb52",
+      "started_utc": "2026-12-04T20:11:47.287398+00:00",
+      "status": 200,
+      "bytes": 5659,
+      "sha256": "189d0a7ab2d4408581cf178d729270052b64988c0844f40573e07a362d3d61b7"
+    },
+    {
+      "name": "fhir-expand-filter",
+      "method": "GET",
+      "url": "https://api-evsrest.nci.nih.gov/fhir/r4/ValueSet/$expand?url=http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2FThesaurus.owl%3Ffhir_vs%3DC85492&filter=method",
+      "credential_sent": false,
+      "correlation_id": "e4363319f0e54b21aaaa4a7b0113d831",
+      "started_utc": "2026-12-04T20:11:48.369815+00:00",
+      "status": 200,
+      "bytes": 73552,
+      "sha256": "3301c422345c201e1645faa7d3703f1eb42c3919ec6d7e108997b80479ebba56"
+    }
+  ],
+  "declared_expansion": {
+    "hierarchical": false,
+    "paging": true,
+    "parameter": [
+      {
+        "name": "url"
+      },
+      {
+        "name": "valueSet"
+      },
+      {
+        "name": "valueSetVersion"
+      },
+      {
+        "name": "filter",
+        "documentation": "Matching is word-prefix, any-order across all designations and the code itself."
+      },
+      {
+        "name": "profile"
+      },
+      {
+        "name": "date"
+      },
+      {
+        "name": "context"
+      },
+      {
+        "name": "offset"
+      },
+      {
+        "name": "count"
+      },
+      {
+        "name": "activeOnly"
+      },
+      {
+        "name": "includeDesignations"
+      },
+      {
+        "name": "includeDefinition"
+      },
+      {
+        "name": "system-version"
+      },
+      {
+        "name": "force-system-version"
+      },
+      {
+        "name": "property",
+        "documentation": "Pre-adopted from R4."
+      },
+      {
+        "name": "useSupplement",
+        "documentation": "Pre-adopted from R4."
+      },
+      {
+        "name": "displayLanguage"
+      },
+      {
+        "name": "excludeNested",
+        "documentation": "Soft-defaults to true. Only returns nested results when a stored expansion is being use and there is no `filter` parameter."
+      },
+      {
+        "name": "tx-resource"
+      }
+    ],
+    "textFilter": "Matching is word-prefix, any-order across all designations and the code itself.\nCodes are returned in best-match-first order."
+  },
+  "reported_filter_result": {
+    "filter": "method",
+    "members_without_filter": 534,
+    "members_whose_display_holds_the_word": 63,
+    "status": 200,
+    "returned": 534,
+    "issue": null
+  },
+  "limitation": "Counts are transcribed from the retained summary, not recomputed from the filtered response body. The retained unfiltered 3 December body independently contains 534 members.",
+  "fresh_recheck": {
+    "date": "2026-12-06",
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://api-evsrest.nci.nih.gov/fhir/r4/ValueSet/$expand",
+        "params": {
+          "url": "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl?fhir_vs=C85492",
+          "filter": "method"
+        },
+        "batch_step_started_utc": "2026-12-06T16:19:35Z",
+        "correlation_id": "sip-702-method",
+        "status": 200,
+        "body_file": "expand-method.json",
+        "body_sha256": "0830df1f5e462467636a49fd2b5188833a1b06d0ac51f8e35eb35e2adfb21d43",
+        "version": "26.11e",
+        "total": 534,
+        "returned": 534
+      },
+      {
+        "method": "GET",
+        "url": "https://api-evsrest.nci.nih.gov/fhir/r4/ValueSet/$expand",
+        "params": {
+          "url": "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl?fhir_vs=C85492",
+          "filter": "sip-no-match-702-20261206"
+        },
+        "batch_step_started_utc": "2026-12-06T16:19:42Z",
+        "correlation_id": "sip-702-sip-no-match-702-20261206",
+        "status": 200,
+        "body_file": "expand-sip-no-match-702-20261206.json",
+        "body_sha256": "8bcbfb004a639f851471e87d97fc83cd415efd1b19dd39cd143f479274d511de",
+        "version": "26.11e",
+        "total": 534,
+        "returned": 534
+      }
+    ],
+    "member_arrays_equal": true,
+    "limitation": "The 4 December filtered body was not located; this new read does not reconstruct it.",
+    "storage_note": "Response JSON values are preserved with normalized formatting; body_sha256 is the original HTTP body hash, not the normalized file hash."
+  }
+}
