@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+from fakes import workflow_yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github/actions/image-size/action.yml"
 CONDITION = "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'"
@@ -109,7 +111,7 @@ class ImageSizeComparisonTest(unittest.TestCase):
 
     def test_comparison_action_keeps_exact_inputs_commands_and_evidence(self):
         self.assertEqual(
-            yaml.safe_load(ACTION.read_text()),
+            workflow_yaml(ACTION.read_text()),
             {
                 "name": "Compare Dockerfile image sizes",
                 "description": (
@@ -141,9 +143,7 @@ class ImageSizeComparisonTest(unittest.TestCase):
                             "run": COMMAND,
                         },
                         {
-                            "uses": (
-                                "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
-                            ),
+                            "uses": "actions/upload-artifact@PIN",
                             "with": {
                                 "name": "image-size-${{ inputs.name }}",
                                 "path": (

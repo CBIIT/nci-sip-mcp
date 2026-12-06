@@ -368,15 +368,20 @@ class BaseImageTest(unittest.TestCase):
         dependencies = source.split("FROM base AS dependencies\n", 1)[1].split(
             "FROM base AS runtime\n", 1
         )[0]
+        requirements_install = (
+            "RUN /opt/venv/bin/python -m pip install --require-hashes --only-binary=:all: "
+            "--no-compile --no-cache-dir -r /build/requirements.txt"
+        )
+        wheel_install = (
+            "RUN /opt/venv/bin/python -m pip install --no-deps --no-index --no-compile /build/*.whl"
+        )
         self.assertEqual(
             [line for line in dependencies.splitlines() if line.startswith("RUN ")],
             [
                 "RUN dnf -y install python3.14-pip",
                 "RUN python3.14 -m venv /opt/venv",
-                "RUN /opt/venv/bin/python -m pip install --require-hashes --only-binary=:all: "
-                "--no-compile --no-cache-dir -r /build/requirements.txt",
-                "RUN /opt/venv/bin/python -m pip install --no-deps --no-index "
-                "--no-compile /build/*.whl",
+                requirements_install,
+                wheel_install,
                 "RUN /opt/venv/bin/python -m pip uninstall --yes pip",
             ],
         )
