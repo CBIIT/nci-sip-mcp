@@ -80,6 +80,12 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   single issue-selected recordings follow the owner-approved exception above, while any
   protected recording still needs separate approval and the bulk recorder remains disabled.
 
+On 2 December 2026 a collaborator's MCP run recorded five staging CDE Match, five vmMatch
+and two Form API OK observations; its server version and credential identity are unknown,
+and no lists-of-values call is recorded
+([dated evidence](../../docs/upstream/collaborator-2026-12-02.md)). These observations do not
+replace the crafted protected-operation fixtures or establish this project's credential access.
+
 The Shared SI Service's behaviour is in the ordinary fixtures too:
 
 - **The same question on each surface.** A concept's data elements are recorded from the caDSR
