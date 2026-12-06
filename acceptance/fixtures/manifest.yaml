@@ -653,6 +653,16 @@ record:
         definitions), read anonymously.
       surface: cadsr-contracts
       path: /pub.swagger:getSwaggerJsonDoc?radName=NCILovAPI.v1_0:LovRad
+    # Separate published Engine contract; this does not switch the MCP matching adapter.
+    - fixture: recorded/cadsr-contracts/cde-ai-engine.json
+      operation: C-6
+      rationale: >-
+        The CDE AI Engine 1.0 Swagger contract, read anonymously on 6 December 2026,
+        declares getEmbeddingVariants and performCDEAIMatch with model and threshold
+        fields. It is distinct from Match 2.0 and is retained for contract evaluation,
+        not adopted as a tool backend.
+      surface: cadsr-contracts
+      path: /pub.swagger:getSwaggerJsonDoc?radName=cdeai.api.producer.v2:cdeai_rad
     # The bulk export, whose date is the registry's only content state (A3.8.2): the folder
     # listing and its README, never the 122 MB archive.
     - fixture: recorded/cadsr-ftp/cde-xml-listing.json

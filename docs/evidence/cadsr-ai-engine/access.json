@@ -1,0 +1,50 @@
+{
+  "kind": "dated access evidence",
+  "description": "Selected 3 December request records transcribed without request credentials, and one new anonymous production request. No new credentialed call.",
+  "retained_trace_sha256": "89674cf793159b71fd4dbcf818c21ae3cb574ca645dd3672468ae46f930322db",
+  "requests": [
+    {
+      "name": "p-stage-ai-variants",
+      "method": "GET",
+      "url": "https://cadsrapi-stage.cancer.gov/rad/cdeai.api.producer.v2:cdeai_rad/getEmbeddingVariants",
+      "credential_sent": true,
+      "correlation_id": "be3dba2bae2f4b0f9490ab466f5f2a5e",
+      "started_utc": "2026-12-03T23:42:33.187576+00:00",
+      "status": 401,
+      "bytes": 0,
+      "response_headers": {
+        "content-length": "0",
+        "www-authenticate": "Basic realm=\"Integration Server\", encoding=\"UTF-8\""
+      },
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "p-stage-ai-anonymous",
+      "method": "GET",
+      "url": "https://cadsrapi-stage.cancer.gov/rad/cdeai.api.producer.v2:cdeai_rad/getEmbeddingVariants",
+      "credential_sent": false,
+      "correlation_id": "c90ff8645b80422ab06cf669b307e5e9",
+      "started_utc": "2026-12-03T23:42:42.628493+00:00",
+      "status": 401,
+      "bytes": 2659,
+      "response_headers": {
+        "content-type": "application/json; charset=UTF-8",
+        "content-length": "2659",
+        "www-authenticate": "Basic realm=\"Integration Server\", encoding=\"UTF-8\""
+      },
+      "sha256": "1d6aaead1585a35814ac63586fdc11117eb7323b24b774035048c4a58a0e4815"
+    },
+    {
+      "name": "production-anonymous-variants",
+      "method": "GET",
+      "url": "https://cadsrapi.cancer.gov/rad/cdeai.api.producer.v2:cdeai_rad/getEmbeddingVariants",
+      "credential_sent": false,
+      "correlation_id": "sip-683-anonymous-20261206",
+      "batch_started_utc": "2026-12-06T16:15:26Z",
+      "status": 401,
+      "bytes": 2659,
+      "sha256": "7f65a1b5fb348ee8fc4e1f6092123a9cee440c87870b52454e4e3b86a274c884",
+      "timing_note": "The timestamp marks the two-request capture batch start, not this request's separate start."
+    }
+  ]
+}
