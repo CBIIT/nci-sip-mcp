@@ -1,8 +1,6 @@
 # Build a wheel with `pdm build` first. Both stages use AL2023's Python 3.14.
 FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda AS base
-RUN dnf -y upgrade --refresh
-RUN dnf -y install python3.14 libgomp
-RUN dnf clean all
+RUN dnf -y upgrade --refresh && dnf -y install python3.14 libgomp && dnf clean all
 
 FROM base AS dependencies
 RUN dnf -y install python3.14-pip
@@ -12,6 +10,8 @@ COPY ${REQUIREMENTS} /build/requirements.txt
 RUN /opt/venv/bin/python -m pip install --require-hashes --only-binary=:all: --no-compile --no-cache-dir -r /build/requirements.txt
 COPY dist/*.whl /build/
 RUN /opt/venv/bin/python -m pip install --no-deps --no-index --no-compile /build/*.whl
+# Installation belongs to the build stage; the server runtime needs no package installer.
+RUN /opt/venv/bin/python -m pip uninstall --yes pip
 
 FROM base AS runtime
 ARG VERSION

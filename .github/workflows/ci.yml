@@ -79,6 +79,22 @@ jobs:
         run: |
           docker build --platform linux/amd64 --load -t nci-si-docs:local tmp/companion-context/docs
           docker build --platform linux/amd64 --load -t nci-si-admin:local tmp/companion-context/admin
+      - uses: $/.github/actions/image-size
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        with:
+          name: docs
+          image: nci-si-docs:local
+          context: tmp/companion-context/docs
+          dockerfile: container/Docs.Dockerfile
+          base-sha: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+      - uses: $/.github/actions/image-size
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        with:
+          name: admin
+          image: nci-si-admin:local
+          context: tmp/companion-context/admin
+          dockerfile: container/Admin.Dockerfile
+          base-sha: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
       - name: Verify real runtime boundaries and fixture results
         run: pdm run python -m scripts.companion_smoke
       - name: Scan every companion and retain SBOMs
@@ -401,6 +417,14 @@ jobs:
       - uses: $/.github/actions/image
         with:
           enforce: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
+      - uses: $/.github/actions/image-size
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        with:
+          name: server
+          image: nci-sip-mcp:verified
+          context: .
+          dockerfile: Dockerfile
+          base-sha: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
 
   advisory-policy:
     name: advisory policy twin (${{ matrix.case }})

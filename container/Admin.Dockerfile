@@ -1,7 +1,5 @@
 FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda AS base
-RUN dnf -y upgrade --refresh
-RUN dnf -y install python3.14 libgomp
-RUN dnf clean all
+RUN dnf -y upgrade --refresh && dnf -y install python3.14 libgomp && dnf clean all
 FROM base AS dependencies
 RUN dnf -y install python3.14-pip
 RUN python3.14 -m venv /opt/venv
