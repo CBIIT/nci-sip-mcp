@@ -72,6 +72,22 @@ def run_gate(kind, content, exit_code=0, enforce=False, output=False, broken=Non
 
 
 class AdvisoryGateTest(unittest.TestCase):
+    def test_missing_producer_exit_code_is_a_usage_error_not_an_audit_verdict(self):
+        with TemporaryDirectory() as directory:
+            report = Path(directory) / "report.json"
+            report.write_text(json.dumps(pip_report()))
+            result = subprocess.run(  # noqa: S603 - real CLI with a deliberately missing argument
+                [sys.executable, "-m", "scripts.advisory_gate", "pip", str(report)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("required: --exit-code", result.stderr)
+            self.assertEqual(result.stdout, "")
+
     def test_default_reporting_does_not_publish_unrequested_step_outputs(self):
         result, summary, output = run_gate("pip", pip_report())
         self.assertEqual(result.returncode, 0, result.stderr)
