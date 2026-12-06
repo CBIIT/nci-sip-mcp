@@ -38,12 +38,14 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 -m scripts.ci_images "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-  # Visible advisory failure; only CI's audit verdict gates Pages, not server releases.
+  # Run audit jobs after selection failure: skipped required checks can count as successful;
+  # an empty selection output must enforce rather than open the required context.
   npm-audit:
     name: npm audit
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     needs: [changes]
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     steps:
@@ -84,6 +86,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     needs: [changes]
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

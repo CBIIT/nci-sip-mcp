@@ -22,7 +22,7 @@ CONDITIONS = {
     "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}": False,
     "${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}": False,
     "needs.release.outputs.image_tag != ''": True,
-    "github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&  github.event.workflow_run.event == 'push' &&  github.event.workflow_run.head_branch == 'main')": False,
+    "github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&\n github.event.workflow_run.event == 'push' &&\n github.event.workflow_run.head_branch == 'main')": False,
     "github.event_name == 'workflow_dispatch'": False,
     "github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'milestone/') && github.event.pull_request.head.repo.full_name == github.repository": False,
 }

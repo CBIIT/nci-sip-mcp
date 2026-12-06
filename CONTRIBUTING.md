@@ -644,8 +644,10 @@ At A, `scripts/ci_images.py` matches these families, including both endpoints of
 | Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
 
 At A, unavailable or incomplete Git evidence fails the selection check; an empty, valid change
-set is distinct from unavailable evidence. `scripts/advisory_gate.py` validates Python/npm report
-inventories and producer exit codes. `scripts/image_scan.py` retains the zero High/Critical rule,
+set is distinct from unavailable evidence. Selection failure still runs both Audit jobs, enforcing
+through the empty selection output rather than skipping a required context.
+`scripts/advisory_gate.py` validates Python/npm report inventories and producer exit codes.
+`scripts/image_scan.py` retains the zero High/Critical rule,
 including unfixable findings. Missing, skipped or malformed evidence is not a finding or a clean
 audit. Python reports are retained as `python-audit-evidence`; npm JSON is in its producer log.
 

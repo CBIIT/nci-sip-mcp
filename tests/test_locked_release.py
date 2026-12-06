@@ -237,8 +237,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertEqual(
             job["if"],
             "github.event_name == 'workflow_dispatch' || "
-            "(github.event.workflow_run.conclusion == 'success' &&  "
-            "github.event.workflow_run.event == 'push' &&  "
+            "(github.event.workflow_run.conclusion == 'success' &&\n "
+            "github.event.workflow_run.event == 'push' &&\n "
             "github.event.workflow_run.head_branch == 'main')",
         )
 
