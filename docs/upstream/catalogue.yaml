@@ -9,7 +9,7 @@ entries:
     requirements: [get_data_element-1, get_form-1]
     tests: ["tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too"]
     evidence: [acceptance/fixtures/recorded/cadsr/data-element-2413218.json, acceptance/fixtures/recorded/cadsr/form-5406471.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/379
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/379
     observation: Latest 2413218/v2 supplies registrationStatus Superceded. Form 5406471 supplies publicID and latesetVersionIndicator, unlike DataElement publicId and latestVersionIndicator.
     reproduction: Read the linked anonymous DataElement and Form responses without credentials.
     expected: Document whether Superceded and Superseded are accepted filter spellings and whether publicID and latesetVersionIndicator are intentional, aliases or planned corrections.
@@ -23,7 +23,7 @@ entries:
     requirements: [resolve_retired_code-2]
     tests: ["tests/test_evs.py::test_an_active_code_is_active_with_its_status_and_no_replacement"]
     evidence: [acceptance/fixtures/recorded/evs/concept-statuses.json, acceptance/fixtures/recorded/evs/concepts/C4817.json, acceptance/fixtures/recorded/evs/concepts/C65159.json, acceptance/fixtures/recorded/evs/descendants-c4817-level-2.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/380
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/380
     observation: >-
       On 26 October 2026 the pinned conceptStatuses endpoint omitted DEFAULT; recorded
       C4817 supplies DEFAULT. Newly recorded C65159 supplies Obsolete_Concept and active true.
@@ -41,7 +41,7 @@ entries:
     requirements: [get_concept_for_permissible_value-1]
     tests: ["tests/test_cross_domain.py::test_a_value_resolves_to_the_concept_it_stands_for_naming_both_content_states"]
     evidence: [acceptance/fixtures/recorded/cadsr/data-element-2200604-version-1.json, acceptance/fixtures/recorded/cadsr/form-5406471.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/368
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/368
     observation: >-
       The issue's 25 October sample observed NCI_CONCEPT_CODE, CTCAE_CODE, RADLEX_CODE,
       NCI_META_CUI, UMLS_CUI and LOINC_CODE, including C0009219 and C45255::10000.
@@ -60,7 +60,7 @@ entries:
     requirements: [get_concept_neighborhood-2, list_relationships-2]
     tests: ["tests/test_evs.py::test_polarity_follows_the_relationship_code_not_its_name", "tests/test_evs.py::test_a_relationship_s_polarity_follows_its_code_not_its_name"]
     evidence: [acceptance/fixtures/recorded/evs/roles.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42
     observation: The catalogue exposes relationship codes and names; the exclusion scenario deliberately gives misleading names. That crafted scenario is a regression probe, not an observed production mislabelling.
     reproduction: Read the pinned role catalogue (OP-E02); run the traversal/exclusions scenario, crafted in memory by traversal_exclusions in acceptance/src/nci_sip_acceptance/craft.py, to distinguish classification by code from name matching.
     expected: Publish a versioned machine-readable exclusion/polarity classification keyed by stable relationship code.
@@ -75,7 +75,7 @@ entries:
     requirements: [search_concepts-3, search_concepts-5, search_concepts-8]
     tests: ["tests/test_evs.py::test_index_search_returns_scored_indexed_concepts_and_the_named_one_first_page", "tests/test_evs.py::test_an_index_search_for_another_release_fails_closed", "tests/test_evs.py::test_an_index_mode_without_an_index_is_unavailable"]
     evidence: [docs/retrieval-evaluation.md, acceptance/request-forms/evs.md]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42
     observation: The furnished implementation performs embedding semantic/hybrid retrieval locally. The EVS team's response relayed on 8 October 2026 confirms that /search type controls lexical matching, while structured and ontology/relationship-aware retrieval, including SPARQL, are also available. Graph semantics do not establish an equivalent embedding-ranked operation; see team-responses-2026-10-08.md.
     reproduction: Compare lexical OP-E08 with semantic/hybrid search using an activated full index and then without an index; use the recorded full-corpus evaluation, not fixture timing, for quality floors.
     expected: Provide release-addressable semantic/hybrid results, scores, paging, provenance and declared ranking behavior.
@@ -90,7 +90,7 @@ entries:
     requirements: [search_concepts-6, search_concepts-7]
     tests: ["tests/test_evs.py::test_retired_only_returns_the_retired_concepts_alone", "tests/test_evs.py::test_retired_only_where_the_status_is_none_the_search_selects_is_invalid"]
     evidence: [acceptance/fixtures/recorded/evs/search-retired-only.json, acceptance/fixtures/recorded/evs/search-go-obsolete.json, acceptance/fixtures/recorded/evs/terminologies.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42
     observation: The issue records DEFAULT and true rejected by conceptStatus (400), and Retired_Concept accepted but ignored for GO. The retained recordings cover NCIt retired-only and the unfiltered GO baseline, not those failed probes.
     reproduction: Compare GO obsolete search with conceptStatus omitted, Retired_Concept, and the listing's retiredStatusValue=true; try DEFAULT for NCIt. These are the issue's 2 October observations, not newly executed probes.
     expected: An active filter or DEFAULT selection, plus retired-only selection using each terminology's documented status value.
@@ -105,7 +105,7 @@ entries:
     requirements: [X-19]
     tests: ["tests/test_crosscutting.py::test_licence_text_the_platform_gives_with_an_item_is_passed_through_unchanged"]
     evidence: [acceptance/fixtures/recorded/evs/terminologies.json, acceptance/request-forms/evs.md]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42
     observation: The listing supplies metadata.licenseText; content does not consistently carry it. license/attributed is a crafted future answer, not proof of a served capability.
     reproduction: Compare the licensed terminology listing with a concept/map response; exercise license/attributed for the requested passthrough shape.
     expected: Include upstream licence and attribution text per concept/map, or once per response with an unambiguous association.
@@ -120,7 +120,7 @@ entries:
     requirements: [X-1, X-2, X-3, expand_value_set-1]
     tests: ["tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all", "tests/test_cross_domain.py::test_a_gdc_value_resolves_through_the_mapset_its_source_names"]
     evidence: [acceptance/request-forms/evs.md, acceptance/fixtures/crafted/OP-E06/subset-gdc.json, acceptance/fixtures/crafted/OP-F05/expand-c85492.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42
     observation: The request register records the missing pinned subset path and rejected FHIR system-version form; mapsets have heterogeneous versions, not uniformly NCIt releases.
     reproduction: Use the register's served and prescribed forms side by side, including an unavailable release; preserve mapset-specific version semantics.
     expected: Document and serve explicit content-state selection and report the selected state in each payload.
@@ -135,7 +135,7 @@ entries:
     requirements: [expand_value_set-1, expand_value_set-2]
     tests: ["tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive", "tests/test_evs.py::test_count_and_offset_select_the_members_and_total_counts_them_all"]
     evidence: [acceptance/fixtures/recorded/evs-fhir/expand-c85492.json, acceptance/request-forms/evs.md]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42
     observation: The recorded expansion ignores count, offset and activeOnly. Whether production ever emits inactive members marked contains.inactive remains unknown; valueset/inactive-members crafts that case.
     reproduction: Compare expansion with and without count/offset/activeOnly; request an upstream example known to include an inactive member.
     expected: State whether inactive members are returned, mark them explicitly, and honor or explicitly document pagination/filter behavior.
@@ -150,7 +150,7 @@ entries:
     requirements: [resolve_registry_release-1, X-21, get_code_map-1]
     tests: ["tests/test_cadsr.py::test_without_a_registry_release_the_export_date_stands_for_it", "tests/test_cadsr.py::test_a_published_registry_release_is_returned", "tests/test_cadsr.py::test_a_published_registry_release_is_asked_for_and_named_with_its_date"]
     evidence: [acceptance/fixtures/recorded/cadsr/registry-releases.json, acceptance/fixtures/recorded/cadsr-ftp/cde-xml-listing.json, acceptance/fixtures/recorded/cadsr-ftp/cde-xml-readme.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-6011947240
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240
     observation: The release route is recorded 404. The export folder names 2026-07-01 22:19 without a timezone while its README says daily updates; matching/forms declare no registryRelease transport. C-1 fixtures are requested future behavior.
     reproduction: Read the release route and the exact releasedCDEsXML-OD.zip folder row; inspect the matching/form contracts and the crafted pinned getCRDCList request/echo of the cadsr/with-registry-release scenario, crafted in memory by cadsr_with_registry_release in acceptance/src/nci_sip_acceptance/craft.py.
     expected: Publish stable registry identifiers and generation dates; specify pin transport and response verification for every content, form and matching operation, including getCRDCList.
@@ -165,7 +165,7 @@ entries:
     requirements: [resolve_registry_release-1, X-21]
     tests: ["tests/test_cadsr.py::test_without_a_registry_release_the_export_date_stands_for_it"]
     evidence: [acceptance/fixtures/recorded/cadsr-ftp/cde-xml-listing.json, acceptance/fixtures/recorded/cadsr-ftp/cde-xml-readme.json, acceptance/fixtures/recorded/cadsr/data-element-2200604.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/359#issuecomment-6399041641
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/359#issuecomment-6399041641
     observation: The recorded listing names the current releasedCDEsXML-OD.zip; its README states daily updates and refers to an Archive folder for older files. These recordings do not establish immutable dated retrieval or twelve-month retention. The data-element recording describes permissible-value removals without a version change; an item version alone cannot identify content edited in place.
     reproduction: Inspect the recorded export listing and README and the change notes in data-element-2200604.json; this request adds no live probe.
     expected: Retain at least twelve months of immutable dated exports, with generation timestamps and documented retrieval by date, so a consumer can retrieve the export for the day cited.
@@ -180,7 +180,7 @@ entries:
     requirements: [search_data_elements-1, search_data_elements-2]
     tests: ["tests/test_cadsr.py::test_a_search_s_page_is_the_limit_given", "tests/test_cadsr.py::test_a_search_the_platform_caps_reports_the_cap_and_no_total"]
     evidence: [acceptance/fixtures/recorded/cadsr/data-element-refused.json, docs/evidence/phase-5/benchmark-live.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5966921102
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966921102
     observation: Keyword search is requested OP-C03, not a verified served operation; the capped search answer is crafted. The live benchmark returned upstream_unavailable. Context/workflow/registration/value-domain filter parameter names are absent from that requested form.
     reproduction: Use DataElement/search with keyword and pageSize from the request inventory; compare with public-id lookup. The capped answer crafted/OP-C03/search-over-cap.json is crafted in memory by cadsr_over_cap in acceptance/src/nci_sip_acceptance/craft.py. The recorded malformed-id response illustrates the HTTP-200 error convention, not a recording of keyword search.
     expected: >-
@@ -202,7 +202,7 @@ entries:
     requirements: [match_data_elements-1]
     tests: ["tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored"]
     evidence: [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42
     observation: The published matching contract does not take the requested modelVariant and similarityThreshold controls. The [CDE AI Engine evaluation dated 25 October 2026](cadsr-ai-engine.md) records the team's retrieval/reranking report separately from the unknown Engine contract fields and recommends waiting for contract and comparison evidence.
     reproduction: Compare the contract's declared headers/body with those two caller parameters; fixture tests assert rejection, not upstream support.
     expected: Name supported models, threshold range/meaning and their request fields, or explicitly exclude them from the service contract.
@@ -217,7 +217,7 @@ entries:
     requirements: [match_data_elements-1, list_contexts-1, harmonize_data_dictionary-1]
     tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says", "tests/test_cadsr.py::test_the_contexts_are_the_registry_s_context_names", "tests/test_workflow.py::test_each_column_is_matched_once_and_the_unmatched_are_listed"]
     evidence: [acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json, acceptance/fixtures/recorded/cadsr/context-names-refused.json, acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json, docs/evidence/phase-5/benchmark-live.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5966334217
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966334217
     observation: Anonymous calls are recorded 401. A credential has been issued for caDSR staging only; protected staging attempts were last recorded as 401 on 24 November 2026 (https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516; direct HTTP, not an MCP acceptance run), cause not inferred, and access is unverified. On 25 November 2026 a collaborator's MCP run (unified stdio client; [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142)) recorded returned staging CDE Match matches for three observations, `MAP-07.match`, `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching operation succeeds. Whether that run held a credential, and which, is unknown, so it does not show that the earlier credential was restored, explain the 401s, or establish lists-of-values, contexts or AI Engine access. The unrelated-input CDE Match case still returns a malformed-match error (#639). Credentialed fixture answers follow published contracts and are crafted. Live matching and harmonization measurements returned upstream errors. The [CDE AI Engine evaluation dated 25 October 2026](cadsr-ai-engine.md) found no Engine contract or documented anonymous Stage endpoint in the reviewed sources; its access policy is unknown, not inferred from Match 2.0.
     reproduction: Repeat the recorded anonymous requests; after access is provided, re-record with an environment-supplied credential and never write its value to evidence.
     expected: Restore or verify authorized access for this project's staging credential, or provide a documented public tier, with a stable access policy.
@@ -232,7 +232,7 @@ entries:
     requirements: [match_data_elements-1, match_value_meanings-1]
     tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says", "tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule"]
     evidence: [acceptance/fixtures/recorded/cadsr/cde-match-refused.json, acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json, acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr/vm-match-male.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-6011568485
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011568485
     observation: CDE Match's contract declares one object, but the issue reports a successful array request in September; both recorded forms now get 401. vmMatch's published header descriptions conflict with its recorded Restricted/match wire form. Recorded crosswalkCode=NA is interpreted as no crosswalk, pending confirmation.
     reproduction: With approved access, compare object and array CDE requests; compare vmMatch header descriptions with the recorded Male request and inspect its NA crosswalk fields.
     expected: Publish one authoritative body/header mapping and declare whether NA is a reserved sentinel or a possible real crosswalk identifier.
@@ -247,7 +247,7 @@ entries:
     requirements: [X-5, match_value_meanings-1]
     tests: ["tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout"]
     evidence: [acceptance/fixtures/recorded/cadsr/vm-match-male.json, acceptance/request-forms/cadsr.md]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5968476814
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968476814
     observation: The issue reports Unknown timing out with HTTP 504 at 10.6 seconds on 3 October, while Not Applicable and Other, specify completed near two seconds. That timing observation is in the issue, not the Male fixture.
     reproduction: POST an array containing name=Unknown with Restricted/match, recording status and elapsed time; compare the two successful common values under the same conditions.
     expected: State the supported matching deadline and resolve common-value queries within it, or provide a defined asynchronous/bounded alternative.
@@ -262,7 +262,7 @@ entries:
     requirements: [get_form-1, X-15]
     tests: ["tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too", "tests/test_cadsr.py::test_an_unknown_form_answered_inside_an_http_200_is_not_found"]
     evidence: [acceptance/fixtures/recorded/cadsr/form-5406471.json, acceptance/fixtures/recorded/cadsr/form-unknown.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-6011947240
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240
     observation: The known anonymous v2 example is RETIRED ARCHIVED; v1 access and discovery limitations are recorded in the issue. An unknown form is HTTP 200, form=null, type E, indistinguishable from a genuine failure using that exact shape.
     reproduction: Fetch v2 Form/5406471 and Form/99999999; obtain a released public form identifier or a documented keyword discovery route.
     expected: Provide a released test form, document Form/query's supported identifiers and optional keyword search, and distinguish absence from internal failure using 404 or a machine-readable absence code.
@@ -277,7 +277,7 @@ entries:
     requirements: [X-15]
     tests: ["tests/test_cadsr.py::test_a_refusal_inside_an_http_200_is_an_invalid_request", "tests/test_cadsr.py::test_html_where_json_was_asked_for_is_an_upstream_error"]
     evidence: [acceptance/fixtures/recorded/cadsr/data-element-unknown.json, acceptance/fixtures/recorded/cadsr/data-element-refused.json, acceptance/fixtures/recorded/cadsr/data-element-2200604-html.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5969077942
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5969077942
     observation: Recorded invalid IDs and absence are HTTP 200 with different apiResponse envelopes; missing conceptCode is reported in the issue as an empty type-S success. Without Accept, recorded endpoints answer HTML.
     reproduction: Use the recorded unknown/malformed ID requests and omit conceptCode on DataElements/Concept?headerOnly=true; compare requests with and without Accept:application/json.
     expected: Return 400 for missing/invalid arguments, 404 for absence, appropriate failure status otherwise, and a consistent JSON error contract.
@@ -292,7 +292,7 @@ entries:
     requirements: [get_permissible_value-1, list_contexts-1]
     tests: ["tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty"]
     evidence: [acceptance/fixtures/recorded/cadsr/permissible-values.json, acceptance/fixtures/recorded/cadsr/permissible-value-9192925.json, acceptance/fixtures/recorded/cadsr/classification-3685569.json, acceptance/request-forms/cadsr.md]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42
     observation: Standalone permissible-value paths return 404; values are nested in data elements. Classification filtering is served, but it is not a catalogue of schemes.
     reproduction: Compare the recorded permissible-value routes with DataElement/2200604 and the classification filter for scheme 3685569 version 1.
     expected: Document and serve identifier-based permissible-value lookup and an explicit classification-scheme catalogue, with paging and registry identity.
@@ -307,7 +307,7 @@ entries:
     requirements: [find_data_elements_for_concept-3, find_data_elements_for_concept-4]
     tests: ["tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states", "tests/test_cross_domain.py::test_a_release_other_than_the_ncit_graph_s_fails_closed"]
     evidence: [acceptance/fixtures/recorded/cadsr/concept-c17357.json, acceptance/fixtures/recorded/ssis-sparql/graph-identities.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5971715792
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5971715792
     observation: caDSR REST's concept links do not name their NCIt release; Shared SI's NCIt graph does. The two surfaces have distinct content states and can return different rows.
     reproduction: Compare concept C17357 on the recorded caDSR REST and Shared SI forms and inspect each identity record; never compare their rows as if they were one snapshot.
     expected: Name the NCIt release or concept-load state in each link response, alongside the registry state, with a verification contract.
@@ -322,7 +322,7 @@ entries:
     requirements: [X-15, find_data_elements_for_concept-5]
     tests: ["tests/test_cross_domain.py::test_descendants_beyond_the_tool_s_maximum_are_truncated_with_how_much_was_left_out"]
     evidence: [acceptance/fixtures/recorded/ssis/graph-names.json, acceptance/fixtures/recorded/ssis/graph-names-without-limit.json, acceptance/fixtures/recorded/ssis/data-elements-without-dec.json, acceptance/fixtures/recorded/ssis/data-elements-of-object-class-c25190.json, acceptance/fixtures/recorded/ssis/graph-names-html.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5968943275
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968943275
     observation: The missing-dec_pub_id recording is HTTP 200 with informational apiResponse type I and No data found, not a masked error; the team's response relayed on 8 October 2026 treats HTTP 400 for that invalid request as a backlog design improvement. with_concept_id takes a DEC public id, not an NCIt code. The Person query is capped at 1000. The issue reports 2088 graph rows, missing hierarchy graphs in discovery, resources/graph_name?resource_name=caDSR returning 500, and a listed empty NCIm graph; these latter probes are issue evidence, not fixture assertions. See team-responses-2026-10-08.md for the team's maintenance constraints and alternative endpoint guidance.
     reproduction: Use the linked graph_names and Person requests, compare the graph count, and repeat the issue's resource-name/NCIm probes without interpreting listed graphs as populated.
     expected: Signal truncation or paginate; list all loaded graphs with their roles; fix/document resource-name lookup; remove or populate empty advertised graphs; use 400 JSON for invalid arguments and default to JSON.
@@ -337,7 +337,7 @@ entries:
     requirements: [X-15, find_data_elements_for_concept-1]
     tests: ["tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too"]
     evidence: [acceptance/fixtures/recorded/ssis-sparql/query-refused.json, acceptance/fixtures/recorded/ssis-sparql/graph-identities-direct.json, acceptance/request-forms/ssis.md]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5968943275
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968943275
     observation: >-
       Direct SPARQL POST and some plain FILTER regex queries are refused with HTML 403.
       The issue reports SERVICE and OPTION (TRANSITIVE) refused, while rdfs:subClassOf*
@@ -367,7 +367,7 @@ entries:
     requirements: [find_data_elements_for_concept-3, get_release_alignment-1]
     tests: ["tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states", "tests/test_cross_domain.py::test_every_dataset_is_dated_with_the_largest_interval_and_a_warning_above_the_threshold"]
     evidence: [acceptance/fixtures/recorded/ssis-sparql/graph-identities.json, docs/upstream/ssis-queries.yaml]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5968943275
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968943275
     observation: NCIt has version 26.09d and an untyped September 28, 2026 date; caDSR has untyped 2026-07-01 and no version. Their recorded interval is 89 days, not a claim about current freshness.
     reproduction: Read both graph identity rows from the linked query, requiring both graphs; inspect datatype and version rather than substituting today's date.
     expected: Use xsd:date consistently and publish a stable caDSR export/version identifier alongside the NCIt version.
@@ -383,7 +383,7 @@ entries:
     # Historical graph-provenance owner in the frozen Phase 5 reports, not the status-set owner.
     # The workaround links the post-Phase-5 owner separately from these historical outcomes.
     tests: ["tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states"]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/370#issuecomment-6429093919
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/370#issuecomment-6429093919
     evidence: [acceptance/fixtures/recorded/ssis-sparql/data-elements-statuses-c48179.json]
     observation: >-
       DE2672191 is one graph node with version literals 1 and 2, administration_status
@@ -406,7 +406,7 @@ entries:
     requirements: [find_data_elements_for_concept-1, find_data_elements_for_concept-2, find_data_elements_for_concept-5, ground_value-2]
     tests: ["tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too", "tests/test_workflow.py::test_each_hop_is_what_its_surface_answers_for_the_concept"]
     evidence: [acceptance/fixtures/recorded/ssis-sparql/data-elements-c2991.json, acceptance/fixtures/recorded/ssis-sparql/data-elements-c2991-descendants.json, acceptance/fixtures/recorded/ssis-sparql/values-of-2200604.json, acceptance/fixtures/recorded/ssis-sparql/graph-identities.json]
-    source: https://github.com/CBIIT/nci-si-mcp/issues/367
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/367
     observation: >-
       Reported live on 25 October 2026 in issue 367, not retained as a new recording:
       cadsr:DE2008092 merges CDE versions, associating Tis, TX and T0 with version 1 although

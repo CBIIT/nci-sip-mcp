@@ -89,7 +89,7 @@ fixture set pinned to NCIt 26.09d.
   registry selection; optional ordinarily skips five retained discovery/published-pin/cursor
   checks, required keeps their assertions. Both modes are self-tested in existing CI. Sponsor
   proposals remain documentation only; no server behavior or historical live report changes.
-  Approval: https://github.com/CBIIT/nci-si-mcp/issues/359#issuecomment-6399041641.
+  Approval: https://github.com/CBIIT/nci-sip-mcp/issues/359#issuecomment-6399041641.
 - Phase 33j #366 (X-1, X-6–X-7, X-9, X-13–X-15, X-17–X-18, X-20–X-21,
   P-6, P-9 and the marked EVS, caDSR, cross-domain and workflow requirements): mark
   229 anonymous cases live-capable, per parameter where contracts differ. All 229 passed
@@ -102,8 +102,8 @@ fixture set pinned to NCIt 26.09d.
   All 991 fixture outcomes and all suite assertions remain unchanged. Extend the existing
   two-worker report check to cover marked/scenario siblings; retain failure and drift owners.
   Stored scheduled-main evidence is refreshed only from the first scheduled main run after
-  merge. Approvals: https://github.com/CBIIT/nci-si-mcp/issues/366#issuecomment-6405785833
-  and https://github.com/CBIIT/nci-si-mcp/issues/366#issuecomment-6406450495.
+  merge. Approvals: https://github.com/CBIIT/nci-sip-mcp/issues/366#issuecomment-6405785833
+  and https://github.com/CBIIT/nci-sip-mcp/issues/366#issuecomment-6406450495.
 - Phase 33j round-one review follow-up (#366): move the live marker from the unsupported
   terminology test to its `as-prepared` parameter only. Its two index-less variants stay
   fixture-only, preserving all assertions and leaving 227 net additional live-capable cases
@@ -114,7 +114,7 @@ fixture set pinned to NCIt 26.09d.
   failure 40261513919, and all historical JSON.
   Clarify that live mode reuses the shared server despite `unprepared`, rather than claiming
   that every test bearing that marker is necessarily unsuitable for live selection.
-  Review reference: https://github.com/CBIIT/nci-si-mcp/issues/366#issuecomment-6406638151.
+  Review reference: https://github.com/CBIIT/nci-sip-mcp/issues/366#issuecomment-6406638151.
 
 <!-- The shape of a release, from the furnished tag on:
 

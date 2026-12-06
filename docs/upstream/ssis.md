@@ -8,7 +8,7 @@ Generated from [catalogue.yaml](catalogue.yaml). Read the [evidence boundary](RE
 
 Platform requirement/operation: **S-5; OP-S02; X-15**.
 Specification requirements: `X-15`, `find_data_elements_for_concept-5`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5968943275).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968943275).
 
 **Observation.** The missing-dec_pub_id recording is HTTP 200 with informational apiResponse type I and No data found, not a masked error; the team's response relayed on 8 October 2026 treats HTTP 400 for that invalid request as a backlog design improvement. with_concept_id takes a DEC public id, not an NCIt code. The Person query is capped at 1000. The issue reports 2088 graph rows, missing hierarchy graphs in discovery, resources/graph_name?resource_name=caDSR returning 500, and a listed empty NCIm graph; these latter probes are issue evidence, not fixture assertions. See team-responses-2026-10-08.md for the team's maintenance constraints and alternative endpoint guidance.
 
@@ -40,7 +40,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **S-5; X-15**.
 Specification requirements: `X-15`, `find_data_elements_for_concept-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5968943275).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968943275).
 
 **Observation.** Direct SPARQL POST and some plain FILTER regex queries are refused with HTML 403. The issue reports SERVICE and OPTION (TRANSITIVE) refused, while rdfs:subClassOf* works; there is no blanket property-path ban. Reviewer observation on 26 October 2026 (#365, comment 6417595705): form-encoded POST and GET of a valid GROUP_CONCAT query without an explicit separator each returned Apache HTTP 403 text/html on every attempt, while the same query with an explicit separator returned HTTP 200. Valid SPARQL can therefore be refused based on query text without published rules.
 
@@ -70,7 +70,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **S-5; C-1**.
 Specification requirements: `find_data_elements_for_concept-3`, `get_release_alignment-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5968943275).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968943275).
 
 **Observation.** NCIt has version 26.09d and an untyped September 28, 2026 date; caDSR has untyped 2026-07-01 and no version. Their recorded interval is 89 days, not a claim about current freshness.
 
@@ -100,7 +100,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **S-3; S-5**.
 Specification requirements: `find_data_elements_for_concept-1`, `ground_value-2`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/370#issuecomment-6429093919).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/370#issuecomment-6429093919).
 
 **Observation.** DE2672191 is one graph node with version literals 1 and 2, administration_status RELEASED and RETIRED ARCHIVED, and registration_status Standard and Superceded. Anonymous outgoing, incoming and axiom inspection on 26 October 2026 found no structure tying these literals together. The retained bounded C48179 query records the two independent status sets, not version/status pairs.
 
@@ -130,7 +130,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **S-3; S-5**.
 Specification requirements: `find_data_elements_for_concept-1`, `find_data_elements_for_concept-2`, `find_data_elements_for_concept-5`, `ground_value-2`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/367).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/367).
 
 **Observation.** Reported live on 25 October 2026 in issue 367, not retained as a new recording: cadsr:DE2008092 merges CDE versions, associating Tis, TX and T0 with version 1 although only version 2 lists them. Value-node main/minor roles can invert the API's primary concept; display_order is a string with a leading space. The retained bounded Disease captures contain 1001 rows but only 981 exact-code or 998 descendant public IDs, not complete distinct answers. The recorded graph dates differ by 89 days, not evidence of current lag.
 

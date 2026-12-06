@@ -8,7 +8,7 @@ Generated from [catalogue.yaml](catalogue.yaml). Read the [evidence boundary](RE
 
 Platform requirement/operation: **OP-C01; OP-C11; OP-M01**.
 Specification requirements: `get_data_element-1`, `get_form-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/379).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/379).
 
 **Observation.** Latest 2413218/v2 supplies registrationStatus Superceded. Form 5406471 supplies publicID and latesetVersionIndicator, unlike DataElement publicId and latestVersionIndicator.
 
@@ -37,7 +37,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **OP-C06**.
 Specification requirements: `get_concept_for_permissible_value-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/368).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/368).
 
 **Observation.** The issue's 25 October sample observed NCI_CONCEPT_CODE, CTCAE_CODE, RADLEX_CODE, NCI_META_CUI, UMLS_CUI and LOINC_CODE, including C0009219 and C45255::10000. Recorded 2200604 v1 has UMLS_CUI C0332307 as representation, not a PV; recorded form 5406471 has LOINC references on CDE 5301153, not 5024313. The new source scenarios are contract-crafted from issue observations with synthetic metadata, not captures.
 
@@ -66,7 +66,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **C-1; OP-C08; OP-C06; OP-M01; OP-M02; OP-C12**.
 Specification requirements: `resolve_registry_release-1`, `X-21`, `get_code_map-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-6011947240).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240).
 
 **Observation.** The release route is recorded 404. The export folder names 2026-07-01 22:19 without a timezone while its README says daily updates; matching/forms declare no registryRelease transport. C-1 fixtures are requested future behavior.
 
@@ -98,7 +98,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **C-1; A3.8.2**.
 Specification requirements: `resolve_registry_release-1`, `X-21`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/359#issuecomment-6399041641).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/359#issuecomment-6399041641).
 
 **Observation.** The recorded listing names the current releasedCDEsXML-OD.zip; its README states daily updates and refers to an Archive folder for older files. These recordings do not establish immutable dated retrieval or twelve-month retention. The data-element recording describes permissible-value removals without a version change; an item version alone cannot identify content edited in place.
 
@@ -128,7 +128,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **C-3; OP-C03**.
 Specification requirements: `search_data_elements-1`, `search_data_elements-2`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5966921102).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966921102).
 
 **Observation.** Keyword search is requested OP-C03, not a verified served operation; the capped search answer is crafted. The live benchmark returned upstream_unavailable. Context/workflow/registration/value-domain filter parameter names are absent from that requested form.
 
@@ -158,7 +158,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **C-6; OP-M01**.
 Specification requirements: `match_data_elements-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42).
 
 **Observation.** The published matching contract does not take the requested modelVariant and similarityThreshold controls. The [CDE AI Engine evaluation dated 25 October 2026](cadsr-ai-engine.md) records the team's retrieval/reranking report separately from the unknown Engine contract fields and recommends waiting for contract and comparison evidence.
 
@@ -186,7 +186,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **C-6; OP-M01; OP-C13**.
 Specification requirements: `match_data_elements-1`, `list_contexts-1`, `harmonize_data_dictionary-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5966334217).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966334217).
 
 **Observation.** Anonymous calls are recorded 401. A credential has been issued for caDSR staging only; protected staging attempts were last recorded as 401 on 24 November 2026 (https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516; direct HTTP, not an MCP acceptance run), cause not inferred, and access is unverified. On 25 November 2026 a collaborator's MCP run (unified stdio client; [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142)) recorded returned staging CDE Match matches for three observations, `MAP-07.match`, `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching operation succeeds. Whether that run held a credential, and which, is unknown, so it does not show that the earlier credential was restored, explain the 401s, or establish lists-of-values, contexts or AI Engine access. The unrelated-input CDE Match case still returns a malformed-match error (#639). Credentialed fixture answers follow published contracts and are crafted. Live matching and harmonization measurements returned upstream errors. The [CDE AI Engine evaluation dated 25 October 2026](cadsr-ai-engine.md) found no Engine contract or documented anonymous Stage endpoint in the reviewed sources; its access policy is unknown, not inferred from Match 2.0.
 
@@ -220,7 +220,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **C-6; OP-M01; OP-M02**.
 Specification requirements: `match_data_elements-1`, `match_value_meanings-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-6011568485).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011568485).
 
 **Observation.** CDE Match's contract declares one object, but the issue reports a successful array request in September; both recorded forms now get 401. vmMatch's published header descriptions conflict with its recorded Restricted/match wire form. Recorded crosswalkCode=NA is interpreted as no crosswalk, pending confirmation.
 
@@ -252,7 +252,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **C-6; OP-M02**.
 Specification requirements: `X-5`, `match_value_meanings-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5968476814).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968476814).
 
 **Observation.** The issue reports Unknown timing out with HTTP 504 at 10.6 seconds on 3 October, while Not Applicable and Other, specify completed near two seconds. That timing observation is in the issue, not the Male fixture.
 
@@ -281,7 +281,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **OP-C12; C-1**.
 Specification requirements: `get_form-1`, `X-15`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-6011947240).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240).
 
 **Observation.** The known anonymous v2 example is RETIRED ARCHIVED; v1 access and discovery limitations are recorded in the issue. An unknown form is HTTP 200, form=null, type E, indistinguishable from a genuine failure using that exact shape.
 
@@ -311,7 +311,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **OP-C01; OP-C09; X-15**.
 Specification requirements: `X-15`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5969077942).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5969077942).
 
 **Observation.** Recorded invalid IDs and absence are HTTP 200 with different apiResponse envelopes; missing conceptCode is reported in the issue as an empty type-S success. Without Accept, recorded endpoints answer HTML.
 
@@ -342,7 +342,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **OP-C07; OP-C10; OP-C13; C-11**.
 Specification requirements: `get_permissible_value-1`, `list_contexts-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42).
 
 **Observation.** Standalone permissible-value paths return 404; values are nested in data elements. Classification filtering is served, but it is not a catalogue of schemes.
 
@@ -373,7 +373,7 @@ Evidence (linked request/response files retain their original form):
 
 Platform requirement/operation: **OP-C09; C-1**.
 Specification requirements: `find_data_elements_for_concept-3`, `find_data_elements_for_concept-4`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-si-mcp/issues/42#issuecomment-5971715792).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5971715792).
 
 **Observation.** caDSR REST's concept links do not name their NCIt release; Shared SI's NCIt graph does. The two surfaces have distinct content states and can return different rows.
 
