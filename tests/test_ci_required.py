@@ -12,7 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
-ALLOWED_SKIPS = ("mutation", "image", "companions", "coverage-badges")
+ALLOWED_SKIPS = ("image", "companions", "coverage-badges")
 CONTEXTS = {
     "required": "CI",
     "conventional commit subject": "PR title",
@@ -81,6 +81,11 @@ class RequiredCommandTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("changes", result.stderr)
 
+    def test_retired_mutation_job_is_not_an_allowed_skip(self):
+        result = self.run_gate({"mutation": {"result": "skipped"}})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("mutation", result.stderr)
+
     def test_only_declared_conditional_jobs_can_skip_across_the_whole_ci_graph(self):
         for name in set(workflow("ci")["jobs"]) - {"required"}:
             with self.subTest(job=name):
@@ -117,9 +122,16 @@ class RequiredWorkflowTest(unittest.TestCase):
         # not a publishing input; its workflow must still pass before clearance.
         self.assertEqual(
             set(gate["needs"]),
-            set(jobs) - {"required", "pages-deploy", "pages-deploy-schedule", "advisory-policy"},
+            set(jobs)
+            - {
+                "required",
+                "pages-deploy",
+                "pages-deploy-schedule",
+                "advisory-policy",
+                "mutation-monitor-twin",
+            },
         )
-        self.assertEqual(len(gate["needs"]), len(jobs) - 4)
+        self.assertEqual(len(gate["needs"]), len(jobs) - 5)
         self.assertEqual(
             {key: value for key, value in gate.items() if key != "needs"},
             {

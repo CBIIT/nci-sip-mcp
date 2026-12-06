@@ -1,0 +1,66 @@
+name: Mutation monitor
+
+on:
+  workflow_call:
+    inputs:
+      base_sha:
+        description: Ancestor commit for the monitored diff
+        required: true
+        type: string
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Ancestor commit for the monitored diff
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Separate from CI: a finding remains visible without holding Release or Pages.
+jobs:
+  mutation:
+    name: mutation (main diff)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - name: Mutate every changed Python site
+        env:
+          BASE_SHA: ${{ github.event.before || inputs.base_sha || 'HEAD^' }}
+          HEAD_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --shard 1/1 -n 2 | tee "$RUNNER_TEMP/mutation.jsonl"
+      - name: Summarize survivors and execution evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo '## Mutation monitor: survivors and execution evidence'
+            echo '```json'
+            jq -c 'select(.outcome == "SURVIVED" or .outcome == "NO_TESTS" or
+              .outcome == "INFRA" or .outcome == "SUMMARY" or .outcome == "EMPTY")' \
+              "$RUNNER_TEMP/mutation.jsonl"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain raw mutation results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mutation-results-${{ github.sha }}
+          path: |
+            tmp/mutation-runs/
+            ${{ runner.temp }}/mutation.jsonl
+          if-no-files-found: warn
+          retention-days: 30

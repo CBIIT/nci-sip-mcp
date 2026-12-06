@@ -754,23 +754,6 @@ class LocalRunWorkflowTest(unittest.TestCase):
         requirements = (ROOT / "container/pdm-bootstrap-requirements.txt").read_text()
         self.assertIn("\npdm==2.29.8 \\\n", requirements)
 
-    def test_the_workflow_exists_beside_the_others(self):
-        self.assertEqual(
-            sorted(path.name for path in WORKFLOWS.glob("*.yml")),
-            [
-                "acceptance-live.yml",
-                "audit.yml",
-                "branch-cleanup.yml",
-                "ci.yml",
-                "local-installer.yml",
-                "local-run.yml",
-                "pr-title.yml",
-                "release-notes-preview.yml",
-                "release.yml",
-                "scorecard.yml",
-            ],
-        )
-
     def test_it_runs_only_when_intended(self):
         self.assertEqual(load(LOCAL_RUN)[True], TRIGGERS)
 

@@ -40,7 +40,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run test` | The whole suite, with the coverage minimum |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
-| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the full changed-site catalogue runs in PR CI |
+| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the full changed-site catalogue runs in the main mutation monitor |
 | `pdm run fmt` | Format with Ruff |
 | `pdm run lock` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
 | `pdm run github-setup` | Create missing workflow credential names with safe placeholders; never overwrite existing names |
@@ -62,39 +62,42 @@ a diagnosis of the underlying TLS failure.
 | `pdm run quickstart-tools` | Regenerate the table of tools in [QUICKSTART.md](QUICKSTART.md) from `spec/tools.yaml`; `--check` verifies it |
 | `pandoc -f gfm docs/specification.md -o specification.docx` | The Word copy of the specification, a build product: never committed or edited |
 
-CI runs the complete changed-site mutation catalogue as six stable-key hash partitions, each with two
-workers and a 300-minute timeout: `--shard 1/6 -n 2` through
-`--shard 6/6 -n 2`. All six must pass; a job timeout fails. Shard JSON lines report
-full/selected counts and a final outcome/kill-kind summary with elapsed seconds. An empty
-partition reports `EMPTY`; allowlist freshness is checked before partitioning. CI mutates the
-default PR merge checkout relative to the event's base SHA, just as the suite producers test it.
-The gate's nested self-tests require the larger timeout; current timing evidence belongs in
-the issue and pull request, not a standing runtime promise.
+During the [6–13 December trial](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617),
+mutation runs in `.github/workflows/mutation-monitor.yml`, separate from PR/main CI. Each main
+push monitors its exact `before` → `sha` diff. The weekly schedule rechecks the latest commit;
+a dispatch supplies `base_sha`. One job runs the complete catalogue with `--shard 1/1 -n 2`
+and a 300-minute timeout. A failure or timeout makes the monitor red, not CI, and cannot delay
+Release or Pages through a workflow dependency. The summary exposes survivors, missing tests,
+infrastructure errors, counts and timings. An empty diff reports `EMPTY`; allowlist freshness
+is checked first. CI's dispatch-only `mutation-monitor-twin` calls this same workflow before
+merge; it never runs on PR or main-push events and is not an input to `required`. Current timing
+evidence belongs in the pull request, not a runtime promise.
 
-The PR-CI mutation job for the current PR head is the gate and evidence. Do not run a second full
-catalogue locally. Fix survivors or record reviewed equivalence in the allowlist. Resolve
-`NO_TESTS` at the owning test interface or remove verified dead code; never allowlist it.
+Do not run a second full catalogue locally. Fix survivors or record reviewed equivalence in the
+allowlist. Resolve `NO_TESTS` at the owning test interface or remove verified dead code; never
+allowlist it.
 Focused local tests or mutations can prove the sensitivity of a specific assertion; they do not
-replace the PR-CI job. Unit tests, acceptance self-tests, fixture-ratchet checks and hooks remain
+replace the monitor. Unit tests, acceptance self-tests, fixture-ratchet checks and hooks remain
 required.
 
 CI's existing unit, harness self-test and prepared-fixture jobs collect per-test and child-phase
 coverage once. Each job's generated config (`mutation_coverage configure`) names that job's own
 absolute data file (`.coverage` at the root for unit, `acceptance/.coverage` for the harness
 domains), so a child started from another working directory writes beside it and is combined.
-They export one-day fragments bound to the checked-out merge commit and tracked
-input bytes; mutation shards wait for those producers and the coverage floors, download their
-same-run fragments and pass `--coverage-dir`. A missing, incomplete, malformed or mismatched
-import fails as `INFRA`, even for an empty catalogue; it never silently reruns a baseline.
+They retain one-day diagnostic fragments bound to the checked-out commit and tracked input
+bytes. The separate monitor computes its own baselines once; it does not wait for CI or download
+these fragments. The command still accepts fragments through `--coverage-dir` for diagnostics.
+A missing, incomplete, malformed or mismatched import fails as `INFRA`, even for an empty
+catalogue; it never silently reruns a baseline.
 A fixture execution must exit zero to export a baseline, even if its ratchet expects failures.
 Collection/setup/teardown attribution retains the existing conservative selection rules.
 A gate-level `INFRA` record (exit 2) names the exception `type` and, when it has one, its `filename`;
 the traceback goes to stderr.
 
-For a focused local sensitivity run (for example with `--paths`), `pdm run mutation-gate` without
+For the monitor or a focused local sensitivity run (for example with `--paths`), the command without
 `--coverage-dir` computes clean unit, harness self-test and prepared-fixture baselines itself;
 unit remains serial. Any baseline failure names its domain and fails the run. The shard summary's
-`baseline_domains` records freshly computed domain outcomes and seconds; imported PR-CI runs leave
+`baseline_domains` records freshly computed domain outcomes and seconds; imported runs leave
 that list empty. Do not use the unselected local command to launch a second full catalogue.
 The baseline's live parallel data files share its `COVERAGE_FILE` prefix, so a test that starts a
 nested coverage-enabled pytest session gives that session its own data file.
@@ -106,7 +109,7 @@ about 14 s on one machine, not a promised cost). Exit 0 with `{"outcome": "EMPTY
 entry still matches exactly one current candidate; exit 2 with an `INFRA` record names the first
 stale, duplicate or ambiguous entry. It is a recommended diagnostic when a change touches an
 allowlisted function, the allowlist itself, or the gate's candidate generation. Its `EMPTY`
-comes from an artificial empty diff and checks only allowlist freshness; it is not a PR-CI result.
+comes from an artificial empty diff and checks only allowlist freshness; it is not a monitor result.
 The preflight does not show that any mutant is equivalent. For a failing entry: re-key it only when
 the same intended mutation is still equivalent after the source change; remove it, with review, when
 the site is gone or the exemption is obsolete; when behaviour changed, the old reason cannot move to a
@@ -496,9 +499,9 @@ Missing results receive explicit `INFRA` rows; corrupt JSON remains byte-for-byt
 original file, with its synthesized row in `result-N.infra.json`. Corruption fails the command
 even after scheduler exit zero; file permission failures remain diagnostic. An incomplete row
 never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
-The PR mutation job uploads any scheduler directory on success or failure as
-`mutation-results-<merge-tree-sha>-<shard>` for 30 days. Use these artifacts to diagnose specific
-failures; they do not contain every runner phase. An `EMPTY` shard creates no scheduler directory.
+The mutation monitor uploads its JSON lines and any scheduler directory on success or failure as
+`mutation-results-<sha>` for 30 days. Use these artifacts to diagnose specific failures; they do
+not contain every runner phase. An `EMPTY` diff creates no scheduler directory.
 
 ## Coverage badges
 
@@ -698,7 +701,7 @@ The owner approves changes to required contexts or repository rulesets separatel
 
 `required` waits for its declared test, build and coverage producers and rejects failure,
 cancellation, missing or unknown results. Branch-dispatched scheduling/policy twins are separate
-verification checks, not publishing inputs. Only `mutation`, `image`, `companions` and `coverage-badges` may be skipped by their
+verification checks, not publishing inputs. Only `image`, `companions` and `coverage-badges` may be skipped by their
 declared conditions. Their dependencies are also gate inputs, so a failed producer still fails
 the gate. Local run and Local installer remain unrequired because their PR triggers are
 path-filtered. CodeQL is GitHub-managed default setup, not a workflow file in this checkout.
@@ -714,7 +717,7 @@ still finds that commit at `main`; a run already superseded at that check skips 
 says so in its run summary. The check and the deployment are separate steps, so this is not an
 atomic guarantee. A non-publishing job, `pages-deploy-schedule`, has the same dependencies and the
 deploy condition with only its push-to-`main` clause replaced by a branch dispatch, so a dispatched
-run shows whether that condition schedules after the pull-request-only `mutation` job is skipped.
+run shows whether that condition schedules without publishing.
 The audit producer alone may fail without failing its CI job when its JSON proves a finding;
 the reporter records `found`, a warning and a summary. A registry/network or reporting error
 fails the job. Missing or unknown output never deploys. Audit's separate npm job also reports
@@ -739,6 +742,8 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
+| `mutation-monitor/mutation` | ci/mutation-monitor-twin calls the same read-only workflow by branch dispatch before merge; main/scheduled findings do not affect CI or publishing dependencies. |
+| `ci/mutation-monitor-twin` | ci/test checks the exact dispatch-only call and absence of publication dependencies; the branch dispatch exercises the monitor before merge. |
 | `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |

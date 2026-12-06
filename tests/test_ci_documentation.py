@@ -465,7 +465,7 @@ class DocumentationWorkflowTest(unittest.TestCase):
         versions = {
             step["with"]["node-version"]
             for job in JOBS.values()
-            for step in job["steps"]
+            for step in job.get("steps", [])
             if "setup-node@" in step.get("uses", "")
         }
         self.assertEqual(versions, {"24"})

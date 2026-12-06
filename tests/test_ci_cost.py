@@ -64,6 +64,7 @@ class CiCostTest(unittest.TestCase):
                 },
                 "branch-cleanup.yml": {"cleanup": "ubuntu-24.04"},
                 "ci.yml": {
+                    "mutation-monitor-twin": None,
                     "advisory-policy": "ubuntu-24.04",
                     "required": "ubuntu-24.04",
                     "changes": "ubuntu-24.04",
@@ -83,7 +84,6 @@ class CiCostTest(unittest.TestCase):
                     "coverage": "ubuntu-24.04",
                     "coverage-badges-render": "ubuntu-24.04",
                     "coverage-badges": "ubuntu-24.04",
-                    "mutation": "ubuntu-24.04",
                 },
                 "local-run.yml": {
                     "prepare-containers": "ubuntu-24.04",
@@ -94,6 +94,7 @@ class CiCostTest(unittest.TestCase):
                     "local-installer": "${{ matrix.os }}",
                 },
                 "pr-title.yml": {"conventional": "ubuntu-24.04"},
+                "mutation-monitor.yml": {"mutation": "ubuntu-24.04"},
                 "scorecard.yml": {"analysis": "ubuntu-24.04"},
                 "release-notes-preview.yml": {"preview": "ubuntu-24.04"},
                 "release.yml": {

@@ -27,6 +27,8 @@ CONDITIONS = {
     "github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'milestone/') && github.event.pull_request.head.repo.full_name == github.repository": False,
 }
 ROWS = {
+    "mutation-monitor/mutation": "ci/mutation-monitor-twin calls the same read-only workflow by branch dispatch before merge; main/scheduled findings do not affect CI or publishing dependencies.",
+    "ci/mutation-monitor-twin": "ci/test checks the exact dispatch-only call and absence of publication dependencies; the branch dispatch exercises the monitor before merge.",
     "scorecard/analysis": "ci/test exact offline workflow contract; publication never runs on a PR event.",
     "ci/coverage-badges": "ci/coverage-badges-render; privileged mutation: publish rendered badge data only on main.",
     "ci/pages-deploy": "ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main.",

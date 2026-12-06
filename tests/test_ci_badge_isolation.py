@@ -74,13 +74,13 @@ class BadgeTokenBoundaryTest(unittest.TestCase):
             - {
                 "selftest",
                 "coverage-badges",
-                "mutation",
                 "required",
                 "pages-package",
                 "pages-deploy",
                 "pages-deploy-schedule",
                 "documentation-audit",
                 "advisory-policy",
+                "mutation-monitor-twin",
             },
         )
         self.assertEqual(WORKFLOW["jobs"]["coverage"]["needs"], "selftest")
@@ -91,10 +91,11 @@ class BadgeTokenBoundaryTest(unittest.TestCase):
         self.assertEqual(writer["steps"][1]["env"], {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"})
 
     def test_no_checkout_retains_credentials_for_repository_code(self):
-        for job in WORKFLOW["jobs"].values():
-            for step in job["steps"]:
-                if step.get("uses", "").startswith("actions/checkout@"):
-                    self.assertIs(step["with"]["persist-credentials"], False)
+        for path in Path(".github/workflows").glob("*.yml"):
+            for job in yaml.safe_load(path.read_text())["jobs"].values():
+                for step in job.get("steps", []):
+                    if step.get("uses", "").startswith("actions/checkout@"):
+                        self.assertIs(step["with"]["persist-credentials"], False)
 
     def test_write_job_only_downloads_same_run_data_and_publishes_it(self):
         writer = WORKFLOW["jobs"]["coverage-badges"]
