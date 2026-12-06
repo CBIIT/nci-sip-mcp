@@ -3,6 +3,7 @@ parallel run steals work."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -54,6 +55,70 @@ def suite_line(workflow, job, name):
 
 
 class AcceptanceGateWorkflowTest(unittest.TestCase):
+    def test_ratchet_creates_its_base_directory_and_preserves_the_checker_exit(self):
+        command = step("ci.yml", "acceptance", "Compare the outcomes with the expected ones")["run"]
+        expected = (WORKFLOWS.parents[1] / "acceptance/expected/fixture.json").read_bytes()
+        for checker_exit in (0, 17):
+            with self.subTest(checker_exit=checker_exit), TemporaryDirectory() as directory:
+                root = Path(directory)
+                baseline = root / "acceptance/expected/fixture.json"
+                baseline.parent.mkdir(parents=True)
+                baseline.write_bytes(expected)
+                environment = os.environ | {
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": os.devnull,
+                    "GIT_AUTHOR_NAME": "Ratchet fixture",
+                    "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                    "GIT_COMMITTER_NAME": "Ratchet fixture",
+                    "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+                }
+                for arguments in (
+                    ("init", "--initial-branch=main", "--template="),
+                    ("add", "acceptance/expected/fixture.json"),
+                    ("commit", "-m", "test: fixture baseline"),
+                ):
+                    subprocess.run(  # noqa: S603 - fixed Git setup in an owned empty repository
+                        [shutil.which("git"), *arguments],
+                        cwd=root,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                        timeout=10,
+                    )
+                base = subprocess.check_output(  # noqa: S603 - the owned baseline commit
+                    [shutil.which("git"), "rev-parse", "HEAD"],
+                    cwd=root,
+                    env=environment,
+                    text=True,
+                    timeout=10,
+                ).strip()
+                baseline.write_text('{"different": true}\n')
+                result = subprocess.run(  # noqa: S603 - actual fixed workflow, controlled checker
+                    [
+                        "/bin/bash",
+                        "-euo",
+                        "pipefail",
+                        "-c",
+                        'pdm() { echo "checker output"; return "$CHECKER_EXIT"; };\n' + command,
+                    ],
+                    cwd=root,
+                    env=environment
+                    | {
+                        "EVENT_NAME": "pull_request",
+                        "PR_BASE_SHA": base,
+                        "DISPATCH_BASE_SHA": "",
+                        "GITHUB_STEP_SUMMARY": str(root / "summary"),
+                        "CHECKER_EXIT": str(checker_exit),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, checker_exit, result.stderr)
+                self.assertEqual((root / "tmp/base-fixture.json").read_bytes(), expected)
+
     def test_fixture_ratchet_uses_the_event_or_ancestry_checked_dispatch_base(self):
         compare = step("ci.yml", "acceptance", "Compare the outcomes with the expected ones")
         self.assertEqual(
@@ -92,6 +157,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                 'ancestor of HEAD."\n'
                 "    exit 1\n"
                 "  fi\n"
+                "  mkdir -p tmp\n"
                 '  git show "$BASE_SHA:acceptance/expected/fixture.json" > tmp/base-fixture.json\n'
                 "  arguments=(--base tmp/base-fixture.json "
                 '--base-sha "$BASE_SHA" '
@@ -106,25 +172,39 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
             },
         )
 
-    def test_only_a_clean_fixture_execution_exports_the_mutation_baseline(self):
+    def test_fixture_execution_keeps_validation_and_reports_without_mutation_plumbing(self):
         job = jobs("ci.yml")["acceptance"]
-        self.assertEqual(step("ci.yml", "acceptance", FIXTURE_STEP)["id"], "fixture")
         self.assertEqual(
+            [entry.get("name", entry.get("uses")) for entry in job["steps"]],
             [
-                entry
-                for entry in job["steps"]
-                if entry.get("name") == "Export shared fixture coverage"
+                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "$/.github/actions/setup",
+                FIXTURE_STEP,
+                "Compare the outcomes with the expected ones",
+                "Render the per-tool report",
+                "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
             ],
-            [
-                {
-                    "name": "Export shared fixture coverage",
-                    "env": {"FIXTURE_STATUS": "${{ steps.fixture.outputs.status }}"},
-                    "run": 'test "$FIXTURE_STATUS" -eq 0\n'
-                    "pdm run python -m scripts.validation.mutation_coverage export fixture "
-                    "--data acceptance/.coverage --shard 1/1 "
-                    "--output tmp/mutation-coverage/fixture.json\n",
-                }
-            ],
+        )
+        self.assertEqual(
+            step("ci.yml", "acceptance", FIXTURE_STEP),
+            {
+                "name": FIXTURE_STEP,
+                "env": FIXTURE_ENV | {"PYTHONPATH": "${{ github.workspace }}"},
+                "run": 'status=0\nstarted="$(date +%s)"\n'
+                "pdm run acceptance -n auto --dist worksteal --report=fixture.json || status=$?\n"
+                "seconds=$(( $(date +%s) - started ))\n"
+                'echo "Fixture run: ${seconds} s of the 600 s limit, exit status ${status}." '
+                '>> "$GITHUB_STEP_SUMMARY"\n'
+                'if [ "$seconds" -ge 420 ]; then\n'
+                '  echo "::warning title=The acceptance run is slow::It took ${seconds} s; '
+                'shard it before the 10-minute limit."\nfi\n'
+                'if [ "$status" -gt 1 ]; then\n'
+                '  echo "::error title=The acceptance run did not finish::pytest exited with '
+                'status ${status}."\n  exit "$status"\nfi\n'
+                "if [ ! -s acceptance/fixture.json ]; then\n"
+                '  echo "::error title=No report::The run wrote no acceptance/fixture.json."\n'
+                "  exit 1\nfi\n",
+            },
         )
 
     def test_ci_selftest_job_runs_all_shards_without_overrides(self):
@@ -158,18 +238,27 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
         self.assertEqual(
             run,
             {
-                "run": "pdm run acceptance-selftest -p scripts.validation.mutation_probe "
-                "--cov-config=../tmp/mutation-config/.coveragerc --cov-context=test "
-                "--cov-fail-under=0 --cov-report= "
+                "run": "pdm run acceptance-selftest --cov-fail-under=0 --cov-report= "
                 "--junitxml=tmp/test-results/selftest.xml",
                 "env": {
                     "PYTHONPATH": "${{ github.workspace }}",
-                    "COVERAGE_PROCESS_START": (
-                        "${{ github.workspace }}/tmp/mutation-config/.coveragerc"
-                    ),
                     "SELFTEST_SHARD": "${{ matrix.shard }}",
                 },
             },
+        )
+        self.assertEqual(
+            [entry.get("name", entry.get("uses", entry.get("run"))) for entry in job["steps"]],
+            [
+                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "$/.github/actions/setup",
+                (
+                    "pdm run acceptance-selftest --cov-fail-under=0 --cov-report= "
+                    "--junitxml=tmp/test-results/selftest.xml"
+                ),
+                "Summarize test results",
+                "Upload test results",
+                "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            ],
         )
 
     def test_anonymous_ssis_contract_step_always_attempts_and_preserves_failure(self):
@@ -317,11 +406,7 @@ if sys.argv[1:3] == ["run", "acceptance"]:
     def test_the_weekly_fixture_run_runs_the_same_gates_as_ci(self):
         self.assertEqual(
             fixture_env("ci.yml", "acceptance"),
-            FIXTURE_ENV
-            | {
-                "PYTHONPATH": "${{ github.workspace }}",
-                "COVERAGE_PROCESS_START": "${{ github.workspace }}/tmp/mutation-config/.coveragerc",
-            },
+            FIXTURE_ENV | {"PYTHONPATH": "${{ github.workspace }}"},
         )
         self.assertEqual(fixture_env("acceptance-live.yml", "acceptance-live"), FIXTURE_ENV)
 
@@ -344,9 +429,7 @@ if sys.argv[1:3] == ["run", "acceptance"]:
         live = "pdm run acceptance -n 4 --dist worksteal --report=live.json || status=$?"
         runs = {
             ("ci.yml", "acceptance", FIXTURE_STEP): (
-                "pdm run acceptance -n 4 --dist worksteal -p scripts.validation.mutation_probe "
-                "--cov --cov-config=../tmp/mutation-config/.coveragerc --cov-context=test "
-                "--cov-fail-under=0 --cov-report= --report=fixture.json || status=$?"
+                "pdm run acceptance -n auto --dist worksteal --report=fixture.json || status=$?"
             ),
             ("acceptance-live.yml", "acceptance-live", FIXTURE_STEP): fixture,
             ("acceptance-live.yml", "acceptance-live", LIVE_STEP): live,

@@ -56,9 +56,9 @@ class CoveragePolicyTest(unittest.TestCase):
                 for name in ("test", "acceptance-selftest", "github-setup")
             },
             {
-                "test": "pytest --cov --cov-report=term-missing",
+                "test": "pytest -n auto --dist worksteal --cov --cov-report=term-missing",
                 "acceptance-selftest": {
-                    "cmd": "pytest selftests -n 4 --dist worksteal --cov --cov-report=term-missing",
+                    "cmd": "pytest selftests -n auto --dist worksteal --cov --cov-report=term-missing",
                     "working_dir": "acceptance",
                 },
                 "github-setup": "python -m scripts.github_setup",
@@ -103,18 +103,12 @@ class CoveragePolicyTest(unittest.TestCase):
             [step for step in jobs["selftest"]["steps"] if "SELFTEST_SHARD" in step.get("env", {})],
             [
                 {
-                    "run": "pdm run acceptance-selftest -p scripts.validation.mutation_probe --cov-config=../tmp/mutation-config/.coveragerc --cov-context=test --cov-fail-under=0 --cov-report= "
+                    "run": "pdm run acceptance-selftest --cov-fail-under=0 --cov-report= "
                     "--junitxml=tmp/test-results/selftest.xml",
                     "env": {
                         "PYTHONPATH": "${{ github.workspace }}",
-                        "COVERAGE_PROCESS_START": "${{ github.workspace }}/tmp/mutation-config/.coveragerc",
                         "SELFTEST_SHARD": "${{ matrix.shard }}",
                     },
-                },
-                {
-                    "name": "Export shared selftest coverage",
-                    "env": {"SELFTEST_SHARD": "${{ matrix.shard }}"},
-                    "run": 'pdm run python -m scripts.validation.mutation_coverage export selftest --data acceptance/.coverage --shard "$SELFTEST_SHARD" --output tmp/mutation-coverage/selftest.json',
                 },
             ],
         )
