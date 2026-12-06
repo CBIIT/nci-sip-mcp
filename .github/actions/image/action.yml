@@ -1,5 +1,10 @@
 name: Build and verify the server image
 description: Build one amd64 CPU image, exercise external assets and retain its SBOM and scan.
+inputs:
+  enforce:
+    description: Fail on findings; false reports existing findings on an unrelated pull request
+    required: false
+    default: "true"
 outputs:
   image:
     description: Local image name
@@ -33,7 +38,9 @@ runs:
         docker run --rm -v "$PWD/tmp/image:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy docker.io/aquasec/trivy@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa image --input /evidence/image.tar --format cyclonedx --output /evidence/sbom.cdx.json
     - name: Enforce zero High and Critical
       shell: bash
-      run: pdm run python scripts/image_scan.py tmp/image/scan.json
+      env:
+        ENFORCE: ${{ inputs.enforce }}
+      run: pdm run python scripts/image_scan.py tmp/image/scan.json --enforce "$ENFORCE"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       if: ${{ always() }}
       with:

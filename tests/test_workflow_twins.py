@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 import yaml
+from advisory_contract import ENFORCE
 
 ROOT = Path(__file__).resolve().parents[1]
 CONDITIONS = {
@@ -21,7 +22,8 @@ CONDITIONS = {
     "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}": False,
     "${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}": False,
     "needs.release.outputs.image_tag != ''": True,
-    "github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&\n github.event.workflow_run.event == 'push' &&\n github.event.workflow_run.head_branch == 'main')": False,
+    "github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&  github.event.workflow_run.event == 'push' &&  github.event.workflow_run.head_branch == 'main')": False,
+    "github.event_name == 'workflow_dispatch'": False,
     "github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'milestone/') && github.event.pull_request.head.repo.full_name == github.repository": False,
 }
 ROWS = {
@@ -29,6 +31,7 @@ ROWS = {
     "ci/coverage-badges": "ci/coverage-badges-render; privileged mutation: publish rendered badge data only on main.",
     "ci/pages-deploy": "ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main.",
     "ci/pages-deploy-schedule": "ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing.",
+    "ci/advisory-policy": "ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing.",
     "branch-cleanup/cleanup": "ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks.",
     "release/release": "ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main.",
     "release/image": "ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest.",
@@ -114,7 +117,7 @@ class WorkflowTwinsTest(unittest.TestCase):
         added["release"]["jobs"]["unclassified"] = {"runs-on": "ubuntu-24.04"}
         self.assertEqual(postmerge(added) - set(ROWS), {"release/unclassified"})
 
-    def test_release_verifiers_share_the_exact_read_only_pr_interfaces(self):
+    def test_release_verifiers_keep_the_same_actions_and_read_only_pr_authority(self):
         definitions = workflows()
         release = definitions["release"]["jobs"]
         self.assertEqual(
@@ -131,7 +134,7 @@ class WorkflowTwinsTest(unittest.TestCase):
                 for step in definitions["ci"]["jobs"]["image"]["steps"]
                 if step.get("uses") == "$/.github/actions/image"
             ],
-            [{"uses": "$/.github/actions/image"}],
+            [{"uses": "$/.github/actions/image", "with": {"enforce": ENFORCE}}],
         )
         self.assertEqual(
             release["local-installer"]["uses"], "$/.github/workflows/local-installer.yml"

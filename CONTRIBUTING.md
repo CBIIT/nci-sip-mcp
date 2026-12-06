@@ -615,10 +615,53 @@ pytest's original report. Local report files live under ignored `tmp/` directori
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. |
 | Tests and coverage | The suite passes before each push and in CI; CI fails below the coverage minimum of standard 3 and warns when the aim is missed |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
-| Documentation npm advisory audit (CI only) | CI's `documentation audit` reports the unchanged `npm audit --prefix docs/site-assets --audit-level high` verdict without failing CI on audit failure; Pages requires `advisories == 'none'`. Audit's separate `npm audit` job fails visibly on the same command. An npm advisory blocks Pages deployment, not a server release; installation or reporting failures still fail CI |
-| Dependency audit (CI only) | Every Python and npm package in the committed locks is at least five days old; no external Python package in any PDM-locked group has a known vulnerability (pip-audit across all platform markers, on every change and weekly; only the local acceptance project is excluded); no pull request brings one in at high severity (dependency review). Dependabot groups weekly updates for Actions, both Dockerfile directories and the documentation npm tree after a seven-day cooldown. Dependabot cannot update `pdm.lock`, so `pdm run lock` is the only Python lock command. [SECURITY.md](SECURITY.md) says how to report a vulnerability |
+| Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes a finding from an execution error. CI reports verified findings without failing its documentation-audit job; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job enforces findings on main and dependency-changing PRs, and warns on unrelated PRs. Npm findings gate Pages, not server releases |
+| Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their JSON reports and actual exit codes determine findings versus errors; findings enforce on main and dependency-changing PRs, warn on unrelated PRs. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown; `pdm run lock` remains the Python lock command. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
 
-The Audit workflow's `npm audit` job is not a ruleset-required check, but the owner's clearance rule requires every pull-request workflow to succeed, so an open high advisory holds other merges until the lock is fixed, as `pip-audit` does for Python.
+### Advisory findings and publication
+
+```text
+A PR changed paths → dependency flag → existing selected audits → validated reports → checks
+B main Audit's pip-audit job → newest-run/latest-attempt guard → release preparation
+C built image → existing scan → High/Critical enforcement → image publication eligibility
+D same-run npm verdict none → fresh-main check → Pages deployment
+L Local run PR setup → Audit owns npm verdict; main/manual/scheduled setup → documented npm audit
+```
+
+At A–D, **a finding blocks the publication of the artifact that contains it, and blocks a PR
+only if that PR changes dependency-bearing paths**. At A, unrelated PR findings produce warning
+annotations and job summaries saying publishing is blocked; execution errors still fail. Image
+selection and required-check names stay unchanged. Workflow and Action-definition edits do not
+count as dependency paths.
+
+At A, `scripts/ci_images.py` matches these families, including both endpoints of a rename:
+
+| Family | Paths |
+| --- | --- |
+| Python manifests/lock | `pyproject.toml`, `pdm.lock`, `acceptance/pyproject.toml` |
+| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt` |
+| npm | `docs/site-assets/package.json`, `docs/site-assets/package-lock.json` |
+| Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
+
+At A, unavailable or incomplete Git evidence fails the selection check; an empty, valid change
+set is distinct from unavailable evidence. `scripts/advisory_gate.py` validates Python/npm report
+inventories and producer exit codes. `scripts/image_scan.py` retains the zero High/Critical rule,
+including unfixable findings. Missing, skipped or malformed evidence is not a finding or a clean
+audit. Python reports are retained as `python-audit-evidence`; npm JSON is in its producer log.
+
+At B, `scripts/release_ci.py --audit` requires the exact-name Python job of the newest Audit run
+for the checked-out main SHA, using that run's latest attempt. An older success cannot hide a
+newer failure. Missing, unfinished or unsuccessful evidence refuses preparation: wait for a
+successful Audit, then run `gh workflow run release.yml`. Automatic, manual and image-retry paths
+share this guard before release tooling. It uses the preparation job's existing read permission.
+At C, main and release-image scans remain enforcing. At D, npm remains Pages-only; npm failure
+of the overall Audit workflow does not override a successful Python job at B.
+
+At A, the branch-dispatched `advisory-policy` twin uses real Git change sets and fixed reports
+for finding/clean/error × dependency-changing/unrelated cases. It has read-only authority,
+exercises the normal gate interfaces and publishes nothing. No ledger, schedule or automatic
+issue creation is added. The Audit npm job remains unrequired, but every PR workflow must still
+succeed before clearance.
 
 The [`$/` self-repository syntax](https://github.blog/changelog/2026-07-30-reference-same-repository-actions-with-self-repository-syntax/)
 resolves local actions and reusable workflows at the running commit without a checkout.
@@ -651,8 +694,9 @@ The owner approves changes to required contexts or repository rulesets separatel
 | `CodeQL` | GitHub default setup (integration 57789) |
 | `pip-audit` | Audit |
 
-`required` waits for every non-deploy CI job and rejects failure, cancellation, missing or unknown
-results. Only `mutation`, `image`, `companions` and `coverage-badges` may be skipped by their
+`required` waits for its declared test, build and coverage producers and rejects failure,
+cancellation, missing or unknown results. Branch-dispatched scheduling/policy twins are separate
+verification checks, not publishing inputs. Only `mutation`, `image`, `companions` and `coverage-badges` may be skipped by their
 declared conditions. Their dependencies are also gate inputs, so a failed producer still fails
 the gate. Local run and Local installer remain unrequired because their PR triggers are
 path-filtered. CodeQL is GitHub-managed default setup, not a workflow file in this checkout.
@@ -669,11 +713,13 @@ says so in its run summary. The check and the deployment are separate steps, so 
 atomic guarantee. A non-publishing job, `pages-deploy-schedule`, has the same dependencies and the
 deploy condition with only its push-to-`main` clause replaced by a branch dispatch, so a dispatched
 run shows whether that condition schedules after the pull-request-only `mutation` job is skipped.
-The audit step alone may fail without failing its CI job; its reporter records `found`, an error
-annotation and a summary when the audit did not pass. Missing or unknown output never deploys.
-The independent Audit workflow keeps the red signal visible. This is a same-run audit snapshot,
-not continuous scanning; a registry/network audit failure also blocks deployment. Local run
-keeps the documented hard-failing audit command and can still fail on a new advisory.
+The audit producer alone may fail without failing its CI job when its JSON proves a finding;
+the reporter records `found`, a warning and a summary. A registry/network or reporting error
+fails the job. Missing or unknown output never deploys. Audit's separate npm job also reports
+the finding, enforcing it on main or a dependency-changing PR. This is a same-run audit snapshot,
+not continuous scanning. At L, Local run skips only the duplicate npm audit on pull requests;
+Audit owns their verdict. Main, manual and scheduled Local runs keep the documented hard-failing
+command. Local installer and the other repository-owned PR workflows add no advisory audit.
 Pages serves static files: the companion container's health route, custom
 headers and application logs do not apply there; GitHub's own Pages logging is GitHub's, not this
 repository's.
@@ -690,6 +736,7 @@ Fixture checks never establish live-service assurance.
 | `ci/coverage-badges` | ci/coverage-badges-render; privileged mutation: publish rendered badge data only on main. |
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
+| `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
 | `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |

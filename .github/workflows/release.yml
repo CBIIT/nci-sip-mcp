@@ -48,9 +48,7 @@ jobs:
     name: semantic release
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main')
+      (github.event.workflow_run.conclusion == 'success' &&  github.event.workflow_run.event == 'push' &&  github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -58,7 +56,7 @@ jobs:
       image_sha: ${{ steps.image.outputs.sha }}
     permissions:
       contents: write  # push the tag and create the draft GitHub release
-      actions: read  # require successful CI for the exact checked-out main commit
+      actions: read  # require exact-main CI and newest-attempt Python audit evidence
     steps:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -89,6 +87,13 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Require the exact-main Python audit
+        id: audit
+        if: steps.guard.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -m scripts.release_ci "$(git rev-parse HEAD)" --audit
 
       - name: Set up release tooling
         if: steps.guard.outputs.skip == 'false'
