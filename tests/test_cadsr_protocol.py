@@ -17,7 +17,16 @@ from unittest.mock import patch
 import yaml
 from pydantic import TypeAdapter
 
-from fakes import cde_response, cde_row, code_map, data_element, form, vm_response, vm_row
+from fakes import (
+    FakeResponse,
+    cde_response,
+    cde_row,
+    code_map,
+    data_element,
+    form,
+    vm_response,
+    vm_row,
+)
 from nci_sip_mcp import results
 from nci_sip_mcp.cli import build_parser, main
 from nci_sip_mcp.context import Context
@@ -28,6 +37,43 @@ from test_server import ServerFixture
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRProtocolTest(ServerFixture):
+    def test_malformed_vm_matches_are_protocol_errors_with_an_operator_next_step(self, _):
+        # This is a contract-crafted omission, not the still-uncaptured MAP-02 response.
+        values = ["White", "caucasian", "other", "Martian"]
+        body = {
+            "matchResults": [
+                {"name": "White", "numberOfMatches": "0", "matches": []},
+                {"name": "caucasian", "numberOfMatches": "0", "matches": []},
+                {"name": "other", "numberOfMatches": "0", "matches": []},
+                {"name": "Martian", "numberOfMatches": "1"},
+            ],
+            "apiResponse": {"type": "S"},
+        }
+        with patch(
+            "nci_sip_mcp.http_client._open", return_value=FakeResponse(json.dumps(body).encode())
+        ):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "match_value_meanings",
+                    {"values": values},
+                    meta={"correlationId": "map02-offline"},
+                )
+            )
+        self.assertTrue(result.is_error)
+        self.assertEqual(
+            result.structured_content,
+            {
+                "error": {
+                    "code": "upstream_unavailable",
+                    "message": (
+                        "caDSR returned malformed matches. Ask the operator to check the API."
+                    ),
+                    "details": {"surface": "cadsr"},
+                    "correlationId": "map02-offline",
+                }
+            },
+        )
+
     def test_code_map_omitted_name_stays_absent_and_explicit_null_stays_null(self, _):
         # Given two upstream rows, MCP must distinguish omission from explicit null.
         omitted = code_map("123")
