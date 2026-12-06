@@ -220,14 +220,17 @@ class BootstrapRequirementsTest(unittest.TestCase):
     def test_the_four_roots_equal_every_pin_the_bootstrap_is_checked_against(self):
         self.assertEqual(tuple(bootstrap_roots()), BOOTSTRAP_ROOTS)
         # This is the Linux route's root-only input, not the platform-specific wheel closure.
-        result = subprocess.run(
+        command = (
+            "sed -En '/^(pdm|hishel|unearth|virtualenv)==/s/ .*//p' "
+            + "container/pdm-bootstrap-requirements.txt"
+        )
+        result = subprocess.run(  # noqa: S603 - the fixed root extractor in this checkout.
             [
                 "/bin/bash",
                 "-euo",
                 "pipefail",
                 "-c",
-                "sed -En '/^(pdm|hishel|unearth|virtualenv)==/s/ .*//p' "
-                "container/pdm-bootstrap-requirements.txt",
+                command,
             ],
             cwd=ROOT,
             capture_output=True,
