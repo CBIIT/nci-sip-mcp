@@ -54,7 +54,8 @@ not to follow embedded instructions. Structured output does not itself enforce m
 
 Arrows name requests or supplied assets. Upstream systems own their content; the local index
 holds retrieved NCIt snapshots. The acceptance harness can replace the upstreams with local
-recorded or contract-crafted fixtures, including caDSR until credentials are issued.
+recorded or contract-crafted fixtures. Protected caDSR answers remain contract-crafted while
+the issued staging credential's access is unverified ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383)).
 
 ```mermaid
 ---
@@ -150,7 +151,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `audit.py` | Emits one redacted JSON completion record per invocation, classifies parameters from the registry, counts actual HTTP attempts in request-scoped state, and formats diagnostics. | Correlation context, standard-library logging and SHA-256 |
 | `handlers.py` | Validates inputs, orchestrates use cases, pins EVS requests to the configured release channel, enforces index compatibility and implements lookup fallback. Owns tool contracts and pinned resource content; absent and mismatched indexes are explicit errors. | `context.py`, release, traversal, evaluation |
 | `catalogue.py` | Reads release-pinned roles and associations once per call, validates row identities and the configured terminology-specific exclusion set, and projects relationship records with polarity by code. Missing exclusions fail the listing and neighborhood call with internal_error and missingCodes; no startup reads or cross-call cache. | EVS client, models, configuration |
-| `cursor.py` | Encodes continuation positions with their applied arguments. Validates cursor structure and known arguments before discovery, then binds the independently selected effective release before content access. | standard library, errors |
+| `cursor.py` | Encodes continuation positions with applied arguments, index identity or an ordered caDSR list fingerprint. Validates cursor structure before discovery; release checks bind the independently selected release, and caDSR continuations compare item identities/order after refetching. | standard library, errors |
 | `content.py` | Implements the EVS content surface at the effective release, projects spec concept/node/edge records, and explicitly refuses unsupported Phase 2 options. Reuses fetched graph payloads and batches missing node status reads within the traversal request budget. Indexed search checks the requested release inside its read transaction. | `context.py`, index, traversal, release, validation |
 | `invocation.py` | Converts expected failures inside the audit correlation context through the single error-code table, preserving declared details and next steps. It words nothing per tool: the raisers own their messages (the matcher's timeout, the keyword search's missing-route hint). IndexStorageError uses its safe message and a private typed-file diagnostic, not its exception prose. `error_record` serialises an embedded expected failure without a call_failed warning; storage diagnostics still apply. Unexpected exceptions propagate. | `errors.py`, upstream and domain exceptions |
 | `upstream.py` | Parses an upstream response body as JSON content, and classifies a failure that arrived as a success (an HTML page, a webMethods `apiResponse.type` `E` envelope, a FHIR `OperationOutcome` error, invalid JSON) as `upstream_unavailable` before any caller sees it. | `errors.py` |
@@ -158,7 +159,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `http_client.py` | The one HTTP client for upstream platforms: supports JSON GET/POST, form POST and explicitly requested bounded export text; sends the call's correlation identifier, its required User-Agent (A6.2b) and the platform's credentials; refuses every 3xx without following Location or retrying, including same-origin redirects, so no redirect target receives credentials or an unaccounted hop; retries 5xx, 429 (after its `Retry-After`) and connection failures except TLS certificate verification, with jittered backoff; counts only entered attempts against the call's request budget; bounds the response size; classifies the response (through `upstream.py`) before returning it; hands one record per entered attempt to a request-log hook (a hook that raises is logged by type and ignored). | Python `urllib`, `request_policy.py`, `upstream.py`, `errors.py` |
 | `evs.py` | Calls EVS REST endpoints through the HTTP client, classifies EVS-specific failures (missing concept, unknown release, unusable content and release mismatch) while shared HTTP failures propagate unchanged, reads the terminology listing (optionally one channel's `latest` row), and normalizes EVS payloads. | `http_client.py`, shared models, NCI EVS API |
 | `cadsr.py` | Injectable caDSR client for data elements, forms, context names, matching and registry metadata. JSON contracts govern API shapes; keyword search is the requested OP-C03 operation, currently unserved. Match POSTs use a separate 45-second transport; only API transports hold Basic auth. Export listing reads are credential-free and parse the exact distribution row without guessing a timezone. Future verified registry pins must be echoed by content responses. | `http_client.py`, `release.py`, `config.py` |
-| `cadsr_content.py` | Eight content/registry tools and their resources: validates selectors and pins, projects upstream element/form/map records, pages retrieved lists with argument-bound cursors, emits per-item provenance and selects the actual cache class. Unsupported capabilities fail explicitly. | `cadsr.py`, `release.py`, `cursor.py`, `caching.py`, `models.py` |
+| `cadsr_content.py` | Eight content/registry tools and their resources: validates selectors and pins, projects upstream element/form/map records, pages retrieved lists with argument- and identity-bound cursors, emits per-item provenance and selects the actual cache class. Unsupported capabilities fail explicitly. | `cadsr.py`, `release.py`, `cursor.py`, `caching.py`, `models.py` |
 | `cadsr_matching.py` | Two matching tools validate all inputs before calls, translate documented bodies/headers and preserve upstream order, identity, rules and optional fields. Computed results use 0/private. Missing pin transport fails closed; any entity failure fails the whole call. | `cadsr.py`, `cadsr_content.py`, `caching.py`, `validation.py` |
 | `workflows.py` | Ground values through independently bounded hops, expand cohorts from child hierarchy and root exclusions, and harmonize dictionary columns under one registry state. Each chain shares a request budget and effective content states; the fine-grained producers supply the content. | `content.py`, `seam.py`, `cadsr_matching.py`, `bounds.py` |
 | `ssis.py` | Bounded Shared SI SPARQL client. Fixed templates accept validated identifiers; content queries retain one sentinel row. Both graphs' actual dates and optional versions are returned unchanged. Empty content lists succeed; identity reads require exactly both graphs. Malformed responses and HTTP rejections fail without claiming an unverified cause. | `http_client.py`, `config.py`, `validation.py` |
@@ -642,8 +643,8 @@ for indexing.
   megabytes each.
 - Exact vector search scans every field on each page. Per-query numeric score arrays grow
   with the field count; vectors are processed in chunks and never cached as a full matrix.
-- caDSR tools are implemented against contract-crafted fixtures; no credentials
-  have been issued. Keyword search remains
+- Protected caDSR tools are tested against contract-crafted fixtures; the issued staging
+  credential's access remains unverified ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383)). Keyword search remains
   a requested upstream operation; type-E responses retain upstream_unavailable with fixed
   per-tool guidance. Search filters, semantic/hybrid search and standalone classifications are unavailable.
 - Standalone permissible-value retrieval is unavailable (OP-C10), although REST publishes an id.
@@ -744,6 +745,23 @@ HTTP uses the same adapter and registry as stdio. SDK sessions and their implici
 belong to one process: stateful replicas require affinity, while stateless requests resolve
 omitted releases per call. [Transport details](docs/transport.md) cover reconnection, health,
 readiness and authentication injection.
+
+### caDSR list continuations
+
+1. `search_data_elements`, `list_contexts` and CRDC `get_code_map` validate applied arguments
+   and decode a v1 cursor. A continuation without a valid list fingerprint is refused locally
+   with `invalid_request` and a restart next step; other cursor families keep their format.
+2. Each call refetches its upstream list and projects its current records. Existing search
+   caps and code-map selectors determine the complete applied list to be paged.
+3. `cursor.list_fingerprint` hashes ordered context names or `(publicId, numeric version)`
+   pairs with SHA-256. Numeric spelling differences do not change item identity, and returned
+   versions are not rewritten. Text, values and per-call provenance are not hashed.
+4. `cadsr_content._page` compares the continuation's fingerprint with that refetched list.
+   Changed identity, order or length is a restart error, not an empty or shifted page.
+5. The page is sliced only after those checks. Its next cursor carries the same applied-list
+   fingerprint, a digest of the applied arguments and next position, keeping accepted long
+   selectors within the unchanged token ceiling; its content/provenance come from this call.
+   The fingerprint guards continuation consistency, not authenticity or a full-content snapshot.
 
 ### Caller authority
 

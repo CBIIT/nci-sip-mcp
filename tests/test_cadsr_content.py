@@ -818,21 +818,22 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
         for length, count, capped in ((999, 999, False), (1000, 2500, True), (1001, 2500, True)):
             with self.subTest(length=length):
                 rows = [element(str(i + 1)) for i in range(length)]
-                args = {
-                    "tool": "search_data_elements",
-                    "query": "Q",
-                    "mode": "lexical",
-                    "filters": {},
-                    "limit": 100,
-                    "registryRelease": None,
-                }
+                response = reply({"DataElements": rows, "numRecords": count})
+                server = self.serve(*[response] * 10)
                 result = self.call(
-                    self.serve(reply({"DataElements": rows, "numRecords": count})),
+                    server,
                     "search_data_elements",
                     query="Q",
                     limit=100,
-                    cursor=cursor.encode(args, 900),
                 )
+                for _ in range(9):
+                    result = self.call(
+                        server,
+                        "search_data_elements",
+                        query="Q",
+                        limit=100,
+                        cursor=result["nextCursor"],
+                    )
                 self.assertEqual(len(result["results"]), min(length, 1000) - 900)
                 self.assertNotIn("nextCursor", result)
                 self.assertEqual(result["totalKnown"], count)
