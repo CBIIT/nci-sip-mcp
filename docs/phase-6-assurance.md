@@ -78,8 +78,8 @@ The separate furnished-baseline milestone and `acceptance/approved.yaml` are unc
 ## Review and release evidence
 
 Issue PRs #183–#187 contain the implementation/desk-assessment gates and strict TDD evidence
-where behavior changed. The [assurance PR #188](https://github.com/CBIIT/nci-si-mcp/pull/188)
-and [milestone PR #189](https://github.com/CBIIT/nci-si-mcp/pull/189) record current local gate results,
+where behavior changed. The [assurance PR #188](https://github.com/CBIIT/nci-sip-mcp/pull/188)
+and [milestone PR #189](https://github.com/CBIIT/nci-sip-mcp/pull/189) record current local gate results,
 the five review passes, mutation dispositions, exact-head CI/clearance and post-merge verification.
 The [mutation evidence](evidence/phase-6/mutation-review.json) preserves all 97 targeted
 replacements and their test failures: 76 were caught initially, 20 real gaps were closed with

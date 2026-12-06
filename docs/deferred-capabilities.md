@@ -1,6 +1,6 @@
 # Deferred orchestration and gateway capabilities
 
-**Current disposition:** [#180](https://github.com/CBIIT/nci-si-mcp/issues/180) is closed as not
+**Current disposition:** [#180](https://github.com/CBIIT/nci-sip-mcp/issues/180) is closed as not
 planned: no demonstrated client need justifies server-side generation. Reopen only for a
 demonstrated need clients cannot meet and an approved A9.2 amendment.
 [#181](https://github.com/CBIIT/nci-sip-mcp/issues/181) is closed: the desk assessment is delivered

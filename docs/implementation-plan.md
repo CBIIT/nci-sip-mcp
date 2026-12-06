@@ -570,12 +570,12 @@ Added 7 October 2026; the historical *Updated* date at the top still identifies 
 prototype analysis. The proposed MCP of the Semantic Infrastructure (SI) team was not built; this codebase supersedes it.
 
 The [architecture decision](decisions/001-si-architecture-alignment.md) records the
-[approved portable contracts](https://github.com/CBIIT/nci-si-mcp/issues/176#issuecomment-6043097407),
+[approved portable contracts](https://github.com/CBIIT/nci-sip-mcp/issues/176#issuecomment-6043097407),
 their activation issues, reserved acceptance mappings and separate deferred production decisions.
 It is a plan, not a replacement for active `spec/`; amendments, implementation, generated reference,
 acceptance tests and user-facing documentation land together in each owning issue.
 
-Use `milestone/phase-6` and the [issue checklist](https://github.com/CBIIT/nci-si-mcp/issues/175),
+Use `milestone/phase-6` and the [issue checklist](https://github.com/CBIIT/nci-sip-mcp/issues/175),
 one issue at a time: #176 contracts/evidence, #177 caller permissions and private responses,
 #178 portable secured HTTP, #179 client-baseline evaluation, #180 conditional ask pilot,
 #181 bounded wxMCP integration assessment, then #182 assurance and release. Issue PRs target

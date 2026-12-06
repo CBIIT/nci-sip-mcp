@@ -2,9 +2,9 @@
 
 **Status:** D1–D3 portable enforcement implemented by #177; #178 adds required HTTP configuration
 and identity binding. Production identity remains deferred/off; D5 integrations retain their gates.
-**Date:** 7 October 2026. **Delivery:** [Phase 6 plan, #175](https://github.com/CBIIT/nci-si-mcp/issues/175).
-The [owner decision on #176](https://github.com/CBIIT/nci-si-mcp/issues/176#issuecomment-6043097407)
-approves the [issue plan](https://github.com/CBIIT/nci-si-mcp/issues/176#issuecomment-6043062487).
+**Date:** 7 October 2026. **Delivery:** [Phase 6 plan, #175](https://github.com/CBIIT/nci-sip-mcp/issues/175).
+The [owner decision on #176](https://github.com/CBIIT/nci-sip-mcp/issues/176#issuecomment-6043097407)
+approves the [issue plan](https://github.com/CBIIT/nci-sip-mcp/issues/176#issuecomment-6043062487).
 `spec/` remains the source of record; #177 activates the caller-policy and denial contracts.
 
 Design credit belongs to the **Semantic Infrastructure (SI) team**, *MCP Architecture*, SI Team

@@ -3,7 +3,7 @@
 The NCI Semantic Infrastructure Program MCP server is built to production standards and is likely
 to become the production codebase. This is an operator handoff and a source of inputs to
 an authorization to operate (ATO), not an ATO, a compliance determination or evidence of
-an approved deployment. Cloud One/AWS integration remains [issue #292](https://github.com/CBIIT/nci-si-mcp/issues/292).
+an approved deployment. Cloud One/AWS integration remains [issue #292](https://github.com/CBIIT/nci-sip-mcp/issues/292).
 See [deployment](deployment.md), [HTTP transport](transport.md) and
 [governed HTTP](governed-http.md) for the serving boundaries.
 

@@ -333,8 +333,8 @@ def test_exact_live_table_with_scenario_and_credential_precedence(monkeypatch):
     rendered = status.render_live(report, metadata, status.skip_contexts())
     assert rendered == (
         "Latest stored scheduled main live run: "
-        "[123](https://github.com/CBIIT/nci-si-mcp/actions/runs/123), "
-        "2026-10-19T07:10:38Z; commit [bbbbbbbbbbbb](https://github.com/CBIIT/nci-si-mcp/commit/"
+        "[123](https://github.com/CBIIT/nci-sip-mcp/actions/runs/123), "
+        "2026-10-19T07:10:38Z; commit [bbbbbbbbbbbb](https://github.com/CBIIT/nci-sip-mcp/commit/"
         + "b"
         * 40
         + "). **Complete**.\n"

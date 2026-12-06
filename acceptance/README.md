@@ -439,19 +439,19 @@ scenario parameters remain excluded even when a sibling is live-capable. Credent
 successful calls retain their scenarios.
 
 For #366, **229 additional cases** passed in the first hosted run
-[40255800463](https://github.com/CBIIT/nci-si-mcp/actions/runs/40255800463), whose full result
+[40255800463](https://github.com/CBIIT/nci-sip-mcp/actions/runs/40255800463), whose full result
 was **276 passed, 2 failed, 708 not_live, 5 skipped**. Its two no-index cases were
 misclassified: local verification had no prepare command, while the hosted live job prepares
 an index and does not supply an index-less server. They remain fixture-only (category d).
 The first correction was confirmed by green hosted run
-[40257975716](https://github.com/CBIIT/nci-si-mcp/actions/runs/40257975716):
+[40257975716](https://github.com/CBIIT/nci-sip-mcp/actions/runs/40257975716):
 **276 passed, 0 failed, 710 not_live, 5 skipped**, including **29 search_concepts passes**.
 Follow-up review found two more `none` parameters inheriting a function-level live marker.
 Only their `as-prepared` siblings remain live-capable; the index-less variants retain their
 fixture assertions. This leaves **227 net additional live-capable cases** and expects
 **274 passed, 0 failed, 712 not_live, 5 skipped** (991 total), including
 **27 search_concepts passes**. Hosted confirmation
-[40263866032](https://github.com/CBIIT/nci-si-mcp/actions/runs/40263866032) subsequently
+[40263866032](https://github.com/CBIIT/nci-sip-mcp/actions/runs/40263866032) subsequently
 measured **274 passed, 0 failed, 712 not_live and 5 skipped**, with all 991 cases finished.
 The failed caDSR outage run 40261513919 remains retained separately; no assertion or live
 classification was changed to hide that failure.
