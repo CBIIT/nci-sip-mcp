@@ -376,14 +376,11 @@ def test_provider_preserves_existing_terminal_parser(tmp_path, body):
     reply = f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
     with WireReceiver([reply]) as receiver:
         owner = owned_run(tmp_path, receiver)
-        records = []
         with owner, pytest.raises(PlatformError) as caught:
             client = owned_client(receiver, owner, attempts=3)
-            client.on_request = records.append
             client.get_json("/owned")
         assert caught.value.code == "upstream_unavailable"
         assert caught.value.details == {"surface": "owned", "attempts": 1}
-        assert [record.failure for record in records] == ["unusable_response"]
         assert (receiver.contacts, owner.run.snapshot().consumed_body_bytes) == (1, len(body))
 
 
@@ -527,17 +524,16 @@ def test_expected_transport_and_entry_receipt_failures_have_fixed_public_record(
             Authorization((grant,), Limits(response_bytes=64), "a" * 64), tmp_path
         )
         entry_receipt_fault(owner, monkeypatch, after_commit)
-        result, records = None, []
+        result = None
         with (
             pytest.raises((RequestPolicyError, BaseExceptionGroup, HTTPException)) as outer,
             correlated("policy-test"),
             owner,
         ):
             client = owned_client(receiver, owner, attempts=3)
-            client.on_request = records.append
             result = call("controlled-http", lambda: client.get_json("/owned"))
         snapshot = owner.run.snapshot()
-        assert (len(records), receiver.contacts, snapshot.transport_entries) == (1, 1, entries)
+        assert (receiver.contacts, snapshot.transport_entries) == (1, entries)
         assert (snapshot.active, snapshot.pending_receipts, snapshot.consumed_body_bytes) == (
             active,
             pending,
@@ -611,12 +607,11 @@ def test_owned_transport_error_preserves_caller_and_cleanup_contracts(
         raise OSError("PRIVATE-CLOSE-DETAIL")
 
     with WireReceiver() as receiver:
-        owner, records = owned_run(tmp_path, receiver), []
+        owner = owned_run(tmp_path, receiver)
         monkeypatch.setattr(HTTPConnection, "getresponse", response_then_fail)
         if cleanup:
             monkeypatch.setattr(HTTPConnection, "close", close_then_fail)
         client = owned_client(receiver, owner)
-        client.on_request = records.append
         with pytest.raises(Exception) as caught, owner:
             client.get_json("/owned")
         error = caught.value
@@ -637,7 +632,7 @@ def test_owned_transport_error_preserves_caller_and_cleanup_contracts(
         assert "PRIVATE" not in repr(error) + str(error.details) + caplog.text
         assert "PRIVATE" not in "".join(traceback.format_exception(error))
         snapshot = owner.run.snapshot()
-        assert (len(records), receiver.contacts, snapshot.transport_entries) == (1, 1, 1)
+        assert (receiver.contacts, snapshot.transport_entries) == (1, 1)
         assert (snapshot.active, snapshot.pending_receipts, snapshot.consumed_body_bytes) == (
             0,
             0,

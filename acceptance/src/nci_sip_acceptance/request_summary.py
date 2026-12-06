@@ -7,14 +7,16 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict, get_args
+from typing import TYPE_CHECKING, Literal, TypedDict, get_args
 
 from nci_sip_acceptance.request_authorization import MAX_COUNTER, Limits
 from nci_sip_mcp.errors import RequestPolicyError
-from nci_sip_mcp.validation import SummaryState
 
 if TYPE_CHECKING:
     from nci_sip_acceptance.request_budget import LedgerSnapshot
+
+type SummaryState = Literal["incomplete", "failed", "completed"]
+SCHEMA_VERSION = 2
 
 
 class SummaryLimits(TypedDict):
@@ -47,7 +49,6 @@ class RunSummary(TypedDict):
     limits: SummaryLimits
     reservations: Reservations
     observed: Observed
-    denials: None
     observationComplete: bool
 
 
@@ -109,8 +110,7 @@ def limits_record(limits: Limits) -> SummaryLimits:
 
 def validate_summary(value: object, *, run_id: str, policy_sha256: str) -> RunSummary:
     row = _record(value, tuple(RunSummary.__annotations__))
-    _require(type(row["schemaVersion"]) is int and row["schemaVersion"] == 1)
-    _require(row["denials"] is None)
+    _require(type(row["schemaVersion"]) is int and row["schemaVersion"] == SCHEMA_VERSION)
     complete = row["observationComplete"]
     if type(complete) is not bool:
         raise RequestPolicyError("accounting") from None
@@ -121,7 +121,7 @@ def validate_summary(value: object, *, run_id: str, policy_sha256: str) -> RunSu
     reserved = _record(row["reservations"], tuple(Reservations.__annotations__))
     observed = _record(row["observed"], tuple(Observed.__annotations__))
     result: RunSummary = {
-        "schemaVersion": 1,
+        "schemaVersion": SCHEMA_VERSION,
         "runId": _identity(row["runId"], run_id, 32),
         "policySha256": _identity(row["policySha256"], policy_sha256, 64),
         "state": STATES[state],
@@ -136,7 +136,6 @@ def validate_summary(value: object, *, run_id: str, policy_sha256: str) -> RunSu
             "bodyBytes": _count(observed["bodyBytes"]),
             "peakActive": _count(observed["peakActive"]),
         },
-        "denials": None,
         "observationComplete": complete,
     }
     _relationships(result)
@@ -167,7 +166,7 @@ def _relationships(value: RunSummary) -> None:
 def project(snapshot: LedgerSnapshot, limits: Limits, state: SummaryState) -> RunSummary:
     return validate_summary(
         {
-            "schemaVersion": 1,
+            "schemaVersion": SCHEMA_VERSION,
             "runId": snapshot.run_id,
             "policySha256": snapshot.policy_sha256,
             "state": state,
@@ -182,7 +181,6 @@ def project(snapshot: LedgerSnapshot, limits: Limits, state: SummaryState) -> Ru
                 "bodyBytes": snapshot.consumed_body_bytes,
                 "peakActive": snapshot.peak_active,
             },
-            "denials": None,
             "observationComplete": snapshot.observation_complete,
         },
         run_id=snapshot.run_id,

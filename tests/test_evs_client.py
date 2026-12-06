@@ -144,14 +144,9 @@ class EVSClientTest(unittest.TestCase):
     def test_empty_authoritative_listing_is_one_unusable_attempt(self, urlopen, sleep):
         urlopen.return_value = FakeResponse(b"[]")
         client = self.client()
-        records = []
-        client.http.on_request = records.append
         with self.assertRaises(UpstreamUnavailableError) as raised:
             client.get_terminologies()
         self.assertEqual(raised.exception.details, {"surface": "evs", "status": 200, "attempts": 1})
-        self.assertEqual(
-            [(item.attempt, item.failure) for item in records], [(1, "unusable_response")]
-        )
 
     def client(self, **options):
         client = EVSClient("https://example.invalid/", **options, user_agent=product_user_agent())

@@ -16,7 +16,7 @@ from nci_sip_mcp.bounds import (
 )
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.http_client import RequestRecord, UpstreamRejectedError
+from nci_sip_mcp.http_client import UpstreamRejectedError
 from nci_sip_mcp.invocation import call
 from test_http_client import BufferedPolicy, Reply, ServerTestCase
 
@@ -87,21 +87,44 @@ class ProgressResponse:
 class DeadlineHttpTest(ServerTestCase):
     def setUp(self) -> None:
         self.clock = Clock()
-        self.records: list[RequestRecord] = []
         self.responses: list[ProgressResponse] = []
+        self.advance = 0
         clock_patch = patch("nci_sip_mcp.bounds.monotonic", self.clock.monotonic)
         clock_patch.start()
         self.addCleanup(clock_patch.stop)
+        open_real = http_client._open
+
+        def open_response(request, timeout):
+            try:
+                response = open_real(request, timeout)
+            except HTTPError as error:
+                self.advance_on_close(error.fp)
+                raise
+            self.advance_on_close(response)
+            return response
+
+        open_patch = patch.object(http_client, "_open", open_response)
+        open_patch.start()
+        self.addCleanup(open_patch.stop)
+
+    def advance_on_close(self, response):
+        close_real = response.close
+        closed = False
+
+        def close():
+            nonlocal closed
+            close_real()
+            if not closed:
+                self.clock.advance(self.advance)
+                closed = True
+
+        response.close = close
 
     def observed_client(self, server, *, advance: float = 0, **options):
         client = self.client(server, **options)
         client.sleep = self.clock.sleep
 
-        def record(row: RequestRecord) -> None:
-            self.records.append(row)
-            self.clock.advance(advance)
-
-        client.on_request = record
+        self.advance = advance
         return client
 
     def progress_reads(self, step: float, *, timed_out: bool = False):
@@ -134,7 +157,6 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(raised.exception.code, "upstream_unavailable")
         self.assertEqual(raised.exception.details, {"attempts": 0})
         self.assertEqual(server.seen, [])
-        self.assertEqual(self.records, [])
 
     def test_deadline_precedes_an_empty_shared_request_budget(self):
         """Given expiry and no budget, when requested, then deadline refusal wins."""
@@ -147,7 +169,6 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(result["error"]["details"], {"attempts": 0})
         self.assertEqual(budget.attempts, 0)
         self.assertEqual(server.seen, [])
-        self.assertEqual(self.records, [])
 
     def test_deadline_refusal_does_not_spend_shared_budget_needed_by_followup(self):
         """Given one shared request, when admission expires, then follow-up can enter."""
@@ -167,16 +188,11 @@ class DeadlineHttpTest(ServerTestCase):
                 {"surface": "evs", "attempts": 0},
             )
             self.assertEqual(server.seen, [])
-            self.assertEqual(self.records, [])
             self.assertEqual(budget.attempts, 0)
             with deadline_scope(10):
                 self.assertEqual(client.get_json("/eligible"), {"ok": True})
         self.assertEqual(budget.attempts, 1)
         self.assertEqual([path for path, _ in server.seen], ["/eligible"])
-        self.assertEqual(
-            [(record.attempt, record.failure) for record in self.records],
-            [(1, None)],
-        )
 
     def test_request_budget_refusal_does_not_count_as_an_entered_deadline_attempt(self):
         """Given a budget refusal, when work later enters, then only that send is counted."""
@@ -189,14 +205,12 @@ class DeadlineHttpTest(ServerTestCase):
                 refused.exception.details, {"bound": "requests", "limit": 0, "reached": 0}
             )
             self.assertEqual(server.seen, [])
-            self.assertEqual(self.records, [])
             with budgeted(Budget(requests=1)):
                 self.assertEqual(client.get_json("/eligible"), {"ok": True})
             self.clock.advance(10)
             expired = call("read", lambda: client.get_json("/expired"))
         self.assertEqual(expired["error"]["details"], {"surface": "evs", "attempts": 1})
         self.assertEqual([path for path, _ in server.seen], ["/eligible"])
-        self.assertEqual([(record.attempt, record.failure) for record in self.records], [(1, None)])
 
     def test_backoff_that_cannot_fit_never_sleeps_or_retries(self):
         """Given insufficient time for backoff, retry fails without doing more work."""
@@ -219,10 +233,6 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(result, {"ok": True})
         self.assertEqual(self.clock.waits, [0.25, 0.5])
         self.assertEqual(len(server.seen), 3)
-        self.assertEqual(
-            [(r.attempt, r.status, r.failure) for r in self.records],
-            [(1, 503, "http_status"), (2, 503, "http_status"), (3, 200, None)],
-        )
 
     def test_retry_after_that_cannot_fit_is_never_shortened(self):
         """Given a named wait at or beyond remaining time, no early retry is sent."""
@@ -254,7 +264,6 @@ class DeadlineHttpTest(ServerTestCase):
             client.get_json("/x")
         self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
         self.assertEqual(len(server.seen), 1)
-        self.assertEqual([(r.attempt, r.status) for r in self.records], [(1, 503)])
         self.assertEqual(self.clock.waits, [])
 
     def test_sleep_overrun_is_checked_before_the_next_attempt(self):
@@ -272,7 +281,6 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
         self.assertEqual(self.clock.waits, [0.25])
         self.assertEqual(len(server.seen), 1)
-        self.assertEqual(len(self.records), 1)
 
     def test_final_transient_attempt_expiry_reports_deadline_instead_of_status(self):
         """Given no retries remain, expiry after the actual failure still owns the error."""
@@ -295,10 +303,6 @@ class DeadlineHttpTest(ServerTestCase):
             },
         )
         self.assertEqual([path for path, _ in server.seen], ["/x"])
-        self.assertEqual(
-            [(row.attempt, row.status, row.failure) for row in self.records],
-            [(1, 503, "http_status")],
-        )
         self.assertEqual(self.clock.waits, [])
 
     def test_shared_attempt_total_includes_retries_and_names_the_last_surface(self):
@@ -314,10 +318,6 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(result["error"]["details"], {"surface": "cadsr", "attempts": 3})
         self.assertEqual(result["error"]["correlationId"], "shared-http-deadline")
         self.assertEqual([path for path, _ in server.seen], ["/evs", "/evs", "/cadsr"])
-        self.assertEqual(
-            [(r.surface, r.attempt, r.status) for r in self.records],
-            [("evs", 1, 503), ("evs", 2, 200), ("cadsr", 1, 200)],
-        )
 
     def test_wire_timeout_uses_the_smaller_of_request_timeout_and_remaining_budget(self):
         """Given time already spent, a real successful exchange gets the tighter timeout."""
@@ -373,7 +373,6 @@ class DeadlineHttpTest(ServerTestCase):
                 self.assertEqual(raised.exception.details, {"attempts": 0})
                 self.assertEqual(policy.timeouts, [])
                 self.assertEqual(server.seen, [])
-                self.assertEqual(self.records, [])
 
     def test_expiry_before_uncontrolled_transport_is_a_deadline_refusal(self):
         """Given expiry before an uncontrolled send, when requested, then no transport opens."""
@@ -399,7 +398,6 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(raised.exception.details, {"attempts": 0})
         self.assertEqual(opened, [])
         self.assertEqual(server.seen, [])
-        self.assertEqual(self.records, [])
 
     def test_request_timeout_before_deadline_retains_the_timeout_error_contract(self):
         """Given socket timeouts before call expiry, the caller still receives timeout."""
@@ -412,10 +410,6 @@ class DeadlineHttpTest(ServerTestCase):
             result["error"]["details"], {"surface": "evs", "seconds": 1, "attempts": 2}
         )
         self.assertEqual(len(server.seen), 2)
-        self.assertEqual(
-            [(r.attempt, r.status, r.failure) for r in self.records],
-            [(1, 200, "timeout"), (2, 200, "timeout")],
-        )
         self.assertTrue(all(r.response.closed for r in self.responses))
 
     def test_progress_body_that_fits_returns_all_content_and_closes_response(self):
@@ -443,7 +437,6 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(self.responses[0].chunks, [b"{", b'"'])
         self.assertTrue(self.responses[0].response.closed)
         self.assertEqual(len(server.seen), 1)
-        self.assertEqual([(r.attempt, r.status) for r in self.records], [(1, 200)])
         self.assertEqual(self.clock.waits, [])
 
     def test_deadline_is_checked_after_the_last_body_chunk_before_returning_content(self):
@@ -477,7 +470,6 @@ class DeadlineHttpTest(ServerTestCase):
                 self.assertEqual(self.responses[-1].chunks, [b"{", b'"'])
                 self.assertTrue(self.responses[-1].response.closed)
                 self.assertEqual(len(server.seen), 1)
-                self.assertEqual(self.records[-1].status, status)
                 self.assertEqual(self.clock.waits, [])
 
     def test_http_error_body_within_budget_retains_rejection_detail_and_closes(self):
@@ -509,7 +501,6 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
         self.assertTrue(self.responses[0].response.closed)
         self.assertEqual(len(server.seen), 1)
-        self.assertEqual(self.records[0].status, 404)
         self.assertEqual(self.clock.waits, [])
 
     def test_terminal_error_read_timeout_before_expiry_keeps_status_rejection(self):

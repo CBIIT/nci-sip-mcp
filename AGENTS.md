@@ -390,8 +390,9 @@ cadsr-forms) asks caDSR for an explicit absence signal. No message
 matching or second request. Every other shape, status and operation keeps common X-15 handling.
 
 `http_client.HttpClient` is the one HTTP client. Its `Upstream*` errors reach the invocation
-boundary directly; EVS errors identify only EVS-specific failures. Attempts are counted and reported to
-the `on_request` hook. A credential is a header of one client and goes to that client's origin only;
+boundary directly; EVS errors identify only EVS-specific failures. Attempts are counted in the
+completion audit and reported through structured diagnostics. A credential is a header of one client
+and goes to that client's origin only;
 it is redacted from every message built from what the platform said.
 
 `ncit_index.index.LocalIndex._connect` turns SQLite failures of the database itself (locked,

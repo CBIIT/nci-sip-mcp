@@ -102,8 +102,8 @@ def binding_authorization():
 def test_binding_matches_independent_vector():
     # Oracle: independently authored canonical bytes, checked with OpenSSL and Python;
     # literal SHA256 fda8d4aee60307a163d9623b86d720dedc2b90937703dbae62cbf9cb0c7b4ccf.
-    assert binding_authorization().binding(b"k" * 32).hex() == (
-        "91e318fb3e8245adcda7299d669e5946792d95fba55258f92f776ee4e0642745"
+    assert binding_authorization()._binding().hex() == (
+        "fda8d4aee60307a163d9623b86d720dedc2b90937703dbae62cbf9cb0c7b4ccf"
     )
 
 
@@ -148,15 +148,6 @@ def test_malformed_grants_container_is_terminal(wrap):
     )
 
 
-@pytest.mark.parametrize("key", ["not-bytes", None])
-def test_malformed_binding_key_is_terminal(key):
-    assert refusal(lambda: binding_authorization().binding(key)) == (
-        RequestPolicyError,
-        "Controlled upstream request refused.",
-        None,
-    )
-
-
 def test_valid_authority_is_an_immutable_snapshot():
     headers = [["X-Allowed", "synthetic-value"]]
     grant = RequestGrant("POST", "http://127.0.0.1:9/owned", headers, b"owned-body")
@@ -189,7 +180,7 @@ def test_each_request_field_changes_private_binding(field, value, family):
         declared = ExactRequestFamily(original.grants[0])
         changed = replace(original, families=(replace(declared, request=changed.grants[0]),))
         original = replace(original, families=(declared,))
-    assert changed.binding(b"k" * 32) != original.binding(b"k" * 32)
+    assert changed._binding() != original._binding()
     assert changed.policy_sha256 == original.policy_sha256 == "a" * 64
 
 
@@ -208,7 +199,7 @@ def test_each_request_field_changes_private_binding(field, value, family):
 def test_each_limit_changes_private_binding(field, value):
     original = binding_authorization()
     changed = replace(original, limits=replace(original.limits, **{field: value}))
-    assert changed.binding(b"k" * 32) != original.binding(b"k" * 32)
+    assert changed._binding() != original._binding()
 
 
 def test_public_identity_and_header_canonicalization_are_separate():
@@ -220,7 +211,7 @@ def test_public_identity_and_header_canonicalization_are_separate():
             ["authorization", "Bearer synthetic"],
         ],
     )
-    assert replace(original, grants=[reordered]).binding(b"k" * 32) == original.binding(b"k" * 32)
+    assert replace(original, grants=[reordered])._binding() == original._binding()
     secret_changed = replace(
         original,
         grants=[
@@ -233,11 +224,9 @@ def test_public_identity_and_header_canonicalization_are_separate():
             )
         ],
     )
-    assert secret_changed.binding(b"k" * 32) != original.binding(b"k" * 32)
+    assert secret_changed._binding() != original._binding()
     assert secret_changed.policy_sha256 == "a" * 64
-    assert replace(original, policy_sha256="b" * 64).binding(b"k" * 32) != original.binding(
-        b"k" * 32
-    )
+    assert replace(original, policy_sha256="b" * 64)._binding() != original._binding()
 
 
 @pytest.mark.parametrize(
@@ -436,11 +425,6 @@ def test_grant_repr_omits_private_fields(private_value):
     assert private_value not in repr(grant)
 
 
-def test_private_binding_depends_on_supplied_key():
-    authorization = binding_authorization()
-    assert authorization.binding(b"k" * 32) != authorization.binding(b"z" * 32)
-
-
 @pytest.mark.parametrize("name", ["\u212aey", "bad:name", "\u03b1lpha"])
 def test_original_header_name_grammar_is_terminal(name):
     assert refusal(
@@ -496,7 +480,7 @@ def test_https_default_destination_preserves_exact_private_request_identity():
     assert grant.url == implicit_url
     authority = Authorization((grant,), Limits(), "a" * 64)
     explicit = replace(authority, grants=(replace(grant, url=explicit_url),))
-    assert authority.binding(b"k" * 32) != explicit.binding(b"k" * 32)
+    assert authority._binding() != explicit._binding()
 
 
 def extended_grant():
@@ -535,7 +519,7 @@ def extended_authorization():
             id="limits-admission",
         ),
         pytest.param(
-            lambda: extended_authorization().binding(b"k" * 32),
+            lambda: extended_authorization()._binding(),
             id="authorization-binding",
         ),
     ],
@@ -601,10 +585,10 @@ def test_binding_uses_scalar_values_without_dataclass_attachments(field, wrap, f
         original = replace(original, families=(ExactRequestFamily(original.grants[0]),))
         changed = replace(changed, families=(ExactRequestFamily(changed.grants[0]),))
     try:
-        result = changed.binding(b"k" * 32)
+        result = changed._binding()
     except (RequestPolicyError, TypeError, ValueError) as error:
         result = type(error), str(error)
-    assert result == original.binding(b"k" * 32)
+    assert result == original._binding()
 
 
 def finite_family_authorization(concept):
@@ -731,8 +715,8 @@ def test_family_constructor_refuses_unsupported_shapes_without_consuming(kind):
 @pytest.mark.parametrize(
     "concept,expected",
     [
-        (False, "79a7058f12fd4e3f2d21effee77af53628a664c92c4281bf32776738defa204d"),
-        (True, "b5e801da90dbc8905782eb14d26f003e902a93785c4a77daaeb272ec3453a0c4"),
+        (False, "a8aa4d05deba1f20a1248bcb56c770041c61e0abc27da17d04d2e9656ea4d732"),
+        (True, "9559e33f804ea51b3e755535fec3546e37329eb14527080b4bf77f38e9feac16"),
     ],
 )
 @pytest.mark.parametrize("field", [None, "method", "url", "headers", "credential_origin"])
@@ -748,7 +732,7 @@ def test_family_scalar_binding_matches_independent_vector(concept, expected, fie
         family = replace(family, request=replace(family.request, **{field: value}))
     changed = replace(original, families=(family,))
     try:
-        result = changed.binding(b"k" * 32).hex()
+        result = changed._binding().hex()
     except (RequestPolicyError, TypeError, ValueError) as error:
         result = type(error), str(error)
     # Literal canonical records independently checked with OpenSSL; no serializer oracle.
@@ -768,7 +752,7 @@ def test_family_scalar_binding_matches_independent_vector(concept, expected, fie
 def test_each_concept_family_authority_field_changes_binding(field, value):
     original = finite_family_authorization(True)
     changed = replace(original, families=(replace(original.families[0], **{field: value}),))
-    assert changed.binding(b"k" * 32) != original.binding(b"k" * 32)
+    assert changed._binding() != original._binding()
 
 
 @pytest.mark.parametrize(

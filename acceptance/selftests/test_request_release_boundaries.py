@@ -348,7 +348,7 @@ def test_invalid_discovery_spends_cost_without_binding(tmp_path, rows):
 def test_repeated_selection_retains_first_binding_and_all_costs(tmp_path, conflict):
     second = {**ROW, "version": "26.09f", "terminologyVersion": "ncit_26.09f"} if conflict else ROW
     with scenario(tmp_path, [[ROW], [second]]) as (receiver, policy, owner):
-        original = policy.authorization.binding(b"synthetic-comparison-key")
+        original = policy.authorization._binding()
         descriptor = owner.run.descriptor.to_record()
 
         def repeat():
@@ -362,7 +362,7 @@ def test_repeated_selection_retains_first_binding_and_all_costs(tmp_path, confli
         else:
             assert result is True and owner.snapshot()["state"] == "completed"
         assert bindings(owner) == [("ncit", "monthly", "26.09d", "ncit_26.09e")]
-        assert policy.authorization.binding(b"synthetic-comparison-key") == original
+        assert policy.authorization._binding() == original
         assert owner.run.descriptor.to_record() == descriptor
         snapshot = owner.run.snapshot()
         assert (snapshot.logical, snapshot.attempts, snapshot.transport_entries) == (2, 2, 2)
@@ -583,7 +583,7 @@ def test_nonfinite_altered_ledger_preserves_initiating_and_cleanup_refusals(tmp_
             connection.executescript("""
                 ALTER TABLE release_bindings RENAME TO original_bindings;
                 CREATE TABLE release_bindings AS
-                    SELECT terminology,channel,CAST(version AS REAL) AS version,pinned,mac
+                    SELECT terminology,channel,CAST(version AS REAL) AS version,pinned,binding
                     FROM original_bindings;
                 UPDATE release_bindings SET version=1e999 WHERE channel='monthly';
             """)

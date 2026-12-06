@@ -1,4 +1,4 @@
-"""Real attached children inherit the copied source and authenticated run selection."""
+"""Real attached children inherit the copied source and checked run selection."""
 
 import json
 import subprocess
@@ -80,7 +80,7 @@ def test_attached_child_cannot_select_but_can_read_committed_release(tmp_path, m
             resources.callback(child.stdout.close)
             resources.callback(child.stderr.close)
             resources.callback(stop_child, child, seconds=1)
-            owner.register_child(child, participant="owned-worker", role="worker")
+            owner.run.authorize_participant("owned-worker")
             output, errors = child.communicate(b"x", timeout=5)
             report = json.loads(output)
             assert child.returncode == 0 and errors == b""

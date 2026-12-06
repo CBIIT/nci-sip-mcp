@@ -101,11 +101,15 @@ def _publish(record: Observation, node: pytest.Item) -> None:
                 node.user_properties[index] = (PROPERTY, json.dumps(record))
 
 
-class Attempt(TypedDict):
-    elapsed_seconds: float
-    function: NotRequired[str]
-    line: NotRequired[int]
-    statement: NotRequired[str]
+Attempt = TypedDict(  # noqa: UP013 - Serialized-only keys must not need a tool-setting exception.
+    "Attempt",
+    {
+        "elapsed_seconds": float,
+        "function": NotRequired[str],
+        "line": NotRequired[int],
+        "statement": NotRequired[str],
+    },
+)
 
 
 def _attempt(error: RequestPolicyError, elapsed: float) -> Attempt:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 import math
 import os
@@ -29,7 +28,7 @@ from nci_sip_acceptance.request_authorization import (
 from nci_sip_acceptance.request_summary import read_summary
 from nci_sip_mcp.errors import RequestPolicyError
 from nci_sip_mcp.request_policy import TransportStart
-from nci_sip_mcp.validation import LedgerState, PolicyReason
+from nci_sip_mcp.validation import PolicyReason
 
 if TYPE_CHECKING:
     from nci_sip_mcp.release import ReleaseContext
@@ -43,7 +42,8 @@ if TYPE_CHECKING:
 # heartbeat age on loaded CI before changing the cap. The SQLite busy timeout is
 # not a transaction or wall-clock deadline.
 BUSY_SECONDS = 2.0
-KEY_BYTES = 32
+type LedgerState = Literal["created", "open", "closed", "failed"]
+LEDGER_VERSION = 2
 # Refuse when the last heartbeat is more than two seconds old at the freshness check.
 STALE_SECONDS = 2.0
 STATES: dict[str, LedgerState] = {value: value for value in get_args(LedgerState.__value__)}
@@ -225,24 +225,21 @@ class ControlledRun:
             descriptor = RunDescriptor(directory.name, authorization.policy_sha256, directory)
             run = cls(descriptor, authorization, "controller")
             run._owner = True
-            key = os.urandom(KEY_BYTES)
-            with (directory / "key").open("xb") as stream:
-                os.chmod(stream.name, 0o600)
-                stream.write(key)
-            run._initialize(key)
+            run._initialize()
             return run
         except OSError, sqlite3.Error, OverflowError, ValueError:
             raise RequestPolicyError("accounting") from None
 
-    def _binding(self, key: bytes, started: float, supervised: int = 0) -> bytes:
+    def _binding(self, started: float, supervised: int = 0) -> bytes:
         # Bind the recorded monotonic origin as well as the complete private authorization.
         identity = json.dumps(
             [self.descriptor.run_id, started, supervised], separators=(",", ":")
         ).encode()
-        return hmac.digest(key, self.authorization.binding(key) + identity, hashlib.sha256)
+        return hashlib.sha256(self.authorization._binding() + identity).digest()
 
-    def _initialize(self, key: bytes) -> None:
+    def _initialize(self) -> None:
         with closing(sqlite3.connect(self.directory / "ledger.sqlite")) as connection, connection:
+            connection.execute(f"PRAGMA user_version={LEDGER_VERSION}")
             connection.executescript("""
                 CREATE TABLE run (
                     id TEXT, policy TEXT, binding BLOB, started REAL, state TEXT,
@@ -251,7 +248,7 @@ class ControlledRun:
                 ) STRICT;
                 CREATE TABLE workers (name TEXT PRIMARY KEY) STRICT;
                 CREATE TABLE release_bindings (
-                    terminology TEXT, channel TEXT, version TEXT, pinned TEXT, mac BLOB,
+                    terminology TEXT, channel TEXT, version TEXT, pinned TEXT, binding BLOB,
                     PRIMARY KEY (terminology, channel)
                 ) STRICT;
                 CREATE TABLE supervision (enabled INTEGER, heartbeat REAL) STRICT;
@@ -270,7 +267,7 @@ class ControlledRun:
                 (
                     self.descriptor.run_id,
                     self.descriptor.policy_sha256,
-                    self._binding(key, self.started),
+                    self._binding(self.started),
                     self.started,
                 ),
             )
@@ -281,7 +278,7 @@ class ControlledRun:
                     (
                         terminology,
                         channel,
-                        self._release_mac((terminology, channel, None, None), key),
+                        self._release_binding((terminology, channel, None, None)),
                     ),
                 )
         os.chmod(self.directory / "ledger.sqlite", 0o600)
@@ -299,16 +296,15 @@ class ControlledRun:
 
     def _identity(self, connection: sqlite3.Connection) -> None:
         # Attachments never upgrade a private ledger created with an older entry contract.
+        if connection.execute("PRAGMA user_version").fetchone()[0] != LEDGER_VERSION:
+            self._deny("accounting")
         connection.execute("SELECT entry_pending FROM leases LIMIT 0")
         rows = connection.execute("SELECT * FROM run LIMIT 2").fetchall()
         if len(rows) != 1:
             self._deny("accounting")
         row = rows[0]
-        key = self._key()
         started = float(row["started"])
-        if not math.isfinite(started) or not math.isfinite(
-            started + self.authorization.limits.seconds
-        ):
+        if not math.isfinite(started + self.authorization.limits.seconds):
             self._deny("authorization")
         identity = (row["id"], row["policy"], self.descriptor.policy_sha256)
         expected = (
@@ -319,7 +315,7 @@ class ControlledRun:
         if identity != expected:
             self._deny("authorization")
         supervised, _heartbeat = self._supervision(connection)
-        if not hmac.compare_digest(row["binding"], self._binding(key, started, supervised)):
+        if row["binding"] != self._binding(started, supervised):
             self._deny("authorization")
         if (
             connection.execute(
@@ -338,11 +334,11 @@ class ControlledRun:
             for channel in target.channels
         }
 
-    def _release_mac(self, fields: tuple[object, ...], key: bytes) -> bytes:
+    def _release_binding(self, fields: tuple[object, ...]) -> bytes:
         encoded = json.dumps(fields, separators=(",", ":"), allow_nan=False).encode()
-        return hmac.digest(
-            key, b"release-selection\0" + self._binding(key, self.started) + encoded, hashlib.sha256
-        )
+        return hashlib.sha256(
+            b"release-selection\0" + self._binding(self.started) + encoded
+        ).digest()
 
     def _verify_releases(self, connection: sqlite3.Connection) -> None:
         expected = self._release_keys()
@@ -354,10 +350,9 @@ class ControlledRun:
             or {(row["terminology"], row["channel"]) for row in rows} != expected
         ):
             self._deny("authorization")
-        key = self._key()
         for row in rows:
             fields = (row["terminology"], row["channel"], row["version"], row["pinned"])
-            if not hmac.compare_digest(row["mac"], self._release_mac(fields, key)):
+            if row["binding"] != self._release_binding(fields):
                 self._deny("authorization")
 
     def _commit_release(self, selection: ReleaseContext) -> None:
@@ -379,9 +374,9 @@ class ControlledRun:
                     self._deny("authorization")
                 return
             connection.execute(
-                "UPDATE release_bindings SET version=?,pinned=?,mac=? "
+                "UPDATE release_bindings SET version=?,pinned=?,binding=? "
                 "WHERE terminology=? AND channel=?",
-                (*fields[2:], self._release_mac(fields, self._key()), *fields[:2]),
+                (*fields[2:], self._release_binding(fields), *fields[:2]),
             )
 
     def _require_release(
@@ -398,13 +393,6 @@ class ControlledRun:
             if row is not None and row["pinned"] == pinned:
                 return
         self._deny("authorization")
-
-    def _key(self) -> bytes:
-        with (self.directory / "key").open("rb") as stream:
-            key = stream.read(KEY_BYTES + 1)
-        if len(key) != KEY_BYTES:
-            self._deny("authorization")
-        return key
 
     @contextmanager
     def _connection(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
@@ -610,9 +598,7 @@ class ControlledRun:
             if not self._owner or enabled or state != "created" or self._failure() is not None:
                 self._deny("authorization")
             connection.execute("UPDATE supervision SET enabled=1,heartbeat=?", (_clock(),))
-            connection.execute(
-                "UPDATE run SET binding=?", (self._binding(self._key(), self.started, 1),)
-            )
+            connection.execute("UPDATE run SET binding=?", (self._binding(self.started, 1),))
 
     def heartbeat(self) -> None:
         with self._connection() as connection:
@@ -635,25 +621,6 @@ class ControlledRun:
             if not enabled or state != "created" or self._failure() is not None:
                 raise RequestPolicyError("authorization")
             self._fresh(connection, _clock())
-
-    def participant_pending(self, participant: str) -> bool:
-        _participant(participant)
-        with self._connection(write=False) as connection:
-            if (
-                not self._owner
-                or connection.execute(
-                    "SELECT name FROM workers WHERE name=?", (participant,)
-                ).fetchone()
-                is None
-            ):
-                self._deny("authorization")
-            return (
-                connection.execute(
-                    "SELECT id FROM leases WHERE participant=? AND retired=0 LIMIT 1",
-                    (participant,),
-                ).fetchone()
-                is not None
-            )
 
     def open(self) -> None:
         with self._connection() as connection:
@@ -959,15 +926,6 @@ class AttemptLease:
             connection.execute(
                 "UPDATE leases SET entered=1,entry_pending=0 WHERE id=?", (self.lease_id,)
             )
-            connection.execute("UPDATE run SET entered=entered+1")
-
-    def entered(self) -> None:
-        with self.run._connection() as connection:
-            self.run._guard(connection)
-            row = self._row(connection)
-            if row["entered"] or row["entry_pending"]:
-                self.run._deny("accounting")
-            connection.execute("UPDATE leases SET entered=1 WHERE id=?", (self.lease_id,))
             connection.execute("UPDATE run SET entered=entered+1")
 
     def read(self, reader: Callable[[int], bytes], maximum: int) -> bytes:

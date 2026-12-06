@@ -439,18 +439,15 @@ class AuditHttpTest(ServerTestCase):
             )
         )
 
-    def test_retries_count_actual_requests_preserve_the_observer_and_share_correlation(self):
+    def test_retries_count_actual_requests_and_share_correlation(self):
         server = self.serve(Reply(503), Reply(429, headers={"Retry-After": "0"}))
         client = self.client(server)
-        observed = []
-        client.on_request = observed.append
         with captured() as stream, audited("lookup", {}, {}, (), "http-correlation") as record:
             record.result = client.get_json("/x")
 
         (result,) = records(stream)
         self.assertEqual(result["outboundRequests"], len(server.seen))
         self.assertEqual(result["outboundRequests"], 3)
-        self.assertEqual(len(observed), 3)
         self.assertEqual(
             {headers["x-correlation-id"] for _, headers in server.seen}, {"http-correlation"}
         )
