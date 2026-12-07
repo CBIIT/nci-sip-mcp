@@ -60,6 +60,13 @@ RELEASE_COMMANDS = [["release", s] for s in ("create", "view", "download", "edit
 if argv[0] != "api" and argv[:2] not in RELEASE_COMMANDS:
     sys.exit(99)
 if argv[:2] == ["release", "view"]:
+    failures = json.loads(os.environ.get("FAKE_GH_VIEW_FAILURES", "[]"))
+    with open(os.environ["FAKE_GH_LOG"], encoding="utf-8") as log:
+        attempt = sum(json.loads(line)["argv"][:2] == ["release", "view"] for line in log)
+    if attempt <= len(failures):
+        failure = failures[attempt - 1]
+        sys.stderr.write(failure["stderr"])
+        sys.exit(failure["status"])
     print(os.environ["FAKE_GH_VIEW"])
 elif argv[:2] == ["release", "download"]:
     if os.environ.get("FAKE_GH_DOWNLOAD") == "fail":
@@ -1180,6 +1187,53 @@ class PublishTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(message, result.stderr)
                 self.assertNotIn("edit", [c[1] for c in self.release_calls(project)])
+
+    def test_a_failed_release_read_is_retried_once_before_publishing_the_bound_draft(self):
+        # Given one failed read and then a valid bound draft, publish recovers without
+        # repeating the final edit or weakening the existing publication bindings.
+        project = self.draft()
+        project.env["FAKE_GH_VIEW_FAILURES"] = json.dumps(
+            [{"status": 1, "stderr": "HTTP 502: temporary gateway failure"}]
+        )
+        result = self.publish(project)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(
+            [c[1] for c in self.release_calls(project)], ["view", "view", "download", "edit"]
+        )
+
+    def test_two_failed_release_reads_report_redacted_causes_without_download_or_edit(self):
+        # Given two failed reads, the CLI preserves both causes without credential text;
+        # a third attempt would succeed, so this also proves the retry is bounded.
+        project = self.draft()
+        credentials = {
+            "GH_TOKEN": "synthetic-gh-credential",
+            "GITHUB_TOKEN": "synthetic-github-credential",
+            "GH_ENTERPRISE_TOKEN": "synthetic-enterprise-credential",
+            "GITHUB_ENTERPRISE_TOKEN": "synthetic-github-enterprise-credential",
+        }
+        project.env.update(credentials)
+        tokens = " ".join(
+            [*credentials.values(), "ghp_" + "synthetic", "github_pat_" + "synthetic"]
+        )
+        project.env["FAKE_GH_VIEW_FAILURES"] = json.dumps(
+            [
+                {"status": 1, "stderr": "HTTP 502: temporary gateway failure\n"},
+                {"status": 4, "stderr": "HTTP 401: " + tokens + "\n"},
+            ]
+        )
+        result = self.publish(project)
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (
+                1,
+                "",
+                "release notes: gh release view failed for v0.2.0 in example/scratch after "
+                "2 attempts: exit 1: HTTP 502: temporary gateway failure; exit 4: HTTP 401: "
+                + " ".join(["[redacted]"] * 6)
+                + "\n",
+            ),
+        )
+        self.assertEqual([c[1] for c in self.release_calls(project)], ["view", "view"])
 
     def test_non_string_body_is_refused_before_download_or_publish(self):
         """A body that merely contains the container line as a list member is not a body."""
