@@ -242,6 +242,19 @@ class MutationOperatorsTest(unittest.TestCase):
                 setattr(node, field, 1)
                 self.assertEqual(fingerprint_dump(node), expected[:-1] + ", is_lazy=1)")
 
+    def test_non_import_ast_fields_are_not_treated_as_eager_import_defaults(self):
+        # A future AST node may reuse an import field name. Only import statements
+        # have the eager default whose absence on older parsers should normalize away.
+        class FutureNode(ast.AST):
+            _fields = ("is_lazy",)
+
+        field = "is_lazy"
+        node = FutureNode()
+        setattr(node, field, 0)
+        self.assertEqual(fingerprint_dump(node), "FutureNode(is_lazy=0)")
+        setattr(node, field, 1)
+        self.assertEqual(fingerprint_dump(node), "FutureNode(is_lazy=1)")
+
     def test_recorded_allowlist_rejects_changed_source_site_and_operator(self):
         entry = {**RECORDED_WAIT_KEY, "reason": "Recorded 3.14 key."}
         with tempfile.TemporaryDirectory() as temporary:
