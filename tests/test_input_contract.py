@@ -277,6 +277,31 @@ class InputContractTest(ServerFixture):
         self.assertFalse(failed)
         self.assertEqual(current["identifier"], "R1")
 
+    def test_non_object_registry_responses_cannot_claim_a_served_field_was_withheld(self):
+        # Membership in a list or string is not presence of upstream registry metadata.
+        self.settings = replace(self.settings, cadsr_base_url="https://example.invalid")
+        self.context.settings = self.settings
+        self.context.cadsr = CaDSRClient(self.settings, user_agent=product_user_agent())
+        listing = {
+            "registryReleases": [
+                {"identifier": "R1", "generatedAt": "2026-07-01T22:19", "latest": True}
+            ]
+        }
+        for body in (["registryRelease"], "registryRelease", None, 42):
+            responses = [
+                FakeResponse(json.dumps(listing).encode()),
+                FakeResponse(json.dumps(body).encode()),
+            ]
+            with (
+                self.subTest(body=body),
+                patch("nci_sip_mcp.http_client._open", side_effect=responses),
+            ):
+                failed, result = self.call("get_data_element", publicId="123", registryRelease="R1")
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "release_mismatch")
+                self.assertEqual(result["error"]["details"], {"requested": "R1", "source": "cadsr"})
+                self.assertIn("resolve_registry_release", result["error"]["message"])
+
     def test_retry_details_preserve_verified_server_guidance(self):
         key = "synthetic:licence/key"
         encoded = quote(key, safe="")
@@ -588,6 +613,7 @@ class InputContractTest(ServerFixture):
                 self.assertIn("withheld", schema.get("properties", {}))
                 marker = schema["properties"]["withheld"]
                 self.assertEqual(marker["type"], "array")
+                self.assertEqual(marker["items"].get("type"), "string")
                 self.assertEqual(
                     set(marker["items"]["enum"]),
                     {
