@@ -93,7 +93,7 @@ def _ground_hops(
         "permissibleValues": [seam._value_use(row, provenance) for row in values],
     }
     if commons is not None:
-        require_operation("resolve_stored_value", {"commons": commons})
+        # ground_value preflighted the fixed request grants; stored producers recheck expiry.
         if commons == "GDC":
             rows, source, origin = seam.gdc_maps(context, selected, code)
             hops["storedValues"] = seam.gdc_values(rows[: seam.MAX_RESULTS + 1], source, origin)
