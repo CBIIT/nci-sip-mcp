@@ -9,7 +9,7 @@ from unittest.mock import patch
 from mcp.client import Client
 from mcp.shared.exceptions import MCPError
 
-from fakes import cde_response, cde_row, concept, primary_element
+from fakes import cde_response, cde_row, concept, gdc_map, primary_element
 from nci_sip_mcp import cadsr_content, cadsr_matching, seam, workflows
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.errors import PlatformError, correlated
@@ -27,7 +27,6 @@ from nci_sip_mcp.server import create_mcp
 from test_evs_client import FakeResponse
 from test_index import normalized
 from test_release_selection import initialize_http
-from test_seam import gdc_map
 from test_server import ServerFixture, pinned
 from test_transport import concept_response, http_app
 from test_transport import result as http_result
@@ -568,15 +567,15 @@ class CompoundPermissionTest(WorkflowFixture):
         self.assertEqual(result["error"]["code"], "permission_denied")
         self.assertEqual(requested, ["Q"])
 
-    def test_expiry_between_gdc_pages_stops_grounding_without_partial_content(self):
+    def test_expiry_between_mapset_and_exact_maps_stops_grounding_without_partial_content(self):
         now = time()
         requested = []
 
-        def maps(code, offset):
+        def mapset(selected):
             nonlocal now
-            requested.append((code, offset))
+            requested.append("mapset")
             now += 120
-            return [gdc_map(code)], 2
+            return {"code": "NCIt_Maps_To_GDC", "version": "26.06e"}
 
         with (
             authority_scope(
@@ -592,14 +591,15 @@ class CompoundPermissionTest(WorkflowFixture):
                 self.evs,
                 "get_gdc_mapset",
                 create=True,
-                return_value={"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
+                side_effect=mapset,
             ),
-            patch.object(self.evs, "get_gdc_maps", create=True, side_effect=maps),
+            patch.object(self.evs, "get_gdc_maps", create=True, return_value=[gdc_map()]) as maps,
         ):
             result = self.call(conceptCode="C1", commons="GDC")
         self.assertEqual(set(result), {"error"})
         self.assertEqual(result["error"]["code"], "permission_denied")
-        self.assertEqual(requested, [("C1", 0)])
+        self.assertEqual(requested, ["mapset"])
+        self.assertEqual(maps.call_count, 0)
 
     def test_reused_producers_deny_before_direct_client_access(self):
         actions = [

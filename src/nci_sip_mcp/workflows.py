@@ -93,7 +93,15 @@ def _ground_hops(
         "permissibleValues": [seam._value_use(row, provenance) for row in values],
     }
     if commons is not None:
-        hops["storedValues"] = _stored_hop(context, selected, code, commons)
+        require_operation("resolve_stored_value", {"commons": commons})
+        if commons == "GDC":
+            rows, source, origin = seam.gdc_maps(context, selected, code)
+            hops["storedValues"] = seam.gdc_values(rows[: seam.MAX_RESULTS + 1], source, origin)
+            provenance = provenance | {"upstream": provenance["upstream"] | {"gdc": origin}}
+        else:
+            hops["storedValues"] = seam._crosswalk(context, selected, code, commons, None)[
+                "storedValues"
+            ]
     return _bounded_hops(hops, provenance)
 
 
@@ -106,30 +114,6 @@ def _bounded_hops(
         result[name], cuts[name] = _hop(rows)
     cut = next((record for record in cuts.values() if record["occurred"]), None)
     result["truncation"] = (cut | {"perHop": cuts}) if cut else {"occurred": False}
-    return result
-
-
-def _stored_hop(
-    context: Context, selected: ReleaseContext, code: str, commons: str
-) -> list[dict[str, Any]]:
-    require_operation("resolve_stored_value", {"commons": commons})
-    if commons != "GDC":
-        return seam._crosswalk(context, selected, code, commons, None)["storedValues"]
-    return _gdc_hop(context, selected, code)
-
-
-def _gdc_hop(context: Context, selected: ReleaseContext, code: str) -> list[dict[str, Any]]:
-    require("resolve_stored_value")
-    source, provenance = seam.gdc_provenance(context, selected)
-    result: list[dict[str, Any]] = []
-    for rows, _ in seam.gdc_pages(context, code):
-        result.extend(
-            seam.gdc_values(rows, code, source, provenance, redact=context.evs.http._redact)
-        )
-        if len(result) > seam.MAX_RESULTS:
-            return result[: seam.MAX_RESULTS + 1]
-        # Checked again before the generator fetches the next page.
-        require("resolve_stored_value")
     return result
 
 
@@ -178,6 +162,8 @@ def ground_value(
     Returns the concept, dataElements, permissibleValues and, with commons, storedValues; every
     joined record names both content states. Each hop holds at most 1000 results; a cut reports
     a full perHop truncation record and never cuts another hop.
+    GDC values come from the exact pinned concept maps plus a separately verified map-set
+    identity; their request origins remain present even when the stored-value hop is empty.
 
     not_found when text matches no concept (try other text or a conceptCode); invalid_request
     unless exactly one of the two is given; capability_unavailable for a published registry pin

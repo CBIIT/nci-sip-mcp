@@ -25,6 +25,27 @@ from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 from nci_sip_mcp.traffic_identity import product_user_agent
 
+NCIT = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
+
+
+def element(identifier, version="1"):
+    return {
+        "id": str(identifier),
+        "version": version,
+        "name": f"Element {identifier}",
+        "roles": "objectClass|http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2F"
+        "Thesaurus.owl%23C1|0",
+    }
+
+
+def gdc_map(code="C1"):
+    return {
+        "targetTerminology": "GDC",
+        "targetCode": "diagnosis",
+        "targetName": f"Stored {code}",
+        "type": "Maps_To",
+    }
+
 
 def bootstrap_roots():
     root = Path(__file__).resolve().parents[1]

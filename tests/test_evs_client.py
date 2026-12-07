@@ -91,7 +91,7 @@ class EVSClientTest(unittest.TestCase):
                     )
                     self.assertNotIn(key, str(raised.exception))
 
-    def test_gdc_mapset_and_page_use_the_api_paths_and_verify_release(self, urlopen, sleep):
+    def test_gdc_mapset_and_exact_maps_use_the_real_pinned_paths(self, urlopen, sleep):
         client = self.client()
         urlopen.return_value = FakeResponse(b'{"code":"NCIt_Maps_To_GDC","version":"26.06e"}')
         self.assertEqual(client.get_gdc_mapset(release())["version"], "26.06e")
@@ -99,41 +99,25 @@ class EVSClientTest(unittest.TestCase):
             urlsplit(urlopen.call_args.args[0].full_url).path,
             "/api/v1/mapset/NCIt_Maps_To_GDC",
         )
-        urlopen.return_value = FakeResponse(b'{"total":0}')
-        self.assertEqual(client.get_gdc_maps("C4817"), ([], 0))
-        self.assertTrue(
-            urlopen.call_args.args[0].full_url.endswith(
-                "/api/v1/mapset/NCIt_Maps_To_GDC/maps?term=C4817&fromRecord=0&pageSize=10"
-            )
+        urlopen.return_value = FakeResponse(b"[]")
+        self.assertEqual(client.get_gdc_maps("C4817", release()), [])
+        self.assertEqual(
+            urlopen.call_args.args[0].full_url,
+            client.uri("/api/v1/concept/ncit_26.06e/C4817/maps"),
         )
 
-    def test_gdc_missing_identity_and_incomplete_pages_fail_closed(self, urlopen, sleep):
+    def test_gdc_missing_identity_and_malformed_map_arrays_fail_closed(self, urlopen, sleep):
         client = self.client()
         for payload in ([], {}, {"code": "other", "version": "26.06e"}):
             with self.subTest(payload=payload):
                 urlopen.return_value = FakeResponse(json.dumps(payload).encode())
                 with self.assertRaises(EVSResponseError):
                     client.get_gdc_mapset(release())
-        for payload in (
-            {},
-            [],
-            {"maps": [], "total": True},
-            {"maps": [], "total": -1},
-            {"maps": [], "total": 1},
-            {"maps": ["bad"], "total": 1},
-        ):
+        for payload in ({}, None, {"maps": []}, ["bad"], [None]):
             with self.subTest(payload=payload):
                 urlopen.return_value = FakeResponse(json.dumps(payload).encode())
                 with self.assertRaises(EVSResponseError):
-                    client.get_gdc_maps("C4817")
-
-    def test_gdc_offset_beyond_total_is_an_empty_page(self, urlopen, sleep):
-        urlopen.return_value = FakeResponse(b'{"maps":[],"total":3}')
-        self.assertEqual(self.client().get_gdc_maps("C4817", offset=10), ([], 3))
-        self.assertEqual(
-            urlsplit(urlopen.call_args.args[0].full_url).query,
-            "term=C4817&fromRecord=10&pageSize=10",
-        )
+                    client.get_gdc_maps("C4817", release())
 
     def test_filtered_empty_terminology_queries_remain_empty(self, urlopen, sleep):
         urlopen.return_value = FakeResponse(b"[]")

@@ -6,11 +6,10 @@ from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 
-from fakes import FakeSSIS, primary_element
+from fakes import NCIT, FakeSSIS, element, gdc_map, primary_element
 from nci_sip_mcp.cli import build_parser
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_seam import NCIT, element, gdc_map
 from test_server import ServerFixture
 
 
@@ -308,7 +307,7 @@ class CrossDomainRecordSchemaTest(ServerFixture):
             side_effect=[
                 self.evs.get_terminologies(),
                 {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
-                {"total": 1, "maps": [gdc_map("C3262")]},
+                [gdc_map("C3262")],
             ],
         ):
             validator, data = self.validated(

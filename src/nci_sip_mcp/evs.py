@@ -307,20 +307,10 @@ class EVSClient:
         verify_release([data], release.version, redact=self.http._redact)
         return data
 
-    def get_gdc_maps(self, code: str, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
-        """Read one ten-row term-search page; callers must filter exact source codes."""
-        data = self._get_existing(
-            "/api/v1/mapset/NCIt_Maps_To_GDC/maps",
-            {"term": code, "fromRecord": offset, "pageSize": 10},
-        )
-        if not isinstance(data, dict):
-            raise EVSResponseError("EVS returned a malformed GDC mapping page")
-        total = data.get("total")
-        # The recorded no-match answer omits maps and explicitly declares total zero.
-        rows = _object_list(data.get("maps", [] if total == 0 else None), "GDC maps")
-        if type(total) is not int or total < 0 or len(rows) != min(10, max(0, total - offset)):
-            raise EVSResponseError("EVS returned an incomplete GDC mapping page")
-        return rows, total
+    def get_gdc_maps(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
+        """Read the exact pinned concept's map array; the seam selects GDC target rows."""
+        path = concept_path(release.pinned_terminology, code) + "/maps"
+        return _object_list(self._get_existing(path), "concept maps")
 
     def _get_json(
         self,

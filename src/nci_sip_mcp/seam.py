@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from typing import Annotated, Any, NoReturn
 
@@ -16,7 +15,7 @@ from .caching import select_cache_hint
 from .cadsr import EXPORT_FOLDER, export_state
 from .context import Context
 from .errors import InputValidationError, PlatformError
-from .evs import verify_release
+from .evs import concept_path
 from .models import (
     attribution_of,
     live_provenance,
@@ -527,49 +526,43 @@ def _stored_options(code: str, commons: str, identifier: str | None) -> None:
             )
 
 
-def gdc_pages(context: Context, code: str) -> Iterator[tuple[list[dict[str, Any]], int]]:
-    """The GDC mapping pages of a code with their total; a total that moves is an upstream fault."""
-    offset, total = 0, None
-    while total is None or offset < total:
-        rows, current_total = context.evs.get_gdc_maps(code, offset)
-        if total is not None and current_total != total:
-            _malformed("changing GDC mapping total", "evs")
-        total = current_total
-        offset += len(rows)
-        yield rows, total
-
-
-def _gdc_rows(context: Context, code: str) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for page, total in gdc_pages(context, code):
-        rows.extend(page)
-        if total > MAX_RESULTS:
-            raise PlatformError(
-                "bound_exceeded",
-                "GDC search exceeds the result bound. Ask the provider for an exact-code query.",
-                bound="results",
-                limit=MAX_RESULTS,
-                reached=len(rows),
-            )
-    return rows
+def gdc_maps(
+    context: Context, selected: ReleaseContext, code: str
+) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, Any]]:
+    """Read exact pinned GDC mappings and the independently verified map-set identity."""
+    require("resolve_stored_value")
+    mapset = context.evs.get_gdc_mapset(selected)
+    source = {"mapset": mapset["code"], "version": mapset["version"]}
+    provenance = live_provenance(
+        release_ref("ncit", selected.version, selected.date),
+        "evs_rest",
+        uri=context.evs.uri(concept_path(selected.pinned_terminology, code) + "/maps"),
+        upstream={
+            "mapset": {
+                "sourceUri": context.evs.uri("/api/v1/mapset/NCIt_Maps_To_GDC"),
+                "record": mapset,
+            }
+        },
+        attribution=attribution_of(mapset, "evs"),
+    )
+    require("resolve_stored_value")
+    rows = context.evs.get_gdc_maps(code, selected)
+    return (
+        [
+            row
+            for row in rows
+            if _text(row.get("targetTerminology"), "GDC target terminology", "evs") == "GDC"
+        ],
+        source,
+        provenance,
+    )
 
 
 def _gdc_value(
     row: dict[str, Any],
     source: dict[str, str],
     provenance: dict[str, Any],
-    *,
-    redact: Callable[[str], str],
 ) -> dict[str, Any]:
-    if (
-        row.get("mapsetCode") != source["mapset"]
-        or row.get("source") != "ncit"
-        or row.get("target") != "GDC"
-    ):
-        _malformed("GDC map identity", "evs")
-    verify_release(
-        [{"version": row.get("sourceTerminologyVersion")}], source["version"], redact=redact
-    )
     for key in ("targetName", "targetCode"):
         if not isinstance(row.get(key), str):
             _malformed("GDC stored value", "evs")
@@ -577,49 +570,34 @@ def _gdc_value(
         "value": row["targetName"],
         "field": row["targetCode"],
         "source": source,
-        "provenance": with_attribution(provenance | {"upstream": row}, row, "evs"),
+        "provenance": with_attribution(
+            provenance | {"upstream": provenance["upstream"] | {"map": row}}, row, "evs"
+        ),
     }
     return record
 
 
 def _gdc(context: Context, selected: ReleaseContext, code: str) -> dict[str, Any]:
-    source, provenance = gdc_provenance(context, selected)
-    values = gdc_values(
-        _gdc_rows(context, code), code, source, provenance, redact=context.evs.http._redact
-    )
+    rows, source, provenance = gdc_maps(context, selected, code)
+    if len(rows) > MAX_RESULTS:
+        raise PlatformError(
+            "bound_exceeded",
+            "GDC mappings exceed the result bound. Try a concept with fewer GDC maps.",
+            bound="results",
+            limit=MAX_RESULTS,
+            reached=len(rows),
+        )
+    values = gdc_values(rows, source, provenance)
     return _stored_result(values, [source], True, provenance)
 
 
 def gdc_values(
     rows: list[dict[str, Any]],
-    code: str,
     source: dict[str, str],
     provenance: dict[str, Any],
-    *,
-    redact: Callable[[str], str],
 ) -> list[dict[str, Any]]:
-    """Preserve verified exact-code mappings, never substring matches from term search."""
-    return [
-        _gdc_value(row, source, provenance, redact=redact)
-        for row in rows
-        if _identifier(row.get("sourceCode"), NCIT_CODE_FORM, "GDC source code", "evs") == code
-    ]
-
-
-def gdc_provenance(
-    context: Context, selected: ReleaseContext
-) -> tuple[dict[str, str], dict[str, Any]]:
-    """Verify the mapset identity for both direct resolution and bounded grounding."""
-    mapset = context.evs.get_gdc_mapset(selected)
-    source = {"mapset": mapset["code"], "version": mapset["version"]}
-    provenance = live_provenance(
-        release_ref("ncit", selected.version, selected.date),
-        "evs_rest",
-        uri=context.evs.uri("/api/v1/mapset/NCIt_Maps_To_GDC"),
-        upstream=mapset,
-        attribution=attribution_of(mapset, "evs"),
-    )
-    return source, provenance
+    """Preserve the exact route's GDC literals and original map rows without backfilled fields."""
+    return [_gdc_value(row, source, provenance) for row in rows]
 
 
 def _stored_result(
@@ -698,8 +676,8 @@ def resolve_stored_value(
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """Find the literal value a data commons stores for an NCIt concept, through the GDC mapset or
-    the CRDC crosswalk.
+    """Find the literal value a data commons stores for an NCIt concept, through exact pinned
+    concept maps and the GDC map-set identity, or through the CRDC crosswalk.
 
     commons is the GDC (its mapset) or a CRDC commons (the crosswalk).
 
@@ -708,7 +686,7 @@ def resolve_stored_value(
     substituted.
 
     capability_unavailable for dataElementId on the GDC; release_mismatch when the GDC mapset is
-    another release; bound_exceeded when the GDC search exceeds the result bound;
+    another release; bound_exceeded when the exact route returns more than 1000 GDC rows;
     upstream_unavailable when a source cannot be read.
     """
     _stored_options(conceptCode, commons, dataElementId)

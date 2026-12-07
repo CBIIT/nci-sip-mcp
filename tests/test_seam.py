@@ -8,7 +8,18 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from fakes import FakeEVS, FakeSSIS, concept, primary_element, release, terminology_row
+from fakes import (
+    NCIT,
+    FakeEVS,
+    FakeResponse,
+    FakeSSIS,
+    concept,
+    element,
+    gdc_map,
+    primary_element,
+    release,
+    terminology_row,
+)
 from nci_sip_mcp.bounds import Budget
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.cadsr import EXPORT_FOLDER
@@ -20,31 +31,6 @@ from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release_selection import SessionRelease, session_scope
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
-
-NCIT = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
-
-
-def element(identifier, version="1"):
-    return {
-        "id": str(identifier),
-        "version": version,
-        "name": f"Element {identifier}",
-        "roles": "objectClass|http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2F"
-        "Thesaurus.owl%23C1|0",
-    }
-
-
-def gdc_map(code="C1", version="26.06e"):
-    return {
-        "mapsetCode": "NCIt_Maps_To_GDC",
-        "source": "ncit",
-        "target": "GDC",
-        "sourceCode": code,
-        "sourceTerminologyVersion": version,
-        "targetCode": "diagnosis",
-        "targetName": f"Stored {code}",
-    }
 
 
 class SeamTest(unittest.TestCase):
@@ -65,16 +51,16 @@ class SeamTest(unittest.TestCase):
         with patch.object(
             self.context.evs,
             "_get_existing",
-            side_effect=[self.evs.get_terminologies(), mapset, {"total": 0, "maps": []}],
+            side_effect=[self.evs.get_terminologies(), mapset, []],
         ):
             result = self.call(
                 "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
             )
 
         self.assertEqual(result["storedValues"], [])
-        self.assertEqual(result["provenance"]["upstream"], mapset)
+        self.assertEqual(result["provenance"]["upstream"]["mapset"]["record"], mapset)
         self.assertEqual(
-            result["provenance"]["sourceUri"], "https://evs.test/api/v1/mapset/NCIt_Maps_To_GDC"
+            result["provenance"]["sourceUri"], "https://evs.test/api/v1/concept/ncit_26.06e/C1/maps"
         )
 
     def test_invalid_graph_dates_fail_without_returning_joined_content(self):
@@ -338,21 +324,17 @@ class SeamTest(unittest.TestCase):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
         mapset = {"code": "NCIt_Maps_To_GDC", "version": "26.06e"}
         common = {
-            "mapsetCode": mapset["code"],
-            "source": "ncit",
-            "target": "GDC",
-            "sourceTerminologyVersion": "26.06e",
             "targetCode": "diagnosis",
             "licenseText": "Upstream map attribution",
         }
         rows = [
-            common | {"sourceCode": code, "targetName": label}
-            for code, label in (("C4817", "Ewing tumor"), ("C48177", "processing"))
+            common | {"targetTerminology": target, "targetName": label}
+            for target, label in (("GDC", "Ewing tumor"), ("other", "processing"))
         ]
         with patch.object(
             self.context.evs,
             "_get_existing",
-            side_effect=[self.evs.get_terminologies("ncit"), mapset, {"total": 2, "maps": rows}],
+            side_effect=[self.evs.get_terminologies("ncit"), mapset, rows],
         ):
             result = self.call(
                 "resolve_stored_value", conceptCode="C4817", commons="GDC", release="26.06e"
@@ -385,81 +367,6 @@ class SeamTest(unittest.TestCase):
             )
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
         self.assertEqual(result["error"]["details"]["surface"], "evs")
-
-    def test_gdc_reads_later_pages_before_filtering_and_counting_exact_matches(self):
-        self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
-        pages = [
-            {"total": 11, "maps": [gdc_map(f"C1{i}") for i in range(10)]},
-            {"total": 11, "maps": [gdc_map()]},
-        ]
-        with patch.object(
-            self.context.evs,
-            "_get_existing",
-            side_effect=[
-                self.evs.get_terminologies(),
-                {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
-                *pages,
-            ],
-        ) as get:
-            result = self.call(
-                "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
-            )
-        self.assertEqual([row["value"] for row in result["storedValues"]], ["Stored C1"])
-        self.assertEqual(result["evidence"]["coverage"], 1)
-        self.assertEqual([call.args[1]["fromRecord"] for call in get.call_args_list[-2:]], [0, 10])
-
-    def test_gdc_changing_totals_and_over_bound_results_fail_without_partial_success(self):
-        first_page = [gdc_map() for _ in range(10)]
-        cases = (
-            (
-                [{"total": 11, "maps": first_page}, {"total": 12, "maps": [gdc_map()] * 2}],
-                "upstream_unavailable",
-            ),
-            ([{"total": 1001, "maps": first_page}], "bound_exceeded"),
-        )
-        self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
-        for pages, expected in cases:
-            with (
-                self.subTest(expected=expected),
-                patch.object(
-                    self.context.evs,
-                    "_get_existing",
-                    side_effect=[
-                        self.evs.get_terminologies(),
-                        {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
-                        *pages,
-                    ],
-                ),
-            ):
-                result = self.call(
-                    "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
-                )
-                self.assertEqual(result["error"]["code"], expected)
-                self.assertNotIn("storedValues", result)
-
-    def test_gdc_individual_maps_must_name_the_requested_release(self):
-        self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
-        for version, details in (
-            ("26.05d", {"requested": "26.06e", "served": ["26.05d"], "source": "evs"}),
-            (None, {"requested": "26.06e", "source": "evs", "withheld": ["served"]}),
-        ):
-            with (
-                self.subTest(version=version),
-                patch.object(
-                    self.context.evs,
-                    "_get_existing",
-                    side_effect=[
-                        self.evs.get_terminologies(),
-                        {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
-                        {"total": 1, "maps": [gdc_map(version=version)]},
-                    ],
-                ),
-            ):
-                result = self.call(
-                    "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
-                )
-                self.assertEqual(result["error"]["code"], "release_mismatch")
-                self.assertEqual(result["error"]["details"], details)
 
     def test_gdc_checks_mapset_release_before_requesting_maps(self):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
@@ -907,19 +814,15 @@ class StoredValueAndAlignmentTest(unittest.TestCase):
             **arguments,
         )
 
-    def gdc(self, rows, total=None):
+    def gdc(self, rows):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
-        count = len(rows) if total is None else total
-        pages = [
-            {"total": count, "maps": rows[start : start + 10]} for start in range(0, len(rows), 10)
-        ]
         with patch.object(
             self.context.evs,
             "_get_existing",
             side_effect=[
                 self.evs.get_terminologies(),
                 {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
-                *pages,
+                rows,
             ],
         ):
             return self.stored("GDC")
@@ -1015,9 +918,8 @@ class StoredValueAndAlignmentTest(unittest.TestCase):
 
     def test_gdc_rejects_malformed_matching_map_identity_and_literal_types(self):
         changes = [
-            ("mapsetCode", "other"),
-            ("source", "other"),
-            ("target", "other"),
+            ("targetTerminology", None),
+            ("targetTerminology", " "),
             ("targetCode", 7),
             ("targetName", None),
         ]
@@ -1028,26 +930,15 @@ class StoredValueAndAlignmentTest(unittest.TestCase):
                 self.assertEqual(result["error"]["details"]["surface"], "evs")
                 self.assertNotIn("storedValues", result)
 
-    def test_malformed_nonmatching_source_code_is_not_silently_filtered(self):
-        for code in (None, 12, "not-a-code", "C0", "C1 "):
-            with self.subTest(code=code):
-                bad = gdc_map("C10")
-                bad.pop("sourceCode")
-                if code is not None:
-                    bad["sourceCode"] = code
-                result = self.gdc([gdc_map(), bad])
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertEqual(result["error"]["details"]["surface"], "evs")
-
     def test_gdc_exactly_thousand_rows_is_complete_and_overflow_details_are_truthful(self):
         result = self.gdc([gdc_map() for _ in range(1000)])
         self.assertEqual(len(result["storedValues"]), 1000)
         self.assertEqual(result["evidence"]["coverage"], 1000)
         self.assertNotIn("provenance", result)
-        result = self.gdc([gdc_map() for _ in range(10)], total=1001)
+        result = self.gdc([gdc_map() for _ in range(1001)])
         self.assertEqual(result["error"]["code"], "bound_exceeded")
         self.assertEqual(
-            result["error"]["details"], {"bound": "results", "limit": 1000, "reached": 10}
+            result["error"]["details"], {"bound": "results", "limit": 1000, "reached": 1001}
         )
 
     def test_gdc_literal_provenance_names_the_mapset_and_retains_its_row(self):
@@ -1055,10 +946,10 @@ class StoredValueAndAlignmentTest(unittest.TestCase):
         result = self.gdc([row])
         value = result["storedValues"][0]
         self.assertEqual(value["value"], " literal ")
-        self.assertEqual(value["provenance"]["upstream"], row)
+        self.assertEqual(value["provenance"]["upstream"]["map"], row)
         self.assertEqual(value["provenance"]["source"], "evs_rest")
         self.assertEqual(
-            value["provenance"]["sourceUri"], "https://evs.test/api/v1/mapset/NCIt_Maps_To_GDC"
+            value["provenance"]["sourceUri"], "https://evs.test/api/v1/concept/ncit_26.06e/C1/maps"
         )
 
     def test_invalid_stored_concept_is_rejected_before_any_request(self):

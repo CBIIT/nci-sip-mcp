@@ -6,14 +6,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 from urllib.parse import urlsplit
 
-from fakes import FakeSSIS, concept, terminology_row
+from fakes import NCIT, FakeSSIS, concept, element, terminology_row
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_http_client import Reply, ServerTestCase
-from test_seam import NCIT, element
 
 MAPSET_PATH = "/api/v1/mapset/NCIt_Maps_To_GDC"
 MAPS_PATH = "/api/v1/concept/ncit_26.06e/C1/maps"
