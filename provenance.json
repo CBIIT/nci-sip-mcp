@@ -1,15 +1,15 @@
 {
-  "commit": "8817389eb03f853517dbcb2d62accd38f0e96d4c",
-  "run": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/47893734090",
+  "commit": "ef686187101e00616c6ca36e2cb225d1c9890a1c",
+  "run": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/47902633595",
   "totals": {
     "server": {
-      "covered_lines": 7842,
-      "num_statements": 7878,
-      "percent_covered": 99.44712505026136,
+      "covered_lines": 7843,
+      "num_statements": 7879,
+      "percent_covered": 99.44718062116796,
       "percent_covered_display": "99.45",
       "missing_lines": 36,
       "excluded_lines": 66,
-      "percent_statements_covered": 99.54303122619955,
+      "percent_statements_covered": 99.54308922452088,
       "percent_statements_covered_display": "99.54",
       "num_branches": 2070,
       "num_partial_branches": 17,
