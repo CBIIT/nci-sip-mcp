@@ -1,4 +1,4 @@
-"""The main mutation monitor cannot hold CI or its publication dependants."""
+"""PR mutation evidence is required; the same workflow monitors main and scheduled diffs."""
 
 # ruff: noqa: E501 - exact workflow snapshots retain literal shell commands and properties.
 
@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import unittest
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -62,23 +63,25 @@ echo "name=$name" >> "$GITHUB_OUTPUT"
 MUTATE = """\
 set -euo pipefail
 if [[ "$CATALOGUE_RESULT" != success ]] || ! [[ "$CATALOGUE_COUNT" =~ ^[0-9]+$ ]] ||
-   [[ "$CATALOGUE_COUNT" != 0 && ("$BASELINE_RESULT" != success || "$DOWNLOAD_RESULT" != success) ]]; then
+   [[ "$CATALOGUE_COUNT" == 0 || "$BASELINE_RESULT" != success || "$DOWNLOAD_RESULT" != success ]]; then
   echo '{"outcome":"INFRA","message":"Catalogue or same-run baseline producers did not complete successfully"}' | tee "$RUNNER_TEMP/mutation.jsonl"
   exit 2
 fi
-arguments=(--base "$BASE_SHA" --head "$HEAD_SHA" --shard 1/1 -n 2)
-if [[ "$CATALOGUE_COUNT" != 0 ]]; then
-  arguments+=(--coverage-dir "$RUNNER_TEMP/mutation-coverage")
-fi
+arguments=(--base "$BASE_SHA" --head "$HEAD_SHA" --shard "$SHARD" -n 2)
+arguments+=(--coverage-dir "$RUNNER_TEMP/mutation-coverage")
 pdm run mutation-gate "${arguments[@]}" | tee "$RUNNER_TEMP/mutation.jsonl"
 """
 CHECKOUT = {
     "uses": "actions/checkout@PIN",
-    "with": {"fetch-depth": 0, "persist-credentials": False},
+    "with": {
+        "ref": "${{ inputs.head_sha || github.sha }}",
+        "fetch-depth": 0,
+        "persist-credentials": False,
+    },
 }
 SELECTION_ENV = {
-    "BASE_SHA": "${{ github.event.before || inputs.base_sha || 'HEAD^' }}",
-    "HEAD_SHA": "${{ github.sha }}",
+    "BASE_SHA": "${{ inputs.base_sha || github.event.before || 'HEAD^' }}",
+    "HEAD_SHA": "${{ inputs.head_sha || github.sha }}",
 }
 CATALOGUE_JOB = {
     "name": "catalogue (main diff)",
@@ -158,9 +161,8 @@ def mutation_step(name):
 
 
 class MutationMonitorTest(unittest.TestCase):
-    def test_mutation_is_not_a_ci_job_or_a_required_dependency(self):
+    def test_required_ci_waits_for_the_mutation_verdict(self):
         jobs = workflow_yaml((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-        self.assertNotIn("mutation", jobs, "Mutation must not affect CI's conclusion")
         self.assertEqual(
             jobs["required"]["needs"],
             [
@@ -179,11 +181,15 @@ class MutationMonitorTest(unittest.TestCase):
                 "coverage",
                 "coverage-badges-render",
                 "coverage-badges",
+                "mutation",
             ],
         )
 
     def test_monitor_runs_main_diffs_and_scheduled_rechecks_without_ci_dependencies(self):
         monitor = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())
+        verdict = monitor["jobs"].get("verdict")
+        self.assertIsNotNone(verdict, "The reusable monitor needs one final fail-closed verdict")
+        verdict["steps"][0].pop("run")
         self.assertEqual(
             monitor,
             {
@@ -197,7 +203,12 @@ class MutationMonitorTest(unittest.TestCase):
                                 "description": "Ancestor commit for the monitored diff",
                                 "required": True,
                                 "type": "string",
-                            }
+                            },
+                            "head_sha": {
+                                "description": "Exact commit to catalogue and test",
+                                "required": True,
+                                "type": "string",
+                            },
                         }
                     },
                     "workflow_dispatch": {
@@ -215,11 +226,17 @@ class MutationMonitorTest(unittest.TestCase):
                     "catalogue": CATALOGUE_JOB,
                     "baseline": BASELINE_JOB,
                     "mutation": {
-                        "name": "mutation (main diff)",
+                        "name": "mutation (${{ matrix.shard }})",
                         "needs": ["catalogue", "baseline"],
-                        "if": "${{ !cancelled() }}",
+                        "if": "${{ !cancelled() && needs.catalogue.outputs.mutants != '0' }}",
                         "runs-on": "ubuntu-24.04",
                         "timeout-minutes": 300,
+                        "strategy": {
+                            "fail-fast": False,
+                            "matrix": {
+                                "shard": ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
+                            },
+                        },
                         "steps": [
                             CHECKOUT,
                             {"uses": "$/.github/actions/setup"},
@@ -238,6 +255,7 @@ class MutationMonitorTest(unittest.TestCase):
                                 "if": "always()",
                                 "env": {
                                     **SELECTION_ENV,
+                                    "SHARD": "${{ matrix.shard }}",
                                     "CATALOGUE_RESULT": "${{ needs.catalogue.result }}",
                                     "CATALOGUE_COUNT": "${{ needs.catalogue.outputs.mutants }}",
                                     "BASELINE_RESULT": "${{ needs.baseline.result }}",
@@ -257,7 +275,7 @@ class MutationMonitorTest(unittest.TestCase):
                                 "if": "always()",
                                 "uses": ("actions/upload-artifact@PIN"),
                                 "with": {
-                                    "name": "mutation-results-${{ github.sha }}",
+                                    "name": "mutation-results-${{ inputs.head_sha || github.sha }}-${{ strategy.job-index }}",
                                     "path": (
                                         "tmp/mutation-runs/\n${{ runner.temp }}/mutation.jsonl\n"
                                     ),
@@ -265,6 +283,25 @@ class MutationMonitorTest(unittest.TestCase):
                                     "retention-days": 30,
                                 },
                             },
+                        ],
+                    },
+                    "verdict": {
+                        "name": "mutation verdict",
+                        "needs": ["catalogue", "baseline", "mutation"],
+                        "if": "always()",
+                        "runs-on": "ubuntu-24.04",
+                        "timeout-minutes": 5,
+                        "steps": [
+                            {
+                                "name": "Require complete mutation evidence or an empty catalogue",
+                                "env": {
+                                    "CATALOGUE_RESULT": "${{ needs.catalogue.result }}",
+                                    "CATALOGUE_COUNT": "${{ needs.catalogue.outputs.mutants }}",
+                                    "BASELINE_RESULT": "${{ needs.baseline.result }}",
+                                    "MUTATION_RESULT": "${{ needs.mutation.result }}",
+                                },
+                                "shell": "bash",
+                            }
                         ],
                     },
                 },
@@ -294,16 +331,20 @@ class MutationMonitorTest(unittest.TestCase):
             + "\n```\n",
         )
 
-    def test_branch_verifier_calls_the_same_monitor_without_publication_dependencies(self):
+    def test_pr_and_dispatch_call_the_same_monitor_for_the_exact_diff(self):
         jobs = workflow_yaml((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
         self.assertEqual(
-            jobs["mutation-monitor-twin"],
+            jobs.get("mutation"),
             {
-                "if": "github.event_name == 'workflow_dispatch'",
+                "if": "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'",
                 "uses": "$/.github/workflows/mutation-monitor.yml",
-                "with": {"base_sha": "${{ inputs.base_sha }}"},
+                "with": {
+                    "base_sha": "${{ github.event.pull_request.base.sha || inputs.base_sha }}",
+                    "head_sha": "${{ github.event.pull_request.head.sha || github.sha }}",
+                },
             },
         )
+        self.assertNotIn("mutation-monitor-twin", jobs)
 
     def test_missing_or_malformed_monitor_output_cannot_report_a_clean_summary(self):
         for content in (None, "{broken"):
@@ -325,6 +366,7 @@ class MutationMonitorTest(unittest.TestCase):
                             "RUNNER_TEMP": directory,
                             "BASE_SHA": "base",
                             "HEAD_SHA": "head",
+                            "SHARD": "3/8",
                             "PRODUCER_EXIT": str(exit_code),
                             "CATALOGUE_RESULT": "success",
                             "CATALOGUE_COUNT": "1",
@@ -347,6 +389,7 @@ class MutationMonitorTest(unittest.TestCase):
         for catalogue, count, baseline, downloaded in (
             ("failure", "", "skipped", "skipped"),
             ("success", "unknown", "success", "success"),
+            ("success", "0", "skipped", "skipped"),
             ("success", "1", "failure", "skipped"),
             ("success", "1", "success", "failure"),
             ("success", "1", "success", "skipped"),
@@ -368,6 +411,7 @@ class MutationMonitorTest(unittest.TestCase):
                         "MARKER": str(marker),
                         "BASE_SHA": "base",
                         "HEAD_SHA": "head",
+                        "SHARD": "3/8",
                         "CATALOGUE_RESULT": catalogue,
                         "CATALOGUE_COUNT": count,
                         "BASELINE_RESULT": baseline,
@@ -384,15 +428,15 @@ class MutationMonitorTest(unittest.TestCase):
                 )
                 self.assertFalse(marker.exists(), "a failed baseline triggered the gate")
 
-    def test_empty_catalogue_runs_without_downloaded_baselines_or_coverage_import(self):
+    def test_each_mutant_shard_uses_the_same_run_fragments_and_two_workers(self):
         command = mutation_step("Mutate every changed Python site")["run"]
         with TemporaryDirectory() as directory:
             argv = Path(directory) / "argv"
-            result = subprocess.run(  # noqa: S603 - fixed stub and tracked empty-diff command
+            result = subprocess.run(  # noqa: S603 - fixed stub and tracked shard command
                 [
                     "/bin/bash",
                     "-c",
-                    'pdm() { printf "%s\\n" "$@" > "$ARGV"; echo \'{"outcome":"EMPTY","mutants":0}\'; };\n'
+                    'pdm() { printf "%s\\n" "$@" > "$ARGV"; echo \'{"outcome":"SUMMARY"}\'; };\n'
                     + command,
                 ],
                 capture_output=True,
@@ -405,14 +449,15 @@ class MutationMonitorTest(unittest.TestCase):
                     "ARGV": str(argv),
                     "BASE_SHA": "base",
                     "HEAD_SHA": "head",
+                    "SHARD": "7/8",
                     "CATALOGUE_RESULT": "success",
-                    "CATALOGUE_COUNT": "0",
-                    "BASELINE_RESULT": "skipped",
-                    "DOWNLOAD_RESULT": "skipped",
+                    "CATALOGUE_COUNT": "700",
+                    "BASELINE_RESULT": "success",
+                    "DOWNLOAD_RESULT": "success",
                 },
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout), {"outcome": "EMPTY", "mutants": 0})
+            self.assertEqual(json.loads(result.stdout), {"outcome": "SUMMARY"})
             self.assertEqual(
                 argv.read_text().splitlines(),
                 [
@@ -423,11 +468,55 @@ class MutationMonitorTest(unittest.TestCase):
                     "--head",
                     "head",
                     "--shard",
-                    "1/1",
+                    "7/8",
                     "-n",
                     "2",
+                    "--coverage-dir",
+                    f"{directory}/mutation-coverage",
                 ],
             )
+
+    def test_final_verdict_accepts_only_empty_or_complete_successful_evidence(self):
+        jobs = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())["jobs"]
+        verdict = jobs.get("verdict")
+        self.assertIsNotNone(verdict, "The reusable monitor needs one final fail-closed verdict")
+        command = verdict["steps"][0]["run"]
+        states = ("success", "failure", "cancelled", "skipped", "", "unknown")
+        cases = [
+            (catalogue, count, *results)
+            for catalogue, count, results in product(
+                states,
+                ("0", "1", "700", "", "-1", "1.5", "unknown"),
+                (("skipped", "skipped"), ("success", "success")),
+            )
+        ] + list(product(("success",), ("0", "1"), states, states))
+        passing = {
+            ("success", "0", "skipped", "skipped"),
+            ("success", "1", "success", "success"),
+            ("success", "700", "success", "success"),
+        }
+        for catalogue, count, baseline, mutation in cases:
+            with self.subTest(
+                catalogue=catalogue, count=count, baseline=baseline, mutation=mutation
+            ):
+                result = subprocess.run(  # noqa: S603 - execute the exact tracked scalar-result guard
+                    ["/bin/bash", "-c", command],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                    env={
+                        "PATH": os.environ["PATH"],
+                        "CATALOGUE_RESULT": catalogue,
+                        "CATALOGUE_COUNT": count,
+                        "BASELINE_RESULT": baseline,
+                        "MUTATION_RESULT": mutation,
+                    },
+                )
+                accepted = (catalogue, count, baseline, mutation) in passing
+                self.assertEqual(result.returncode == 0, accepted, result.stdout + result.stderr)
+                if accepted and count == "0":
+                    self.assertEqual(json.loads(result.stdout), {"outcome": "EMPTY", "mutants": 0})
 
     def test_baseline_wrapper_exports_only_after_success_for_each_domain(self):
         monitor = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())
