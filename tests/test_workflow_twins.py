@@ -32,7 +32,7 @@ CONDITIONS = {
 ROWS = {
     "mutation-monitor/catalogue": "ci/mutation calls the same read-only workflow on pull requests and branch dispatches, including catalogue counts and empty-work skips.",
     "mutation-monitor/baseline": "ci/mutation runs the same 4 unit, 8 self-test and 1 fixture baseline shards before merge, importing only complete same-run evidence.",
-    "mutation-monitor/mutation": "ci/mutation runs the same eight fail-independent mutant shards before merge; standalone main and scheduled runs remain monitoring twins.",
+    "mutation-monitor/mutation": "ci/mutation runs the same 32 fail-independent mutant shards before merge; standalone main and scheduled runs remain monitoring twins.",
     "mutation-monitor/verdict": "ci/mutation requires the same fail-closed verdict before merge: empty catalogues skip all execution, otherwise every producer must succeed.",
     "scorecard/analysis": "ci/test exact offline workflow contract; publication never runs on a PR event.",
     "ci/coverage-badges": "ci/coverage-badges-render; privileged mutation: publish rendered badge data only on main.",

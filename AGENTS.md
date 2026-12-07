@@ -240,7 +240,7 @@ No verification runs only after merge: provide a pull-request twin or an explici
    an empty catalogue succeeds only after all baseline and mutant jobs skip. Only main-push
    CI permits the parent `mutation` job's intentional skip; the same reusable workflow runs
    independently on main pushes and schedules as a monitoring twin. It reuses 4 unit, 8
-   self-test and 1 fixture baseline shards (four pytest workers each), followed by eight
+   self-test and 1 fixture baseline shards (four pytest workers each), followed by 32
    fail-independent mutant shards (two candidate workers each; mutant pytest stays serial).
    Do not run a second full campaign locally.
 

@@ -233,9 +233,7 @@ class MutationMonitorTest(unittest.TestCase):
                         "timeout-minutes": 300,
                         "strategy": {
                             "fail-fast": False,
-                            "matrix": {
-                                "shard": ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
-                            },
+                            "matrix": {"shard": [f"{index}/32" for index in range(1, 33)]},
                         },
                         "steps": [
                             CHECKOUT,
@@ -449,7 +447,7 @@ class MutationMonitorTest(unittest.TestCase):
                     "ARGV": str(argv),
                     "BASE_SHA": "base",
                     "HEAD_SHA": "head",
-                    "SHARD": "7/8",
+                    "SHARD": "7/32",
                     "CATALOGUE_RESULT": "success",
                     "CATALOGUE_COUNT": "700",
                     "BASELINE_RESULT": "success",
@@ -468,7 +466,7 @@ class MutationMonitorTest(unittest.TestCase):
                     "--head",
                     "head",
                     "--shard",
-                    "7/8",
+                    "7/32",
                     "-n",
                     "2",
                     "--coverage-dir",

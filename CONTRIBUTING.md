@@ -74,7 +74,7 @@ monitor `before` → `sha`; schedules recheck the latest commit; standalone disp
 A catalogue-only preflight checks allowlist freshness first. An empty catalogue skips every
 baseline and mutant shard; an always-running final verdict validates the successful catalogue,
 zero count and both skipped execution jobs before reporting `EMPTY`. Nonempty catalogues use
-fresh sharded coverage and eight fail-independent mutant jobs (`--shard 1/8` through `8/8`,
+fresh sharded coverage and 32 fail-independent mutant jobs (`--shard 1/32` through `32/32`,
 each with `-n 2 --coverage-dir ...` and the existing 300-minute timeout). The final verdict
 requires catalogue, baseline and mutant success; missing, malformed, failed, cancelled or
 unexpectedly skipped evidence fails closed. The summary and unique per-shard artifacts expose
@@ -810,7 +810,7 @@ Fixture checks never establish live-service assurance.
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
 | `mutation-monitor/catalogue` | ci/mutation calls the same read-only workflow on pull requests and branch dispatches, including catalogue counts and empty-work skips. |
 | `mutation-monitor/baseline` | ci/mutation runs the same 4 unit, 8 self-test and 1 fixture baseline shards before merge, importing only complete same-run evidence. |
-| `mutation-monitor/mutation` | ci/mutation runs the same eight fail-independent mutant shards before merge; standalone main and scheduled runs remain monitoring twins. |
+| `mutation-monitor/mutation` | ci/mutation runs the same 32 fail-independent mutant shards before merge; standalone main and scheduled runs remain monitoring twins. |
 | `mutation-monitor/verdict` | ci/mutation requires the same fail-closed verdict before merge: empty catalogues skip all execution, otherwise every producer must succeed. |
 | `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
