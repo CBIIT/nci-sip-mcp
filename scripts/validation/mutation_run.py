@@ -521,7 +521,7 @@ def run_domain(
         "-p",
         "_mutation_evidence",
         "-n",
-        "4" if baseline and domain in ("selftest", "fixture") else "0",
+        "4" if baseline else "0",
         "-x",
         "--rootdir",
         str(scratch / directory),

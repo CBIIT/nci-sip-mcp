@@ -93,9 +93,10 @@ A gate-level `INFRA` record (exit 2) names the exception `type` and, when it has
 the traceback goes to stderr.
 
 For the monitor or a focused local sensitivity run (for example with `--paths`), the command without
-`--coverage-dir` computes clean unit, harness self-test and prepared-fixture baselines itself;
-unit remains serial. Any baseline failure names its domain and fails the run. The shard summary's
-`baseline_domains` records freshly computed domain outcomes and seconds; imported runs leave
+`--coverage-dir` computes clean unit, harness self-test and prepared-fixture baselines itself
+on four xdist workers; individual mutant runs remain serial. Any baseline failure names its
+domain and fails the run. The shard summary's `baseline_domains` records freshly computed
+domain outcomes and seconds; imported runs leave
 that list empty. Do not use the unselected local command to launch a second full catalogue.
 The baseline's live parallel data files share its `COVERAGE_FILE` prefix, so a test that starts a
 nested coverage-enabled pytest session gives that session its own data file.
@@ -512,7 +513,7 @@ requires all four files, combines them, enforces 95% floors over the core-and-sc
 and separately over `src/nci_sip_mcp` plus `src/ncit_index`, and reports the above-98% aim over
 the combined measurement; individual partitions do not enforce a partial coverage floor. Local
 `pdm run test` checks the complete core-and-scripts suite. The mutation gate's local unit baseline
-also remains serial and unsharded.
+also covers the complete suite, unsharded, on four xdist workers.
 
 CI exports separate JSON coverage reports for the combined unit suite and the combined harness
 self-tests. The harness keeps eight sorted round-robin shards, each using its runner's available
