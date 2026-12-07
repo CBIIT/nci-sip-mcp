@@ -96,8 +96,10 @@ def test_each_request_says_whether_it_is_recorded_or_crafted_and_for_what():
 
     assert [row.split(" | ")[3] for row in rows] == [
         "recorded",
-        "crafted for OP-E06: every content path accepts {terminology}_{release}. EVS answered"
-        ' this pinned path with 404 "Subset not found" on 2 October 2026',
+        (
+            "crafted for OP-E06: every content path accepts {terminology}_{release}. EVS answered"
+            ' this pinned path with 404 "Subset not found" on 2 October 2026'
+        ),
     ]
     assert "scenarios/" not in "\n".join(section(view, "## Requests"))
 
