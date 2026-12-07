@@ -222,6 +222,26 @@ class MutationOperatorsTest(unittest.TestCase):
         self.assertEqual(fingerprint_dump(malformed), "Malformed(a=[])")
         self.assertEqual(fingerprint_dump(scalar), "Scalar(a=[])")
 
+    def test_import_fingerprints_keep_eager_314_identity_and_distinguish_lazy_imports(self):
+        cases = (
+            ("import item", "Import(names=[alias(name='item')])"),
+            (
+                "from pkg import item",
+                "ImportFrom(module='pkg', names=[alias(name='item')], level=0)",
+            ),
+        )
+        for text, expected in cases:
+            with self.subTest(source=text):
+                node = ast.parse(text).body[0]
+                field = "is_lazy"
+                # Model 3.15's field explicitly when the executing parser is 3.14.
+                if field not in node._fields:
+                    node._fields = (*node._fields, field)
+                setattr(node, field, 0)
+                self.assertEqual(fingerprint_dump(node), expected)
+                setattr(node, field, 1)
+                self.assertEqual(fingerprint_dump(node), expected[:-1] + ", is_lazy=1)")
+
     def test_recorded_allowlist_rejects_changed_source_site_and_operator(self):
         entry = {**RECORDED_WAIT_KEY, "reason": "Recorded 3.14 key."}
         with tempfile.TemporaryDirectory() as temporary:
