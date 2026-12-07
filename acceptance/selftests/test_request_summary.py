@@ -98,6 +98,7 @@ def test_reader_enforces_attempt_and_entry_byte_capacity(tmp_path, counts, compl
     [
         (None, "schemaVersion", True),
         (None, "schemaVersion", 1),
+        pytest.param(None, "schemaVersion", 2.0, id="float-schema-version"),
         (None, "runId", "c" * 32),
         (None, "runId", None),
         (None, "runId", "Z" * 32),
