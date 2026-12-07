@@ -12,9 +12,22 @@ import pytest
 import yaml
 from http_receiver import PRODUCT_USER_AGENT, WireReceiver
 
-from nci_sip_acceptance import environments, record
+from nci_sip_acceptance import environments, record, request_catalogue
 
 REFUSED_EXIT = 2
+PIN_QUERY = "/api/v1/metadata/terminologies?terminology=ncit&latest=true&tag=monthly"
+
+
+def release(version="26.09d"):
+    return [
+        {
+            "terminology": "ncit",
+            "terminologyVersion": f"ncit_{version}",
+            "version": version,
+            "latest": True,
+            "tags": {"monthly": "true"},
+        }
+    ]
 
 
 def reply(body, status=200, headers=""):
@@ -28,7 +41,15 @@ def reply(body, status=200, headers=""):
 
 def inputs(directory, origin, *, frozen=None):
     section = {
-        "evs": {"release": "ncit_26.09d"},
+        "evs": {
+            "release": "ncit_26.09d",
+            "concepts": {
+                "base": ["code", "name"],
+                "include": {"minimal": []},
+                "default": "minimal",
+                "relations": ["children"],
+            },
+        },
         "surfaces": {"evs": "https://historical.example"},
         "record": {
             "requests": [
@@ -36,6 +57,7 @@ def inputs(directory, origin, *, frozen=None):
                 {"fixture": "recorded/evs/untouched.json", "surface": "evs", "path": "/untouched"},
             ],
             "frozen": frozen or {},
+            "concepts": {"minimal": ["C1"]},
         },
     }
     (directory / "manifest.yaml").write_text(yaml.safe_dump(section))
@@ -50,15 +72,44 @@ def inputs(directory, origin, *, frozen=None):
             "response": {"status": 200, "headers": {}, "body": {"version": "26.09d", "name": name}},
         }
         (target / f"{name}.json").write_text(json.dumps(document) + "\n")
+    concepts = target / "concepts"
+    concepts.mkdir()
+    (concepts / "C1.json").write_text(
+        json.dumps(
+            {
+                "kind": "recorded",
+                "recorded_on": "2026-10-02",
+                "request": {
+                    "surface": "evs",
+                    "method": "GET",
+                    "path": "/api/v1/concept/ncit_26.09d/C1",
+                    "params": {"include": ["minimal"]},
+                },
+                "response": {"status": 200, "body": {"code": "C1", "name": "one"}},
+            }
+        )
+    )
     origins = dict.fromkeys(environments.SURFACES)
     origins["evs"] = origin
     policy = directory.parent / "environment.yaml"
     policy.write_text(yaml.safe_dump({"allowed": origins, "environments": {"local": origins}}))
+    declaration = yaml.safe_load(request_catalogue.POLICY.read_text())
+    declaration.update(
+        includes=["minimal"],
+        relations=["children"],
+        exact=[
+            "recorded/evs/selected.json",
+            "recorded/evs/untouched.json",
+        ],
+    )
+    (directory.parent / "requests.yaml").write_text(yaml.safe_dump(declaration))
     return policy
 
 
 def invoke(monkeypatch, directory, policy, *selection):
     monkeypatch.setattr(environments, "POLICY", policy)
+    monkeypatch.setattr(request_catalogue, "POLICY", directory.parent / "requests.yaml")
+    monkeypatch.setattr(request_catalogue, "MANIFEST", directory / "manifest.yaml")
     monkeypatch.setenv(environments.VARIABLE, "local")
     monkeypatch.setattr(
         sys, "argv", ["acceptance-record", "--fixtures", str(directory), *selection]
@@ -77,7 +128,7 @@ def saved(directory):
 def test_cli_records_only_selected_request_and_keeps_untouched_bytes(tmp_path, monkeypatch, capsys):
     with WireReceiver(
         [
-            reply([{"terminology": "ncit", "terminologyVersion": "ncit_26.09d"}]),
+            reply(release()),
             reply(b'{ "version":"26.09d", "name":"fresh" }\n'),
         ]
     ) as receiver:
@@ -90,7 +141,7 @@ def test_cli_records_only_selected_request_and_keeps_untouched_bytes(tmp_path, m
         )
         assert result == 0, capsys.readouterr().err
         assert [request[1] for request in receiver.requests] == [
-            "/api/v1/metadata/terminologies",
+            PIN_QUERY,
             "/selected",
         ]
         assert all(
@@ -138,13 +189,13 @@ def test_cli_refuses_entire_invalid_selection_before_contact(
     "payload,status,paths",
     [
         (
-            [{"terminology": "ncit", "terminologyVersion": "ncit_26.10d"}],
+            release("26.10d"),
             200,
-            ["/api/v1/metadata/terminologies"],
+            [PIN_QUERY],
         ),
-        ({"version": "26.09d"}, 500, ["/api/v1/metadata/terminologies", "/selected"]),
-        ({"version": "26.10d"}, 200, ["/api/v1/metadata/terminologies", "/selected"]),
-        (b"not JSON", 200, ["/api/v1/metadata/terminologies", "/selected"]),
+        ({"version": "26.09d"}, 500, [PIN_QUERY, "/selected"]),
+        ({"version": "26.10d"}, 200, [PIN_QUERY, "/selected"]),
+        (b"not JSON", 200, [PIN_QUERY, "/selected"]),
     ],
 )
 def test_cli_pin_or_fetch_failure_preserves_every_output(
@@ -154,7 +205,7 @@ def test_cli_pin_or_fetch_failure_preserves_every_output(
         [reply(payload)]
         if len(paths) == 1
         else [
-            reply([{"terminology": "ncit", "terminologyVersion": "ncit_26.09d"}]),
+            reply(release()),
             reply(payload, status),
         ]
     )
