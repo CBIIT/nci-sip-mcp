@@ -22,12 +22,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Pre-merge branch verification calls the same monitor; never runs on PR/main pushes.
-  mutation-monitor-twin:
-    if: github.event_name == 'workflow_dispatch'
+  # PRs and branch dispatches require the same workflow used by the standalone monitor.
+  mutation:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     uses: $/.github/workflows/mutation-monitor.yml
     with:
-      base_sha: ${{ inputs.base_sha }}
+      base_sha: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+      head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
 
   changes:
     name: image selection
@@ -820,7 +821,7 @@ jobs:
 
   required:
     name: required
-    needs: [changes, companions, documentation, documentation-audit, pages-package, image, quality, test, unit-coverage, acceptance, acceptance-http, selftest, coverage, coverage-badges-render, coverage-badges]
+    needs: [changes, companions, documentation, documentation-audit, pages-package, image, quality, test, unit-coverage, acceptance, acceptance-http, selftest, coverage, coverage-badges-render, coverage-badges, mutation]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

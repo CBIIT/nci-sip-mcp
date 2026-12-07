@@ -80,7 +80,7 @@ class BadgeTokenBoundaryTest(unittest.TestCase):
                 "pages-deploy-schedule",
                 "documentation-audit",
                 "advisory-policy",
-                "mutation-monitor-twin",
+                "mutation",
             },
         )
         self.assertEqual(WORKFLOW["jobs"]["coverage"]["needs"], "selftest")

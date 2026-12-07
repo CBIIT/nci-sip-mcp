@@ -163,7 +163,6 @@ class PagesWorkflowTest(unittest.TestCase):
                 "pages-deploy",
                 "pages-deploy-schedule",
                 "advisory-policy",
-                "mutation-monitor-twin",
             },
         )
 

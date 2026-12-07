@@ -64,7 +64,7 @@ class CiCostTest(unittest.TestCase):
                 },
                 "branch-cleanup.yml": {"cleanup": "ubuntu-24.04"},
                 "ci.yml": {
-                    "mutation-monitor-twin": None,
+                    "mutation": None,
                     "advisory-policy": "ubuntu-24.04",
                     "required": "ubuntu-24.04",
                     "changes": "ubuntu-24.04",
@@ -98,6 +98,7 @@ class CiCostTest(unittest.TestCase):
                     "catalogue": "ubuntu-24.04",
                     "baseline": "ubuntu-24.04",
                     "mutation": "ubuntu-24.04",
+                    "verdict": "ubuntu-24.04",
                 },
                 "scorecard.yml": {"analysis": "ubuntu-24.04"},
                 "release-notes-preview.yml": {"preview": "ubuntu-24.04"},
