@@ -1607,8 +1607,9 @@ def test_reviewed_sample_permission_cannot_replace_the_recording_sets_compositio
         assert saved(root) == before
 
 
-def test_generic_recording_without_concept_rules_or_samples_still_records_its_selected_output(
-    tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize("concept_path", [False, True])
+def test_generic_recording_without_composition_rules_keeps_unselected_samples_uncontacted(
+    tmp_path, monkeypatch, capsys, concept_path
 ):
     with WireReceiver(
         [reply(release()), reply({"version": "26.09d", "name": "fresh"})]
@@ -1622,6 +1623,17 @@ def test_generic_recording_without_concept_rules_or_samples_still_records_its_se
         section = yaml.safe_load(manifest.read_text())
         del section["evs"]["concepts"]
         section["record"]["concepts"] = {}
+        target = "/selected"
+        if concept_path:
+            target = "/api/v1/concept/ncit_26.09d/C1?include=minimal"
+            section["record"]["requests"][0]["path"] = target
+            section["record"]["samples"] = [target]
+            path = root / "recorded/evs/selected.json"
+            document = json.loads(path.read_bytes())
+            document["request"].update(
+                path="/api/v1/concept/ncit_26.09d/C1", params={"include": ["minimal"]}
+            )
+            path.write_text(json.dumps(document))
         manifest.write_text(yaml.safe_dump(section))
         (root / "recorded/evs/concepts/C1.json").unlink()
         before = saved(root)
@@ -1638,7 +1650,7 @@ def test_generic_recording_without_concept_rules_or_samples_still_records_its_se
             )
             == 0
         ), capsys.readouterr().err
-        assert [request[1] for request in receiver.requests] == [PIN_QUERY, "/selected"]
+        assert [request[1] for request in receiver.requests] == [PIN_QUERY, target]
         after = saved(root)
         assert json.loads(after["recorded/evs/selected.json"])["response"]["body"] == {
             "version": "26.09d",

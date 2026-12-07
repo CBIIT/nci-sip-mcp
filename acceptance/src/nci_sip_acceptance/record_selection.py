@@ -136,13 +136,13 @@ def _grant(
     return policy.authorization.admit(request.method, url, tuple(headers.items()), None)
 
 
-def _selected_codes(requests: tuple[Planned, ...]) -> set[str]:
+def _selected_codes(requests: tuple[Planned, ...]) -> set[str | None]:
+    # A batch's absent code cannot intersect a declared sample's codes.
     return {
         match["code"]
         for request in requests
         if fixture_server.CONCEPTS in PurePosixPath(request.file).parts
         and (match := CONCEPT_PATH.fullmatch(request.path)) is not None
-        and match["code"]
     }
 
 
