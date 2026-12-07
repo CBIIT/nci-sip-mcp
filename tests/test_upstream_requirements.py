@@ -231,6 +231,8 @@ class PackageTests(unittest.TestCase):
             "validates SELECT variables, bindings, term shapes, identifiers and row bounds. "
             "Valid empty content results and content/count/release "
             "changes pass; graph identities require both known graphs. "
+            "Closure aggregates require one nonnegative integer literal, not admission "
+            "under the tool's separate join-work bound. "
             "This is platform conformance, "
             "not a new MCP acceptance requirement.",
             "| Family / live check ID | Client operation | Consumers | Requirements | Evidence |\n"
@@ -241,6 +243,8 @@ class PackageTests(unittest.TestCase):
             "recorded evidence, not a new live recording. Element queries have new live "
             "recordings with complete role tuples; value public-ID projections are crafted "
             "in memory from historical captures and are not complete current answers. "
+            "Closure counters are crafted policy-boundary responses, not measured historical "
+            "graph sizes. "
             "Identifier and remaining-budget "
             "LIMIT instances are parameters of these families. Historical REST façade, "
             "unbounded identity and values-by-public-id forms in the "

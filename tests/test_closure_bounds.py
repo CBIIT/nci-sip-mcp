@@ -4,12 +4,10 @@ import json
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
-from fakes import FakeSSIS
+from fakes import FakeSSIS, Reply, ServerTestCase, element
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.ssis import SSISClient
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_http_client import Reply, ServerTestCase
-from test_seam import element
 from test_server import ServerFixture
 
 

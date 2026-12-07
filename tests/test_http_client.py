@@ -10,19 +10,17 @@ import socket
 import ssl
 import sys
 import tempfile
-import threading
 import time
 import traceback
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
-from dataclasses import FrozenInstanceError, dataclass, field
+from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 from email.utils import formatdate
 from functools import partial
 from http import HTTPStatus
 from http.client import HTTPException
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Barrier
 from typing import ClassVar
@@ -30,7 +28,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
-from fakes import FakeEVS, concept, release, terminology_row
+from fakes import FakeEVS, Reply, ServerTestCase, concept, release, terminology_row
 from nci_sip_mcp import errors, http_client, request_policy
 from nci_sip_mcp.audit import audited
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
@@ -88,88 +86,6 @@ class PolicyErrorCompatibilityTest(unittest.TestCase):
             self.assertEqual((error.reason, error.details), ("authorization", {}))
         plain = http_client.UpstreamError("failed", upstream="owned")
         self.assertEqual((str(plain), plain.details), ("failed", {"upstream": "owned"}))
-
-
-@dataclass
-class Reply:
-    status: int = 200
-    body: bytes = OK
-    headers: dict = field(default_factory=dict)
-    drop: bool = False
-    reason: str | None = None  # the status phrase
-    declared_length: int | None = None  # Content-Length, where it is not the body's
-    delay: float = 0
-    raw_response: bytes | None = None
-
-
-class Handler(BaseHTTPRequestHandler):
-    def do_CONNECT(self):
-        self.do_GET()
-
-    def do_POST(self):
-        self.server.bodies.append(self.rfile.read(int(self.headers["Content-Length"])))
-        self.do_GET()
-
-    def do_GET(self):
-        self.server.seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
-        reply = self.server.script.pop(0) if self.server.script else Reply()
-        if reply.drop:
-            self.connection.shutdown(socket.SHUT_RDWR)
-            return
-        time.sleep(reply.delay)
-        self.write_reply(reply)
-
-    def write_reply(self, reply):
-        if reply.raw_response is not None:
-            self.wfile.write(reply.raw_response)
-            return
-        self.send_response(reply.status, reply.reason)
-        for name, value in reply.headers.items():
-            self.send_header(name, value(self.server) if callable(value) else value)
-        length = len(reply.body) if reply.declared_length is None else reply.declared_length
-        self.send_header("Content-Length", str(length))
-        self.end_headers()
-        self.wfile.write(reply.body)
-
-    def log_message(self, *_):
-        pass
-
-
-class ServerTestCase(unittest.TestCase):
-    def serve(self, *script):
-        """A server that answers with `script` in turn, then with OK; returns it."""
-
-        server = HTTPServer(("127.0.0.1", 0), Handler)
-        server.script, server.seen, server.bodies = list(script), [], []
-        thread = threading.Thread(
-            target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-        )
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        server.url = f"http://127.0.0.1:{server.server_port}"
-        return server
-
-    def client(self, server, **options):
-        settings = {
-            "label": "EVS",
-            "timeout_seconds": 5,
-            "max_attempts": 3,
-            "retry_backoff_seconds": 0.25,
-            "max_response_bytes": 1000,
-            "size_bound": "BOUND",
-        } | options
-        client = HttpClient(server.url, **settings, user_agent=product_user_agent())
-        self.waits = []
-        client.sleep = self.waits.append
-        client.jitter = lambda low, high: high
-        return client
-
-    def failure(self, client, error=UpstreamUnavailableError, path="/x"):
-        with self.assertRaises(error) as raised:
-            client.get_json(path)
-        return raised.exception
 
 
 class HeadersTest(ServerTestCase):

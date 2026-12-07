@@ -87,7 +87,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/ssis-sparql/graph-identities.json](../../acceptance/fixtures/recorded/ssis-sparql/graph-identities.json) — recorded on 2026-10-03; POST ssis-sparql /sparql; SHA-256 `1766c631d26999e22a5062f00c9fd4c83ddb3ec8150cc02128af1986bb4b84c6`.
-- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `224683b8281e442e25b607837b978aded9d1227a869125df787f2843bcab83a4`.
+- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `60ea45990c2367417a24567e529f9738433bb3e10269098b975b9099ed62d6d6`.
 - [docs/upstream/ssis-o5-2026-12-07.md](../../docs/upstream/ssis-o5-2026-12-07.md) — document; SHA-256 `40f77b7c204c13442669008b46023783c2fa5791fda278207b4e619befec744c`.
 
 | Affected test function | Fixture | Live |

@@ -16,10 +16,10 @@ from unittest.mock import patch
 import yaml
 from scripts.ssis_contracts import REGISTER, request, validate
 
+from fakes import Reply, ServerTestCase
 from nci_sip_acceptance.craft import craft
 from nci_sip_mcp.registry import SPECS
 from nci_sip_mcp.ssis import SSISClient
-from test_http_client import Reply, ServerTestCase
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = (
@@ -28,6 +28,7 @@ EVIDENCE = (
     "recorded/ssis-sparql/data-elements-statuses-c17357-descendants.json",
     "crafted/ssis-public-id/values-c20197.json",
     "crafted/ssis-public-id/values-c17357-descendants.json",
+    "crafted/ssis-closure/C17357.json",
 )
 IDS = (
     "graph-identities",
@@ -35,6 +36,7 @@ IDS = (
     "elements-descendants",
     "values-exact",
     "values-descendants",
+    "descendant-closure",
 )
 REQUIRED = (
     ("graph", "date"),
@@ -42,12 +44,13 @@ REQUIRED = (
     ("id", "name", "roles"),
     ("id", "value", "concept"),
     ("id", "value", "concept"),
+    ("count",),
 )
 
 
 def evidence(name):
     fixtures = ROOT / "acceptance/fixtures"
-    if name.startswith("crafted/ssis-public-id/"):
+    if name.startswith(("crafted/ssis-public-id/", "crafted/ssis-closure/")):
         return craft(fixtures)[name]
     return json.loads((fixtures / name).read_text())
 
@@ -61,6 +64,35 @@ def passed():
 
 
 class SSISContractCommandTest(ServerTestCase):
+    def test_closure_family_requires_one_nonnegative_integer_but_has_no_admission_limit(self):
+        # Given a closure aggregate, when the structural monitor checks every family,
+        # then invalid counts fail while valid counts above the tool's join bound pass.
+        cases = (
+            ([], False),
+            ([{"count": {"type": "literal", "value": "-1"}}], False),
+            ([{"count": {"type": "literal", "value": "1.5"}}], False),
+            ([{"count": {"type": "uri", "value": "1"}}], False),
+            *(
+                ([{"count": {"type": "literal", "value": str(value)}}], True)
+                for value in (0, 1, 1001)
+            ),
+        )
+        for rows, valid in cases:
+            with self.subTest(rows=rows):
+                payloads = bodies()
+                payloads[-1]["results"]["bindings"] = rows
+                result, server = self.command(payloads)
+                expected = passed()
+                if not valid:
+                    expected[-1] = {
+                        "id": "descendant-closure",
+                        "status": "fail",
+                        "error": "count: expected one nonnegative integer literal",
+                    }
+                self.assertEqual(json.loads(result.stdout), expected)
+                self.assertEqual(result.returncode, int(not valid), result.stderr)
+                self.assertEqual(len(server.bodies), 6)
+
     def test_status_aggregate_drift_fails_but_omitted_and_empty_evidence_passes(self):
         for field in ("workflowStatuses", "registrationStatuses"):
             for term, error in (
@@ -84,7 +116,7 @@ class SSISContractCommandTest(ServerTestCase):
                     self.assertEqual(json.loads(result.stdout), expected)
                     self.assertEqual(result.returncode, int(error is not None))
 
-    def test_partial_role_binding_fails_and_still_reports_all_five(self):
+    def test_partial_role_binding_fails_and_still_reports_all_six(self):
         for value in (None, "valueMeaning|bad|0"):
             with self.subTest(value=value):
                 payloads = bodies()
@@ -104,7 +136,7 @@ class SSISContractCommandTest(ServerTestCase):
                 }
                 self.assertEqual(json.loads(result.stdout), expected)
                 self.assertEqual(result.returncode, 1)
-                self.assertEqual(len(server.bodies), 5)
+                self.assertEqual(len(server.bodies), 6)
 
     def command(self, payloads):
         server = self.serve(
@@ -134,10 +166,10 @@ class SSISContractCommandTest(ServerTestCase):
         )
         sent = {(headers["user-agent"], headers["accept"]) for _, headers in server.seen}
         self.assertEqual(sent, {(expected, "application/sparql-results+json")})
-        self.assertEqual(len(server.seen), 5)
+        self.assertEqual(len(server.seen), 6)
 
     def test_bad_success_body_reports_all_families_without_upstream_prose(self):
-        # Given a bad first HTTP 200 and four valid responses, when the real CLI runs,
+        # Given a bad first HTTP 200 and five valid responses, when the real CLI runs,
         # then it reports the failure safely and still checks every remaining family.
         for bad in (
             b"<html>private-upstream-prose</html>",
@@ -156,7 +188,7 @@ class SSISContractCommandTest(ServerTestCase):
                 }
                 self.assertEqual(result.stdout, json.dumps(expected, indent=2) + "\n")
                 self.assertEqual(result.returncode, 1)
-                self.assertEqual(len(server.bodies), 5)
+                self.assertEqual(len(server.bodies), 6)
                 self.assertEqual(result.stderr, "")
 
     def test_graph_dates_reject_invalid_values_and_accept_runtime_date_forms(self):
@@ -182,9 +214,9 @@ class SSISContractCommandTest(ServerTestCase):
                     }
                 self.assertEqual(json.loads(result.stdout), expected)
                 self.assertEqual(result.returncode, int(not valid), result.stderr)
-                self.assertEqual(len(server.bodies), 5)
+                self.assertEqual(len(server.bodies), 6)
 
-    def test_missing_head_variable_fails_exact_family_and_still_reports_all_five(self):
+    def test_missing_head_variable_fails_exact_family_and_still_reports_all_six(self):
         # Given recorded rows intact but SELECT metadata missing name, when the weekly
         # command runs, then it fails that family and still attempts the later families.
         payloads = bodies()
@@ -199,11 +231,11 @@ class SSISContractCommandTest(ServerTestCase):
         }
         self.assertEqual(result.stdout, json.dumps(expected, indent=2) + "\n")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(len(server.bodies), 5)
+        self.assertEqual(len(server.bodies), 6)
 
-    def test_blank_element_names_fail_both_families_and_still_report_all_five(self):
+    def test_blank_element_names_fail_both_families_and_still_report_all_six(self):
         # Given blank names in both element families, when the real CLI runs,
-        # then each reports name drift and all five queries finish with a nonzero exit.
+        # then each reports name drift and all six queries finish with a nonzero exit.
         for name in ("", " \t\n"):
             with self.subTest(name=name):
                 payloads = bodies()
@@ -218,7 +250,7 @@ class SSISContractCommandTest(ServerTestCase):
                 result, server = self.command(payloads)
                 self.assertEqual(json.loads(result.stdout), expected)
                 self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(len(server.bodies), 5)
+                self.assertEqual(len(server.bodies), 6)
 
     def test_nonblank_names_and_empty_permissible_value_text_pass(self):
         # Given nonblank names with surrounding whitespace and empty permissible
@@ -226,12 +258,12 @@ class SSISContractCommandTest(ServerTestCase):
         payloads = bodies()
         for index in (1, 2):
             payloads[index]["results"]["bindings"][0]["name"]["value"] = " \tValid name\n"
-        for payload in payloads[3:]:
+        for payload in payloads[3:5]:
             payload["results"]["bindings"][0]["value"]["value"] = ""
         result, server = self.command(payloads)
         self.assertEqual(json.loads(result.stdout), passed())
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(server.bodies), 5)
+        self.assertEqual(len(server.bodies), 6)
 
     def test_crafted_public_id_and_bounded_identity_contracts_pass(self):
         # Given valid responses, when the CLI checks every family, then the wire
@@ -254,7 +286,7 @@ class SSISContractCommandTest(ServerTestCase):
                 payloads = bodies()
                 rows = payloads[0]["results"]["bindings"]
                 payloads[0]["results"]["bindings"] = [rows[index] for index in retained]
-                for payload in payloads[1:]:
+                for payload in payloads[1:5]:
                     payload["results"]["bindings"] = []
                 result, server = self.command(payloads)
                 expected = passed()
@@ -267,7 +299,7 @@ class SSISContractCommandTest(ServerTestCase):
                     }
                 self.assertEqual(json.loads(result.stdout), expected)
                 self.assertEqual(result.returncode, int(missing), result.stderr)
-                self.assertEqual(len(server.bodies), 5)
+                self.assertEqual(len(server.bodies), 6)
 
     def test_invalid_binding_and_third_graph_fail_the_exact_family(self):
         # Given one malformed row, when the CLI runs, then that family's exact
@@ -301,7 +333,7 @@ class SSISContractCommandTest(ServerTestCase):
                 expected[index] = {"id": IDS[index], "status": "fail", "error": error}
                 self.assertEqual(json.loads(result.stdout), expected)
                 self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(len(server.bodies), 5)
+                self.assertEqual(len(server.bodies), 6)
 
     def test_empty_and_changed_content_counts_and_releases_pass(self):
         payloads = bodies()
@@ -323,7 +355,7 @@ class SSISContractCommandTest(ServerTestCase):
                     row[key] = copy.deepcopy(bad_term)
                 result, _ = self.command(payloads)
                 self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual([row["status"] for row in json.loads(result.stdout)], ["fail"] * 5)
+                self.assertEqual([row["status"] for row in json.loads(result.stdout)], ["fail"] * 6)
 
     def test_http_failure_is_reported_and_does_not_stop_later_queries(self):
         server = self.serve(Reply(403), *[Reply(body=json.dumps(b).encode()) for b in bodies()[1:]])
@@ -338,7 +370,7 @@ class SSISContractCommandTest(ServerTestCase):
         expected[0] = {"id": "graph-identities", "status": "fail", "error": "UpstreamRejectedError"}
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(len(server.bodies), 5)
+        self.assertEqual(len(server.bodies), 6)
 
 
 def normalized(query):
@@ -376,7 +408,7 @@ class SSISRegisterTest(unittest.TestCase):
         # Given a value binding, when its concept URI cannot resolve at the seam,
         # then the checker rejects it even though it is an absolute URI.
         entries = yaml.safe_load(REGISTER.read_text())["queries"]
-        for entry, original in zip(entries[3:], bodies()[3:], strict=True):
+        for entry, original in zip(entries[3:5], bodies()[3:5], strict=True):
             for uri in (
                 "https://example.test/C1",
                 "https://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#C1",
@@ -434,6 +466,7 @@ class SSISRegisterTest(unittest.TestCase):
             ["find_data_elements_for_concept-1"],
             ["find_data_elements_for_concept-2", "ground_value-2"],
             ["find_data_elements_for_concept-2"],
+            ["find_data_elements_for_concept-6"],
         )
         self.assertEqual([entry["requirements"] for entry in entries], list(expected))
 
@@ -479,6 +512,7 @@ class SSISRegisterTest(unittest.TestCase):
                     ["C17357"],
                     {"expand_descendants": True, "maximum": 1000},
                 ),
+                ("count_descendant_concepts", ["C17357"], {}),
             ],
         )
 
@@ -513,10 +547,13 @@ class SSISRegisterTest(unittest.TestCase):
                         "{ ?concept rdfs:subClassOf* ncit:C17357 . }",
                     )
                 self.assertEqual(captured.fields, {"query": expected_query})
-                self.assertEqual(
-                    captured.fields["query"].split()[-2:], ["LIMIT", str(entry["limit"])]
-                )
-                if entry["args"]:
+                if entry["operation"] == "count_descendant_concepts":
+                    self.assertEqual(entry["limit"], 1)
+                else:
+                    self.assertEqual(
+                        captured.fields["query"].split()[-2:], ["LIMIT", str(entry["limit"])]
+                    )
+                if "maximum" in entry["kwargs"]:
                     varied = copy.deepcopy(entry)
                     varied["args"] = ["C4817"]
                     varied["kwargs"]["maximum"] = 2

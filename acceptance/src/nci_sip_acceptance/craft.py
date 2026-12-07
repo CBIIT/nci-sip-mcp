@@ -1539,7 +1539,7 @@ def _closure_answer(recorded: Recorded, code: str, count: int) -> dict[str, obje
     source = recorded("recorded/ssis-sparql/graph-identities.json")["request"]
     prefixes = source["form"]["query"].split("SELECT", 1)[0]
     query = (
-        f"SELECT (COUNT(DISTINCT ?concept) AS ?count) WHERE {{ "
+        f"SELECT (COUNT(DISTINCT ?concept) AS ?count)\nWHERE {{ "
         f"GRAPH <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf> "
         f"{{ ?concept rdfs:subClassOf* ncit:{code} . }} }}"
     )
@@ -1550,6 +1550,7 @@ def _closure_answer(recorded: Recorded, code: str, count: int) -> dict[str, obje
         "response": {
             "status": 200,
             "body": {
+                "head": {"vars": ["count"]},
                 "results": {
                     "bindings": [
                         {
@@ -1560,7 +1561,7 @@ def _closure_answer(recorded: Recorded, code: str, count: int) -> dict[str, obje
                             }
                         },
                     ]
-                }
+                },
             },
         },
     }

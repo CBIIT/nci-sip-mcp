@@ -113,7 +113,7 @@ def binding(row: Any, entry: dict[str, Any]) -> None:
         content_semantics(values)
 
 
-def validate(payload: Any, entry: dict[str, Any]) -> None:
+def response_rows(payload: Any, entry: dict[str, Any]) -> list[Any]:
     require(isinstance(payload, dict), "response must be an object")
     head = payload.get("head")
     selected = head.get("vars") if isinstance(head, dict) else None
@@ -124,14 +124,29 @@ def validate(payload: Any, entry: dict[str, Any]) -> None:
     rows = results.get("bindings") if isinstance(results, dict) else None
     if not isinstance(rows, list):
         raise ValueError("results.bindings must be a list")
+    return rows
+
+
+def validate(payload: Any, entry: dict[str, Any]) -> None:
+    rows = response_rows(payload, entry)
     require(len(rows) <= entry["limit"], "bindings exceed requested LIMIT")
     for row in rows:
         binding(row, entry)
+    if entry["id"] == "descendant-closure":
+        closure_count(rows)
     if entry["id"] == "graph-identities":
         require(
             {NCIT_GRAPH, CADSR_GRAPH} <= {row["graph"]["value"] for row in rows},
             "graph: required identity missing",
         )
+
+
+def closure_count(rows: list[Any]) -> None:
+    message = "count: expected one nonnegative integer literal"
+    require(len(rows) == 1, message)
+    term = rows[0]["count"]
+    require(term["type"] in ("literal", "typed-literal"), message)
+    require(bool(re.fullmatch(r"[0-9]+", term["value"])), message)
 
 
 def check(entry: dict[str, Any], http: HttpClient) -> dict[str, str]:
