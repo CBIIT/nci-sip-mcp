@@ -1172,6 +1172,10 @@ class BufferedPolicyTest(ServerTestCase):
             (b'{"message":"not here"}', False, False, "not here"),
             (b"", True, False, ""),
             (b"not JSON", False, False, ""),
+            (b"{}", False, False, ""),
+            (b'{"message":null}', False, False, ""),
+            (b'{"message":false}', False, False, ""),
+            (b'{"message":0}', False, False, ""),
         ):
             with self.subTest(body=body, unreadable=unreadable):
                 server = self.serve(Reply(404, body=body))
