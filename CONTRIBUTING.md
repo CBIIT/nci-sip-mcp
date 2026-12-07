@@ -78,9 +78,9 @@ fresh sharded coverage and eight fail-independent mutant jobs (`--shard 1/8` thr
 each with `-n 2 --coverage-dir ...` and the existing 300-minute timeout). The final verdict
 requires catalogue, baseline and mutant success; missing, malformed, failed, cancelled or
 unexpectedly skipped evidence fails closed. The summary and unique per-shard artifacts expose
-survivors, missing tests, infrastructure errors, counts and timings. The eight-shard layout's
-15-minute target is an inference pending small and approximately 700-mutant PR-CI measurements,
-not a runtime promise; current timing evidence belongs in the pull request.
+survivors, missing tests, infrastructure errors, counts and timings. Wall time depends on the
+catalogue size, selected tests and runner availability; current timing evidence belongs in the
+pull request, not a runtime promise.
 
 Do not run a second full catalogue locally. Fix survivors or record reviewed equivalence in the
 allowlist. Resolve `NO_TESTS` at the owning test interface or remove verified dead code; never
