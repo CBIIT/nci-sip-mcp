@@ -2106,7 +2106,7 @@ def test_non_ncit_item_versions_and_discovery_listing_versions_are_not_content_p
 
 
 @pytest.mark.parametrize(
-    "relation", [[{"name": "second"}, {"name": "first"}], ["second", "first"], None]
+    "relation", [[{"name": "second"}, {"name": "first"}], ["second", "first"], ["code"], None]
 )
 def test_relation_samples_preserve_non_code_rows_without_sorting_or_replacing_them(
     tmp_path, monkeypatch, capsys, relation
@@ -2338,6 +2338,232 @@ def test_wrong_held_pin_in_a_selected_local_output_stops_other_selected_network_
         assert (
             capsys.readouterr().err
             == "Recording failed: derived source differs from release pin.\n"
+        )
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert saved(root) == before
+
+
+def test_recording_can_publish_a_selected_new_fixture_below_new_parent_directories(
+    tmp_path, monkeypatch, capsys
+):
+    name = "recorded/evs/new/deep/selected.json"
+    with WireReceiver(
+        [reply(release()), reply({"version": "26.09d", "name": "fresh"})]
+    ) as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        (root / "recorded/evs/selected.json").unlink()
+        manifest = root / "manifest.yaml"
+        section = yaml.safe_load(manifest.read_text())
+        section["record"]["requests"][0]["fixture"] = name
+        manifest.write_text(yaml.safe_dump(section))
+        declaration_path = root.parent / "requests.yaml"
+        declaration = yaml.safe_load(declaration_path.read_text())
+        declaration["exact"] = [name, "recorded/evs/untouched.json"]
+        declaration_path.write_text(yaml.safe_dump(declaration))
+        before = saved(root)
+        assert invoke(monkeypatch, root, policy, "--surface", "evs", "--request", name) == 0, (
+            capsys.readouterr().err
+        )
+        after = saved(root)
+        assert json.loads(after[name])["response"]["body"] == {"version": "26.09d", "name": "fresh"}
+        assert {key: raw for key, raw in after.items() if key != name} == before
+
+
+def test_credentialed_environment_cannot_record_anonymous_public_evidence(
+    tmp_path, monkeypatch, capsys
+):
+    selection = environments.selection
+
+    def credentialed(mode):
+        selected = selection(mode)
+        assert selected is not None
+        return replace(selected, credentials={"NCI_SIP_EVS_LICENSE_KEY": "synthetic-private-key"})
+
+    monkeypatch.setattr(environments, "selection", credentialed)
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/selected.json",
+            )
+            == REFUSED_EXIT
+        )
+        assert (
+            capsys.readouterr().err
+            == "Recording failed: recording requires anonymous public requests.\n"
+        )
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert saved(root) == before
+
+
+@pytest.mark.parametrize("field", ["headers", "form", "ignored"])
+def test_invalid_metadata_of_a_derivation_from_a_selected_source_is_refused_before_fetch(
+    tmp_path, monkeypatch, capsys, field
+):
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        row = local_recipe(root, **{"from": "recorded/evs/selected.json", field: {"key": 7}})
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/selected.json",
+                "--request",
+                row["fixture"],
+            )
+            == REFUSED_EXIT
+        )
+        assert capsys.readouterr().err == "Recording failed: invalid recording input text.\n"
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert saved(root) == before
+
+
+def test_a_stale_crafted_digest_is_refused_before_any_selected_fetch(tmp_path, monkeypatch, capsys):
+    from nci_sip_acceptance import craft  # noqa: PLC0415
+
+    monkeypatch.setattr(craft, "craft", lambda _root: {})
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        manifest = root / "manifest.yaml"
+        section = yaml.safe_load(manifest.read_text())
+        section["crafted"] = "sha256:" + "0" * 64
+        manifest.write_text(yaml.safe_dump(section))
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/selected.json",
+            )
+            == REFUSED_EXIT
+        )
+        assert (
+            capsys.readouterr().err
+            == "Recording failed: affected crafted digest requires explicit "
+            "manifest.yaml output selection.\n"
+        )
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert saved(root) == before
+
+
+@pytest.mark.parametrize("kind", ["unknown-selected-include", "selected-not-found"])
+def test_selected_concept_coverage_and_absence_are_checked_before_sample_publication(
+    tmp_path, monkeypatch, capsys, kind
+):
+    with WireReceiver(
+        [reply(release()), reply({"message": "not found"}, 404), reply([])]
+    ) as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        manifest = root / "manifest.yaml"
+        section = yaml.safe_load(manifest.read_text())
+        reviewed = tmp_path / "reviewed-manifest.yaml"
+        approved = yaml.safe_load(manifest.read_text())
+        approved["evs"]["concepts"]["include"]["summary"] = ["synonyms"]
+        reviewed.write_text(yaml.safe_dump(approved))
+        declaration_path = root.parent / "requests.yaml"
+        declaration = yaml.safe_load(declaration_path.read_text())
+        declaration["includes"] = ["minimal", "summary"]
+        declaration_path.write_text(yaml.safe_dump(declaration))
+        sample = "/api/v1/concept/ncit_26.09d/C1?include=minimal"
+        section["record"]["samples"] = [sample]
+        if kind == "unknown-selected-include":
+            section["record"]["concepts"] = {"summary": ["C1"]}
+        else:
+            section["record"]["concepts"] = {}
+            section["record"]["requests"].append(
+                {
+                    "fixture": "recorded/evs/concepts/C1.json",
+                    "surface": "evs",
+                    "path": "/api/v1/concept/ncit_26.09d/C1?include=minimal",
+                    "status": 404,
+                }
+            )
+            sample = "/api/v1/concept/ncit_26.09d/C1/children"
+            section["record"]["samples"] = [sample]
+        manifest.write_text(yaml.safe_dump(section))
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/concepts/C1.json",
+                reviewed_manifest=reviewed,
+            )
+            == REFUSED_EXIT
+        )
+        reasons = {
+            "unknown-selected-include": (
+                "concept sample has missing or insufficient retained inputs"
+            ),
+            "selected-not-found": "concept sample cannot be composed",
+        }
+        assert capsys.readouterr().err == f"Recording failed: {reasons[kind]}.\n"
+        assert saved(root) == before
+        paths = (
+            []
+            if kind == "unknown-selected-include"
+            else [PIN_QUERY, "/api/v1/concept/ncit_26.09d/C1?include=minimal", sample]
+        )
+        assert [request[1] for request in receiver.requests] == paths
+
+
+def test_noncomposable_sample_parameters_refuse_before_a_transport_grant_is_needed(
+    tmp_path, monkeypatch, capsys
+):
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        manifest = root / "manifest.yaml"
+        section = yaml.safe_load(manifest.read_text())
+        section["record"]["samples"] = ["/api/v1/concept/ncit_26.09d/C1?include=minimal&list=C1"]
+        manifest.write_text(yaml.safe_dump(section))
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/concepts/C1.json",
+            )
+            == REFUSED_EXIT
+        )
+        assert (
+            capsys.readouterr().err
+            == "Recording failed: concept sample has missing or insufficient retained inputs.\n"
         )
         assert receiver.contacts == 0 and receiver.requests == []
         assert saved(root) == before

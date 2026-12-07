@@ -210,24 +210,24 @@ def preflight(root: Path, surfaces: list[str] | None, names: list[str] | None) -
     if environment.credentials:
         raise ValueError("recording requires anonymous public requests")
     environments.validate_live_inputs(environment)
-    manifest, inventory, derived = _manifest_plan(root)
+    manifest, inventory, derived, pin = _manifest_plan(root)
     if fixture_server.MANIFEST in chosen and fixture_server.CRAFTED not in manifest:
         raise ValueError("manifest has no declared crafted digest to update")
-    return _select(root, environment, permitted, chosen, manifest, inventory, derived)
+    return _select(root, environment, permitted, chosen, manifest, inventory, derived, pin)
 
 
 def _manifest_plan(
     root: Path,
-) -> tuple[dict[str, object], list[Planned], tuple[dict[str, object], ...]]:
+) -> tuple[dict[str, object], list[Planned], tuple[dict[str, object], ...], str]:
     try:
         manifest = fixture_server.read_manifest(root)
         section = _mapping(manifest["record"])
-        _text(_mapping(manifest["evs"])["release"])
+        pin = _text(_mapping(manifest["evs"])["release"])
         for row in _rows(section.get("requests", [])):
             _text(row["fixture"])
             _text(row["surface"])
             _request_path(_text(row["path"]))
-        return manifest, plan(manifest), _derived(section)
+        return manifest, plan(manifest), _derived(section), pin
     except (yaml.YAMLError, KeyError, TypeError) as error:
         raise ValueError("invalid fixture recording manifest") from error
 
@@ -247,6 +247,7 @@ def _select(
     manifest: dict[str, object],
     inventory: list[Planned],
     derived: tuple[dict[str, object], ...],
+    pin: str,
 ) -> Selected:
     recorded = _inventory(inventory)
     derivations = {_text(row["fixture"]): row for row in derived}
@@ -263,7 +264,6 @@ def _select(
     fixtures = _validate_local(root, manifest, inventory, chosen)
     _validate_samples(fixtures, selected, samples)
     _plan_budget(policy, len(grants), len(samples))
-    pin = _text(_mapping(manifest["evs"])["release"])
     narrowed = _restrict(policy, environment, grants, samples)
     return Selected(
         root,
@@ -359,6 +359,7 @@ def _selected_surfaces(
         source_name = _text(row["from"])
         if source_name in selected_sources:
             surface = selected_sources[source_name]
+            _derived_request(row, surface)
         else:
             source = _mapping(json.loads(_file(root, source_name).read_bytes()))
             surface = _text(_mapping(source["request"])["surface"])
@@ -366,7 +367,6 @@ def _selected_surfaces(
         # A retained source's surface is provenance, not permission to fetch that source.
         if surface not in environments.SURFACES:
             raise ValueError("unknown retained source surface")
-        _derived_request(row, surface)
     if not surfaces <= set(permitted):
         raise ValueError("request is outside surface selection")
 
@@ -527,7 +527,7 @@ def _derived_request(row: dict[str, object], surface: str) -> Planned:
         ignored=_string_map(row.get("ignored", {})),
         method=_text(row.get("method", "GET")),
         headers=_string_map(row.get("headers", {})),
-        form=_string_map(row.get("form", {})) or None,
+        form=_string_map(row.get("form", {})),
     )
 
 
