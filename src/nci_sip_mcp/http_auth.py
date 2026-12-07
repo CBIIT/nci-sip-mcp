@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .config import Settings
 
 
-@dataclass(frozen=True)  # #762 catalogue touch
+@dataclass(frozen=True)
 class HTTPAuthIntegration:
     """Trusted deployment code supplies all three parts; none come from a request."""
 
@@ -27,56 +27,41 @@ class HTTPAuthIntegration:
 
 
 def configured_auth(settings: Settings) -> HTTPAuthIntegration:
-    if not settings.http_auth_factory:  # #762 catalogue touch
-        raise ValueError(
-            "Required HTTP authentication needs an installed integration factory"
-        )  # #762 catalogue touch
+    if not settings.http_auth_factory:
+        raise ValueError("Required HTTP authentication needs an installed integration factory")
     module, name = settings.http_auth_factory.split(":")
     integration = getattr(import_module(module), name)(settings)
-    if not isinstance(integration, HTTPAuthIntegration):  # #762 catalogue touch
-        raise ValueError(
-            "HTTP integration factory must return HTTPAuthIntegration"
-        )  # #762 catalogue touch
-    _validate(integration)  # #762 catalogue touch
+    if not isinstance(integration, HTTPAuthIntegration):
+        raise ValueError("HTTP integration factory must return HTTPAuthIntegration")
+    _validate(integration)
 
     async def resolve() -> Authority | None:
         token = get_access_token()
-        if token is None:  # #762 catalogue touch
-            return None  # #762 catalogue touch
+        if token is None:
+            return None
         authority = await integration.authority_resolver()
-        if authority is None or authority.principal != _principal(token):  # #762 catalogue touch
-            return None  # #762 catalogue touch
-        return authority  # #762 catalogue touch
+        if authority is None or authority.principal != _principal(token):
+            return None
+        return authority
 
-    return HTTPAuthIntegration(
-        integration.auth, _BoundVerifier(integration), resolve
-    )  # #762 catalogue touch
+    return HTTPAuthIntegration(integration.auth, _BoundVerifier(integration), resolve)
 
 
 def _validate(integration: HTTPAuthIntegration) -> None:
-    if not isinstance(integration.auth, AuthSettings):  # #762 catalogue touch
-        raise ValueError("HTTP integration needs SDK AuthSettings")  # #762 catalogue touch
-    if (
-        not integration.auth.validate_token_resource or not integration.auth.resource_server_url
-    ):  # #762 catalogue touch
-        raise ValueError(
-            "HTTP integration must enforce its resource audience"
-        )  # #762 catalogue touch
-    if not callable(
-        getattr(integration.token_verifier, "verify_token", None)
-    ):  # #762 catalogue touch
-        raise ValueError("HTTP integration needs a token verifier")  # #762 catalogue touch
-    if not callable(integration.authority_resolver):  # #762 catalogue touch
-        raise ValueError("HTTP integration needs a caller policy resolver")  # #762 catalogue touch
+    if not isinstance(integration.auth, AuthSettings):
+        raise ValueError("HTTP integration needs SDK AuthSettings")
+    if not integration.auth.validate_token_resource or not integration.auth.resource_server_url:
+        raise ValueError("HTTP integration must enforce its resource audience")
+    if not callable(getattr(integration.token_verifier, "verify_token", None)):
+        raise ValueError("HTTP integration needs a token verifier")
+    if not callable(integration.authority_resolver):
+        raise ValueError("HTTP integration needs a caller policy resolver")
 
 
 def _principal(token: AccessToken) -> Principal:
-    claims = token.claims or {}  # #762 catalogue touch
-    return Principal(  # #762 catalogue touch
-        claims.get("iss", ""),
-        token.subject or "",
-        claims.get("tenant"),
-        token.client_id,  # #762 catalogue touch
+    claims = token.claims or {}
+    return Principal(
+        claims.get("iss", ""), token.subject or "", claims.get("tenant"), token.client_id
     )
 
 
@@ -88,15 +73,13 @@ class _BoundVerifier:
 
     async def verify_token(self, token: str) -> AccessToken | None:
         verified = await self.integration.token_verifier.verify_token(token)
-        if verified is None:  # #762 catalogue touch
-            return None  # #762 catalogue touch
+        if verified is None:
+            return None
         principal = _principal(verified)
-        if principal.issuer != str(self.integration.auth.issuer_url):  # #762 catalogue touch
-            return None  # #762 catalogue touch
-        if (
-            not principal.subject or not principal.client or verified.expires_at is None
-        ):  # #762 catalogue touch
-            return None  # #762 catalogue touch
-        if verified.expires_at <= time():  # #762 catalogue touch
-            return None  # #762 catalogue touch
-        return verified  # #762 catalogue touch
+        if principal.issuer != str(self.integration.auth.issuer_url):
+            return None
+        if not principal.subject or not principal.client or verified.expires_at is None:
+            return None
+        if verified.expires_at <= time():
+            return None
+        return verified
