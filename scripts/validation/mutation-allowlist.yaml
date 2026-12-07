@@ -2,7 +2,7 @@
 # Cursor proof run 47716348483; Advisor-requested technical dispositions during the trial.
 # #743: measured CI survivors, scoped technical equivalence under the same trial.
 # #759: six #750 survivors approved by the Advisor under the same trial.
-# #762: first-run equivalents proposed for Advisor technical review under the trial.
+# #762: first-run equivalents approved by the Advisor under the trial.
 - file: src/nci_sip_mcp/http_auth.py
   qualname: HTTPAuthIntegration
   operator: boolean:literal
