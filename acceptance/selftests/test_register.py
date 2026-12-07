@@ -214,10 +214,14 @@ def test_a_held_request_keeps_its_reason_and_its_local_derivation_keeps_its_own_
     (recorded / "terminologies.json").write_text(json.dumps({"response": {"body": []}}))
     (recorded / "held.json").write_text(json.dumps({"response": {"body": {}}}))
     expected = [
-        "| OP-E01 | `GET evs /api/v1/concept/ncit_26.09d/C1` | 200 | recorded | "
-        "retained source Frozen: held pending owner decision | `recorded/evs/held.json` |",
-        "| OP-E02 | `GET evs /api/v1/concept/ncit_26.09d/C1/children` | 200 | "
-        "crafted for example-pin | local derivation only | `crafted/held.json` |",
+        (
+            "| OP-E01 | `GET evs /api/v1/concept/ncit_26.09d/C1` | 200 | recorded | "
+            "retained source Frozen: held pending owner decision | `recorded/evs/held.json` |"
+        ),
+        (
+            "| OP-E02 | `GET evs /api/v1/concept/ncit_26.09d/C1/children` | 200 | "
+            "crafted for example-pin | local derivation only | `crafted/held.json` |"
+        ),
     ]
     views = render(tmp_path)
     for name in ("all.md", "evs.md"):
