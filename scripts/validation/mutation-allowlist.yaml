@@ -2,6 +2,92 @@
 # Cursor proof run 47716348483; Advisor-requested technical dispositions during the trial.
 # #743: measured CI survivors, scoped technical equivalence under the same trial.
 # #759: six #750 survivors approved by the Advisor under the same trial.
+# #762: first-run equivalents proposed for Advisor technical review under the trial.
+- file: src/nci_sip_mcp/http_auth.py
+  qualname: HTTPAuthIntegration
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/0/value/0
+  context: db98cd8c70fe77ce9cf35b8669d6572ee80241a977a751bb2ca6bbf156ce0a39
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    CI SURVIVED in 47911276494. The trusted operator supplies the integration; production
+    consumers only read its three fields and never assign or hash the bundle. Removing
+    frozen changes no startup, verified identity or policy result. Reassess if a supported
+    consumer mutates or hashes the bundle, or freezing becomes an independent contract.
+- file: src/nci_sip_mcp/http_auth.py
+  qualname: _principal
+  operator: string:key-mode-setting
+  site: /body/1/value/0/args/0/args/1
+  context: 580afdf03442073eac8cf20a0b35793af1240b4d8212d9a97caf4a83ffdf3d66
+  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
+  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
+  reason: >-
+    CI SURVIVED in 47911276494. For a missing issuer, both empty text and __mutated fail
+    the configured HTTP issuer URL comparison in _BoundVerifier before token admission.
+    The resolver only sees admitted tokens; no principal with this fallback escapes.
+    Reassess if _principal gains another consumer or issuer admission changes.
+- file: src/nci_sip_mcp/http_auth.py
+  qualname: _principal
+  operator: boolean:drop:1
+  site: /body/1/value/0/args/1
+  context: 580afdf03442073eac8cf20a0b35793af1240b4d8212d9a97caf4a83ffdf3d66
+  original: d258dd194f45cea9ebd30d9a147c8130fe06ab36da5b4879d9c91d4d51e5a10e
+  mutated: 830b0948c446f8e0582158998bc3c73540f895b7e9c816eeae47dfb9bb0a0be1
+  reason: >-
+    CI SURVIVED in 47911276494. For an absent subject, both None and empty text fail
+    _BoundVerifier's subject truth test before token admission; present subjects are
+    unchanged. The resolver only receives admitted tokens. Reassess if _principal gains
+    another consumer or subject admission stops using that truth test.
+- file: src/nci_sip_mcp/http_auth.py
+  qualname: _BoundVerifier.verify_token
+  operator: return:False
+  site: /body/1/body/0
+  context: 19eb7dcaddf91f333c9f88acc2b1189e464cbed49e2ab13da31fc8d52df573b9
+  original: 353401809590fce03527be76d16055befec3bf00b4443d2e1a26c5300e3da6a4
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47911276494. When verification yields no token, the sole transport
+    consumer SDK BearerAuthBackend.authenticate rejects auth_info with not before reading
+    fields; None and False produce the same refusal and no authority or content read.
+    Reassess on SDK upgrades or if a consumer exposes or type-compares the raw return.
+- file: src/nci_sip_mcp/http_auth.py
+  qualname: _BoundVerifier.verify_token
+  operator: return:False
+  site: /body/3/body/0
+  context: 19eb7dcaddf91f333c9f88acc2b1189e464cbed49e2ab13da31fc8d52df573b9
+  original: 353401809590fce03527be76d16055befec3bf00b4443d2e1a26c5300e3da6a4
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47911276494. For a wrong issuer, the sole transport consumer SDK
+    BearerAuthBackend.authenticate rejects auth_info with not before reading fields;
+    None and False produce the same refusal and no authority or content read. Reassess
+    on SDK upgrades or if a consumer exposes or type-compares the raw return.
+- file: src/nci_sip_mcp/http_auth.py
+  qualname: _BoundVerifier.verify_token
+  operator: return:False
+  site: /body/4/body/0
+  context: 19eb7dcaddf91f333c9f88acc2b1189e464cbed49e2ab13da31fc8d52df573b9
+  original: 353401809590fce03527be76d16055befec3bf00b4443d2e1a26c5300e3da6a4
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47911276494. For an incomplete identity or absent expiry, the sole
+    transport consumer SDK BearerAuthBackend.authenticate rejects auth_info with not
+    before reading fields; None and False produce the same refusal and no authority
+    or content read. Reassess on SDK upgrades or if a consumer exposes or type-compares
+    the raw return.
+- file: src/nci_sip_mcp/http_auth.py
+  qualname: _BoundVerifier.verify_token
+  operator: return:False
+  site: /body/5/body/0
+  context: 19eb7dcaddf91f333c9f88acc2b1189e464cbed49e2ab13da31fc8d52df573b9
+  original: 353401809590fce03527be76d16055befec3bf00b4443d2e1a26c5300e3da6a4
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47911276494. For an expired token, the sole transport consumer SDK
+    BearerAuthBackend.authenticate rejects auth_info with not before reading fields;
+    None and False produce the same refusal and no authority or content read. Reassess
+    on SDK upgrades or if a consumer exposes or type-compares the raw return.
 - file: src/nci_sip_mcp/http_client.py
   qualname: _status_reason
   operator: return:None
