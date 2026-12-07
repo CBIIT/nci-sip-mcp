@@ -477,12 +477,34 @@ def _asset_names(value: object) -> frozenset[str] | None:
     return frozenset(name for name in names if isinstance(name, str))
 
 
-def release_record(tag: str, repository: str) -> ReleaseRecord:
-    viewed = run(
-        "gh", "release", "view", tag, "--repo", repository, "--json", "isDraft,assets,body"
+def _release_view(tag: str, repository: str) -> str:
+    failures = []
+    # Retry the read once for transient CLI failures; never retry publication mutations here.
+    for _attempt in range(2):
+        viewed = run(
+            "gh", "release", "view", tag, "--repo", repository, "--json", "isDraft,assets,body"
+        )
+        if viewed.returncode == 0:
+            return viewed.stdout
+        failures.append(f"exit {viewed.returncode}: {viewed.stderr.strip()}")
+    detail = "; ".join(failures)
+    credentials = [
+        value
+        for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+        if (value := os.environ.get(name))
+    ]
+    for credential in sorted(credentials, key=len, reverse=True):
+        detail = detail.replace(credential, "[redacted]")
+    # Stored CLI credentials need not be in the environment; mask GitHub token forms too.
+    detail = re.sub(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]+", "[redacted]", detail)
+    raise ReleaseNotesError(
+        f"gh release view failed for {tag} in {repository} after {len(failures)} attempts: {detail}"
     )
+
+
+def release_record(tag: str, repository: str) -> ReleaseRecord:
     try:
-        value: object = json.loads(viewed.stdout) if viewed.returncode == 0 else None
+        value: object = json.loads(_release_view(tag, repository))
     except ValueError:
         value = None
     if isinstance(value, dict):

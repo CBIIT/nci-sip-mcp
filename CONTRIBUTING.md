@@ -888,7 +888,10 @@ request would produce, with read-only permissions. The tool only tags (`--no-vcs
 calls it for each newly pushed tag. The image job assembles the draft, and the `publish release`
 job runs `release_notes publish`: it refuses unless the release is still a draft with all three
 image assets, its body names the image digest, the `image-digest.txt` bytes equal that digest and
-the remote tag is the image's source commit, then publishes. A failed create or publish request
+the remote tag is the image's source commit, then publishes. Its `gh release view` read retries
+once after a nonzero exit; if both attempts fail, the error reports both exit statuses and stderr
+with GitHub CLI token environment values and GitHub-prefixed tokens redacted. A successful read
+with a malformed record still refuses immediately. A failed create or publish request
 may still have taken effect: read `gh release view <tag>` and compare it with the tag commit and
 digest before any retry. If the tag exists but its draft does not, check the tag out in a clean
 clone and run
