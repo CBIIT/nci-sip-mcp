@@ -12,7 +12,7 @@ from typing import Any, NoReturn
 from .errors import PlatformError
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # #763 catalogue touch
 class Principal:
     """Identity supplied by a trusted verifier, never by tool arguments or headers."""
 
@@ -22,7 +22,7 @@ class Principal:
     client: str | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # #763 catalogue touch
 class Authority:
     """One policy snapshot; the resolver must refresh it for every request."""
 
@@ -32,7 +32,9 @@ class Authority:
     expires_at: float
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "capabilities", frozenset(self.capabilities))
+        object.__setattr__(
+            self, "capabilities", frozenset(self.capabilities)
+        )  # #763 catalogue touch
 
 
 AuthorityResolver = Callable[[], Awaitable[Authority | None]]
@@ -48,20 +50,23 @@ _authority: ContextVar[Authority | None] = ContextVar("caller_authority")
 _UNSET: Any = object()
 
 RESOURCE_CAPABILITIES = {
-    "concept_resource": "get_concept",
-    "release_resource": "resolve_release",
-    "index_resource": "search_concepts",
-    "data_element_resource": "get_data_element",
-    "data_element_version_resource": "get_data_element",
-    "registry_resource": "resolve_registry_release",
-    "crosswalk_resource": "get_code_map",
+    "concept_resource": "get_concept",  # #763 catalogue touch
+    "release_resource": "resolve_release",  # #763 catalogue touch
+    "index_resource": "search_concepts",  # #763 catalogue touch
+    "data_element_resource": "get_data_element",  # #763 catalogue touch
+    "data_element_version_resource": "get_data_element",  # #763 catalogue touch
+    "registry_resource": "resolve_registry_release",  # #763 catalogue touch
+    "crosswalk_resource": "get_code_map",  # #763 catalogue touch
 }
 
 DEPENDENCIES = {
-    "ground_value": ("get_concept", "find_data_elements_for_concept"),
-    "expand_cohort": ("get_concept_hierarchy", "get_concept_neighborhood"),
-    "harmonize_data_dictionary": ("match_data_elements",),
-    "get_concept_for_permissible_value": ("get_data_element", "get_concept"),
+    "ground_value": ("get_concept", "find_data_elements_for_concept"),  # #763 catalogue touch
+    "expand_cohort": ("get_concept_hierarchy", "get_concept_neighborhood"),  # #763 catalogue touch
+    "harmonize_data_dictionary": ("match_data_elements",),  # #763 catalogue touch
+    "get_concept_for_permissible_value": (
+        "get_data_element",
+        "get_concept",
+    ),  # #763 catalogue touch
 }
 
 
@@ -73,13 +78,13 @@ def authority_scope(authority: Authority | None) -> Iterator[None]:
     try:
         yield
     finally:
-        _authority.reset(token)
+        _authority.reset(token)  # #763 catalogue touch
 
 
 def secured() -> bool:
     """Whether this request requires verified caller authority."""
 
-    return _authority.get(_UNSET) is not _UNSET
+    return _authority.get(_UNSET) is not _UNSET  # #763 catalogue touch
 
 
 @cache
@@ -88,42 +93,42 @@ def _tool_names() -> frozenset[str]:
     # policy label becomes a grant. Import lazily to avoid a declaration cycle.
     from .registry import SPECS  # noqa: PLC0415 - registry producers import this module
 
-    return frozenset(spec.name for spec in SPECS if spec.name)
+    return frozenset(spec.name for spec in SPECS if spec.name)  # #763 catalogue touch
 
 
 def permits(capability: str) -> bool:
     """Check freshness again at each restricted producer boundary."""
 
-    if not secured():
-        return True
+    if not secured():  # #763 catalogue touch
+        return True  # #763 catalogue touch
     capability = RESOURCE_CAPABILITIES.get(capability, capability)
-    if capability not in _tool_names():
-        return False
+    if capability not in _tool_names():  # #763 catalogue touch
+        return False  # #763 catalogue touch
     authority = _authority.get()
-    if authority is None:
-        return False
-    return _valid(authority) and capability in authority.capabilities
+    if authority is None:  # #763 catalogue touch
+        return False  # #763 catalogue touch
+    return _valid(authority) and capability in authority.capabilities  # #763 catalogue touch
 
 
 def _valid(authority: Authority) -> bool:
-    return bool(
+    return bool(  # #763 catalogue touch
         authority.principal.issuer
         and authority.principal.subject
         and authority.policy_version
         and isfinite(authority.expires_at)
-        and authority.expires_at > time()
+        and authority.expires_at > time()  # #763 catalogue touch
     )
 
 
 def require(capability: str) -> None:
     """Refuse without exposing a restricted target or its required permission."""
 
-    if not permits(capability):
-        deny()
+    if not permits(capability):  # #763 catalogue touch
+        deny()  # #763 catalogue touch
 
 
 def deny() -> NoReturn:
-    raise PlatformError(
+    raise PlatformError(  # #763 catalogue touch
         "permission_denied",
         "Access is not permitted. Contact the service operator to review your access.",
     )
@@ -133,41 +138,44 @@ def require_current() -> Authority:
     """An empty valid policy can list an empty catalogue; absent policy is an error."""
 
     authority = _authority.get()
-    if authority is None or not _valid(authority):
-        deny()
-    return authority
+    if authority is None or not _valid(authority):  # #763 catalogue touch
+        deny()  # #763 catalogue touch
+    return authority  # #763 catalogue touch
 
 
 def require_operation(operation: str, arguments: dict[str, Any]) -> None:
     """Preflight all argument-selected dependencies before the first content read."""
 
-    require(operation)
+    require(operation)  # #763 catalogue touch
     for dependency in DEPENDENCIES.get(operation, ()):
-        require(dependency)
+        require(dependency)  # #763 catalogue touch
     for dependency in _selected_dependencies(operation, arguments):
-        require(dependency)
+        require(dependency)  # #763 catalogue touch
 
 
 def _selected_dependencies(operation: str, arguments: dict[str, Any]) -> list[str]:
     dependencies = []
-    if operation == "ground_value":
-        dependencies.extend(_ground_dependencies(arguments))
-    if operation in {"ground_value", "resolve_stored_value"} and arguments.get("commons") not in (
+    if operation == "ground_value":  # #763 catalogue touch
+        dependencies.extend(_ground_dependencies(arguments))  # #763 catalogue touch
+    if operation in {"ground_value", "resolve_stored_value"} and arguments.get(
+        "commons"
+    ) not in (  # #763 catalogue touch
         None,
         "GDC",
     ):
-        dependencies.append("get_code_map")
-    if operation == "harmonize_data_dictionary" and any(
-        column.get("sampleValues") for column in arguments.get("columns", [])
+        dependencies.append("get_code_map")  # #763 catalogue touch
+    if operation == "harmonize_data_dictionary" and any(  # #763 catalogue touch
+        column.get("sampleValues")
+        for column in arguments.get("columns", [])  # #763 catalogue touch
     ):
-        dependencies.append("match_value_meanings")
-    return dependencies
+        dependencies.append("match_value_meanings")  # #763 catalogue touch
+    return dependencies  # #763 catalogue touch
 
 
 def _ground_dependencies(arguments: dict[str, Any]) -> list[str]:
     dependencies = []
-    if arguments.get("text") is not None:
-        dependencies.append("search_concepts")
-    if arguments.get("commons") is not None:
-        dependencies.append("resolve_stored_value")
-    return dependencies
+    if arguments.get("text") is not None:  # #763 catalogue touch
+        dependencies.append("search_concepts")  # #763 catalogue touch
+    if arguments.get("commons") is not None:  # #763 catalogue touch
+        dependencies.append("resolve_stored_value")  # #763 catalogue touch
+    return dependencies  # #763 catalogue touch
