@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from http_receiver import PRODUCT_USER_AGENT, WireReceiver
+from outward_error import capture_outward_error
 from test_request_supervision import authorization, failure_leaves, supervisor
 
 from nci_sip_acceptance import request_children
@@ -83,13 +84,11 @@ def test_recovered_terminal_read_still_publishes_final_failure_summary(
     monkeypatch.setattr(resource, "finish", finish)
     outward, initial = None, None
     try:
-        try:
-            with owner:
-                owner.register_completion(resource, participant="transient-summary")
-                resource.start()
-                initial = summary.read_bytes()
-        except BaseException as error:  # noqa: BLE001 - assert real causes and metadata outside capture.
-            outward = error
+        with capture_outward_error() as outward_capture, owner:
+            owner.register_completion(resource, participant="transient-summary")
+            resource.start()
+            initial = summary.read_bytes()
+        outward = outward_capture.error
         assert initial is not None
         assert facts.get("completion") == (False, b"owned completion finished")
         assert (
@@ -135,18 +134,16 @@ def test_observer_failure_is_not_repeated_after_recovered_terminal_lookup(
     monkeypatch.setattr(resource, "finish", finish)
     outward, recorded_state = None, None
     try:
-        try:
-            with owner:
-                owner.register_completion(resource, participant="observer-failure")
-                resource.start()
-                owner._observer.join(3)
-                if owner._observer.is_alive():
-                    raise TimeoutError("Actual observer did not finish its failure notification")
-                recorded_state = owner.run.snapshot().state
-                lock.execute("BEGIN EXCLUSIVE")
-                facts["locked"] = lock.in_transaction
-        except BaseException as error:  # noqa: BLE001 - assert real failure identity outside capture.
-            outward = error
+        with capture_outward_error() as outward_capture, owner:
+            owner.register_completion(resource, participant="observer-failure")
+            resource.start()
+            owner._observer.join(3)
+            if owner._observer.is_alive():
+                raise TimeoutError("Actual observer did not finish its failure notification")
+            recorded_state = owner.run.snapshot().state
+            lock.execute("BEGIN EXCLUSIVE")
+            facts["locked"] = lock.in_transaction
+        outward = outward_capture.error
         assert recorded_state == "failed"
         assert facts.get("completion") == (False, b"owned completion finished")
         assert (
@@ -215,21 +212,19 @@ def test_attached_refusal_is_one_event_after_real_completion(
     resource = calls(lambda: b"owned completion finished")
     original = LookupError("Owned caller failure")
     outward = None
-    try:
-        with owner:
-            owner.register_completion(resource, participant="owned-completion")
-            resource.start()
-            owner.run.authorize_participant("attached-worker")
-            attached = ControlledRun.attach(
-                owner.run.descriptor, authorization(), participant="attached-worker"
-            )
-            with pytest.raises(RequestPolicyError) as refused:
-                attached.refuse("transport")
-            assert refused.value.reason == "transport"
-            if initiating:
-                raise original
-    except BaseException as error:  # noqa: BLE001 - inspect actual outward failure after settlement.
-        outward = error
+    with capture_outward_error() as outward_capture, owner:
+        owner.register_completion(resource, participant="owned-completion")
+        resource.start()
+        owner.run.authorize_participant("attached-worker")
+        attached = ControlledRun.attach(
+            owner.run.descriptor, authorization(), participant="attached-worker"
+        )
+        with pytest.raises(RequestPolicyError) as refused:
+            attached.refuse("transport")
+        assert refused.value.reason == "transport"
+        if initiating:
+            raise original
+    outward = outward_capture.error
     assert (
         resource.thread.is_alive(),
         resource.result.result(timeout=0),
@@ -421,10 +416,8 @@ def test_sealed_receipt_is_one_use_and_callbacks_do_not_hold_registry_lock(calls
         errors = []
 
         def settle():
-            try:
+            with capture_outward_error(errors):
                 registry.settle(token, CleanupDeadline(time.monotonic() + 0.25))
-            except BaseException as error:  # noqa: BLE001 - assert original callback outcome below.
-                errors.append(error)
 
         settler = threading.Thread(target=settle, name="owned-receipt-settler")
         settler.start()
@@ -463,20 +456,16 @@ def test_shutdown_cannot_miss_an_accepted_owner_before_registration_returns(
     errors = []
 
     def enroll():
-        try:
+        with capture_outward_error(errors):
             owner.register_completion(call, participant="owned")
-        except BaseException as error:  # noqa: BLE001 - preserve the actor's original outcome.
-            errors.append(error)
 
     actor = threading.Thread(target=enroll, name="owned-registration-actor")
     outward = None
     try:
-        try:
-            with owner:
-                actor.start()
-                assert accepted.wait(1)
-        except BaseException as error:  # noqa: BLE001 - assert the exact failed ownership outcome.
-            outward = error
+        with capture_outward_error() as outward_capture, owner:
+            actor.start()
+            assert accepted.wait(1)
+        outward = outward_capture.error
         report = json.loads((owner.run.directory / "summary.json").read_text())
         assert report["observationComplete"] is False
         assert report["state"] == "failed" and isinstance(outward, BaseExceptionGroup)
@@ -503,16 +492,12 @@ def test_clock_failure_still_closes_admission_and_never_restarts_cleanup_time(
     call = calls(operation)
     outward = None
     try:
-        try:
-            with owner:
-                owner.register_completion(call, participant="owned")
-                call.start()
-                assert entered.wait(1)
-                monkeypatch.setattr(
-                    request_children, "time", SimpleNamespace(monotonic=failed_clock)
-                )
-        except BaseException as error:  # noqa: BLE001 - preserve the original outward failure.
-            outward = error
+        with capture_outward_error() as outward_capture, owner:
+            owner.register_completion(call, participant="owned")
+            call.start()
+            assert entered.wait(1)
+            monkeypatch.setattr(request_children, "time", SimpleNamespace(monotonic=failed_clock))
+        outward = outward_capture.error
         assert owner.run.snapshot().state in {"closed", "failed"}
         assert outward is not None and owner.snapshot()["state"] == "failed"
         assert failure_leaves(outward)[0] is interrupt
@@ -547,10 +532,8 @@ def test_overlapping_settlement_cannot_reuse_token(calls):
     errors = []
 
     def settle():
-        try:
+        with capture_outward_error(errors):
             registry.settle(token, deadline)
-        except BaseException as error:  # noqa: BLE001 - retain actor errors for caller assertions.
-            errors.append(error)
 
     actor = threading.Thread(target=settle, name="owned-first-settlement")
     try:
@@ -559,10 +542,9 @@ def test_overlapping_settlement_cannot_reuse_token(calls):
         actor.start()
         assert finishing.wait(1)
         refused = None
-        try:
+        with capture_outward_error() as refused_capture:
             registry.settle(token, deadline)
-        except BaseException as error:  # noqa: BLE001 - require the exact refusal below.
-            refused = error
+        refused = refused_capture.error
         assert isinstance(refused, RequestPolicyError) and refused.reason == "authorization"
         assert registry.pending == (call.name,)
         release.set()
@@ -605,10 +587,9 @@ def test_failed_settlement_can_retry_without_rearming_deadline(calls):
         call.thread.join(2)
         assert not call.thread.is_alive() and call.result.result() == "settled"
         retry_error = None
-        try:
+        with capture_outward_error() as retry_capture:
             registry.settle(token, deadline)
-        except BaseException as error:  # noqa: BLE001 - require successful real settlement below.
-            retry_error = error
+        retry_error = retry_capture.error
         assert retry_error is None
         assert registry.pending == ()
         assert deadline.end == original_end and deadline.remaining() == 0
@@ -640,11 +621,9 @@ def test_shutdown_refuses_an_already_authorized_completion_offer(tmp_path, monke
             raise TimeoutError("Owned authorization handoff was not released")
 
     def offer():
-        try:
+        with capture_outward_error(errors):
             tokens.append(owner.register_completion(resource, participant="shutdown-offer"))
             resource.start()
-        except BaseException as error:  # noqa: BLE001 - compare actual caller refusal outside capture.
-            errors.append(error)
 
     actor = threading.Thread(target=offer, name="owned-authorized-completion-offer")
 
@@ -714,14 +693,12 @@ def test_settled_tokens_do_not_complete_an_unjoined_observer(tmp_path, monkeypat
     monkeypatch.setattr(owner, "_join", join)
     monkeypatch.setattr(owner._completions, "settle", settle)
     try:
-        try:
-            with owner:
-                owner.register_completion(resource, participant="observer-proof")
-                resource.start()
-                produced = resource.result.result(timeout=2)
-                resource.thread.join(2)
-        except BaseException as error:  # noqa: BLE001 - inspect actual completion outside capture.
-            failure = error
+        with capture_outward_error() as failure_capture, owner:
+            owner.register_completion(resource, participant="observer-proof")
+            resource.start()
+            produced = resource.result.result(timeout=2)
+            resource.thread.join(2)
+        failure = failure_capture.error
         assert (
             observer_seen,
             produced,
@@ -788,23 +765,19 @@ def test_settled_resources_do_not_hide_an_outstanding_http_lease(tmp_path, monke
         )
 
         def fetch():
-            try:
+            with capture_outward_error(errors):
                 results.append(client.get_json("/lease"))
-            except BaseException as error:  # noqa: BLE001 - retain caller errors outside thread capture.
-                errors.append(error)
 
         actor = threading.Thread(target=fetch, name="owned-pending-http-receipt")
         try:
-            try:
-                with owner:
-                    owner.register_completion(resource, participant="settled-resource")
-                    resource.start()
-                    produced = resource.result.result(timeout=2)
-                    resource.thread.join(2)
-                    actor.start()
-                    read_seen = reading.wait(3)
-            except BaseException as error:  # noqa: BLE001 - assert real owner state outside capture.
-                failure = error
+            with capture_outward_error() as failure_capture, owner:
+                owner.register_completion(resource, participant="settled-resource")
+                resource.start()
+                produced = resource.result.result(timeout=2)
+                resource.thread.join(2)
+                actor.start()
+                read_seen = reading.wait(3)
+            failure = failure_capture.error
             assert (read_seen, produced, actor.is_alive(), release.is_set()) == (
                 True,
                 b"owned producer finished",

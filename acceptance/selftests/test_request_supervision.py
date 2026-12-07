@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from outward_error import capture_outward_error
 
 import nci_sip_mcp
 from nci_sip_acceptance import (
@@ -1057,11 +1058,9 @@ def test_new_terminal_lookup_errors_are_normalized(tmp_path, monkeypatch, error_
 
     monkeypatch.setattr(owner, "_join", join_then_fail_lookup)
     failure = None
-    try:
-        with owner:
-            pass
-    except BaseException as error:  # noqa: BLE001 - inspect actual outward errors outside capture.
-        failure = error
+    with capture_outward_error() as failure_capture, owner:
+        pass
+    failure = failure_capture.error
     assert failure is not None
     leaves = failure_leaves(failure)
     assert len(leaves) == OBSERVED_FAILURE_COUNT
