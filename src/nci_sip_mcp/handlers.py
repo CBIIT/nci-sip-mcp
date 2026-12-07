@@ -73,7 +73,7 @@ logger = logging.getLogger(__name__)
 def _release(context: Context) -> ReleaseContext:
     """The NCIt release the configured channel names now: resolved for one call, never kept."""
 
-    return resolve_evs_release(context.evs, "ncit", context.settings.release_channel)  # #750 timing
+    return resolve_evs_release(context.evs, "ncit", context.settings.release_channel)
 
 
 def resolve_release(
@@ -106,7 +106,7 @@ def resolve_release(
     return selected | {
         "alternatives": _alternatives(context.evs.get_terminologies(), selected),
         "provenance": _release_provenance(context, selected),
-    }  # #750 timing
+    }
 
 
 def _alternatives(rows: list[dict[str, Any]], selected: ReleaseFields) -> list[str]:
@@ -116,7 +116,7 @@ def _alternatives(rows: list[dict[str, Any]], selected: ReleaseFields) -> list[s
         raise EVSResponseError("EVS listed an alternative release without a version")
     alternatives = dict.fromkeys(versions)
     alternatives.pop(selected["version"], None)
-    return list(alternatives)  # #750 timing
+    return list(alternatives)
 
 
 def list_terminologies(context: Context) -> dict[str, Any]:
@@ -140,7 +140,7 @@ def list_terminologies(context: Context) -> dict[str, Any]:
     """
 
     rows = current_terminologies(context.evs.get_terminologies(), context.settings.release_channel)
-    return {"terminologies": [_terminology(context, row) for row in rows]}  # #750 timing
+    return {"terminologies": [_terminology(context, row) for row in rows]}
 
 
 def _terminology(context: Context, row: dict[str, Any]) -> dict[str, Any]:
@@ -163,7 +163,7 @@ def _terminology(context: Context, row: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(retired, str):
             raise EVSResponseError("EVS listed a terminology with a malformed retiredStatusValue")
         item["retiredStatusValue"] = retired
-    return item  # #750 timing
+    return item
 
 
 def _text_mapping(value: Any, name: str) -> dict[str, str]:
@@ -171,7 +171,7 @@ def _text_mapping(value: Any, name: str) -> dict[str, str]:
         isinstance(key, str) and isinstance(text, str) for key, text in value.items()
     ):
         raise EVSResponseError(f"EVS listed a terminology with malformed {name}")
-    return value  # #750 timing
+    return value
 
 
 def release_info(context: Context) -> dict[str, Any]:
@@ -188,9 +188,9 @@ def release_info(context: Context) -> dict[str, Any]:
 
     def evs_status(fetch: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]:
         try:
-            return fetch()  # #750 timing
+            return fetch()
         except (EVSError, UpstreamError, PlatformError) as exc:
-            return error_record(exc)  # #750 timing
+            return error_record(exc)
 
     manifest = context.index.get_active_manifest()
     selected = evs_status(lambda: _release(context).to_dict())
@@ -212,8 +212,8 @@ def release_info(context: Context) -> dict[str, Any]:
     # The report is dated and attributed by the release it selected, so there is none to
     # name when EVS could not say.
     if is_error_record(selected):
-        return report  # #750 timing
-    return report | {"provenance": _release_provenance(context, selected)}  # #750 timing
+        return report
+    return report | {"provenance": _release_provenance(context, selected)}
 
 
 def _release_provenance(context: Context, selected: Mapping[str, Any]) -> dict[str, Any]:
@@ -223,7 +223,7 @@ def _release_provenance(context: Context, selected: Mapping[str, Any]) -> dict[s
         release_ref(selected["terminology"], selected["version"], selected.get("date")),
         "evs_rest",
         uri=context.evs.uri(TERMINOLOGIES_PATH),
-    )  # #750 timing
+    )
 
 
 def _fetch_for_index(
@@ -240,7 +240,7 @@ def _fetch_for_index(
     returned_codes = {str(raw.get("code") or "") for raw in raw_concepts}
     if not returned_codes <= set(codes):
         raise EVSResponseError("EVS returned a concept that was not requested")
-    return raw_concepts, returned_codes  # #750 timing
+    return raw_concepts, returned_codes
 
 
 def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
@@ -270,13 +270,13 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
         release=manifest.release_version,
         concepts=manifest.concept_count,
     )
-    return manifest_record(manifest).to_result()  # #750 timing
+    return manifest_record(manifest).to_result()
 
 
 def index_build(context: Context) -> dict[str, Any]:
     """Build and evaluate all NCIt from the configured channel without activation."""
     built = full_build(context, _release(context))
-    return _evaluated_build(context, built)  # #750 timing
+    return _evaluated_build(context, built)
 
 
 def index_builds(context: Context) -> dict[str, Any]:
@@ -285,7 +285,7 @@ def index_builds(context: Context) -> dict[str, Any]:
         "builds": [
             item.to_dict() for item in indexing.open_index(context.settings.data_dir).list_builds()
         ]
-    }  # #750 timing
+    }
 
 
 def index_rebuild(context: Context, build_id: str) -> dict[str, Any]:
@@ -293,7 +293,7 @@ def index_rebuild(context: Context, build_id: str) -> dict[str, Any]:
     built = indexing.open_index(context.settings.data_dir).rebuild(
         build_id, context.embedding_provider
     )
-    return _evaluated_build(context, built)  # #750 timing
+    return _evaluated_build(context, built)
 
 
 def _evaluated_build(context: Context, built: IndexManifest) -> dict[str, Any]:
@@ -308,7 +308,7 @@ def _evaluated_build(context: Context, built: IndexManifest) -> dict[str, Any]:
             "buildId": built.build_id,
             "manifest": manifest_record(built).to_result(),
             "evaluation": built.evaluation_report,
-        }  # #750 timing
+        }
     return {"buildId": built.build_id, "manifest": manifest_record(built).to_result()}
 
 
@@ -326,7 +326,7 @@ def index_activate(context: Context, build_id: str) -> dict[str, Any]:
         "buildId": active.build_id,
         "manifest": manifest_record(active).to_result(),
         "pendingRemoval": pending,
-    }  # #750 timing
+    }
 
 
 def search(
@@ -377,13 +377,13 @@ def search(
     # A result with no item has none to carry the provenance (M3.2).
     if not hits:
         result["provenance"] = manifest.provenance().to_dict()
-    return result  # #750 timing
+    return result
 
 
 def _concept_uri(context: Context, code: str, pinned_terminology: str) -> str:
     """The URL of the concept in the release that the terminology segment pins."""
 
-    return context.evs.uri(concept_path(pinned_terminology, code))  # #750 timing
+    return context.evs.uri(concept_path(pinned_terminology, code))
 
 
 def lookup(
@@ -433,11 +433,11 @@ def lookup(
             "reason": "upstream_unavailable",
             "message": f"Live EVS failed ({type(exc).__name__}); this is the cached copy.",
         }
-        return result  # #750 timing
+        return result
 
     concept = normalize_concept(raw, release_date=release.date, source="live_evs")
     uri = _concept_uri(context, concept.code, release.pinned_terminology)
-    return concept.to_dict(uri, include_raw=include_raw)  # #750 timing
+    return concept.to_dict(uri, include_raw=include_raw)
 
 
 def traverse(
@@ -534,7 +534,7 @@ def traverse(
             budget,
             exclusions=exclusion_codes(context.settings, "ncit"),
             relationship_names=relationship_names,
-        ).to_dict()  # #750 timing
+        ).to_dict()
 
 
 def evaluate(context: Context, build_id: str | None = None) -> dict[str, Any]:
@@ -550,7 +550,7 @@ def evaluate(context: Context, build_id: str | None = None) -> dict[str, Any]:
     manifest, missing = index.evaluation_inputs(build_id, codes)
     if manifest.build_kind not in {"sample", "legacy"}:
         evaluated = evaluate_build(index, context.embedding_provider, dataset, build_id)
-        return cast("dict[str, Any]", evaluated.evaluation_report)  # #750 timing
+        return cast("dict[str, Any]", evaluated.evaluation_report)
     results = evaluate_retrieval(
         index, context.embedding_provider, dataset.queries, build_id=build_id
     )
@@ -560,7 +560,7 @@ def evaluate(context: Context, build_id: str | None = None) -> dict[str, Any]:
         "gate_applies": False,
         "results": [result.to_dict() for result in results],
         "gold_codes_not_indexed": missing,
-    }  # #750 timing
+    }
 
 
 def concept_resource(context: Context, release: str, code: str) -> dict[str, Any]:
@@ -575,7 +575,7 @@ def release_resource(context: Context, version: str) -> dict[str, Any]:
     return selected | {
         "alternatives": _alternatives(rows, selected),
         "provenance": _release_provenance(context, selected),
-    }  # #750 timing
+    }
 
 
 def index_resource(context: Context, release: str) -> dict[str, Any]:
@@ -589,4 +589,4 @@ def index_resource(context: Context, release: str) -> dict[str, Any]:
         )
     if active.release_version != release:
         raise index_release_error(release, active.release_version)
-    return active.to_result()  # #750 timing
+    return active.to_result()

@@ -67,14 +67,14 @@ def _distinct_concepts(concepts: Iterable[NcitConcept]) -> list[NcitConcept]:
     concepts = list(by_code.values())
     if not concepts:
         raise IndexBuildError("No concepts were provided for indexing")
-    return concepts  # #750 timing
+    return concepts
 
 
 def _build_release(first: NcitConcept) -> str:
     """The release of a build, named by its first concept; `_prepare_fields` checks the rest."""
     if not first.release_version:
         raise IndexBuildError("Indexed concepts must include a release version")
-    return first.release_version  # #750 timing
+    return first.release_version
 
 
 def _embed(embedding_provider: EmbeddingProvider, texts: list[str]) -> Sequence[Sequence[float]]:
@@ -84,7 +84,7 @@ def _embed(embedding_provider: EmbeddingProvider, texts: list[str]) -> Sequence[
     dimensions = len(vectors[0])
     if dimensions < 1 or any(len(vector) != dimensions for vector in vectors):
         raise IndexCompatibilityError("Embedding provider returned inconsistent vector dimensions")
-    return vectors  # #750 timing
+    return vectors
 
 
 def _query_vector(
@@ -100,7 +100,7 @@ def _query_vector(
         embedding_provider.name, embedding_provider.model, len(query_vector)
     ):
         raise IndexCompatibilityError("Query embedding dimensions do not match the active index")
-    return query_vector  # #750 timing
+    return query_vector
 
 
 def _store_fields(
@@ -145,7 +145,7 @@ def _prepare_fields(
         if not text_fields:
             raise IndexBuildError(f"Concept {concept.code} has no indexable text")
         fields.extend((concept.code, kind, text) for kind, text in text_fields)
-    return fields  # #750 timing
+    return fields
 
 
 def _write_batch(
@@ -188,13 +188,13 @@ class _Activation(NamedTuple):
 
 def _superseded(conn: sqlite3.Connection) -> list[str]:
     rows = conn.execute("SELECT build_id FROM manifests WHERE state = 'superseded'")
-    return sorted(row[0] for row in rows)  # #750 timing
+    return sorted(row[0] for row in rows)
 
 
 def _sample_base_is_active(conn: sqlite3.Connection, active: IndexManifest | None) -> bool:
     """Whether the build a sample extended is still the active one."""
     row = conn.execute("SELECT build_id FROM manifests WHERE active = 1").fetchone()
-    return (row[0] if row else None) == (active.build_id if active else None)  # #750 timing
+    return (row[0] if row else None) == (active.build_id if active else None)
 
 
 # SQLite result codes of the database file itself; other codes (SQL usage, constraints) are bugs.
@@ -249,7 +249,7 @@ class LocalIndex:
         migration: tuple[int, float] | None = None
         with self._connect() as conn:
             if self._schema_version(conn) == SCHEMA_VERSION:
-                return  # #750 timing
+                return
             if conn.execute("PRAGMA page_count").fetchone()[0] == 0:
                 # Larger pages avoid overflow-page reads for per-concept vector BLOBs.
                 conn.execute("PRAGMA page_size = 65536")
@@ -276,9 +276,9 @@ class LocalIndex:
     ) -> tuple[int, float] | None:
         """Record the start of a migration of an existing file; a new empty file is only created."""
         if not holds_index(conn):
-            return None  # #750 timing
+            return None
         self._event("index_migration_started", from_version=version, to_version=SCHEMA_VERSION)
-        return version, monotonic()  # #750 timing
+        return version, monotonic()
 
     def _schema_version(self, conn: sqlite3.Connection) -> int:
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
@@ -286,29 +286,29 @@ class LocalIndex:
             raise IndexCompatibilityError(
                 f"Index schema {version} at {self.db_path} is newer than supported {SCHEMA_VERSION}"
             )
-        return version  # #750 timing
+        return version
 
     @staticmethod
     def _manifest(row: sqlite3.Row) -> IndexManifest:
         return replace(
             IndexManifest.from_payload(json.loads(row["payload"])), active=bool(row["active"])
-        )  # #750 timing
+        )
 
     @staticmethod
     def _active_manifest(conn: sqlite3.Connection) -> IndexManifest | None:
         row = conn.execute(
             "SELECT payload, active FROM manifests WHERE active = 1 AND state = 'complete'"
         ).fetchone()
-        return LocalIndex._manifest(row) if row else None  # #750 timing
+        return LocalIndex._manifest(row) if row else None
 
     def get_active_manifest(self) -> IndexManifest | None:
         with self._connect() as conn:
-            return self._active_manifest(conn)  # #750 timing
+            return self._active_manifest(conn)
 
     def verify_active(self, provider: EmbeddingProvider) -> IndexManifest:
         """Open and validate the active search build without embedding or upstream I/O."""
         with self._connect() as conn:
-            return self._searchable_manifest(conn, provider, None, None)  # #750 timing
+            return self._searchable_manifest(conn, provider, None, None)
 
     def list_builds(self) -> list[IndexManifest]:
         """Completed snapshots, including the rollback target and pending activation."""
@@ -318,7 +318,7 @@ class LocalIndex:
                 for row in conn.execute(
                     "SELECT payload, active FROM manifests WHERE state = 'complete'"
                 )
-            ]  # #750 timing
+            ]
 
     def evaluation_inputs(
         self, build_id: str, expected_codes: set[str]
@@ -328,7 +328,7 @@ class LocalIndex:
             conn.execute("BEGIN")
             manifest = _completed_manifest(conn, build_id)
             present = _concept_payloads(conn, build_id, sorted(expected_codes))
-            return manifest, sorted(expected_codes - present.keys())  # #750 timing
+            return manifest, sorted(expected_codes - present.keys())
 
     def record_evaluation(self, build_id: str, report: dict[str, Any]) -> IndexManifest:
         """Persist an evaluation only while the same immutable candidate still exists."""
@@ -348,7 +348,7 @@ class LocalIndex:
                 "UPDATE manifests SET payload = ? WHERE build_id = ?",
                 (json.dumps(updated.to_dict()), build_id),
             )
-            return updated  # #750 timing
+            return updated
 
     def build(
         self,
@@ -375,7 +375,7 @@ class LocalIndex:
             embedding_provider,
             release,
             build_kind=build_kind,
-        )  # #750 timing
+        )
 
     def _build_stream(
         self,
@@ -412,7 +412,7 @@ class LocalIndex:
                     "UPDATE manifests SET state = 'complete', payload = ? WHERE build_id = ?",
                     (json.dumps(completed.to_dict()), build_id),
                 )
-            return completed  # #750 timing
+            return completed
 
     def _start_build(self, manifest: IndexManifest) -> None:
         with self._connect() as conn:
@@ -448,7 +448,7 @@ class LocalIndex:
                     concepts=len(seen),
                     batches=number,
                 )
-        return len(seen), dimensions  # #750 timing
+        return len(seen), dimensions
 
     def activate(self, build_id: str) -> IndexManifest:
         """Atomically activate a completed snapshot and retain only its predecessor.
@@ -457,7 +457,7 @@ class LocalIndex:
         `activate_and_report`); it is kept as the portable package's operator API, the one that
         docs/index-migration.md names for activation and rollback.
         """
-        return self.activate_and_report(build_id)[0]  # #750 timing
+        return self.activate_and_report(build_id)[0]
 
     def activate_and_report(self, build_id: str) -> tuple[IndexManifest, list[str]]:
         """Activate, then remove what the activation superseded; return the builds left over.
@@ -473,7 +473,7 @@ class LocalIndex:
             conn.execute("BEGIN IMMEDIATE")
             activation = self._activate(conn, build_id)
         self._announce_activation(activation.manifest, activation.switched)
-        return activation.manifest, self._remove_superseded(activation.superseded)  # #750 timing
+        return activation.manifest, self._remove_superseded(activation.superseded)
 
     def _remove_superseded(self, superseded: list[str]) -> list[str]:
         """Delete superseded builds one transaction each; stop at the first storage failure.
@@ -490,8 +490,8 @@ class LocalIndex:
             except IndexStorageError:
                 remaining = superseded[position:]
                 self._event("index_build_removal_pending", build_ids=remaining)
-                return remaining  # #750 timing
-        return []  # #750 timing
+                return remaining
+        return []
 
     def _activate(self, conn: sqlite3.Connection, build_id: str) -> _Activation:
         row = conn.execute(
@@ -505,7 +505,7 @@ class LocalIndex:
         manifest = LocalIndex._manifest(row)
         _require_evaluated(manifest)
         if manifest.active:
-            return _Activation(manifest, False, _superseded(conn))  # #750 timing
+            return _Activation(manifest, False, _superseded(conn))
         previous = conn.execute("SELECT build_id FROM manifests WHERE active = 1").fetchone()
         predecessor = previous["build_id"] if previous else build_id
         conn.execute("UPDATE manifests SET active = 0 WHERE active = 1")
@@ -515,7 +515,7 @@ class LocalIndex:
             "WHERE state = 'complete' AND build_id NOT IN (?, ?)",
             (build_id, predecessor),
         )
-        return _Activation(replace(manifest, active=True), True, _superseded(conn))  # #750 timing
+        return _Activation(replace(manifest, active=True), True, _superseded(conn))
 
     def _announce_activation(self, manifest: IndexManifest, switched: bool) -> None:
         """Called after the commit: a record of an activation that was rolled back would lie."""
@@ -552,7 +552,7 @@ class LocalIndex:
                 unclassified_source_build=(
                     old.build_id if old.build_kind not in {"sample", "production"} else None
                 ),
-            )  # #750 timing
+            )
 
     def upsert_concepts(
         self,
@@ -579,7 +579,7 @@ class LocalIndex:
             combined = self._sample_concepts(conn, active, concepts, embedding_provider, release)
         compatible = active if active and active.release_version == release else None
         built = self._build_stream(combined, release_date, embedding_provider, release, compatible)
-        return self._activate_sample(built.build_id, active)  # #750 timing
+        return self._activate_sample(built.build_id, active)
 
     def _activate_sample(self, build_id: str, base: IndexManifest | None) -> IndexManifest:
         with self._connect() as conn:
@@ -596,7 +596,7 @@ class LocalIndex:
             )
         self._announce_activation(activation.manifest, activation.switched)
         self._remove_superseded(activation.superseded)
-        return activation.manifest  # #750 timing
+        return activation.manifest
 
     @staticmethod
     def _sample_concepts(
@@ -607,7 +607,7 @@ class LocalIndex:
         release: str,
     ) -> list[NcitConcept]:
         if active is None or active.release_version != release:
-            return concepts  # #750 timing
+            return concepts
         if active.needs_rebuild:
             raise IndexCapabilityError("Run index-rebuild before updating a legacy sample.")
         if not active.embedding_matches(provider.name, provider.model):
@@ -621,7 +621,7 @@ class LocalIndex:
             )
         }
         previous.update((concept.code, concept) for concept in concepts)
-        return list(previous.values())  # #750 timing
+        return list(previous.values())
 
     def get_concept_snapshot(self, code: str) -> tuple[IndexManifest | None, NcitConcept | None]:
         """Read the cache and the release used to validate it in one snapshot."""
@@ -633,7 +633,7 @@ class LocalIndex:
                 "WHERE manifests.active = 1 AND concepts.code = ?",
                 (code,),
             ).fetchone()
-        return manifest, NcitConcept(**json.loads(row[0])) if row else None  # #750 timing
+        return manifest, NcitConcept(**json.loads(row[0])) if row else None
 
     def search(
         self,
@@ -642,7 +642,7 @@ class LocalIndex:
         limit: int = 10,
         mode: str = "hybrid",
     ) -> list[SearchHit]:
-        return self.search_page(query, embedding_provider, limit, mode)[0]  # #750 timing
+        return self.search_page(query, embedding_provider, limit, mode)[0]
 
     def search_page(
         self,
@@ -667,7 +667,7 @@ class LocalIndex:
             hits, total = _ranked_page(
                 conn, manifest, embedding_provider, query, limit, mode, offset, retired_status
             )
-            return hits, total, manifest  # #750 timing
+            return hits, total, manifest
 
     def search_build(
         self,
@@ -685,7 +685,7 @@ class LocalIndex:
             _require_searchable(manifest, provider)
             self._require_revision(manifest, provider)
             hits, _ = _ranked_page(conn, manifest, provider, query, limit, mode)
-            return hits, manifest  # #750 timing
+            return hits, manifest
 
     def _searchable_manifest(
         self,
@@ -703,7 +703,7 @@ class LocalIndex:
             )
         _require_searchable(manifest, provider)
         self._require_revision(manifest, provider)
-        return manifest  # #750 timing
+        return manifest
 
     def _require_revision(self, manifest: IndexManifest, provider: EmbeddingProvider) -> None:
         """Refuse a model revision other than the stored one; note a build that stores none."""
@@ -751,7 +751,7 @@ def evaluation_identity(manifest: IndexManifest) -> dict[str, Any]:
         "embedding_model": manifest.embedding_model,
         "embedding_dimensions": manifest.embedding_dimensions,
         "concept_count": manifest.concept_count,
-    }  # #750 timing
+    }
 
 
 def _completed_manifest(conn: sqlite3.Connection, build_id: str) -> IndexManifest:
@@ -761,12 +761,12 @@ def _completed_manifest(conn: sqlite3.Connection, build_id: str) -> IndexManifes
     ).fetchone()
     if row is None:
         raise IndexEvaluationError("Evaluation build is unavailable; list completed builds")
-    return LocalIndex._manifest(row)  # #750 timing
+    return LocalIndex._manifest(row)
 
 
 def _require_evaluated(manifest: IndexManifest) -> None:
     if manifest.build_kind in {"sample", "legacy"}:
-        return  # #750 timing
+        return
     if manifest.build_kind != "production":
         raise IndexEvaluationError(
             f"Build {manifest.build_id} has an unknown classification; rebuild and evaluate it"
@@ -790,7 +790,7 @@ def evaluation_next_step(manifest: IndexManifest) -> str:
             f"Snapshot {manifest.unclassified_source_build} is unclassified. "
             f"Evaluate rebuild {manifest.build_id}, or recreate it with index-sample "
             "in a separate data directory."
-        )  # #750 timing
+        )
     return f"Evaluate build {manifest.build_id} with a matching calibration before activation."
 
 
@@ -817,20 +817,20 @@ def _ranked_page(
         )
         for number, (code, field) in enumerate(ranked, 1)
     ]
-    return hits, total  # #750 timing
+    return hits, total
 
 
 def _stored_dimensions(
     conn: sqlite3.Connection, manifest: IndexManifest | None
 ) -> IndexManifest | None:
     if manifest is None or manifest.embedding_dimensions is not None:
-        return manifest  # #750 timing
+        return manifest
     row = conn.execute(
         "SELECT vector, kinds FROM concept_vectors WHERE build_id = ? LIMIT 1", (manifest.build_id,)
     ).fetchone()
     if row:
         return replace(manifest, embedding_dimensions=len(row[0]) // (4 * len(row[1])))
-    return manifest  # #750 timing
+    return manifest
 
 
 def _concept_payloads(
@@ -844,4 +844,4 @@ def _concept_payloads(
             [build, *chunk],
         ):
             result[row["code"]] = NcitConcept(**json.loads(row["payload"]))
-    return result  # #750 timing
+    return result
