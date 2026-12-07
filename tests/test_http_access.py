@@ -240,6 +240,10 @@ class RequiredAccessTest(GovernedFixture):
                 policy.bundle,
                 auth=policy.bundle.auth.model_copy(update={"validate_token_resource": False}),
             ),
+            replace(
+                policy.bundle,
+                auth=policy.bundle.auth.model_copy(update={"resource_server_url": None}),
+            ),
         ]
         for bundle in invalid:
             with (
@@ -248,6 +252,26 @@ class RequiredAccessTest(GovernedFixture):
                 self.assertRaisesRegex(ValueError, "integration"),
             ):
                 create_http_app(self.configured(), context=self.context)
+
+    def test_verified_identity_without_current_policy_is_denied_before_any_read(self):
+        """Given a valid token but no policy, when called, then MCP denies before reads."""
+        policy = LocalPolicy()
+
+        async def unavailable_policy():
+            return None
+
+        policy.bundle = replace(policy.bundle, authority_resolver=unavailable_policy)
+
+        async def scenario():
+            async with http_app(self.configured(), self.context) as client:
+                response = await concept_response(client, HEADERS)
+                self.assertEqual(
+                    result(response)["structuredContent"]["error"]["code"], "permission_denied"
+                )
+
+        with patch("test_http_access.integration", return_value=policy.bundle):
+            asyncio.run(scenario())
+        self.assertEqual(self.evs.calls, [])
 
     def test_wrong_issuer_is_an_authentication_refusal_before_any_read(self):
         policy = LocalPolicy()
