@@ -94,7 +94,11 @@ class CiCostTest(unittest.TestCase):
                     "local-installer": "${{ matrix.os }}",
                 },
                 "pr-title.yml": {"conventional": "ubuntu-24.04"},
-                "mutation-monitor.yml": {"mutation": "ubuntu-24.04"},
+                "mutation-monitor.yml": {
+                    "catalogue": "ubuntu-24.04",
+                    "baseline": "ubuntu-24.04",
+                    "mutation": "ubuntu-24.04",
+                },
                 "scorecard.yml": {"analysis": "ubuntu-24.04"},
                 "release-notes-preview.yml": {"preview": "ubuntu-24.04"},
                 "release.yml": {

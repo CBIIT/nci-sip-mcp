@@ -22,11 +22,14 @@ CONDITIONS = {
     "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}": False,
     "${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}": False,
     "needs.release.outputs.image_tag != ''": True,
+    "needs.catalogue.outputs.mutants != '0'": True,
     "github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&\n github.event.workflow_run.event == 'push' &&\n github.event.workflow_run.head_branch == 'main')": False,
     "github.event_name == 'workflow_dispatch'": False,
     "github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'milestone/') && github.event.pull_request.head.repo.full_name == github.repository": False,
 }
 ROWS = {
+    "mutation-monitor/catalogue": "ci/test exact catalogue-only CLI/workflow contract; the same read-only branch dispatch verifies its count and empty-work skip before merge.",
+    "mutation-monitor/baseline": "ci/test exact shard/export/failure contracts; the same read-only branch dispatch verifies complete same-run baseline imports before merge.",
     "mutation-monitor/mutation": "ci/mutation-monitor-twin calls the same read-only workflow by branch dispatch before merge; main/scheduled findings do not affect CI or publishing dependencies.",
     "ci/mutation-monitor-twin": "ci/test checks the exact dispatch-only call and absence of publication dependencies; the branch dispatch exercises the monitor before merge.",
     "scorecard/analysis": "ci/test exact offline workflow contract; publication never runs on a PR event.",

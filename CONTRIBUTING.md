@@ -793,6 +793,8 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
+| `mutation-monitor/catalogue` | ci/test exact catalogue-only CLI/workflow contract; the same read-only branch dispatch verifies its count and empty-work skip before merge. |
+| `mutation-monitor/baseline` | ci/test exact shard/export/failure contracts; the same read-only branch dispatch verifies complete same-run baseline imports before merge. |
 | `mutation-monitor/mutation` | ci/mutation-monitor-twin calls the same read-only workflow by branch dispatch before merge; main/scheduled findings do not affect CI or publishing dependencies. |
 | `ci/mutation-monitor-twin` | ci/test checks the exact dispatch-only call and absence of publication dependencies; the branch dispatch exercises the monitor before merge. |
 | `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
