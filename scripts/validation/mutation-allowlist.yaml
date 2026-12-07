@@ -1,5 +1,90 @@
 # #717, technical equivalence decisions under the 6–13 December trial (#649, 7450043617).
 # Cursor proof run 47716348483; Advisor-requested technical dispositions during the trial.
+# #743: measured CI survivors, scoped technical equivalence under the same trial.
+- file: acceptance/src/nci_sip_acceptance/record.py
+  qualname: main
+  operator: return:False
+  site: /body/12
+  context: 0c632785e0b084f612ed51782a8731e4c722d11d9dec3579b3eb2b5bc1163abd
+  original: b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47794454962 and focused isolated follow-up. The operator boundary is
+    SystemExit(main()); both integer 0 and False exit with status 0 and identical stdout/files.
+    Reassess if main's Python return type becomes a supported API beyond shell exit status.
+- file: acceptance/src/nci_sip_acceptance/record_selection.py
+  qualname: Selected
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/1/value/0
+  context: 56644230c943f1160fe3ff5439247b38a99f4b79513e373d083f572ab2e877bd
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    CI SURVIVED in 47794454962 and focused isolated follow-up: slots only. Selected remains
+    frozen; supported preflight/execute consumers read declared fields, not layout, weak
+    references or dynamic attributes. The frozen-plan mutant is killed separately. Reassess
+    if layout becomes an operator API.
+- file: acceptance/src/nci_sip_acceptance/record_selection.py
+  qualname: _sample_available
+  operator: return:None
+  site: /body/2/body/0
+  context: 4fe19149663573c88eb3d353fa1efda89227350fba2b7eac303f1bec31040868
+  original: dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d
+  mutated: e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51
+  reason: >-
+    CI SURVIVED in 47794454962 and focused isolated follow-up. The sole production caller
+    _validate_samples applies not to this private availability result; None and False take
+    the same explicit insufficient-input refusal before contact/publication. No value is
+    serialized. Reassess if a caller returns or type-compares this result.
+- file: acceptance/src/nci_sip_acceptance/record_selection.py
+  qualname: _body
+  operator: string:key-mode-setting
+  site: /body/2/test/0/comparators/0/func/0/value/0/args/1
+  context: dcf6ead6b3205f91b66f7e85c98b9b89546ce6ba6fc46fadcf5749422d56dfb7
+  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
+  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
+  reason: >-
+    CI SURVIVED in 47794454962 and focused isolated follow-up. Only the missing Content-Type
+    default changes from empty text to __mutated; neither contains json. Both take the same
+    JSON-or-literal fallback for every body. Present headers are unchanged. Reassess if the
+    fallback sentinel or content-type comparison changes.
+- file: acceptance/src/nci_sip_acceptance/record_selection.py
+  qualname: _Entry
+  operator: boolean:literal
+  site: /body/0/value/0
+  context: 9b7ddff0a73253e2dad9a8e0d65e94e9b67879e3cc2343532c743263e6f57dc0
+  original: bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9
+  mutated: 2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6
+  reason: >-
+    CI SURVIVED in 47794454962 and focused isolated follow-up. Recorder entry has no independent
+    core quota and execute never retries a refused entry. The flag can change private failed-entry
+    bookkeeping, but the same exception aborts the owned ephemeral run before publication;
+    CLI error, contacts and retained files are unchanged. Reassess for entry retries or persisted
+    recorder ledger evidence.
+- file: acceptance/src/nci_sip_acceptance/record_selection.py
+  qualname: _sample_available
+  operator: boolean:drop:0
+  site: /body/2/test/0
+  context: 4fe19149663573c88eb3d353fa1efda89227350fba2b7eac303f1bec31040868
+  original: 8e3f3da8765f36f9175dff891ec46b0c7bd6466d7daf9e937213d153a6d7c4fd
+  mutated: b05e1301f89261caa23b357e4e5836d7ed5f158ffb8a7c69cf0a4cefafd5b170
+  reason: >-
+    CI SURVIVED in 47794454962 and focused isolated follow-up. _sample validates CONCEPT_PATH
+    before constructing every sample passed here. Independently, rules.composes rejects every
+    nonmatching path. Removing the duplicate disjunct changes no public preflight result.
+    Reassess if arbitrary Planned samples bypass _sample or composes changes.
+- file: acceptance/src/nci_sip_acceptance/record_selection.py
+  qualname: _sample_available
+  operator: boolean:drop:1
+  site: /body/2/test/0
+  context: 4fe19149663573c88eb3d353fa1efda89227350fba2b7eac303f1bec31040868
+  original: 8e3f3da8765f36f9175dff891ec46b0c7bd6466d7daf9e937213d153a6d7c4fd
+  mutated: f960e11eac9a48c0598bf947d2b0add36f3943756abdda105b653067734faf24
+  reason: >-
+    CI SURVIVED in 47794454962 and focused isolated follow-up. When keys is None, composes for
+    the same path/include is false, so its independent disjunct still refuses the sample.
+    The keys predicate supplies type narrowing, not a second caller outcome. Reassess if
+    composes admits unknown include keys.
 - file: "src/nci_sip_mcp/cursor.py"
   qualname: "Position"
   operator: "boolean:literal"
