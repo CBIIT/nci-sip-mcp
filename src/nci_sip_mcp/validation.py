@@ -137,37 +137,37 @@ MAX_INDEX_SEARCH_LIMIT = 1000
 def validate_identifier(value: object, pattern: str, parameter: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise InputValidationError(f"{parameter} must match {pattern}", parameter)
-    return value
+    return value  # #750 timing
 
 
 def release_value(value: object) -> str | None:
     """A release-form value for a declared error detail, without coercion or inference."""
     if isinstance(value, str) and re.fullmatch(RELEASE_FORM, value) is not None:
-        return value
-    return None
+        return value  # #750 timing
+    return None  # #750 timing
 
 
 def validate_concept_code(code: object, terminology: str) -> str:
     if terminology == "ncit":
-        return validate_identifier(code, NCIT_CODE_FORM, "code")
+        return validate_identifier(code, NCIT_CODE_FORM, "code")  # #750 timing
     # Keep the concept operation fixed (A7.6) without inventing a terminology's form.
     if not isinstance(code, str) or code in {"", ".", ".."}:
         raise InputValidationError(
             "code must identify one concept; use a code published by the terminology", "code"
         )
-    return code
+    return code  # #750 timing
 
 
 def validate_choice(value: str, choices: tuple[str, ...], parameter: str) -> str:
     if value not in choices:
         raise InputValidationError(f"{parameter} must be one of: {', '.join(choices)}", parameter)
-    return value
+    return value  # #750 timing
 
 
 def bounded(value: int, maximum: int, parameter: str) -> int:
     if not _is_int(value) or value < 1:
         raise InputValidationError(f"{parameter} must be a positive integer", parameter)
-    return min(value, maximum)
+    return min(value, maximum)  # #750 timing
 
 
 def validate_terminology(terminology: str) -> str:
@@ -175,7 +175,7 @@ def validate_terminology(terminology: str) -> str:
         raise InputValidationError(
             "terminology must be a lowercase identifier starting with a letter", "terminology"
         )
-    return terminology
+    return terminology  # #750 timing
 
 
 def validate_expansion_options(count: int, offset: int, active_only: bool) -> int:
@@ -184,18 +184,18 @@ def validate_expansion_options(count: int, offset: int, active_only: bool) -> in
         raise InputValidationError("offset must be a nonnegative integer", "offset")
     if not isinstance(active_only, bool):
         raise InputValidationError("activeOnly must be boolean", "activeOnly")
-    return count
+    return count  # #750 timing
 
 
 def validate_channel(channel: str) -> ReleaseChannel:
     for choice in RELEASE_CHANNELS:
         if channel == choice:
-            return choice
+            return choice  # #750 timing
     raise InputValidationError("channel must be monthly or weekly", "channel")
 
 
 def _is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+    return isinstance(value, int) and not isinstance(value, bool)  # #750 timing
 
 
 def validate_kind_budget(value: int | None) -> None:
@@ -211,14 +211,14 @@ def validate_ncit_code(code: str, parameter: str = "code") -> str:
             f"not {str(code)[:40]!r}",
             parameter,
         )
-    return normalized
+    return normalized  # #750 timing
 
 
 def validate_ncit_codes(codes: Iterable[str], parameter: str = "codes") -> list[str]:
     normalized = list(dict.fromkeys(validate_ncit_code(code, parameter) for code in codes))
     if not normalized:
         raise InputValidationError("At least one NCIt code is required", parameter)
-    return normalized
+    return normalized  # #750 timing
 
 
 def validate_search(
@@ -233,7 +233,7 @@ def validate_search(
     if normalized_mode not in SEARCH_MODES:
         allowed = ", ".join(sorted(SEARCH_MODES))
         raise InputValidationError(f"Search mode must be one of: {allowed}", "mode")
-    return normalized_query, limit, normalized_mode
+    return normalized_query, limit, normalized_mode  # #750 timing
 
 
 # URL queries must leave room for path/filter encoding. Recheck recorded EVS URL ceilings
@@ -280,7 +280,7 @@ def text_limit_description() -> str:
         "never shortened. URL-carried text also has a separate "
         f"{MAX_TEXT_TARGET_BYTES:,}-byte encoded-target ceiling including filters and pins; "
         "for caDSR it is conservative server policy, not measured capacity."
-    )
+    )  # #750 timing
 
 
 def validate_text_lengths(value: object, path: str = "") -> None:
@@ -305,7 +305,7 @@ def _text_length(value: str, path: str) -> None:
 
 def search_target_parameter(query: str | None, query_parameter: str = "query") -> str:
     """Attribute the combined target ceiling to supplied query text, else the required value."""
-    return query_parameter if query is not None else "propertyValue"
+    return query_parameter if query is not None else "propertyValue"  # #750 timing
 
 
 def validate_text_target(url: str, parameter: str) -> None:
@@ -337,23 +337,23 @@ def _validate_limits(codes: list[str], max_depth: int, max_nodes: int, max_edges
 
 def _normalize_edge_types(edge_types: Iterable[str] | None) -> list[str] | None:
     if not edge_types:
-        return None
+        return None  # #750 timing
     normalized = list(
         dict.fromkeys(str(edge_type or "").strip().lower() for edge_type in edge_types)
     )
     if not TRAVERSAL_EDGE_TYPES.issuperset(normalized):
         allowed = ", ".join(sorted(TRAVERSAL_EDGE_TYPES))
         raise InputValidationError(f"Edge type must be one of: {allowed}", "edge_types")
-    return normalized
+    return normalized  # #750 timing
 
 
 def _normalize_relationship_names(names: Iterable[str] | None) -> list[str] | None:
     if not names:
-        return None
+        return None  # #750 timing
     normalized = list(dict.fromkeys(str(name or "").strip() for name in names))
     if "" in normalized:
         raise InputValidationError("Relationship names must not be blank", "relationship_names")
-    return normalized
+    return normalized  # #750 timing
 
 
 def validate_traversal(
@@ -376,4 +376,4 @@ def validate_traversal(
         normalized_direction,
         _normalize_edge_types(edge_types),
         _normalize_relationship_names(relationship_names),
-    )
+    )  # #750 timing
