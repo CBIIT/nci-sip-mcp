@@ -113,13 +113,11 @@ def binding(row: Any, entry: dict[str, Any]) -> None:
         content_semantics(values)
 
 
-def response_rows(payload: Any, entry: dict[str, Any]) -> list[Any]:
+def response_rows(payload: Any, selected: list[str]) -> list[Any]:
     require(isinstance(payload, dict), "response must be an object")
     head = payload.get("head")
-    selected = head.get("vars") if isinstance(head, dict) else None
-    require(
-        selected == entry["selected"], "head.vars must be exactly: " + ", ".join(entry["selected"])
-    )
+    variables = head.get("vars") if isinstance(head, dict) else None
+    require(variables == selected, "head.vars must be exactly: " + ", ".join(selected))
     results = payload.get("results")
     rows = results.get("bindings") if isinstance(results, dict) else None
     if not isinstance(rows, list):
@@ -128,7 +126,7 @@ def response_rows(payload: Any, entry: dict[str, Any]) -> list[Any]:
 
 
 def validate(payload: Any, entry: dict[str, Any]) -> None:
-    rows = response_rows(payload, entry)
+    rows = response_rows(payload, entry["selected"])
     require(len(rows) <= entry["limit"], "bindings exceed requested LIMIT")
     for row in rows:
         binding(row, entry)
