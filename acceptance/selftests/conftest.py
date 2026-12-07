@@ -242,8 +242,9 @@ def outcomes(compliant):
     return run
 
 
-# The crafted layer of the real fixture set, built from the files on disk.
-CRAFTED = craft(FIXTURES)
+def crafted_documents():
+    """Generate during the caller's test, never while collecting unrelated self-tests."""
+    return craft(FIXTURES)
 
 
 def crafted_digest(documents):
@@ -258,14 +259,15 @@ def without_crafted(root):
     """A copy of the fixture set at `root` with every file the generator makes left out, and the
     manifest's crafted line written."""
 
+    documents = crafted_documents()
     for path in sorted(FIXTURES.rglob("*")):
         name = path.relative_to(FIXTURES).as_posix()
-        if path.is_file() and name not in CRAFTED:
+        if path.is_file() and name not in documents:
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(path, root / name)
     lines = (root / "manifest.yaml").read_text(encoding="utf-8").splitlines()
     kept = [line for line in lines if not line.startswith("crafted:")]
-    text = "\n".join([*kept, f"crafted: {crafted_digest(CRAFTED)}", ""])
+    text = "\n".join([*kept, f"crafted: {crafted_digest(documents)}", ""])
     (root / "manifest.yaml").write_text(text, encoding="utf-8")
     return root
 

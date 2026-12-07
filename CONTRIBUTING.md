@@ -91,6 +91,10 @@ A missing, incomplete, malformed or mismatched import fails as `INFRA`, even for
 catalogue; it never silently reruns a baseline.
 A fixture execution must exit zero to export a baseline, even if its ratchet expects failures.
 Collection/setup/teardown attribution retains the existing conservative selection rules.
+Fixture self-tests generate crafted documents and render register views during the owning
+test call, not at module import. Their direct document-contract checks catch wrong scenario
+keys before server execution; unrelated self-tests must not acquire collection-time ownership
+of every crafted scenario. This changes neither mutation classification nor timeout policy.
 A gate-level `INFRA` record (exit 2) names the exception `type` and, when it has one, its `filename`;
 the traceback goes to stderr.
 
