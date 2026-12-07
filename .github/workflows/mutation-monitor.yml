@@ -7,6 +7,10 @@ on:
         description: Ancestor commit for the monitored diff
         required: true
         type: string
+      head_sha:
+        description: Exact commit to catalogue and test
+        required: true
+        type: string
   push:
     branches: [main]
   schedule:
@@ -21,7 +25,7 @@ on:
 permissions:
   contents: read
 
-# Separate from CI: a finding remains visible without holding Release or Pages.
+# Required by PR/dispatch CI; standalone main and scheduled runs remain monitoring twins.
 jobs:
   catalogue:
     name: catalogue (main diff)
@@ -32,14 +36,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/setup
       - name: Catalogue changed Python sites without executing tests
         id: catalogue
         env:
-          BASE_SHA: ${{ github.event.before || inputs.base_sha || 'HEAD^' }}
-          HEAD_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ inputs.base_sha || github.event.before || 'HEAD^' }}
+          HEAD_SHA: ${{ inputs.head_sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -73,6 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/setup
@@ -119,14 +125,19 @@ jobs:
           retention-days: 1
 
   mutation:
-    name: mutation (main diff)
+    name: mutation (${{ matrix.shard }})
     needs: [catalogue, baseline]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.catalogue.outputs.mutants != '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/setup
@@ -140,8 +151,9 @@ jobs:
       - name: Mutate every changed Python site
         if: always()
         env:
-          BASE_SHA: ${{ github.event.before || inputs.base_sha || 'HEAD^' }}
-          HEAD_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ inputs.base_sha || github.event.before || 'HEAD^' }}
+          HEAD_SHA: ${{ inputs.head_sha || github.sha }}
+          SHARD: ${{ matrix.shard }}
           CATALOGUE_RESULT: ${{ needs.catalogue.result }}
           CATALOGUE_COUNT: ${{ needs.catalogue.outputs.mutants }}
           BASELINE_RESULT: ${{ needs.baseline.result }}
@@ -150,14 +162,12 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$CATALOGUE_RESULT" != success ]] || ! [[ "$CATALOGUE_COUNT" =~ ^[0-9]+$ ]] ||
-             [[ "$CATALOGUE_COUNT" != 0 && ("$BASELINE_RESULT" != success || "$DOWNLOAD_RESULT" != success) ]]; then
+             [[ "$CATALOGUE_COUNT" == 0 || "$BASELINE_RESULT" != success || "$DOWNLOAD_RESULT" != success ]]; then
             echo '{"outcome":"INFRA","message":"Catalogue or same-run baseline producers did not complete successfully"}' | tee "$RUNNER_TEMP/mutation.jsonl"
             exit 2
           fi
-          arguments=(--base "$BASE_SHA" --head "$HEAD_SHA" --shard 1/1 -n 2)
-          if [[ "$CATALOGUE_COUNT" != 0 ]]; then
-            arguments+=(--coverage-dir "$RUNNER_TEMP/mutation-coverage")
-          fi
+          arguments=(--base "$BASE_SHA" --head "$HEAD_SHA" --shard "$SHARD" -n 2)
+          arguments+=(--coverage-dir "$RUNNER_TEMP/mutation-coverage")
           pdm run mutation-gate "${arguments[@]}" | tee "$RUNNER_TEMP/mutation.jsonl"
       - name: Summarize survivors and execution evidence
         if: always()
@@ -176,9 +186,37 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: mutation-results-${{ github.sha }}
+          name: mutation-results-${{ inputs.head_sha || github.sha }}-${{ strategy.job-index }}
           path: |
             tmp/mutation-runs/
             ${{ runner.temp }}/mutation.jsonl
           if-no-files-found: warn
           retention-days: 30
+
+  verdict:
+    name: mutation verdict
+    needs: [catalogue, baseline, mutation]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require complete mutation evidence or an empty catalogue
+        env:
+          CATALOGUE_RESULT: ${{ needs.catalogue.result }}
+          CATALOGUE_COUNT: ${{ needs.catalogue.outputs.mutants }}
+          BASELINE_RESULT: ${{ needs.baseline.result }}
+          MUTATION_RESULT: ${{ needs.mutation.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CATALOGUE_RESULT" != success ]] || ! [[ "$CATALOGUE_COUNT" =~ ^(0|[1-9][0-9]*)$ ]] ||
+             [[ "$CATALOGUE_COUNT" == 0 && ("$BASELINE_RESULT" != skipped || "$MUTATION_RESULT" != skipped) ]] ||
+             [[ "$CATALOGUE_COUNT" != 0 && ("$BASELINE_RESULT" != success || "$MUTATION_RESULT" != success) ]]; then
+            echo '{"outcome":"INFRA","message":"Catalogue, baseline or mutation evidence is missing or unsuccessful"}'
+            exit 2
+          fi
+          if [[ "$CATALOGUE_COUNT" == 0 ]]; then
+            echo '{"outcome":"EMPTY","mutants":0}'
+          else
+            echo 'All baseline and mutation shards succeeded.'
+          fi

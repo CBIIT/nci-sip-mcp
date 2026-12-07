@@ -40,7 +40,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run test` | The whole suite on available cores, with the coverage minimum |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
-| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the full changed-site catalogue runs in the main mutation monitor |
+| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); PR CI requires the full changed-site catalogue, also run by the standalone main mutation monitor |
 | `pdm run fmt` | Format with Ruff |
 | `pdm run lock` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
 | `pdm run github-setup` | Create missing workflow credential names with safe placeholders; never overwrite existing names |
@@ -62,31 +62,39 @@ a diagnosis of the underlying TLS failure.
 | `pdm run quickstart-tools` | Regenerate the table of tools in [QUICKSTART.md](QUICKSTART.md) from `spec/tools.yaml`; `--check` verifies it |
 | `pandoc -f gfm docs/specification.md -o specification.docx` | The Word copy of the specification, a build product: never committed or edited |
 
-During the [6–13 December trial](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617),
-mutation runs in `.github/workflows/mutation-monitor.yml`, separate from PR/main CI. Each main
-push monitors its exact `before` → `sha` diff. The weekly schedule rechecks the latest commit;
-a dispatch supplies `base_sha`. A catalogue-only preflight skips baseline work for an empty
-diff. Nonempty diffs produce fresh sharded coverage on separate runners; one consuming job
-runs the complete catalogue with `--shard 1/1 -n 2 --coverage-dir ...` and a 300-minute timeout.
-A failure or timeout makes the monitor red, not CI, and cannot delay
-Release or Pages through a workflow dependency. The summary exposes survivors, missing tests,
-infrastructure errors, counts and timings. An empty diff reports `EMPTY`; allowlist freshness
-is checked first. CI's dispatch-only `mutation-monitor-twin` calls this same workflow before
-merge; it never runs on PR or main-push events and is not an input to `required`. Current timing
-evidence belongs in the pull request, not a runtime promise.
+PR and branch-dispatch CI require the `mutation` job, which calls
+`.github/workflows/mutation-monitor.yml` for the explicit base/head diff and checks out that
+head in every producer. The catalogue command derives its existing merge-base scope; an
+explicit base takes precedence over the event's `before` value. The same reusable workflow
+runs independently as a monitoring twin on main pushes and the weekly schedule. Main pushes
+monitor `before` → `sha`; schedules recheck the latest commit; standalone dispatches supply
+`base_sha` and use the dispatched commit as head. Only main-push CI permits the parent
+`mutation` job's intentional skip; PR and branch-dispatch CI require success.
+
+A catalogue-only preflight checks allowlist freshness first. An empty catalogue skips every
+baseline and mutant shard; an always-running final verdict validates the successful catalogue,
+zero count and both skipped execution jobs before reporting `EMPTY`. Nonempty catalogues use
+fresh sharded coverage and eight fail-independent mutant jobs (`--shard 1/8` through `8/8`,
+each with `-n 2 --coverage-dir ...` and the existing 300-minute timeout). The final verdict
+requires catalogue, baseline and mutant success; missing, malformed, failed, cancelled or
+unexpectedly skipped evidence fails closed. The summary and unique per-shard artifacts expose
+survivors, missing tests, infrastructure errors, counts and timings. The eight-shard layout's
+15-minute target is an inference pending small and approximately 700-mutant PR-CI measurements,
+not a runtime promise; current timing evidence belongs in the pull request.
 
 Do not run a second full catalogue locally. Fix survivors or record reviewed equivalence in the
 allowlist. Resolve `NO_TESTS` at the owning test interface or remove verified dead code; never
 allowlist it.
 Focused local tests or mutations can prove the sensitivity of a specific assertion; they do not
-replace the monitor. Unit tests, acceptance self-tests, fixture-ratchet checks and hooks remain
-required.
+replace required PR mutation CI. Unit tests, acceptance self-tests, fixture-ratchet checks and
+hooks remain required.
 
 CI's unit and harness jobs use ordinary worker/subprocess coverage from the tracked configurations;
 the prepared fixture keeps its report and ratchet without mutation-only coverage. These producers
 run no mutation probe, collect no per-test mutation contexts and export no mutation fragments.
-The separate monitor computes its own sharded baselines; it does not wait for CI. The command still
-accepts manually produced fragments through `--coverage-dir` for diagnostics.
+The reusable mutation workflow computes its own sharded baselines; it does not consume ordinary
+CI coverage. The command still accepts manually produced fragments through `--coverage-dir`
+for diagnostics.
 A missing, incomplete, malformed or mismatched import fails as `INFRA`, even for an empty
 catalogue; it never silently reruns a baseline.
 A fixture execution must exit zero to export a baseline, even if its ratchet expects failures.
@@ -510,8 +518,8 @@ Missing results receive explicit `INFRA` rows; corrupt JSON remains byte-for-byt
 original file, with its synthesized row in `result-N.infra.json`. Corruption fails the command
 even after scheduler exit zero; file permission failures remain diagnostic. An incomplete row
 never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
-The mutation monitor uploads its JSON lines and any scheduler directory on success or failure as
-`mutation-results-<sha>` for 30 days. Use these artifacts to diagnose specific failures; they do
+Each mutation shard uploads its JSON lines and any scheduler directory on success or failure as
+`mutation-results-<head-sha>-<zero-based-shard-index>` for 30 days. Use these artifacts to diagnose specific failures; they do
 not contain every runner phase. Its successful baseline fragments are separate one-day
 `mutation-coverage-<domain>-<shard>` artifacts, consumed only within that monitor run. An `EMPTY`
 diff creates no scheduler directory or baseline fragments. `--catalogue-only` prints the candidate
@@ -715,11 +723,14 @@ The owner approves changes to required contexts or repository rulesets separatel
 | `CodeQL` | GitHub default setup (integration 57789) |
 | `pip-audit` | Audit |
 
-`required` waits for its declared test, build and coverage producers and rejects failure,
-cancellation, missing or unknown results. Branch-dispatched scheduling/policy twins are separate
-verification checks, not publishing inputs. Only `image`, `companions` and `coverage-badges` may be skipped by their
-declared conditions. Their dependencies are also gate inputs, so a failed producer still fails
-the gate. Local run and Local installer remain unrequired because their PR triggers are
+`required` waits for its declared test, build, coverage and mutation producers and rejects failure,
+cancellation, missing or unknown results, including an absent `mutation` dependency.
+Only `image`, `companions` and `coverage-badges` may skip under their declared conditions on any
+event. `mutation` may skip only for a `push` to `refs/heads/main`, identified by GitHub's
+`GITHUB_EVENT_NAME` and `GITHUB_REF`; PR and branch-dispatch mutation must succeed.
+Dependencies of conditional jobs are also gate inputs, so a failed producer still fails the gate.
+Branch-dispatched scheduling/policy twins remain separate verification checks, not publishing
+inputs. Local run and Local installer remain unrequired because their PR triggers are
 path-filtered. CodeQL is GitHub-managed default setup, not a workflow file in this checkout.
 
 ### Applied branch protections
@@ -797,10 +808,10 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
-| `mutation-monitor/catalogue` | ci/test exact catalogue-only CLI/workflow contract; the same read-only branch dispatch verifies its count and empty-work skip before merge. |
-| `mutation-monitor/baseline` | ci/test exact shard/export/failure contracts; the same read-only branch dispatch verifies complete same-run baseline imports before merge. |
-| `mutation-monitor/mutation` | ci/mutation-monitor-twin calls the same read-only workflow by branch dispatch before merge; main/scheduled findings do not affect CI or publishing dependencies. |
-| `ci/mutation-monitor-twin` | ci/test checks the exact dispatch-only call and absence of publication dependencies; the branch dispatch exercises the monitor before merge. |
+| `mutation-monitor/catalogue` | ci/mutation calls the same read-only workflow on pull requests and branch dispatches, including catalogue counts and empty-work skips. |
+| `mutation-monitor/baseline` | ci/mutation runs the same 4 unit, 8 self-test and 1 fixture baseline shards before merge, importing only complete same-run evidence. |
+| `mutation-monitor/mutation` | ci/mutation runs the same eight fail-independent mutant shards before merge; standalone main and scheduled runs remain monitoring twins. |
+| `mutation-monitor/verdict` | ci/mutation requires the same fail-closed verdict before merge: empty catalogues skip all execution, otherwise every producer must succeed. |
 | `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
