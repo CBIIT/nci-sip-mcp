@@ -1957,7 +1957,8 @@ class MutationEvidenceContractsTest(unittest.TestCase):
         (root / "tests/test_other.py").write_text(
             "import example\ndef test_other():\n    assert example.answer()\n"
         )
-        baseline, _ = runner.run_domain(root, "unit", [], 20, baseline=True)
+        # Owners below are explicit; the clean control needs neither coverage nor four workers.
+        baseline, _ = runner.run_domain(root, "unit", [], 20)
         self.assertEqual(baseline["outcome"], "SURVIVED", baseline)
         mutant = next(
             m for m in source.candidates("src/example.py", text.encode())[0] if m.line == 1
