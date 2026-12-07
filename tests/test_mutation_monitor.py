@@ -48,6 +48,7 @@ case "$DOMAIN" in
     export NCI_SIP_ACCEPTANCE_MODE=fixture
     export NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=required
     export NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py'
+    # shellcheck disable=SC2016 # The fixture harness expands this after supplying its index-code file.
     export NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")'
     pdm run acceptance "${arguments[@]}" --report=fixture.json
     ;;
