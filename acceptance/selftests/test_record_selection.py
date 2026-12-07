@@ -5,7 +5,9 @@ only its complete plan is contacted and only its declared outputs change. The re
 observes TCP/HTTP contacts; it does not inspect unrelated processes or upstream hosts.
 """
 
+import base64
 import json
+import os
 import sys
 
 import pytest
@@ -16,6 +18,13 @@ from nci_sip_acceptance import environments, record, request_catalogue
 
 REFUSED_EXIT = 2
 PIN_QUERY = "/api/v1/metadata/terminologies?terminology=ncit&latest=true&tag=monthly"
+
+
+@pytest.fixture(autouse=True)
+def isolated_environment(monkeypatch):
+    for key in tuple(os.environ):
+        if key.startswith("NCI_SIP_") or environments.external_runtime_setting(key):
+            monkeypatch.delenv(key)
 
 
 def release(version="26.09d"):
@@ -145,7 +154,7 @@ def test_cli_records_only_selected_request_and_keeps_untouched_bytes(tmp_path, m
             "/selected",
         ]
         assert all(
-            dict(request[2])["User-Agent"] == PRODUCT_USER_AGENT for request in receiver.requests
+            dict(request[2])["user-agent"] == PRODUCT_USER_AGENT for request in receiver.requests
         )
         after = saved(root)
         assert {
@@ -227,5 +236,140 @@ def test_cli_pin_or_fetch_failure_preserves_every_output(
             == REFUSED_EXIT
         )
         assert [request[1] for request in receiver.requests] == paths
+        assert saved(root) == before
+        assert capsys.readouterr().err
+
+
+def test_raw_capture_metadata_preserves_original_utf8_bytes(tmp_path, monkeypatch, capsys):
+    raw = b'{ "name": "fresh", "version": "26.09d" }\r\n'
+    with WireReceiver([reply(release()), reply(raw)]) as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/selected.json",
+            )
+            == 0
+        ), capsys.readouterr().err
+        document = json.loads((root / "recorded/evs/selected.json").read_bytes())
+        assert "raw_body" in document
+        assert base64.b64decode(document["raw_body"], validate=True) == raw
+
+
+@pytest.mark.parametrize(
+    "damage", ["missing", "malformed", "bad-derived", "duplicate", "ungranted"]
+)
+def test_complete_plan_damage_is_refused_before_any_contact(tmp_path, monkeypatch, capsys, damage):
+    with WireReceiver([reply(release()), reply({"version": "26.09d"})]) as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        manifest_path = root / "manifest.yaml"
+        section = yaml.safe_load(manifest_path.read_text())
+        if damage == "missing":
+            (root / "recorded/evs/untouched.json").unlink()
+        elif damage == "malformed":
+            (root / "recorded/evs/untouched.json").write_text("not JSON")
+        elif damage == "bad-derived":
+            section["record"]["derived"] = [
+                {
+                    "fixture": "crafted/local.json",
+                    "from": "recorded/evs/selected.json",
+                    "path": 7,
+                    "requirement": "OP-E06",
+                }
+            ]
+        elif damage == "duplicate":
+            section["record"]["requests"].append(section["record"]["requests"][0])
+        else:
+            requests = root.parent / "requests.yaml"
+            declared = yaml.safe_load(requests.read_text())
+            declared["exact"] = ["recorded/evs/untouched.json"]
+            requests.write_text(yaml.safe_dump(declared))
+        manifest_path.write_text(yaml.safe_dump(section))
+        before = saved(root)
+        chosen = ["--surface", "evs", "--request", "recorded/evs/selected.json"]
+        if damage == "bad-derived":
+            chosen += ["--request", "crafted/local.json"]
+        assert invoke(monkeypatch, root, policy, *chosen) == REFUSED_EXIT
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert saved(root) == before
+        assert capsys.readouterr().err
+
+
+def test_selected_derivation_uses_retained_source_without_refetching_it(
+    tmp_path, monkeypatch, capsys
+):
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        source = "recorded/evs/untouched.json"
+        manifest_path = root / "manifest.yaml"
+        section = yaml.safe_load(manifest_path.read_text())
+        section["record"]["derived"] = [
+            {
+                "fixture": "crafted/local.json",
+                "from": source,
+                "path": "/derived",
+                "requirement": "OP-E06",
+            }
+        ]
+        section["record"]["frozen"] = {source: "retained historical input; never refetch"}
+        manifest_path.write_text(yaml.safe_dump(section))
+        (root / "crafted").mkdir()
+        before = saved(root)
+        assert (
+            invoke(monkeypatch, root, policy, "--surface", "evs", "--request", "crafted/local.json")
+            == 0
+        ), capsys.readouterr().err
+        assert receiver.contacts == 0 and receiver.requests == []
+        after = saved(root)
+        assert {name: raw for name, raw in after.items() if name != "crafted/local.json"} == before
+        derived = json.loads(after["crafted/local.json"])
+        assert derived["derived_from"] == source
+        assert derived["response"] == json.loads(before[source])["response"]
+        assert derived["request"] == {"surface": "evs", "method": "GET", "path": "/derived"}
+
+
+@pytest.mark.parametrize("kind", ["redirect", "large-error", "interrupted"])
+def test_failed_exchange_preserves_all_outputs_and_never_redirects(
+    tmp_path, monkeypatch, capsys, kind
+):
+    response = reply(b'{"version":"26.09d"}', 302, "Location: http://127.0.0.1:9/forbidden\r\n")
+    if kind == "large-error":
+        response = reply(b" " * 5000, 404)
+    elif kind == "interrupted":
+        response = b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n{}"
+    with WireReceiver([reply(release()), response]) as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        if kind == "large-error":
+            manifest = root / "manifest.yaml"
+            section = yaml.safe_load(manifest.read_text())
+            section["record"]["requests"][0]["status"] = 404
+            manifest.write_text(yaml.safe_dump(section))
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/selected.json",
+            )
+            == REFUSED_EXIT
+        )
+        assert [request[1] for request in receiver.requests] == [PIN_QUERY, "/selected"]
         assert saved(root) == before
         assert capsys.readouterr().err
