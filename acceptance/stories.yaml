@@ -434,7 +434,7 @@
   goal: As a domain analyst, I want to trace a concept into data elements and permitted values while knowing which graph versions support the answer.
   given: Shared SI supplies concept uses and identities for its NCIt and caDSR graphs.
   when: I find data elements for an NCIt concept, optionally expanding descendants and including permissible values.
-  then: Uses come from the selected concept population, optional value uses are included when requested, provenance identifies both content states, and release mismatch or result caps are explicit.
+  then: Uses come from the selected concept population, optional value uses are included when requested, provenance identifies both content states, and release mismatch or result caps are explicit. Descendant closures above 1,000 distinct concepts including the start are refused before any data-element join.
   tests:
     tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too: Concept-only and descendant-expanded searches use newly recorded role-bearing Shared SI responses in fixture mode, with the older captures retained as the historical public-ID oracle; live uses carry identity and provenance matching the discovered NCIt release.
     tests/test_graph_roles.py::test_every_matching_graph_role_and_actual_concept_is_preserved: Exact and descendant queries preserve all recorded role assertions.
@@ -450,6 +450,8 @@
     tests/test_cross_domain.py::test_expansion_without_ncit_graph_version_is_release_not_available: Expansion refuses an absent hierarchy version without backfilling it.
     tests/test_cross_domain.py::test_a_terminology_other_than_ncit_is_an_invalid_request: Concept-use queries reject unsupported terminologies.
     tests/test_cross_domain.py::test_descendants_beyond_the_tool_s_maximum_are_truncated_with_how_much_was_left_out: An oversized descendant-use result is bounded and reports at least the known omitted amount.
+    tests/test_cross_domain.py::test_oversized_closure_refuses_before_any_data_element_join: A crafted 1,001-concept closure returns bound_exceeded without element or value joins, regardless of the value flag; exact fixture requests protect the refusal path.
+    tests/test_cross_domain.py::test_closure_at_the_work_bound_keeps_the_independent_join_bounds: A crafted 1,000-concept closure admits the existing bounded element and value joins exactly once; the count is a contract counter, not a historical graph measurement.
 
 - id: permissible-value-concept
   title: Resolve an exact permissible value to its concept
