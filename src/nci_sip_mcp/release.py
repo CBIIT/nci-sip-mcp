@@ -48,7 +48,7 @@ class ReleaseContext:
         }
         if self.channel is not None:
             result["channel"] = self.channel
-        return result
+        return result  # #750 timing
 
 
 CHANNEL_NEXT_STEP = (
@@ -68,7 +68,7 @@ def _not_available(
         requested=requested,
         source="evs",
         **({"found": found} if found else {}),
-    )
+    )  # #750 timing
 
 
 def resolve_evs_release(evs: EVSClient, terminology: str, channel: str) -> ReleaseContext:
@@ -88,7 +88,7 @@ def resolve_evs_release(evs: EVSClient, terminology: str, channel: str) -> Relea
         version=str(row["version"]),
         date=row.get("date"),
         pinned_terminology=row.get("terminologyVersion") or f"{terminology}_{row['version']}",
-    )
+    )  # #750 timing
 
 
 def _verify_selection(row: dict[str, Any], terminology: str, channel: str) -> None:
@@ -109,7 +109,7 @@ def _verify_pinned_segment(segment: Any, terminology: str) -> None:
     # EVS may use a path spelling different from the display version, but it must
     # still be a single release-qualified segment of the requested terminology.
     if segment is None:
-        return
+        return  # #750 timing
     if (
         not isinstance(segment, str)
         or re.fullmatch(re.escape(terminology) + "_" + RELEASE_FORM.strip("^$"), segment) is None
@@ -140,7 +140,7 @@ def served_evs_release(
         version,
         row.get("date"),
         row.get("terminologyVersion") or f"{terminology}_{version}",
-    )
+    )  # #750 timing
 
 
 def _served_channel(row: dict[str, Any], version: str, preferred: str) -> ReleaseChannel:
@@ -148,14 +148,14 @@ def _served_channel(row: dict[str, Any], version: str, preferred: str) -> Releas
     tags = tags if isinstance(tags, dict) else {}
     channels = {channel for channel in RELEASE_CHANNELS if tags.get(channel) == "true"}
     if preferred in channels:
-        return validate_channel(preferred)
+        return validate_channel(preferred)  # #750 timing
     if len(channels) != 1:
         raise _not_available(
             "EVS does not identify this release's channel",
             version,
             next_step="Retry after its metadata is corrected",
         )
-    return validate_channel(channels.pop())
+    return validate_channel(channels.pop())  # #750 timing
 
 
 def _one_release_row(rows: list[dict[str, Any]], requested: str) -> dict[str, Any]:
@@ -169,7 +169,7 @@ def _one_release_row(rows: list[dict[str, Any]], requested: str) -> dict[str, An
     (row,) = rows
     if not versions[0]:
         raise _not_available("The latest release has no version", requested)
-    return row
+    return row  # #750 timing
 
 
 def current_terminologies(rows: list[dict[str, Any]], channel: str) -> list[dict[str, Any]]:
@@ -186,7 +186,7 @@ def current_terminologies(rows: list[dict[str, Any]], channel: str) -> list[dict
     return [
         _one_release_row(_current_rows(entries, terminology, channel), terminology)
         for terminology, entries in grouped.items()
-    ]
+    ]  # #750 timing
 
 
 def _current_rows(
@@ -203,7 +203,7 @@ def _current_rows(
             if tags.get(channel) != "true":
                 continue
         current.append(row)
-    return current
+    return current  # #750 timing
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,7 +224,7 @@ class RegistryState:
             "generatedAt": self.generated_at,
             "sourceDistribution": self.source_distribution,
             **({"identifier": self.identifier} if self.identifier is not None else {}),
-        }
+        }  # #750 timing
 
 
 class RegistryMetadataError(ValueError):
@@ -246,7 +246,7 @@ def _generation_date(value: str | None, published: bool) -> str:
             parsed.tzinfo is not None or parsed.isoformat(timespec="minutes") != value
         ):
             raise ValueError
-        return value
+        return value  # #750 timing
     except ValueError, OverflowError:
         raise RegistryMetadataError("The caDSR generation date is invalid") from None
 
@@ -275,4 +275,4 @@ def registry_state(
         identifier=upstream_identifier,
         generated_at=_generation_date(generation_date, upstream_identifier is not None),
         source_distribution=source_distribution,
-    )
+    )  # #750 timing
