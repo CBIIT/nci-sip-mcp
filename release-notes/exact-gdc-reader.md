@@ -10,9 +10,11 @@ hop in grounding.
 
 ## Upgrade
 
-No action required. No client argument changes. Direct resolution still returns
-`bound_exceeded` above 1,000 GDC rows; grounding retains its per-hop truncation and delivers
-the other hops.
+Clients reading GDC `provenance.upstream` must use `mapset.record` and `mapset.sourceUri`
+for the map-set origin, and `map` for each stored value's mapping, instead of reading a raw
+map-set record or term-search row there. Compact map rows no longer carry term-search fields
+such as `mapsetCode` and `sourceTerminologyVersion`; read the stored value's `source.mapset`
+and `source.version` for the verified map-set identity and release.
 
 ## Security
 

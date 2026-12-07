@@ -813,8 +813,11 @@ Runtime responses always come from the configured upstream, never from a built-i
 
 GDC stored values use exact release-pinned concept maps after a separate
 `NCIt_Maps_To_GDC` identity read. The map-set's unpinned release must match the requested
-release. Provenance names both actual requests and preserves the original compact map row,
-without adding source-version or map-set fields the row omitted. Direct
+release. Each stored value's `provenance.upstream` now carries `map` and
+`mapset: {sourceUri, record}`, not a raw term-search row or map-set record. Compact `map`
+rows preserve upstream fields without adding omitted `mapsetCode` or
+`sourceTerminologyVersion`; clients needing the verified map-set identity and release read
+the stored value's `source.mapset` and `source.version`. Direct
 `resolve_stored_value` refuses more than 1,000 GDC rows with `bound_exceeded`;
 `ground_value` instead reports a cut stored-value hop in `perHop` and delivers the other hops.
 Other mapping targets do not count against the GDC bound.
