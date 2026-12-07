@@ -26,17 +26,25 @@ def sample_set_payload():
 
 class EvaluationSetTests(unittest.TestCase):
     def test_shipped_floors_use_full_corpus_measurement_and_agreed_margins(self):
+        # Given the measured 26.11e corpus, the operator's default calibration binds
+        # that release without changing the frozen judgments or agreed margins.
         result = production_set()
+        self.assertEqual(result.release, "26.11e")
+        self.assertEqual(result.version, "ncit-26.11e-sapbert-v1")
         evidence = json.loads(
             (
-                Path(__file__).resolve().parents[1] / "docs/evaluation/ncit-v1-full-corpus.json"
+                Path(__file__).resolve().parents[1] / "docs/evaluation/ncit-26.11e-sapbert-v1.json"
             ).read_text()
         )
+        historical = load_set(
+            Path(__file__).resolve().parents[1] / "src/nci_sip_mcp/data/ncit-26.09d-sapbert-v1.json"
+        )
+        self.assertEqual(result.queries, historical.queries)
         measured = {row["mode"]: row for row in evidence["results"]}
         self.assertFalse(result.test_only)
         self.assertEqual(len(result.queries), 12)
         self.assertEqual(result.embedding_dimensions, 768)
-        self.assertEqual(evidence["build"]["manifest"]["concept_count"], 213524)
+        self.assertEqual(evidence["build"]["manifest"]["concept_count"], 213992)
         self.assertEqual(result.semantic.hit_at_5, 10 / 12)
         self.assertEqual(result.hybrid.hit_at_5, 11 / 12)
         self.assertAlmostEqual(
