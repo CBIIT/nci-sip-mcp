@@ -4,12 +4,15 @@ import json
 import subprocess
 import sys
 from contextlib import ExitStack
+from http.client import HTTPException
 
 import pytest
 import yaml
 from http_receiver import WireReceiver
 
+from nci_sip_acceptance import record, record_selection
 from nci_sip_acceptance.record import FIXTURES, stale, write
+from nci_sip_mcp.errors import PlatformError, RequestPolicyError
 
 PINNED = [{"terminology": "ncit", "terminologyVersion": "ncit_26.09d"}]
 REFUSED_EXIT = 2
@@ -119,3 +122,44 @@ def test_recorder_help_describes_selection_without_recording():
     assert "--surface" in result.stdout and "--request" in result.stdout
     assert "separate owner decision" in result.stdout
     assert result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    "error,message",
+    [
+        (RequestPolicyError("authorization"), "Controlled upstream request refused."),
+        (
+            PlatformError("upstream_unavailable", "private-platform-cause"),
+            "recording release discovery failed",
+        ),
+        (OSError("private-io-cause"), "recording I/O or decoding failed"),
+        (HTTPException("private-http-cause"), "recording transport or upstream validation failed"),
+    ],
+)
+def test_operator_failure_reports_the_safe_next_step_not_a_private_cause(
+    tmp_path, monkeypatch, capsys, error, message
+):
+    # The public CLI owns the exit/output contract; the operational failure is injected
+    # at its public executor, without contacting a real service or exposing exception text.
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "acceptance-record",
+            "--fixtures",
+            str(tmp_path),
+            "--surface",
+            "evs",
+            "--request",
+            "recorded/evs/selected.json",
+        ],
+    )
+    monkeypatch.setattr(record_selection, "preflight", lambda *_: object())
+
+    def failed(_selected):
+        raise error
+
+    monkeypatch.setattr(record_selection, "execute", failed)
+    assert record.main() == REFUSED_EXIT
+    observed = capsys.readouterr()
+    assert (observed.out, observed.err) == ("", f"Recording failed: {message}.\n")
