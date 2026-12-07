@@ -585,6 +585,16 @@ def test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule(t
 
 @pytest.mark.tool("match_value_meanings")
 @pytest.mark.requirement("match_value_meanings-1")
+def test_each_value_meaning_match_names_its_exact_input_value(tools, recorded):
+    (answer,) = recorded(VM_MATCH)["response"]["body"]["matchResults"]
+    content = _ok(tools.call("match_value_meanings", {"values": ["Martian", "Male"]}))
+    assert [
+        (match.get("value"), match["item"]["publicId"]) for match in content.get("matches", [])
+    ] == [("Male", match["itemId"]) for match in answer["matches"]]
+
+
+@pytest.mark.tool("match_value_meanings")
+@pytest.mark.requirement("match_value_meanings-1")
 def test_a_successful_no_match_group_preserves_the_other_values_matches(tools, recorded):
     """Reproduce MAP-02's mixed condition with recorded Male, not its unrecorded input.
 

@@ -329,7 +329,8 @@ match_value_meanings:
   lists: {values: 10}
   computed: true
   summary: >-
-    Value meanings and concepts matched to values, each rule-attributed with its crosswalk and
+    Value meanings and concepts matched to values, each naming its exact input `value`
+    and matching rule, with its crosswalk and
     with the matched item's definition where vmMatch gives one; strictness is vmMatch's matchType, terminologyScope its evsTerminologyCodes. At most 10
     values a call: the contract states no maximum, and one value took 15.5 s (10 September
     2026) against a match timeout of 45 s.

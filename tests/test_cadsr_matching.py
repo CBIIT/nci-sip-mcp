@@ -171,6 +171,7 @@ class MatchingTest(ServerTestCase):
             ["Unrestricted", "match", "NCI,SNOMED"],
         )
         match = result["matches"][0]
+        self.assertEqual(match.get("value"), "Q é\n")
         self.assertEqual(match["crosswalk"], {"code": "mapped", "description": "Mapping"})
         self.assertEqual(match["score"], 0.25)
         self.assertEqual(match["rule"], "Exact")
@@ -235,7 +236,10 @@ class MatchingTest(ServerTestCase):
         ]
         server = self.serve(reply({"matchResults": groups}))
         result = self.call(server, "match_value_meanings", values=["A", "B", "A"])
-        self.assertEqual([m["item"]["publicId"] for m in result["matches"]], ["201", "202"])
+        self.assertEqual(
+            [(m.get("value"), m["item"]["publicId"]) for m in result["matches"]],
+            [("B", "201"), ("A", "202")],
+        )
         server = self.serve(reply({"matchResults": groups}))
         result = self.call(server, "match_value_meanings", values=["A", "B", "B"])
         self.assertEqual(result["error"]["code"], "upstream_unavailable")

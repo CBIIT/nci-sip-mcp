@@ -300,8 +300,12 @@ def _vm_item(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def _vm_match(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
-    result = {"item": _vm_item(raw, provenance), "rule": _required_text(raw, "ruleDescription")}
+def _vm_match(raw: dict[str, Any], value: str, provenance: dict[str, Any]) -> dict[str, Any]:
+    result = {
+        "value": value,
+        "item": _vm_item(raw, provenance),
+        "rule": _required_text(raw, "ruleDescription"),
+    }
     if raw.get("score") is not None:
         result["score"] = _score(raw)
     if raw.get("crosswalkCode") not in (None, "", "NA"):
@@ -322,7 +326,9 @@ def _vm_matches(
     for row in rows:
         # The client validates omissions against the upstream count and success envelope.
         if "matches" in row:
-            matches.extend(_vm_match(match, provenance) for match in records._rows(row, "matches"))
+            matches.extend(
+                _vm_match(match, row["name"], provenance) for match in records._rows(row, "matches")
+            )
     return matches
 
 
@@ -359,16 +365,19 @@ def match_value_meanings(
     Each value is bounded by its inputSchema maxLength; longer input is refused with
     invalid_request before any upstream work, never shortened.
 
-    Returns matches in platform order, each with its type, rule, identity, context and workflow
-    status and, where the platform gives them (absent otherwise, never null), concept, source,
-    matched definition, registration status and score.
+    Returns matches in platform group order, each with value: the exact input string identified
+    by that upstream group. Group names and occurrence counts must match the request; an
+    unidentifiable group is an upstream error, never paired by position. Each match includes
+    its type, rule, identity, context and workflow status and, where the platform gives them
+    (absent otherwise, never null), concept, source, matched definition, registration status
+    and score.
     An empty or NA crosswalk means none, and an unscored match has no score. Results are
     computed from the text given.
 
     An omitted upstream matches list means no match only with numberOfMatches exactly "0"
     (a string) and apiResponse.type "S". Other omissions and malformed lists remain errors.
     Unmatched values contribute no records; an all-unmatched call returns empty matches
-    with provenance. Other values' matches are retained without adding input tags.
+    with provenance. Other values' matches retain their own value.
 
     Any failure fails the call, never a partial or empty success: timeout beyond the match limit
     (45 seconds by default), upstream_unavailable, capability_unavailable for a published pin

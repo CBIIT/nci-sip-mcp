@@ -49,9 +49,19 @@ class CaDSRProtocolTest(ServerFixture):
         body = gzip.decompress((evidence / "response.bin.gz").read_bytes())
         metadata = json.loads((evidence / "capture.json").read_bytes())
         self.assertEqual(hashlib.sha256(body).hexdigest(), metadata["response"]["bodySha256"])
+        response = json.loads(body)
+        # Upstream group order is not request order; the unmatched Martian group goes first.
+        response["matchResults"].reverse()
+        expected = [
+            (group["name"], match["itemId"], match["ruleDescription"])
+            for group in response["matchResults"]
+            for match in group.get("matches", [])
+        ]
         with patch(
             "nci_sip_mcp.http_client._open",
-            return_value=FakeResponse(body, {"Content-Type": "application/json; charset=UTF-8"}),
+            return_value=FakeResponse(
+                json.dumps(response).encode(), {"Content-Type": "application/json; charset=UTF-8"}
+            ),
         ):
             result = self.session(
                 lambda client: client.call_tool(
@@ -63,9 +73,70 @@ class CaDSRProtocolTest(ServerFixture):
         self.assertFalse(result.is_error, result.structured_content)
         self.assertEqual(len(result.structured_content["matches"]), 73)
         self.assertNotIn("error", result.structured_content)
+        self.assertEqual(
+            [
+                (match.get("value"), match["item"]["publicId"], match["rule"])
+                for match in result.structured_content["matches"]
+            ],
+            expected,
+        )
+
+    def test_recorded_vm_matches_name_the_input_and_publish_it_as_a_required_string(self, _):
+        recorded = json.loads(
+            (
+                Path(__file__).resolve().parents[1]
+                / "acceptance/fixtures/recorded/cadsr/vm-match-male.json"
+            ).read_bytes()
+        )
+
+        async def exchange(client):
+            return await client.list_tools(), await client.call_tool(
+                "match_value_meanings", {"values": ["Male"]}
+            )
+
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            return_value=FakeResponse(json.dumps(recorded["response"]["body"]).encode()),
+        ):
+            listing, result = self.session(exchange)
+        self.assertFalse(result.is_error, result.structured_content)
+        upstream = recorded["response"]["body"]["matchResults"][0]["matches"]
+        self.assertEqual(
+            [
+                (match.get("value"), match["item"]["publicId"])
+                for match in result.structured_content["matches"]
+            ],
+            [("Male", match["itemId"]) for match in upstream],
+        )
+        tool = next(tool for tool in listing.tools if tool.name == "match_value_meanings")
+        schema = tool.output_schema["$defs"]["ValueMeaningMatch"]
+        self.assertEqual(schema["properties"].get("value"), {"type": "string"})
+        self.assertIn("value", schema["required"])
+
+    def test_unidentifiable_value_groups_fail_instead_of_pairing_by_position(self, _):
+        for name in (None, "other", "Male"):
+            group = {"matches": [vm_row()]}
+            if name is not None:
+                group["name"] = name
+            body = {"matchResults": [{"name": "Male", "matches": [vm_row()]}, group]}
+            with (
+                self.subTest(second_group_name=name),
+                patch(
+                    "nci_sip_mcp.http_client._open",
+                    return_value=FakeResponse(json.dumps(body).encode()),
+                ),
+            ):
+                result = self.session(
+                    lambda client: client.call_tool(
+                        "match_value_meanings", {"values": ["Male", "Female"]}
+                    )
+                )
+            self.assertTrue(result.is_error)
+            self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+            self.assertNotIn("matches", result.structured_content)
 
     def test_malformed_vm_matches_are_protocol_errors_with_an_operator_next_step(self, _):
-        # This is a contract-crafted omission, not the still-uncaptured MAP-02 response.
+        # This is a contract-crafted positive-count omission, not the captured MAP-02 zero.
         values = ["White", "caucasian", "other", "Martian"]
         body = {
             "matchResults": [
