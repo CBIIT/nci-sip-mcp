@@ -146,6 +146,18 @@ class RequiredCommandTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("quality", result.stderr)
 
+    def test_main_push_refuses_skips_from_other_dependencies(self):
+        unapproved = set(workflow("ci")["jobs"]) - {"required", "mutation", *ALLOWED_SKIPS}
+        for name in sorted(unapproved | {"unknown"}):
+            with self.subTest(job=name):
+                result = self.run_gate(
+                    {"mutation": {"result": "skipped"}, name: {"result": "skipped"}},
+                    "push",
+                    "refs/heads/main",
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(name, result.stderr)
+
     def test_only_declared_conditional_jobs_can_skip_across_the_whole_ci_graph(self):
         for name in set(workflow("ci")["jobs"]) - {"required"}:
             with self.subTest(job=name):
