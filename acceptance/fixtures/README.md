@@ -100,8 +100,9 @@ Unselected and frozen files keep their original bytes and dates. Request-registe
 upstream documents are not automatic recorder outputs; regenerate them separately after the
 approved capture and review.
 
-At P5, an exclusive fixture-directory lock prevents competing recorders, and input changes
-after preflight stop publication. Validation/fetch/interruption failures publish nothing.
+At P5, an exclusive fixture-directory lock prevents competing recorders. Snapshot checks
+before staging and publication refuse detected input changes; the lock does not exclude
+unrelated editors. Validation/fetch/interruption failures publish nothing.
 Selected files are staged and validated first; each replacement is atomic on that filesystem.
 Several replacements are **not a cross-file transaction**: a publication I/O failure may leave
 partial changes, which must be reviewed before retrying.
