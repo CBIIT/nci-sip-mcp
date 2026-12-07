@@ -107,10 +107,12 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
             self.run_capturing(failed, 1),
             (
                 1,
-                "required-case: expected passed, observed failed\n"
-                f"{sorted(runner.UNPREPARED)[0]}: expected skipped, observed missing\n"
-                "transport: expected streamable-http, observed stdio\n"
-                "failed gates: inventory\n",
+                (
+                    "required-case: expected passed, observed failed\n"
+                    f"{sorted(runner.UNPREPARED)[0]}: expected skipped, observed missing\n"
+                    "transport: expected streamable-http, observed stdio\n"
+                    "failed gates: inventory\n"
+                ),
             ),
         )
 

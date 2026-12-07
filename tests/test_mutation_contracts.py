@@ -83,8 +83,10 @@ def subject_pytest(root, sink=True):
         [
             sys.executable,
             "-c",
-            f"import sys; sys.path.insert(0, {str(Path(gate.__file__).parents[2])!r}); "
-            "import pytest; raise SystemExit(pytest.main(sys.argv[1:]))",
+            (
+                f"import sys; sys.path.insert(0, {str(Path(gate.__file__).parents[2])!r}); "
+                "import pytest; raise SystemExit(pytest.main(sys.argv[1:]))"
+            ),
             "-p",
             "no:xdist",
             "-p",
@@ -1933,15 +1935,20 @@ class MutationEvidenceContractsTest(unittest.TestCase):
     def test_import_validation_kill_requires_traceback_through_the_mutated_file(self):
         cases = (
             (
-                "flag = True\nif not flag:\n    raise TypeError('invalid table')\n"
-                "def answer():\n    return flag\n",
+                (
+                    "flag = True\nif not flag:\n    raise TypeError('invalid table')\n"
+                    "def answer():\n    return flag\n"
+                ),
                 None,
                 "KILLED",
             ),
             (
                 "flag = True\ndef answer():\n    return flag\n",
-                "import example\nif not example.flag:\n    raise TypeError('unrelated collector')\n"
-                "def test_value():\n    assert example.answer()\n",
+                (
+                    "import example\nif not example.flag:\n"
+                    "    raise TypeError('unrelated collector')\n"
+                    "def test_value():\n    assert example.answer()\n"
+                ),
                 "INFRA",
             ),
         )

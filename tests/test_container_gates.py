@@ -357,8 +357,10 @@ class BaseImageTest(unittest.TestCase):
                     ]
                     if name.endswith(".resolve")
                     else [
-                        f"RUN dnf -y upgrade --refresh && dnf -y install {packages} "
-                        "&& dnf clean all"
+                        (
+                            f"RUN dnf -y upgrade --refresh && dnf -y install {packages} "
+                            "&& dnf clean all"
+                        )
                     ]
                 )
                 self.assertEqual(commands, expected)

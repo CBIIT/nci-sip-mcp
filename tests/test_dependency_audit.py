@@ -223,8 +223,10 @@ class DependencyAuditInputTest(unittest.TestCase):
         for requirement, error in (
             (
                 "-e ./acceptance#egg=nci-sip-acceptance\n",
-                "requirement nci-sip-acceptance is not pinned: "
-                "nci-sip-acceptance from ./acceptance",
+                (
+                    "requirement nci-sip-acceptance is not pinned: "
+                    "nci-sip-acceptance from ./acceptance"
+                ),
             ),
             (
                 "-e ./another-project#egg=another-project\n",

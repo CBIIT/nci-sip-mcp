@@ -98,13 +98,17 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     ),
     IndexModelRevisionError: (
         "internal_error",
-        "Serve the model files this build was embedded with, or run `index-rebuild` with the "
-        "serving model and activate its evaluated build.",
+        (
+            "Serve the model files this build was embedded with, or run `index-rebuild` with the "
+            "serving model and activate its evaluated build."
+        ),
     ),
     IndexCompatibilityError: (
         "internal_error",
-        "Use the original embedding settings, or run `index-rebuild` and activate its "
-        "evaluated build with `index-activate`.",
+        (
+            "Use the original embedding settings, or run `index-rebuild` and activate its "
+            "evaluated build with `index-activate`."
+        ),
     ),
     IndexStorageError: (
         "internal_error",

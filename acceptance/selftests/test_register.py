@@ -69,8 +69,10 @@ def test_the_unpinned_operations_show_the_release_their_payload_reports():
     ]
 
     assert rows == [
-        "| OP-E06 | `GET evs /api/v1/subset/ncit_26.09d/C177537` "
-        "| `GET evs /api/v1/subset/ncit/C177537` | 26.09d |"
+        (
+            "| OP-E06 | `GET evs /api/v1/subset/ncit_26.09d/C177537` "
+            "| `GET evs /api/v1/subset/ncit/C177537` | 26.09d |"
+        )
     ]
 
 
@@ -96,8 +98,10 @@ def test_each_request_says_whether_it_is_recorded_or_crafted_and_for_what():
 
     assert [row.split(" | ")[3] for row in rows] == [
         "recorded",
-        "crafted for OP-E06: every content path accepts {terminology}_{release}. EVS answered"
-        ' this pinned path with 404 "Subset not found" on 2 October 2026',
+        (
+            "crafted for OP-E06: every content path accepts {terminology}_{release}. EVS answered"
+            ' this pinned path with 404 "Subset not found" on 2 October 2026'
+        ),
     ]
     assert "scenarios/" not in "\n".join(section(view, "## Requests"))
 

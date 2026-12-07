@@ -224,8 +224,8 @@ class OperatorEnvironmentTest(unittest.TestCase):
             child = self.registered_child(directory, stderr)
             missing = directory / "absent.stderr"
             cases = {
-                "stderr missing": (missing, None, "FileNotFoundError: [Errno 2] No such file "
-                                   f"or directory: '{missing}'"),
+                "stderr missing": (missing, None, ("FileNotFoundError: [Errno 2] No such file "
+                                   f"or directory: '{missing}'")),
                 "log listing fails": (stderr, PermissionError("listing denied"),
                                       "PermissionError: listing denied"),
             }  # fmt: skip

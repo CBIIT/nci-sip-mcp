@@ -345,8 +345,10 @@ def render(root: Path = FIXTURES) -> dict[str, str]:
         lines = [
             f"# Upstream request forms, for {audience}",
             "",
-            f"Generated from `acceptance/fixtures/{MANIFEST}` by `pdm run acceptance-register`;"
-            " do not edit by hand.",
+            (
+                f"Generated from `acceptance/fixtures/{MANIFEST}` by `pdm run acceptance-register`;"
+                " do not edit by hand."
+            ),
             "",
             INTRODUCTION,
             *_release_sections(manifest, root, surfaces),
