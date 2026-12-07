@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           pdm run python -m scripts.validation.mutation_coverage configure "$DOMAIN" --output "$RUNNER_TEMP/mutation-config"
           export COVERAGE_PROCESS_START="$RUNNER_TEMP/mutation-config/.coveragerc"
-          arguments=(-p scripts.validation.mutation_probe -n 4 --dist worksteal --cov --cov-config "$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
+          arguments=(-p scripts.validation.mutation_probe -n 4 --dist worksteal --cov --cov-config="$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
           case "$DOMAIN" in
             unit)
               data="$PWD/.coverage"
