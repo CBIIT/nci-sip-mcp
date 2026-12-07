@@ -64,11 +64,11 @@ if [[ "$CATALOGUE_RESULT" != success ]] || ! [[ "$CATALOGUE_COUNT" =~ ^[0-9]+$ ]
   echo '{"outcome":"INFRA","message":"Catalogue or same-run baseline producers did not complete successfully"}' | tee "$RUNNER_TEMP/mutation.jsonl"
   exit 2
 fi
-coverage=()
+arguments=(--base "$BASE_SHA" --head "$HEAD_SHA" --shard 1/1 -n 2)
 if [[ "$CATALOGUE_COUNT" != 0 ]]; then
-  coverage=(--coverage-dir "$RUNNER_TEMP/mutation-coverage")
+  arguments+=(--coverage-dir "$RUNNER_TEMP/mutation-coverage")
 fi
-pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --shard 1/1 -n 2 "${coverage[@]}" | tee "$RUNNER_TEMP/mutation.jsonl"
+pdm run mutation-gate "${arguments[@]}" | tee "$RUNNER_TEMP/mutation.jsonl"
 """
 CHECKOUT = {
     "uses": "actions/checkout@PIN",
