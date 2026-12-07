@@ -12,7 +12,7 @@ import pytest
 import yaml
 from jsonschema import Draft4Validator
 
-from conftest import crafted_digest, without_crafted
+from conftest import crafted_digest, crafted_documents, without_crafted
 from nci_sip_acceptance.craft import (
     EXCLUSION_ROLES,
     LICENCE_FIELD,
@@ -26,7 +26,6 @@ from nci_sip_acceptance.fixture_server import FixtureServer, load_fixtures
 from nci_sip_acceptance.record import DISCOVERY, FIXTURES, reported_releases
 from nci_sip_acceptance.register import EVS_SURFACES
 
-CRAFTED = craft(FIXTURES)
 MANIFEST = yaml.safe_load((FIXTURES / "manifest.yaml").read_text(encoding="utf-8"))
 # The hard maximums of a traversal (docs/implementation-plan.md §4.3).
 MAX_NODES, MAX_DEPTH = 1000, 4
@@ -65,15 +64,21 @@ def serve(running, *scenarios):
 
 
 def scenario(name):
-    return {file: doc for file, doc in CRAFTED.items() if file.startswith(f"scenarios/{name}/")}
+    return {
+        file: doc
+        for file, doc in crafted_documents().items()
+        if file.startswith(f"scenarios/{name}/")
+    }
 
 
 def body(file):
-    return CRAFTED[file]["response"]["body"]
+    return crafted_documents()[file]["response"]["body"]
 
 
 def test_every_crafted_fixture_names_its_requirement():
-    fixtures = [doc for file, doc in CRAFTED.items() if not file.endswith("settings.json")]
+    fixtures = [
+        doc for file, doc in crafted_documents().items() if not file.endswith("settings.json")
+    ]
 
     assert {doc["kind"] for doc in fixtures} == {"crafted"}
     assert all(doc["requirement"] for doc in fixtures)
@@ -155,7 +160,9 @@ def test_injection_fixtures_carry_hostile_prose_in_the_consumed_source_field(
 
 
 def test_public_id_projections_remove_version_duplicates_without_claiming_complete_captures():
-    assert not any(name.startswith("crafted/ssis-public-id/data-elements-") for name in CRAFTED)
+    assert not any(
+        name.startswith("crafted/ssis-public-id/data-elements-") for name in crafted_documents()
+    )
     values = body("crafted/ssis-public-id/values-c20197.json")["results"]["bindings"]
     assert len(values) == 49  # noqa: PLR2004 - independently recounted historical projection
     assert all(set(row) == {"id", "value", "concept"} for row in values)
@@ -251,7 +258,7 @@ BOUNDED_IDENTITIES = "crafted/ssis-sparql/graph-identities-bounded.json"
 def test_missing_graph_version_changes_only_the_optional_ncit_binding(file):
     recorded = Recorded(FIXTURES)
     original = recorded(file)
-    crafted = CRAFTED[f"scenarios/release/graph-version-missing/{Path(file).name}"]
+    crafted = crafted_documents()[f"scenarios/release/graph-version-missing/{Path(file).name}"]
     assert crafted["request"] == original["request"]
     expected = json.loads(json.dumps(original["response"]))
     for row in expected["body"]["results"]["bindings"]:
@@ -259,7 +266,9 @@ def test_missing_graph_version_changes_only_the_optional_ncit_binding(file):
             del row["version"]
     assert crafted["response"] == expected
     assert {
-        name for name in CRAFTED if name.startswith("scenarios/release/graph-version-missing/")
+        name
+        for name in crafted_documents()
+        if name.startswith("scenarios/release/graph-version-missing/")
     } == {
         "scenarios/release/graph-version-missing/graph-identities.json",
         "scenarios/release/graph-version-missing/graph-identities-bounded.json",
@@ -269,7 +278,7 @@ def test_missing_graph_version_changes_only_the_optional_ncit_binding(file):
 @pytest.mark.parametrize("file", [IDENTITIES, BOUNDED_IDENTITIES])
 def test_mismatch_names_another_release_for_the_shared_si_ncit_graph(file):
     recorded = json.loads((FIXTURES / file).read_text(encoding="utf-8"))
-    crafted = CRAFTED[f"scenarios/release/mismatch/ssis-sparql-{Path(file).name}"]
+    crafted = crafted_documents()[f"scenarios/release/mismatch/ssis-sparql-{Path(file).name}"]
 
     def versions(document):
         rows = document["response"]["body"]["results"]["bindings"]
@@ -378,7 +387,7 @@ def test_starvation_has_many_roles_few_associations_and_every_target_recorded():
 
 
 def test_unavailable_closes_then_fails_then_outlasts_the_servers_timeout():
-    settings = CRAFTED["scenarios/upstream/unavailable/settings.json"]
+    settings = crafted_documents()["scenarios/upstream/unavailable/settings.json"]
     fixtures = {f: doc for f, doc in scenario("upstream/unavailable").items() if "request" in doc}
     covered = {(doc["request"]["surface"], doc["request"]["method"]) for doc in fixtures.values()}
     assert covered == {
@@ -400,7 +409,9 @@ def test_unavailable_closes_then_fails_then_outlasts_the_servers_timeout():
 
 
 def test_rate_limited_asks_to_wait_then_answers_as_recorded():
-    limited, answer = CRAFTED["scenarios/upstream/rate-limited/release.json"]["responses"]
+    limited, answer = crafted_documents()["scenarios/upstream/rate-limited/release.json"][
+        "responses"
+    ]
     recorded = json.loads(
         (FIXTURES / "recorded/evs/release-monthly.json").read_text(encoding="utf-8")
     )
@@ -450,7 +461,7 @@ LICENSED_FORMS = {
 
 @pytest.mark.parametrize(("path", "codes"), LICENSED_FORMS.items())
 def test_the_licence_key_of_the_scenarios_settings_is_what_grants_the_licensed_answer(path, codes):
-    settings = CRAFTED["scenarios/license/restricted/settings.json"]
+    settings = crafted_documents()["scenarios/license/restricted/settings.json"]
     with FixtureServer(load_fixtures(FIXTURES)) as running:
         running.activate("license/restricted")
         key = {"X-EVSRESTAPI-License-Key": settings["NCI_SIP_EVS_LICENSE_KEY"]}
@@ -537,7 +548,9 @@ def test_a_cadsr_request_gets_json_only_when_it_asks_for_it(upstream):
 
 
 def test_the_cadsr_credential_of_the_settings_is_what_opens_contexts_and_cde_match():
-    credential = CRAFTED["scenarios/cadsr/credentialed/settings.json"]["NCI_SIP_CADSR_CREDENTIAL"]
+    credential = crafted_documents()["scenarios/cadsr/credentialed/settings.json"][
+        "NCI_SIP_CADSR_CREDENTIAL"
+    ]
     basic = {"Authorization": "Basic " + base64.b64encode(credential.encode()).decode()}
     sent = {"Content-Type": "application/json"}
     # Both forms of the body: the contract's apiinput object and the array of 10 September.
@@ -578,7 +591,7 @@ def test_with_registry_release_publishes_one_and_echoes_it_where_the_api_answers
 def test_every_crafted_cadsr_form_asks_for_json_as_the_contracts_prescribe():
     forms = [
         doc["request"]
-        for doc in CRAFTED.values()
+        for doc in crafted_documents().values()
         if doc.get("request", {}).get("surface") == "cadsr" and doc["request"]["path"] != "*"
     ]
 
@@ -589,7 +602,7 @@ def test_every_crafted_cadsr_form_asks_for_json_as_the_contracts_prescribe():
 
 
 def test_over_cap_answers_the_contract_s_cap_of_distinct_elements_whatever_the_page_size():
-    document = CRAFTED["crafted/OP-C03/search-over-cap.json"]
+    document = crafted_documents()["crafted/OP-C03/search-over-cap.json"]
     elements = document["response"]["body"]["DataElements"]
 
     assert len({element["publicId"] for element in elements}) == len(elements) == CONTRACT_CAP
@@ -597,13 +610,14 @@ def test_over_cap_answers_the_contract_s_cap_of_distinct_elements_whatever_the_p
 
 
 def test_match_timeout_answers_as_recorded_but_later_than_the_setting():
-    settings = CRAFTED["scenarios/cadsr/match-timeout/settings.json"]
-    answer = CRAFTED["scenarios/cadsr/match-timeout/vm-match.json"]["response"]
+    documents = crafted_documents()
+    settings = documents["scenarios/cadsr/match-timeout/settings.json"]
+    answer = documents["scenarios/cadsr/match-timeout/vm-match.json"]["response"]
     recorded = json.loads(
         (FIXTURES / "recorded/cadsr/vm-match-male.json").read_text(encoding="utf-8")
     )
 
-    request = CRAFTED["scenarios/cadsr/match-timeout/vm-match.json"]["request"]
+    request = documents["scenarios/cadsr/match-timeout/vm-match.json"]["request"]
 
     assert request == recorded["request"]
     assert answer["delay_seconds"] > int(settings["NCI_SIP_MATCH_TIMEOUT_SECONDS"])
@@ -648,7 +662,7 @@ def test_the_command_records_the_digest_and_writes_no_fixture(tmp_path):
     assert _status(["--fixtures", str(root)]) == 0
 
     assert _files(root) == before
-    assert _crafted_line(root) == crafted_digest(CRAFTED)
+    assert _crafted_line(root) == crafted_digest(crafted_documents())
 
 
 def test_check_fails_on_a_stale_digest_and_passes_on_a_current_one(tmp_path, capsys):
@@ -679,7 +693,7 @@ def test_re_recording_replaces_a_stale_line_and_ends_the_file_with_a_newline(tmp
     assert _status(["--fixtures", str(root)]) == 0
 
     crafted = [line for line in _manifest_lines(root) if line.startswith("crafted:")]
-    assert crafted == [f"crafted: {crafted_digest(CRAFTED)}"]
+    assert crafted == [f"crafted: {crafted_digest(crafted_documents())}"]
     assert (root / "manifest.yaml").read_text(encoding="utf-8").endswith("\n")
 
 
@@ -716,7 +730,7 @@ def test_the_command_adds_the_digest_line_to_a_manifest_without_one(tmp_path):
 
     assert _status(["--fixtures", str(root)]) == 0
 
-    assert _crafted_line(root) == crafted_digest(CRAFTED)
+    assert _crafted_line(root) == crafted_digest(crafted_documents())
 
 
 def test_check_refuses_a_manifest_that_is_not_a_mapping(tmp_path):
@@ -743,9 +757,10 @@ def test_out_writes_what_craft_makes_for_review(tmp_path):
 
     assert _status(["--fixtures", str(root), "--out", str(out)]) == 0
 
-    assert _files(out) == sorted(CRAFTED)
+    documents = crafted_documents()
+    assert _files(out) == sorted(documents)
     name = "scenarios/release/two-latest/latest.json"
-    assert json.loads((out / name).read_text(encoding="utf-8")) == CRAFTED[name]
+    assert json.loads((out / name).read_text(encoding="utf-8")) == documents[name]
 
 
 # The crafted answers of the APIs that refuse an anonymous caller, each with the recorded
@@ -818,8 +833,9 @@ def _operations(contract):
 
 @pytest.mark.parametrize("scenario", ["credentialed", "match-timeout"])
 def test_cde_match_answers_the_contract_s_body_and_the_observed_array_alike(scenario):
-    contract = CRAFTED[f"scenarios/cadsr/{scenario}/cde-match.json"]
-    observed = CRAFTED[f"scenarios/cadsr/{scenario}/cde-match-array.json"]
+    documents = crafted_documents()
+    contract = documents[f"scenarios/cadsr/{scenario}/cde-match.json"]
+    observed = documents[f"scenarios/cadsr/{scenario}/cde-match-array.json"]
 
     assert isinstance(contract["request"]["body"], dict)
     assert observed["request"] == contract["request"] | {"body": [contract["request"]["body"]]}
@@ -831,7 +847,8 @@ def test_a_crafted_credentialed_answer_follows_its_published_contract(
     fixture, source, answer, body
 ):
     contract = json.loads((FIXTURES / source).read_text(encoding="utf-8"))["response"]["body"]
-    request, response = CRAFTED[fixture]["request"], CRAFTED[fixture]["response"]
+    document = crafted_documents()[fixture]
+    request, response = document["request"], document["response"]
 
     # The contract's operation, at its base path, whose answer is the definition named here.
     takes, consumes = _operations(contract)[request["method"], request["path"]]

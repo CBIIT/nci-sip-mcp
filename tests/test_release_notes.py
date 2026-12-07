@@ -1207,7 +1207,7 @@ class PublishTest(unittest.TestCase):
         project = self.draft()
         credentials = {
             "GH_TOKEN": "synthetic-gh-credential",
-            "GITHUB_TOKEN": "synthetic-github-credential",
+            "GITHUB_TOKEN": "synthetic-gh-credential-with-longer-suffix",
             "GH_ENTERPRISE_TOKEN": "synthetic-enterprise-credential",
             "GITHUB_ENTERPRISE_TOKEN": "synthetic-github-enterprise-credential",
         }

@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 import pytest
 import yaml
 
-from conftest import CRAFTED, crafted_digest, without_crafted
+from conftest import crafted_digest, crafted_documents, without_crafted
 from nci_sip_acceptance.fixture_server import FixtureServer, load_fixtures
 from nci_sip_acceptance.record import FIXTURES, plan, request_of, stale
 
@@ -49,7 +49,7 @@ def test_the_recorded_set_is_exactly_what_the_manifest_records():
 
 def test_the_manifest_records_the_digest_of_what_craft_py_makes_now():
     # A change to the generated scenarios shows as this one line (pdm run acceptance-craft).
-    assert MANIFEST.get("crafted") == crafted_digest(CRAFTED)
+    assert MANIFEST.get("crafted") == crafted_digest(crafted_documents())
 
 
 def test_every_scenario_file_on_disk_is_recorded():
@@ -74,7 +74,7 @@ def test_the_crafted_scenarios_are_served_with_no_crafted_file_on_disk(tmp_path)
             ("release/mismatch", "scenarios/release/mismatch/OP-E06-subset-gdc.json"),
         ):
             running.activate(scenario)
-            document = CRAFTED[name]
+            document = crafted_documents()[name]
             assert _answer(running, document["request"]) == document["response"], name
 
 
@@ -84,7 +84,7 @@ def test_the_crafted_scenarios_are_served_with_no_crafted_file_on_disk(tmp_path)
 def test_a_crafted_name_that_also_lies_on_disk_is_refused(tmp_path, name):
     root = without_crafted(tmp_path)
     (root / name).parent.mkdir(parents=True, exist_ok=True)
-    (root / name).write_text(json.dumps(CRAFTED[name]), encoding="utf-8")
+    (root / name).write_text(json.dumps(crafted_documents()[name]), encoding="utf-8")
 
     with pytest.raises(ValueError, match=re.escape(name)):
         load_fixtures(root)
@@ -207,7 +207,9 @@ def test_the_suite_reads_crafted_fixtures_from_memory(compliant, outcomes):
     name = "scenarios/traversal/starvation/concepts/C99200000.json"
     shutil.rmtree(compliant.path / "fixtures")
     shutil.copytree(FIXTURES, compliant.path / "fixtures")
-    (compliant.path / "expected.json").write_text(json.dumps(CRAFTED[name]), encoding="utf-8")
+    (compliant.path / "expected.json").write_text(
+        json.dumps(crafted_documents()[name]), encoding="utf-8"
+    )
     (compliant.path / "tests" / "test_crafted_read.py").write_text(CRAFTED_READ, encoding="utf-8")
 
     assert outcomes("tests/test_crafted_read.py") == {"test_reads_a_crafted_fixture": "passed"}
