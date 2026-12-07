@@ -10,6 +10,7 @@ Fixture expectations come from recordings; live discovery checks identities and 
 against the current NCIt release rather than assuming historical graph content.
 """
 
+from collections import Counter
 from datetime import date, datetime
 from itertools import combinations
 
@@ -38,6 +39,8 @@ SPARQL = "recorded/ssis-sparql"
 THESAURUS = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf"
 CADSR_GRAPH = "http://cbiit.nci.nih.gov/caDSR"
 CROSSWALK = "recorded/cadsr/crdc-list.json"
+CLOSURE_REFUSAL_QUERIES = 2
+EXPANDED_VALUE_QUERIES = 4
 
 
 def _ok(result):
@@ -238,6 +241,40 @@ def test_descendants_beyond_the_tool_s_maximum_are_truncated_with_how_much_was_l
     )
     assert (record["omitted"] >= 1, record["exact"]) == (True, False)
     assert "nextCursor" not in content
+
+
+@pytest.mark.tool(FIND)
+@pytest.mark.requirement("find_data_elements_for_concept-6")
+@pytest.mark.scenario("ssis/closure-over-limit")
+@pytest.mark.parametrize("include_values", [False, True])
+def test_oversized_closure_refuses_before_any_data_element_join(
+    tools, pinned, upstream, include_values
+):
+    result = _find(tools, pinned, expandDescendants=True, includePermissibleValues=include_values)
+    assert error_code(result) == "bound_exceeded", result.content
+    assert result.content["error"]["details"] == {
+        "bound": "closure_concepts",
+        "limit": 1000,
+        "reached": 1001,
+    }
+    assert "dataElements" not in result.content
+    if upstream is not None:
+        log = upstream.log()
+        assert Counter(entry["surface"] for entry in log) == {"evs": 1, "ssis-sparql": 2}
+        query_bodies = [entry["body"] for entry in log if entry["surface"] == "ssis-sparql"]
+        assert len(set(query_bodies)) == CLOSURE_REFUSAL_QUERIES
+
+
+@pytest.mark.tool(FIND)
+@pytest.mark.requirement("find_data_elements_for_concept-6")
+def test_closure_at_the_work_bound_keeps_the_independent_join_bounds(tools, pinned, upstream):
+    content = _ok(_find(tools, pinned, expandDescendants=True, includePermissibleValues=True))
+    assert content["dataElements"] and content["permissibleValues"]
+    if upstream is not None:
+        log = upstream.log()
+        assert Counter(entry["surface"] for entry in log) == {"evs": 1, "ssis-sparql": 4}
+        query_bodies = [entry["body"] for entry in log if entry["surface"] == "ssis-sparql"]
+        assert len(set(query_bodies)) == EXPANDED_VALUE_QUERIES
 
 
 # The API's data element and exact value; EVS supplies the pinned concept record.

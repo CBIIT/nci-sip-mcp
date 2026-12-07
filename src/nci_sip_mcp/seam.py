@@ -35,6 +35,7 @@ from .release_selection import implicit_selection, select
 from .ssis import NCIT_GRAPH, STATUS_FIELDS, GraphIdentity, graph_roles, graph_statuses
 from .validation import (
     ITEM_VERSION_FORM,
+    MAX_DESCENDANT_CLOSURE_CONCEPTS,
     NCIT_CODE_FORM,
     REGISTRY_ID_FORM,
     RELEASE_FORM,
@@ -187,6 +188,8 @@ def _find_options(code: str, terminology: str, expand: bool, values: bool) -> No
 def _find_rows(
     context: Context, arguments: dict[str, Any]
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], bool]:
+    if arguments["expandDescendants"]:
+        _check_descendant_closure(context, arguments["conceptCode"])
     elements = context.ssis.find_data_elements(
         arguments["conceptCode"],
         expand_descendants=arguments["expandDescendants"],
@@ -201,6 +204,19 @@ def _find_rows(
             maximum=MAX_RESULTS - len(elements),
         )
     return elements, values, skipped
+
+
+def _check_descendant_closure(context: Context, code: str) -> None:
+    reached = context.ssis.count_descendant_concepts(code)
+    if reached > MAX_DESCENDANT_CLOSURE_CONCEPTS:
+        raise PlatformError(
+            "bound_exceeded",
+            "The descendant closure exceeds the work bound. Choose a narrower concept "
+            "or call without expandDescendants.",
+            bound="closure_concepts",
+            limit=MAX_DESCENDANT_CLOSURE_CONCEPTS,
+            reached=reached,
+        )
 
 
 def _page(
@@ -269,7 +285,10 @@ def find_data_elements_for_concept(
     expandDescendants: Annotated[
         bool,
         Described(
-            "Also find the data elements that use a descendant of the concept. Default false."
+            "Also find the data elements that use a descendant of the concept. "
+            "First count the closure before data-element joins; at most "
+            f"{MAX_DESCENDANT_CLOSURE_CONCEPTS:,} distinct closure concepts including the start "
+            "are admitted. Above that bound returns bound_exceeded. Default false."
         ),
     ] = False,
     includePermissibleValues: Annotated[
@@ -306,6 +325,8 @@ def find_data_elements_for_concept(
     release, release_not_available when its version is absent. Exact-code queries preserve
     both actual graph identities without comparing versions. cursor_expired when content
     changed since the cursor; upstream_unavailable when graph metadata cannot be read.
+    Expansion counts distinct closure concepts including the start before any data-element
+    join; more than 1,000 is bound_exceeded (closure_concepts), never partial joined content.
     """
     _find_options(conceptCode, terminology, expandDescendants, includePermissibleValues)
     arguments = {

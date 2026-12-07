@@ -1347,6 +1347,10 @@ ones while a test selects it. A recorded fixture is what the service answers tod
 stands in for a case the service does not produce on demand, under the requirement it names, and
 answers the ordinary forms above.
 
+### `ssis/closure-over-limit`
+
+A crafted distinct-closure counter exceeds the fixed policy by one, before any data-element join. Contract boundary evidence, not a historical graph-size recording. Crafted, 1 fixture, for find_data_elements_for_concept-6.
+
 ### `cadsr/omitted-citation-fields`
 
 Crafted from recorded 2200604 by omitting each cited item's dateModified; explicit-null endDate retained. Original recording bytes unchanged.. Crafted, 1 fixture, for get_data_element-1: derived omissions; explicit null endDate retained from recording.

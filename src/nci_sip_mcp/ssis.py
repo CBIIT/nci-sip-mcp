@@ -8,6 +8,7 @@ Graph dates and versions are returned as supplied, never replaced by another sur
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from datetime import date, datetime
 from functools import partial
 from typing import Any, NotRequired, TypedDict, cast
@@ -30,6 +31,9 @@ CADSR_GRAPH = "http://cbiit.nci.nih.gov/caDSR"
 _GRAPHS = (NCIT_GRAPH, CADSR_GRAPH)
 MAXIMUM = 1000
 STATUS_FIELDS = ("workflowStatuses", "registrationStatuses")
+_TERM_TYPES: Mapping[str, tuple[str, ...]] = dict.fromkeys(STATUS_FIELDS, ("literal",)) | {
+    "count": ("literal", "typed-literal")
+}
 _NCIT_NAMESPACE = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
 _ROLE_TUPLE_SIZE = 3
 _PREFIXES = """PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -178,12 +182,12 @@ def _list(payload: Any, key: str, item_type: type) -> list[Any]:
 
 
 def _term(term: Any, key: str) -> str:
-    if not isinstance(term, dict) or term.get("type") not in ("uri", "literal", "typed-literal"):
+    if not isinstance(term, dict) or term.get("type") not in _TERM_TYPES.get(
+        key, ("uri", "literal", "typed-literal")
+    ):
         raise _malformed()
     value = term.get("value")
     if not isinstance(value, str):
-        raise _malformed()
-    if key in STATUS_FIELDS and term["type"] != "literal":
         raise _malformed()
     return value
 
@@ -262,6 +266,18 @@ class SSISClient:
         if sorted(row["graph"] for row in identities) != sorted(_GRAPHS):
             raise _malformed()
         return identities
+
+    def count_descendant_concepts(self, concept_code: str) -> int:
+        """Count the distinct NCIt closure, including its start, without a caDSR join."""
+        clause = _concept_clause(concept_code, True)
+        query = f"SELECT (COUNT(DISTINCT ?concept) AS ?count)\nWHERE {{ {clause} }}"
+        rows = self._query(query, ("count",), 1)
+        if len(rows) != 1 or not re.fullmatch(r"[0-9]+", rows[0]["count"]):
+            raise _malformed()
+        try:
+            return int(rows[0]["count"])
+        except ValueError as error:
+            raise _malformed() from error
 
     def find_data_elements(
         self, concept_code: str, *, expand_descendants: bool = False, maximum: int = MAXIMUM

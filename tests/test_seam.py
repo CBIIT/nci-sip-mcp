@@ -571,7 +571,9 @@ class CrossDomainQueryBoundaryTest(unittest.TestCase):
         with (
             patch.object(client, "get_graph_identities", return_value=self.ssis.graphs),
             patch.object(
-                client.sparql_http, "post_form", side_effect=[bindings(rows), bindings(values)]
+                client.sparql_http,
+                "post_form",
+                side_effect=[bindings([{"count": "1000"}]), bindings(rows), bindings(values)],
             ) as post,
         ):
             first = self.call(**arguments, limit=1)

@@ -140,4 +140,33 @@ class DescendantClosureTest(ServerFixture, ServerTestCase):
         self.assertEqual(
             queries[1].split("SELECT", 1)[1].split(), expected.removeprefix("SELECT").split()
         )
-        self.assertNotIn("http://cbiit.nci.nih.gov/caDSR", queries[1])
+
+    def test_malformed_aggregate_counts_never_admit_a_join(self, _):
+        malformed = (
+            [],
+            [{}],
+            [count_row("-1")],
+            [count_row("1.5")],
+            [count_row(1), count_row(2)],
+            [{"count": {"type": "uri", "value": "1"}}],
+            [count_row("9" * 5000)],
+        )
+        graphs = FakeSSIS(self.settings).graphs
+        bindings = [
+            {
+                key: {"type": "uri" if key == "graph" else "literal", "value": value}
+                for key, value in graph.items()
+            }
+            for graph in graphs
+        ]
+        for rows in malformed:
+            with self.subTest(count_rows=rows):
+                server = self.serve(sparql(bindings), sparql(rows))
+                self.context.ssis = SSISClient(
+                    Settings(ssis_sparql_url=server.url), user_agent=product_user_agent()
+                )
+                result = self.find(expandDescendants=True)
+                self.assertTrue(result.is_error, result.content)
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+                self.assertEqual(len(server.bodies), 2)
+                self.assertNotIn("dataElements", result.structured_content)

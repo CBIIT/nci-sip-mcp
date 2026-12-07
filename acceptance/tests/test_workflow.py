@@ -2,6 +2,7 @@
 is read from the recordings of the surfaces it rests on."""
 
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ SPARQL = "recorded/ssis-sparql"
 EWING, DISEASE = "C4817", "C2991"
 # What a hop holds at most: find_data_elements_for_concept's maximum (ground_value's summary).
 HOP_MAXIMUM = TOOLS["find_data_elements_for_concept"]["bounds"]["limit"]["maximum"]
+GROUND_GRAPH_QUERIES = 3
 CALLS = yaml.safe_load((Path(__file__).parent / "calls.yaml").read_text(encoding="utf-8"))
 
 
@@ -118,7 +120,7 @@ def test_exact_grounding_accepts_graph_lag_or_absent_version(tools, pinned, reco
 
 @pytest.mark.tool(GROUND)
 @pytest.mark.requirement("ground_value-2")
-def test_each_hop_is_what_its_surface_answers_for_the_concept(tools, pinned, recorded):
+def test_each_hop_is_what_its_surface_answers_for_the_concept(tools, pinned, recorded, upstream):
     elements = {row["id"] for row in _rows(recorded, "data-elements-c4817")}
     values = {
         (row["id"], row["value"], bare_code(row["concept"]))
@@ -134,6 +136,13 @@ def test_each_hop_is_what_its_surface_answers_for_the_concept(tools, pinned, rec
     assert value_ids(content["permissibleValues"]) == values
     # Without commons the stored value hop does not run, and says so by its absence (A2.6).
     assert "storedValues" not in content
+    if upstream is not None:
+        log = upstream.log()
+        assert Counter(entry["surface"] for entry in log) == {"evs": 2, "ssis-sparql": 3}
+        assert (
+            len({entry["body"] for entry in log if entry["surface"] == "ssis-sparql"})
+            == GROUND_GRAPH_QUERIES
+        )
 
 
 @pytest.mark.tool(GROUND)

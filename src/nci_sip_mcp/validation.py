@@ -10,6 +10,11 @@ from urllib.parse import urlsplit
 from .bounds import HARD_MAX_NODES
 from .errors import InputValidationError
 
+# Owner-selected Shared SI work bound (#391, 7 December 2026), not platform capacity.
+# Count distinct closure concepts including the start before any data-element join;
+# remeasure closure-query time against the call deadline before changing the limit.
+MAX_DESCENDANT_CLOSURE_CONCEPTS = 1000
+
 type PolicyReason = Literal[
     "authorization",
     "logical_limit",

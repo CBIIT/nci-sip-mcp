@@ -39,6 +39,7 @@ from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.traffic_identity import IdentitySnapshot, installation_label, user_agent
 from nci_sip_mcp.transport import GRACEFUL_SHUTDOWN_SECONDS, create_http_app
 from nci_sip_mcp.validation import (
+    MAX_DESCENDANT_CLOSURE_CONCEPTS,
     MAX_DICTIONARY_TEXT,
     MAX_MATCH_TEXT,
     MAX_QUERY_TEXT,
@@ -766,6 +767,9 @@ class DocumentationTest(unittest.TestCase):
                 f"{MAX_TEXT_TARGET_BYTES:,} bytes"
             ),
             "Local lexical FTS expression": f"First {MAX_LEXICAL_TOKENS} tokens, in order",
+            "`find_data_elements_for_concept` descendant closure": (
+                f"{MAX_DESCENDANT_CLOSURE_CONCEPTS:,} distinct concepts, start included"
+            ),
             "Supplied `_meta.correlationId`": f"Full match `{CORRELATION_ID_FORM}`",
         }
         self.assertEqual(documented, expected)

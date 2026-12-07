@@ -143,6 +143,12 @@ def _forms(tool: dict[str, Any]) -> str:
     for key, label, maximum, unit in (
         ("encoded_target", "Encoded request target (path and query)", "maximumBytes", "bytes"),
         ("lexical_tokens", "Local lexical token prefix", "maximum", "tokens"),
+        (
+            "descendant_closure",
+            "Admitted descendant closure (including the start)",
+            "maximum",
+            "distinct concepts",
+        ),
     ):
         if bound := tool.get(key):
             forms += f" {label}: at most {bound[maximum]} {unit}. Why: {cell(bound['why'])}"

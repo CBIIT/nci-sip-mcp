@@ -113,8 +113,9 @@ dependencies follow; shared release/registry discovery still applies under the [
 | `get_concept_for_permissible_value` | May discover an EVS release before the caDSR item read; EVS concept retrieval only for a resolvable reference; no SSIS |
 | `resolve_stored_value` | Exact pinned EVS GDC concept maps plus map-set identity, or caDSR CRDC code maps; no SSIS |
 
-This map describes dependencies, not permission to contact them. Independent [#391](https://github.com/CBIIT/nci-sip-mcp/issues/391)
-owns replacement feasibility. Reuse a verified existing API; establish role/placement and
+This map describes dependencies, not permission to contact them. [#391](https://github.com/CBIIT/nci-sip-mcp/issues/391)
+bounds the retained Shared SI queries; replacement assessment is separately scoped when retirement is announced.
+Reuse a verified existing API; establish role/placement and
 value-meaning reverse-association coverage, completeness/pagination/caps, content identities,
 provenance and applicable release alignment before any switch. Exploratory header summaries
 are not equivalence evidence; a missing sample field does not prove API-wide absence.
@@ -310,8 +311,8 @@ remain `servedBy: index`; source, URL, upstream origin, release and retrieval ti
 
 ## Limits and reasons
 
-The input limits below are published in tool schemas and enforced by the server. Text lengths count Unicode code
-points per scalar, including each nested string. Oversized input is refused with
+The input and work limits below are published in tool schemas and enforced by the server. Text lengths count Unicode code
+points per scalar, including each nested string. Oversized text input is refused with
 `invalid_request` before upstream or index work, never shortened; upstream content is preserved.
 
 | Limit | Value | Reason / what to reassess before changing it |
@@ -325,6 +326,7 @@ points per scalar, including each nested string. Oversized input is refused with
 | Dictionary `columns[].name`, `description`, `sampleValues[]` | 10,000 each | Richer dictionary metadata in bodies; reassess real dictionaries and matching work ([field reasons](spec/tools.yaml)) |
 | URL-carried free text: complete encoded request target, including filters/pins | 7,000 bytes | Existing conservative EVS policy (HTTP 400 observed at 8,046 bytes); caDSR is conservative server policy, not measured capacity; remeasure deployment capacity and encoding ([evidence](ARCHITECTURE.md#public-concept-batches), [policy](spec/tools.yaml)) |
 | Local lexical FTS expression | First 64 tokens, in order | Bounds FTS work; reassess ranking/cost; vector search uses the whole text ([search contract](spec/tools.yaml)) |
+| `find_data_elements_for_concept` descendant closure | 1,000 distinct concepts, start included | Counted before any data-element join; above the fixed bound is `bound_exceeded` (`closure_concepts`), not partial content. Exact-code calls do not count closure. Owner-selected work policy, not platform capacity; remeasure closure-check time against the call deadline before changing it ([reason](spec/tools.yaml)) |
 | Supplied `_meta.correlationId` | Full match `[A-Za-z0-9._:-]{1,128}` | Header-safe, bounded audit context; reassess transport/audit budgets; invalid values are refused under a fresh safe ID without echoing them ([A6.2](docs/specification.md#a6-audit-context-correlation-and-telemetry)) |
 
 Connection-level timeout refresh is deferred until EVS/caDSR live timings show a mid-body
@@ -1079,7 +1081,7 @@ EVS wraps in a success status but that is an error envelope, an error
 | `release_mismatch` | The local index holds a different release than requested, EVS served content of another release, or caDSR did not confirm the requested registry release. When served information is unavailable, the message names `resolve_release` or `resolve_registry_release` for current state, not the state of the failed response | `requested`, `served` (checkable release elements only), `source` |
 | `upstream_unavailable` | EVS could not be reached or kept failing after the retries, rejected the request, or returned something unusable: a malformed, HTML or masked-error body, or a 404 from any request other than a single-concept lookup (check `NCI_SIP_EVS_BASE_URL`); a caDSR request to the staging origin `https://cadsrapi-stage.cancer.gov` whose host name does not resolve, which adds a suggestion to check the NIH VPN (no other caDSR address or failure gets it); an empty unfiltered terminology listing, with its actual `status` and `attempts`. Call deadline exhaustion uses this code, with `attempts` counting all outbound requests actually started across the call, including retries and release discovery. When retry timing is unavailable, repeat the original call for updated guidance; no wait interval is implied | `surface`, `status`, `attempts`, `retryAfter` (`status` where known, `retryAfter` where verifiable; deadline `surface` where known) |
 | `timeout` | Every attempt at an upstream request timed out (`NCI_SIP_TIMEOUT_SECONDS`; `NCI_SIP_MATCH_TIMEOUT_SECONDS` for caDSR matching) before the call deadline; timeouts are errors, never empty results | `surface`, `seconds`, `attempts` |
-| `bound_exceeded` | An EVS response exceeds `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, the request budget is exhausted before a graph is available, or hierarchy page replay exhausts its request budget | `bound`, `limit`, `reached` (for response size, the limit plus one when EVS declared no length) |
+| `bound_exceeded` | An EVS response exceeds `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, the request budget is exhausted before a graph is available, hierarchy page replay exhausts its request budget, or Shared SI descendant closure exceeds 1,000 distinct concepts before a data-element join | `bound`, `limit`, `reached` (for response size, the limit plus one when EVS declared no length) |
 | `capability_unavailable` | The requested terminology or operation is not supported yet, or an index resource has no active index; the MCP tool descriptions name the interim limits; a published caDSR registry pin on form lookup, matching or grounding (capability `pinned form lookup`, `pinned matching` or `pinned grounding`), because those APIs have no `registryRelease` field yet ([cadsr-match-parameters](docs/upstream/cadsr.md#cadsr-match-parameters)); no unpinned match is labelled pinned | `capability` |
 | `cursor_expired` | EVS no longer serves a hierarchy or live-search cursor’s release, or the active indexed-search build changed; restart the query. Same-release build replacement also expires a cursor, with equal release identifiers | `cursorRelease`, `currentRelease` |
 | `permission_denied` | Secured caller policy denies the operation, is missing, unavailable or expired; contact the service operator to review access | None; restricted identifiers and required permissions are not disclosed |
