@@ -9,7 +9,7 @@ from unittest.mock import patch
 from mcp.client import Client
 from mcp.shared.exceptions import MCPError
 
-from fakes import cde_response, cde_row, concept, gdc_map, primary_element
+from fakes import captured, cde_response, cde_row, concept, gdc_map, primary_element, records
 from nci_sip_mcp import cadsr_content, cadsr_matching, seam, workflows
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.errors import PlatformError, correlated
@@ -41,6 +41,26 @@ def authority(*capabilities, **changes):
         time() + 60,
     )
     return replace(value, **changes)
+
+
+async def modern_response(client, method, **params):
+    params["_meta"] = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": method,
+    }
+    if "name" in params:
+        headers["Mcp-Name"] = params["name"]
+    return await client.post(
+        "/mcp",
+        headers=headers,
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+    )
 
 
 class AuthorityTest(unittest.TestCase):
@@ -146,6 +166,21 @@ class RegistryPermissionTest(ServerFixture):
 
 
 class SurfacePermissionTest(ServerFixture):
+    def test_denied_tool_shares_its_generated_correlation_with_the_completion_record(self):
+        async def inspect(client):
+            return await client.call_tool("get_concept", {"code": "C3262"})
+
+        with captured() as stream:
+            denied = self.secured_session(["get_data_element"], inspect)
+        (record,) = records(stream)
+        self.assertTrue(denied.is_error)
+        self.assertEqual(denied.structured_content["error"]["code"], "permission_denied")
+        self.assertEqual(
+            denied.structured_content["error"]["correlationId"], record["correlationId"]
+        )
+        self.assertTrue(record["correlationId"])
+        self.assertEqual(self.evs.calls, [])
+
     def test_expired_policy_refuses_catalogue_instead_of_looking_like_empty_access(self):
         current = authority()
 
@@ -308,11 +343,19 @@ class SurfacePermissionTest(ServerFixture):
     def test_guessed_resource_and_prompt_are_denied(self):
         async def inspect(client):
             with self.assertRaises(MCPError) as resource:
-                await client.read_resource("ncit://concept/26.06e/C3262")
+                await client.read_resource(
+                    "ncit://concept/26.06e/C3262", meta={"correlationId": "resource-refused"}
+                )
             self.assertEqual(resource.exception.data["error"]["code"], "permission_denied")
+            self.assertEqual(resource.exception.data["error"]["correlationId"], "resource-refused")
             with self.assertRaises(MCPError) as prompt:
-                await client.get_prompt("protocol_authoring", {"concepts": "C3262"})
+                await client.get_prompt(
+                    "protocol_authoring",
+                    {"concepts": "C3262"},
+                    meta={"correlationId": "prompt-refused"},
+                )
             self.assertEqual(prompt.exception.data["error"]["code"], "permission_denied")
+            self.assertEqual(prompt.exception.data["error"]["correlationId"], "prompt-refused")
             self.assertEqual(self.evs.calls, [])
 
         self.secured_session(["get_data_element"], inspect)
@@ -698,6 +741,73 @@ class CompoundPermissionTest(WorkflowFixture):
 
 
 class ProtectedHTTPTest(ServerFixture):
+    def test_modern_tool_results_keep_sdk_metadata_without_extra_result_keys(self):
+        async def resolve():
+            return authority("get_concept")
+
+        async def scenario():
+            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+                response = await modern_response(
+                    client, "tools/call", name="get_concept", arguments=pinned(code="C3262")
+                )
+                result = http_result(response)
+                self.assertEqual(
+                    set(result), {"content", "structuredContent", "isError", "_meta", "resultType"}
+                )
+                self.assertEqual(result["structuredContent"]["code"], "C3262")
+                self.assertEqual(
+                    result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "nci-sip-mcp"
+                )
+                self.assertEqual(
+                    (result["_meta"]["ttlMs"], result["_meta"]["cacheScope"]), (0, "private")
+                )
+
+        asyncio.run(scenario())
+
+    def test_secured_discovery_is_private_without_hiding_capabilities(self):
+        async def resolve():
+            return authority("get_concept")
+
+        async def scenario():
+            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+                response = await modern_response(client, "server/discover")
+                result = http_result(response)
+                self.assertIn("2026-07-28", result["supportedVersions"])
+                self.assertIn("tools", result["capabilities"])
+                self.assertEqual((result["ttlMs"], result["cacheScope"]), (0, "private"))
+                self.assertEqual(response.headers["cache-control"], "no-store")
+
+        asyncio.run(scenario())
+        self.assertEqual(self.evs.calls, [])
+
+    def test_missing_target_parameters_are_permission_refusals_before_validation(self):
+        async def resolve():
+            return authority("get_concept")
+
+        async def scenario():
+            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+                headers = await initialize_http(client)
+                for method in ("tools/call", "resources/read", "prompts/get"):
+                    with self.subTest(method=method):
+                        response = await client.post(
+                            "/mcp",
+                            headers=headers,
+                            json={"jsonrpc": "2.0", "id": 2, "method": method},
+                        )
+                        response.raise_for_status()
+                        payload = response.json()
+                        error = (
+                            payload["result"]["structuredContent"]["error"]
+                            if method == "tools/call"
+                            else payload["error"]["data"]["error"]
+                        )
+                        self.assertEqual(error["code"], "permission_denied")
+                self.assertEqual(self.evs.calls, [])
+                allowed = http_result(await concept_response(client, headers))
+                self.assertEqual(allowed["structuredContent"]["code"], "C3262")
+
+        asyncio.run(scenario())
+
     def test_stateless_requests_do_not_bind_unrelated_callers_to_one_principal(self):
         current = authority("get_concept")
 
@@ -779,8 +889,26 @@ class ProtectedHTTPTest(ServerFixture):
                 self.assertEqual(http_result(catalogue)["cacheScope"], "private")
                 current = authority()
                 denied = await concept_response(client, headers, release="26.06e")
+                denied_result = http_result(denied)
                 self.assertEqual(
-                    http_result(denied)["structuredContent"]["error"]["code"], "permission_denied"
+                    set(denied_result),
+                    {"content", "structuredContent", "isError", "_meta", "resultType"},
+                )
+                self.assertEqual(
+                    denied_result["content"],
+                    [
+                        {
+                            "type": "text",
+                            "text": json.dumps(
+                                denied_result["structuredContent"],
+                                separators=(",", ":"),
+                                sort_keys=True,
+                            ),
+                        }
+                    ],
+                )
+                self.assertEqual(
+                    denied_result["structuredContent"]["error"]["code"], "permission_denied"
                 )
                 self.assertEqual(denied.headers["cache-control"], "no-store")
 
