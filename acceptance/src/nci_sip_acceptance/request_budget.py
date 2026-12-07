@@ -190,6 +190,14 @@ class LedgerSnapshot:
     failure: PolicyReason | None
 
 
+def _same_binding(stored: object, expected: bytes) -> bool:
+    # Preserve malformed-storage normalization through the connection boundary;
+    # a valid byte digest that disagrees is an authorization mismatch instead.
+    if not isinstance(stored, bytes):
+        raise TypeError("Private binding is not bytes")
+    return stored == expected
+
+
 class ControlledRun:
     def __init__(self, descriptor: RunDescriptor, authorization: Authorization, participant: str):
         _authorization(authorization)
@@ -315,7 +323,7 @@ class ControlledRun:
         if identity != expected:
             self._deny("authorization")
         supervised, _heartbeat = self._supervision(connection)
-        if row["binding"] != self._binding(started, supervised):
+        if not _same_binding(row["binding"], self._binding(started, supervised)):
             self._deny("authorization")
         if (
             connection.execute(
@@ -352,7 +360,7 @@ class ControlledRun:
             self._deny("authorization")
         for row in rows:
             fields = (row["terminology"], row["channel"], row["version"], row["pinned"])
-            if row["binding"] != self._release_binding(fields):
+            if not _same_binding(row["binding"], self._release_binding(fields)):
                 self._deny("authorization")
 
     def _commit_release(self, selection: ReleaseContext) -> None:
