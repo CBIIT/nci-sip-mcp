@@ -1,38 +1,38 @@
 {
-  "commit": "8573fad9938e1503c678b5755135df09d048bb8c",
-  "run": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/47715507610",
+  "commit": "2c963538949d54615e761ccfca1b1b34ef8e9aae",
+  "run": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/47725296904",
   "totals": {
     "server": {
-      "covered_lines": 7882,
-      "num_statements": 7918,
-      "percent_covered": 99.4501099780044,
+      "covered_lines": 7857,
+      "num_statements": 7893,
+      "percent_covered": 99.4486215538847,
       "percent_covered_display": "99.45",
       "missing_lines": 36,
       "excluded_lines": 66,
-      "percent_statements_covered": 99.54533973225563,
-      "percent_statements_covered_display": "99.55",
-      "num_branches": 2084,
+      "percent_statements_covered": 99.54389965792474,
+      "percent_statements_covered_display": "99.54",
+      "num_branches": 2082,
       "num_partial_branches": 17,
-      "covered_branches": 2065,
+      "covered_branches": 2063,
       "missing_branches": 19,
-      "percent_branches_covered": 99.08829174664108,
+      "percent_branches_covered": 99.08741594620557,
       "percent_branches_covered_display": "99.09"
     },
     "harness": {
-      "covered_lines": 6039,
-      "num_statements": 6044,
-      "percent_covered": 99.7626582278481,
+      "covered_lines": 5930,
+      "num_statements": 5935,
+      "percent_covered": 99.75803199354752,
       "percent_covered_display": "99.76",
       "missing_lines": 5,
       "excluded_lines": 81,
-      "percent_statements_covered": 99.91727332892124,
+      "percent_statements_covered": 99.91575400168492,
       "percent_statements_covered_display": "99.92",
-      "num_branches": 1540,
+      "num_branches": 1504,
       "num_partial_branches": 13,
-      "covered_branches": 1527,
+      "covered_branches": 1491,
       "missing_branches": 13,
-      "percent_branches_covered": 99.15584415584415,
-      "percent_branches_covered_display": "99.16"
+      "percent_branches_covered": 99.13563829787235,
+      "percent_branches_covered_display": "99.14"
     }
   }
 }
