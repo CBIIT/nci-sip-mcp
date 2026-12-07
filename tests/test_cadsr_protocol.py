@@ -2,6 +2,8 @@
 
 import asyncio
 import base64
+import gzip
+import hashlib
 import io
 import json
 import logging
@@ -37,6 +39,31 @@ from test_server import ServerFixture
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRProtocolTest(ServerFixture):
+    def test_captured_successful_vm_match_preserves_matches_beside_an_omitted_zero_group(self, _):
+        # Given the complete authorized MAP-02 response, the MCP caller receives every
+        # actual match; Martian's explicit string-zero omission is not a platform error.
+        evidence = (
+            Path(__file__).resolve().parents[1]
+            / "docs/evidence/cadsr-vmmatch-2026-12-07/server-form"
+        )
+        body = gzip.decompress((evidence / "response.bin.gz").read_bytes())
+        metadata = json.loads((evidence / "capture.json").read_bytes())
+        self.assertEqual(hashlib.sha256(body).hexdigest(), metadata["response"]["bodySha256"])
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            return_value=FakeResponse(body, {"Content-Type": "application/json; charset=UTF-8"}),
+        ):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "match_value_meanings",
+                    {"values": ["White", "caucasian", "other", "Martian"]},
+                    meta={"correlationId": "map02-captured-200"},
+                )
+            )
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(len(result.structured_content["matches"]), 73)
+        self.assertNotIn("error", result.structured_content)
+
     def test_malformed_vm_matches_are_protocol_errors_with_an_operator_next_step(self, _):
         # This is a contract-crafted omission, not the still-uncaptured MAP-02 response.
         values = ["White", "caucasian", "other", "Martian"]
