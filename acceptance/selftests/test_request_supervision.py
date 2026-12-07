@@ -1,14 +1,11 @@
 """Explicit diagnostic callers own a truthful summary and a finite child lifecycle."""
 
 import ast
-import dis
 import hashlib
-import hmac
 import importlib
 import importlib.util
 import inspect
 import json
-import select
 import signal
 import sqlite3
 import subprocess
@@ -16,9 +13,7 @@ import sys
 import textwrap
 import threading
 import time
-import traceback
 from contextlib import closing, contextmanager
-from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,27 +25,13 @@ from nci_sip_acceptance import (
 )
 from nci_sip_acceptance import (
     request_budget,
-    request_children,
     request_supervision,
 )
 from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
-from nci_sip_mcp.http_client import RequestPolicyError
+from nci_sip_mcp.http_client import RequestPolicyError, _Attempt, _TransportStart
 
 KNOWN_BODY_BYTES = 5
 OBSERVED_FAILURE_COUNT = 2
-FAILED_WORKER_EXIT = 7
-LEGACY_WORKER_GRACE_SECONDS = 10.0
-LEGACY_WORKER_COUNT = 2
-CLEANUP_WORKER = (
-    "import sys\nfrom pathlib import Path\n"
-    "print('ready', flush=True)\n"
-    "line = sys.stdin.buffer.readline()\n"
-    "if line:\n"
-    "    Path(sys.argv[1]).write_bytes(line)\n"
-)
-STALL_BEFORE_READY = (
-    "import sys\nprint('started', file=sys.stderr, flush=True)\nsys.stdin.buffer.read()"
-)
 
 
 def failure_leaves(error):
@@ -110,361 +91,6 @@ def supervisor(directory):
     return importlib.import_module(name).SupervisedRun.create(authorization(), directory)
 
 
-def child_stream_state(child):
-    return tuple(stream.closed for stream in (child.stdin, child.stdout, child.stderr))
-
-
-def kill_pending_owned_worker(child):
-    try:
-        if child.poll() is None:
-            child.kill()
-    except ProcessLookupError:
-        # The worker may disappear between poll() and kill(); no signal is then needed.
-        pass
-    except BaseException as error:  # noqa: BLE001 - return teardown failures without masking setup.
-        return [error]
-    return []
-
-
-def close_owned_worker_streams(child):
-    errors = []
-    for stream in (child.stdin, child.stdout, child.stderr):
-        try:
-            if stream is not None and not stream.closed:
-                stream.close()
-        except BaseException as error:  # noqa: BLE001 - retain cleanup failures for the test.
-            errors.append(error)
-    return errors
-
-
-def close_and_reap_worker(child, wait):
-    errors = kill_pending_owned_worker(child)
-    try:
-        wait(timeout=3)
-    except subprocess.TimeoutExpired:
-        errors.extend(kill_pending_owned_worker(child))
-        try:
-            wait(timeout=3)
-        except BaseException as error:  # noqa: BLE001 - retain bounded reap failures.
-            errors.append(error)
-    except BaseException as error:  # noqa: BLE001 - retain bounded reap failures.
-        errors.append(error)
-    errors.extend(close_owned_worker_streams(child))
-    return errors
-
-
-def join_owned_helper(helper, children):
-    errors = []
-    helper.join(request_supervision.JOIN_SECONDS)
-    if helper.is_alive():
-        for child, _wait in children:
-            errors.extend(kill_pending_owned_worker(child))
-        helper.join(request_supervision.JOIN_SECONDS)
-    if helper.is_alive():
-        errors.append(TimeoutError("owned cleanup helper did not stop"))
-    return errors
-
-
-def finish_owned_workers(release, helper, children):
-    errors = []
-    release.set()
-    if helper is not None and helper.ident is not None:
-        try:
-            errors.extend(join_owned_helper(helper, children))
-        except BaseException as error:  # noqa: BLE001 - retain helper teardown failures.
-            errors.append(error)
-    for child, wait in children:
-        errors.extend(close_and_reap_worker(child, wait))
-    return errors
-
-
-def finish_first_worker_wait(actual_wait, clock, timeout=None):
-    result = actual_wait(timeout=timeout)
-    if result == 0:
-        clock[0] += request_children.CLEANUP_SECONDS + 1
-    return result
-
-
-def release_legacy_worker(second, release, release_sent, helper_done, helper_errors):
-    try:
-        allowance = (
-            request_children.CLEANUP_SECONDS
-            + request_supervision.STOP_SECONDS
-            + request_supervision.JOIN_SECONDS
-        )
-        if not release.wait(allowance):
-            raise TimeoutError("second public child wait was not reached")
-        if second.poll() is None and second.stdin is not None and not second.stdin.closed:
-            second.stdin.write(b"finish\n")
-            second.stdin.flush()
-            release_sent.set()
-    except BaseException as error:  # noqa: BLE001 - assert helper failures after cleanup.
-        helper_errors.append(error)
-    finally:
-        helper_done.set()
-
-
-def wait_for_legacy_worker(second, owner, waits, wait_entered, release, actual_wait, timeout=None):
-    if not waits:
-        waits.append((second.poll() is None, owner.cleanup_deadline().remaining(), timeout))
-        wait_entered.set()
-        release.set()
-    try:
-        return actual_wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        release.set()
-        raise
-
-
-def start_cleanup_helper(helper, monkeypatch, failure_point, startup_error):
-    if failure_point == "helper-start":
-
-        def refuse_start():
-            raise startup_error
-
-        monkeypatch.setattr(helper, "start", refuse_start)
-    helper.start()
-
-
-def run_legacy_cleanup(owner, first, second):
-    try:
-        with owner:
-            owner.register_child(first, participant="first-worker", role="worker")
-            owner.register_child(second, participant="second-worker", role="worker")
-            first.stdin.close()
-    except BaseException as error:  # noqa: BLE001 - assert the caller outcome after cleanup.
-        return error
-    return None
-
-
-def run_legacy_cleanup_with_stream_snapshot(owner, first, second):
-    try:
-        failure = run_legacy_cleanup(owner, first, second)
-    finally:
-        supervisor_streams_closed = (
-            child_stream_state(first),
-            child_stream_state(second),
-        )
-    return failure, supervisor_streams_closed
-
-
-def restore_legacy_waits(monkeypatch, first, second, actual_first_wait, actual_second_wait):
-    if first is not None and actual_first_wait is not None:
-        monkeypatch.setattr(first, "wait", actual_first_wait)
-    if second is not None and actual_second_wait is not None:
-        monkeypatch.setattr(second, "wait", actual_second_wait)
-
-
-def run_legacy_worker_scenario(
-    owner, first_marker, marker, clock, monkeypatch, custody, failure_point=None, startup_error=None
-):
-    children = []
-    release, wait_entered = threading.Event(), threading.Event()
-    helper_done, release_sent = threading.Event(), threading.Event()
-    helper_errors, waits = [], []
-    helper = None
-    first = second = None
-    actual_first_wait = actual_second_wait = None
-    startup_failure = failure = supervisor_streams_closed = None
-    custody.update(children=children, release=release, helper=None)
-    try:
-        first = subprocess.Popen(  # noqa: S603 - fixed owned interpreter and synthetic worker.
-            [
-                sys.executable,
-                "-I",
-                "-c",
-                STALL_BEFORE_READY if failure_point == "readiness" else CLEANUP_WORKER,
-                str(first_marker),
-            ],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        actual_first_wait = first.wait
-        children.append((first, actual_first_wait))
-        second = subprocess.Popen(  # noqa: S603 - same program, distinct owned worker.
-            [sys.executable, "-I", "-c", CLEANUP_WORKER, str(marker)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        actual_second_wait = second.wait
-        children.append((second, actual_second_wait))
-        assert_scenario_start(first, custody, failure_point)
-        if failure_point is None:
-            assert_worker_ready(second)
-        finish_first = partial(finish_first_worker_wait, actual_first_wait, clock)
-        public_second_wait = partial(
-            wait_for_legacy_worker,
-            second,
-            owner,
-            waits,
-            wait_entered,
-            release,
-            actual_second_wait,
-        )
-        monkeypatch.setattr(first, "wait", finish_first)
-        monkeypatch.setattr(second, "wait", public_second_wait)
-        helper = threading.Thread(
-            target=release_legacy_worker,
-            args=(second, release, release_sent, helper_done, helper_errors),
-            name="release-legacy-worker",
-        )
-        custody["helper"] = helper
-        start_cleanup_helper(helper, monkeypatch, failure_point, startup_error)
-        failure, supervisor_streams_closed = run_legacy_cleanup_with_stream_snapshot(
-            owner, first, second
-        )
-    except BaseException as error:  # noqa: BLE001 - retain setup failures for bounded cleanup.
-        startup_failure = error
-    finally:
-        cleanup_errors = finish_owned_workers(release, helper, children)
-        custody["cleanup_errors"] = cleanup_errors
-        custody["helper_errors"] = helper_errors
-        restore_legacy_waits(monkeypatch, first, second, actual_first_wait, actual_second_wait)
-    if startup_failure is not None:
-        teardown_errors = [*cleanup_errors, *helper_errors]
-        if teardown_errors:
-            raise startup_failure from BaseExceptionGroup(
-                "Owned test teardown failed", teardown_errors
-            )
-        raise startup_failure
-    return (
-        (failure, supervisor_streams_closed, cleanup_errors),
-        (helper, helper_done, helper_errors, wait_entered, waits, release_sent),
-        (first, second),
-    )
-
-
-def assert_worker_ready(child, timeout=3):
-    assert child.stdin is not None and child.stdout is not None
-    if not select.select([child.stdout], [], [], timeout)[0]:
-        raise TimeoutError("worker did not announce readiness")
-    assert child.stdout.readline() == b"ready\n"
-    assert child.poll() is None
-
-
-def assert_scenario_start(child, custody, failure_point):
-    """Wait for readiness only where the scenario's claim involves it.
-
-    The helper-start injection proves cleanup of a real child without needing that child's
-    startup to win a deadline; the readiness case keeps its deliberate stall.
-    """
-    if failure_point == "readiness":
-        assert_worker_stalled_before_ready(child, custody)
-    elif failure_point is None:
-        assert_worker_ready(child)
-
-
-def assert_worker_stalled_before_ready(child, custody):
-    assert child.stderr is not None
-    assert select.select([child.stderr], [], [], 3)[0] == [child.stderr]
-    custody["started"] = child.stderr.readline()
-    custody["pending"] = child.poll() is None
-    assert custody["started"] == b"started\n"
-    assert custody["pending"] is True
-    try:
-        assert_worker_ready(child, timeout=0)
-    except TimeoutError as error:
-        custody["readiness_error"] = error
-        raise
-
-
-@pytest.fixture
-def owned_worker_custody():
-    custody = {}
-    yield custody
-    if custody:
-        helper, children = custody["helper"], custody["children"]
-        custody["release"].set()
-        errors = []
-        for child, wait in children:
-            errors.extend(close_and_reap_worker(child, wait))
-        if helper is not None and helper.ident is not None:
-            helper.join(request_supervision.JOIN_SECONDS)
-        assert errors == []
-        assert all(child.returncode is not None for child, _wait in children)
-        assert all(child_stream_state(child) == (True, True, True) for child, _wait in children)
-        assert helper is None or not helper.is_alive()
-
-
-@pytest.mark.parametrize("failure_point", ("readiness", "helper-start"))
-def test_legacy_fixture_setup_failures_stop_all_workers(
-    tmp_path, monkeypatch, owned_worker_custody, failure_point
-):
-    """Fixture-failure cleanup assurance; neither setup fault is a product behavior red."""
-    startup_error = RuntimeError("owned legacy helper-start failure")
-    expected = TimeoutError if failure_point == "readiness" else RuntimeError
-    with pytest.raises(expected) as caught:
-        run_legacy_worker_scenario(
-            supervisor(tmp_path / "run"),
-            tmp_path / "first-worker",
-            tmp_path / "second-worker",
-            [time.monotonic()],
-            monkeypatch,
-            owned_worker_custody,
-            failure_point,
-            startup_error,
-        )
-    if failure_point == "readiness":
-        assert str(caught.value) == "worker did not announce readiness"
-        assert caught.value is owned_worker_custody["readiness_error"]
-        assert (owned_worker_custody["started"], owned_worker_custody["pending"]) == (
-            b"started\n",
-            True,
-        )
-    else:
-        assert caught.value is startup_error
-        helper = owned_worker_custody["helper"]
-        assert helper is not None and helper.ident is None and not helper.is_alive()
-    children = owned_worker_custody["children"]
-    assert len(children) == LEGACY_WORKER_COUNT
-    owner_state = [(child.returncode, child_stream_state(child)) for child, _wait in children]
-    assert all(returncode is not None for returncode, _streams in owner_state)
-    assert all(streams == (True, True, True) for _returncode, streams in owner_state)
-    assert owned_worker_custody["cleanup_errors"] == []
-    assert owned_worker_custody["helper_errors"] == []
-    helper = owned_worker_custody["helper"]
-    assert helper is None or not helper.is_alive()
-
-
-def test_legacy_worker_wait_keeps_grace_after_earlier_cleanup(
-    tmp_path, monkeypatch, owned_worker_custody
-):
-    owner = supervisor(tmp_path)
-    clock = [time.monotonic()]
-    monkeypatch.setattr(request_children, "time", SimpleNamespace(monotonic=lambda: clock[0]))
-    first_marker = tmp_path / "first-worker"
-    marker = tmp_path / "second-worker-completed"
-    (
-        (failure, supervisor_streams_closed, cleanup_errors),
-        (helper, helper_done, helper_errors, wait_entered, waits, release_sent),
-        (first, second),
-    ) = run_legacy_worker_scenario(
-        owner, first_marker, marker, clock, monkeypatch, owned_worker_custody
-    )
-    assert cleanup_errors == []
-    assert helper is not None and helper.ident is not None and not helper.is_alive()
-    assert helper_done.is_set() and not helper.is_alive()
-    assert helper_errors == []
-    assert first.returncode is not None and second.returncode is not None
-    assert all(child_stream_state(child) == (True, True, True) for child in (first, second))
-    assert wait_entered.is_set() and waits
-    pending, remaining, timeout = waits[0]
-    assert pending and remaining == 0
-    assert timeout == request_supervision.STOP_SECONDS == LEGACY_WORKER_GRACE_SECONDS
-    assert release_sent.is_set()
-    assert failure is None
-    assert (first.returncode, second.returncode) == (0, 0)
-    assert owner.pending_owners == ()
-    assert not first_marker.exists()
-    assert marker.read_bytes() == b"finish\n"
-    summary = owner.snapshot()
-    assert (summary["state"], summary["observationComplete"]) == ("completed", True)
-    assert owner.cleanup_deadline().remaining() == 0
-    assert supervisor_streams_closed == ((True, True, True), (True, True, True))
-
-
 def test_initial_summary_precedes_admission(tmp_path):
     """Given a fresh run, entering publishes strict incomplete state before opening it."""
     owner = supervisor(tmp_path)
@@ -472,7 +98,7 @@ def test_initial_summary_precedes_admission(tmp_path):
         run = owner.run
         summary = json.loads((run.directory / "summary.json").read_text())
         assert summary == {
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "runId": run.descriptor.run_id,
             "policySha256": "a" * 64,
             "state": "incomplete",
@@ -487,7 +113,6 @@ def test_initial_summary_precedes_admission(tmp_path):
             },
             "reservations": {"logical": 0, "attempts": 0, "bodyBytes": 0},
             "observed": {"transportEntries": 0, "bodyBytes": 0, "peakActive": 0},
-            "denials": None,
             "observationComplete": True,
         }
         assert run.snapshot().state == "open"
@@ -537,7 +162,7 @@ def test_caught_refusal_preserves_failed_state_and_five_known_bytes(tmp_path):
             owner.run.logical(auth.grants[0]) as logical,
             logical.attempt(response_limit=8) as lease,
         ):
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             assert lease.read(lambda _maximum: b"hello", 5) == b"hello"
         with pytest.raises(RequestPolicyError), owner.run.logical(auth.grants[0]):
             pytest.fail("The second logical request exceeds its ceiling")
@@ -546,114 +171,6 @@ def test_caught_refusal_preserves_failed_state_and_five_known_bytes(tmp_path):
     assert summary["observationComplete"] is True
     assert summary["observed"]["bodyBytes"] == KNOWN_BODY_BYTES
     assert summary["reservations"]["bodyBytes"] == KNOWN_BODY_BYTES
-
-
-def test_registered_short_worker_is_reaped_and_streams_closed(tmp_path):
-    owner = supervisor(tmp_path)
-    destination = tmp_path / "child.json"
-    descriptor = tmp_path / "descriptor.json"
-    descriptor.write_text(json.dumps(owner.run.descriptor.to_record()))
-    roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
-    script = (
-        "import sys,json; from pathlib import Path; "
-        "sys.path[:0]=sys.argv[1:3]; import nci_sip_acceptance,nci_sip_mcp; "
-        "sys.stdin.buffer.read(1); "
-        "from nci_sip_acceptance.request_authorization import "
-        "Authorization,Limits,RequestGrant,RunDescriptor; "
-        "from nci_sip_acceptance.request_budget import ControlledRun; "
-        "auth=Authorization((RequestGrant('GET','http://127.0.0.1:9/probe',()),),Limits(),'a'*64); "
-        "descriptor=RunDescriptor.from_record(json.loads(Path(sys.argv[4]).read_text())); "
-        "run=ControlledRun.attach(descriptor,auth,participant='worker-1'); "
-        "run.check_wait(0); "
-        "Path(sys.argv[3]).write_text(json.dumps([sys.executable,"
-        "nci_sip_acceptance.__file__,nci_sip_mcp.__file__]))"
-    )
-    with subprocess.Popen(  # noqa: S603 - owned interpreter and explicit synthetic child program.
-        [sys.executable, "-I", "-c", script, *roots, str(destination), str(descriptor)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-        with owner:
-            register = getattr(owner, "register_child", None)
-            assert callable(register), "An owned run must accept explicit child custody"
-            register(child, participant="worker-1", role="worker")
-            with pytest.raises(RequestPolicyError) as duplicate:
-                register(child, participant="duplicate", role="worker")
-            assert duplicate.value.reason == "authorization"
-            child.stdin.write(b"x")
-            child.stdin.flush()
-            deadline = time.monotonic() + 5
-            while not destination.exists():
-                assert time.monotonic() < deadline, "The registered child did not finish its call"
-                time.sleep(0.01)
-        assert child.returncode == 0
-        assert child.stdin.closed and child.stdout.closed and child.stderr.closed
-    assert json.loads(destination.read_text()) == [
-        sys.executable,
-        acceptance_file,
-        nci_sip_mcp.__file__,
-    ]
-    assert json.loads((owner.run.directory / "summary.json").read_text())["state"] == "completed"
-
-
-def test_zero_exit_worker_with_pending_read_refuses_live_admission(tmp_path, monkeypatch):
-    owner = supervisor(tmp_path)
-    descriptor = tmp_path / "descriptor.json"
-    descriptor.write_text(json.dumps(owner.run.descriptor.to_record()))
-    roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
-    script = (
-        "import sys,json,os; from pathlib import Path; sys.path[:0]=sys.argv[1:3]; "
-        "sys.stdin.buffer.read(1); "
-        "from nci_sip_acceptance.request_authorization import "
-        "Authorization,Limits,RequestGrant,RunDescriptor; "
-        "from nci_sip_acceptance.request_budget import ControlledRun; "
-        "auth=Authorization((RequestGrant('GET','http://127.0.0.1:9/probe',()),),Limits(),'a'*64); "
-        "run=ControlledRun.attach(RunDescriptor.from_record(json.loads(Path(sys.argv[3]).read_text())),"
-        "auth,participant='worker'); logical=run.logical(auth.grants[0]); "
-        "request=logical.__enter__(); attempt=request.attempt(response_limit=8); "
-        "lease=attempt.__enter__(); lease.entered(); lease.read(lambda _maximum:os._exit(0),1)"
-    )
-    observed = threading.Event()
-    original_pulse = owner._pulse
-    with subprocess.Popen(  # noqa: S603 - owned interpreter, fixed program and private synthetic IPC.
-        [sys.executable, "-I", "-c", script, *roots, str(descriptor)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-
-        def pulse():
-            exited = child.poll() is not None
-            try:
-                original_pulse()
-            finally:
-                if exited:
-                    observed.set()
-
-        monkeypatch.setattr(owner, "_pulse", pulse)
-        with pytest.raises(RequestPolicyError) as terminal, owner:
-            owner.register_child(child, participant="worker", role="worker")
-            child.stdin.write(b"x")
-            child.stdin.flush()
-            assert child.wait(timeout=5) == 0
-            assert observed.wait(3), "The actual observer did not inspect the exited worker"
-            admitted = False
-            try:
-                with owner.run.logical(authorization().grants[0]):
-                    admitted = True
-            except RequestPolicyError:
-                # Expected refusal: the assertions below check admission and budget state.
-                pass
-            assert admitted is False
-            snapshot = owner.run.snapshot()
-            assert (snapshot.logical, snapshot.attempts) == (1, 1)
-        assert terminal.value.reason == "accounting"
-        assert child.stdin.closed and child.stdout.closed and child.stderr.closed
-    snapshot = owner.run.snapshot()
-    assert (snapshot.state, snapshot.active, snapshot.pending_receipts) == ("failed", 1, 1)
-    assert (snapshot.reserved_body_bytes, snapshot.consumed_body_bytes) == (9, 0)
-    assert owner.snapshot()["state"] == "failed" and not snapshot.observation_complete
 
 
 def test_supervised_owner_cannot_open_before_initial_summary(tmp_path):
@@ -696,7 +213,7 @@ def test_unresolved_receipt_prevents_normal_context_return(tmp_path):
             logical.attempt(response_limit=8) as lease,
             pytest.raises(RequestPolicyError),
         ):
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             lease.read(lost_read, 1)
     except (RequestPolicyError, BaseExceptionGroup) as error:
         failure = error
@@ -708,8 +225,8 @@ def test_unresolved_receipt_prevents_normal_context_return(tmp_path):
     assert json.loads((owner.run.directory / "summary.json").read_text())["state"] == "failed"
 
 
-@pytest.mark.parametrize("operation", ["enable", "open", "heartbeat", "unknown_participant"])
-def test_supervision_cannot_restart_or_accept_unknown_participant(tmp_path, operation):
+@pytest.mark.parametrize("operation", ["enable", "open", "heartbeat"])
+def test_supervision_cannot_restart(tmp_path, operation):
     owner = supervisor(tmp_path)
     with owner:
         owner.run.authorize_participant("known")
@@ -717,7 +234,6 @@ def test_supervision_cannot_restart_or_accept_unknown_participant(tmp_path, oper
         "enable": owner.run.enable_supervision,
         "open": owner.run.open,
         "heartbeat": owner.run.heartbeat,
-        "unknown_participant": lambda: owner.run.participant_pending("unknown"),
     }
     with pytest.raises(RequestPolicyError):
         operations[operation]()
@@ -764,7 +280,7 @@ def test_stale_refusal_preserves_post_read_receipt(tmp_path, monkeypatch):
                 logical.attempt(response_limit=8) as lease,
                 pytest.raises(RequestPolicyError),
             ):
-                lease.entered()
+                lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
                 lease.read(reader, KNOWN_BODY_BYTES)
     summary = owner.snapshot()
     assert summary["state"] == "failed"
@@ -786,7 +302,7 @@ def test_live_observer_after_join_timeout_prevents_completed_success(tmp_path, m
             owner.run.logical(authorization().grants[0]) as logical,
             logical.attempt(response_limit=8) as lease,
         ):
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             assert lease.read(lambda _maximum: b"hello", KNOWN_BODY_BYTES) == b"hello"
         assert time.monotonic() - started < 1
         summary = json.loads((owner.run.directory / "summary.json").read_text())
@@ -816,108 +332,6 @@ def test_initiating_and_cleanup_failures_remain_in_order(tmp_path, monkeypatch):
     assert type(caught.value.exceptions[1]) is RequestPolicyError
     assert not owner._observer.is_alive()
     assert json.loads((owner.run.directory / "summary.json").read_text())["state"] == "failed"
-
-
-@pytest.mark.parametrize("role,code", [("worker", 7), ("service", 0)])
-@pytest.mark.parametrize("observed", [False, True])
-@pytest.mark.parametrize("prior", [False, True])
-@pytest.mark.parametrize("marker_stage", [None, "open", "after_close"])
-def test_unexpected_real_child_exit_closes_admission(
-    tmp_path, monkeypatch, role, code, observed, prior, marker_stage
-):
-    owner = supervisor(tmp_path)
-    active = threading.Event()
-    marker_errors = marker_publication_failure(monkeypatch, owner.run, active, marker_stage)
-    script = "import sys; sys.stdin.buffer.read(1); sys.exit(int(sys.argv[1]))"
-    with subprocess.Popen(  # noqa: S603 - fixed child program, owned interpreter.
-        [sys.executable, "-I", "-c", script, str(code)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-        failure = None
-        try:
-            with owner:
-                owner.register_child(child, participant="child", role=role)
-                if prior:
-                    with pytest.raises(RequestPolicyError):
-                        owner.run._deny("transport")
-                if marker_stage is not None:
-                    active.set()
-                child.stdin.write(b"x")
-                child.stdin.flush()
-                child.wait(timeout=5)
-                if observed:
-                    assert owner._stop.wait(3), "The actual observer did not report terminal state"
-        except (RequestPolicyError, BaseExceptionGroup) as error:
-            failure = error
-        record_failed = {None: 0, "open": 1, "after_close": int(not prior)}[marker_stage]
-        expected = ["transport"] * (1 + prior) + ["accounting"] * record_failed
-        assert type(failure) is (ExceptionGroup if len(expected) > 1 else RequestPolicyError)
-        errors = failure_leaves(failure)
-        assert [error.reason for error in errors] == expected
-        assert marker_errors == ["marker"] * record_failed
-        assert child.returncode == code
-        assert child.stdin.closed
-        assert child.stdout.closed
-        assert child.stderr.closed
-    assert owner.run.snapshot().state == "failed"
-    assert owner.snapshot()["state"] == "failed"
-
-
-def test_close_precedes_actual_owned_service_stop(tmp_path, monkeypatch):
-    owner = supervisor(tmp_path)
-    module = importlib.import_module("nci_sip_acceptance.request_supervision")
-    original_stop = module.stop_child
-    admitted = []
-
-    def observe_stop(process, *, seconds):
-        try:
-            with owner.run.logical(authorization().grants[0]):
-                admitted.append(True)
-        except RequestPolicyError:
-            admitted.append(False)
-        original_stop(process, seconds=seconds)
-
-    monkeypatch.setattr(module, "stop_child", observe_stop)
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read()"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-        with pytest.raises(RequestPolicyError) as failure, owner:
-            owner.register_child(child, participant="service", role="service")
-        assert failure.value.reason == "closed"
-        assert child.returncode is not None
-    assert admitted == [False]
-    assert owner.run.snapshot().logical == 0
-
-
-def test_registration_during_closure_leaves_rejected_child_with_caller(tmp_path, monkeypatch):
-    owner = supervisor(tmp_path)
-    rejected = []
-    original_close = owner.run.close
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1)"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-
-        def closing():
-            with pytest.raises(RequestPolicyError):
-                owner.register_child(child, participant="too-late", role="worker")
-            rejected.append(child.poll() is None)
-            original_close()
-
-        monkeypatch.setattr(owner.run, "close", closing)
-        with owner:
-            pass
-        assert rejected == [True]
-        assert child.poll() is None
-        child.communicate(b"x", timeout=5)
-        assert child.returncode == 0
 
 
 def test_admission_closes_before_observer_stop_signal(tmp_path, monkeypatch):
@@ -953,123 +367,6 @@ def test_caught_refusal_has_one_stable_outer_reason(tmp_path, observed):
             assert owner._stop.wait(3), "The real observer did not observe terminal refusal"
     assert outer.value.reason == "deadline"
     assert owner.snapshot()["state"] == "failed"
-
-
-@pytest.mark.parametrize("record_fault", [False, True])
-def test_real_observer_inspection_failure_is_terminal_and_sanitized(
-    tmp_path, monkeypatch, record_fault
-):
-    owner = supervisor(tmp_path)
-    inspected = threading.Event()
-    thread_errors = []
-    monkeypatch.setattr(threading, "excepthook", lambda event: thread_errors.append(event.exc_type))
-    original_mark = owner.run._mark_failed
-    active = threading.Event()
-    marker_errors = marker_publication_failure(monkeypatch, owner.run, active)
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1)"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-        original_poll = child.poll
-
-        def fail_observer_inspection():
-            if threading.current_thread() is owner._observer and not inspected.is_set():
-                inspected.set()
-                if record_fault:
-                    original_mark("transport")
-                    active.set()
-                raise OSError("private observer inspection diagnostic")
-            return original_poll()
-
-        monkeypatch.setattr(child, "poll", fail_observer_inspection)
-        failure = None
-        try:
-            with owner:
-                owner.register_child(child, participant="worker", role="worker")
-                assert inspected.wait(3), "The real observer did not inspect its child"
-                child.communicate(b"x", timeout=5)
-                owner._observer.join(timeout=2.5)
-                assert not owner._observer.is_alive()
-        except (RequestPolicyError, BaseExceptionGroup) as error:
-            failure = error
-        assert type(failure) is (ExceptionGroup if record_fault else RequestPolicyError)
-        errors = failure.exceptions if record_fault else (failure,)
-        assert [error.reason for error in errors] == (
-            ["transport", "accounting", "accounting"] if record_fault else ["accounting"]
-        )
-        assert thread_errors == []
-        assert marker_errors == ["marker"] * record_fault
-        assert child.returncode == 0
-    assert owner.snapshot()["state"] == "failed"
-
-
-def test_uncaught_child_observation_remains_the_initiating_event(tmp_path):
-    owner = supervisor(tmp_path)
-    with subprocess.Popen([sys.executable, "-I", "-c", "raise SystemExit(7)"]) as child:
-        initiating = None
-        with pytest.raises(RequestPolicyError) as caught, owner:
-            owner.register_child(child, participant="failed", role="worker")
-            child.wait(timeout=5)
-            try:
-                owner._pulse()
-            except RequestPolicyError as error:
-                initiating = error
-                raise
-        assert caught.value is initiating
-        assert caught.value.reason == "transport"
-    assert owner.snapshot()["state"] == "failed"
-
-
-def test_competing_duplicate_offers_transfer_one_child(tmp_path, monkeypatch):
-    owner = supervisor(tmp_path)
-    barrier = threading.Barrier(2)
-    original = owner._registered
-    results = []
-    arrivals = []
-
-    def competing(process, participant):
-        registered = original(process, participant)
-        arrivals.append(participant)
-        barrier.wait(timeout=3)
-        return registered
-
-    monkeypatch.setattr(owner, "_registered", competing)
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1)"], stdin=subprocess.PIPE
-    ) as child:
-
-        def register(participant):
-            try:
-                owner.register_child(child, participant=participant, role="service")
-                results.append(("accepted", participant))
-            except RequestPolicyError as error:
-                results.append(("rejected", error.reason))
-            except Exception as error:  # noqa: BLE001 - record it so the outcome check fails visibly.
-                results.append(("error", type(error).__name__))
-
-        failure = None
-        try:
-            with owner:
-                threads = [
-                    threading.Thread(target=register, args=(name,)) for name in ("one", "two")
-                ]
-                for thread in threads:
-                    thread.start()
-                for thread in threads:
-                    thread.join(timeout=5)
-                    assert not thread.is_alive()
-        except (RequestPolicyError, BaseExceptionGroup) as error:
-            failure = error
-        try:
-            latched = (owner.run.snapshot().failure, owner.run.failure_detail())
-        except Exception as error:  # noqa: BLE001 - a diagnostic read must not mask the assertion.
-            latched = f"unreadable: {type(error).__name__}"
-        diagnostics = f"outcomes={results} arrivals={arrivals} latched={latched}"
-        assert sorted(kind for kind, _ in results) == ["accepted", "rejected"], diagnostics
-        assert failure is None, diagnostics
-        assert child.poll() is not None and child.stdin.closed
 
 
 @pytest.mark.parametrize("prior", [None, "transport", "accounting", "attached"])
@@ -1288,12 +585,11 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
     assert json.loads((run.directory / "summary.json").read_text())["state"] == expected
 
 
-@pytest.mark.parametrize("operation", ["heartbeat", "pending", "snapshot"])
+@pytest.mark.parametrize("operation", ["heartbeat", "snapshot"])
 def test_new_supervision_operations_recheck_private_identity(tmp_path, operation):
     owner = supervisor(tmp_path)
     actions = {
         "heartbeat": owner.run.heartbeat,
-        "pending": lambda: owner.run.participant_pending("registered"),
         "snapshot": owner.snapshot,
     }
     with pytest.raises(RequestPolicyError), owner:
@@ -1308,42 +604,6 @@ def test_new_supervision_operations_recheck_private_identity(tmp_path, operation
         finally:
             with closing(sqlite3.connect(owner.run.directory / "ledger.sqlite")) as db, db:
                 db.execute("UPDATE run SET policy=?", ("a" * 64,))
-
-
-@pytest.mark.parametrize("role", ["worker", "service"])
-def test_actual_unreaped_child_failure_preserves_initiating_exception(tmp_path, monkeypatch, role):
-    owner = supervisor(tmp_path)
-    module = importlib.import_module("nci_sip_acceptance.request_supervision")
-    original_stop = module.stop_child
-    initiating = KeyError("initiating caller failure")
-
-    def fail_reap(_process, *, seconds):
-        raise subprocess.TimeoutExpired(["owned-child"], seconds)
-
-    monkeypatch.setattr(module, "stop_child", fail_reap)
-    monkeypatch.setattr(module, "STOP_SECONDS", 0.02)
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import time; time.sleep(30)"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-        try:
-            with pytest.raises(BaseExceptionGroup) as caught, owner:
-                owner.register_child(child, participant="service", role=role)
-                raise initiating
-            assert tuple(type(error) for error in caught.value.exceptions) == (
-                KeyError,
-                ExceptionGroup if role == "worker" else RequestPolicyError,
-            )
-            reasons = [error.reason for error in failure_leaves(caught.value)[1:]]
-            assert reasons == (["transport", "accounting"] if role == "worker" else ["accounting"])
-            assert caught.value.exceptions[0] is initiating
-            assert child.poll() is None
-            assert owner.snapshot()["state"] == "failed"
-        finally:
-            original_stop(child, seconds=0.05)
-        assert child.poll() is not None
 
 
 def test_paused_real_observer_cannot_bypass_shutdown_budget(tmp_path, monkeypatch):
@@ -1385,228 +645,16 @@ def test_paused_real_observer_cannot_bypass_shutdown_budget(tmp_path, monkeypatc
         assert not controller.is_alive() and not owner._observer.is_alive()
 
 
-@pytest.mark.parametrize("role", ["unknown", None, [], 1])
-def test_invalid_role_keeps_child_with_caller(tmp_path, role):
-    owner = supervisor(tmp_path)
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1)"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-        with owner:
-            with pytest.raises(RequestPolicyError):
-                owner.register_child(child, participant="rejected", role=role)
-            assert child.poll() is None
-            child.communicate(b"x", timeout=5)
-        assert child.returncode == 0
-
-
-@pytest.mark.parametrize("operation", ["heartbeat", "pending"])
-def test_attached_participant_cannot_control_owner_observation(tmp_path, operation):
+def test_attached_participant_cannot_control_owner_observation(tmp_path):
     owner = supervisor(tmp_path)
     with pytest.raises(RequestPolicyError) as outer, owner:
         owner.run.authorize_participant("attached")
         attached = request_budget.ControlledRun.attach(
             owner.run.descriptor, authorization(), participant="attached"
         )
-        action = (
-            attached.heartbeat
-            if operation == "heartbeat"
-            else lambda: attached.participant_pending("attached")
-        )
         with pytest.raises(RequestPolicyError):
-            action()
+            attached.heartbeat()
     assert outer.value.reason == "authorization"
-
-
-def pause_registration_return(call, phase, selected, arrived, release):
-    def paused(*args):
-        result = call(*args)
-        if phase == selected:
-            arrived.set()
-            assert release.wait(3)
-        return result
-
-    return paused
-
-
-@pytest.mark.parametrize("point", ["authorization", "registry"])
-def test_registration_race_preserves_caller_custody_and_shutdown_bound(
-    tmp_path, monkeypatch, point
-):
-    owner = supervisor(tmp_path)
-    arrived, release, finished = (threading.Event() for _ in range(3))
-    registrations, shutdown = [], []
-    monkeypatch.setattr(
-        owner.run,
-        "authorize_participant",
-        pause_registration_return(
-            owner.run.authorize_participant, "authorization", point, arrived, release
-        ),
-    )
-    monkeypatch.setattr(
-        owner,
-        "_registered",
-        pause_registration_return(owner._registered, "registry", point, arrived, release),
-    )
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1)"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-
-        def register():
-            outcome = None
-            try:
-                owner.register_child(child, participant="racing", role="service")
-            except RequestPolicyError as error:
-                outcome = error.reason
-            registrations.append(outcome)
-
-        registrar = threading.Thread(target=register)
-
-        def control():
-            try:
-                with owner:
-                    registrar.start()
-                    assert arrived.wait(3)
-            except (RequestPolicyError, BaseExceptionGroup) as error:
-                shutdown.append(type(error))
-            finally:
-                finished.set()
-
-        controller = threading.Thread(target=control)
-        controller.start()
-        try:
-            assert arrived.wait(3)
-            try:
-                assert finished.wait(0.5), "Registration blocked bounded admission closure"
-            except AssertionError as error:
-                labels = {controller.ident: "controller", registrar.ident: "registrar"}
-                error.add_note(
-                    f"controller={controller.ident}, registrar={registrar.ident}\n"
-                    + "\n".join(
-                        f"Thread {labels.get(identity, 'other')} ({identity}):\n"
-                        + "".join(traceback.format_stack(frame))
-                        for identity, frame in sys._current_frames().items()
-                    )
-                )
-                # Another 1 s plus the original 0.5 s leaves 1.5 s of the helpers' 3 s guards.
-                started = time.monotonic()
-                settled = finished.wait(1.0)
-                elapsed = time.monotonic() - started
-                error.add_note(
-                    f"Further closure wait: finished={settled}, elapsed={elapsed:.6f}s, "
-                    f"release={release.is_set()}"
-                )
-                raise
-        finally:
-            release.set()
-            registrar.join(timeout=3)
-            controller.join(timeout=3)
-            assert not registrar.is_alive() and not controller.is_alive()
-        assert registrations == ["authorization"]
-        assert shutdown == []
-        assert child.poll() is None
-        child.communicate(b"x", timeout=5)
-        assert child.returncode == 0
-
-
-def handoff_line(method, point):
-    source, first = inspect.getsourcelines(method)
-    nodes = ast.walk(ast.parse(textwrap.dedent("".join(source))))
-    line = (
-        first
-        + next(
-            node.lineno
-            for node in nodes
-            if isinstance(node, ast.Attribute) and node.attr == "append"
-        )
-        - 1
-    )
-    if point == "after":
-        # Exception-table bytecode can have no source line.
-        offsets = dict(dis.findlinestarts(method.__func__.__code__))
-        line = min(value for value in filter(None, offsets.values()) if value > line)
-    return line
-
-
-@contextmanager
-def pause_handoff(method, point, registrar, arrived, release, *, line=None):
-    if line is None:
-        line = handoff_line(method, point)
-    monitor = sys.monitoring
-    tool = next(value for value in (3, 4) if monitor.get_tool(value) is None)
-
-    def pause(_code, current):
-        if threading.current_thread() is registrar and current == line:
-            arrived.set()
-            assert release.wait(3), "The caller did not release its registrar"
-
-    monitor.use_tool_id(tool, "owned-registration-schedule")
-    try:
-        monitor.register_callback(tool, monitor.events.LINE, pause)
-        monitor.set_local_events(tool, method.__func__.__code__, monitor.events.LINE)
-        yield
-    finally:
-        monitor.free_tool_id(tool)
-
-
-@pytest.mark.parametrize("point", ["before", "after"])
-def test_handoff_append_order_decides_custody_during_shutdown(tmp_path, monkeypatch, point):
-    owner = supervisor(tmp_path)
-    arrived, release, finished = (threading.Event() for _ in range(3))
-    registrations, shutdown = [], []
-    monkeypatch.setattr("nci_sip_acceptance.request_supervision.JOIN_SECONDS", 0.05)
-    monkeypatch.setattr("nci_sip_acceptance.request_supervision.STOP_SECONDS", 0.2)
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1)"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-
-        def register():
-            result = "accepted"
-            try:
-                owner.register_child(child, participant="racing", role="service")
-            except RequestPolicyError:
-                result = "rejected"
-            registrations.append(result)
-
-        registrar = threading.Thread(target=register)
-
-        def control():
-            try:
-                with owner:
-                    registrar.start()
-                    assert arrived.wait(3)
-            except (RequestPolicyError, BaseExceptionGroup) as error:
-                shutdown.append(type(error))
-            finally:
-                finished.set()
-
-        controller = threading.Thread(target=control)
-        with pause_handoff(owner.register_child, point, registrar, arrived, release):
-            controller.start()
-            try:
-                assert arrived.wait(3)
-                assert finished.wait(1.5), "The registrar blocked bounded shutdown"
-            finally:
-                release.set()
-                registrar.join(timeout=3)
-                controller.join(timeout=3)
-                assert not registrar.is_alive() and not controller.is_alive()
-        assert registrations == ["accepted" if point == "after" else "rejected"]
-        assert owner.snapshot()["state"] == ("failed" if shutdown else "completed")
-        if point == "before":
-            assert child.poll() is None
-            child.communicate(b"x", timeout=5)
-            assert child.returncode == 0
-        else:
-            assert child.returncode is not None and child.returncode != 0
 
 
 @pytest.mark.parametrize("run", [None, object()])
@@ -1638,6 +686,25 @@ def test_unmanaged_heartbeat_refuses_implicit_supervision(tmp_path):
     run.close()
 
 
+@contextmanager
+def pause_failure_latch(method, registrar, arrived, release, *, line):
+    monitor = sys.monitoring
+    tool = next(value for value in (3, 4) if monitor.get_tool(value) is None)
+
+    def pause(_code, current):
+        if threading.current_thread() is registrar and current == line:
+            arrived.set()
+            assert release.wait(3), "The caller did not release its registrar"
+
+    monitor.use_tool_id(tool, "owned-failure-schedule")
+    try:
+        monitor.register_callback(tool, monitor.events.LINE, pause)
+        monitor.set_local_events(tool, method.__func__.__code__, monitor.events.LINE)
+        yield
+    finally:
+        monitor.free_tool_id(tool)
+
+
 def test_competing_local_failure_keeps_first_completed_latch(tmp_path, monkeypatch):
     owner = supervisor(tmp_path)
     active = threading.Event()
@@ -1661,7 +728,7 @@ def test_competing_local_failure_keeps_first_completed_latch(tmp_path, monkeypat
     with (
         pytest.raises(RequestPolicyError) as outer,
         owner,
-        pause_handoff(owner.run._mark_failed, "before", thread, arrived, release, line=line),
+        pause_failure_latch(owner.run._mark_failed, thread, arrived, release, line=line),
     ):
         thread.start()
         try:
@@ -1698,7 +765,7 @@ def test_competing_failure_writes_the_detail_of_the_first_latched_cause(tmp_path
         if isinstance(node, ast.Try)
     )
     line = first + attempt.body[0].lineno - 1
-    with pause_handoff(run._mark_failed, "before", thread, arrived, release, line=line):
+    with pause_failure_latch(run._mark_failed, thread, arrived, release, line=line):
         thread.start()
         try:
             assert arrived.wait(3), "The actor did not latch its first failure"
@@ -1819,10 +886,9 @@ def test_initial_summary_must_be_incomplete_before_admission(tmp_path, state):
 @pytest.mark.parametrize("enabled,heartbeat", [(2, 1.0), (0, 1.0)])
 def test_matching_identity_cannot_hide_invalid_supervision(tmp_path, enabled, heartbeat):
     run = request_budget.ControlledRun.create(authorization(), tmp_path)
-    key = (run.directory / "key").read_bytes()
     # Independent wire-format expectation: authorization binding plus compact identity JSON.
     identity = json.dumps([run.descriptor.run_id, run.started, enabled], separators=(",", ":"))
-    binding = hmac.digest(key, authorization().binding(key) + identity.encode(), hashlib.sha256)
+    binding = hashlib.sha256(authorization()._binding() + identity.encode()).digest()
     with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection, connection:
         connection.execute("UPDATE supervision SET enabled=?,heartbeat=?", (enabled, heartbeat))
         connection.execute("UPDATE run SET binding=?", (binding,))
@@ -1886,18 +952,6 @@ def test_nonowner_created_handle_cannot_own_supervision(tmp_path):
         owner.run.close()
 
 
-@pytest.mark.parametrize("participant", [1, True])
-def test_pending_participant_requires_text_identity(tmp_path, participant):
-    owner = supervisor(tmp_path)
-    with owner:
-        owner.run.authorize_participant("1")
-        assert owner.run.participant_pending("1") is False
-        with pytest.raises(RequestPolicyError) as failure:
-            owner.run.participant_pending(participant)
-        assert failure.value.reason == "authorization"
-    assert owner.snapshot()["state"] == "completed"
-
-
 def test_closed_heartbeat_preserves_completed_record(tmp_path):
     owner = supervisor(tmp_path)
     with owner:
@@ -1911,46 +965,6 @@ def test_closed_heartbeat_preserves_completed_record(tmp_path):
     assert owner.snapshot() == before
     assert path.read_bytes() == contents
     assert not (owner.run.directory / "failed").exists()
-
-
-def test_two_distinct_owned_workers_complete_and_close_streams(tmp_path):
-    owner = supervisor(tmp_path)
-    command = [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1)"]
-    with (
-        subprocess.Popen(  # noqa: S603 - owned interpreter and fixed synthetic barrier program.
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        ) as first,
-        subprocess.Popen(  # noqa: S603 - owned interpreter and fixed synthetic barrier program.
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        ) as second,
-    ):
-        failure = None
-        try:
-            try:
-                with owner:
-                    try:
-                        owner.register_child(first, participant="first", role="worker")
-                        owner.register_child(second, participant="second", role="worker")
-                    finally:
-                        first.stdin.write(b"x")
-                        first.stdin.flush()
-                        second.stdin.write(b"x")
-                        second.stdin.flush()
-            except (RequestPolicyError, BaseExceptionGroup) as error:
-                failure = error
-            assert failure is None
-            assert owner.snapshot()["state"] == "completed"
-            assert first.returncode == second.returncode == 0
-            assert all(
-                stream.closed
-                for child in (first, second)
-                for stream in (child.stdin, child.stdout, child.stderr)
-            )
-        finally:
-            for child in (first, second):
-                if child.poll() is None:
-                    child.kill()
-                child.wait(timeout=5)
 
 
 def test_unreleased_attempt_refuses_clean_context_return(tmp_path):
@@ -2057,30 +1071,6 @@ def test_new_terminal_lookup_errors_are_normalized(tmp_path, monkeypatch, error_
     assert all(error is not lookup_error for error in leaves)
     assert not owner._observer.is_alive()
     assert actual_snapshot().state == "closed"
-
-
-def test_unrelated_body_group_keeps_observed_child_failure(tmp_path):
-    owner = supervisor(tmp_path)
-    original = KeyError("synthetic initiating failure")
-    body = ExceptionGroup("caller group", [original])
-    with subprocess.Popen(
-        [sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1); sys.exit(7)"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-        with pytest.raises(ExceptionGroup) as failure, owner:
-            owner.register_child(child, participant="failed-worker", role="worker")
-            child.communicate(b"x", timeout=5)
-            assert owner._stop.wait(3), "Real observer did not observe failed owned child"
-            raise body
-        assert failure.value.exceptions[0] is body
-        leaves = failure_leaves(failure.value)
-        assert leaves[0] is original
-        assert len(leaves) == OBSERVED_FAILURE_COUNT
-        assert type(leaves[1]) is RequestPolicyError and leaves[1].reason == "transport"
-        assert child.returncode == FAILED_WORKER_EXIT
-    assert owner.snapshot()["state"] == "failed"
 
 
 def final_errors_after_refused_heartbeat(owner, monkeypatch):

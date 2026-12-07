@@ -22,7 +22,7 @@ def reader():
 
 def record():
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "runId": "b" * 32,
         "policySha256": "a" * 64,
         "state": "failed",
@@ -37,7 +37,6 @@ def record():
         },
         "reservations": {"logical": 1, "attempts": 2, "bodyBytes": 9},
         "observed": {"transportEntries": 1, "bodyBytes": 4, "peakActive": 1},
-        "denials": None,
         "observationComplete": False,
     }
 
@@ -98,7 +97,7 @@ def test_reader_enforces_attempt_and_entry_byte_capacity(tmp_path, counts, compl
     "section,key,value",
     [
         (None, "schemaVersion", True),
-        (None, "schemaVersion", 2),
+        (None, "schemaVersion", 1),
         (None, "runId", "c" * 32),
         (None, "runId", None),
         (None, "runId", "Z" * 32),

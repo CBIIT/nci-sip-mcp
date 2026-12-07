@@ -4,11 +4,11 @@ JSON API requests carry `Accept: application/json`; explicit export text request
 Both carry the correlation identifier of the call in progress (M7.1). A 5xx, a 429 and connection
 failures other than TLS certificate verification failures are retried with jittered backoff; a
 429 waits the time the platform names, and no other 4xx is retried. Every entered attempt is
-counted, reported in the error and handed to the request-log hook. A response is classified before
-it is returned: a failure masked as a success is an `upstream_unavailable` error
+counted in the completion audit and reported through structured diagnostics. A response is
+classified before it is returned: a failure masked as a success is an `upstream_unavailable` error
 (`upstream.parse_upstream_json`).
 A credential is sent only to the platform the client was made for, and appears in no log record,
-hook record, error message or error detail (A7.5).
+error message or error detail (A7.5).
 HTTP protocol and transport failures use server-owned wording, never upstream exception text.
 Every 3xx is refused without following Location or retrying, so one response cannot dispatch
 unaccounted redirect hops or reuse an earlier hop's timeout.
@@ -110,25 +110,6 @@ class UpstreamRejectedError(UpstreamError):
 
 class UpstreamTooLargeError(UpstreamError):
     """The platform answered with more bytes than the configured response limit."""
-
-
-@dataclass(frozen=True, slots=True)
-class RequestRecord:
-    """What the request-log hook receives for each attempt (never a credential).
-
-    `url` has no query, which could hold caller text. `status` is the HTTP status where there
-    was one, and `failure` names what went wrong (`http_status`, `timeout`, `connection`,
-    `incomplete_body`, `too_large`, `unusable_response`), or is None for a usable answer.
-    """
-
-    surface: str
-    method: str
-    url: str
-    status: int | None
-    failure: str | None
-    attempt: int
-    elapsed_seconds: float
-    correlation_id: str | None
 
 
 class _Transient(Exception):  # noqa: N818 - control flow inside this module, never escapes
@@ -355,10 +336,8 @@ class HttpClient:
 
     `credentials` are headers sent on every request of this client and to no other host:
     every 3xx is refused without following Location, retrying or changing the method.
-    `on_request`, `sleep` and `jitter` are public so
-    that the caller can set the request-log hook and a test can replace the clock and the
-    random source. A hook that raises is logged by its exception type and otherwise ignored:
-    it never changes the result of a call, nor the error of a failing one.
+    `sleep` and `jitter` allow deterministic retry scheduling. Attempts are counted in
+    the completion audit and reported through structured diagnostics.
     `user_agent` is required and is sent on every request of this client (A6.2b): no request
     goes out under urllib's own.
     """
@@ -393,7 +372,6 @@ class HttpClient:
         self.credentials = dict(credentials or {})
         self.redact_values = redact_values
         self.user_agent = user_agent
-        self.on_request: Callable[[RequestRecord], None] | None = None
         self.sleep: Callable[[float], None] = time.sleep
         self.jitter: Callable[[float, float], float] = random.uniform
 
@@ -434,47 +412,19 @@ class HttpClient:
 
     def _record(self, request: Request, attempt: _Attempt, elapsed: float) -> None:
         requested()
-        record = RequestRecord(
-            surface=self.surface,
-            method=request.get_method(),
-            url=self._redact(request.full_url.partition("?")[0]),
-            status=attempt.status,
-            failure=attempt.failure,
-            attempt=attempt.number,
-            elapsed_seconds=elapsed,
-            correlation_id=current_correlation_id(),
-        )
         emit(
             logger,
             logging.DEBUG,
             "upstream_request",
-            surface=record.surface,
-            method=record.method,
-            urlHash=hashed(record.url)["sha256"],
-            status=record.status,
-            failure=record.failure,
-            attempt=record.attempt,
+            surface=self.surface,
+            method=request.get_method(),
+            urlHash=hashed(self._redact(request.full_url.partition("?")[0]))["sha256"],
+            status=attempt.status,
+            failure=attempt.failure,
+            attempt=attempt.number,
             **({"errorType": attempt.error_type} if attempt.error_type else {}),
-            elapsedMs=record.elapsed_seconds * 1000,
+            elapsedMs=elapsed * 1000,
         )
-        hook = self.on_request
-        if hook:
-            self._report(hook, record)
-
-    @staticmethod
-    def _report(hook: Callable[[RequestRecord], None], record: RequestRecord) -> None:
-        """Hand a record to the hook. The hook is observability: it never breaks a call."""
-
-        try:
-            hook(record)
-        except Exception as exc:  # noqa: BLE001 - whatever a hook raises must not reach the call
-            # The type only: the message of a hook's failure may hold anything.
-            emit(
-                logger,
-                logging.WARNING,
-                "upstream_request_hook_failed",
-                errorType=type(exc).__name__,
-            )
 
     def _read(self, response: Any, path: str, attempt: _Attempt) -> Any:
         too_large = (

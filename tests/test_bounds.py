@@ -350,15 +350,12 @@ class RequestBudgetTest(ServerTestCase):
         server = self.serve(Reply(503))
         client = self.client(server)
         budget = Budget(requests=2)
-        records = []
-        client.on_request = records.append
         with budgeted(budget):
             self.assertEqual(client.get_json("/retry"), {"ok": True})
             with self.assertRaises(RequestBudgetError) as raised:
                 client.get_json("/next")
         self.assertEqual(raised.exception.details, {"bound": "requests", "limit": 2, "reached": 2})
-        self.assertEqual((len(server.seen), len(records), budget.attempts), (2, 2, 2))
-        self.assertEqual([r.attempt for r in records], [1, 2])
+        self.assertEqual((len(server.seen), budget.attempts), (2, 2))
 
     def test_a_retry_cannot_send_request_201(self):
         server = self.serve(*[Reply(503)] * MAX_TRAVERSAL_REQUESTS)

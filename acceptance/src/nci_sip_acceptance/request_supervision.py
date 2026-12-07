@@ -7,12 +7,11 @@ import subprocess
 import threading
 from collections.abc import Callable, Iterable
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from types import TracebackType
-from typing import Self, get_args
+from typing import Self
 
-from nci_sip_acceptance.owned_process import stop_child
 from nci_sip_acceptance.request_authorization import Authorization
 from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_acceptance.request_children import (
@@ -21,23 +20,14 @@ from nci_sip_acceptance.request_children import (
     Completions,
     CompletionToken,
 )
-from nci_sip_acceptance.request_summary import RunSummary, project, publish
+from nci_sip_acceptance.request_summary import RunSummary, SummaryState, project, publish
 from nci_sip_mcp.errors import RequestPolicyError
-from nci_sip_mcp.validation import ChildRole, PolicyReason, SummaryState
+from nci_sip_mcp.validation import PolicyReason
 
 # Wait one second before attempting the next pulse. Lock waits and scheduling also
 # consume the ledger's freshness window, so a missed pulse can leave the heartbeat stale.
 PULSE_SECONDS = 1.0
 JOIN_SECONDS = 2.0
-STOP_SECONDS = 10.0
-ROLES = get_args(ChildRole.__value__)
-
-
-@dataclass(frozen=True, slots=True)
-class OwnedChild:
-    process: subprocess.Popen[bytes]
-    participant: str
-    role: ChildRole
 
 
 class SupervisedRun:
@@ -51,8 +41,6 @@ class SupervisedRun:
         self._initial_published = False
         self._finishing = False
         self._stop = threading.Event()
-        self._registrations: list[OwnedChild | None] = []
-        self._child_errors: dict[subprocess.Popen[bytes], RequestPolicyError] = {}
         self._observer_error: RequestPolicyError | None = None
         self._recording_errors: list[RequestPolicyError] = []
         self._observer = threading.Thread(target=self._observe, name="controlled-run-observer")
@@ -60,8 +48,6 @@ class SupervisedRun:
         self._deadline: CleanupDeadline | None = None
         self._deadline_lock = threading.Lock()
         self._resources_complete = False
-        self._closing_threads: list[threading.Thread] = []
-        self._pending_children: set[str] = set()
 
     @classmethod
     def create(cls, authorization: Authorization, owned_directory: Path) -> Self:
@@ -84,7 +70,7 @@ class SupervisedRun:
 
     @property
     def pending_owners(self) -> tuple[str, ...]:
-        return self._completions.pending + tuple(sorted(self._pending_children))
+        return self._completions.pending
 
     @property
     def _controlled_cleanup(self) -> bool:
@@ -135,46 +121,6 @@ class SupervisedRun:
         except OSError, RuntimeError:
             raise RequestPolicyError("accounting") from None
 
-    def register_child(
-        self, process: subprocess.Popen[bytes], *, participant: str, role: ChildRole
-    ) -> None:
-        if any(
-            (
-                not self._entered,
-                self._finishing,
-                type(process) is not subprocess.Popen,
-                role not in ROLES,
-            )
-        ):
-            raise RequestPolicyError("authorization")
-        self.run.authorize_participant(participant)
-        child = OwnedChild(process, participant, role)
-        if self._registered(process, participant):
-            raise RequestPolicyError("authorization")
-        # Atomic append orders a complete offer against shutdown's seal. No check/act gap.
-        self._registrations.append(child)
-        if not any(accepted is child for accepted in self._children):
-            raise RequestPolicyError("authorization")
-
-    @property
-    def _children(self) -> tuple[OwnedChild, ...]:
-        accepted: list[OwnedChild] = []
-        # Python 3.14 list.copy/append are atomic; iteration over the live list is not.
-        for child in self._registrations.copy():
-            if child is None:
-                break
-            if not any(
-                old.process is child.process or old.participant == child.participant
-                for old in accepted
-            ):
-                accepted.append(child)
-        return tuple(accepted)
-
-    def _registered(self, process: subprocess.Popen[bytes], participant: str) -> bool:
-        return any(
-            child.process is process or child.participant == participant for child in self._children
-        )
-
     def _observe(self) -> None:
         while not self._stop.wait(PULSE_SECONDS):
             if self._finishing:
@@ -189,28 +135,11 @@ class SupervisedRun:
 
     def _pulse(self) -> None:
         self.run.heartbeat()
-        for child in tuple(self._children):
-            self._check_child(child)
 
     def _inspection_failed(self) -> None:
         self._observer_error = RequestPolicyError("accounting")
         self._record_failure(self._observer_error, "accounting")
         self._stop.set()
-
-    def _check_child(self, child: OwnedChild) -> None:
-        code = child.process.poll()
-        if code is None:
-            return
-        if code != 0 or child.role == "service":
-            reason: PolicyReason = "transport"
-        elif self.run.participant_pending(child.participant):
-            reason = "accounting"
-        else:
-            return
-        error = RequestPolicyError(reason)
-        if self._child_errors.setdefault(child.process, error) is error:
-            self._record_failure(error, reason)
-            raise error
 
     def _record_failure(self, error: BaseException, reason: PolicyReason) -> None:
         try:
@@ -223,34 +152,6 @@ class SupervisedRun:
             self._observer.join(timeout=self._remaining(JOIN_SECONDS))
             if self._observer.is_alive():
                 raise RequestPolicyError("accounting")
-
-    def _clean_child(self, child: OwnedChild) -> None:
-        actions: list[Callable[[], None]] = [
-            lambda: self._settle_child(child),
-            lambda: (
-                stop_child(child.process, seconds=STOP_SECONDS, deadline=self._deadline)
-                if self._controlled_cleanup
-                else stop_child(child.process, seconds=STOP_SECONDS)
-            ),
-        ]
-        actions.extend(
-            stream.close
-            for stream in (child.process.stdin, child.process.stdout, child.process.stderr)
-            if stream is not None
-        )
-        errors = self._collect(actions)
-        if errors:
-            if len(errors) == 1:
-                raise errors[0] from None
-            raise BaseExceptionGroup("Controlled child cleanup failed.", errors) from None
-
-    def _settle_child(self, child: OwnedChild) -> None:
-        if child.role == "worker":
-            try:
-                child.process.wait(timeout=self._remaining(STOP_SECONDS))
-            except subprocess.TimeoutExpired:
-                self.run._deny("transport")
-        self._check_child(child)
 
     @staticmethod
     def _collect(actions: Iterable[Callable[[], object]]) -> list[BaseException]:
@@ -308,17 +209,13 @@ class SupervisedRun:
         # Capture once before closure; mode can become visible atomically with a racing offer.
         errors.extend(self._collect([self.cleanup_deadline]))
         errors.extend(self._collect([self._close_admission]))
-        errors.extend(self._collect([self._seal_registry]))
+        errors.extend(self._collect([self._completions.seal]))
         self._stop.set()
         resources = self._collect([self._join])
         reported_fallbacks: set[PolicyReason] = set()
         if terminal:
             known = self._terminal_failures(errors, reported_fallbacks=reported_fallbacks)
             errors[:0] = [error for error in known if not self._contains(errors, error)]
-        actions: list[Callable[[], None]] = [
-            lambda child=child: self._finish_child(child) for child in self._children
-        ]
-        resources.extend(self._collect(actions))
         if self._controlled_cleanup:
             resources.extend(self._settle_completions())
             self._resources_complete = not resources
@@ -332,35 +229,10 @@ class SupervisedRun:
             for token in self._completions.seal()
         )
 
-    def _finish_child(self, child: OwnedChild) -> None:
-        if not self._controlled_cleanup:
-            self._clean_child(child)
-            return
-        errors: list[BaseException] = []
-        thread = threading.Thread(
-            target=lambda: self._capture_child_cleanup(child, errors),
-            name=f"controlled-child-close-{child.participant}",
-        )
-        self._closing_threads.append(thread)
-        self._pending_children.add(thread.name)
-        thread.start()
-        thread.join(self.cleanup_deadline().remaining())
-        if thread.is_alive():
-            raise RequestPolicyError("accounting")
-        if errors:
-            raise BaseExceptionGroup("Controlled child cleanup failed.", errors)
-        self._pending_children.remove(thread.name)
-
-    def _capture_child_cleanup(self, child: OwnedChild, errors: list[BaseException]) -> None:
-        try:
-            self._clean_child(child)
-        except BaseException as error:  # noqa: BLE001 - outside owner re-raises thread failures.
-            errors.append(error)
-
     def _observed_failures(
         self, errors: list[BaseException], *, reported_fallbacks: set[PolicyReason]
     ) -> list[BaseException]:
-        observed: list[BaseException] = list(self._child_errors.values())
+        observed: list[BaseException] = []
         if self._observer_error is not None:
             observed.append(self._observer_error)
         observed.extend(self._recording_errors)
@@ -370,10 +242,6 @@ class SupervisedRun:
                 self._terminal_failures(errors + observed, reported_fallbacks=reported_fallbacks)
             )
         return [error for error in observed if not self._contains(errors, error)]
-
-    def _seal_registry(self) -> None:
-        self._registrations.append(None)
-        self._completions.seal()
 
     def _terminal_failures(
         self, errors: list[BaseException], *, reported_fallbacks: set[PolicyReason]

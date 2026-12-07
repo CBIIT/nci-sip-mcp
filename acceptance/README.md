@@ -100,11 +100,16 @@ Effective collection must still contain exactly that node before any controller 
 is acquired. Other acceptance commands retain their existing behavior.
 
 The controller creates a private exclusive run directory beneath the supplied parent,
-publishes an incomplete native report before acquisition, and authenticates the furnished
-isolated child against the same frozen environment and shared request ledger. Private
+publishes an incomplete native report before acquisition, and validates the furnished
+isolated child's interpreter/module origin and request bindings against the same frozen
+environment and shared request ledger. Private
 handoff files contain local run authority; do not publish them. The native report retains
 its existing schema and actual per-case outcomes. The separate sanitized `summary.json`
-records request accounting and whether resource observation completed.
+records request accounting and whether resource observation completed. That summary uses strict
+schema v2 without a `denials` placeholder; the private ledger uses SQLite `user_version` 2.
+Start a fresh run for incompatible old summary/ledger formats; neither is migrated or reset.
+Historical evidence remains unchanged. Private SHA-256 bindings detect accidental mismatches,
+not authenticity; native report, descriptor and handoff schemas are unchanged.
 
 Accounting snapshots read identity, counters and related rows in one committed read
 transaction without reserving the writer. Admissions, mutations and receipts retain atomic

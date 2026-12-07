@@ -2,14 +2,13 @@
 
 import base64
 import hashlib
-import hmac
 import json
 import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Self, TypedDict, final, get_args
+from typing import Literal, Self, TypedDict, final, get_args
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 from nci_sip_acceptance.concepts import MAX_BATCH
@@ -19,8 +18,9 @@ from nci_sip_mcp.validation import (
     RELEASE_CHANNELS,
     RELEASE_FORM,
     ReleaseChannel,
-    RequestMethod,
 )
+
+type RequestMethod = Literal["GET", "POST"]
 
 # These fields belong to direct transport framing, not caller-selected request content.
 TRANSPORT_HEADERS = frozenset(
@@ -472,9 +472,9 @@ class Authorization:
                     return matched
         raise RequestPolicyError("authorization")
 
-    def binding(self, key: bytes) -> bytes:
+    def _binding(self) -> bytes:
+        """Detect accidental canonical-binding mismatches; this is not authenticity."""
         _require(type(self) is Authorization)
-        _require(isinstance(key, bytes))
         payload: dict[str, object] = {
             "grants": [_grant_record(grant) for grant in self.grants],
             "limits": {
@@ -497,7 +497,7 @@ class Authorization:
             allow_nan=False,
             default=_private_bytes,
         ).encode()
-        return hmac.digest(key, canonical, hashlib.sha256)
+        return hashlib.sha256(canonical).digest()
 
 
 class DescriptorRecord(TypedDict):
