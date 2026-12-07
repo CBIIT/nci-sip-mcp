@@ -5,6 +5,7 @@
 import json
 import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,7 +34,7 @@ BASELINE = """\
 set -euo pipefail
 pdm run python -m scripts.validation.mutation_coverage configure "$DOMAIN" --output "$RUNNER_TEMP/mutation-config"
 export COVERAGE_PROCESS_START="$RUNNER_TEMP/mutation-config/.coveragerc"
-arguments=(-p scripts.validation.mutation_probe -n 4 --dist worksteal --cov --cov-config "$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
+arguments=(-p scripts.validation.mutation_probe -n 4 --dist worksteal --cov --cov-config="$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
 case "$DOMAIN" in
   unit)
     data="$PWD/.coverage"
@@ -477,6 +478,75 @@ class MutationMonitorTest(unittest.TestCase):
                         self.assertEqual(
                             output.read_text(), f"name={domain}-{shard.replace('/', '-')}\n"
                         )
+
+    def test_external_coverage_config_keeps_the_baseline_in_its_pytest_project(self):
+        # The real pytest parser must load this project's root, import path and custom
+        # option even though the baseline's generated coverage config lives elsewhere.
+        steps = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())[
+            "jobs"
+        ]["baseline"]["steps"]
+        command = next(step["run"] for step in steps if step.get("id") == "baseline")
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project = root / "project"
+            (project / "src").mkdir(parents=True)
+            (project / "tests").mkdir()
+            (project / "pyproject.toml").write_text(
+                '[tool.pytest.ini_options]\npythonpath = ["src"]\ntestpaths = ["tests"]\n'
+            )
+            (project / "src/measured.py").write_text("def value():\n    return 42\n")
+            (project / "tests/test_value.py").write_text(
+                "import measured\ndef test_value():\n    assert measured.value() == 42\n"
+            )
+            (project / "tests/conftest.py").write_text(
+                "from pathlib import Path\ndef pytest_addoption(parser):\n"
+                "    parser.addoption('--unit-shard')\ndef pytest_configure(config):\n"
+                "    assert config.rootpath.resolve() == Path(__file__).resolve().parents[1]\n"
+            )
+            (root / "test_foreign.py").write_text(
+                "def test_foreign():\n    assert False, 'outside the selected project'\n"
+            )
+            runner = root / "runner"
+            runner.mkdir()
+            template = root / "coverage-template"
+            template.write_text(
+                f"[run]\nsource = {project / 'src'}\nbranch = True\nparallel = True\n"
+            )
+            producer = """pdm() {
+  if [[ "$2" == python ]]; then
+    case "$5" in
+      configure) mkdir -p "$RUNNER_TEMP/mutation-config"; cp "$TEMPLATE" "$RUNNER_TEMP/mutation-config/.coveragerc" ;;
+      export) touch "$RUNNER_TEMP/exported" ;;
+    esac
+    return 0
+  fi
+  shift 2
+  "$PYTHON" -m pytest "$@"
+};
+"""
+            environment = {
+                key: value for key, value in os.environ.items() if not key.startswith("COVERAGE_")
+            }
+            result = subprocess.run(  # noqa: S603 - tracked wrapper, real pytest, owned project/config
+                ["/bin/bash", "-c", producer + command],
+                cwd=project,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+                env=environment
+                | {
+                    "RUNNER_TEMP": str(runner),
+                    "TEMPLATE": str(template),
+                    "PYTHON": sys.executable,
+                    "PYTHONPATH": str(ROOT),
+                    "DOMAIN": "unit",
+                    "SHARD": "1/4",
+                    "GITHUB_OUTPUT": str(runner / "output"),
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((runner / "exported").exists())
 
     def summarize(self, content):
         command = mutation_step("Summarize survivors and execution evidence")["run"]
