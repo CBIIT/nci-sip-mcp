@@ -17,6 +17,7 @@ from typing import get_args
 import anyio
 import pytest
 from mcp.shared.exceptions import MCPError
+from outward_error import capture_outward_error
 from test_request_stdio import PROCESS_SAFETY_SECONDS, _reap_for_test, _stop_child_for_test
 from test_request_supervision import authorization, failure_leaves
 
@@ -133,16 +134,15 @@ def test_child_exit_status_preserves_terminal_outcome(terminal_case, mode):
     unlisted = object()
     listing = unlisted
     outward = None
-    try:
-        with (
-            owner,
-            open_session(
-                [sys.executable, "-c", CHILD, mode], {}, io.StringIO(), timeout=3, owner=owner
-            ) as session,
-        ):
-            listing = session.list_tools()
-    except BaseException as error:  # noqa: BLE001 - assert the complete caller outcome below.
-        outward = error
+    with (
+        capture_outward_error() as outward_capture,
+        owner,
+        open_session(
+            [sys.executable, "-c", CHILD, mode], {}, io.StringIO(), timeout=3, owner=owner
+        ) as session,
+    ):
+        listing = session.list_tools()
+    outward = outward_capture.error
     assert len(resources) == 1
     resource = resources[0]
     process = resource.process
@@ -216,20 +216,18 @@ def expired_startup(terminal_case, monkeypatch):
 def test_caught_startup_wait_expiration_terminally_fails_owner(terminal_case, expired_startup):
     owner, resources, waited, closed = terminal_case
     outward, caught, admission = None, None, None
-    try:
-        with owner:
-            with (
-                pytest.raises((TimeoutError, RequestPolicyError)) as caught,
-                open_session(
-                    [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
-                ),
-            ):
-                pytest.fail("Expired startup yielded a usable session")
-            expired_startup.set()
-            assert resources[0].client_ready.result(timeout=3) is not None
-            admission = owner.run.snapshot()
-    except BaseException as error:  # noqa: BLE001 - assert terminal failure after physical proof.
-        outward = error
+    with capture_outward_error() as outward_capture, owner:
+        with (
+            pytest.raises((TimeoutError, RequestPolicyError)) as caught,
+            open_session(
+                [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
+            ),
+        ):
+            pytest.fail("Expired startup yielded a usable session")
+        expired_startup.set()
+        assert resources[0].client_ready.result(timeout=3) is not None
+        admission = owner.run.snapshot()
+    outward = outward_capture.error
     assert len(resources) == 1
     resource = resources[0]
     assert resource.process is not None and resource.process.returncode == 0
@@ -260,17 +258,16 @@ def test_startup_operation_timeout_preserves_original_event(terminal_case, monke
 
     monkeypatch.setattr(anyio, "open_process", refuse_acquisition)
     opened, caught, outward = False, None, None
-    try:
-        with owner:
-            try:
-                with open_session(
-                    [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
-                ):
-                    opened = True
-            except BaseException as error:  # noqa: BLE001 - record, then assert outside capture.
-                caught = error
-    except BaseException as error:  # noqa: BLE001 - preserve the exact operation error below.
-        outward = error
+    with capture_outward_error() as outward_capture, owner:
+        with (
+            capture_outward_error() as caught_capture,
+            open_session(
+                [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
+            ),
+        ):
+            opened = True
+        caught = caught_capture.error
+    outward = outward_capture.error
     assert len(resources) == 1
     resource = resources[0]
     assert resource.process is None
@@ -297,18 +294,15 @@ def test_caught_sdk_startup_error_survives_later_child_failure(terminal_case):
     expected_status = 7
     child = STARTUP_ERROR_CHILD
     opened, caught, outward = False, None, None
-    try:
-        with owner:
-            try:
-                with open_session(
-                    [sys.executable, "-c", child], {}, io.StringIO(), timeout=3, owner=owner
-                ):
-                    opened = True
-            except BaseException as error:  # noqa: BLE001 - compare the actual SDK cause below.
-                caught = error
-            resources[0].thread.join(3)
-    except BaseException as error:  # noqa: BLE001 - assert original cause after physical proof.
-        outward = error
+    with capture_outward_error() as outward_capture, owner:
+        with (
+            capture_outward_error() as caught_capture,
+            open_session([sys.executable, "-c", child], {}, io.StringIO(), timeout=3, owner=owner),
+        ):
+            opened = True
+        caught = caught_capture.error
+        resources[0].thread.join(3)
+    outward = outward_capture.error
     assert len(resources) == 1
     resource = resources[0]
     assert resource.process is not None and resource.process.returncode == expected_status
@@ -360,24 +354,23 @@ def test_caught_initialization_error_closes_peer_before_outer_owner_cleanup(
 
     monkeypatch.setattr(anyio, "open_process", open_process)
     opened, caught, outward, before_outer, receipt_before_outer = False, None, None, False, None
-    try:
-        with owner:
-            try:
-                with open_session(
-                    [sys.executable, "-c", child, str(marker)],
-                    {},
-                    io.StringIO(),
-                    timeout=3,
-                    owner=owner,
-                ):
-                    opened = True
-            except BaseException as error:  # noqa: BLE001 - record, then assert outside capture.
-                caught = error
-            before_outer = acknowledged.wait(5)
-            if before_outer:
-                receipt_before_outer = marker.read_bytes()
-    except BaseException as error:  # noqa: BLE001 - observe outer failure without swallowing assertions.
-        outward = error
+    with capture_outward_error() as outward_capture, owner:
+        with (
+            capture_outward_error() as caught_capture,
+            open_session(
+                [sys.executable, "-c", child, str(marker)],
+                {},
+                io.StringIO(),
+                timeout=3,
+                owner=owner,
+            ),
+        ):
+            opened = True
+        caught = caught_capture.error
+        before_outer = acknowledged.wait(5)
+        if before_outer:
+            receipt_before_outer = marker.read_bytes()
+    outward = outward_capture.error
     _assert_failed_terminal_resources_settled(terminal_case, 7, outward)
     assert opened is False
     assert (before_outer, receipt_before_outer) == (True, b"owned EOF\n")
@@ -515,16 +508,13 @@ def _pending_owner_failure(terminal_case, monkeypatch, fault):
 
     monkeypatch.setattr(anyio, "open_process", open_process)
     outward = None
-    try:
-        with (
-            owner,
-            open_session(
-                [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
-            ),
-        ):
-            pass
-    except BaseException as error:  # noqa: BLE001 - assert the owner failure outside capture.
-        outward = error
+    with (
+        capture_outward_error() as outward_capture,
+        owner,
+        open_session([sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner),
+    ):
+        pass
+    outward = outward_capture.error
     resource = resources[0]
     assert raised == [True] and isinstance(outward, BaseExceptionGroup)
     assert owner.pending_owners == (resource.name,)
@@ -644,33 +634,32 @@ def test_sdk_startup_error_is_delivered_while_process_cleanup_is_held(
 
     def connect():
         try:
-            with open_session(
-                [sys.executable, "-c", STARTUP_ERROR_CHILD],
-                {},
-                io.StringIO(),
-                timeout=3,
-                owner=owner,
+            with (
+                capture_outward_error(errors),
+                open_session(
+                    [sys.executable, "-c", STARTUP_ERROR_CHILD],
+                    {},
+                    io.StringIO(),
+                    timeout=3,
+                    owner=owner,
+                ),
             ):
                 opened.append(True)
-        except BaseException as error:  # noqa: BLE001 - record actor errors; assert outside capture.
-            errors.append(error)
         finally:
             finished.set()
 
     caller = threading.Thread(target=connect, name="owned-startup-error-caller")
     cleanup_seen, delivered, held, producer_alive, outward = False, False, False, False, None
     try:
-        try:
-            with owner:
-                caller.start()
-                cleanup_seen = entered.wait(2)
-                delivered = finished.wait(5)
-                held = not release.is_set()
-                producer_alive = resources[0].thread.is_alive()
-                release.set()
-                caller.join(3)
-        except BaseException as error:  # noqa: BLE001 - compare the actual owner failure below.
-            outward = error
+        with capture_outward_error() as outward_capture, owner:
+            caller.start()
+            cleanup_seen = entered.wait(2)
+            delivered = finished.wait(5)
+            held = not release.is_set()
+            producer_alive = resources[0].thread.is_alive()
+            release.set()
+            caller.join(3)
+        outward = outward_capture.error
         _assert_failed_terminal_resources_settled(terminal_case, 7, outward)
         assert (cleanup_seen, delivered, held, producer_alive) == (True, True, True, True)
         assert not caller.is_alive() and opened == []
@@ -765,15 +754,13 @@ def test_sdk_exit_failure_after_ready_preserves_original_event(
     monkeypatch.setattr(request_stdio.Client, "__aexit__", exit_client)
     unlisted = object()
     listing, exit_seen, outward = unlisted, False, None
-    try:
-        with owner:
-            with open_session(
-                [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
-            ) as session:
-                listing = session.list_tools()
-            exit_seen = completed.wait(3)
-    except BaseException as error:  # noqa: BLE001 - assert real SDK exit error after physical proof.
-        outward = error
+    with capture_outward_error() as outward_capture, owner:
+        with open_session(
+            [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
+        ) as session:
+            listing = session.list_tools()
+        exit_seen = completed.wait(3)
+    outward = outward_capture.error
     _assert_failed_terminal_resources_settled(terminal_case, 0, outward)
     assert getattr(listing, "tools", unlisted) == []
     assert exit_seen
@@ -831,16 +818,15 @@ def test_real_runner_socket_close_failure_preserves_terminal_event(
     owner, resources, _waited, _closed = terminal_case
     original, observations = runner_socket_close_failure
     listing, outward = None, None
-    try:
-        with (
-            owner,
-            open_session(
-                [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
-            ) as session,
-        ):
-            listing = session.list_tools()
-    except BaseException as error:  # noqa: BLE001 - assert real runner failure outside capture.
-        outward = error
+    with (
+        capture_outward_error() as outward_capture,
+        owner,
+        open_session(
+            [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
+        ) as session,
+    ):
+        listing = session.list_tools()
+    outward = outward_capture.error
     assert listing is not None and listing.tools == []
     assert observations == [(True, 0, True)]
     assert outward is not None
@@ -887,16 +873,15 @@ def test_sdk_exit_error_during_owner_cleanup_preserves_original_event(terminal_c
     unlisted = object()
     listing, outward = unlisted, None
     try:
-        try:
-            with (
-                owner,
-                open_session(
-                    [sys.executable, "-c", CHILD, "7"], {}, io.StringIO(), timeout=3, owner=owner
-                ) as session,
-            ):
-                listing = session.list_tools()
-        except BaseException as error:  # noqa: BLE001 - compare actual error leaves outside capture.
-            outward = error
+        with (
+            capture_outward_error() as outward_capture,
+            owner,
+            open_session(
+                [sys.executable, "-c", CHILD, "7"], {}, io.StringIO(), timeout=3, owner=owner
+            ) as session,
+        ):
+            listing = session.list_tools()
+        outward = outward_capture.error
         _assert_failed_terminal_resources_settled(terminal_case, 7, outward)
         assert getattr(listing, "tools", unlisted) == []
         assert delegated_exits == [True]
@@ -936,17 +921,15 @@ def test_exited_process_late_signal_does_not_poison_settled_retry(terminal_case,
     unlisted = object()
     listing, seen, outward, deadline = unlisted, False, None, None
     try:
-        try:
-            with owner:
-                deadline = owner.cleanup_deadline()
-                with open_session(
-                    [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
-                ) as session:
-                    listing = session.list_tools()
-                seen = loop_exited.wait(5)
-                clock[0] += request_children.CLEANUP_SECONDS + 1
-        except BaseException as error:  # noqa: BLE001 - assert live-thread custody outside capture.
-            outward = error
+        with capture_outward_error() as outward_capture, owner:
+            deadline = owner.cleanup_deadline()
+            with open_session(
+                [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=3, owner=owner
+            ) as session:
+                listing = session.list_tools()
+            seen = loop_exited.wait(5)
+            clock[0] += request_children.CLEANUP_SECONDS + 1
+        outward = outward_capture.error
         assert (seen, getattr(listing, "tools", unlisted)) == (True, [])
         assert len(resources) == 1
         resource = resources[0]
@@ -978,10 +961,9 @@ def _assert_same_deadline_component_retry(resource, deadline):
     resource.thread.join(3)
     assert not resource.thread.is_alive()
     retry_failure = None
-    try:
+    with capture_outward_error() as retry_capture:
         resource.finish(deadline)
-    except BaseException as error:  # noqa: BLE001 - compare the actual component retry below.
-        retry_failure = error
+    retry_failure = retry_capture.error
     assert retry_failure is None
     assert resource.process.returncode == 0
     assert not resource.thread.is_alive()
@@ -1009,9 +991,10 @@ def test_outside_cleanup_kills_child_before_transport_loop_resumes(terminal_case
 
     def observe_exit():
         try:
-            receipts.append(os.waitid(os.P_PID, resources[0].process.pid, os.WEXITED | os.WNOWAIT))
-        except BaseException as error:  # noqa: BLE001 - record OS witness failures for caller assertion.
-            errors.append(error)
+            with capture_outward_error(errors):
+                receipts.append(
+                    os.waitid(os.P_PID, resources[0].process.pid, os.WEXITED | os.WNOWAIT)
+                )
         finally:
             terminated.set()
 
@@ -1020,22 +1003,20 @@ def test_outside_cleanup_kills_child_before_transport_loop_resumes(terminal_case
     unlisted = object()
     listing, hold_seen, killed_before_release, failure = unlisted, False, False, None
     try:
-        try:
-            with owner:
-                owner.cleanup_deadline()
-                with open_session(
-                    [sys.executable, "-c", CHILD, "owner-kill"],
-                    {},
-                    io.StringIO(),
-                    timeout=3,
-                    owner=owner,
-                ) as session:
-                    listing = session.list_tools()
-                hold_seen = held.wait(3)
-                witness.start()
-                clock[0] += request_children.CLEANUP_SECONDS + 1
-        except BaseException as error:  # noqa: BLE001 - assert OS effect before independent fallback.
-            failure = error
+        with capture_outward_error() as failure_capture, owner:
+            owner.cleanup_deadline()
+            with open_session(
+                [sys.executable, "-c", CHILD, "owner-kill"],
+                {},
+                io.StringIO(),
+                timeout=3,
+                owner=owner,
+            ) as session:
+                listing = session.list_tools()
+            hold_seen = held.wait(3)
+            witness.start()
+            clock[0] += request_children.CLEANUP_SECONDS + 1
+        failure = failure_capture.error
         killed_before_release = terminated.wait(2)
         assert (hold_seen, getattr(listing, "tools", unlisted), release.is_set()) == (
             True,

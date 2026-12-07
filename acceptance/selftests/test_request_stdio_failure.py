@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import anyio
 import pytest
+from outward_error import capture_outward_error
 from test_request_stdio import _reap_for_test, _stop_child_for_test
 from test_request_supervision import authorization, failure_leaves
 
@@ -53,16 +54,14 @@ def test_cleanup_during_pending_acquisition_retains_policy_failure_and_custody(
     monkeypatch.setattr(anyio, "open_process", held_open)
     failure, deadline, original_end, reached = None, None, None, False
     try:
-        try:
-            with owner:
-                owner.register_completion(resource, participant="stdio")
-                deadline = owner.cleanup_deadline()
-                original_end = deadline.end
-                resource.thread.start()
-                reached = entered.wait(2)
-                clock[0] += request_children.CLEANUP_SECONDS + 1
-        except BaseException as error:  # noqa: BLE001 - assert real owner failure outside capture.
-            failure = error
+        with capture_outward_error() as failure_capture, owner:
+            owner.register_completion(resource, participant="stdio")
+            deadline = owner.cleanup_deadline()
+            original_end = deadline.end
+            resource.thread.start()
+            reached = entered.wait(2)
+            clock[0] += request_children.CLEANUP_SECONDS + 1
+        failure = failure_capture.error
         assert reached
         assert (resource.process, resource.thread.is_alive()) == (None, True)
         assert owner.pending_owners == (resource.name,)
