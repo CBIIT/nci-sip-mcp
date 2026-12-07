@@ -73,11 +73,11 @@ class AuthorityTest(unittest.TestCase):
 
     def test_a_secured_request_permits_only_granted_tools_the_server_has(self):
         with authority_scope(authority("get_concept", "no_such_tool")):
-            self.assertTrue(permits("get_concept"))
-            self.assertFalse(permits("lookup"))
-            self.assertFalse(permits("no_such_tool"))
+            self.assertIs(permits("get_concept"), True)
+            self.assertIs(permits("lookup"), False)
+            self.assertIs(permits("no_such_tool"), False)
         with authority_scope(None):
-            self.assertFalse(permits("get_concept"))
+            self.assertIs(permits("get_concept"), False)
 
     def test_snapshot_cannot_gain_permissions_from_a_mutated_input_set(self):
         capabilities = {"get_concept"}
