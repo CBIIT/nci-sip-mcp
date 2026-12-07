@@ -1568,8 +1568,10 @@ class MutationExecutionTest(unittest.TestCase):
                 [
                     sys.executable,
                     "-c",
-                    f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
-                    "import pytest; raise SystemExit(pytest.main(sys.argv[1:]))",
+                    (
+                        f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
+                        "import pytest; raise SystemExit(pytest.main(sys.argv[1:]))"
+                    ),
                     "-p",
                     "scripts.validation.mutation_probe",
                     "--no-cov",

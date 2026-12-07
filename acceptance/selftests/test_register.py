@@ -69,8 +69,10 @@ def test_the_unpinned_operations_show_the_release_their_payload_reports():
     ]
 
     assert rows == [
-        "| OP-E06 | `GET evs /api/v1/subset/ncit_26.09d/C177537` "
-        "| `GET evs /api/v1/subset/ncit/C177537` | 26.09d |"
+        (
+            "| OP-E06 | `GET evs /api/v1/subset/ncit_26.09d/C177537` "
+            "| `GET evs /api/v1/subset/ncit/C177537` | 26.09d |"
+        )
     ]
 
 

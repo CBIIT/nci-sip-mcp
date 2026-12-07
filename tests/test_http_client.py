@@ -619,9 +619,11 @@ class CredentialsStayOutTest(ServerTestCase):
                     {"surface": "evs", "status": 503, "attempts": 1},
                 ),
                 (
-                    "EVS /api/v1/version answered with a webMethods error envelope in a success "
-                    "response. Retry later; if it persists, check that the platform's base URL is "
-                    "the right one.",
+                    (
+                        "EVS /api/v1/version answered with a webMethods error envelope in a "
+                        "success response. Retry later; if it persists, check that the "
+                        "platform's base URL is the right one."
+                    ),
                     {"surface": "evs", "attempts": 1},
                 ),
             ],

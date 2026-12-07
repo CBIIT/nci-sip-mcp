@@ -903,8 +903,10 @@ class OperatorErrorRemedyTest(ServerFixture):
         for error, ending in (
             (
                 IndexEvaluationError,
-                "Inspect `index-builds` and resolve the reported evaluation problem "
-                "before retrying.",
+                (
+                    "Inspect `index-builds` and resolve the reported evaluation problem "
+                    "before retrying."
+                ),
             ),
             (
                 IndexStateError,

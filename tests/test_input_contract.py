@@ -467,8 +467,10 @@ class InputContractTest(ServerFixture):
         self.assertEqual(
             [row.args[0].full_url for row in opened.call_args_list],
             [
-                "https://example.invalid/api/v1/concept/other_v1/"
-                "opaque%2Fpart%3Flabel%23value?include=minimal"
+                (
+                    "https://example.invalid/api/v1/concept/other_v1/"
+                    "opaque%2Fpart%3Flabel%23value?include=minimal"
+                )
             ],
         )
 

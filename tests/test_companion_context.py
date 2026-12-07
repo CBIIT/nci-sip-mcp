@@ -173,8 +173,10 @@ class DocsImageTest(unittest.TestCase):
         self.assertEqual(
             _dockerfile_lines("ENTRYPOINT"),
             [
-                '["python3.14", "-m", "scripts.static_server", "--directory", "/site", '
-                '"--host", "0.0.0.0", "--port", "8080"]'
+                (
+                    '["python3.14", "-m", "scripts.static_server", "--directory", "/site", '
+                    '"--host", "0.0.0.0", "--port", "8080"]'
+                )
             ],
         )
 

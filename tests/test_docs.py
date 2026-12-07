@@ -631,36 +631,49 @@ class DocumentationTest(unittest.TestCase):
         document = read("docs/user-acceptance.md")
         for statement in (
             "Status: planned; UAT has not run.",
-            "Owner clarification, 25 October 2026: NCI/NIH approves model providers. "
-            "Any MCP-capable client\n"
-            "using an NCI-approved model provider is a valid UAT environment.",
+            (
+                "Owner clarification, 25 October 2026: NCI/NIH approves model providers. "
+                "Any MCP-capable client\n"
+                "using an NCI-approved model provider is a valid UAT environment."
+            ),
             "Decision owner: NCI model-provider/platform owner.",
-            "Known examples include Claude Code (desktop), ChatGPT (Codex) and GitHub Copilot, "
-            "which can\n"
-            "host a local stdio MCP server, and access to AWS Bedrock models through Cloud One. "
-            "These are\n"
-            "examples, not a closed list. Bedrock through Cloud One is a model source, "
-            "not an MCP client;\n"
-            "record the client separately from its provider and model.",
-            "Before each session, confirm and record that the model provider is NCI-approved, "
-            "the model\n"
-            "name and version, the client name and version, and the transport. "
-            "An unapproved provider is\n"
-            "not a valid UAT environment; missing confirmation or configuration details "
-            "block the session.",
-            "A story is accepted only for the client, provider and model configuration "
-            "in its recorded run,\n"
-            "including the client and model versions. Results do not establish acceptance "
-            "for another\n"
-            "client, provider or model configuration.",
-            "Keep one record per story, client/provider/model configuration, participant "
-            "and attempt, with\n"
-            "references to the retained artifacts:",
-            "- `environment`: client name and version, model name and version, "
-            "model provider and NCI\n"
-            "  provider approval reference, model source (such as Bedrock via Cloud One), "
-            "transport, profile,\n"
-            "  server version and commit SHA.",
+            (
+                "Known examples include Claude Code (desktop), ChatGPT (Codex) and GitHub Copilot, "
+                "which can\n"
+                "host a local stdio MCP server, and access to AWS Bedrock models through Cloud "
+                "One. "
+                "These are\n"
+                "examples, not a closed list. Bedrock through Cloud One is a model source, "
+                "not an MCP client;\n"
+                "record the client separately from its provider and model."
+            ),
+            (
+                "Before each session, confirm and record that the model provider is NCI-approved, "
+                "the model\n"
+                "name and version, the client name and version, and the transport. "
+                "An unapproved provider is\n"
+                "not a valid UAT environment; missing confirmation or configuration details "
+                "block the session."
+            ),
+            (
+                "A story is accepted only for the client, provider and model configuration "
+                "in its recorded run,\n"
+                "including the client and model versions. Results do not establish acceptance "
+                "for another\n"
+                "client, provider or model configuration."
+            ),
+            (
+                "Keep one record per story, client/provider/model configuration, participant "
+                "and attempt, with\n"
+                "references to the retained artifacts:"
+            ),
+            (
+                "- `environment`: client name and version, model name and version, "
+                "model provider and NCI\n"
+                "  provider approval reference, model source (such as Bedrock via Cloud One), "
+                "transport, profile,\n"
+                "  server version and commit SHA."
+            ),
         ):
             self.assertIn(statement, document)
         self.assertNotRegex(document, r"(?i)permission|approved\s+client")
@@ -682,11 +695,15 @@ class DocumentationTest(unittest.TestCase):
         for statement in (
             "The client model holds the conversation and selects tool calls; the prompts guide it.",
             "The tools are deterministic; the server runs no LLM.",
-            "Workflow tools also bundle their own upstream calls deterministically, "
-            "with provenance.",
+            (
+                "Workflow tools also bundle their own upstream calls deterministically, "
+                "with provenance."
+            ),
             "[Domain-user stories and UAT plan](docs/user-acceptance.md)",
-            "UAT runs in any MCP-capable client that uses an NCI-approved model provider; "
-            "none has run yet.",
+            (
+                "UAT runs in any MCP-capable client that uses an NCI-approved model provider; "
+                "none has run yet."
+            ),
         ):
             self.assertIn(statement, readme)
 
@@ -788,11 +805,16 @@ class DocumentationTest(unittest.TestCase):
         meaning, details = rows["invalid_request"]
         self.assertEqual(details, "`parameter`, `reason`")
         for clause in (
-            "Text exceeding its field's `maxLength` or the 7,000-byte encoded URL-target "
-            "ceiling is refused, never shortened: reduce the named field and check filters/pins.",
-            "A supplied `_meta.correlationId` must fully match `[A-Za-z0-9._:-]{1,128}`: "
-            "correct it or omit it; refusal uses a fresh safe ID without echoing the rejected "
-            "value.",
+            (
+                "Text exceeding its field's `maxLength` or the 7,000-byte encoded URL-target "
+                "ceiling is refused, never shortened: reduce the named field and check "
+                "filters/pins."
+            ),
+            (
+                "A supplied `_meta.correlationId` must fully match `[A-Za-z0-9._:-]{1,128}`: "
+                "correct it or omit it; refusal uses a fresh safe ID without echoing the rejected "
+                "value."
+            ),
         ):
             self.assertIn(clause, meaning)
         self.assertIn(

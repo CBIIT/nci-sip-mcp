@@ -24,8 +24,10 @@ STEPS = [
     ("Resolve prohibited caDSR and Shared SI hosts to loopback (CI only)", None),
     (
         "Require container contexts for Compose rows (CI only)",
-        "(matrix.compose_docs || matrix.compose_companion) && "
-        "needs.prepare-containers.result != 'success'",
+        (
+            "(matrix.compose_docs || matrix.compose_companion) && "
+            "needs.prepare-containers.result != 'success'"
+        ),
     ),
     ("Remove the runner's python.org Python (macOS)", f"({PDM_ROWS}) && {MACOS}"),
     ("Remove preinstalled Python and PDM (macOS)", f"({PDM_ROWS}) && {MACOS}"),
@@ -1026,8 +1028,10 @@ class LocalRunWorkflowTest(unittest.TestCase):
 
     def test_compose_verification_compares_exactly_the_running_selected_services(self):
         checks = (
-            "docker compose -f container/compose.local.yaml ps --status running --services | "
-            'sort > "$RUNNER_TEMP/running-services"',
+            (
+                "docker compose -f container/compose.local.yaml ps --status running --services | "
+                'sort > "$RUNNER_TEMP/running-services"'
+            ),
             'cmp "$RUNNER_TEMP/running-services" "$RUNNER_TEMP/expected-services"',
         )
         runs = run_by_name()

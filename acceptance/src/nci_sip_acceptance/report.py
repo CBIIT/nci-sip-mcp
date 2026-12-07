@@ -575,8 +575,10 @@ def render(
         "",
         f"Gates failed: {', '.join(report['failed_gates']) or 'none'}.",
         f"Gates not run: {', '.join(report['unrun_gates']) or 'none'}.",
-        "Tests never run against an implementation: "
-        f"{_named(combined, NOT_IMPLEMENTED, NOT_RUN, NO_TESTS)}.",
+        (
+            "Tests never run against an implementation: "
+            f"{_named(combined, NOT_IMPLEMENTED, NOT_RUN, NO_TESTS)}."
+        ),
         f"Tests run and not passing: {_named(combined, FAIL, NO_FIXTURE, INCOMPLETE)}.",
         f"Requests without a fixture: {'; '.join(missing) or 'none'}.",
         f"Size of the tools/list result: {_size(report['tools_list_bytes'])}.",

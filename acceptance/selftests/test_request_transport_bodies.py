@@ -338,13 +338,17 @@ def test_aggregate_shortage_refuses_before_another_contact(tmp_path):
     [
         (b'HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{"ok": true}', []),
         (
-            b"HTTP/1.1 429 Slow down\r\nRetry-After: 0\r\n"
-            b"Retry-After: 99\r\nContent-Length: 0\r\n\r\n",
+            (
+                b"HTTP/1.1 429 Slow down\r\nRetry-After: 0\r\n"
+                b"Retry-After: 99\r\nContent-Length: 0\r\n\r\n"
+            ),
             [],
         ),
         (
-            b"HTTP/1.1 429 Slow down\r\nRetry-After: 2\r\n"
-            b"Retry-After: 99\r\nContent-Length: 0\r\n\r\n",
+            (
+                b"HTTP/1.1 429 Slow down\r\nRetry-After: 2\r\n"
+                b"Retry-After: 99\r\nContent-Length: 0\r\n\r\n"
+            ),
             [2],
         ),
         (b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n", []),

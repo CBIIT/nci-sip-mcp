@@ -244,8 +244,10 @@ class TestQualityGateTest(GateTestCase):
         self.assertEqual(
             self.findings("assert callable(compute)"),
             [
-                "test_it only asserts that something is callable; "
-                "assert the result or the effect as well"
+                (
+                    "test_it only asserts that something is callable; "
+                    "assert the result or the effect as well"
+                )
             ],
         )
 
