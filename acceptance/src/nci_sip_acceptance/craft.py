@@ -22,6 +22,7 @@ import base64
 import copy
 import hashlib
 import json
+import re
 import sys
 from http import HTTPStatus
 from pathlib import Path
@@ -43,7 +44,7 @@ from nci_sip_acceptance.record import (
     reported_releases,
     write,
 )
-from nci_sip_acceptance.spec import RECORDS
+from nci_sip_acceptance.spec import RECORDS, TOOLS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -1534,6 +1535,73 @@ def ssis_distinct_cap(recorded: Recorded) -> Documents:
     return documents
 
 
+def _closure_answer(recorded: Recorded, code: str, count: int) -> dict[str, object]:
+    source = recorded("recorded/ssis-sparql/graph-identities.json")["request"]
+    prefixes = source["form"]["query"].split("SELECT", 1)[0]
+    query = (
+        f"SELECT (COUNT(DISTINCT ?concept) AS ?count)\nWHERE {{ "
+        f"GRAPH <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf> "
+        f"{{ ?concept rdfs:subClassOf* ncit:{code} . }} }}"
+    )
+    return {
+        "kind": "crafted",
+        "requirement": "find_data_elements_for_concept-6",
+        "request": source | {"form": {"query": prefixes + query}},
+        "response": {
+            "status": 200,
+            "body": {
+                "head": {"vars": ["count"]},
+                "results": {
+                    "bindings": [
+                        {
+                            "count": {
+                                "type": "typed-literal",
+                                "datatype": "http://www.w3.org/2001/XMLSchema#integer",
+                                "value": str(count),
+                            }
+                        },
+                    ]
+                },
+            },
+        },
+    }
+
+
+def ssis_closure_counts(recorded: Recorded) -> Documents:
+    """Contract boundary counters, not measured historical closure sizes.
+
+    The permitted counter is at the policy threshold so existing independent join fixtures
+    remain exercised. The over-limit scenario supplies the separate refusal boundary.
+    """
+    requests = [
+        recorded(file)["request"]
+        for file in recorded.files()
+        if file.startswith("recorded/ssis-sparql/")
+    ]
+    codes = {
+        match
+        for request in requests
+        for match in re.findall(
+            r"rdfs:subClassOf\* ncit:(C[1-9][0-9]*)",
+            request.get("form", {}).get("query", ""),
+        )
+    }
+    maximum = TOOLS["find_data_elements_for_concept"]["descendant_closure"]["maximum"]
+    return {
+        f"crafted/ssis-closure/{code}.json": _closure_answer(recorded, code, maximum)
+        for code in sorted(codes)
+    }
+
+
+def ssis_closure_over_limit(recorded: Recorded) -> Documents:
+    maximum = TOOLS["find_data_elements_for_concept"]["descendant_closure"]["maximum"]
+    return {
+        "scenarios/ssis/closure-over-limit/count.json": _closure_answer(
+            recorded, "C17357", maximum + 1
+        )
+    }
+
+
 def ssis_missing_order(recorded: Recorded) -> Documents:
     """Missing order cannot currently be obtained live; remove it from recorded evidence."""
     source = recorded("recorded/ssis-sparql/data-elements-statuses-c17357.json")
@@ -1571,6 +1639,8 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     content_injection,
     ssis_public_id_projections,
     ssis_distinct_cap,
+    ssis_closure_counts,
+    ssis_closure_over_limit,
     ssis_merged_versions,
     release_session,
     release_mismatch,

@@ -1,12 +1,18 @@
-"""Shared test doubles. Nothing here touches the network."""
+"""Shared test doubles and loopback HTTP fixtures; no upstream network access."""
 
 import io
 import json
 import logging
 import re
+import socket
+import threading
+import time
+import unittest
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import dataclass, field
 from email.message import Message
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -21,11 +27,93 @@ from nci_sip_mcp.evs import (
     EVSNotFoundError,
     verify_content,
 )
+from nci_sip_mcp.http_client import HttpClient, UpstreamUnavailableError
 from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 from nci_sip_mcp.traffic_identity import product_user_agent
 
 NCIT = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
+
+
+@dataclass
+class Reply:
+    status: int = 200
+    body: bytes = b'{"ok": true}'
+    headers: dict = field(default_factory=dict)
+    drop: bool = False
+    reason: str | None = None  # the status phrase
+    declared_length: int | None = None  # Content-Length, where it is not the body's
+    delay: float = 0
+    raw_response: bytes | None = None
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_CONNECT(self):
+        self.do_GET()
+
+    def do_POST(self):
+        self.server.bodies.append(self.rfile.read(int(self.headers["Content-Length"])))
+        self.do_GET()
+
+    def do_GET(self):
+        self.server.seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
+        reply = self.server.script.pop(0) if self.server.script else Reply()
+        if reply.drop:
+            self.connection.shutdown(socket.SHUT_RDWR)
+            return
+        time.sleep(reply.delay)
+        self.write_reply(reply)
+
+    def write_reply(self, reply):
+        if reply.raw_response is not None:
+            self.wfile.write(reply.raw_response)
+            return
+        self.send_response(reply.status, reply.reason)
+        for name, value in reply.headers.items():
+            self.send_header(name, value(self.server) if callable(value) else value)
+        length = len(reply.body) if reply.declared_length is None else reply.declared_length
+        self.send_header("Content-Length", str(length))
+        self.end_headers()
+        self.wfile.write(reply.body)
+
+    def log_message(self, *_):
+        pass
+
+
+class ServerTestCase(unittest.TestCase):
+    def serve(self, *script):
+        """A server that answers with `script` in turn, then with OK; returns it."""
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        server.script, server.seen, server.bodies = list(script), [], []
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        server.url = f"http://127.0.0.1:{server.server_port}"
+        return server
+
+    def client(self, server, **options):
+        settings = {
+            "label": "EVS",
+            "timeout_seconds": 5,
+            "max_attempts": 3,
+            "retry_backoff_seconds": 0.25,
+            "max_response_bytes": 1000,
+            "size_bound": "BOUND",
+        } | options
+        client = HttpClient(server.url, **settings, user_agent=product_user_agent())
+        self.waits = []
+        client.sleep = self.waits.append
+        client.jitter = lambda low, high: high
+        return client
+
+    def failure(self, client, error=UpstreamUnavailableError, path="/x"):
+        with self.assertRaises(error) as raised:
+            client.get_json(path)
+        return raised.exception
 
 
 def element(identifier, version="1"):
@@ -188,10 +276,15 @@ class FakeSSIS(SSISClient):
         self.elements = []
         self.values = []
         self.calls = []
+        self.closure_count = 1
 
     def get_graph_identities(self):
         self.calls.append(("identities",))
         return deepcopy(self.graphs)
+
+    def count_descendant_concepts(self, concept_code):
+        self.calls.append(("closure", concept_code))
+        return self.closure_count
 
     def find_data_elements(self, concept_code, *, expand_descendants=False, maximum=1000):
         self.calls.append(("elements", concept_code, expand_descendants, maximum))

@@ -58,3 +58,13 @@ queries:
     limit: 1001
     consumers: [find_data_elements_for_concept]
     requirements: [find_data_elements_for_concept-2]
+  - id: descendant-closure
+    operation: count_descendant_concepts
+    args: [C17357]
+    kwargs: {}
+    evidence: crafted/ssis-closure/C17357.json
+    selected: [count]
+    required: [count]
+    limit: 1
+    consumers: [find_data_elements_for_concept]
+    requirements: [find_data_elements_for_concept-6]

@@ -404,6 +404,9 @@ find_data_elements_for_concept:
   values: {terminology: [ncit]}
   defaults: {terminology: ncit, expandDescendants: false, includePermissibleValues: false}
   bounds: {limit: {default: 100, maximum: 1000}}
+  descendant_closure:
+    maximum: 1000
+    why: "Owner-selected Shared SI join-work bound, not upstream capacity: count distinct closure concepts including the start before data-element joins. Remeasure closure-check cost against the call deadline before changing it; the pre-release broad-concept check must stop delivery if it alone exceeds half that deadline."
   summary: >-
     The data elements that use a concept, as an object class, property or permissible value
     concept, optionally across its descendants; with includePermissibleValues, also the
@@ -418,6 +421,9 @@ find_data_elements_for_concept:
     graph's: release_mismatch on a difference, release_not_available for an absent version.
     Exact-code queries preserve both actual graph identities and dates, including an optional
     version only when supplied, without requiring hierarchy alignment.
+    Descendant expansion first counts the distinct closure concepts, including the start;
+    more than 1,000 is bound_exceeded with bound closure_concepts, limit and reached, before
+    any data-element join. No caller parameter changes that work bound.
 get_concept_for_permissible_value:
   title: Concept for a permissible value
   group: cross-domain

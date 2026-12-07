@@ -315,6 +315,9 @@ find_data_elements_for_concept-4:
 find_data_elements_for_concept-5:
   statement: Distinct associations (publicId for elements; publicId, value, concept for values) are counted before the maximum-plus-one bound. Associations beyond the maximum are left out, with truncation saying how many at least; a sentinel alone does not establish an exact total.
   basis: [find_data_elements_for_concept, truncation, A5.4]
+find_data_elements_for_concept-6:
+  statement: With expandDescendants, the distinct closure concepts, start included, are counted before any data-element join. Above 1,000 is bound_exceeded with bound closure_concepts, limit 1000 and reached, without joined content. The bound is fixed, not a caller parameter; missing or malformed count results are upstream failures. Exact-code calls make no closure-count query.
+  basis: [find_data_elements_for_concept, A5.4, A3.7]
 get_concept_for_permissible_value-1:
   statement: >-
     A data element and exact value select only the primaryIndicator Yes reference of the

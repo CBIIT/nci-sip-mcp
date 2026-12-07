@@ -55,4 +55,4 @@ exact:
   - scenarios/retired/with-replacement/replacements.json
   - scenarios/retired/with-replacement/replacements-with-active.json
 # Recognition and identity only: both Shared SI destinations remain held and ungranted.
-paused_queries: [graph-identities, elements-exact, elements-descendants, values-exact, values-descendants]
+paused_queries: [graph-identities, elements-exact, elements-descendants, values-exact, values-descendants, descendant-closure]

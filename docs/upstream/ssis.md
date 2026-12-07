@@ -58,7 +58,7 @@ Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/ssis-sparql/query-refused.json](../../acceptance/fixtures/recorded/ssis-sparql/query-refused.json) — recorded on 2026-10-03; POST ssis-sparql /sparql; SHA-256 `b137d06b4c6ba1660d450366515031519de60486750347d97ec26cd63954db20`.
 - [acceptance/fixtures/recorded/ssis-sparql/graph-identities-direct.json](../../acceptance/fixtures/recorded/ssis-sparql/graph-identities-direct.json) — recorded on 2026-10-03; POST ssis-sparql /sparql; SHA-256 `c1dd168f191478bcd7e2bf71df530b20ef68ec71d142c3b664dcb943ad68b4ff`.
-- [acceptance/request-forms/ssis.md](../../acceptance/request-forms/ssis.md) — document; SHA-256 `99f6a8de2788d743a64a7a2d0247c9c85242470304644cdc72d5a5df47b853c4`.
+- [acceptance/request-forms/ssis.md](../../acceptance/request-forms/ssis.md) — document; SHA-256 `342dc51e0744bbcf63db70be85095a94b98cc5c1f9a60544408691df5038f5ad`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
@@ -72,7 +72,7 @@ Platform requirement/operation: **S-5; C-1**.
 Specification requirements: `find_data_elements_for_concept-3`, `get_release_alignment-1`.
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968943275).
 
-**Observation.** NCIt has version 26.09d and an untyped September 28, 2026 date; caDSR has untyped 2026-07-01 and no version. Their recorded interval is 89 days, not a claim about current freshness.
+**Observation.** The historical recording has NCIt version 26.09d and an untyped September 28, 2026 date; caDSR has untyped 2026-07-01 and no version, an 89-day interval. The bounded O5 MCP call on 7 December 2026 returned NCIt version 26.11e dated November 30, 2026 and caDSR dated 2026-07-01 with version absent, a 152-day interval. O5 retained parsed graph fields, not raw HTTP bodies or RDF datatypes. Neither interval proves synchronized content or current registry reproducibility.
 
 **Reproduction.** Read both graph identity rows from the linked query, requiring both graphs; inspect datatype and version rather than substituting today's date.
 
@@ -87,7 +87,8 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/ssis-sparql/graph-identities.json](../../acceptance/fixtures/recorded/ssis-sparql/graph-identities.json) — recorded on 2026-10-03; POST ssis-sparql /sparql; SHA-256 `1766c631d26999e22a5062f00c9fd4c83ddb3ec8150cc02128af1986bb4b84c6`.
-- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `224683b8281e442e25b607837b978aded9d1227a869125df787f2843bcab83a4`.
+- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `60ea45990c2367417a24567e529f9738433bb3e10269098b975b9099ed62d6d6`.
+- [docs/upstream/ssis-o5-2026-12-07.md](../../docs/upstream/ssis-o5-2026-12-07.md) — document; SHA-256 `40f77b7c204c13442669008b46023783c2fa5791fda278207b4e619befec744c`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
