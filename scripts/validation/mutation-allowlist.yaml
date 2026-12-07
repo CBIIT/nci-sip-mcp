@@ -500,6 +500,24 @@
   original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
   mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
   reason: "Explicit coverage is validated before reaching EMPTY; invalid imports return INFRA elsewhere. After a valid import or local empty scope, sys.exit(None) equals sys.exit(0), with identical EMPTY JSON. No production caller relies on an integer here."
+
+- file: "scripts/validation/mutation_gate.py"
+  qualname: "main"
+  operator: "return:False"
+  site: "/body/5/body/6/body/1"
+  context: "a829d1f93c4802088623709a1c4ac109e6751483c8f1bd87a900684590b7eda8"
+  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
+  mutated: "f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670"
+  reason: "Reviewed SURVIVED in proof47784426842; the Advisor requested this equivalence review after #747. This is only the successful catalogue-only return after exact count output. The production consumer is sys.exit(main(...)); sys.exit(False) and sys.exit(0) both exit zero with identical stdout/stderr. No production caller observes the Python return type. Reassess if this function gains such a consumer. This does not exempt count, validation, or failed execution changes."
+
+- file: "scripts/validation/mutation_gate.py"
+  qualname: "main"
+  operator: "return:None"
+  site: "/body/5/body/6/body/1"
+  context: "a829d1f93c4802088623709a1c4ac109e6751483c8f1bd87a900684590b7eda8"
+  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
+  mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
+  reason: "Reviewed SURVIVED in proof47784426842; the Advisor requested this equivalence review after #747. This is only the successful catalogue-only return after exact count output. The production consumer is sys.exit(main(...)); sys.exit(None) and sys.exit(0) both exit zero with identical stdout/stderr. No production caller observes the Python return type. Reassess if this function gains such a consumer. This does not exempt count, validation, or failed execution changes."
 # Original survivor row 77: fca42654b1ac6eba4d1e96de96737a5094b82ecc45b42df6cbdb8bd260f61ae5
 # Approved: #341 comments 6461317582 and 6461467469.
 - file: "scripts/validation/mutation_source.py"

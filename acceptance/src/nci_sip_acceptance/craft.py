@@ -1581,9 +1581,10 @@ def ssis_closure_counts(recorded: Recorded) -> Documents:
     codes = {
         match
         for request in requests
+        if "query" in request.get("form", {})
         for match in re.findall(
             r"rdfs:subClassOf\* ncit:(C[1-9][0-9]*)",
-            request.get("form", {}).get("query", ""),
+            request["form"]["query"],
         )
     }
     maximum = TOOLS["find_data_elements_for_concept"]["descendant_closure"]["maximum"]
