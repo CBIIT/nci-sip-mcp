@@ -255,7 +255,8 @@ class CompiledPolicy:
                 self._origin, license_key=self._license_key, user_agent=self._user_agent
             )
             selection = resolve_evs_release(client, self._target.terminology, channel)
-        run._commit_release(selection)
+        if run.authorization.release_targets():
+            run._commit_release(selection)
         return selection
 
 

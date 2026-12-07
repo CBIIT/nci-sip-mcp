@@ -35,12 +35,11 @@ Citation reads send
 `nci-sip-acceptance/<version> (+https://github.com/CBIIT/nci-sip-mcp)`. None of them sends an
 installation identity.
 
-`pdm run acceptance-record` is disabled: every invocation, including `--help`, exits 2
-with the refusal on stderr before reading the manifest, contacting any service or writing
-fixtures. Use the existing fixtures or `pdm run acceptance-craft` for local crafting.
-Selected, permitted recording
-remains [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449); historical manifest origins
-are not execution permission. Fixture validation and local crafting remain available.
+`pdm run acceptance-record` requires explicit environment, surface and fixture selections.
+It uses the delivered finite request grants and shared budget; historical manifest origins
+grant no permission. No selection means no contact. Implementing this interface does not
+authorize a recording run or fixture refresh. See [selected recording](fixtures/README.md#selected-recording)
+for preflight, frozen inputs and the separately approved run's exact arguments. `--help` is local.
 
 ## Managed live environments
 
@@ -278,8 +277,8 @@ fields remain nonblank text. A null metadata field means the producing answer su
 search and match results are not backfilled from a separate detail lookup.
 
 A test that passes against fixtures and fails live may mean a fixture is wrong or the live
-service has changed: both are findings. The bulk `acceptance-record` command stays disabled
-until #449; single issue-selected read-only recordings follow the owner-approved exception
+service has changed: both are findings. Unselected bulk recording is refused;
+single issue-selected read-only recordings follow the owner-approved exception
 in [the fixture guide](fixtures/README.md). Neither a mismatch nor upstream access authorizes
 refreshing an existing recording. One
 that passes live and fails against fixtures means the server behaves differently against
@@ -513,7 +512,8 @@ decides whether a report is an acceptance report, `spec.py` reads the specificat
 `../spec/` (the required tools among it), `requirements.py` checks the tests' citations of its
 requirements, `document.py` renders it as `../docs/specification.md`, and `suite.py` holds the
 rules of a run. `concepts.py` composes EVS concept answers from one recording per
-concept, `record.py` inventories historical recordings and refuses live recording,
+concept, `record.py` inventories historical recordings and exposes selected recorder arguments,
+`record_selection.py` preflights grants/inputs and stages selected recording outputs,
 `craft.py` crafts, in memory, the scenarios EVS does not produce on demand, `register.py` writes the
 register of request forms (`request-forms/`), `expected.py` compares a report with the expected
 outcomes (`expected/fixture.json`) and rewrites them, and `status.py` writes the functional-status
