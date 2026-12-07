@@ -506,6 +506,212 @@ def test_recorded_json_scalar_replays_as_the_same_upstream_value(
         assert (type(received), received) == (type(body), body)
 
 
+def test_local_derivation_can_read_a_frozen_held_surface_without_authorizing_contact(
+    tmp_path, monkeypatch, capsys
+):
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        source_name = "recorded/ssis-sparql/held.json"
+        source_path = root / source_name
+        source_path.parent.mkdir(parents=True)
+        source = json.loads((root / "recorded/evs/untouched.json").read_bytes())
+        source["request"] = {"surface": "ssis-sparql", "method": "GET", "path": "/held"}
+        source_path.write_text(json.dumps(source))
+        manifest = root / "manifest.yaml"
+        section = yaml.safe_load(manifest.read_text())
+        section["record"]["requests"].append(
+            {"fixture": source_name, "surface": "ssis-sparql", "path": "/held"}
+        )
+        section["record"]["derived"] = [
+            {
+                "fixture": "crafted/new/held.json",
+                "from": source_name,
+                "path": "/derived",
+                "requirement": "OP-S01",
+            }
+        ]
+        section["record"]["frozen"] = {source_name: "retained held input; never fetch"}
+        manifest.write_text(yaml.safe_dump(section))
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch, root, policy, "--surface", "evs", "--request", "crafted/new/held.json"
+            )
+            == 0
+        ), capsys.readouterr().err
+        after = saved(root)
+        assert {
+            name: raw for name, raw in after.items() if name != "crafted/new/held.json"
+        } == before
+        assert json.loads(after["crafted/new/held.json"])["response"] == source["response"]
+        assert receiver.contacts == 0 and receiver.requests == []
+
+
+def test_inputs_changed_after_preflight_are_not_recorded_or_reset(tmp_path, monkeypatch, capsys):
+    from nci_sip_acceptance import record_selection  # noqa: PLC0415 - intervening external edit.
+
+    original = record_selection.execute
+    changed = b"external editor's bytes, not the recorder's"
+
+    def external_edit(selected):
+        (selected.root / "recorded/evs/untouched.json").write_bytes(changed)
+        return original(selected)
+
+    monkeypatch.setattr(record_selection, "execute", external_edit)
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/selected.json",
+            )
+            == REFUSED_EXIT
+        )
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert saved(root) == before | {"recorded/evs/untouched.json": changed}
+        assert "inputs changed after preflight" in capsys.readouterr().err
+
+
+def test_named_historical_forms_are_exactly_the_frozen_inventory():
+    section = yaml.safe_load((record.FIXTURES / "manifest.yaml").read_text())["record"]
+    assert set(section["frozen"]) == {
+        "recorded/ssis-sparql/data-elements-c2991-descendants.json",
+        "recorded/ssis-sparql/data-elements-c2991.json",
+        "recorded/ssis-sparql/values-c2991.json",
+        "recorded/ssis-sparql/data-elements-statuses-c2991-descendants.json",
+        "recorded/ssis-sparql/data-elements-statuses-c2991.json",
+        "recorded/ssis-sparql/data-elements-roles-c2991.json",
+        "recorded/ssis-sparql/data-elements-roles-c2991-descendants.json",
+        "recorded/ssis-sparql/data-elements-statuses-c25332-descendants.json",
+        "recorded/ssis-sparql/data-elements-roles-c25332-descendants.json",
+        "recorded/ssis-sparql/query-refused.json",
+        "recorded/ssis-sparql/graph-identities-direct.json",
+        "recorded/ssis-sparql/graph-identities.json",
+        "recorded/ssis/graph-names.json",
+        "recorded/ssis/graph-names-html.json",
+        "recorded/ssis/graph-names-without-limit.json",
+        "recorded/ssis/data-elements-of-dec-2226947.json",
+        "recorded/ssis/data-elements-without-dec.json",
+        "recorded/ssis/data-elements-of-object-class-c25190.json",
+    }
+
+
+@pytest.mark.parametrize(
+    "path,value,reason",
+    [
+        (("record", "frozen"), [], "input mapping"),
+        (("record", "frozen"), {"missing.json": "unknown"}, "unknown frozen request"),
+        (("record", "frozen"), {"recorded/evs/untouched.json": ""}, "input text"),
+        (("record", "requests"), {}, "input rows"),
+        (("record", "samples"), [7], "sample declarations"),
+        (("record", "samples"), ["/not-a-concept"], "concept sample path"),
+        (("record", "requests", 0, "path"), "https://wrong.example/selected", "request path"),
+        (("record", "requests", 0, "status"), 99, "expected recording HTTP status"),
+        (("record", "derived"), [{"fixture": "crafted/local.json"}], "incomplete derived request"),
+        (
+            ("record", "derived"),
+            [
+                {
+                    "fixture": "crafted/local.json",
+                    "from": "missing.json",
+                    "path": "/derived",
+                    "requirement": "OP-E06",
+                }
+            ],
+            "source declaration",
+        ),
+        (
+            ("record", "derived"),
+            [
+                {
+                    "fixture": "crafted/local.json",
+                    "from": "recorded/evs/selected.json",
+                    "path": "/derived",
+                    "requirement": "OP-E06",
+                }
+            ],
+            "dependent derived output",
+        ),
+    ],
+)
+def test_invalid_complete_plan_declarations_refuse_before_contact(
+    tmp_path, monkeypatch, capsys, path, value, reason
+):
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        manifest = root / "manifest.yaml"
+        section = yaml.safe_load(manifest.read_text())
+        node = section
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = value
+        manifest.write_text(yaml.safe_dump(section))
+        before = saved(root)
+        assert (
+            invoke(
+                monkeypatch,
+                root,
+                policy,
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/selected.json",
+            )
+            == REFUSED_EXIT
+        )
+        assert reason in capsys.readouterr().err
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert saved(root) == before
+
+
+@pytest.mark.parametrize(
+    "selection,reason",
+    [
+        (("--surface", "unknown", "--request", "recorded/evs/selected.json"), "unknown surface"),
+        (
+            ("--surface", "evs", "--surface", "evs", "--request", "recorded/evs/selected.json"),
+            "duplicate surface",
+        ),
+        (
+            (
+                "--surface",
+                "evs",
+                "--request",
+                "recorded/evs/selected.json",
+                "--request",
+                "recorded/evs/selected.json",
+            ),
+            "duplicate request",
+        ),
+        (("--surface", "evs", "--request", "manifest.yaml"), "no declared crafted digest"),
+    ],
+)
+def test_selection_shape_errors_do_not_acquire_a_recorder(
+    tmp_path, monkeypatch, capsys, selection, reason
+):
+    with WireReceiver() as receiver:
+        root = tmp_path / "fixtures"
+        root.mkdir()
+        policy = inputs(root, receiver.origin)
+        before = saved(root)
+        assert invoke(monkeypatch, root, policy, *selection) == REFUSED_EXIT
+        assert reason in capsys.readouterr().err
+        assert receiver.contacts == 0 and receiver.requests == []
+        assert saved(root) == before
+
+
 @pytest.mark.parametrize(
     "limit,paths",
     [

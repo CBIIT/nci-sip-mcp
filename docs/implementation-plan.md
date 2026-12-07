@@ -456,7 +456,8 @@ acceptance/
     client.py               connect over stdio or streamable HTTP; tools/list, tools/call
     fixture_server.py       serves fixtures by (surface, method, path, params, headers, body), active scenarios first, with a request log endpoint
     concepts.py             composes EVS concept answers from one recording per concept (§9.6)
-    record.py               inventories historical recordings; `pdm run acceptance-record` refuses until #449
+    record.py               inventories historical recordings and exposes selected recorder arguments
+    record_selection.py     preflights selected grants/inputs and stages selected outputs under the shared budget
     craft.py                crafts, in memory, the scenario fixtures EVS does not produce on demand (`pdm run acceptance-craft` records their digest)
     register.py             writes the register of request forms from the manifest (`pdm run acceptance-register`)
     tools.py                direct tool dispatch and result decoding
@@ -504,10 +505,10 @@ Because the suite and the tools are written by the same hands, two rules keep th
 
 The fixtures use the request forms of the platform operations (their `OP-` ids), release-pinned; the generated register (`acceptance/request-forms/`) gives each form's operation and rationale, including where the inventory's form and EVS differ. Where EVS does not yet answer the form a requirement prescribes, the ordinary fixture is crafted to the requirement and names it, and the live run shows the gap. Two kinds of request are answered whatever their form:
 
-- **EVS concepts.** One recording per concept answers every projection and relation list of that concept, and every batch is composed from the recordings of the concepts it names, through declared rules (`concepts.py`): project by `include` (the include-to-key table in the manifest; EVS's `include` is a clean key projection, verified 2 October 2026), select by `list` (each code once, unknown codes left out, in no particular order, since EVS keeps none), and one relation list on its own. `record.py` retains the historical inventory; live recording and comparison are disabled until #449.
+- **EVS concepts.** One recording per concept answers every projection and relation list of that concept, and every batch is composed from the recordings of the concepts it names, through declared rules (`concepts.py`): project by `include` (the include-to-key table in the manifest; EVS's `include` is a clean key projection, verified 2 October 2026), select by `list` (each code once, unknown codes left out, in no particular order, since EVS keeps none), and one relation list on its own. `record.py` retains the historical inventory; `record_selection.py` supports separately approved selected recording and applicable comparisons.
 - **Ignored parameters.** A parameter the service is shown to ignore is declared with its evidence and left out of the match.
 
-Historical recordings contain only public content; the fixture loader refuses a recording whose request carries a licence key. The recorder is disabled until selected recording is delivered in #449.
+Historical recordings contain only public content; the fixture loader refuses a recording whose request carries a licence key. Selected recording uses managed environments, finite grants and the shared budget; implementing selection authorizes no run. The [recording guide](../acceptance/fixtures/README.md#selected-recording) names frozen inputs, dependent outputs and publication limits.
 
 ---
 

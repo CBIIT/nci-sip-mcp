@@ -38,13 +38,78 @@ An issue in flight may add an individually selected read-only recording under th
 The issue plan states how the response is captured and checked; the file preserves the real
 response unaltered, its actual `recorded_on` date and its manifest entry. Existing recordings
 and derivation inputs are preserved, not refreshed. Historical origins grant no execution
-permission. Every bulk `pdm run acceptance-record` invocation still refuses before contact or
-fixture changes until [#449](https://github.com/CBIIT/nci-sip-mcp/issues/449).
+permission. `pdm run acceptance-record` implements explicit selection, not permission for a run.
+An approved plan must name every selected recording and local output, including any overwrite;
+unselected bulk recording is refused.
 
 After a change to `craft.py`, run `pdm run acceptance-craft` and
 `pdm run acceptance-register`: the self-tests check that the crafted digest and register are
 current. A refresh or re-pin needs separate approval. The fixture-set version stays independent
 of the suite's.
+
+### Selected recording
+
+```text
+P1 environment + content surfaces + output names → P2 complete local preflight
+  → P3 supervised budget / monthly pin / selected fetches / applicable samples
+  → P4 staged records and selected derivations → P5 per-file publication
+Local link: P2/P4 may read frozen inputs; that never adds a P3 fetch.
+```
+
+At P1, use the reviewed `environments.yaml` environment and finite forms in `request-policy.yaml`.
+Current executable permission covers only the declared anonymous EVS REST/FHIR GET forms.
+Configured credentials, proxies, unknown/duplicate selections, undeclared forms and forbidden
+surfaces refuse before contact. Surface selection limits content fetches; explicitly selected
+local derivations can read retained sources from held surfaces.
+
+The following is an **example after a separate owner-approved recording decision**, not
+authorization to execute it:
+
+```bash
+NCI_SIP_ACCEPTANCE_ENVIRONMENT=evs-only pdm run acceptance-record --surface evs --request recorded/evs/concepts/C4817.json
+```
+
+Repeat `--surface` and `--request` for each selected surface and exact manifest fixture name.
+`--fixtures DIR` selects an owned fixture directory. There is no implicit all selector or origin
+override. `--help` reads no manifest and makes no request.
+
+At P2, the complete plan validates retained files, fixture usability, leftover files, derivation
+declarations, applicable sample coverage and shared-budget capacity before acquisition.
+`record.frozen` names retained forms and reasons; the generated request register displays them.
+The seven C2991 SPARQL forms, two C25332 closure expansions, refused/direct/unbounded identity
+forms and six historical production-configured REST-facade forms are frozen. The EVS C2991
+concept and two exact C25332 controls are not those frozen expansion forms.
+
+At P3, live EVS work first uses existing latest-monthly discovery and requires its pin to equal
+`evs.release`. A failed pin stops content; the recorder never re-pins or falls back to a different
+channel. Discovery, selected fetches and only samples involving selected concept recordings
+spend the same `Limits` budget. The collector is serial. Content fetches have one attempt; the
+existing resolver may retry within the shared allowance. No redirects are followed. An error
+response that fills the provider's 4096-byte prefix is refused as potentially incomplete.
+
+At P4, new recordings keep the actual UTC `recorded_on`, reviewed origin, request and response.
+`raw_body` is base64 of complete returned body bytes. `response.body` uses the existing fixture
+codec, preserving JSON scalar string/null text for replay. Framing and Set-Cookie headers are
+not persisted. No licence key or credential is recorded.
+
+Select a dependent disk fixture with another `--request crafted/...json` when its source is
+selected. To update an affected in-memory crafted digest, explicitly select
+`--request manifest.yaml`; otherwise a changed digest refuses publication. A local derivation
+keeps its source response and `derived_from`, using only its declared request/requirement.
+Unselected and frozen files keep their original bytes and dates. Request-register views and
+upstream documents are not automatic recorder outputs; regenerate them separately after the
+approved capture and review.
+
+At P5, an exclusive fixture-directory lock prevents competing recorders, and input changes
+after preflight stop publication. Validation/fetch/interruption failures publish nothing.
+Selected files are staged and validated first; each replacement is atomic on that filesystem.
+Several replacements are **not a cross-file transaction**: a publication I/O failure may leave
+partial changes, which must be reviewed before retrying.
+
+Pin cadence: check the served pin monthly; propose a move when recording needs a newer monthly
+release, at a quarterly checkpoint, or before withdrawal, whichever comes first. Each move needs
+its own approved source/retention/expected-outcome plan; this command changes no release pin.
+Size that run from its actual selected requests and response evidence, not the old bulk inventory.
 
 ## Request forms
 
@@ -76,9 +141,9 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   does not name, its request body, and the basic authentication the contract requires. Their
   content evidence is fixture-only. The current suite does not mark these content tests
   live-capable, so its combined PASS table is not live verification; see the
-  [validation evidence](../../docs/benchmark.md). Credentials do not enable the disabled recorder;
+  [validation evidence](../../docs/benchmark.md). Credentials do not grant recording permission;
   single issue-selected recordings follow the owner-approved exception above, while any
-  protected recording still needs separate approval and the bulk recorder remains disabled.
+  protected recording still needs separate approval and remains outside the recorder's current grants.
 
 On 2 December 2026 a collaborator's MCP run recorded five staging CDE Match, five vmMatch
 and two Form API OK observations; its server version and credential identity are unknown,

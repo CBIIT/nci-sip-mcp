@@ -161,6 +161,27 @@ scenarios:
     HTML body
 
 record:
+  # Historical retention only, never transport permission. Local derivations may read these
+  # bytes; selected recording never fetches or rewrites them.
+  frozen:
+    recorded/ssis-sparql/data-elements-c2991-descendants.json: Historical broad closure and capped rows; no work bound.
+    recorded/ssis-sparql/data-elements-c2991.json: Historical 1001-row cap with duplicate public IDs; not a complete distinct result.
+    recorded/ssis-sparql/values-c2991.json: Historical C2991 evidence retained with its capped companion queries.
+    recorded/ssis-sparql/data-elements-statuses-c2991-descendants.json: Historical broad closure and capped rows; no work bound.
+    recorded/ssis-sparql/data-elements-statuses-c2991.json: Historical capped C2991 evidence; not a refresh target.
+    recorded/ssis-sparql/data-elements-roles-c2991.json: Historical capped C2991 evidence; not a refresh target.
+    recorded/ssis-sparql/data-elements-roles-c2991-descendants.json: Historical broad closure and capped rows; no work bound.
+    recorded/ssis-sparql/data-elements-statuses-c25332-descendants.json: Unrestricted-depth closure; output LIMIT is not a work bound.
+    recorded/ssis-sparql/data-elements-roles-c25332-descendants.json: Unrestricted-depth closure; output LIMIT is not a work bound.
+    recorded/ssis-sparql/query-refused.json: Historical refused transitive query; never replay as a recording plan.
+    recorded/ssis-sparql/graph-identities-direct.json: Historical refused direct SPARQL body; never replay as a recording plan.
+    recorded/ssis-sparql/graph-identities.json: Historical identity query without LIMIT; bounded identity evidence is separately crafted.
+    recorded/ssis/graph-names.json: Historical production-configured REST facade; source provenance grants no permission.
+    recorded/ssis/graph-names-html.json: Historical production-configured REST facade and HTML response; retain unchanged.
+    recorded/ssis/graph-names-without-limit.json: Historical production-configured REST facade without a work limit.
+    recorded/ssis/data-elements-of-dec-2226947.json: Historical production-configured REST facade; source provenance grants no permission.
+    recorded/ssis/data-elements-without-dec.json: Historical production-configured REST facade masked response; retain unchanged.
+    recorded/ssis/data-elements-of-object-class-c25190.json: Historical production-configured REST facade with a silent row cap.
   requests:
     # Release resolution: the listing, and the one-row query per channel (implementation plan §3.3).
     - fixture: recorded/evs/version.json

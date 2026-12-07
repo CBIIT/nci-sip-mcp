@@ -1,4 +1,4 @@
-"""The disabled recorder leaves live targets and historical fixtures untouched."""
+"""Unselected recorder invocations leave live targets and historical fixtures untouched."""
 
 import json
 import subprocess
@@ -72,7 +72,7 @@ def tree(directory):
     }
 
 
-@pytest.mark.parametrize("invocation", ["default", "fixtures", "help"])
+@pytest.mark.parametrize("invocation", ["default", "fixtures"])
 def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path, invocation):
     with ExitStack() as stack:
         receiver = None
@@ -87,11 +87,10 @@ def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path, invo
             write_manifest(tmp_path, section)
             write(tmp_path, {"recorded/evs/preserved.json": {"recorded_on": "2026-10-02"}})
         directory = FIXTURES if invocation == "default" else tmp_path
-        before = tree(directory) if invocation != "help" else None
+        before = tree(directory)
         arguments = {
             "default": [],
             "fixtures": ["--fixtures", str(tmp_path)],
-            "help": ["--help"],
         }[invocation]
         result = subprocess.run(  # noqa: S603 - fixed CLI, owned fixture directory and loopback.
             [sys.executable, "-m", "nci_sip_acceptance.record", *arguments],
@@ -102,11 +101,21 @@ def test_recorder_cli_refuses_without_contacts_or_fixture_changes(tmp_path, invo
         )
         assert result.returncode == REFUSED_EXIT, result.stdout + result.stderr
         assert result.stdout == ""
-        assert result.stderr == (
-            "Fixture recording is disabled until selected recording is implemented (#449). "
-            "Use existing fixtures; local crafting: pdm run acceptance-craft.\n"
-        )
+        assert result.stderr == ("Recording failed: explicit request selection is required.\n")
         if receiver is not None:
             assert receiver.contacts == 0 and receiver.requests == []
-        if before is not None:
-            assert tree(directory) == before
+        assert tree(directory) == before
+
+
+def test_recorder_help_describes_selection_without_recording():
+    result = subprocess.run(
+        [sys.executable, "-m", "nci_sip_acceptance.record", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--surface" in result.stdout and "--request" in result.stdout
+    assert "separate owner decision" in result.stdout
+    assert result.stderr == ""
