@@ -348,8 +348,10 @@ class DocumentationWorkflowTest(unittest.TestCase):
                 "install",
             ),
             "Run browser journeys": (
-                "npm run test:browser --prefix docs/site-assets -- "
-                "--global-timeout=90000 --reporter=list,junit",
+                (
+                    "npm run test:browser --prefix docs/site-assets -- "
+                    "--global-timeout=90000 --reporter=list,junit"
+                ),
                 "test",
             ),
         }

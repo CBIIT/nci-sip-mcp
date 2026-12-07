@@ -216,41 +216,57 @@ class PackageTests(unittest.TestCase):
         }
         paragraphs = (
             "# Shared SI query dependencies",
-            "Generated from [ssis-queries.yaml](ssis-queries.yaml) by "
-            "`pdm run python scripts/upstream_requirements.py`; never edit the table by hand.",
-            "The [team response relayed on 8 October 2026](team-responses-2026-10-08.md) "
-            "states maintenance mode and no funding for new API development or maintenance. "
-            "This is an attributed dated report, not an independently verified current status.",
-            "Risk-record owner: **Risk steward**. EVS SPARQL and caDSR APIs are published "
-            "candidate alternatives, not implemented or equivalent fallbacks. "
-            "A missing upstream capability stays visible.",
-            "Transport: `{'method': 'POST'}`. Coverage: all fixture families. "
-            "Caller error fallback: `upstream_unavailable`.",
-            "Run `pdm run python -m scripts.ssis_contracts` to attempt all registered families. "
-            "Each is reported; any structural or transport failure exits nonzero. The checker "
-            "validates SELECT variables, bindings, term shapes, identifiers and row bounds. "
-            "Valid empty content results and content/count/release "
-            "changes pass; graph identities require both known graphs. "
-            "Closure aggregates require one nonnegative integer literal, not admission "
-            "under the tool's separate join-work bound. "
-            "This is platform conformance, "
-            "not a new MCP acceptance requirement.",
-            "| Family / live check ID | Client operation | Consumers | Requirements | Evidence |\n"
-            "|---|---|---|---|---|\n"
-            "| `fixture-family` | `fixture_operation` | first_tool, second_tool | X-1, X-2 | "
-            "[crafted/fixture.json](../../acceptance/fixtures/crafted/fixture.json) |",
-            "The bounded identity request is crafted from "
-            "recorded evidence, not a new live recording. Element queries have new live "
-            "recordings with complete role tuples; value public-ID projections are crafted "
-            "in memory from historical captures and are not complete current answers. "
-            "Closure counters are crafted policy-boundary responses, not measured historical "
-            "graph sizes. "
-            "Identifier and remaining-budget "
-            "LIMIT instances are parameters of these families. Historical REST façade, "
-            "unbounded identity and values-by-public-id forms in the "
-            "[request history](../../acceptance/request-forms/ssis.md) are inactive. "
-            "The checker calls only anonymous Shared SI; it does not join EVS or caDSR "
-            "or substitute their results when Shared SI fails.",
+            (
+                "Generated from [ssis-queries.yaml](ssis-queries.yaml) by "
+                "`pdm run python scripts/upstream_requirements.py`; never edit the table by hand."
+            ),
+            (
+                "The [team response relayed on 8 October 2026](team-responses-2026-10-08.md) "
+                "states maintenance mode and no funding for new API development or maintenance. "
+                "This is an attributed dated report, not an independently verified current status."
+            ),
+            (
+                "Risk-record owner: **Risk steward**. EVS SPARQL and caDSR APIs are published "
+                "candidate alternatives, not implemented or equivalent fallbacks. "
+                "A missing upstream capability stays visible."
+            ),
+            (
+                "Transport: `{'method': 'POST'}`. Coverage: all fixture families. "
+                "Caller error fallback: `upstream_unavailable`."
+            ),
+            (
+                "Run `pdm run python -m scripts.ssis_contracts` to attempt all registered "
+                "families. "
+                "Each is reported; any structural or transport failure exits nonzero. The checker "
+                "validates SELECT variables, bindings, term shapes, identifiers and row bounds. "
+                "Valid empty content results and content/count/release "
+                "changes pass; graph identities require both known graphs. "
+                "Closure aggregates require one nonnegative integer literal, not admission "
+                "under the tool's separate join-work bound. "
+                "This is platform conformance, "
+                "not a new MCP acceptance requirement."
+            ),
+            (
+                "| Family / live check ID | Client operation | Consumers | Requirements | "
+                "Evidence |\n"
+                "|---|---|---|---|---|\n"
+                "| `fixture-family` | `fixture_operation` | first_tool, second_tool | X-1, X-2 | "
+                "[crafted/fixture.json](../../acceptance/fixtures/crafted/fixture.json) |"
+            ),
+            (
+                "The bounded identity request is crafted from "
+                "recorded evidence, not a new live recording. Element queries have new live "
+                "recordings with complete role tuples; value public-ID projections are crafted "
+                "in memory from historical captures and are not complete current answers. "
+                "Closure counters are crafted policy-boundary responses, not measured historical "
+                "graph sizes. "
+                "Identifier and remaining-budget "
+                "LIMIT instances are parameters of these families. Historical REST façade, "
+                "unbounded identity and values-by-public-id forms in the "
+                "[request history](../../acceptance/request-forms/ssis.md) are inactive. "
+                "The checker calls only anonymous Shared SI; it does not join EVS or caDSR "
+                "or substitute their results when Shared SI fails."
+            ),
         )
         expected = "\n\n".join(paragraphs)
         with tempfile.TemporaryDirectory() as directory:

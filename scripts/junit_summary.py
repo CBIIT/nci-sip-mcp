@@ -25,8 +25,10 @@ def render(path: Path, title: str) -> str:
         "",
         "| Total | Passed | Failed | Errors | Skipped |",
         "| --- | --- | --- | --- | --- |",
-        f"| {len(cases)} | {counts['passed']} | {counts['failure']} | "
-        f"{counts['error']} | {counts['skipped']} |",
+        (
+            f"| {len(cases)} | {counts['passed']} | {counts['failure']} | "
+            f"{counts['error']} | {counts['skipped']} |"
+        ),
         "",
     ]
     failures = []

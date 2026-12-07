@@ -64,8 +64,10 @@ class ReadPortTest(ServerFixture):
             (result["code"], result["message"]),
             (
                 "capability_unavailable",
-                "Run index-rebuild with this build id, then index-activate, "
-                "to enable field search.",
+                (
+                    "Run index-rebuild with this build id, then index-activate, "
+                    "to enable field search."
+                ),
             ),
         )
         self.assertNotIn("details", result)

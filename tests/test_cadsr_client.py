@@ -57,8 +57,10 @@ class ExportListingTest(unittest.TestCase):
     def test_reordered_and_padded_columns_keep_the_distribution_date(self):
         for listing in (
             '<pre>116M  2026-07-01   22:19  <a href="releasedCDEsXML-OD.zip">x</a>\n</pre>',
-            "<table><tr>\n<td>2026-07-01 22:19</td><td>116M</td>\n"
-            '<td><a href="releasedCDEsXML-OD.zip">x</a></td></tr></table>',
+            (
+                "<table><tr>\n<td>2026-07-01 22:19</td><td>116M</td>\n"
+                '<td><a href="releasedCDEsXML-OD.zip">x</a></td></tr></table>'
+            ),
         ):
             with self.subTest(listing=listing):
                 self.assertEqual(export_state(listing).generated_at, "2026-07-01T22:19")

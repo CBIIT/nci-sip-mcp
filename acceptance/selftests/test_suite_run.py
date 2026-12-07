@@ -428,13 +428,15 @@ def test_without_a_prepare_command_a_test_that_needs_it_is_not_run(suite):
             "failed",
         ),
         (
-            "import os, urllib.error, urllib.request\n"
-            "url = os.environ['NCI_SIP_EVS_BASE_URL'] + '/api/v1/metadata/terminologies'\n"
-            "try:\n"
-            "    with urllib.request.urlopen(url): pass\n"
-            "except urllib.error.HTTPError as error:\n"
-            "    with error: pass\n"
-            "except OSError: pass\n",
+            (
+                "import os, urllib.error, urllib.request\n"
+                "url = os.environ['NCI_SIP_EVS_BASE_URL'] + '/api/v1/metadata/terminologies'\n"
+                "try:\n"
+                "    with urllib.request.urlopen(url): pass\n"
+                "except urllib.error.HTTPError as error:\n"
+                "    with error: pass\n"
+                "except OSError: pass\n"
+            ),
             "*upstream requests without a fixture while preparing*",
             "no_fixture",
         ),

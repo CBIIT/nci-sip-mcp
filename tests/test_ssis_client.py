@@ -68,8 +68,10 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
             (False, "VALUES ?concept { ncit:C17357 }"),
             (
                 True,
-                "GRAPH <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf> "
-                "{ ?concept rdfs:subClassOf* ncit:C17357 . }",
+                (
+                    "GRAPH <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf> "
+                    "{ ?concept rdfs:subClassOf* ncit:C17357 . }"
+                ),
             ),
         ):
             for method, template in (

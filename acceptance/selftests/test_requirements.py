@@ -251,14 +251,18 @@ def test_a_tool_row_states_its_identifier_forms_and_free_text():
                     },
                 }
             },
-            " `query`: at most 123 Unicode code points. Why: Search phrase budget."
-            " `entities[].permissibleValues[]`: at most 456 Unicode code points."
-            " Why: Individual values \\| not lists. Reassess body work.",
+            (
+                " `query`: at most 123 Unicode code points. Why: Search phrase budget."
+                " `entities[].permissibleValues[]`: at most 456 Unicode code points."
+                " Why: Individual values \\| not lists. Reassess body work."
+            ),
         ),
         (
             {"encoded_target": {"maximumBytes": 6789, "why": "Remeasure URL capacity."}},
-            " Encoded request target (path and query): at most 6789 bytes."
-            " Why: Remeasure URL capacity.",
+            (
+                " Encoded request target (path and query): at most 6789 bytes."
+                " Why: Remeasure URL capacity."
+            ),
         ),
         (
             {"lexical_tokens": {"maximum": 23, "why": "Reassess FTS cost."}},

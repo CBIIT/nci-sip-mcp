@@ -84,19 +84,28 @@ def create_fts(conn: sqlite3.Connection, build_id: str) -> None:
 
 def create_schema(conn: sqlite3.Connection) -> None:
     statements = (
-        "CREATE TABLE manifests (build_id TEXT PRIMARY KEY, payload TEXT NOT NULL, "
-        "active INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'complete', "
-        "CHECK (active = 0 OR state = 'complete'))",
+        (
+            "CREATE TABLE manifests (build_id TEXT PRIMARY KEY, payload TEXT NOT NULL, "
+            "active INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'complete', "
+            "CHECK (active = 0 OR state = 'complete'))"
+        ),
         "CREATE UNIQUE INDEX manifests_single_active ON manifests(active) WHERE active = 1",
-        "CREATE TABLE concepts (build_id TEXT NOT NULL, code TEXT NOT NULL, "
-        "payload TEXT NOT NULL, name_key TEXT NOT NULL, status TEXT, PRIMARY KEY (build_id, code))",
+        (
+            "CREATE TABLE concepts (build_id TEXT NOT NULL, code TEXT NOT NULL, "
+            "payload TEXT NOT NULL, name_key TEXT NOT NULL, status TEXT, "
+            "PRIMARY KEY (build_id, code))"
+        ),
         "CREATE INDEX concepts_name ON concepts(build_id, name_key)",
         "CREATE INDEX concepts_status ON concepts(build_id, status, code)",
-        "CREATE TABLE fields (id INTEGER PRIMARY KEY, build_id TEXT NOT NULL, "
-        "code TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, position INTEGER NOT NULL)",
+        (
+            "CREATE TABLE fields (id INTEGER PRIMARY KEY, build_id TEXT NOT NULL, "
+            "code TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, position INTEGER NOT NULL)"
+        ),
         "CREATE INDEX fields_concept ON fields(build_id, code)",
-        "CREATE TABLE concept_vectors (build_id TEXT NOT NULL, code TEXT NOT NULL, "
-        "kinds BLOB NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (build_id, code))",
+        (
+            "CREATE TABLE concept_vectors (build_id TEXT NOT NULL, code TEXT NOT NULL, "
+            "kinds BLOB NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (build_id, code))"
+        ),
         "CREATE INDEX concept_vectors_scan ON concept_vectors(build_id)",
     )
     for statement in statements:

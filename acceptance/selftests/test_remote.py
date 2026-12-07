@@ -706,8 +706,10 @@ def test_the_operator_is_warned_when_the_fixture_server_listens_on_every_address
         warned, told, quiet = (announcement(t, upstream) for t in (anywhere, named, local))
 
     assert [line for line in warned if line.startswith("warning:")] == [
-        "warning: the fixture server listens on every address but the URLs name "
-        f"{upstream.url}; if the server under test runs elsewhere, set "
-        "NCI_SIP_ACCEPTANCE_FIXTURE_URL"
+        (
+            "warning: the fixture server listens on every address but the URLs name "
+            f"{upstream.url}; if the server under test runs elsewhere, set "
+            "NCI_SIP_ACCEPTANCE_FIXTURE_URL"
+        )
     ]
     assert not [line for line in told + quiet if line.startswith("warning:")]

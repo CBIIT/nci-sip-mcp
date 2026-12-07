@@ -1,6 +1,9 @@
 """The project gates in scripts/validation report what they are meant to, and nothing else."""
 
 import io
+import json
+import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -19,6 +22,51 @@ class GateTestCase(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(textwrap.dedent(source), encoding="utf-8")
         return path
+
+
+class CollectionConcatGateTest(unittest.TestCase):
+    def lint(self, source, filename):
+        return subprocess.run(  # noqa: S603 - locked Ruff with tracked config and stdin-only input
+            [
+                sys.executable,
+                "-m",
+                "ruff",
+                "check",
+                "--config",
+                str(Path(__file__).resolve().parents[1] / "pyproject.toml"),
+                "--stdin-filename",
+                filename,
+                "--output-format",
+                "json",
+                "-",
+            ],
+            input=source,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+
+    def test_collection_concatenation_requires_explicit_grouping(self):
+        source = 'values = [\n    "first"\n    "second",\n]\n'
+        source += 'pair = (\n    "first"\n    "second",\n)\n'
+        source += 'unique = {\n    "first"\n    "second",\n}\n'
+        for filename in (
+            "src/collection.py",
+            "scripts/collection.py",
+            "acceptance/selftests/test_x.py",
+        ):
+            with self.subTest(filename=filename):
+                result = self.lint(source, filename)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(
+                    [(row["code"], row["location"]["row"]) for row in json.loads(result.stdout)],
+                    [("ISC004", 2), ("ISC004", 6), ("ISC004", 10)],
+                )
+                allowed = self.lint(
+                    source.replace('"first"\n    "second"', '("first" "second")'), filename
+                )
+                self.assertEqual((allowed.returncode, json.loads(allowed.stdout)), (0, []))
 
 
 class ComplexityGateTest(GateTestCase):
@@ -196,8 +244,10 @@ class TestQualityGateTest(GateTestCase):
         self.assertEqual(
             self.findings("assert callable(compute)"),
             [
-                "test_it only asserts that something is callable; "
-                "assert the result or the effect as well"
+                (
+                    "test_it only asserts that something is callable; "
+                    "assert the result or the effect as well"
+                )
             ],
         )
 

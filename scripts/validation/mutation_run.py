@@ -516,8 +516,10 @@ def run_domain(
     args = [
         sys.executable,
         "-c",
-        f"import sys; sys.path.insert(0, {str(work)!r}); "
-        "import pytest; raise SystemExit(pytest.main(sys.argv[1:]))",
+        (
+            f"import sys; sys.path.insert(0, {str(work)!r}); "
+            "import pytest; raise SystemExit(pytest.main(sys.argv[1:]))"
+        ),
         "-p",
         "_mutation_evidence",
         "-n",

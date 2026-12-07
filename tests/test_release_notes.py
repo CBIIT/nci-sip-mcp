@@ -946,8 +946,10 @@ class RecoveryTest(unittest.TestCase):
             (result.returncode, result.stderr),
             (
                 1,
-                "release notes: could not tell whether v0.2.0 has a release in example/scratch;"
-                " nothing was created\n",
+                (
+                    "release notes: could not tell whether v0.2.0 has a release in example/scratch;"
+                    " nothing was created\n"
+                ),
             ),
         )
         self.assertNotIn(["release", "create"], [c["argv"][:2] for c in project.gh_calls()])
@@ -1243,8 +1245,10 @@ class PublishTest(unittest.TestCase):
             (result.returncode, result.stderr),
             (
                 1,
-                "release notes: could not read a valid release record of v0.2.0 in "
-                "example/scratch\n",
+                (
+                    "release notes: could not read a valid release record of v0.2.0 in "
+                    "example/scratch\n"
+                ),
             ),
         )
         self.assertEqual([c[1] for c in self.release_calls(project)], ["view"])
@@ -1287,8 +1291,10 @@ class PublishTest(unittest.TestCase):
             (result.returncode, result.stderr),
             (
                 1,
-                "release notes: could not read a valid release record of v0.2.0 in "
-                "example/scratch\n",
+                (
+                    "release notes: could not read a valid release record of v0.2.0 in "
+                    "example/scratch\n"
+                ),
             ),
         )
         self.assertEqual([c[1] for c in self.release_calls(project)], ["view"])
@@ -1311,8 +1317,10 @@ class PublishTest(unittest.TestCase):
             (result.returncode, result.stderr),
             (
                 1,
-                "release notes: gh release edit failed: HTTP 502; v0.2.0 may still have been "
-                "published: check `gh release view v0.2.0` against the tag commit and digest\n",
+                (
+                    "release notes: gh release edit failed: HTTP 502; v0.2.0 may still have been "
+                    "published: check `gh release view v0.2.0` against the tag commit and digest\n"
+                ),
             ),
         )
         self.assertEqual([c[1] for c in self.release_calls(project)], ["view", "download", "edit"])
