@@ -4,11 +4,11 @@ JSON API requests carry `Accept: application/json`; explicit export text request
 Both carry the correlation identifier of the call in progress (M7.1). A 5xx, a 429 and connection
 failures other than TLS certificate verification failures are retried with jittered backoff; a
 429 waits the time the platform names, and no other 4xx is retried. Every entered attempt is
-counted, reported in the error and handed to the request-log hook. A response is classified before
-it is returned: a failure masked as a success is an `upstream_unavailable` error
+counted in the completion audit and reported through structured diagnostics. A response is
+classified before it is returned: a failure masked as a success is an `upstream_unavailable` error
 (`upstream.parse_upstream_json`).
 A credential is sent only to the platform the client was made for, and appears in no log record,
-hook record, error message or error detail (A7.5).
+error message or error detail (A7.5).
 HTTP protocol and transport failures use server-owned wording, never upstream exception text.
 Every 3xx is refused without following Location or retrying, so one response cannot dispatch
 unaccounted redirect hops or reuse an earlier hop's timeout.
