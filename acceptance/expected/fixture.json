@@ -44,6 +44,7 @@
   "tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[permissibleValues]": "passed",
   "tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[referenceDocuments]": "passed",
   "tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[valueDomain]": "passed",
+  "tests/test_cadsr.py::test_each_value_meaning_match_names_its_exact_input_value": "passed",
   "tests/test_cadsr.py::test_html_where_json_was_asked_for_is_an_upstream_error": "passed",
   "tests/test_cadsr.py::test_latest_version_can_be_retired_or_draft": "passed",
   "tests/test_cadsr.py::test_live_component_citations_match_the_explicit_api_version": "passed",

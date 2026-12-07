@@ -392,6 +392,7 @@
     tests/test_cadsr.py::test_at_most_match_limit_matches_come_for_an_entity: Each entity returns no more than its requested match limit.
     tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout: Both matching operations report a timeout when the fixture response exceeds the matching timeout.
     tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule: Value-meaning candidates retain source order, rules, item types and concepts, omitting unavailable crosswalks and unsupplied scores.
+    tests/test_cadsr.py::test_each_value_meaning_match_names_its_exact_input_value: Each match identifies its exact input value, without assigning an unmatched input to another group's candidates.
     tests/test_cadsr.py::test_a_successful_no_match_group_preserves_the_other_values_matches: Recorded candidates survive beside an owner-observed successful zero-match group; an all-unmatched call returns empty matches with provenance.
     tests/test_cadsr.py::test_more_values_than_the_tool_takes_is_an_invalid_request: A value list above the supported maximum is rejected.
     tests/test_cadsr.py::test_a_match_with_no_concept_has_none_never_null: A candidate without a source concept omits that optional concept instead of inventing one or inserting a null value.

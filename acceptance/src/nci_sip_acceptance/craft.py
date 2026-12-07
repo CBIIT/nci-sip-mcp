@@ -1092,13 +1092,18 @@ def cadsr_match_without_a_concept(recorded: Recorded) -> Documents:
 def cadsr_match_without_matches(recorded: Recorded) -> Documents:
     """The owner's 30 November #638 no-match group, alone and beside recorded Male groups.
 
-    This crafts the mixed MAP-02 condition, not its unrecorded White/caucasian/other input.
+    This crafts the mixed condition in both request orders, not a replay of the separate
+    White/caucasian/other capture.
     """
     origin = "recorded/cadsr/vm-match-male.json"
     source = recorded(origin)
     unmatched = {"name": "Martian", "numberOfMatches": "0"}
     matched = source["response"]["body"]["matchResults"]
-    variants = (("no-matches", [unmatched]), ("mixed-matches", [*matched, unmatched]))
+    variants = (
+        ("no-matches", [unmatched]),
+        ("mixed-matches", [*matched, unmatched]),
+        ("mixed-matches-reversed", [unmatched, *matched]),
+    )
     return {
         f"crafted/OP-M02/vm-match-{name}.json": crafted(
             "match_value_meanings-1: successful zero-match omission observed by the owner "

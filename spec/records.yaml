@@ -681,6 +681,12 @@ value_meaning_match:
   title: The value meaning match record
   about: One match of match_value_meanings, in the platform's order.
   fields:
+    value:
+      content: >-
+        The input value this match answers, exactly as sent in the request. vmMatch's
+        per-input group must identify that exact value; unidentifiable groups are errors,
+        never paired with request values by position
+      of: match_value_meanings
     item:
       content: >-
         The item matched, as vmMatch gives it: { itemType, publicId, version, name, concept?,

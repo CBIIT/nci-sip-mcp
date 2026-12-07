@@ -101,6 +101,7 @@ class MatchCrosswalk(TypedDict):
 
 
 class ValueMeaningMatch(TypedDict):
+    value: str
     item: MatchedRegistryItem
     rule: str
     score: NotRequired[int | float]
