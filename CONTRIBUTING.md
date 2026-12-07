@@ -65,8 +65,10 @@ a diagnosis of the underlying TLS failure.
 During the [6–13 December trial](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617),
 mutation runs in `.github/workflows/mutation-monitor.yml`, separate from PR/main CI. Each main
 push monitors its exact `before` → `sha` diff. The weekly schedule rechecks the latest commit;
-a dispatch supplies `base_sha`. One job runs the complete catalogue with `--shard 1/1 -n 2`
-and a 300-minute timeout. A failure or timeout makes the monitor red, not CI, and cannot delay
+a dispatch supplies `base_sha`. A catalogue-only preflight skips baseline work for an empty
+diff. Nonempty diffs produce fresh sharded coverage on separate runners; one consuming job
+runs the complete catalogue with `--shard 1/1 -n 2 --coverage-dir ...` and a 300-minute timeout.
+A failure or timeout makes the monitor red, not CI, and cannot delay
 Release or Pages through a workflow dependency. The summary exposes survivors, missing tests,
 infrastructure errors, counts and timings. An empty diff reports `EMPTY`; allowlist freshness
 is checked first. CI's dispatch-only `mutation-monitor-twin` calls this same workflow before
@@ -83,7 +85,7 @@ required.
 CI's unit and harness jobs use ordinary worker/subprocess coverage from the tracked configurations;
 the prepared fixture keeps its report and ratchet without mutation-only coverage. These producers
 run no mutation probe, collect no per-test mutation contexts and export no mutation fragments.
-The separate monitor computes its own baselines; it does not wait for CI. The command still
+The separate monitor computes its own sharded baselines; it does not wait for CI. The command still
 accepts manually produced fragments through `--coverage-dir` for diagnostics.
 A missing, incomplete, malformed or mismatched import fails as `INFRA`, even for an empty
 catalogue; it never silently reruns a baseline.
@@ -92,12 +94,17 @@ Collection/setup/teardown attribution retains the existing conservative selectio
 A gate-level `INFRA` record (exit 2) names the exception `type` and, when it has one, its `filename`;
 the traceback goes to stderr.
 
-For the monitor or a focused local sensitivity run (for example with `--paths`), the command without
+For a focused local sensitivity run (for example with `--paths`), the command without
 `--coverage-dir` computes clean unit, harness self-test and prepared-fixture baselines itself
-on four xdist workers; individual mutant runs remain serial. Any baseline failure names its
+on four xdist workers. The monitor reuses the existing unit 4/selftest 8/fixture 1 partitions,
+each on a separate runner with four xdist workers and a 30-minute job guard. Only successful
+shards export the existing same-tree fragments; the consumer downloads only this run's set.
+Failed/missing producer or download evidence refuses before mutation, never recomputing a
+whole-suite fallback. Individual mutant test runs remain serial. Any local baseline failure names its
 domain and fails the run. The shard summary's `baseline_domains` records freshly computed
 domain outcomes and seconds; imported runs leave
-that list empty. Do not use the unselected local command to launch a second full catalogue.
+that list empty; the monitor's separate baseline jobs retain counts and timings in their logs.
+Do not use the unselected local command to launch a second full catalogue.
 The baseline's live parallel data files share its `COVERAGE_FILE` prefix, so a test that starts a
 nested coverage-enabled pytest session gives that session its own data file.
 
@@ -501,7 +508,11 @@ even after scheduler exit zero; file permission failures remain diagnostic. An i
 never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
 The mutation monitor uploads its JSON lines and any scheduler directory on success or failure as
 `mutation-results-<sha>` for 30 days. Use these artifacts to diagnose specific failures; they do
-not contain every runner phase. An `EMPTY` diff creates no scheduler directory.
+not contain every runner phase. Its successful baseline fragments are separate one-day
+`mutation-coverage-<domain>-<shard>` artifacts, consumed only within that monitor run. An `EMPTY`
+diff creates no scheduler directory or baseline fragments. `--catalogue-only` prints the candidate
+count on stdout as `CATALOGUE` (or `EMPTY` for no candidates) without any baseline or mutant
+execution; its site diagnostics go to stderr. Ordinary mutation mode keeps its diagnostic stream.
 
 ## Coverage badges
 

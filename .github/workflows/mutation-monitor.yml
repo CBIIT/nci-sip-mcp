@@ -23,8 +23,105 @@ permissions:
 
 # Separate from CI: a finding remains visible without holding Release or Pages.
 jobs:
+  catalogue:
+    name: catalogue (main diff)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      mutants: ${{ steps.catalogue.outputs.mutants }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - name: Catalogue changed Python sites without executing tests
+        id: catalogue
+        env:
+          BASE_SHA: ${{ github.event.before || inputs.base_sha || 'HEAD^' }}
+          HEAD_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --catalogue-only | tee "$RUNNER_TEMP/catalogue.jsonl"
+          count="$(jq -r 'select(.outcome == "CATALOGUE" or .outcome == "EMPTY").mutants' "$RUNNER_TEMP/catalogue.jsonl")"
+          echo "mutants=$count" >> "$GITHUB_OUTPUT"
+
+  baseline:
+    name: baseline ${{ matrix.domain }} (${{ matrix.shard }})
+    needs: catalogue
+    if: needs.catalogue.outputs.mutants != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {domain: unit, shard: '1/4'}
+          - {domain: unit, shard: '2/4'}
+          - {domain: unit, shard: '3/4'}
+          - {domain: unit, shard: '4/4'}
+          - {domain: selftest, shard: '1/8'}
+          - {domain: selftest, shard: '2/8'}
+          - {domain: selftest, shard: '3/8'}
+          - {domain: selftest, shard: '4/8'}
+          - {domain: selftest, shard: '5/8'}
+          - {domain: selftest, shard: '6/8'}
+          - {domain: selftest, shard: '7/8'}
+          - {domain: selftest, shard: '8/8'}
+          - {domain: fixture, shard: '1/1'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - name: Run and export one successful baseline shard
+        id: baseline
+        env:
+          DOMAIN: ${{ matrix.domain }}
+          SHARD: ${{ matrix.shard }}
+          PYTHONPATH: ${{ github.workspace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pdm run python -m scripts.validation.mutation_coverage configure "$DOMAIN" --output "$RUNNER_TEMP/mutation-config"
+          export COVERAGE_PROCESS_START="$RUNNER_TEMP/mutation-config/.coveragerc"
+          arguments=(-p scripts.validation.mutation_probe -n 4 --dist worksteal --cov --cov-config "$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
+          case "$DOMAIN" in
+            unit)
+              data="$PWD/.coverage"
+              pdm run pytest "${arguments[@]}" --unit-shard "$SHARD"
+              ;;
+            selftest)
+              data="$PWD/acceptance/.coverage"
+              SELFTEST_SHARD="$SHARD" pdm run acceptance-selftest "${arguments[@]}"
+              ;;
+            fixture)
+              data="$PWD/acceptance/.coverage"
+              export NCI_SIP_ACCEPTANCE_MODE=fixture
+              export NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=required
+              export NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py'
+              # shellcheck disable=SC2016 # The fixture harness expands this after supplying its index-code file.
+              export NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")'
+              pdm run acceptance "${arguments[@]}" --report=fixture.json
+              ;;
+            *) exit 2 ;;
+          esac
+          name="${DOMAIN}-${SHARD//\//-}"
+          pdm run python -m scripts.validation.mutation_coverage export "$DOMAIN" --data "$data" --shard "$SHARD" --output "$RUNNER_TEMP/mutation-fragments/$name.json"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mutation-coverage-${{ steps.baseline.outputs.name }}
+          path: ${{ runner.temp }}/mutation-fragments/*.json
+          if-no-files-found: error
+          retention-days: 1
+
   mutation:
     name: mutation (main diff)
+    needs: [catalogue, baseline]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
@@ -33,14 +130,35 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        id: coverage
+        if: needs.catalogue.outputs.mutants != '0' && needs.baseline.result == 'success'
+        with:
+          pattern: mutation-coverage-*
+          path: ${{ runner.temp }}/mutation-coverage
+          merge-multiple: true
       - name: Mutate every changed Python site
+        if: always()
         env:
           BASE_SHA: ${{ github.event.before || inputs.base_sha || 'HEAD^' }}
           HEAD_SHA: ${{ github.sha }}
+          CATALOGUE_RESULT: ${{ needs.catalogue.result }}
+          CATALOGUE_COUNT: ${{ needs.catalogue.outputs.mutants }}
+          BASELINE_RESULT: ${{ needs.baseline.result }}
+          DOWNLOAD_RESULT: ${{ steps.coverage.outcome }}
         shell: bash
         run: |
           set -euo pipefail
-          pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --shard 1/1 -n 2 | tee "$RUNNER_TEMP/mutation.jsonl"
+          if [[ "$CATALOGUE_RESULT" != success ]] || ! [[ "$CATALOGUE_COUNT" =~ ^[0-9]+$ ]] ||
+             [[ "$CATALOGUE_COUNT" != 0 && ("$BASELINE_RESULT" != success || "$DOWNLOAD_RESULT" != success) ]]; then
+            echo '{"outcome":"INFRA","message":"Catalogue or same-run baseline producers did not complete successfully"}' | tee "$RUNNER_TEMP/mutation.jsonl"
+            exit 2
+          fi
+          arguments=(--base "$BASE_SHA" --head "$HEAD_SHA" --shard 1/1 -n 2)
+          if [[ "$CATALOGUE_COUNT" != 0 ]]; then
+            arguments+=(--coverage-dir "$RUNNER_TEMP/mutation-coverage")
+          fi
+          pdm run mutation-gate "${arguments[@]}" | tee "$RUNNER_TEMP/mutation.jsonl"
       - name: Summarize survivors and execution evidence
         if: always()
         shell: bash
