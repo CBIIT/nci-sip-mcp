@@ -1,0 +1,49 @@
+{
+  "client": "fixed anonymous diagnostic capture, not a live MCP run",
+  "clientVersion": "curl 8.7.1 (x86_64-apple-darwin25.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.68.1",
+  "scriptSha256": "d5c475834997ecf17b1cc435dc776bb9f66983cd83675f5e667d858b374d1e5a",
+  "startedAt": "2026-12-07T14:22:22Z",
+  "recordedAt": "2026-12-07T14:22:24.192442+00:00",
+  "request": {
+    "method": "POST",
+    "url": "https://cadsrapi-stage.cancer.gov/vmMatch/v1/vmMatch",
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "matchType": "Restricted",
+      "function": "match",
+      "User-Agent": "NCI-SIP-fixed-capture/issue-688"
+    },
+    "body": [
+      {
+        "name": "White"
+      },
+      {
+        "name": "caucasian"
+      },
+      {
+        "name": "other"
+      },
+      {
+        "name": "Martian"
+      }
+    ],
+    "bodySha256": "80d6f5e56eae59fbf5486f3976cac4b0f9bc421604a36902b81d515a7d5689b9"
+  },
+  "bounds": {
+    "endToEndSeconds": 45,
+    "bodyBytes": 1048576,
+    "automaticRetries": 0
+  },
+  "state": "captured",
+  "response": {
+    "complete": true,
+    "transportExitCode": 0,
+    "status": 404,
+    "contentType": "text/html",
+    "elapsedSeconds": 0.575857,
+    "bodyFile": "response.bin",
+    "bodyBytes": 93,
+    "bodySha256": "e5ab227e14db78817f0753c11f87b1fe0e97548b4751035e88119884a468579d"
+  }
+}
