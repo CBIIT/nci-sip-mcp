@@ -139,6 +139,29 @@ def malformed_entries(entry):
 
 
 class MutationCliContractsTest(unittest.TestCase):
+    def test_catalogue_only_counts_sites_without_running_any_baseline_or_mutant(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer():\n    return True\n")
+            marker = root / "test-executed"
+            for name in (
+                "tests/test_example.py",
+                "acceptance/selftests/test_harness.py",
+                "acceptance/tests/test_contract.py",
+            ):
+                path = root / name
+                path.write_text(
+                    f"from pathlib import Path\nPath({str(marker)!r}).touch()\n" + path.read_text()
+                )
+            result = cli(root, "--paths", "src/example.py", "--catalogue-only")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                [json.loads(line) for line in result.stdout.splitlines()],
+                [{"outcome": "CATALOGUE", "mutants": 3}],
+            )
+            self.assertFalse(marker.exists(), "cataloguing executed a test")
+            self.assertFalse((root / "tmp/mutation-runs").exists())
+
     def test_seed_controls_actual_job_launch_order_without_changing_results(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
