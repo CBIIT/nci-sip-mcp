@@ -207,13 +207,12 @@ def test_handshake_entry_receipts(tmp_path, monkeypatch, expected):
         authorization = Authorization((grant,), Limits(response_bytes=32, total_bytes=66), "a" * 64)
         owner = SupervisedRun.create(authorization, tmp_path)
         scope = known_denial_scope(case, monkeypatch)
-        hooks, outer, result = [], None, None
+        outer, result = None, None
         with scope, correlated("policy-test"), audited("entry", {}, {}, ()) as audit:
             try:
                 with owner:
                     consumer = EntryConsumer(owner.run, grant, case, monkeypatch)
                     client = entry_client(base, consumer)
-                    client.on_request = hooks.append
                     result = call("entry", lambda: client.get_json("/owned"))
                     audit.result = result
             except RequestPolicyError as error:
@@ -227,11 +226,7 @@ def test_handshake_entry_receipts(tmp_path, monkeypatch, expected):
             snapshot.reserved_body_bytes,
             snapshot.pending_receipts,
         ) == (entries, known, active, reserved, pending)
-        assert (audit.outbound_requests, len(hooks), len(receiver.log())) == (
-            core,
-            core,
-            fixture_requests,
-        )
+        assert (audit.outbound_requests, len(receiver.log())) == (core, fixture_requests)
         if case == "connection-failure":
             assert tcp_contacts == [1]
             assert consumer.response is None

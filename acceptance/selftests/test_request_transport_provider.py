@@ -192,7 +192,7 @@ class MutatingPolicy:
             yield controlled
 
 
-def test_admitted_snapshot_keeps_wire_and_audit_truthful(tmp_path):
+def test_admitted_snapshot_keeps_wire_request_truthful(tmp_path):
     with WireReceiver() as receiver, WireReceiver() as other:
         grant = RequestGrant(
             "GET",
@@ -200,7 +200,6 @@ def test_admitted_snapshot_keeps_wire_and_audit_truthful(tmp_path):
             (("accept", "application/json"), ("user-agent", PRODUCT_USER_AGENT)),
         )
         owner = SupervisedRun.create(Authorization((grant,), Limits(), "a" * 64), tmp_path)
-        records = []
         with owner:
             client = HttpClient(
                 receiver.origin,
@@ -213,15 +212,11 @@ def test_admitted_snapshot_keeps_wire_and_audit_truthful(tmp_path):
                 request_policy=MutatingPolicy(provider(owner.run), other.origin),
                 user_agent=PRODUCT_USER_AGENT,
             )
-            client.on_request = records.append
             assert client.get_json("/owned") == {"ok": True}
         assert (receiver.contacts, other.contacts) == (1, 0)
         method, target, fields, body = receiver.requests[0]
         assert (method, target, body) == ("GET", "/owned", b"")
         assert "authorization" not in {name.lower() for name, _ in fields}
-        assert [(record.method, record.url) for record in records] == [
-            ("GET", receiver.origin + "/owned")
-        ]
 
 
 @pytest.mark.parametrize("prior_reason", [None, "response_limit"])
@@ -382,8 +377,6 @@ def test_tls_verification_precedes_credential_http(
                 request_policy=provider(owner.run),
                 user_agent=PRODUCT_USER_AGENT,
             )
-            records = []
-            client.on_request = records.append
             caplog.set_level("DEBUG", logger="nci_sip_mcp")
             if accepted:
                 result = client.get_json("/owned")
@@ -403,9 +396,6 @@ def test_tls_verification_precedes_credential_http(
             0,
             True,
         )
-        assert [(record.attempt, record.failure) for record in records] == [
-            (1, None if accepted else "connection")
-        ]
         assert receiver.contacts == 1
         assert len(receiver.requests) == int(accepted)
         if accepted:

@@ -292,14 +292,12 @@ class CaDSRClientTest(ServerTestCase):
         message = " ".join((credential, credential.split(":")[1], token, "Basic " + token))
         server = self.serve(Reply(401, reason=message))
         client = self.cadsr(server, cadsr_credential=credential)
-        records = []
-        client.http.on_request = records.append
         with (
             self.assertLogs("nci_sip_mcp", level="DEBUG") as logs,
             self.assertRaises(UpstreamRejectedError) as raised,
         ):
             client.list_contexts()
-        output = repr((str(raised.exception), raised.exception.details, records, logs.output))
+        output = repr((str(raised.exception), raised.exception.details, logs.output))
         for secret in (credential, credential.split(":")[1], token):
             self.assertNotIn(secret, output)
         self.assertEqual(
@@ -398,14 +396,12 @@ class ClientBoundaryTest(ServerTestCase):
         secrets = (credential, credential.split(":")[1], token)
         server = self.serve(Reply(401, reason=" ".join(secrets)))
         client = self.cadsr(server, cadsr_credential=credential)
-        records = []
-        client.match_http.on_request = records.append
         with (
             self.assertLogs("nci_sip_mcp", level="DEBUG") as logs,
             self.assertRaises(UpstreamRejectedError) as raised,
         ):
             client.match_value_meanings([{"name": "X"}], {})
-        output = repr((str(raised.exception), raised.exception.details, records, logs.output))
+        output = repr((str(raised.exception), raised.exception.details, logs.output))
         for secret in secrets:
             self.assertNotIn(secret, output)
         self.assertEqual(

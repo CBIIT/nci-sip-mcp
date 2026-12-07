@@ -47,8 +47,6 @@ class HttpContentTest(ServerTestCase):
     def test_form_retries_preserve_encoding_headers_and_request_accounting(self):
         server = self.serve(Reply(503), Reply(body=b'{"results": {"bindings": []}}'))
         client = self.client(server)
-        records = []
-        client.on_request = records.append
         query = 'SELECT ?x WHERE { ?x ?p "alpha & beta / λ + %" } LIMIT 2'
         with correlated("form-call"):
             result = client.post_form(
@@ -57,7 +55,6 @@ class HttpContentTest(ServerTestCase):
         self.assertEqual(result, {"results": {"bindings": []}})
         self.assertEqual(server.bodies[0], server.bodies[1])
         self.assertEqual(parse_qs(server.bodies[0].decode()), {"query": [query]})
-        self.assertEqual([(r.method, r.attempt) for r in records], [("POST", 1), ("POST", 2)])
         for _, headers in server.seen:
             self.assertEqual(headers["content-type"], "application/x-www-form-urlencoded")
             self.assertEqual(headers["accept"], "application/sparql-results+json")
@@ -109,14 +106,11 @@ class HttpContentTest(ServerTestCase):
     def test_post_retries_the_same_json_body_and_endpoint_headers(self):
         server = self.serve(Reply(503), Reply(body=b'{"matches": []}'))
         client = self.client(server)
-        records = []
-        client.on_request = records.append
         body = {"entity": "alpha & beta / λ", "entityUserTip": "exact text"}
         with correlated("post-call"):
             result = client.post_json("/match", body, headers={"matchLimit": "7"})
         self.assertEqual(result, {"matches": []})
         self.assertEqual(server.bodies, [json.dumps(body).encode()] * 2)
-        self.assertEqual([(r.method, r.attempt) for r in records], [("POST", 1), ("POST", 2)])
         for _, headers in server.seen:
             self.assertEqual(headers["content-type"], "application/json")
             self.assertEqual(headers["accept"], "application/json")
@@ -150,11 +144,13 @@ class HttpContentTest(ServerTestCase):
         ):
             with self.subTest(failure=failure):
                 client = self.client(self.serve(reply))
-                records = []
-                client.on_request = records.append
-                with self.assertRaises(error):
+                with (
+                    self.assertLogs("nci_sip_mcp", level="DEBUG") as logs,
+                    self.assertRaises(error),
+                ):
                     client.get_text("/exports/")
-                self.assertEqual([(r.attempt, r.failure) for r in records], [(1, failure)])
+                rows = [json.loads(row.getMessage()) for row in logs.records]
+                self.assertEqual([(r["attempt"], r["failure"]) for r in rows], [(1, failure)])
 
 
 class UpstreamRedirectTest(ServerTestCase):
@@ -188,8 +184,7 @@ class UpstreamRedirectTest(ServerTestCase):
         transport = {"json": cadsr.http, "match": cadsr.match_http, "export": cadsr.export_http}[
             kind
         ]
-        requests, waits = [], []
-        transport.on_request = requests.append
+        waits = []
         transport.sleep = waits.append
         action = {
             "json": partial(cadsr.http.get_json, PATHS[kind]),
@@ -217,11 +212,6 @@ class UpstreamRedirectTest(ServerTestCase):
         self.assertEqual([path for path, _ in source.seen], [PATHS[kind]])
         self.assertEqual(target.seen, [])
         self.assertEqual(waits, [])
-        self.assertEqual(len(requests), 1)
-        self.assertEqual(
-            (requests[0].status, requests[0].attempt, requests[0].failure),
-            (status, 1, "http_status"),
-        )
         expected = {"json": AUTHORIZATION, "match": AUTHORIZATION, "export": None}[kind]
         self.assertEqual(source.seen[0][1].get("authorization"), expected)
         self.assertNotIn(CREDENTIAL, json.dumps(result))

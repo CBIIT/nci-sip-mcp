@@ -168,7 +168,7 @@ proxy/redirect controls, bounded success/error reads and sanitization of admissi
 It calls `on_start` once immediately at transport entry, after other admission gates, before I/O;
 the callback checks the call's existing budget/deadline. Returned exchanges hide private bytes
 and headers in their representation. Core classification alone proves none of the provider's
-I/O guarantees. The `on_request` observer is not an enforcement boundary.
+I/O guarantees. Attempt diagnostics and completion audits are observations, not enforcement.
 
 Explicit authorization, shared accounting and owned-run supervision are described below.
 `nci_sip_acceptance.request_transport.ControlledHttpPolicy` composes them for explicitly
@@ -208,7 +208,7 @@ with SupervisedRun.create(authorization, owned_directory) as owner:
 Every method, absolute URL/raw query, header (including correlation) and body must match a
 grant exactly; `user_agent` is required, so the grant must declare the same `user-agent` header. The immutable admitted grant supplies every attempt; later Request mutation
 cannot change sent bytes or attempt metadata. Attached callers use the same provider after
-explicit participant authorization/child registration, following the lifecycle below.
+explicit participant authorization, following the lifecycle below.
 Direct connections ignore ambient proxies, never follow redirects and verify TLS certificates
 and hostnames. Caller headers cannot override `Host`, `Content-Length`, `Transfer-Encoding`,
 `Connection`, `Proxy-Authorization`, `Proxy-Connection`, `Expect`, `Upgrade`, `TE`, `Trailer`,
@@ -233,8 +233,10 @@ Grants describe one exact GET/POST method, URL, headers, body and credential des
 `Authorization`. Subclass extensions are refused locally. Binding serializes the declared
 request, limit and policy fields; attachments on scalar subclasses are excluded.
 Constructors snapshot tuple/list inputs into immutable values; unsupported outer containers or
-header-row shapes refuse before parsing or iteration. `Authorization.binding` binds the complete
-private authorization with a caller-supplied private byte key. Callers supply a reviewed nonsecret
+header-row shapes refuse before parsing or iteration. A private unkeyed SHA256 digest covers the
+complete canonical authorization, run identity/origin/supervision and release selection bindings.
+It detects accidental mismatches, not keyed authenticity; it is never evidence of trusted custody.
+Callers supply a reviewed nonsecret
 public policy identity separately; this API validates its format and does not derive it from
 credentials or the binding. Descriptor records are private IPC, including their local path;
 keep them and the binding out of public reports.
@@ -263,7 +265,7 @@ contract), invalid-release and restricted-MDR forms remain explicitly ungranted,
 from unknown forms. Shared SI register/Capture checks stay offline with no transport grant.
 `compiled.select_release(run, channel=...)` checks controller and compiled-authorization
 identity before constructing the real EVS client inside that run's policy. Existing resolver
-validation precedes the authenticated atomic ledger commit; no transaction spans discovery.
+validation precedes the checked atomic ledger commit; no transaction spans discovery.
 Display version and pinned path remain distinct. Repeat selection still spends discovery;
 conflicts close admission and retain the first selection. Missing/corrupt state fails closed
 without migration or reset. The explicitly guarded single native node is described in the
@@ -289,8 +291,9 @@ Retired lease identities remain bounded by admitted attempts. Repeat release val
 before returning without a second refund/decrement; unknown or foreign leases still refuse.
 Snapshots are private immutable typed accounting records, not public summaries or proof of upstream work.
 `timeout(maximum)` uses the verified run origin and current admission; `refuse(reason)`
-closes admission while retaining the first shared failure. Incompatible private ledgers refuse
-rather than being migrated or reset.
+closes admission while retaining the first shared failure. Private ledgers use SQLite
+`user_version = 2`; incompatible versions or shapes refuse rather than being migrated or reset.
+No key file is created or required. Dated ledger evidence is not rewritten.
 Callers own, join and reap their children and retain needed private ledger evidence outside
 managed scratch before pruning. This API supplies no automatic supervisor, owner-death
 observation, production transport or furnished-caller protection; those successors remain above.
@@ -304,17 +307,14 @@ Supervised participants refuse a heartbeat older than two seconds; the controlle
 about once per second. This is cooperative observation, not instantaneous death detection.
 Existing explicitly unmanaged accounting callers retain their current behavior.
 
-`register_child(process, participant=..., role="worker" | "service")` transfers custody of
-an actual owned direct-child handle. Keep the child behind its start barrier until registration
-succeeds; rejection leaves custody with the caller. Never register an arbitrary PID.
-Zero-exit workers need resolved leases; failed workers and unexpected service exits fail the run.
-Shutdown closes admission first, then joins the observer and owns child cleanup and stream
-closure. With no completion owners, the observer join gets up to two seconds, each worker gets
-up to ten seconds to exit followed if necessary by the existing ten-second TERM/wait/KILL/wait
-leaf, and service cleanup uses that leaf directly. This path's resource waits are bounded by
-`2 + 30N` seconds for N registered children. Runs that register any completion owner instead
-share one 20-second `CleanupDeadline` across resource waits, including when N is zero; see
-[bounded serial execution](acceptance/README.md#bounded-serial-execution). Both allowances
+Authorize attached participants with `owner.run.authorize_participant(...)` before releasing
+their start barriers. The caller retains child custody, joins/reaps children and closes streams;
+there is no legacy child registry. Native resource owners use `register_completion` for actual
+settlement, never a success boolean. Shutdown closes admission before joining the observer.
+With no completion owners, the observer join gets up to two seconds and completion remains a
+ledger observation; no child custody is inferred. Once a completion owner has been registered,
+resource waits share one 20-second `CleanupDeadline`; pending owners prevent complete observation.
+See [bounded serial execution](acceptance/README.md#bounded-serial-execution). Both allowances
 exclude ledger operations and filesystem/OS scheduling; neither is a hard real-time guarantee.
 Intentional termination is not reported as successful worker completion. Initiating and cleanup
 failures remain distinct.
@@ -325,8 +325,9 @@ caller exception remains first when additional cleanup failures require a `BaseE
 The controller alone publishes initial/final summaries; the observer never writes them.
 Failed final publication preserves the last file and reports a failed public snapshot.
 `request_summary.read_summary(path, run_id=..., policy_sha256=...)` validates the separate
-exact diagnostic schema and identity; malformed serialized records refuse with `accounting`.
-`denials: null` means counts were not measured.
+exact diagnostic schema v2 and identity; malformed serialized records refuse with `accounting`.
+V2 omits the unmeasured `denials` placeholder. V1, mixed and unknown shapes are rejected;
+the reader never upgrades or rewrites dated summaries.
 Known bytes remain known after failure; unresolved receipts retain capacity and prevent
 completion. Private descriptors, ledger files and raw synthetic evidence are separate from
 these sanitized summaries. This API activates no production transport or furnished caller.

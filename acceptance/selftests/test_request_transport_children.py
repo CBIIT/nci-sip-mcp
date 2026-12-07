@@ -111,7 +111,7 @@ def test_registered_children_share_transport_capacity(tmp_path, concurrent, tota
                             stderr=subprocess.PIPE,
                         )
                     )
-                    owner.register_child(child, participant=participant, role="worker")
+                    owner.run.authorize_participant(participant)
                     children.append(child)
                 children[0].stdin.write(b"x")
                 children[0].stdin.flush()
@@ -131,6 +131,9 @@ def test_registered_children_share_transport_capacity(tmp_path, concurrent, tota
                 assert receiver.contacts == 1
                 released.set()
                 wait_for(destinations[0].exists)
+                for child in children:
+                    output, errors = child.communicate(timeout=5)
+                    assert child.returncode == 0 and output == errors == b""
         finally:
             released.set()
         assert stopped.value.reason == reason

@@ -1,6 +1,6 @@
 """Shared controlled-run accounting at real process and HTTP caller boundaries."""
 
-import hmac
+import hashlib
 import json
 import os
 import sqlite3
@@ -44,7 +44,7 @@ from nci_sip_acceptance.request_budget import (
     LedgerSnapshot,
 )
 from nci_sip_acceptance.request_summary import project, publish
-from nci_sip_mcp.http_client import RequestPolicyError
+from nci_sip_mcp.http_client import RequestPolicyError, _Attempt, _TransportStart
 
 # This explicit local consumer exercises shared accounting through the real HttpClient.
 ACTOR = """import json, sys, tempfile
@@ -89,8 +89,9 @@ class ActorPolicy:
         if settings.get("entry_fault") == "callback":
             with deadline_scope(0):
                 on_start()
-        on_start()
-        lease.entered()
+        return lease.transport(on_start, lambda: self._open(timeout_seconds))
+
+    def _open(self, timeout_seconds):
         if settings.get("entry_fault") == "opening":
             raise OSError("synthetic local opening failure")
         try:
@@ -323,6 +324,7 @@ from urllib.request import ProxyHandler, build_opener
 from nci_sip_acceptance.request_budget import (
     Authorization, ControlledRun, Limits, RequestGrant, RunDescriptor,
 )
+from nci_sip_mcp.http_client import _Attempt, _TransportStart
 from nci_sip_mcp.http_client import RequestPolicyError
 
 settings = json.loads(Path(sys.argv[1]).read_text())
@@ -335,7 +337,7 @@ try:
                                participant=settings["participant"])
     with run.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
         # This raw accounting caller declares transport entry; it is not the production provider.
-        lease.entered()
+        lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
         with build_opener(ProxyHandler({})).open(grant.url, timeout=2) as response:
             def held_read(maximum):
                 Path(sys.argv[1]).with_suffix(".reading").write_text("pending")
@@ -464,13 +466,13 @@ def test_failed_marker_detail_names_the_sqlite_cause(tmp_path):
 
 def test_failed_marker_detail_names_a_non_sqlite_cause_without_a_code(tmp_path):
     with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
-        original = (run.directory / "key").read_bytes()
-        (run.directory / "key").write_bytes(b"short")
+        original = run.authorization
+        run.authorization = replace(original, policy_sha256="b" * 64)
         try:
             with pytest.raises(RequestPolicyError):
                 run.check_wait(0)
         finally:
-            (run.directory / "key").write_bytes(original)
+            run.authorization = original
         assert (run.directory / "failed").read_text() == "authorization"
         assert json.loads((run.directory / "failed.detail").read_text()) == {"category": "other"}
 
@@ -567,8 +569,8 @@ def test_failed_detail_ignores_an_unrelated_exception_the_caller_is_handling(tmp
     handled = sqlite3.OperationalError(PRIVATE_CANARY)
     vars(handled).update(sqlite_errorcode=5, sqlite_errorname="SQLITE_BUSY")
     with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
-        original = (run.directory / "key").read_bytes()
-        (run.directory / "key").write_bytes(b"short")
+        original = run.authorization
+        run.authorization = replace(original, policy_sha256="b" * 64)
         try:
             try:
                 raise handled
@@ -576,7 +578,7 @@ def test_failed_detail_ignores_an_unrelated_exception_the_caller_is_handling(tmp
                 with pytest.raises(RequestPolicyError) as refused:
                     run.check_wait(0)
         finally:
-            (run.directory / "key").write_bytes(original)
+            run.authorization = original
         assert refused.value.reason == "authorization"
         assert json.loads((run.directory / "failed.detail").read_text()) == {"category": "other"}
 
@@ -584,13 +586,13 @@ def test_failed_detail_ignores_an_unrelated_exception_the_caller_is_handling(tmp
 def test_unwritable_failure_detail_still_latches_the_reason(tmp_path):
     with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
         (run.directory / "failed.detail").mkdir()
-        original = (run.directory / "key").read_bytes()
-        (run.directory / "key").write_bytes(b"short")
+        original = run.authorization
+        run.authorization = replace(original, policy_sha256="b" * 64)
         try:
             with pytest.raises(RequestPolicyError) as refused:
                 run.check_wait(0)
         finally:
-            (run.directory / "key").write_bytes(original)
+            run.authorization = original
         assert refused.value.reason == "authorization"
         assert (run.directory / "failed").read_text() == "authorization"
 
@@ -647,18 +649,6 @@ def seed_timeout(run, grant, stack):
     return 0, partial(run.timeout, 1), lambda value: 0 < value <= 1
 
 
-def seed_participant(pending):
-    def seed(run, grant, stack):
-        run.authorize_participant("w")
-        if pending:
-            attached = ControlledRun.attach(run.descriptor, run.authorization, participant="w")
-            logical = stack.enter_context(attached.logical(grant))
-            stack.enter_context(logical.attempt(response_limit=5))
-        return int(pending), partial(run.participant_pending, "w"), lambda value: value is pending
-
-    return seed
-
-
 def seed_entry(pending):
     def seed(run, grant, stack):
         logical = stack.enter_context(run.logical(grant))
@@ -674,8 +664,6 @@ READ_ONLY_CHECKS = {
     "owner": (seed_owner_check, False),
     "wait": (seed_wait, True),
     "timeout": (seed_timeout, True),
-    "participant-idle": (seed_participant(False), True),
-    "participant-pending": (seed_participant(True), True),
     "entry-idle": (seed_entry(False), True),
     "entry-pending": (seed_entry(True), True),
 }
@@ -716,6 +704,26 @@ def refusal(construct):
     return None
 
 
+def assert_ledger_refusal(operation, *, reason, grouped):
+    if reason is None:
+        assert refusal(operation) is None
+    elif grouped:
+        with pytest.raises(ExceptionGroup) as refused:
+            operation()
+        assert refused.value.message == "Controlled entry and receipt failed."
+        assert [type(error) for error in refused.value.exceptions] == [
+            RequestPolicyError,
+            RequestPolicyError,
+        ]
+        assert [error.reason for error in refused.value.exceptions] == [reason, reason]
+    else:
+        assert refusal(operation) == (
+            RequestPolicyError,
+            "Controlled upstream request refused.",
+            None,
+        )
+
+
 def test_explicit_attachment_and_receipt_snapshot(tmp_path):
     grant = RequestGrant("GET", "http://127.0.0.1:9/owned", ())
     authorization = Authorization((grant,), Limits(), "a" * 64)
@@ -727,7 +735,7 @@ def test_explicit_attachment_and_receipt_snapshot(tmp_path):
         descriptor = RunDescriptor.from_record(run.descriptor.to_record())
         attached = ControlledRun.attach(descriptor, authorization, participant="local-worker")
         with attached.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             assert lease.read(lambda maximum: b"known"[:maximum], 6) == b"known"
         snapshot = run.snapshot()
         assert (snapshot.run_id, snapshot.policy_sha256) == (descriptor.run_id, "a" * 64)
@@ -833,7 +841,7 @@ def retirement_run(
 
 def retired_lease(run, grant):
     with run.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
-        lease.entered()
+        lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
         assert lease.read(lambda maximum: b"known"[:maximum], 6) == b"known"
     return lease
 
@@ -916,10 +924,17 @@ def test_retired_lease_refuses_new_entry_or_read(tmp_path, operation):
                 reads.append(maximum)
                 return b"x"[:maximum]
 
-            action = retired.entered if operation == "entry" else lambda: retired.read(reader, 1)
-            observed = refusal(action)
+            action = (
+                (
+                    lambda: retired.transport(
+                        _TransportStart(lambda: None, _Attempt(1)), lambda: None
+                    )
+                )
+                if operation == "entry"
+                else lambda: retired.read(reader, 1)
+            )
+            assert_ledger_refusal(action, reason="accounting", grouped=operation == "entry")
             assert reads == []
-            assert observed == (RequestPolicyError, "Controlled upstream request refused.", None)
             snapshot = run.snapshot()
             expected = (2, 2, 1, 6, 0, 0, 0) if operation == "entry" else (2, 2, 1, 11, 1, 5, 0)
             assert (
@@ -1119,7 +1134,7 @@ def test_rejected_snapshot_closes_other_participant_admission(tmp_path, invalid)
         def enter():
             # Declared ledger entry is independent of a receiver contact.
             with other.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
-                lease.entered()
+                lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
 
         observed = refusal(enter)
         expected = (
@@ -1145,7 +1160,7 @@ def test_rejected_snapshot_closes_other_participant_admission(tmp_path, invalid)
 def test_known_read_survives_later_refusal(tmp_path, monkeypatch, clock, failure):
     with retirement_run(tmp_path) as (run, grant):
         with run.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             with monkeypatch.context() as patch:
                 clock_values = iter([None])
 
@@ -1273,8 +1288,6 @@ def changed_run_identity(run, change, monkeypatch):
         "stored_policy": (1, "b" * 64),
         "origin": (2, run.started + 1),
     }
-    key = run.directory / "key"
-    original_key = key.read_bytes()
     with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection, connection:
         original = connection.execute("SELECT id,policy,started FROM run").fetchone()
     changed = list(original)
@@ -1284,8 +1297,6 @@ def changed_run_identity(run, change, monkeypatch):
         try:
             if change in attributes:
                 patch.setattr(run, *attributes[change])
-            if change == "key":
-                key.write_bytes(b"changed".ljust(32, b"!"))
             if change in stored:
                 with (
                     closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection,
@@ -1294,8 +1305,6 @@ def changed_run_identity(run, change, monkeypatch):
                     connection.execute("UPDATE run SET id=?,policy=?,started=?", changed)
             yield
         finally:
-            if change == "key":
-                key.write_bytes(original_key)
             if change in stored:
                 with (
                     closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection,
@@ -1325,7 +1334,6 @@ def receipt_quantities(run, lease):
         "authorization",
         "method",
         "credential",
-        "key",
         "origin",
     ],
 )
@@ -1362,7 +1370,7 @@ def test_every_ledger_operation_checks_identity(tmp_path, monkeypatch, change, o
             else None
         )
         if operation in {"read", "receipt"}:
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
         reads = []
 
         def reader(maximum):
@@ -1380,20 +1388,21 @@ def test_every_ledger_operation_checks_identity(tmp_path, monkeypatch, change, o
             "wait": lambda: run.check_wait(0),
             "logical": lambda: resources.enter_context(run.logical(grant)),
             "attempt": lambda: resources.enter_context(logical.attempt(response_limit=5)),
-            "entry": partial(AttemptLease.entered, lease),
+            "entry": lambda: lease.transport(
+                _TransportStart(lambda: None, _Attempt(1)), lambda: None
+            ),
             "read": lambda: lease.read(reader, 6),
             "receipt": lambda: lease.read(reader, 6),
             "release": partial(AttemptLease.release, lease),
             "snapshot": run.snapshot,
         }
-        observed = refusal(calls[operation])
-        assert observed == (
-            None
-            if change == "valid"
-            else (RequestPolicyError, "Controlled upstream request refused.", None)
+        assert_ledger_refusal(
+            calls[operation],
+            reason={"valid": None}.get(change, "authorization"),
+            grouped=operation == "entry",
         )
-        assert reads == (
-            [6] if operation == "receipt" or (operation == "read" and change == "valid") else []
+        assert reads == {"receipt": [6], "read": [6] if change == "valid" else []}.get(
+            operation, []
         )
 
         if operation == "receipt":
@@ -1549,7 +1558,7 @@ def test_response_allowance_includes_only_its_sentinel(tmp_path, requested, allo
         logical.attempt(response_limit=requested) as lease,
     ):
         assert run.snapshot().reserved_body_bytes == allowance
-        lease.entered()
+        lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
         reads = []
 
         def reader(maximum):
@@ -1609,7 +1618,7 @@ def test_large_reservation_refuses_before_integer_promotion(tmp_path):
 def test_unavailable_receipt_storage_retains_uncertainty(tmp_path):
     with retirement_run(tmp_path) as (run, grant):
         with run.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             storage = sqlite3.connect(run.directory / "ledger.sqlite")
             returned = []
 
@@ -1650,7 +1659,7 @@ def test_reader_failure_retains_unknown_progress(tmp_path, fault):
         run.logical(grant) as logical,
         logical.attempt(response_limit=5) as lease,
     ):
-        lease.entered()
+        lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
 
         def reader(_maximum):
             raise fault("synthetic-private-reader-detail")
@@ -1668,7 +1677,7 @@ def test_reader_failure_retains_unknown_progress(tmp_path, fault):
 def test_unavailable_release_keeps_known_bytes_until_cleanup(tmp_path):
     with retirement_run(tmp_path) as (run, grant):
         with run.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             assert lease.read(lambda maximum: b"known"[:maximum], 6) == b"known"
             storage = sqlite3.connect(run.directory / "ledger.sqlite")
             try:
@@ -1751,9 +1760,9 @@ def test_wait_boundary(tmp_path, monkeypatch, delay, reason):
 
 def test_storage_failure_suppresses_private_traceback(tmp_path):
     with retirement_run(tmp_path / "synthetic-private-storage-detail") as (run, _):
-        key = run.directory / "key"
-        saved = run.directory / "key.saved"
-        key.rename(saved)
+        ledger = run.directory / "ledger.sqlite"
+        saved = run.directory / "ledger.saved"
+        ledger.rename(saved)
         try:
             with pytest.raises(RequestPolicyError) as refused:
                 run.snapshot()
@@ -1765,7 +1774,7 @@ def test_storage_failure_suppresses_private_traceback(tmp_path):
                 traceback.format_exception(refused.value)
             )
         finally:
-            saved.rename(key)
+            saved.rename(ledger)
 
 
 @pytest.mark.parametrize(
@@ -1934,25 +1943,19 @@ def test_create_refuses_unavailable_parent_storage(tmp_path):
         assert blocked.read_text() == "owned synthetic obstruction"
 
 
-@pytest.mark.parametrize(
-    "fault", ["empty-key", "short-key", "long-key", "infinite-origin", "overflow-deadline"]
-)
+@pytest.mark.parametrize("fault", ["infinite-origin", "overflow-deadline"])
 def test_persisted_identity_boundary_refuses_corruption(tmp_path, fault):
     with retirement_run(
         tmp_path, seconds=1e308 if fault == "overflow-deadline" else DEFAULT_SECONDS
     ) as (run, _):
-        key = run.directory / "key"
-        original, started = key.read_bytes(), run.started
-        altered = {"empty-key": b"", "short-key": b"x" * 31, "long-key": b"x" * 33}
+        started = run.started
         value = {"infinite-origin": float("inf"), "overflow-deadline": 1e308}.get(fault, started)
-        bad_key = altered.get(fault, original)
         identity = json.dumps([run.descriptor.run_id, value, 0], separators=(",", ":")).encode()
-        binding = hmac.digest(bad_key, run.authorization.binding(bad_key) + identity, "sha256")
+        binding = hashlib.sha256(run.authorization._binding() + identity).digest()
         with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as storage:
             original_binding = storage.execute("SELECT binding FROM run").fetchone()[0]
         try:
-            key.write_bytes(bad_key)
-            # Bind the altered state so a later HMAC check cannot hide the owning shape guard.
+            # Bind the altered state so a later digest check cannot hide the owning shape guard.
             with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as storage, storage:
                 storage.execute("UPDATE run SET started=?,binding=?", (value, binding))
             assert refusal(run.snapshot) == (
@@ -1965,10 +1968,6 @@ def test_persisted_identity_boundary_refuses_corruption(tmp_path, fault):
             (tmp_path / "faulted-identity-ledger.sqlite").write_bytes(
                 (run.directory / "ledger.sqlite").read_bytes()
             )
-            faulted_key = tmp_path / "faulted-identity-key"
-            faulted_key.write_bytes(key.read_bytes())
-            faulted_key.chmod(0o600)
-            key.write_bytes(original)
             run.started = started
             with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as storage, storage:
                 storage.execute("UPDATE run SET started=?,binding=?", (started, original_binding))
@@ -1987,7 +1986,7 @@ def test_invalid_lease_limits_refuse_before_reader(tmp_path, operation, maximum)
         )
         reads = []
         if lease is not None:
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
 
         def reader(count):
             reads.append(count)
@@ -2020,7 +2019,7 @@ def test_duplicate_entry_and_pending_read_refuse_without_consumption(tmp_path, o
         run.logical(grant) as logical,
         logical.attempt(response_limit=5) as lease,
     ):
-        lease.entered()
+        lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
         reads = []
 
         def inner_reader(maximum):
@@ -2030,7 +2029,11 @@ def test_duplicate_entry_and_pending_read_refuse_without_consumption(tmp_path, o
         def reader(_maximum):
             return lease.read(inner_reader, 1)
 
-        action = lease.entered if operation == "entry" else partial(lease.read, reader, 6)
+        action = (
+            (lambda: lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None))
+            if operation == "entry"
+            else partial(lease.read, reader, 6)
+        )
         assert refusal(action) == (
             RequestPolicyError,
             "Controlled upstream request refused.",
@@ -2045,7 +2048,7 @@ def test_duplicate_entry_and_pending_read_refuse_without_consumption(tmp_path, o
 def test_reader_payload_shape_and_bound_refuse_without_receipt(tmp_path, payload):
     with retirement_run(tmp_path) as (run, grant):
         with run.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
-            lease.entered()
+            lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             assert refusal(lambda: lease.read(lambda _maximum: payload, 6)) == (
                 RequestPolicyError,
                 "Controlled upstream request refused.",
@@ -2061,7 +2064,7 @@ def test_receipt_pending_mismatch_preserves_unknown_progress(tmp_path):
         run.logical(grant) as logical,
         logical.attempt(response_limit=5) as lease,
     ):
-        lease.entered()
+        lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
 
         def reader(maximum):
             with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as storage, storage:
@@ -2086,7 +2089,7 @@ def test_terminal_admission_refuses_new_work(tmp_path, monkeypatch, operation, b
             ExitStack() as resources,
         ):
             if operation == "read":
-                lease.entered()
+                lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             if barrier == "closed":
                 run.close()
             elif barrier == "failed":
@@ -2110,7 +2113,9 @@ def test_terminal_admission_refuses_new_work(tmp_path, monkeypatch, operation, b
                 "register": partial(run.authorize_participant, "late"),
                 "logical": lambda: resources.enter_context(run.logical(grant)),
                 "attempt": lambda: resources.enter_context(logical.attempt(response_limit=5)),
-                "entry": lease.entered,
+                "entry": lambda: lease.transport(
+                    _TransportStart(lambda: None, _Attempt(1)), lambda: None
+                ),
                 "read": partial(lease.read, reader, 6),
                 "wait": partial(run.check_wait, 0),
             }
@@ -2183,7 +2188,7 @@ def test_minimum_read_keeps_active_and_retired_receipts_truthful(tmp_path):
 
         def consume():
             with run.logical(grant) as logical, logical.attempt(response_limit=1) as lease:
-                lease.entered()
+                lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
                 returned.append(lease.read(lambda maximum: b"x"[:maximum], 1))
                 live = run.snapshot()
                 assert (
@@ -2247,8 +2252,9 @@ def test_created_ledger_files_remain_owner_private_under_permissive_umask(tmp_pa
         with retirement_run(tmp_path, opened=False) as (run, _):
             assert [
                 path.stat().st_mode & 0o777
-                for path in (run.directory, run.directory / "key", run.directory / "ledger.sqlite")
-            ] == [0o700, 0o600, 0o600]
+                for path in (run.directory, run.directory / "ledger.sqlite")
+            ] == [0o700, 0o600]
+            assert {path.name for path in run.directory.iterdir()} == {"ledger.sqlite"}
     finally:
         os.umask(previous)
 
@@ -2436,7 +2442,6 @@ def test_transport_callback_order_fails_closed(
         ("_prepare_entry", 1, 0, 0),
         ("_prepare_entry", 0, 1, 0),
         ("_prepare_entry", 0, 0, 1),
-        ("entered", 0, 1, 0),
         ("_abort_entry", 0, 0, 0),
         ("_abort_entry", 1, 1, 0),
         ("_receipt_entry", 0, 0, 0),
@@ -2527,7 +2532,7 @@ def test_pending_entry_receipt_refuses_body_read(tmp_path):
         logical.attempt(response_limit=5) as lease,
         closing(sqlite3.connect(run.directory / "ledger.sqlite")) as storage,
     ):
-        lease.entered()
+        lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
         with storage:
             storage.execute("UPDATE leases SET entry_pending=1 WHERE id=?", (lease.lease_id,))
         reads = []
