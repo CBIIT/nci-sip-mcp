@@ -20,7 +20,7 @@ VALID_POLICY = (
     "version: 1\ncorrelation: true\nchannels: [monthly]\n"
     "includes: [summary]\nrelations: [parents]\nexact: [recorded/evs/mapsets.json]\n"
     "paused_queries: [graph-identities, elements-exact, elements-descendants, "
-    "values-exact, values-descendants]\n"
+    "values-exact, values-descendants, descendant-closure]\n"
 )
 
 
@@ -378,6 +378,7 @@ def test_duplicate_registered_query_id_refuses_before_any_contact(tmp_path, monk
             "elements-descendants",
             "values-exact",
             "values-descendants",
+            "descendant-closure",
         }
         assert {row["id"] for row in register["queries"]} == expected_ids
         assert len(register["queries"]) == len(expected_ids) + 1
