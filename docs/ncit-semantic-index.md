@@ -133,6 +133,11 @@ currently installed index or a new benchmark. The [evaluation protocol](retrieva
 owns metric definitions, exact floors and SME validation. Acceptance checks protocol behavior;
 hashing CI checks the evaluation machinery; neither establishes real-model retrieval quality.
 
+The shipped calibration now uses [the 7 December 26.11e measurement](evaluation/ncit-26.11e-sapbert-v1.md):
+213,992 concepts and 931,725 fields. Its aggregate metrics and first-expected ranks match the
+historical receipt, so its numerical floors are unchanged. The new candidate was inactive when
+measured; that receipt is not a claim about a currently installed or deployed index.
+
 ## Build, evaluate and activate
 
 Use a Git checkout with its tags and the [checkout prerequisites](../QUICKSTART.md#platforms-and-prerequisites).
@@ -153,7 +158,7 @@ pdm run nci-sip-mcp release-info
 ```
 
 **Stop and inspect the selected release before building.** The shipped calibration matches
-NCIt 26.09d/SapBERT/768 dimensions. If the selected release or model differs, do not start a full
+NCIt 26.11e/SapBERT/768 dimensions. If the selected release or model differs, do not start a full
 build under those floors: agree a separately reviewed [full-corpus calibration](retrieval-evaluation.md#calibration-and-ci)
 first. For a
 smoke check only, use the separate sample path instead. `index-build` resolves the configured

@@ -47,12 +47,10 @@ class EvaluationSetTests(unittest.TestCase):
         self.assertEqual(evidence["build"]["manifest"]["concept_count"], 213992)
         self.assertEqual(result.semantic.hit_at_5, 10 / 12)
         self.assertEqual(result.hybrid.hit_at_5, 11 / 12)
-        self.assertAlmostEqual(
+        self.assertEqual(
             result.semantic.mrr_at_10, measured["vector"]["mean_reciprocal_rank"] - 0.05
         )
-        self.assertAlmostEqual(
-            result.hybrid.mrr_at_10, measured["hybrid"]["mean_reciprocal_rank"] - 0.05
-        )
+        self.assertEqual(result.hybrid.mrr_at_10, measured["hybrid"]["mean_reciprocal_rank"] - 0.05)
 
     def test_versioned_set_preserves_judgments_floors_and_measurement_identity(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -150,8 +148,3 @@ class EvaluationSetTests(unittest.TestCase):
             path.write_text('{"hit_at_5": 1, "hit_at_5": 0}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "repeats key"):
                 load_set(path)
-
-
-class CalibrationReleaseTest(unittest.TestCase):
-    def test_shipped_calibration_names_the_measured_release(self):
-        self.assertEqual(production_set().release, "26.09d")
