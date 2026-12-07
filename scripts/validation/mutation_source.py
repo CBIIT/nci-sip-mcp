@@ -63,10 +63,15 @@ def fingerprint_dump(node: ast.AST) -> str:
         default: object = getattr(type(node), name, ...)
         if value is None and default is None:
             continue
-        if _is_default_empty_list(node, name, value):
+        if _is_default_empty_list(node, name, value) or _is_default_eager_import(node, name, value):
             continue
         fields.append(f"{name}={_fingerprint_value(value)}")
     return f"{type(node).__name__}({', '.join(fields)})"
+
+
+def _is_default_eager_import(node: ast.AST, name: str, value: object) -> bool:
+    # 3.15 adds this eager default; nonzero lazy-import fields remain part of identity.
+    return isinstance(node, (ast.Import, ast.ImportFrom)) and name == "is_lazy" and value == 0
 
 
 def _is_default_empty_list(node: ast.AST, name: str, value: object) -> bool:
