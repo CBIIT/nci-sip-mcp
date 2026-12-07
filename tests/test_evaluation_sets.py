@@ -26,25 +26,31 @@ def sample_set_payload():
 
 class EvaluationSetTests(unittest.TestCase):
     def test_shipped_floors_use_full_corpus_measurement_and_agreed_margins(self):
+        # Given the measured 26.11e corpus, the operator's default calibration binds
+        # that release without changing the frozen judgments or agreed margins.
         result = production_set()
+        self.assertEqual(result.release, "26.11e")
+        self.assertEqual(result.version, "ncit-26.11e-sapbert-v1")
         evidence = json.loads(
             (
-                Path(__file__).resolve().parents[1] / "docs/evaluation/ncit-v1-full-corpus.json"
+                Path(__file__).resolve().parents[1] / "docs/evaluation/ncit-26.11e-sapbert-v1.json"
             ).read_text()
         )
+        historical = load_set(
+            Path(__file__).resolve().parents[1] / "src/nci_sip_mcp/data/ncit-26.09d-sapbert-v1.json"
+        )
+        self.assertEqual(result.queries, historical.queries)
         measured = {row["mode"]: row for row in evidence["results"]}
         self.assertFalse(result.test_only)
         self.assertEqual(len(result.queries), 12)
         self.assertEqual(result.embedding_dimensions, 768)
-        self.assertEqual(evidence["build"]["manifest"]["concept_count"], 213524)
+        self.assertEqual(evidence["build"]["manifest"]["concept_count"], 213992)
         self.assertEqual(result.semantic.hit_at_5, 10 / 12)
         self.assertEqual(result.hybrid.hit_at_5, 11 / 12)
-        self.assertAlmostEqual(
+        self.assertEqual(
             result.semantic.mrr_at_10, measured["vector"]["mean_reciprocal_rank"] - 0.05
         )
-        self.assertAlmostEqual(
-            result.hybrid.mrr_at_10, measured["hybrid"]["mean_reciprocal_rank"] - 0.05
-        )
+        self.assertEqual(result.hybrid.mrr_at_10, measured["hybrid"]["mean_reciprocal_rank"] - 0.05)
 
     def test_versioned_set_preserves_judgments_floors_and_measurement_identity(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -142,8 +148,3 @@ class EvaluationSetTests(unittest.TestCase):
             path.write_text('{"hit_at_5": 1, "hit_at_5": 0}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "repeats key"):
                 load_set(path)
-
-
-class CalibrationReleaseTest(unittest.TestCase):
-    def test_shipped_calibration_names_the_measured_release(self):
-        self.assertEqual(production_set().release, "26.09d")

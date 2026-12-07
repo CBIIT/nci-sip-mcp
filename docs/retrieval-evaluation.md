@@ -45,12 +45,17 @@ The [developer baseline](evaluation/ncit-v1-developer-baseline.json) used SapBER
 Its incomplete recorded fields make it unsuitable for production calibration. In particular,
 the Neoplasm payload lacks synonyms: BM25 and hybrid miss `tumor` in the first ten results,
 while semantic search ranks Neoplasm first. Production calibration therefore uses the subsequent
-[full-corpus evidence](evaluation/ncit-v1-full-corpus.json) for version
-`ncit-26.09d-sapbert-v1`: semantic Hit@5 ≥ 10/12 and MRR@10 ≥ 0.8354166666666666;
+[26.11e full-corpus evidence](evaluation/ncit-26.11e-sapbert-v1.json) for version
+`ncit-26.11e-sapbert-v1`: semantic Hit@5 ≥ 10/12 and MRR@10 ≥ 0.8354166666666666;
 hybrid Hit@5 ≥ 11/12 and MRR@10 ≥ 0.9083333333333333. BM25 and Hit@1 are reported but
 not gated. The sample-derived semantic MRR floor of 0.95 would have refused this full build.
 The [version notes](evaluation/ncit-v1-notes.md) explain the build, model revision, release,
-field counts, per-query ranks, latency experiment and reproduction procedure.
+field counts, per-query ranks, latency experiment and reproduction procedure for the retained
+26.09d baseline. The [26.11e notes](evaluation/ncit-26.11e-sapbert-v1.md) compare the new
+measurement with those old floors: all aggregate metrics and first-expected ranks are unchanged,
+so the numerical floors are unchanged. The release binding and evidence are new; the twelve
+judgments and the historical set/report JSON remain unchanged. The historical notes now
+also explain how to select the old set explicitly under the new default.
 
 CI runs `tests/test_evaluation_sample.py` as part of `pdm run test`. It builds the 146-concept
 recorded sample with hashing embeddings and uses the explicitly test-only set in

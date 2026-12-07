@@ -141,7 +141,7 @@ def load_set(path: Path) -> EvaluationSet:
 
 def production_set() -> EvaluationSet:
     """The shipped engineering calibration, measured on full NCIt with SapBERT."""
-    return load_set(Path(__file__).with_name("data") / "ncit-26.09d-sapbert-v1.json")
+    return load_set(Path(__file__).with_name("data") / "ncit-26.11e-sapbert-v1.json")
 
 
 def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
