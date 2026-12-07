@@ -539,6 +539,49 @@ class CaDSRListCursorTest(ServerFixture):
                         second.structured_content[key][0]["dataElement"]["version"], spelling
                     )
 
+    def test_whole_numeric_version_change_in_an_unread_item_refuses_continuation(self, _):
+        # Given page one, 1.0 -> 2.0 in an unread item must not silently keep its identity.
+        for operation, method, arguments, key, rows in list_cases()[1:]:
+            with self.subTest(operation=operation):
+                before = deepcopy(rows)
+                after = deepcopy(rows)
+                version_key = "version" if key == "results" else "Version"
+                before[2][version_key], after[2][version_key] = "1.0", "2.0"
+                _, second = self.two_pages(operation, method, arguments, before, after)
+                self.assertTrue(second.is_error, second.content)
+                error = second.structured_content["error"]
+                self.assertEqual(error["code"], "invalid_request")
+                self.assertEqual(error["details"]["parameter"], "cursor")
+                self.assertIn("The list changed between pages. Restart", error["message"])
+                self.assertNotIn(key, second.structured_content)
+
+    def test_malformed_list_fingerprint_requires_restart_before_an_upstream_read(self, _):
+        # Given a valid first page, malformed digest text is a local token failure,
+        # not a changed upstream list and not permission for a second protected read.
+        for malformed in ("", "z" * 64, "a" * 63, "a" * 65):
+            with self.subTest(fingerprint=malformed):
+
+                async def calls(client, malformed=malformed):
+                    first = await client.call_tool("list_contexts", {"limit": 1})
+                    self.assertFalse(first.is_error, first.content)
+                    token = first.structured_content["nextCursor"]
+                    payload = json.loads(base64.urlsafe_b64decode(token))
+                    payload["fingerprint"] = malformed
+                    damaged = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+                    return await client.call_tool("list_contexts", {"limit": 1, "cursor": damaged})
+
+                with patch.object(
+                    self.context.cadsr, "list_contexts", return_value=["Alpha", "Beta"]
+                ) as upstream:
+                    result = self.session(calls)
+                self.assertTrue(result.is_error, result.content)
+                error = result.structured_content["error"]
+                self.assertEqual(error["code"], "invalid_request")
+                self.assertEqual(error["details"]["parameter"], "cursor")
+                self.assertIn("no valid list fingerprint. Restart", error["message"])
+                self.assertEqual(upstream.call_count, 1)
+                self.assertNotIn("contexts", result.structured_content)
+
     def test_pre_fingerprint_cursors_require_one_restart(self, _):
         # Given a v1 pre-change token, refuse it rather than guessing which list it continued.
         for operation, method, arguments, key, rows in list_cases():
