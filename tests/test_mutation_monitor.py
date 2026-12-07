@@ -1,8 +1,11 @@
 """The main mutation monitor cannot hold CI or its publication dependants."""
 
+# ruff: noqa: E501 - exact workflow snapshots retain literal shell commands and properties.
+
 import json
 import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,6 +24,137 @@ set -euo pipefail
   echo '```'
 } >> "$GITHUB_STEP_SUMMARY"
 """
+CATALOGUE = """\
+set -euo pipefail
+pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --catalogue-only | tee "$RUNNER_TEMP/catalogue.jsonl"
+count="$(jq -r 'select(.outcome == "CATALOGUE" or .outcome == "EMPTY").mutants' "$RUNNER_TEMP/catalogue.jsonl")"
+echo "mutants=$count" >> "$GITHUB_OUTPUT"
+"""
+BASELINE = """\
+set -euo pipefail
+pdm run python -m scripts.validation.mutation_coverage configure "$DOMAIN" --output "$RUNNER_TEMP/mutation-config"
+export COVERAGE_PROCESS_START="$RUNNER_TEMP/mutation-config/.coveragerc"
+arguments=(-p scripts.validation.mutation_probe -n 4 --dist worksteal --cov --cov-config="$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
+case "$DOMAIN" in
+  unit)
+    data="$PWD/.coverage"
+    pdm run pytest "${arguments[@]}" --unit-shard "$SHARD"
+    ;;
+  selftest)
+    data="$PWD/acceptance/.coverage"
+    SELFTEST_SHARD="$SHARD" pdm run acceptance-selftest "${arguments[@]}"
+    ;;
+  fixture)
+    data="$PWD/acceptance/.coverage"
+    export NCI_SIP_ACCEPTANCE_MODE=fixture
+    export NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=required
+    export NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py'
+    # shellcheck disable=SC2016 # The fixture harness expands this after supplying its index-code file.
+    export NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")'
+    pdm run acceptance "${arguments[@]}" --report=fixture.json
+    ;;
+  *) exit 2 ;;
+esac
+name="${DOMAIN}-${SHARD//\\//-}"
+pdm run python -m scripts.validation.mutation_coverage export "$DOMAIN" --data "$data" --shard "$SHARD" --output "$RUNNER_TEMP/mutation-fragments/$name.json"
+echo "name=$name" >> "$GITHUB_OUTPUT"
+"""
+MUTATE = """\
+set -euo pipefail
+if [[ "$CATALOGUE_RESULT" != success ]] || ! [[ "$CATALOGUE_COUNT" =~ ^[0-9]+$ ]] ||
+   [[ "$CATALOGUE_COUNT" != 0 && ("$BASELINE_RESULT" != success || "$DOWNLOAD_RESULT" != success) ]]; then
+  echo '{"outcome":"INFRA","message":"Catalogue or same-run baseline producers did not complete successfully"}' | tee "$RUNNER_TEMP/mutation.jsonl"
+  exit 2
+fi
+arguments=(--base "$BASE_SHA" --head "$HEAD_SHA" --shard 1/1 -n 2)
+if [[ "$CATALOGUE_COUNT" != 0 ]]; then
+  arguments+=(--coverage-dir "$RUNNER_TEMP/mutation-coverage")
+fi
+pdm run mutation-gate "${arguments[@]}" | tee "$RUNNER_TEMP/mutation.jsonl"
+"""
+CHECKOUT = {
+    "uses": "actions/checkout@PIN",
+    "with": {"fetch-depth": 0, "persist-credentials": False},
+}
+SELECTION_ENV = {
+    "BASE_SHA": "${{ github.event.before || inputs.base_sha || 'HEAD^' }}",
+    "HEAD_SHA": "${{ github.sha }}",
+}
+CATALOGUE_JOB = {
+    "name": "catalogue (main diff)",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": 15,
+    "outputs": {"mutants": "${{ steps.catalogue.outputs.mutants }}"},
+    "steps": [
+        CHECKOUT,
+        {"uses": "$/.github/actions/setup"},
+        {
+            "name": "Catalogue changed Python sites without executing tests",
+            "id": "catalogue",
+            "env": SELECTION_ENV,
+            "shell": "bash",
+            "run": CATALOGUE,
+        },
+    ],
+}
+BASELINE_JOB = {
+    "name": "baseline ${{ matrix.domain }} (${{ matrix.shard }})",
+    "needs": "catalogue",
+    "if": "needs.catalogue.outputs.mutants != '0'",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": 30,
+    "strategy": {
+        "fail-fast": False,
+        "matrix": {
+            "include": [
+                {"domain": "unit", "shard": "1/4"},
+                {"domain": "unit", "shard": "2/4"},
+                {"domain": "unit", "shard": "3/4"},
+                {"domain": "unit", "shard": "4/4"},
+                {"domain": "selftest", "shard": "1/8"},
+                {"domain": "selftest", "shard": "2/8"},
+                {"domain": "selftest", "shard": "3/8"},
+                {"domain": "selftest", "shard": "4/8"},
+                {"domain": "selftest", "shard": "5/8"},
+                {"domain": "selftest", "shard": "6/8"},
+                {"domain": "selftest", "shard": "7/8"},
+                {"domain": "selftest", "shard": "8/8"},
+                {"domain": "fixture", "shard": "1/1"},
+            ]
+        },
+    },
+    "steps": [
+        CHECKOUT,
+        {"uses": "$/.github/actions/setup"},
+        {
+            "name": "Run and export one successful baseline shard",
+            "id": "baseline",
+            "env": {
+                "DOMAIN": "${{ matrix.domain }}",
+                "SHARD": "${{ matrix.shard }}",
+                "PYTHONPATH": "${{ github.workspace }}",
+            },
+            "shell": "bash",
+            "run": BASELINE,
+        },
+        {
+            "uses": "actions/upload-artifact@PIN",
+            "with": {
+                "name": "mutation-coverage-${{ steps.baseline.outputs.name }}",
+                "path": "${{ runner.temp }}/mutation-fragments/*.json",
+                "if-no-files-found": "error",
+                "retention-days": 1,
+            },
+        },
+    ],
+}
+
+
+def mutation_step(name):
+    steps = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())["jobs"][
+        "mutation"
+    ]["steps"]
+    return next(step for step in steps if step.get("name") == name)
 
 
 class MutationMonitorTest(unittest.TestCase):
@@ -78,30 +212,39 @@ class MutationMonitorTest(unittest.TestCase):
                 },
                 "permissions": {"contents": "read"},
                 "jobs": {
+                    "catalogue": CATALOGUE_JOB,
+                    "baseline": BASELINE_JOB,
                     "mutation": {
                         "name": "mutation (main diff)",
+                        "needs": ["catalogue", "baseline"],
+                        "if": "${{ !cancelled() }}",
                         "runs-on": "ubuntu-24.04",
                         "timeout-minutes": 300,
                         "steps": [
-                            {
-                                "uses": "actions/checkout@PIN",
-                                "with": {"fetch-depth": 0, "persist-credentials": False},
-                            },
+                            CHECKOUT,
                             {"uses": "$/.github/actions/setup"},
                             {
+                                "uses": "actions/download-artifact@PIN",
+                                "id": "coverage",
+                                "if": "needs.catalogue.outputs.mutants != '0' && needs.baseline.result == 'success'",
+                                "with": {
+                                    "pattern": "mutation-coverage-*",
+                                    "path": "${{ runner.temp }}/mutation-coverage",
+                                    "merge-multiple": True,
+                                },
+                            },
+                            {
                                 "name": "Mutate every changed Python site",
+                                "if": "always()",
                                 "env": {
-                                    "BASE_SHA": (
-                                        "${{ github.event.before || inputs.base_sha || 'HEAD^' }}"
-                                    ),
-                                    "HEAD_SHA": "${{ github.sha }}",
+                                    **SELECTION_ENV,
+                                    "CATALOGUE_RESULT": "${{ needs.catalogue.result }}",
+                                    "CATALOGUE_COUNT": "${{ needs.catalogue.outputs.mutants }}",
+                                    "BASELINE_RESULT": "${{ needs.baseline.result }}",
+                                    "DOWNLOAD_RESULT": "${{ steps.coverage.outcome }}",
                                 },
                                 "shell": "bash",
-                                "run": (
-                                    'set -euo pipefail\npdm run mutation-gate --base "$BASE_SHA" '
-                                    '--head "$HEAD_SHA" --shard 1/1 -n 2 '
-                                    '| tee "$RUNNER_TEMP/mutation.jsonl"\n'
-                                ),
+                                "run": MUTATE,
                             },
                             {
                                 "name": "Summarize survivors and execution evidence",
@@ -123,7 +266,7 @@ class MutationMonitorTest(unittest.TestCase):
                                 },
                             },
                         ],
-                    }
+                    },
                 },
             },
         )
@@ -170,9 +313,7 @@ class MutationMonitorTest(unittest.TestCase):
                 self.assertNotIn("EMPTY", summary)
 
     def test_monitor_retains_output_without_hiding_the_producer_exit_status(self):
-        command = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())[
-            "jobs"
-        ]["mutation"]["steps"][2]["run"]
+        command = mutation_step("Mutate every changed Python site")["run"]
         producer = 'pdm() { echo \'{"outcome":"INFRA"}\'; return "$PRODUCER_EXIT"; };\n'
         with TemporaryDirectory() as directory:
             for exit_code in (0, 1, 2):
@@ -185,6 +326,10 @@ class MutationMonitorTest(unittest.TestCase):
                             "BASE_SHA": "base",
                             "HEAD_SHA": "head",
                             "PRODUCER_EXIT": str(exit_code),
+                            "CATALOGUE_RESULT": "success",
+                            "CATALOGUE_COUNT": "1",
+                            "BASELINE_RESULT": "success",
+                            "DOWNLOAD_RESULT": "success",
                         },
                         capture_output=True,
                         text=True,
@@ -197,10 +342,214 @@ class MutationMonitorTest(unittest.TestCase):
                         '{"outcome":"INFRA"}\n',
                     )
 
-    def summarize(self, content):
-        command = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())[
+    def test_failed_or_missing_baseline_evidence_refuses_without_launching_the_gate(self):
+        command = mutation_step("Mutate every changed Python site")["run"]
+        for catalogue, count, baseline, downloaded in (
+            ("failure", "", "skipped", "skipped"),
+            ("success", "unknown", "success", "success"),
+            ("success", "1", "failure", "skipped"),
+            ("success", "1", "success", "failure"),
+            ("success", "1", "success", "skipped"),
+        ):
+            with (
+                self.subTest(count=count, baseline=baseline, downloaded=downloaded),
+                TemporaryDirectory() as directory,
+            ):
+                marker = Path(directory) / "gate-started"
+                result = subprocess.run(  # noqa: S603 - fixed stub and tracked guard command
+                    ["/bin/bash", "-c", 'pdm() { touch "$MARKER"; echo "{}"; };\n' + command],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                    env=os.environ
+                    | {
+                        "RUNNER_TEMP": directory,
+                        "MARKER": str(marker),
+                        "BASE_SHA": "base",
+                        "HEAD_SHA": "head",
+                        "CATALOGUE_RESULT": catalogue,
+                        "CATALOGUE_COUNT": count,
+                        "BASELINE_RESULT": baseline,
+                        "DOWNLOAD_RESULT": downloaded,
+                    },
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(
+                    json.loads((Path(directory) / "mutation.jsonl").read_text()),
+                    {
+                        "outcome": "INFRA",
+                        "message": "Catalogue or same-run baseline producers did not complete successfully",
+                    },
+                )
+                self.assertFalse(marker.exists(), "a failed baseline triggered the gate")
+
+    def test_empty_catalogue_runs_without_downloaded_baselines_or_coverage_import(self):
+        command = mutation_step("Mutate every changed Python site")["run"]
+        with TemporaryDirectory() as directory:
+            argv = Path(directory) / "argv"
+            result = subprocess.run(  # noqa: S603 - fixed stub and tracked empty-diff command
+                [
+                    "/bin/bash",
+                    "-c",
+                    'pdm() { printf "%s\\n" "$@" > "$ARGV"; echo \'{"outcome":"EMPTY","mutants":0}\'; };\n'
+                    + command,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+                env=os.environ
+                | {
+                    "RUNNER_TEMP": directory,
+                    "ARGV": str(argv),
+                    "BASE_SHA": "base",
+                    "HEAD_SHA": "head",
+                    "CATALOGUE_RESULT": "success",
+                    "CATALOGUE_COUNT": "0",
+                    "BASELINE_RESULT": "skipped",
+                    "DOWNLOAD_RESULT": "skipped",
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {"outcome": "EMPTY", "mutants": 0})
+            self.assertEqual(
+                argv.read_text().splitlines(),
+                [
+                    "run",
+                    "mutation-gate",
+                    "--base",
+                    "base",
+                    "--head",
+                    "head",
+                    "--shard",
+                    "1/1",
+                    "-n",
+                    "2",
+                ],
+            )
+
+    def test_baseline_wrapper_exports_only_after_success_for_each_domain(self):
+        monitor = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())
+        self.assertIn("baseline", monitor["jobs"], "the monitor has no shard producer")
+        steps = monitor["jobs"]["baseline"]["steps"]
+        command = next(step["run"] for step in steps if step.get("id") == "baseline")
+        producer = """pdm() {
+  if [[ "$2" == python ]]; then
+    case "$5" in
+      configure) mkdir -p "$RUNNER_TEMP/mutation-config"; touch "$RUNNER_TEMP/mutation-config/.coveragerc" ;;
+      export) echo "$DOMAIN/$SHARD" > "$RUNNER_TEMP/exported" ;;
+    esac
+    return 0
+  fi
+  return "$PRODUCER_EXIT"
+};
+"""
+        for domain, shard in (("unit", "1/4"), ("selftest", "1/8"), ("fixture", "1/1")):
+            for exit_code in (0, 3):
+                with (
+                    self.subTest(domain=domain, exit_code=exit_code),
+                    TemporaryDirectory() as directory,
+                ):
+                    root = Path(directory)
+                    output = root / "output"
+                    result = subprocess.run(  # noqa: S603 - cheap status canaries in the tracked Bash wrapper
+                        ["/bin/bash", "-c", producer + command],
+                        cwd=root,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=10,
+                        env=os.environ
+                        | {
+                            "RUNNER_TEMP": directory,
+                            "GITHUB_OUTPUT": str(output),
+                            "DOMAIN": domain,
+                            "SHARD": shard,
+                            "PRODUCER_EXIT": str(exit_code),
+                        },
+                    )
+                    self.assertEqual(result.returncode, exit_code, result.stderr)
+                    if exit_code:
+                        self.assertFalse((root / "exported").exists())
+                        self.assertFalse(output.exists())
+                    else:
+                        self.assertEqual((root / "exported").read_text(), f"{domain}/{shard}\n")
+                        self.assertEqual(
+                            output.read_text(), f"name={domain}-{shard.replace('/', '-')}\n"
+                        )
+
+    def test_external_coverage_config_keeps_the_baseline_in_its_pytest_project(self):
+        # The real pytest parser must load this project's root, import path and custom
+        # option even though the baseline's generated coverage config lives elsewhere.
+        steps = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())[
             "jobs"
-        ]["mutation"]["steps"][3]["run"]
+        ]["baseline"]["steps"]
+        command = next(step["run"] for step in steps if step.get("id") == "baseline")
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project = root / "project"
+            (project / "src").mkdir(parents=True)
+            (project / "tests").mkdir()
+            (project / "pyproject.toml").write_text(
+                '[tool.pytest.ini_options]\npythonpath = ["src"]\ntestpaths = ["tests"]\n'
+            )
+            (project / "src/measured.py").write_text("def value():\n    return 42\n")
+            (project / "tests/test_value.py").write_text(
+                "import measured\ndef test_value():\n    assert measured.value() == 42\n"
+            )
+            (project / "tests/conftest.py").write_text(
+                "from pathlib import Path\ndef pytest_addoption(parser):\n"
+                "    parser.addoption('--unit-shard')\ndef pytest_configure(config):\n"
+                "    assert config.rootpath.resolve() == Path(__file__).resolve().parents[1]\n"
+            )
+            (root / "test_foreign.py").write_text(
+                "def test_foreign():\n    assert False, 'outside the selected project'\n"
+            )
+            runner = root / "runner"
+            runner.mkdir()
+            template = root / "coverage-template"
+            template.write_text(
+                f"[run]\nsource = {project / 'src'}\nbranch = True\nparallel = True\n"
+            )
+            producer = """pdm() {
+  if [[ "$2" == python ]]; then
+    case "$5" in
+      configure) mkdir -p "$RUNNER_TEMP/mutation-config"; cp "$TEMPLATE" "$RUNNER_TEMP/mutation-config/.coveragerc" ;;
+      export) touch "$RUNNER_TEMP/exported" ;;
+    esac
+    return 0
+  fi
+  shift 2
+  "$PYTHON" -m pytest "$@"
+};
+"""
+            environment = {
+                key: value for key, value in os.environ.items() if not key.startswith("COVERAGE_")
+            }
+            result = subprocess.run(  # noqa: S603 - tracked wrapper, real pytest, owned project/config
+                ["/bin/bash", "-c", producer + command],
+                cwd=project,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+                env=environment
+                | {
+                    "RUNNER_TEMP": str(runner),
+                    "TEMPLATE": str(template),
+                    "PYTHON": sys.executable,
+                    "PYTHONPATH": str(ROOT),
+                    "DOMAIN": "unit",
+                    "SHARD": "1/4",
+                    "GITHUB_OUTPUT": str(runner / "output"),
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((runner / "exported").exists())
+
+    def summarize(self, content):
+        command = mutation_step("Summarize survivors and execution evidence")["run"]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             summary = root / "summary.md"

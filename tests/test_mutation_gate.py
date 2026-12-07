@@ -1788,7 +1788,13 @@ class MutationExecutionTest(unittest.TestCase):
                 "scripts/validation/mutation_gate.py",
                 (root / "scripts/validation/mutation_gate.py").read_bytes(),
             )
-            child_only = [m for m in mutants if m.qualname == "main" and m.before == "return 0"]
+            # This child executed EMPTY, not every return a future CLI mode might add.
+            child_only = [
+                m
+                for m in mutants
+                if m.before == "return 0"
+                and mapping["scripts/validation/mutation_gate.py"].get(m.line)
+            ]
             self.assertEqual(len(child_only), 3)
             routes = mutation_gate.manifest_data(root, child_only, {"unit": mapping}, 30)
             self.assertEqual(

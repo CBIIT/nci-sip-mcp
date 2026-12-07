@@ -407,8 +407,7 @@ def runner_costs(timings: dict[str, list[float]]) -> dict:
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    started = monotonic()
+def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--paths", nargs="+", default=[])
@@ -423,9 +422,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--shard", type=shard_argument, metavar="K/N")
     parser.add_argument("--coverage-dir", type=Path)
+    parser.add_argument(
+        "--catalogue-only", action="store_true", help="Count sites without baselines or mutants"
+    )
     args = parser.parse_args(argv)
     if min(args.timeout, args.baseline_timeout) <= 0 or args.workers < 1:
         parser.error("timeout and workers must be positive")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    started = monotonic()
+    args = _arguments(argv)
     root = args.root.resolve()
     exit_on_sigterm()
     exemptions = []
@@ -434,10 +442,13 @@ def main(argv: list[str] | None = None) -> int:
         exemptions = allowlist(root, root / args.allowlist)
         mutants, diagnostics = collect(root, scope(root, args.paths, args.base, args.head))
         for row in diagnostics:
-            print(json.dumps(row))
+            print(json.dumps(row), file=sys.stderr if args.catalogue_only else sys.stdout)
         mutants = shard_catalogue(mutants, args)
         if not mutants:
             print(json.dumps({"outcome": "EMPTY", "mutants": 0, **args.catalogue}))
+            return 0
+        if args.catalogue_only:
+            print(json.dumps({"outcome": "CATALOGUE", "mutants": len(mutants), **args.catalogue}))
             return 0
         random.Random(args.seed).shuffle(mutants)  # noqa: S311 - reproducible scheduling
         args.baseline_domains = []
