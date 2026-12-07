@@ -3,6 +3,132 @@
 # #743: measured CI survivors, scoped technical equivalence under the same trial.
 # #759: six #750 survivors approved by the Advisor under the same trial.
 # #762: first-run equivalents approved by the Advisor under the trial.
+# #764: source-bound SURVIVED in 47936569527 at 6c9fff3; independent raw review.
+# Advisor trial approval: #764 comment 7498895611; 179 -> 189 entries.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _check_target
+  operator: string:key-mode-setting
+  site: /body/1/value/0/values/1/body/0/args/0/args/1
+  context: be9dbca44c48ee661689f44d06eb5bd9c150a43b29c172069bdf614ea81c296e
+  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
+  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
+  reason: >-
+    Reviewed SURVIVED in 47936569527. For a missing URI, both the empty string and
+    __mutated fail every registered URI/template and yield the same generic refusal.
+    This depends on no registered URI matching either fallback. Reconsider whenever
+    registered URIs/templates or fallback matching semantics change.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _check_target
+  operator: string:key-mode-setting
+  site: /body/1/value/0/values/2/body/0/args/0/args/1
+  context: be9dbca44c48ee661689f44d06eb5bd9c150a43b29c172069bdf614ea81c296e
+  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
+  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
+  reason: >-
+    Reviewed SURVIVED in 47936569527. For a missing prompt name, neither the empty
+    string nor __mutated names a packaged prompt; both yield the same generic refusal.
+    This depends on no registered prompt equalling either fallback. Reconsider
+    whenever registered prompt names or fallback matching semantics change.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _filter_result
+  operator: boolean:literal
+  site: /body/3/body/0/value/0/values/1/values/1/keywords/0/value/0
+  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    Reviewed SURVIVED in 47936569527. error=False cannot change the tool hint because
+    every supported call path runs inside an active authority_scope; secured() still
+    makes cache_hint private with TTL zero. Reconsider if any path can reach this
+    secured()/TTL decision without an active authority_scope or that scope's meaning changes.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _filter_result
+  operator: boolean:literal
+  site: /body/4/body/0/value/0/values/1/keywords/0/value/0
+  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    Reviewed SURVIVED in 47936569527. error=False cannot change catalogue/resource/
+    discovery hints because every supported call path runs inside an active
+    authority_scope; secured() still makes cache_hint private with TTL zero.
+    Reconsider if any path can reach this secured()/TTL decision without an active
+    authority_scope or that scope's meaning changes.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _filter_result
+  operator: return:False
+  site: /body/0/body/0
+  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
+  original: 7b1d642d8354b03513d85ddd38bf4e4911c5b147b5b68f50fd12c2072903af3e
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    Reviewed SURVIVED in 47936569527. The locked MCP SDK discards notification return
+    values and passes requests as dict, so this None-only branch's False has no
+    supported observable consumer. Reconsider on any SDK upgrade, or if another
+    supported middleware consumer observes notification return values.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _filter_result
+  operator: return:None
+  site: /body/0/body/0
+  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
+  original: 7b1d642d8354b03513d85ddd38bf4e4911c5b147b5b68f50fd12c2072903af3e
+  mutated: e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51
+  reason: >-
+    Reviewed SURVIVED in 47936569527. result is None on this guarded branch, so the
+    explicit None is identical. The locked MCP SDK discards notification return
+    values and passes requests as dict. Reconsider on any SDK upgrade or if the
+    branch guard or supported middleware result contract changes.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _filter_result
+  operator: return:True
+  site: /body/0/body/0
+  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
+  original: 7b1d642d8354b03513d85ddd38bf4e4911c5b147b5b68f50fd12c2072903af3e
+  mutated: 4d40361fc85c2c1588359b7bbefb67ffbd5ed15730fe3cec6085464279212055
+  reason: >-
+    Reviewed SURVIVED in 47936569527. The locked MCP SDK discards notification return
+    values and passes requests as dict, so this None-only branch's True has no
+    supported observable consumer. Reconsider on any SDK upgrade, or if another
+    supported middleware consumer observes notification return values.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _prompt_permitted
+  operator: boolean:drop:0
+  site: /body/0/value/0/generators/0/ifs/0
+  context: 2e4a578cdc852a927714c1b1a3e18e978460bfaa290069fffb9b14648659def1
+  original: a613fcd0fb7dc6a7b30585b3accb7f9d97dfc3c1a13a00cf1141fca7f275d0f0
+  mutated: 85bc7a2d1230f3e30a6f7b352ba9975c8f4de7dc6bf861d619a8c798974e868e
+  reason: >-
+    Reviewed SURVIVED in 47936569527. Dropping the name guard can only add None,
+    never a packaged dependency name, to available; servable_prompts compares only
+    packaged string tool names and permissions have no granting side effect.
+    Reconsider if nameless specifications, packaged dependency names or prompt
+    eligibility semantics change so the added None can satisfy a dependency.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _refusal
+  operator: boolean:literal
+  site: /body/1/body/0/value/0/func/0/value/0/keywords/3/value/0/keywords/0/value/0
+  context: 91bd1a0aa456c8271c5bd499f3869c5402139986b0f34027ac0873d328f8d428
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    Reviewed SURVIVED in 47936569527. error=False cannot change the refusal hint
+    because every supported call path runs inside an active authority_scope, even
+    for absent or invalid authority; secured() still gives private TTL zero.
+    Reconsider if any path can reach this secured()/TTL decision without an active
+    authority_scope or that scope's meaning changes.
+- file: src/nci_sip_mcp/server_permissions.py
+  qualname: _session_owner
+  operator: string:key-mode-setting
+  site: /body/1/value/0/args/0
+  context: 4747048f1bcf026bf9073499b2e34a0e9e022f048e34948efb84f4ef98b607db
+  original: 341685b3d2bd5cfe6c6a9f126b3fab81b8a952010be6b46e2bc3f0a80ad46dbc
+  mutated: e45e18659dd32bc88de4451aacc667471f225983f76cab7870195a37e36bc792
+  reason: >-
+    Reviewed SURVIVED in 47936569527. The one module's private principal-key value
+    is used at its only writer/reader site, _session_owner, with process-local state.
+    Renaming it consistently preserves first-owner binding and full-principal checks.
+    Reconsider if the key gains another writer or reader, becomes a public constant,
+    or session state is shared, persisted or reused across code versions/processes.
 - file: src/nci_sip_mcp/http_auth.py
   qualname: HTTPAuthIntegration
   operator: boolean:literal
