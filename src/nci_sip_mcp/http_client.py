@@ -135,14 +135,14 @@ class _Transient(Exception):  # noqa: N818 - control flow inside this module, ne
 
     def http_details(self, redact: Callable[[str], str]) -> dict[str, Any]:
         if self.status is None:
-            return {}  # #750 timing
+            return {}
         details: dict[str, Any] = {"status": self.status}
         retry_after = _retry_after_detail(self.retry_after, redact)
         if retry_after is not None:
             details["retryAfter"] = retry_after
         elif self.retry_after is not None:
             details["withheld"] = ["retryAfter"]
-        return details  # #750 timing
+        return details
 
 
 @dataclass(slots=True)
@@ -164,7 +164,7 @@ class _TransportStart:
 
     @property
     def refused_before_entry(self) -> bool:
-        return self.attempt.refused_before_entry  # #750 timing
+        return self.attempt.refused_before_entry
 
     def __call__(self) -> None:
         self.enter()
@@ -179,7 +179,7 @@ class _TransportStart:
             if not self.attempt.entered:
                 self.attempt.refused_before_entry = True
             raise
-        return operation()  # #750 timing
+        return operation()
 
 
 def _require_transport_entry(controlled: ControlledRequest | None, attempt: _Attempt) -> None:
@@ -195,7 +195,7 @@ class _RefuseRedirects(HTTPErrorProcessor):
             raise HTTPError(
                 request.full_url, response.status, "redirect refused", response.headers, response
             )
-        return super().http_response(request, response)  # #750 timing
+        return super().http_response(request, response)
 
     https_response = http_response
 
@@ -205,7 +205,7 @@ _OPENER = build_opener(_RefuseRedirects)
 
 def _open(request: Request, timeout: float) -> Any:
     # The request is built by `HttpClient`, from an http or https base URL.
-    return _OPENER.open(request, timeout=timeout)  # #750 timing
+    return _OPENER.open(request, timeout=timeout)
 
 
 def _error_detail(exc: HTTPError) -> tuple[str, bool]:
@@ -215,8 +215,8 @@ def _error_detail(exc: HTTPError) -> tuple[str, bool]:
         payload = _read_progress(exc, 4096)
     except OSError, HTTPException:
         check_deadline()
-        return "", False  # #750 timing
-    return _error_payload(payload)  # #750 timing
+        return "", False
+    return _error_payload(payload)
 
 
 def _error_payload(payload: bytes) -> tuple[str, bool]:
@@ -227,8 +227,8 @@ def _error_payload(payload: bytes) -> tuple[str, bool]:
             "The upstream error body exceeds JSON nesting limits. Retry later."
         ) from None
     except ValueError:
-        return "", not payload  # #750 timing
-    return (str(body.get("message") or "") if isinstance(body, dict) else ""), False  # #750 timing
+        return "", not payload
+    return (str(body.get("message") or "") if isinstance(body, dict) else ""), False
 
 
 def _read_progress(response: Any, limit: int) -> bytes:
@@ -238,7 +238,7 @@ def _read_progress(response: Any, limit: int) -> bytes:
     Connection-level refresh is deferred pending evidence of live mid-body stalls.
     """
     if current_deadline() is None:
-        return response.read(limit)  # #750 timing
+        return response.read(limit)
     chunks: list[bytes] = []
     remaining = limit
     while remaining:
@@ -248,15 +248,15 @@ def _read_progress(response: Any, limit: int) -> bytes:
             break
         chunks.append(chunk)
         remaining -= len(chunk)
-    return b"".join(chunks)  # #750 timing
+    return b"".join(chunks)
 
 
 def _status_reason(status: int) -> str:
     """Use the standard reason, never the platform-controlled status line."""
     try:
-        return HTTPStatus(status).phrase  # #750 timing
+        return HTTPStatus(status).phrase
     except ValueError:
-        return ""  # #750 timing
+        return ""
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
@@ -264,59 +264,59 @@ def _retry_after_seconds(value: str | None) -> float | None:
 
     value = (value or "").strip()
     if value.isdecimal():
-        return float(value)  # #750 timing
+        return float(value)
     try:
         when = parsedate_to_datetime(value)
     except TypeError, ValueError:
-        return None  # #750 timing
+        return None
     if when.tzinfo is None:
         # HTTP's obsolete asctime form implies UTC (RFC 9110 section 5.6.7).
         # Other zone-less email dates are not HTTP dates.
         asctime = r"[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4}"
         if not re.fullmatch(asctime, value):
-            return None  # #750 timing
+            return None
         when = when.replace(tzinfo=UTC)
-    return max(0.0, (when - datetime.now(UTC)).total_seconds())  # #750 timing
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
 def _retry_after_detail(value: str | None, redact: Callable[[str], str]) -> str | None:
     if not value or redact(value) != value:
-        return None  # #750 timing
+        return None
     if value.isascii() and value.isdecimal():
-        return value  # #750 timing
+        return value
     if _HTTP_DATE.fullmatch(value) is None:
-        return None  # #750 timing
+        return None
     try:
         # Validate the calendar without computing a delay. datetime cannot represent an
         # RFC 9110 leap second; validate that instant's other fields at second 59 instead.
         parsedate_to_datetime(value.replace(":60", ":59"))
     except TypeError, ValueError:
-        return None  # #750 timing
-    return value  # #750 timing
+        return None
+    return value
 
 
 def _timed_out(failure: Exception) -> bool:
     return isinstance(failure, TimeoutError) or isinstance(
         getattr(failure, "reason", None), TimeoutError
-    )  # #750 timing
+    )
 
 
 def _certificate_verification_failure(failure: Exception) -> bool:
     return isinstance(failure, ssl.SSLCertVerificationError) or (
         isinstance(failure, URLError) and isinstance(failure.reason, ssl.SSLCertVerificationError)
-    )  # #750 timing
+    )
 
 
 def _unresolved_host(failure: Exception) -> bool:
     return isinstance(failure, socket.gaierror) or isinstance(
         getattr(failure, "reason", None), socket.gaierror
-    )  # #750 timing
+    )
 
 
 def _transport_failure(exc: Exception) -> str:
     if _timed_out(exc):
-        return "timeout"  # #750 timing
-    return "incomplete_body" if isinstance(exc, IncompleteRead) else "connection"  # #750 timing
+        return "timeout"
+    return "incomplete_body" if isinstance(exc, IncompleteRead) else "connection"
 
 
 def _declared_length(response: Any) -> int:
@@ -324,11 +324,11 @@ def _declared_length(response: Any) -> int:
 
     # http.client ignores Content-Length for a chunked body, and so does this.
     if response.headers.get("Transfer-Encoding", "").lower() == "chunked":
-        return 0  # #750 timing
+        return 0
     try:
-        return int(response.headers.get("Content-Length") or 0)  # #750 timing
+        return int(response.headers.get("Content-Length") or 0)
     except ValueError:
-        return 0  # #750 timing
+        return 0
 
 
 class HttpClient:
@@ -377,14 +377,14 @@ class HttpClient:
 
     @property
     def surface(self) -> str:
-        return self.label.lower()  # #750 timing
+        return self.label.lower()
 
     def _redact(self, text: str) -> str:
         """`text` without any credential, which a platform can echo in an error message."""
 
         for secret in (*self.credentials.values(), *self.redact_values):
             text = text.replace(secret, "[redacted]")
-        return text  # #750 timing
+        return text
 
     def url(self, path: str, params: dict[str, Any] | None = None) -> str:
         """Build the exact encoded URL used by a request, without sending it."""
@@ -393,7 +393,7 @@ class HttpClient:
         if params:
             filtered = {key: value for key, value in params.items() if value is not None}
             query = "?" + urlencode(filtered, doseq=True) if filtered else ""
-        return f"{self.base_url}{path}{query}"  # #750 timing
+        return f"{self.base_url}{path}{query}"
 
     def _request(
         self,
@@ -444,7 +444,7 @@ class HttpClient:
         if len(payload) < declared_length:
             # http.client returns a body cut short by a dropped connection without raising.
             raise IncompleteRead(payload, declared_length - len(payload))
-        return payload  # #750 timing
+        return payload
 
     def _parse(
         self,
@@ -458,8 +458,8 @@ class HttpClient:
             if interpret:
                 interpret(payload, attempt.status)
             if json_response:
-                return parse_upstream_json(payload, f"{self.label} {path}")  # #750 timing
-            return payload.decode("utf-8")  # #750 timing
+                return parse_upstream_json(payload, f"{self.label} {path}")
+            return payload.decode("utf-8")
         except UnicodeDecodeError:
             attempt.failure = "unusable_response"
             raise UpstreamUnavailableError(
@@ -504,7 +504,7 @@ class HttpClient:
             exc.close()
         return self._status_failure(
             exc.code, exc.headers.get("Retry-After"), path, detail, empty_body, attempt
-        )  # #750 timing
+        )
 
     def _status_failure(
         self,
@@ -518,7 +518,7 @@ class HttpClient:
         reason = " ".join(part for part in (f"HTTP {status}", _status_reason(status)) if part)
         message = self._redact(f"{self.label} request failed for {path}: {reason}")
         if status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
-            return _Transient(message, status=status, retry_after=retry_after)  # #750 timing
+            return _Transient(message, status=status, retry_after=retry_after)
         return UpstreamRejectedError(
             message,
             empty_body=empty_body,
@@ -526,7 +526,7 @@ class HttpClient:
             surface=self.surface,
             status=status,
             attempts=attempt.number,
-        )  # #750 timing
+        )
 
     def _buffered(self, exchange: Exchange, path: str, attempt: _Attempt) -> bytes:
         attempt.status = exchange.status
@@ -550,7 +550,7 @@ class HttpClient:
             raise self._status_failure(
                 exchange.status, exchange.headers.get("retry-after"), path, detail, empty, attempt
             )
-        return exchange.body  # #750 timing
+        return exchange.body
 
     def _exchange(
         self,
@@ -567,11 +567,11 @@ class HttpClient:
                 exchange = controlled.exchange(
                     timeout_seconds=timeout, response_limit=response_limit, on_start=on_start
                 )
-                return self._buffered(exchange, path, attempt)  # #750 timing
+                return self._buffered(exchange, path, attempt)
             self._enter(attempt)
             with _open(request, timeout) as response:
                 attempt.status = response.status
-                return self._read(response, path, attempt)  # #750 timing
+                return self._read(response, path, attempt)
         except HTTPError as exc:
             attempt.status, attempt.failure = exc.code, "http_status"
             failure = self._http_failure(exc, path, attempt, controlled)
@@ -607,14 +607,14 @@ class HttpClient:
     def _request_timeout(self, controlled: ControlledRequest | None) -> float:
         deadline = current_deadline()
         if deadline is None:
-            return self.timeout_seconds  # #750 timing
+            return self.timeout_seconds
         check_deadline()
         timeout = min(self.timeout_seconds, deadline.remaining())
         if timeout <= 0:
             if controlled is None:
                 raise CallDeadlineError(deadline.attempts, self.surface, deadline.figures())
             check_deadline()
-        return timeout  # #750 timing
+        return timeout
 
     def _attempt(
         self,
@@ -645,7 +645,7 @@ class HttpClient:
                     status=attempt.status,
                     attempts=number,
                 )
-            return payload  # #750 timing
+            return payload
         except CallDeadlineError:
             attempt.failure = "deadline"
             raise
@@ -670,13 +670,13 @@ class HttpClient:
         """The wait before the next attempt, or None when the platform asks for too long."""
 
         if not failure.retryable:
-            return None  # #750 timing
+            return None
         backoff = min(self.retry_backoff_seconds * 2 ** (attempt - 1), MAX_RETRY_DELAY_SECONDS)
         backoff *= self.jitter(MIN_BACKOFF_SHARE, 1.0)
         named = _retry_after_seconds(failure.retry_after)
         if named is None:
-            return backoff  # #750 timing
-        return None if named > MAX_RETRY_DELAY_SECONDS else max(named, backoff)  # #750 timing
+            return backoff
+        return None if named > MAX_RETRY_DELAY_SECONDS else max(named, backoff)
 
     def _unavailable(
         self, failure: _Transient, attempts: int, timeouts: int, last_http: dict[str, Any]
@@ -693,7 +693,7 @@ class HttpClient:
                 surface=self.surface,
                 seconds=self.timeout_seconds,
                 attempts=attempts,
-            )  # #750 timing
+            )
         message = failure.message
         if failure.unresolved and self.unresolved_hint:
             message = with_next_step(
@@ -707,7 +707,7 @@ class HttpClient:
             )
         return UpstreamUnavailableError(
             message, surface=self.surface, attempts=attempts, **last_http
-        )  # #750 timing
+        )
 
     def _wait(self, path: str, attempt: int, delay: float, reason: str) -> None:
         emit(
@@ -759,12 +759,12 @@ class HttpClient:
             data=json.dumps(body, allow_nan=False).encode("utf-8"),
             headers={**(headers or {}), "Content-Type": "application/json"},
         )
-        return self._run(request, path)  # #750 timing
+        return self._run(request, path)
 
     def get_text(self, path: str) -> str:
         """Read an explicitly textual export listing with the same bounds and audit."""
         request = self._request(path, None, headers={"Accept": "text/html"})
-        return self._run(request, path, json_response=False)  # #750 timing
+        return self._run(request, path, json_response=False)
 
     def post_form(self, path: str, fields: Mapping[str, str], *, accept: str) -> Any:
         """POST an encoded form for a JSON response; retries preserve its exact bytes."""
@@ -774,7 +774,7 @@ class HttpClient:
             data=urlencode(fields).encode("utf-8"),
             headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": accept},
         )
-        return self._run(request, path)  # #750 timing
+        return self._run(request, path)
 
     def _run(
         self,
@@ -812,7 +812,7 @@ class HttpClient:
             try:
                 return self._attempt(
                     request, path, attempts, reject, json_response, interpret, controlled
-                )  # #750 timing
+                )
             except _Transient as failure:
                 check_deadline()
                 timeouts += failure.timed_out

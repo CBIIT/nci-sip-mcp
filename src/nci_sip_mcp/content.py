@@ -90,13 +90,13 @@ def _record(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
         result["status"] = raw["conceptStatus"]
     if raw.get("leaf") is not None:
         result["leaf"] = _leaf(raw["leaf"])
-    return result  # #750 timing
+    return result
 
 
 def _leaf(value: Any) -> bool:
     if not isinstance(value, bool):
         raise EVSResponseError("EVS returned a concept whose leaf flag is not a boolean")
-    return value  # #750 timing
+    return value
 
 
 def _provenance(provenance: dict[str, Any]) -> dict[str, Any]:
@@ -104,8 +104,8 @@ def _provenance(provenance: dict[str, Any]) -> dict[str, Any]:
     # provenance names the assertion, which points from the child to its parent.
     kind = provenance.get("relationship", {}).get("kind")
     if kind in ("parent", "child"):
-        return provenance | {"direction": "out" if kind == "parent" else "in"}  # #750 timing
-    return provenance  # #750 timing
+        return provenance | {"direction": "out" if kind == "parent" else "in"}
+    return provenance
 
 
 def get_concept(
@@ -142,7 +142,7 @@ def get_concept(
     )
     if raw.get("code") != code:
         raise EVSResponseError("EVS returned a concept other than the one requested")
-    return project_concept(context, selected, raw, sections)  # #750 timing
+    return project_concept(context, selected, raw, sections)
 
 
 def _includes(include: list[ConceptInclude] | None) -> tuple[list[ConceptInclude], str]:
@@ -150,7 +150,7 @@ def _includes(include: list[ConceptInclude] | None) -> tuple[list[ConceptInclude
     for section in sections:
         validate_choice(section, get_args(ConceptInclude), "include")
     upstream = ["properties" if item == "semanticType" else item for item in sections]
-    return sections, ",".join(dict.fromkeys(["minimal", *upstream]))  # #750 timing
+    return sections, ",".join(dict.fromkeys(["minimal", *upstream]))
 
 
 def get_concept_subsets(
@@ -181,7 +181,7 @@ def get_concept_subsets(
                     "provenance": with_attribution(provenance, row, "evs"),
                 }
             )
-    return {"subsets": subsets} | ({"provenance": provenance} if not subsets else {})  # #750 timing
+    return {"subsets": subsets} | ({"provenance": provenance} if not subsets else {})
 
 
 def expand_value_set(
@@ -243,7 +243,7 @@ def expand_value_set(
     identifier = validate_concept_code(supplied[0], terminology)
     count = validate_expansion_options(count, offset, activeOnly)
     selected = select(context, terminology, release)
-    return fhir.expand(context.fhir, selected, identifier, count, offset, activeOnly)  # #750 timing
+    return fhir.expand(context.fhir, selected, identifier, count, offset, activeOnly)
 
 
 def get_concept_mappings(
@@ -286,7 +286,7 @@ def _concept_rows(
     rows = raw.get(section, [])
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise EVSResponseError(f"EVS returned malformed concept {section}")
-    return rows, project_concept(context, selected, raw, [])["provenance"]  # #750 timing
+    return rows, project_concept(context, selected, raw, [])["provenance"]
 
 
 def _text_fields(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, str]:
@@ -296,7 +296,7 @@ def _text_fields(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, str]
         if not isinstance(value, str) or not value:
             raise EVSResponseError(f"EVS returned a missing or invalid {field}")
         result[field] = value
-    return result  # #750 timing
+    return result
 
 
 def _mapping_record(row: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -306,7 +306,7 @@ def _mapping_record(row: dict[str, Any], provenance: dict[str, Any]) -> dict[str
     for field in ("targetTermType", "targetTerminologyVersion"):
         if row.get(field) not in (None, ""):
             result.update(_text_fields(row, (field,)))
-    return result | {"provenance": with_attribution(provenance, row, "evs")}  # #750 timing
+    return result | {"provenance": with_attribution(provenance, row, "evs")}
 
 
 def project_concept(
@@ -321,7 +321,7 @@ def project_concept(
     uri = source_uri or context.evs.uri(concept_path(release.pinned_terminology, raw["code"]))
     concept = normalize_concept(raw, release_date=release.date, source="live_evs")
     result = _record(raw, concept.provenance(uri).to_dict())
-    return result | {section: _section(raw, section) for section in sections}  # #750 timing
+    return result | {section: _section(raw, section) for section in sections}
 
 
 def resolve_retired_code(
@@ -352,7 +352,7 @@ def resolve_retired_code(
         result["replacements"] = [
             _replacement_record(row, selected, uri) for row in rows if "replacementCode" in row
         ]
-    return result  # #750 timing
+    return result
 
 
 def _replacement_record(row: dict[str, Any], release: ReleaseContext, uri: str) -> dict[str, Any]:
@@ -378,7 +378,7 @@ def _replacement_record(row: dict[str, Any], release: ReleaseContext, uri: str) 
             if not isinstance(row[key], str):
                 raise EVSResponseError(f"EVS returned a replacement with a nontext {key}")
             result[key] = row[key]
-    return result  # #750 timing
+    return result
 
 
 def get_concepts(
@@ -430,19 +430,19 @@ def get_concepts(
     }
     if not found:
         result["provenance"] = _empty_provenance(selected)
-    return result  # #750 timing
+    return result
 
 
 def _empty_provenance(release: ReleaseContext) -> dict[str, Any]:
     return live_provenance(
         release_ref(release.terminology, release.version, release.date), "evs_rest"
-    )  # #750 timing
+    )
 
 
 def _batch_codes(codes: list[str], terminology: str) -> list[str]:
     if len(codes) > HARD_MAX_BATCH_CODES:
         raise InputValidationError(f"codes accepts at most {HARD_MAX_BATCH_CODES} entries", "codes")
-    return [validate_concept_code(code, terminology) for code in codes]  # #750 timing
+    return [validate_concept_code(code, terminology) for code in codes]
 
 
 def _batch_target(
@@ -471,13 +471,13 @@ def _reconcile_batch(raw: list[dict[str, Any]], requested: set[str]) -> dict[str
                 "EVS returned a missing, unsolicited or duplicate batch identity"
             )
         found[code] = item
-    return found  # #750 timing
+    return found
 
 
 def _section(raw: dict[str, Any], section: str) -> list[Any]:
     if section == "semanticType":
         return [item["value"] for item in raw.get("properties", []) if item.get("code") == "P106"]
-    return raw.get(section, [])  # #750 timing
+    return raw.get(section, [])
 
 
 def list_relationships(
@@ -504,7 +504,7 @@ def list_relationships(
         )
     return {"relationships": relationships} | (
         {"provenance": _empty_provenance(selected)} if not relationships else {}
-    )  # #750 timing
+    )
 
 
 def search_concepts(
@@ -632,7 +632,7 @@ def search_concepts(
     try:
         status = _retired_status(context, selected) if retired == "only" else None
         handler = _indexed_search if indexed else _live_search
-        return handler(context, selected, arguments, position, status)  # #750 timing
+        return handler(context, selected, arguments, position, status)
     except EVSReleaseNotFoundError as error:
         _search_release_failure(context, selected, cursor, error)
 
@@ -662,7 +662,7 @@ def _search_target(
     subset: str | None = None,
 ) -> None:
     if mode in INDEXED_SEARCH_MODES:
-        return  # #750 timing
+        return
     # Admission precedes discovery; the actual request checks its resolved fields again.
     pinned = terminology + "_"
     if release is not None:
@@ -718,7 +718,7 @@ def _indexed_search(
     result = _search_page(results, total, arguments, position, manifest.build_id)
     if not results:
         result["provenance"] = manifest.provenance().to_dict()
-    return result  # #750 timing
+    return result
 
 
 def _live_search(
@@ -766,7 +766,7 @@ def _live_search(
             "evs_rest",
             uri=uri,
         )
-    return result  # #750 timing
+    return result
 
 
 def _live_match(
@@ -783,15 +783,15 @@ def _live_match(
         raise EVSResponseError("EVS search did not honor the requested retired status")
     return {
         "concept": project_concept(context, selected, raw, [], source_uri=uri)
-    } | _live_highlight(raw, mode)  # #750 timing
+    } | _live_highlight(raw, mode)
 
 
 def _live_highlight(raw: dict[str, Any], mode: str) -> dict[str, str]:
     if mode == "lexical" and "highlight" in raw:
         if not isinstance(raw["highlight"], str):
             raise EVSResponseError("EVS search returned a non-text highlight")
-        return {"matchedOn": raw["highlight"]}  # #750 timing
-    return {}  # #750 timing
+        return {"matchedOn": raw["highlight"]}
+    return {}
 
 
 def _search_page(
@@ -807,7 +807,7 @@ def _search_page(
     following = position.offset + len(results)
     if following < total:
         result["nextCursor"] = cursors.encode(arguments, following, build_id)
-    return result  # #750 timing
+    return result
 
 
 def _retirement_metadata(context: Context, selected: ReleaseContext) -> dict[str, Any]:
@@ -823,7 +823,7 @@ def _retirement_metadata(context: Context, selected: ReleaseContext) -> dict[str
     metadata = rows[0].get("metadata", {})
     if not isinstance(metadata, dict):
         raise EVSResponseError("EVS returned malformed retirement metadata")
-    return metadata  # #750 timing
+    return metadata
 
 
 def _retired_status(context: Context, selected: ReleaseContext) -> str:
@@ -834,7 +834,7 @@ def _retired_status(context: Context, selected: ReleaseContext) -> str:
         raise EVSResponseError("EVS returned malformed concept status choices")
     if not isinstance(status, str) or not status or status not in choices:
         raise InputValidationError("This terminology has no selectable retired status", "retired")
-    return status  # #750 timing
+    return status
 
 
 def _expired_release(context: Context, selected: ReleaseContext) -> NoReturn:
@@ -884,7 +884,7 @@ def _property_pair(property: str | None, value: str | None) -> None:
 
 def _subset_option(subset: str | None, terminology: str) -> None:
     if subset is None:
-        return  # #750 timing
+        return
     validate_identifier(subset, NCIT_SUBSET_FORM, "subset")
     if terminology != "ncit":
         raise InputValidationError("subset applies to NCIt only", "subset")
@@ -906,7 +906,7 @@ def _filtered_mode(mode: str, terminology: str, property: str | None, subset: st
 def _search_query(query: str | None, property: str | None, subset: str | None) -> None:
     if query is not None:
         _search_text(query, "query")
-        return  # #750 timing
+        return
     if property is None:
         step = " Use expand_value_set for listing a subset's members." if subset is not None else ""
         raise InputValidationError(
@@ -974,9 +974,9 @@ def get_concept_hierarchy(
     with budgeted(budget):
         selected = select(context, terminology, release)
         if direction == "pathsToRoot":
-            return _paths_to_root(context, selected, code)  # #750 timing
+            return _paths_to_root(context, selected, code)
         arguments["release"] = selected.version
-        return _hierarchy(context, selected, arguments, cursor, budget)  # #750 timing
+        return _hierarchy(context, selected, arguments, cursor, budget)
 
 
 def _hierarchy(
@@ -994,7 +994,7 @@ def _hierarchy(
     graph = _hierarchy_replay(
         context, selected, arguments["code"], arguments["direction"], budget, cursor
     )
-    return _hierarchy_page(graph, arguments, offset, arguments["limit"])  # #750 timing
+    return _hierarchy_page(graph, arguments, offset, arguments["limit"])
 
 
 def _hierarchy_page(
@@ -1013,7 +1013,7 @@ def _hierarchy_page(
         result["nextCursor"] = cursors.encode(arguments, offset + limit)
     if not result["nodes"]:
         result["provenance"] = projected[0]["provenance"]
-    return result  # #750 timing
+    return result
 
 
 def _hierarchy_replay(
@@ -1027,10 +1027,10 @@ def _hierarchy_replay(
     try:
         graph = _graph(context, release, code, [direction], budget)
         if graph.deadline_exhausted:
-            return graph  # #750 timing
+            return graph
         if budget.exhausted:
             raise RequestBudgetError(budget.requests, budget.attempts)
-        return graph  # #750 timing
+        return graph
     except EVSReleaseNotFoundError:
         if cursor is None or implicit_selection():
             raise
@@ -1061,7 +1061,7 @@ def _paths_to_root(context: Context, release: ReleaseContext, code: str) -> dict
     }
     if not nodes:
         result["provenance"] = _record(seed, _path_provenance(release, uri, 0))["provenance"]
-    return result  # #750 timing
+    return result
 
 
 def _path_nodes(
@@ -1072,7 +1072,7 @@ def _path_nodes(
         for depth, raw in enumerate(path):
             if raw["code"] != code and raw["code"] not in nodes:
                 nodes[raw["code"]] = _record(raw, _path_provenance(release, uri, depth))
-    return nodes  # #750 timing
+    return nodes
 
 
 def _path_provenance(release: ReleaseContext, uri: str, depth: int) -> dict[str, Any]:
@@ -1087,7 +1087,7 @@ def _path_provenance(release: ReleaseContext, uri: str, depth: int) -> dict[str,
         relationship={"kind": "parent", "name": ""} if depth else None,
         direction="out" if depth else None,
         polarity="positive" if depth else None,
-    ).to_dict()  # #750 timing
+    ).to_dict()
 
 
 def get_concept_neighborhood(
@@ -1167,7 +1167,7 @@ def get_concept_neighborhood(
                 include_negative=includeNegative,
             )
         )
-    return result  # #750 timing
+    return result
 
 
 def _kinds(kinds: list[NeighborhoodKind] | None) -> list[str]:
@@ -1177,7 +1177,7 @@ def _kinds(kinds: list[NeighborhoodKind] | None) -> list[str]:
     for kind in selected:
         validate_choice(kind, get_args(NeighborhoodKind), "kinds")
     aliases = {"inverseRole": "inverse_role", "inverseAssociation": "inverse_association"}
-    return [aliases.get(kind, kind) for kind in selected]  # #750 timing
+    return [aliases.get(kind, kind) for kind in selected]
 
 
 def _graph(
@@ -1200,7 +1200,7 @@ def _graph(
             exclusions=exclusions,
             include_negative=include_negative,
         )
-        return _hydrate(context, graph, release, budget, kinds)  # #750 timing
+        return _hydrate(context, graph, release, budget, kinds)
 
 
 def _graph_record(graph: TraversalResult) -> dict[str, Any]:
@@ -1216,7 +1216,7 @@ def _graph_record(graph: TraversalResult) -> dict[str, Any]:
             _edge(edge) for edge in graph.edges if {edge.source_code, edge.target_code} <= present
         ],
         "truncation": _truncation(graph.truncation),
-    }  # #750 timing
+    }
 
 
 def _hydrate(
@@ -1229,7 +1229,7 @@ def _hydrate(
     """Hydrate node status in batches, retaining verified content when a bound stops work."""
 
     if graph.deadline_exhausted:
-        return graph  # #750 timing
+        return graph
     concepts = dict(graph.concepts)
     missing = [node.code for node in graph.nodes if node.code not in concepts]
     for batch in batched(missing, BATCH_SIZE, strict=False):
@@ -1246,7 +1246,7 @@ def _hydrate(
         if set(by_code) != set(batch):
             raise EVSResponseError("EVS did not return exactly the requested graph concepts")
         concepts.update(by_code)
-    return replace(graph, concepts=concepts)  # #750 timing
+    return replace(graph, concepts=concepts)
 
 
 def _hydration_cut(
@@ -1261,7 +1261,7 @@ def _hydration_cut(
     if len(kinds) > 1:
         per_kind = {kind: _hydration_kind_cut(graph, budget, missing, kind, cut) for kind in kinds}
         record = replace(record, per_kind=per_kind)
-    return record  # #750 timing
+    return record
 
 
 def _hydration_bound(
@@ -1269,8 +1269,8 @@ def _hydration_bound(
 ) -> Truncation:
     if isinstance(error, CallDeadlineError):
         limit, reached, omitted = error.figures
-        return Truncation(True, "deadline", limit, reached, omitted, False)  # #750 timing
-    return _request_cut(budget, omitted)  # #750 timing
+        return Truncation(True, "deadline", limit, reached, omitted, False)
+    return _request_cut(budget, omitted)
 
 
 def _hydration_kind_cut(
@@ -1282,11 +1282,11 @@ def _hydration_kind_cut(
 ) -> Truncation:
     record = (graph.truncation.per_kind or {}).get(kind, Truncation(False))
     if record.occurred:
-        return record  # #750 timing
+        return record
     targets = {edge.target_code for edge in graph.edges if edge.edge_type == kind} & missing
     if not targets:
-        return record  # #750 timing
-    return cut if cut.bound == "deadline" else _request_cut(budget, len(targets))  # #750 timing
+        return record
+    return cut if cut.bound == "deadline" else _request_cut(budget, len(targets))
 
 
 def _request_cut(budget: Budget, omitted: int) -> Truncation:
@@ -1297,7 +1297,7 @@ def _request_cut(budget: Budget, omitted: int) -> Truncation:
         reached=budget.attempts,
         omitted=omitted,
         exact=False,
-    )  # #750 timing
+    )
 
 
 def _truncation(record: Truncation) -> dict[str, Any]:
@@ -1307,7 +1307,7 @@ def _truncation(record: Truncation) -> dict[str, Any]:
         result["perKind"] = {
             aliases.get(kind, kind): value for kind, value in result["perKind"].items()
         }
-    return result  # #750 timing
+    return result
 
 
 def _edge(edge: TraversalEdge) -> dict[str, Any]:
@@ -1320,4 +1320,4 @@ def _edge(edge: TraversalEdge) -> dict[str, Any]:
         "targetCode": target,
         "targetTerminology": edge.provenance.release["terminology"],
         "provenance": _provenance(edge.provenance.to_dict()),
-    }  # #750 timing
+    }
