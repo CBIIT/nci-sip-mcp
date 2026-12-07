@@ -1,26 +1,46 @@
 """Exact GDC mapping requests through registry callers and a real local HTTP server."""
 
+import asyncio
 import json
+import logging
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
+
+from mcp.client import Client
 
 from fakes import NCIT, FakeSSIS, concept, element, terminology_row
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_http_client import Reply, ServerTestCase
 
 MAPSET_PATH = "/api/v1/mapset/NCIt_Maps_To_GDC"
 MAPS_PATH = "/api/v1/concept/ncit_26.06e/C1/maps"
 GDC_BOUND = 1000
+CAPABILITIES = frozenset(
+    {
+        "ground_value",
+        "get_concept",
+        "find_data_elements_for_concept",
+        "resolve_stored_value",
+        "get_code_map",
+    }
+)
 
 
 class ExactGdcReaderTest(ServerTestCase):
     def setUp(self):
+        root = logging.getLogger()
+        self.addCleanup(setattr, root, "handlers", root.handlers[:])
+        self.addCleanup(root.setLevel, root.level)
+        self.now = 1000
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.settings = Settings(data_dir=Path(directory.name))
@@ -41,6 +61,10 @@ class ExactGdcReaderTest(ServerTestCase):
             },
         ]
         self.server = self.serve()
+        # A regressed CRDC guard must reach this local server, never the live caDSR endpoint.
+        self.settings = replace(
+            self.settings, cadsr_base_url=self.server.url, cadsr_ftp_url=self.server.url
+        )
         self.server.script = Mock()
         self.server.script.pop.side_effect = self.response
         self.evs = EVSClient(self.server.url, max_attempts=1, user_agent=product_user_agent())
@@ -74,6 +98,93 @@ class ExactGdcReaderTest(ServerTestCase):
             for path, _ in self.server.seen
             if "/mapset/" in path or urlsplit(path).path.endswith("/maps")
         ]
+
+    def secured_call(self, operation, capabilities, commons="GDC"):
+        self.server.seen.clear()
+        self.ssis.calls.clear()
+
+        async def resolve():
+            return Authority(
+                Principal("https://issuer.test", "caller"), capabilities, "policy-1", 1060
+            )
+
+        async def scenario():
+            server = create_mcp(self.settings, context=self.context, authority_resolver=resolve)
+            async with Client(server, cache=None) as client:
+                return await client.call_tool(operation, {"conceptCode": "C1", "commons": commons})
+
+        with patch("nci_sip_mcp.permissions.time", side_effect=lambda: self.now):
+            return asyncio.run(scenario())
+
+    def test_mcp_missing_selected_child_grants_refuse_before_any_upstream_read(self):
+        # Given verified but incomplete authority, both MCP callers refuse the selected
+        # stored-value route before EVS, Shared SI or caDSR can read anything.
+        for commons, missing in (("GDC", "resolve_stored_value"), ("CRDC", "get_code_map")):
+            for operation in ("resolve_stored_value", "ground_value"):
+                with self.subTest(commons=commons, operation=operation):
+                    result = self.secured_call(operation, CAPABILITIES - {missing}, commons)
+                    self.assertTrue(result.is_error)
+                    self.assertEqual(set(result.structured_content), {"error"})
+                    self.assertEqual(
+                        result.structured_content["error"]["code"], "permission_denied"
+                    )
+                    self.assertEqual(self.server.seen, [])
+                    self.assertEqual(self.ssis.calls, [])
+
+    def test_mcp_granted_gdc_callers_return_values_without_crosswalk_permission(self):
+        for operation in ("resolve_stored_value", "ground_value"):
+            with self.subTest(operation=operation):
+                result = self.secured_call(operation, CAPABILITIES - {"get_code_map"})
+                self.assertFalse(result.is_error)
+                self.assertEqual(
+                    [row["value"] for row in result.structured_content["storedValues"]],
+                    [" exact literal "],
+                )
+                self.assertEqual(self.mapping_paths(), [MAPSET_PATH, MAPS_PATH])
+
+    def test_mcp_expiry_after_release_read_blocks_the_gdc_mapset_read(self):
+        read = self.response
+
+        def expire(index):
+            reply = read(index)
+            self.now = 1061
+            return reply
+
+        self.server.script.pop.side_effect = expire
+        result = self.secured_call("resolve_stored_value", CAPABILITIES)
+        self.assertTrue(result.is_error)
+        self.assertEqual(result.structured_content["error"]["code"], "permission_denied")
+        self.assertEqual(
+            [urlsplit(path).path for path, _ in self.server.seen],
+            ["/api/v1/metadata/terminologies"],
+        )
+        self.assertEqual(self.mapping_paths(), [])
+
+    def test_mcp_expiry_after_graph_reads_blocks_each_stored_value_route(self):
+        read = self.ssis.find_permissible_values
+
+        def expire(*args, **kwargs):
+            rows = read(*args, **kwargs)
+            self.now = 1061
+            return rows
+
+        for commons in ("GDC", "CRDC"):
+            self.now = 1000
+            with (
+                self.subTest(commons=commons),
+                patch.object(self.ssis, "find_permissible_values", side_effect=expire),
+            ):
+                result = self.secured_call("ground_value", CAPABILITIES, commons)
+                self.assertTrue(result.is_error)
+                self.assertEqual(result.structured_content["error"]["code"], "permission_denied")
+                self.assertEqual(
+                    [row[0] for row in self.ssis.calls], ["identities", "elements", "values"]
+                )
+                self.assertEqual(
+                    [urlsplit(path).path for path, _ in self.server.seen],
+                    ["/api/v1/metadata/terminologies", "/api/v1/concept/ncit_26.06e/C1"],
+                )
+                self.assertEqual(self.mapping_paths(), [])
 
     def test_both_callers_read_pinned_maps_and_preserve_original_mapping_fields(self):
         # Given a valid empty term search but one exact GDC map, both registry
