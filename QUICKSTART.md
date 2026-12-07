@@ -111,7 +111,7 @@ dependencies follow; shared release/registry discovery still applies under the [
 | EVS tools, `expand_cohort` | EVS REST/FHIR or the NCIt index; no SSIS |
 | caDSR tools, `harmonize_data_dictionary` | Direct caDSR APIs/export; no SSIS |
 | `get_concept_for_permissible_value` | May discover an EVS release before the caDSR item read; EVS concept retrieval only for a resolvable reference; no SSIS |
-| `resolve_stored_value` | EVS GDC mapset or caDSR CRDC code maps; no SSIS |
+| `resolve_stored_value` | Exact pinned EVS GDC concept maps plus map-set identity, or caDSR CRDC code maps; no SSIS |
 
 This map describes dependencies, not permission to contact them. Independent [#391](https://github.com/CBIIT/nci-sip-mcp/issues/391)
 owns replacement feasibility. Reuse a verified existing API; establish role/placement and
@@ -651,7 +651,7 @@ not. The same fields everywhere:
 | `retrievedAt` | When the item was retrieved; for an indexed concept, when it was indexed |
 | `sourceUri` | The upstream URL read for the item or resource, including query parameters. A cached upstream answer retains its original URL. Absent on NCIt index items and when no upstream URL was read |
 | `correlationId` | The call's `_meta.correlationId`, or one the server generated; the same in every item of the call and in the error record |
-| `upstream` | Origin fields the platform supplied, unchanged, including in a cached upstream answer. Result-level provenance retains the origin of the concept, mapset or graphs read even when no rows match. Absent on NCIt index items and where no answer supplied origin fields (release reports, caDSR call-level provenance and empty search pages) |
+| `upstream` | Origin fields the platform supplied, unchanged, including in a cached upstream answer. Joined handling may bundle those fields with their actual request origins: GDC values name the map row and separately read map-set record/URI; grounding retains that GDC origin even for an empty hop. Result-level provenance retains the origin of the concept, mapset or graphs read even when no rows match. Absent on NCIt index items and where no answer supplied origin fields (release reports, caDSR call-level provenance and empty search pages) |
 | `attribution` | Licence or copyright text supplied upstream for that item. Omitted when none was supplied; an edge's licence is not copied onto its target concept |
 | `graphs`, `registry` | The graph-joined tools name both graph identities; cross-domain results include `registry` where caDSR content participates. An unpublished registry has no invented release identifier |
 
@@ -810,6 +810,17 @@ The caDSR tools are available in `cadsr` and `unified`, the cross-domain and wor
 `unified`. CDE Match and the lists-of-values API need credentials and use contract-crafted
 fixtures; the data element API, vmMatch and Form API 2.0 are anonymous and can be tested live.
 Runtime responses always come from the configured upstream, never from a built-in fixture.
+
+GDC stored values use exact release-pinned concept maps after a separate
+`NCIt_Maps_To_GDC` identity read. The map-set's unpinned release must match the requested
+release. Each stored value's `provenance.upstream` now carries `map` and
+`mapset: {sourceUri, record}`, not a raw term-search row or map-set record. Compact `map`
+rows preserve upstream fields without adding omitted `mapsetCode` or
+`sourceTerminologyVersion`; clients needing the verified map-set identity and release read
+the stored value's `source.mapset` and `source.version`. Direct
+`resolve_stored_value` refuses more than 1,000 GDC rows with `bound_exceeded`;
+`ground_value` instead reports a cut stored-value hop in `perHop` and delivers the other hops.
+Other mapping targets do not count against the GDC bound.
 
 Data elements include their definition, short name, latest-version indicator, begin/end dates
 and origin. Null means that the answer producing this record supplied no value; search and

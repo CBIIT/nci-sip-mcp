@@ -8,7 +8,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from fakes import FakeEVS, FakeSSIS, cde_response, cde_row, concept, release, vm_response, vm_row
+from fakes import (
+    NCIT,
+    FakeEVS,
+    FakeSSIS,
+    cde_response,
+    cde_row,
+    concept,
+    element,
+    gdc_map,
+    release,
+    vm_response,
+    vm_row,
+)
 from nci_sip_mcp.bounds import Budget, current_budget
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.config import Settings
@@ -19,7 +31,6 @@ from nci_sip_mcp.release_selection import SessionRelease, session_scope
 from test_bounds import BudgetEVS
 from test_cadsr_client import reply
 from test_http_client import Reply, ServerTestCase
-from test_seam import NCIT, element, gdc_map
 
 HOP_MAXIMUM = 1000
 
@@ -144,7 +155,7 @@ class GroundTest(WorkflowFixture):
         self.assertEqual(self.hint, {"ttlMs": 0, "cacheScope": "private"})
         self.assertEqual(sum(c[0] == "get_terminologies" for c in self.evs.calls), 1)
 
-    def test_stored_hop_filters_exact_codes_and_preserves_literals_and_attribution(self):
+    def test_exact_stored_hop_filters_gdc_targets_and_preserves_literals_and_attribution(self):
         with (
             patch.object(
                 self.evs,
@@ -156,19 +167,19 @@ class GroundTest(WorkflowFixture):
                 self.evs,
                 "get_gdc_maps",
                 create=True,
-                return_value=([gdc_map() | {"licenseText": "from upstream"}, gdc_map("C12")], 2),
+                return_value=[
+                    gdc_map() | {"licenseText": "from upstream"},
+                    gdc_map("C12") | {"targetTerminology": "other"},
+                ],
             ),
         ):
             result = self.call(conceptCode="C1", commons="GDC")
         self.assertEqual([v["value"] for v in result["storedValues"]], ["Stored C1"])
         self.assertEqual(result["storedValues"][0]["provenance"]["attribution"], "from upstream")
 
-    def test_large_gdc_hop_pages_to_sentinel_without_cutting_other_hops(self):
-        def maps(code, offset=0):
-            return [
-                gdc_map(code) | {"targetName": str(i)}
-                for i in range(offset, min(offset + 10, 1001))
-            ], 1001
+    def test_large_exact_gdc_hop_keeps_a_sentinel_without_cutting_other_hops(self):
+        def maps(code, selected):
+            return [gdc_map(code) | {"targetName": str(i)} for i in range(1001)]
 
         self.ssis.elements = [element(123)]
         with (
@@ -228,26 +239,6 @@ class GroundTest(WorkflowFixture):
         )
         self.assertEqual(result["storedValues"][0]["provenance"]["registry"], {"registry": "cadsr"})
         self.assertEqual(absent["storedValues"], [])
-
-    def test_changing_gdc_total_is_not_a_complete_grounding(self):
-        with (
-            patch.object(
-                self.evs,
-                "get_gdc_mapset",
-                create=True,
-                return_value={"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
-            ),
-            patch.object(
-                self.evs,
-                "get_gdc_maps",
-                create=True,
-                side_effect=[([gdc_map()] * 10, 11), ([gdc_map()], 12)],
-            ),
-        ):
-            result = self.call(conceptCode="C1", commons="GDC")
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertEqual(result["error"]["details"]["surface"], "evs")
-        self.assertNotIn("storedValues", result)
 
     def test_malformed_join_is_an_error_with_no_partial_hops(self):
         self.ssis.elements = [element(123)]

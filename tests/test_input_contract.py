@@ -115,21 +115,7 @@ class InputContractTest(ServerFixture):
         if tool in ("resolve_stored_value", "ground_value"):
             bodies = [
                 [terminology_row()],
-                {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
-                {
-                    "total": 1,
-                    "maps": [
-                        {
-                            "mapsetCode": "NCIt_Maps_To_GDC",
-                            "source": "ncit",
-                            "target": "GDC",
-                            "sourceCode": "C3262",
-                            "sourceTerminologyVersion": version,
-                            "targetName": "Stored value",
-                            "targetCode": "field",
-                        }
-                    ],
-                },
+                {"code": "NCIt_Maps_To_GDC", "version": version},
             ]
             arguments = {"conceptCode": "C3262", "commons": "GDC", "release": "26.06e"}
             if tool == "ground_value":
