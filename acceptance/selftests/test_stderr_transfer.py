@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import TextIO
 
 import pytest
+from outward_error import capture_outward_error
 from test_request_supervision import authorization, failure_leaves
 
 from nci_sip_acceptance import request_children
@@ -92,10 +93,8 @@ def test_duplicate_handoff_preserves_the_original_writer_custody(tmp_path):
     def write():
         entered.set()
         release.wait()
-        try:
+        with capture_outward_error(errors):
             stream.write("owned first writer\n")
-        except BaseException as error:  # noqa: BLE001 - retain actual writer failure for assertions.
-            errors.append(error)
 
     writer = threading.Thread(target=write, name="owned-original-stderr-writer")
     try:
@@ -152,13 +151,11 @@ def transfer_case(tmp_path, monkeypatch, fault):
 
     def run():
         try:
-            with owner:
+            with capture_outward_error(failures), owner:
                 owner.register_completion(transfer, participant="stderr")
                 transfer.accept(writer)
                 if fault == "failed-close":
                     raise initiating
-        except BaseException as error:  # noqa: BLE001 - preserve the actual outer failure below.
-            failures.append(error)
         finally:
             finished.set()
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from outward_error import capture_outward_error
 from scripts.processes import wait_until
 from scripts.validation import mutation_run as runner
 
@@ -229,12 +230,12 @@ class ProgramOwnershipTest(unittest.TestCase):
                     patch.object(Path, "open", close_then_signal),
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
                 ):
-                    try:
+                    with capture_outward_error() as result_capture:
                         result = runner.program(
                             [sys.executable, "-c", "pass"], root, dict(os.environ), 5, root / "log"
                         )
-                    except BaseException as error:  # noqa: BLE001 - assert caller-visible failure below
-                        result = error
+                    if result_capture.error is not None:
+                        result = result_capture.error
                 self.assertIsInstance(result, BaseException)
                 leaves = exception_leaves(result)
                 if failure is not None:

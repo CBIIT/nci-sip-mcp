@@ -12,6 +12,7 @@ from pathlib import Path
 import anyio
 import pytest
 from anyio.streams.buffered import BufferedByteReceiveStream
+from outward_error import capture_outward_error
 from test_request_supervision import authorization, failure_leaves
 
 from nci_sip_acceptance import request_children, request_stdio
@@ -83,13 +84,11 @@ def test_failure_before_process_acquisition_closes_actual_endpoints(tmp_path, mo
     monkeypatch.setattr(anyio, "open_process", refuse_acquisition)
     outward = None
     try:
-        try:
-            with owner:
-                owner.register_completion(resource, participant="stdio")
-                resource.thread.start()
-                resource.thread.join(2)
-        except BaseException as error:  # noqa: BLE001 - assert exact original cause outside capture.
-            outward = error
+        with capture_outward_error() as outward_capture, owner:
+            owner.register_completion(resource, participant="stdio")
+            resource.thread.start()
+            resource.thread.join(2)
+        outward = outward_capture.error
         assert not resource.thread.is_alive()
         assert failure_leaves(resource.initiating) == [initiating]
         assert resource.process is None
@@ -146,8 +145,9 @@ def test_sealed_controller_refuses_the_actual_offer_and_returns_creator_custody(
         return register(resource, **options)
 
     def caller():
-        try:
-            with open_session(
+        with (
+            capture_outward_error(failures),
+            open_session(
                 [
                     sys.executable,
                     "-c",
@@ -159,10 +159,9 @@ def test_sealed_controller_refuses_the_actual_offer_and_returns_creator_custody(
                 timeout=0.2,
                 owner=owner,
                 stderr_transfer=transfer,
-            ):
-                raise AssertionError("a sealed controller yielded a session")
-        except BaseException as error:  # noqa: BLE001 - retain the actual actor event for the caller.
-            failures.append(error)
+            ),
+        ):
+            raise AssertionError("a sealed controller yielded a session")
 
     actor = threading.Thread(target=caller, name="owned-refused-offer")
     monkeypatch.setattr(owner, "register_completion", hold_offer)
@@ -300,9 +299,10 @@ def test_cancel_at_first_owned_handle_settles_before_independent_fallback(
             with anyio.CancelScope() as scope:
                 control["scope"] = scope
                 try:
-                    await function()
-                except BaseException as error:  # noqa: BLE001 - re-raised after independent cleanup.
-                    control["cancelled"] = error
+                    with capture_outward_error() as cancellation_capture:
+                        await function()
+                    if cancellation_capture.error is not None:
+                        control["cancelled"] = cancellation_capture.error
                 finally:
                     with anyio.CancelScope(shield=True):
                         process = resource.process
@@ -328,13 +328,12 @@ def test_cancel_at_first_owned_handle_settles_before_independent_fallback(
     monkeypatch.setattr(resource, "_io_scope", cancel_at_owned_handle)
     outward = None
     try:
-        with owner:
+        with capture_outward_error() as outward_capture, owner:
             owner.register_completion(resource, participant="stdio")
             resource.thread.start()
             resource.thread.join(3 * PROCESS_SAFETY_SECONDS)
             assert not resource.thread.is_alive()
-    except BaseException as error:  # noqa: BLE001 - assert the exact initiating event below.
-        outward = error
+        outward = outward_capture.error
     finally:
         _stop_child_for_test(resource)
         resource.thread.join(3 * PROCESS_SAFETY_SECONDS)
@@ -393,9 +392,8 @@ def test_held_stderr_sink_cannot_block_finish_scheduling_past_shared_deadline(
 
     def finish():
         try:
-            resource.finish(deadline)
-        except BaseException as error:  # noqa: BLE001 - assert failure and retain actual owner.
-            failures.append(error)
+            with capture_outward_error(failures):
+                resource.finish(deadline)
         finally:
             finished.set()
 
