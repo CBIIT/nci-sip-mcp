@@ -6,7 +6,13 @@ from contextlib import closing
 
 import pytest
 
-from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
+from nci_sip_acceptance.request_authorization import (
+    Authorization,
+    ExactRequestFamily,
+    Limits,
+    ReleaseTarget,
+    RequestGrant,
+)
 from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_acceptance.request_summary import read_summary
 from nci_sip_acceptance.request_supervision import SupervisedRun
@@ -63,6 +69,46 @@ def test_current_ledger_still_allows_matching_attachment(tmp_path):
     run.authorize_participant("worker")
     attached = ControlledRun.attach(run.descriptor, authority(), participant="worker")
     assert attached.snapshot().state == "open"
+
+
+@pytest.mark.parametrize(
+    "statement,binding,reason",
+    [
+        pytest.param("UPDATE run SET binding=?", None, "accounting", id="run-None-accounting"),
+        pytest.param(
+            "UPDATE release_bindings SET binding=?",
+            None,
+            "accounting",
+            id="release_bindings-None-accounting",
+        ),
+        pytest.param(
+            "UPDATE run SET binding=?", b"wrong", "authorization", id="run-wrong-authorization"
+        ),
+        pytest.param(
+            "UPDATE release_bindings SET binding=?",
+            b"wrong",
+            "authorization",
+            id="release_bindings-wrong-authorization",
+        ),
+    ],
+)
+def test_private_binding_shapes_keep_accounting_distinct_from_mismatches(
+    tmp_path, statement, binding, reason
+):
+    # Malformed storage is accounting; valid bytes that disagree are authorization.
+    family = ExactRequestFamily(
+        RequestGrant("GET", "http://127.0.0.1:9/{release}/owned", ()),
+        release=ReleaseTarget("ncit", ("monthly",)),
+    )
+    authorization = Authorization(authority().grants, Limits(), "a" * 64, families=(family,))
+    run = ControlledRun.create(authorization, tmp_path)
+    assert run.snapshot().state == "created"
+    with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection, connection:
+        changed = connection.execute(statement, (binding,))
+        assert changed.rowcount == 1
+    with pytest.raises(RequestPolicyError) as refused:
+        run.snapshot()
+    assert refused.value.reason == reason
 
 
 @pytest.mark.parametrize("version,denials", [(1, True), (1, False), (2, True), (3, False)])
