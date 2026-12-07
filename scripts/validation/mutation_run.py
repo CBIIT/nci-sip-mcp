@@ -527,6 +527,9 @@ def run_domain(
         "-x",
         "--rootdir",
         str(scratch / directory),
+        # Concurrent children must not clean one shared pytest-current temporary tree.
+        "--basetemp",
+        str(work / "pytest-tmp"),
         *(selected or [default]),
     ]
     args += coverage_args(scratch, work, baseline, env)
