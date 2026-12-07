@@ -169,11 +169,13 @@ def _request_rows(manifest: dict[str, Any], surfaces: set[str] | None) -> list[s
     whose answer it carries."""
 
     derived = {entry["from"]: entry for entry in manifest["record"].get("derived", [])}
+    frozen = manifest["record"].get("frozen", {})
     rows = []
     for entry in manifest["record"].get("requests", []):
         if _in_scenario(entry) or not _shown(entry, surfaces):
             continue
-        rows.append(_row(entry, "recorded", entry["rationale"]))
+        retained = f" Frozen: {frozen[entry['fixture']]}" if entry["fixture"] in frozen else ""
+        rows.append(_row(entry, "recorded", entry["rationale"] + retained))
         if pinned := derived.get(entry["fixture"]):
             crafted = pinned | {"surface": entry["surface"]}
             rows.append(_row(crafted, f"crafted for {pinned['requirement']}", pinned["rationale"]))

@@ -1,11 +1,12 @@
-"""Fixture inventory and local writers; live recording is disabled until #449.
+"""Fixture inventory and selected operator recording.
 
 Historical manifest origins are evidence, not permission to contact those services.
-Every recorder invocation refuses before reading the manifest or opening a connection.
+Selections use reviewed managed destinations and the shared controlled request budget.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from dataclasses import dataclass, field
@@ -165,11 +166,44 @@ def write(root: Path, documents: dict[str, dict[str, Any]]) -> None:
 
 
 def main() -> int:
-    sys.stderr.write(
-        "Fixture recording is disabled until selected recording is implemented (#449). "
-        "Use existing fixtures; local crafting: pdm run acceptance-craft.\n"
+    from http.client import HTTPException  # noqa: PLC0415
+
+    from nci_sip_acceptance.record_selection import execute, failure, preflight  # noqa: PLC0415
+    from nci_sip_mcp.errors import PlatformError, RequestPolicyError  # noqa: PLC0415
+    from nci_sip_mcp.evs import EVSError  # noqa: PLC0415
+    from nci_sip_mcp.http_client import UpstreamError  # noqa: PLC0415
+
+    parser = argparse.ArgumentParser(
+        description=(
+            "Record explicitly selected permitted fixtures; "
+            "live recording requires a separate owner decision."
+        )
     )
-    return 2
+    parser.add_argument("--fixtures", type=Path, default=FIXTURES)
+    parser.add_argument("--surface", action="append")
+    parser.add_argument(
+        "--request",
+        action="append",
+        help="exact manifest fixture name, repeated for each selected output",
+    )
+    options = parser.parse_args()
+    try:
+        selected = preflight(options.fixtures, options.surface, options.request)
+        changed = execute(selected)
+    except (
+        ValueError,
+        OSError,
+        UnicodeError,
+        PlatformError,
+        RequestPolicyError,
+        EVSError,
+        UpstreamError,
+        HTTPException,
+    ) as error:
+        sys.stderr.write(f"Recording failed: {failure(error)}.\n")
+        return 2
+    sys.stdout.write("Selected outputs changed: " + ", ".join(changed) + "\n")
+    return 0
 
 
 if __name__ == "__main__":
