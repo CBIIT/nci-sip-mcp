@@ -36,7 +36,9 @@ def context_producers() -> dict[str, str]:
 
 
 class RequiredCommandTest(unittest.TestCase):
-    def run_gate(self, needs: object) -> subprocess.CompletedProcess[str]:
+    def run_gate(
+        self, needs: object, event: str = "pull_request", ref: str = "refs/pull/1/merge"
+    ) -> subprocess.CompletedProcess[str]:
         self.assertTrue(
             (ROOT / "scripts/ci_required.py").is_file(),
             "The required-check command must exist before CI can report the merge gate",
@@ -44,7 +46,8 @@ class RequiredCommandTest(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-m", "scripts.ci_required"],
             cwd=ROOT,
-            env=os.environ | {"NEEDS_JSON": json.dumps(needs)},
+            env=os.environ
+            | {"NEEDS_JSON": json.dumps(needs), "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref},
             capture_output=True,
             text=True,
             timeout=10,
@@ -54,7 +57,9 @@ class RequiredCommandTest(unittest.TestCase):
     def test_all_success_and_only_the_closed_skip_list_pass(self):
         for skipped in (None, *ALLOWED_SKIPS):
             with self.subTest(skipped=skipped):
-                needs = {name: {"result": "success"} for name in (*ALLOWED_SKIPS, "quality")}
+                needs = {
+                    name: {"result": "success"} for name in (*ALLOWED_SKIPS, "quality", "mutation")
+                }
                 if skipped is not None:
                     needs[skipped] = {"result": "skipped"}
                 result = self.run_gate(needs)
@@ -72,24 +77,81 @@ class RequiredCommandTest(unittest.TestCase):
         ):
             with self.subTest(name=name, result=result):
                 row = {} if result is None else {"result": result}
-                process = self.run_gate({name: row, "test": {"result": "success"}})
+                process = self.run_gate(
+                    {"mutation": {"result": "success"}, name: row, "test": {"result": "success"}}
+                )
                 self.assertEqual(process.returncode, 1, process.stderr)
                 self.assertIn(name, process.stderr)
 
     def test_dependency_failure_is_not_hidden_by_an_allowed_skip(self):
-        result = self.run_gate({"changes": {"result": "failure"}, "image": {"result": "skipped"}})
+        result = self.run_gate(
+            {
+                "mutation": {"result": "success"},
+                "changes": {"result": "failure"},
+                "image": {"result": "skipped"},
+            }
+        )
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("changes", result.stderr)
 
-    def test_retired_mutation_job_is_not_an_allowed_skip(self):
-        result = self.run_gate({"mutation": {"result": "skipped"}})
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("mutation", result.stderr)
+    def test_pr_and_dispatch_require_a_successful_mutation_result(self):
+        for event in ("pull_request", "workflow_dispatch"):
+            for outcome in (
+                "success",
+                "skipped",
+                "failure",
+                "cancelled",
+                "pending",
+                "future",
+                None,
+            ):
+                with self.subTest(event=event, outcome=outcome):
+                    row = {} if outcome is None else {"result": outcome}
+                    result = self.run_gate({"mutation": row}, event=event)
+                    self.assertEqual(result.returncode, 0 if outcome == "success" else 1)
+                    if outcome != "success":
+                        self.assertIn("mutation", result.stderr)
+
+    def test_missing_mutation_dependency_cannot_be_a_clean_aggregate(self):
+        for event, ref in (
+            ("pull_request", "refs/pull/1/merge"),
+            ("workflow_dispatch", "refs/heads/issue/test"),
+            ("push", "refs/heads/main"),
+        ):
+            with self.subTest(event=event):
+                result = self.run_gate({"quality": {"result": "success"}}, event, ref)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("mutation", result.stderr)
+
+    def test_only_a_main_push_can_skip_mutation(self):
+        for event, ref, expected in (
+            ("push", "refs/heads/main", 0),
+            ("push", "refs/heads/issue/test", 1),
+            ("pull_request", "refs/heads/main", 1),
+            ("workflow_dispatch", "refs/heads/main", 1),
+            ("", "refs/heads/main", 1),
+            ("future", "refs/heads/main", 1),
+            ("push", "", 1),
+        ):
+            with self.subTest(event=event, ref=ref):
+                result = self.run_gate({"mutation": {"result": "skipped"}}, event, ref)
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_main_mutation_skip_does_not_hide_another_failure(self):
+        result = self.run_gate(
+            {"mutation": {"result": "skipped"}, "quality": {"result": "failure"}},
+            "push",
+            "refs/heads/main",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("quality", result.stderr)
 
     def test_only_declared_conditional_jobs_can_skip_across_the_whole_ci_graph(self):
         for name in set(workflow("ci")["jobs"]) - {"required"}:
             with self.subTest(job=name):
-                result = self.run_gate({name: {"result": "skipped"}})
+                result = self.run_gate(
+                    {"mutation": {"result": "success"}, name: {"result": "skipped"}}
+                )
                 self.assertEqual(result.returncode, 0 if name in ALLOWED_SKIPS else 1)
 
     def test_empty_or_malformed_needs_cannot_report_success(self):
@@ -128,10 +190,9 @@ class RequiredWorkflowTest(unittest.TestCase):
                 "pages-deploy",
                 "pages-deploy-schedule",
                 "advisory-policy",
-                "mutation-monitor-twin",
             },
         )
-        self.assertEqual(len(gate["needs"]), len(jobs) - 5)
+        self.assertEqual(len(gate["needs"]), len(jobs) - 4)
         self.assertEqual(
             {key: value for key, value in gate.items() if key != "needs"},
             {
