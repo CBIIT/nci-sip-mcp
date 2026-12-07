@@ -188,10 +188,15 @@ class FakeSSIS(SSISClient):
         self.elements = []
         self.values = []
         self.calls = []
+        self.closure_count = 1
 
     def get_graph_identities(self):
         self.calls.append(("identities",))
         return deepcopy(self.graphs)
+
+    def count_descendant_concepts(self, concept_code):
+        self.calls.append(("closure", concept_code))
+        return self.closure_count
 
     def find_data_elements(self, concept_code, *, expand_descendants=False, maximum=1000):
         self.calls.append(("elements", concept_code, expand_descendants, maximum))
