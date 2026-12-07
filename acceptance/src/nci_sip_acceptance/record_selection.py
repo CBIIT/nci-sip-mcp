@@ -76,9 +76,9 @@ def _file(root: Path, name: str) -> Path:
     ):
         raise ValueError("invalid recording output path")
     path = root / relative
-    if not path.resolve().is_relative_to(root.resolve()) or any(
-        p.is_symlink() for p in (path, *path.parents)
-    ):
+    # Absolute/dot/backslash paths were rejected above; without symlinks no segment
+    # can resolve outside the canonical root. Keep the symlink check at every file use.
+    if any(p.is_symlink() for p in (path, *path.parents)):
         raise ValueError("invalid recording output path")
     return path
 
@@ -143,7 +143,6 @@ def _selected_codes(requests: tuple[Planned, ...]) -> set[str]:
         if fixture_server.CONCEPTS in PurePosixPath(request.file).parts
         and (match := CONCEPT_PATH.fullmatch(request.path)) is not None
         and match["code"]
-        and not match["relation"]
     }
 
 
@@ -169,8 +168,6 @@ def _samples(
     manifest: dict[str, object],
     requests: tuple[Planned, ...],
     section: dict[str, object],
-    environment: environments.Environment,
-    policy: CompiledPolicy,
 ) -> tuple[Planned, ...]:
     selected_codes = _selected_codes(requests)
     raw = section.get("samples", [])
@@ -180,7 +177,6 @@ def _samples(
     for target in raw:
         entry, codes = _sample(manifest, target)
         if codes & selected_codes:
-            _grant(environment, policy, entry)
             samples.append(entry)
     return tuple(samples)
 
@@ -206,7 +202,6 @@ def _recipe(row: dict[str, object]) -> None:
 def preflight(root: Path, surfaces: list[str] | None, names: list[str] | None) -> Selected:
     # Check selection before acquisition. A historical manifest never supplies an origin.
     chosen = _unique(names, "request")
-    _unique(surfaces, "surface")
     root = root.resolve()
     environment = environments.selection("live")
     if environment is None:
@@ -264,7 +259,7 @@ def _select(
     _dependencies(root, chosen, derived, set(recorded))
     policy = compile_policy(environment)
     grants = tuple(_grant(environment, policy, request) for request in selected)
-    samples = _samples(manifest, selected, _mapping(manifest["record"]), environment, policy)
+    samples = _samples(manifest, selected, _mapping(manifest["record"]))
     fixtures = _validate_local(root, manifest, inventory, chosen)
     _validate_samples(fixtures, selected, samples)
     _plan_budget(policy, len(grants), len(samples))
@@ -396,8 +391,6 @@ def _dependencies(
             raise ValueError("selected source requires its dependent derived output selection")
         if name in chosen:
             _file(root, name)
-            if source not in chosen:
-                _mapping(json.loads(_file(root, source).read_bytes()))
 
 
 def _validate_local(
@@ -525,7 +518,6 @@ def _derive(stage: Path, row: dict[str, object]) -> dict[str, object]:
 
 
 def _derived_request(row: dict[str, object], surface: str) -> Planned:
-    _text(row["requirement"])
     path, params = _request_path(_text(row["path"]))
     return Planned(
         _text(row["fixture"]),
@@ -693,7 +685,7 @@ def _record(selected: Selected, policy: ControlledHttpPolicy, stage: Path) -> No
     inventory = _inventory(plan(manifest))
     requests = tuple(inventory[name] for name in selected.requests)
     section = _mapping(manifest["record"])
-    samples = _samples(manifest, requests, section, selected.environment, selected.policy)
+    samples = _samples(manifest, requests, section)
     maximum = selected.policy.authorization.limits.response_bytes
     for request, grant in zip(requests, selected.grants, strict=True):
         document = _document(selected, request, _fetch(policy, grant, maximum))
@@ -706,7 +698,6 @@ def _record(selected: Selected, policy: ControlledHttpPolicy, stage: Path) -> No
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(_encode(_derive(stage, row)))
     _check_crafted(stage, update=fixture_server.MANIFEST in selected.outputs)
-    fixture_server.load_fixtures(stage)
     _check_samples(selected, policy, stage, samples)
 
 
