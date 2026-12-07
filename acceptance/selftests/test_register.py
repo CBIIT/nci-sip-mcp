@@ -170,9 +170,61 @@ def test_the_command_writes_the_views_next_to_the_fixtures(tmp_path, capsys):
 
     assert main(["--fixtures", str(tmp_path / "fixtures")]) == 0
 
-    assert "Wrote the register" in capsys.readouterr().out
-    assert {path.name for path in (tmp_path / "request-forms").glob("*.md")} == set(views)
-    assert (tmp_path / "request-forms" / "all.md").read_text(encoding="utf-8") == views["all.md"]
+    observed = capsys.readouterr()
+    assert (observed.out, observed.err) == (
+        f"Wrote the register to {tmp_path / 'request-forms'}.\n",
+        "",
+    )
+    assert {
+        path.name: path.read_text(encoding="utf-8")
+        for path in (tmp_path / "request-forms").glob("*.md")
+    } == views
+
+
+def test_a_held_request_keeps_its_reason_and_its_local_derivation_keeps_its_own_rationale(tmp_path):
+    source = "recorded/evs/held.json"
+    manifest = {
+        "evs": {"release": "ncit_26.09d"},
+        "record": {
+            "requests": [
+                {
+                    "fixture": source,
+                    "surface": "evs",
+                    "path": "/api/v1/concept/ncit_26.09d/C1",
+                    "operation": "OP-E01",
+                    "rationale": "retained source",
+                }
+            ],
+            "frozen": {source: "held pending owner decision"},
+            "derived": [
+                {
+                    "fixture": "crafted/held.json",
+                    "from": source,
+                    "path": "/api/v1/concept/ncit_26.09d/C1/children",
+                    "operation": "OP-E02",
+                    "requirement": "example-pin",
+                    "rationale": "local derivation only",
+                }
+            ],
+        },
+    }
+    (tmp_path / "manifest.yaml").write_text(yaml.safe_dump(manifest))
+    recorded = tmp_path / "recorded/evs"
+    recorded.mkdir(parents=True)
+    (recorded / "terminologies.json").write_text(json.dumps({"response": {"body": []}}))
+    (recorded / "held.json").write_text(json.dumps({"response": {"body": {}}}))
+    expected = [
+        "| OP-E01 | `GET evs /api/v1/concept/ncit_26.09d/C1` | 200 | recorded | "
+        "retained source Frozen: held pending owner decision | `recorded/evs/held.json` |",
+        "| OP-E02 | `GET evs /api/v1/concept/ncit_26.09d/C1/children` | 200 | "
+        "crafted for example-pin | local derivation only | `crafted/held.json` |",
+    ]
+    views = render(tmp_path)
+    for name in ("all.md", "evs.md"):
+        assert [
+            line for line in section(views[name], "## Requests") if line.startswith("| OP-")
+        ] == expected
+    assert section(views["cadsr.md"], "## Requests") == ["", "None yet.", ""]
 
 
 def test_the_unpinned_list_holds_each_content_form_without_a_release_and_what_it_reports():

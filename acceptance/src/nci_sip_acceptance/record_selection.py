@@ -599,15 +599,11 @@ def _sample_available(
     recordings: Mapping[tuple[str, str], Recording],
 ) -> bool:
     match = CONCEPT_PATH.fullmatch(sample.path)
-    if match is None or not rules.composes(sample.path, sample.params):
+    keys = rules.keys(sample.params.get("include", [rules.default])[0])
+    if match is None or keys is None or not rules.composes(sample.path, sample.params):
         return False
-    keys = (
-        frozenset({match["relation"]})
-        if match["relation"]
-        else rules.keys(sample.params.get("include", [rules.default])[0])
-    )
-    if keys is None:
-        return False
+    if match["relation"]:
+        keys = frozenset({match["relation"]})
     codes = [match["code"]] if match["code"] else sample.params["list"][0].split(",")
     return all(
         _available(
