@@ -1,6 +1,79 @@
 # #717, technical equivalence decisions under the 6–13 December trial (#649, 7450043617).
 # Cursor proof run 47716348483; Advisor-requested technical dispositions during the trial.
 # #743: measured CI survivors, scoped technical equivalence under the same trial.
+# #759: six #750 survivors approved by the Advisor under the same trial.
+- file: src/nci_sip_mcp/http_client.py
+  qualname: _status_reason
+  operator: return:None
+  site: /body/1/handlers/0/body/0
+  context: 2cbe17c480cba0c91c2a503aadd6302373f72639894ee6c6717b9787d2961a18
+  original: 913516a7f8b9956c78bcdbf93a921d7ce3bad087aabe73a90f95910d3305d832
+  mutated: e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51
+  reason: >-
+    CI SURVIVED in 47873108996 and exact-site #759 replay. The sole consumer in
+    _status_failure filters false parts before joining status wording, so empty text and
+    None produce identical caller errors. Reassess if the value is used other than by
+    that filter before the join.
+- file: src/nci_sip_mcp/http_client.py
+  qualname: _status_reason
+  operator: return:False
+  site: /body/1/handlers/0/body/0
+  context: 2cbe17c480cba0c91c2a503aadd6302373f72639894ee6c6717b9787d2961a18
+  original: 913516a7f8b9956c78bcdbf93a921d7ce3bad087aabe73a90f95910d3305d832
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47873108996 and exact-site #759 replay. The sole consumer in
+    _status_failure filters false parts before joining status wording, so empty text and
+    False produce identical caller errors. Reassess if the value is used other than by
+    that filter before the join.
+- file: src/nci_sip_mcp/http_client.py
+  qualname: _declared_length
+  operator: return:False
+  site: /body/1/body/0
+  context: 346d9ec90c39db6f01472f1beccb7279c093315ab8813414b12c1c19a9f28ebf
+  original: b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47873108996 and exact-site #759 replay. For chunked bodies the sole
+    consumer _read compares zero or False against the positive response-size bound;
+    neither reaches the error's reached field, and actual bytes stay independently bounded.
+    Reassess if the sentinel is used other than by that comparison.
+- file: src/nci_sip_mcp/http_client.py
+  qualname: _declared_length
+  operator: return:False
+  site: /body/2/handlers/0/body/0
+  context: 346d9ec90c39db6f01472f1beccb7279c093315ab8813414b12c1c19a9f28ebf
+  original: b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47873108996 and exact-site #759 replay. For invalid Content-Length
+    the sole consumer _read compares zero or False against the positive response-size bound;
+    neither reaches the error's reached field, and actual bytes stay independently bounded.
+    Reassess if the sentinel is used other than by that comparison.
+- file: src/nci_sip_mcp/http_client.py
+  qualname: _Transient.http_details
+  operator: return:None
+  site: /body/0/body/0
+  context: 623cfda6d4ec3f4bf3ffe41c4cbc8f9b1c1b22ce295665888c8e6db1c5cc2716
+  original: 99539d16b3c55a78e0ab0338d294ed31e812ad2d3fb18d6983c893234f79bcb3
+  mutated: e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51
+  reason: >-
+    CI SURVIVED in 47873108996 and exact-site #759 replay. For no-status failures the
+    sole consumer _retry immediately applies or last_http; empty dict and None preserve
+    identical prior HTTP details, including the initially empty case. Reassess if the value
+    is used other than by that or fallback.
+- file: src/nci_sip_mcp/http_client.py
+  qualname: _Transient.http_details
+  operator: return:False
+  site: /body/0/body/0
+  context: 623cfda6d4ec3f4bf3ffe41c4cbc8f9b1c1b22ce295665888c8e6db1c5cc2716
+  original: 99539d16b3c55a78e0ab0338d294ed31e812ad2d3fb18d6983c893234f79bcb3
+  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
+  reason: >-
+    CI SURVIVED in 47873108996 and exact-site #759 replay. For no-status failures the
+    sole consumer _retry immediately applies or last_http; empty dict and False preserve
+    identical prior HTTP details, including the initially empty case. Reassess if the value
+    is used other than by that or fallback.
 - file: acceptance/src/nci_sip_acceptance/record.py
   qualname: main
   operator: return:False

@@ -352,8 +352,21 @@ def test_aggregate_shortage_refuses_before_another_contact(tmp_path):
             [2],
         ),
         (b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n", []),
+        (
+            (
+                b"HTTP/1.1 429 Slow down\r\nRetry-After: Wed, 21 Oct 2015 07:28:00\r\n"
+                b"Content-Length: 0\r\n\r\n"
+            ),
+            [],
+        ),
     ],
-    ids=["known-truncation", "first-retry-after", "positive-first-retry-after", "server-error"],
+    ids=[
+        "known-truncation",
+        "first-retry-after",
+        "positive-first-retry-after",
+        "server-error",
+        "zone-less-email-date",
+    ],
 )
 def test_known_retryable_response_spends_a_separate_lease(tmp_path, first, expected_waits):
     with WireReceiver([first]) as receiver:
