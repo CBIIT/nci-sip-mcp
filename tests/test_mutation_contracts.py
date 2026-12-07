@@ -1980,6 +1980,29 @@ class MutationEvidenceContractsTest(unittest.TestCase):
                             },
                         )
 
+    def test_each_child_owns_its_pytest_temporary_root(self):
+        # Concurrent runner children must not clean the process-global pytest-current tree.
+        # The real child reports its fixture root; no timing or injected cleanup race is used.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer():\n    return True\n")
+            observed = root / "temporary-root.txt"
+            (root / "tests/test_example.py").write_text(
+                "from pathlib import Path\n"
+                "def test_value(tmp_path_factory):\n"
+                f"    Path({str(observed)!r}).write_text(str(tmp_path_factory.getbasetemp()))\n"
+                "    assert tmp_path_factory.getbasetemp().is_dir()\n"
+            )
+            roots = []
+            for _ in range(2):
+                result, coverage_file = runner.run_domain(root, "unit", [], 20)
+                self.assertEqual(result["outcome"], "SURVIVED", result)
+                actual = Path(observed.read_text()).resolve()
+                self.assertEqual(actual, coverage_file.parent / "pytest-tmp")
+                roots.append(actual)
+            self.assertNotEqual(*roots)
+            self.assertTrue(all(path.is_dir() for path in roots))
+
     def two_file_import_run(self, root, text, first_test):
         """A clean baseline, then the flag-flipping mutant with owners selected in two files."""
         project(root, text)
