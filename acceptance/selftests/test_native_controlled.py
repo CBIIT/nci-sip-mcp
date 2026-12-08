@@ -566,11 +566,7 @@ def pytest_sessionfinish(session):
     assert report["tests"] == {}
 
 
-# Temporary finite #771 load sample; every copy keeps the original wire/report assertions.
-@pytest.mark.parametrize("_heartbeat_trial", range(64))
-def test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed(
-    native_tree, _heartbeat_trial
-):
+def test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed(native_tree):
     tree, python, env = native_tree
     (tree / "acceptance/src/native_cleanup_only_probe.py").write_text("""
 from pathlib import Path
@@ -631,6 +627,31 @@ def pytest_sessionfinish(session):
     assert report["suite"] == expected_suite
     assert outcome.returncode != 0, outcome.stdout + outcome.stderr
     assert (tree / "acceptance/tmp/cleanup-visible.txt").read_text() == "visible"
+
+
+def test_declared_ledger_workload_771(native_tree):
+    """Temporary finite capture: declared request/concurrency limits, real ledger, no network."""
+    tree, python, env = native_tree
+    source = Path(__file__).with_name("native_ledger_load.py").read_text()
+    (tree / "acceptance/src/ledger_771_workload.py").write_text(source)
+    with WireReceiver({}) as receiver:
+        local_policy(tree, receiver)
+        outcome = subprocess.run(  # noqa: S603 - fixed owned furnished interpreter and module.
+            [str(python), "-I", "-m", "ledger_771_workload"],
+            cwd=tree / "acceptance",
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+        )
+        assert outcome.returncode == 0, outcome.stdout + outcome.stderr
+        report = json.loads(outcome.stdout)
+        assert report["completed"] == [64, 64, 64, 64], json.dumps(report)
+        assert report["workerErrors"] == [], json.dumps(report)
+        assert report["failureDetail"] is None, json.dumps(report)
+        assert report["outwardError"] is None and report["capReached"] is False, json.dumps(report)
+        assert receiver.requests == [] and receiver.contacts == 0
 
 
 def test_native_ordinary_case_failure_is_a_completed_inspectable_run(native_tree):
