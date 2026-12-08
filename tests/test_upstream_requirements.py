@@ -54,6 +54,19 @@ def catalogue():
 
 
 class PackageTests(unittest.TestCase):
+    def test_published_matching_limit_followup_preserves_its_issue_and_complete_handling(self):
+        # Given the real decision catalogue, when a team brief is generated, then
+        # issue references and the handling after them remain visible to the team.
+        brief = packages.generate()["cadsr.md"]
+        section = brief.split("## cadsr-match-latency\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn(
+            "**When this changes.** Replace the two provisional limits with separately "
+            "measured total-input limits through #797 and its specification decision; "
+            "retain validation before upstream work. Faster responses alone do not justify "
+            "an arbitrary increase, and vmMatch measurements will not set the CDE Match limit.",
+            section.splitlines(),
+        )
+
     def test_affected_tests_are_named_by_their_path_from_the_repository_root(self):
         source, fixture, live = catalogue(), report("fixture"), report("live")
 
