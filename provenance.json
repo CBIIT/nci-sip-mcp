@@ -1,6 +1,6 @@
 {
-  "commit": "8dd5ffc3caa68ddf6459fde194535bb2322b20ed",
-  "run": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48086001743",
+  "commit": "00acd278b9739a189a76593ad38b4fd2b59e90fe",
+  "run": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48095060429",
   "totals": {
     "server": {
       "covered_lines": 7879,
