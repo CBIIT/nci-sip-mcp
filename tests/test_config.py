@@ -2,6 +2,7 @@ import logging
 import os
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,7 +13,9 @@ from nci_sip_mcp.config import (
     DEFAULT_EXCLUSION_ROLE_CODES,
     PRODUCTION_BASE_URLS,
     Settings,
+    UpstreamConfigurationError,
     configure_logging,
+    upstream_base_urls,
 )
 
 
@@ -68,6 +71,13 @@ class SettingsTest(unittest.TestCase):
 
         self.assertEqual(settings, Settings())
         self.assertEqual(settings.data_dir, Path(".nci-si-mcp"))
+
+    def test_validated_settings_are_immutable_but_can_be_replaced(self):
+        settings = Settings(release_channel="monthly")
+        with self.assertRaises(AttributeError):
+            settings.release_channel = "weekly"
+        updated = replace(settings, release_channel="weekly")
+        self.assertEqual((settings.release_channel, updated.release_channel), ("monthly", "weekly"))
 
     def test_legacy_namespace_is_not_an_environment_alias(self):
         settings = settings_from(NCI_SI_DATA_DIR="/legacy/index")
@@ -159,6 +169,7 @@ class SettingsTest(unittest.TestCase):
             NCI_SIP_EVS_RETRY_BACKOFF_SECONDS="0",
             NCI_SIP_TIMEOUT_SECONDS="3600",
             NCI_SIP_EVS_MAX_RESPONSE_BYTES=str(1024**3),
+            NCI_SIP_INDEX_BATCH_SIZE="1",
         )
 
         self.assertEqual(
@@ -167,8 +178,9 @@ class SettingsTest(unittest.TestCase):
                 settings.evs_retry_backoff_seconds,
                 settings.timeout_seconds,
                 settings.evs_max_response_bytes,
+                settings.index_batch_size,
             ),
-            (10, 0.0, 3600.0, 1024**3),
+            (10, 0.0, 3600.0, 1024**3, 1),
         )
 
     def test_usable_base_urls_are_accepted(self):
@@ -250,6 +262,29 @@ class ProfileAndChannelTest(unittest.TestCase):
 
 
 class UpstreamUrlSetTest(unittest.TestCase):
+    def test_installer_selection_accepts_the_requested_urls_without_unrelated_settings(self):
+        for mode in ("live", "fixture"):
+            environment = {
+                "NCI_SIP_UPSTREAM_MODE": mode,
+                "NCI_SIP_EVS_BASE_URL": "https://evs.test/prefix/",
+                "NCI_SIP_CADSR_BASE_URL": "https://cadsr.test/base/",
+                "NCI_SIP_EVS_FHIR_BASE_URL": "not a URL",
+                "NCI_SIP_TIMEOUT_SECONDS": "not a number",
+                "NCI_SIP_CADSR_CREDENTIAL": "not-a-credential",
+            }
+            with self.subTest(mode=mode), patch.dict(os.environ, environment, clear=True):
+                self.assertEqual(
+                    upstream_base_urls("evs_base_url", "cadsr_base_url"),
+                    ("https://evs.test/prefix", "https://cadsr.test/base"),
+                )
+
+    def test_installer_selection_refuses_an_invalid_mode_with_its_configuration_error(self):
+        with (
+            patch.dict(os.environ, {"NCI_SIP_UPSTREAM_MODE": "mock"}, clear=True),
+            self.assertRaisesRegex(UpstreamConfigurationError, "NCI_SIP_UPSTREAM_MODE"),
+        ):
+            upstream_base_urls("evs_base_url")
+
     def test_live_mode_gives_each_unset_url_its_production_default(self):
         settings = settings_from()
 
@@ -374,9 +409,15 @@ class SettingsEdgeCaseTest(unittest.TestCase):
         self.assert_rejected("NCI_SIP_EXCLUSION_ROLE_CODES", exclusion_role_codes=())
 
     def test_control_characters_and_non_ascii_digits_are_rejected_without_the_value(self):
-        self.assert_rejected("NCI_SIP_EVS_LICENSE_KEY", "key\x01", evs_license_key="key\x01")
         self.assert_rejected(
-            "NCI_SIP_CADSR_CREDENTIAL", "pa\x00ss", cadsr_credential="user:pa\x00ss"
+            "NCI_SIP_EVS_LICENSE_KEY",
+            "licence\x01-key-secret",
+            evs_license_key="licence\x01-key-secret",
+        )
+        self.assert_rejected(
+            "NCI_SIP_CADSR_CREDENTIAL",
+            "password\x00-secret",
+            cadsr_credential="user:password\x00-secret",
         )
         fullwidth = "".join(chr(0xFF10 + digit) for digit in (1, 3, 5))
         self.assert_rejected(
