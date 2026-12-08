@@ -77,6 +77,41 @@ def text_descriptions(schema, fields):
 
 
 class InputBoundaryTest(ServerFixture, ServerTestCase):
+    def test_malformed_tool_envelopes_keep_protocol_rejection_and_argument_privacy(self):
+        envelopes = (
+            {},
+            {"params": None},
+            {"params": {"name": None, "arguments": {}}},
+            {"params": {"name": None, "arguments": {"release": "private-release-canary"}}},
+        )
+
+        async def scenario():
+            async with http_app(self.settings, self.context) as client:
+                headers = await initialize_http(client)
+                answers = []
+                for number, envelope in enumerate(envelopes, 2):
+                    response = await client.post(
+                        "/mcp",
+                        headers=headers,
+                        json={"jsonrpc": "2.0", "id": number, "method": "tools/call"} | envelope,
+                    )
+                    response.raise_for_status()
+                    answers.append(response.json())
+                return answers
+
+        logging.disable(logging.NOTSET)
+        with (
+            patch("nci_sip_mcp.server.configure_logging"),
+            self.assertLogs("nci_sip_mcp.audit", level="INFO") as captured,
+        ):
+            answers = asyncio.run(scenario())
+        self.assertEqual(len(captured.records), len(envelopes))
+        for answer in answers:
+            self.assertIn("error", answer)
+            self.assertEqual(answer["error"]["code"], -32602)
+        self.assertNotIn("private-release-canary", "\n".join(captured.output))
+        self.assertEqual(self.evs.calls, [])
+
     def test_optional_text_branch_without_original_guidance_starts_with_the_limit(self):
         listing = self.session(lambda client: client.list_tools())
         schema = next(t.input_schema for t in listing.tools if t.name == "get_data_element")

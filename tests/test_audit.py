@@ -169,6 +169,36 @@ def compact_text(value):
 
 
 class AuditAdapterTest(ServerFixture):
+    def test_non_object_tool_arguments_are_refused_and_hashed_without_disclosure(self):
+        async def rejected(client, arguments):
+            wire = {
+                "method": "tools/call",
+                "params": {"name": "get_concept", "arguments": arguments},
+            }
+            options = {}
+            client.session._stamp(wire, options)
+            return await client.session._dispatcher.send_raw_request(
+                "tools/call", wire["params"], options
+            )
+
+        for arguments in (["private-argument-canary"], "private-argument-canary", None, 7):
+            with self.subTest(arguments=arguments), captured() as stream:
+                result = self.session(
+                    lambda client, arguments=arguments: rejected(client, arguments)
+                )
+                self.assertTrue(result["isError"])
+                error = result["structuredContent"]["error"]
+                self.assertEqual(error["code"], "invalid_request")
+                self.assertEqual(error["details"]["parameter"], "arguments")
+                (record,) = records(stream)
+                self.assertEqual(record["responseCode"], "invalid_request")
+                self.assertEqual(record["correlationId"], error["correlationId"])
+                self.assertEqual(
+                    record["parameters"], {compact(hashed("arguments")): hashed(arguments)}
+                )
+                self.assertNotIn("private-argument-canary", stream.getvalue())
+                self.assertEqual(self.evs.calls, [])
+
     def test_explicit_mcp_release_audit_does_not_claim_a_discovery_channel(self):
         for channel in ("monthly", "weekly"):
             self.settings = replace(self.settings, release_channel=channel)
