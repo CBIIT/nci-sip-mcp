@@ -608,11 +608,18 @@ def baseline(root: Path, timeout: float, *, timings: list[dict] | None = None) -
     return result
 
 
-def selection(mapping: dict, file: str, line: int, end_line: int) -> dict[str, list[str]]:
+def selection(
+    mapping: dict,
+    file: str,
+    line: int,
+    end_line: int,
+    *,
+    fallback: tuple[int, int] | None = None,
+) -> dict[str, list[str]]:
     result = {}
     for domain, files in mapping.items():
         lines = files.get(file, {})
-        contexts = line_contexts(lines, line, end_line)
+        contexts = line_contexts(lines, line, end_line, fallback)
         if not contexts:
             continue
         if "" in contexts:
@@ -636,10 +643,16 @@ def context_tests(contexts: set[str]) -> list[str]:
     return sorted(tests)
 
 
-def line_contexts(lines: dict, start: int, end: int) -> set[str]:
-    return {
+def line_contexts(
+    lines: dict, start: int, end: int, fallback: tuple[int, int] | None = None
+) -> set[str]:
+    contexts = {
         context
         for number, values in lines.items()
         if start <= int(number) <= end
         for context in values
     }
+    # Default expressions can have no traceable line despite calls covering the body.
+    if not contexts and fallback is not None:
+        return line_contexts(lines, *fallback)
+    return contexts

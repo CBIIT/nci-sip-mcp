@@ -323,6 +323,22 @@ def enclosing_context(node: ast.AST, child: ast.AST, owner: ast.AST | None):
     return child if isinstance(node, ast.Module) else owner
 
 
+def default_body_spans(source: bytes) -> dict[tuple[int, int], tuple[int, int]]:
+    """Map default-expression byte spans to their owning function's body lines."""
+    spans: dict[tuple[int, int], tuple[int, int]] = {}
+    for node, _, _, owner, site in nodes(ast.parse(source)):
+        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not site.startswith(("/args/0/defaults/", "/args/0/kw_defaults/")):
+            continue
+        if isinstance(node, ast.expr):
+            start, end, _ = segment(source, node)
+            end_line = owner.end_lineno
+            assert end_line is not None  # noqa: S101 - ast.parse supplies complete source positions
+            spans[(start, end)] = (owner.body[0].lineno, end_line)
+    return spans
+
+
 def candidates(path: str, source: bytes) -> tuple[list[Mutant], list[dict]]:
     tree = ast.parse(source)
     guards = entry_guards(tree)
