@@ -15,6 +15,7 @@ import traceback
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
+from copy import copy
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 from email.utils import formatdate
@@ -28,7 +29,16 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
-from fakes import FakeEVS, Reply, ServerTestCase, concept, release, terminology_row
+from fakes import (
+    FakeEVS,
+    Reply,
+    ServerTestCase,
+    captured,
+    concept,
+    records,
+    release,
+    terminology_row,
+)
 from nci_sip_mcp import errors, http_client, request_policy
 from nci_sip_mcp.audit import audited
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
@@ -74,6 +84,12 @@ def retained_exception_messages(error):
 
 
 class PolicyErrorCompatibilityTest(unittest.TestCase):
+    def test_rejection_without_body_evidence_does_not_claim_a_confirmed_empty_body(self):
+        # Given no bounded body evidence, the public exception's default stays conservative;
+        # an explicit confirmed-empty flag remains available to callers that have evidence.
+        self.assertFalse(UpstreamRejectedError("refused").empty_body)
+        self.assertTrue(UpstreamRejectedError("refused", empty_body=True).empty_body)
+
     def test_public_exports_preserve_catch_identity_and_private_reason(self):
         self.assertIs(RequestPolicyError, errors.RequestPolicyError)
         self.assertIs(http_client.UpstreamError, errors.UpstreamError)
@@ -89,6 +105,22 @@ class PolicyErrorCompatibilityTest(unittest.TestCase):
 
 
 class HeadersTest(ServerTestCase):
+    def test_json_post_refuses_nonfinite_numbers_before_io_and_sends_finite_content(self):
+        # Given nonstandard JSON numbers, when the caller posts JSON, then serialization
+        # fails before I/O; a valid finite body still reaches the receiver unchanged.
+        server = self.serve()
+        client = self.client(server)
+        for value in (float("inf"), float("-inf"), float("nan")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                client.post_json("/json", {"number": value})
+        self.assertEqual((server.seen, server.bodies), ([], []))
+
+        result = client.post_json("/json", {"number": 1.5})
+
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual([path for path, _ in server.seen], ["/json"])
+        self.assertEqual([json.loads(body) for body in server.bodies], [{"number": 1.5}])
+
     def test_every_request_asks_for_json_and_carries_the_identifier_of_the_call(self):
         server = self.serve(Reply(503), Reply(503))
 
@@ -924,6 +956,97 @@ class BufferedPolicy:
             payload = response.read(limit)
             state = "unreadable" if self.unreadable else "complete"
             return Exchange(response.status, dict(response.headers), payload, state)
+
+
+class FormAdmissionPolicy(BufferedPolicy):
+    """Observe explicit form metadata before urllib can supply a default content type."""
+
+    @contextmanager
+    def request(self, request):
+        with super().request(request):
+            self.headers = {name.lower(): value for name, value in request.header_items()}
+            self.body = request.data
+            yield self
+
+
+class SnapshotPolicy(BufferedPolicy):
+    """Retain admitted transport while the caller-owned Request changes."""
+
+    @contextmanager
+    def request(self, request):
+        with super().request(request):
+            self.selected = copy(request)
+            request.method = "POST"
+            request.full_url = self.url.partition("?")[0] + "/changed"
+            yield self
+
+
+class HttpRequestContractsTest(ServerTestCase):
+    def test_repeated_query_values_are_separately_encoded_without_losing_zero(self):
+        # Given repeated values, zero and an omitted option, when JSON is requested,
+        # then the receiver sees each encoded value separately and no absent option.
+        server = self.serve()
+
+        result = self.client(server).get_json(
+            "/query", {"code": ["A B", "C+D", "é &"], "maxLevel": 0, "include": None}
+        )
+
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(
+            [path for path, _ in server.seen],
+            ["/query?code=A+B&code=C%2BD&code=%C3%A9+%26&maxLevel=0"],
+        )
+
+    def test_form_admission_receives_explicit_content_type_and_exact_encoded_bytes(self):
+        # Given a policy that validates original headers, when a form is posted,
+        # then it receives the explicit media type and bytes before transport defaults.
+        server = self.serve()
+        policy = FormAdmissionPolicy(server.url + "/form")
+        client = self.client(server, request_policy=policy)
+
+        result = client.post_form(
+            "/form", {"name": "A B+C", "symbol": "é &"}, accept="application/json"
+        )
+
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(policy.headers.get("content-type"), "application/x-www-form-urlencoded")
+        self.assertEqual(policy.headers.get("accept"), "application/json")
+        self.assertEqual(policy.body, b"name=A+B%2BC&symbol=%C3%A9+%26")
+        self.assertEqual(server.bodies, [b"name=A+B%2BC&symbol=%C3%A9+%26"])
+        self.assertEqual([path for path, _ in server.seen], ["/form"])
+
+    def test_diagnostics_describe_admitted_request_when_the_policy_mutates_its_request(self):
+        # Given retained admission and a transport snapshot, when the Request changes,
+        # then the receiver and diagnostics still describe the original successful GET.
+        server = self.serve()
+        policy = SnapshotPolicy(server.url + "/admitted?q=private+query")
+        client = self.client(server, request_policy=policy)
+
+        with correlated("request-snapshot"), captured() as stream:
+            result = client.get_json("/admitted", {"q": "private query"})
+
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual([path for path, _ in server.seen], ["/admitted?q=private+query"])
+        self.assertEqual(server.bodies, [])
+        (diagnostic,) = records(stream, "upstream_request")
+        self.assertEqual(
+            (
+                diagnostic["method"],
+                diagnostic["urlHash"],
+                diagnostic["status"],
+                diagnostic["failure"],
+                diagnostic["attempt"],
+                diagnostic["correlationId"],
+            ),
+            (
+                "GET",
+                hashlib.sha256(json.dumps(server.url + "/admitted").encode()).hexdigest(),
+                200,
+                None,
+                1,
+                "request-snapshot",
+            ),
+        )
 
 
 class RepeatedStartPolicy(BufferedPolicy):
