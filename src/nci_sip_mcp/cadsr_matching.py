@@ -212,6 +212,9 @@ def match_data_elements(
     (C-6). registryRelease is left unset: published pins cannot yet address matching (C-1).
     Each entity name, userTip and permissible value is bounded by its inputSchema maxLength;
     longer input is refused with invalid_request before any upstream work, never shortened.
+    Each entity's permissibleValues list is bounded by inputSchema maxItems, a provisional
+    owner-selected work limit, not measured CDE Match capacity. Excess is invalid_request
+    before any upstream call, never truncated; omitted and empty lists keep their meaning.
 
     Returns matches in entity and platform order, each with the entity, data element, score,
     matching rule and matched text. Results are computed from the text given.

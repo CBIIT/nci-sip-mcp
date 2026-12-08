@@ -892,6 +892,26 @@ def test_at_most_match_limit_matches_come_for_an_entity(tools, recorded):
     assert found == [answer["matches"][0]["publicId"]]
 
 
+@pytest.mark.own_server
+@pytest.mark.tool("match_data_elements")
+@pytest.mark.requirement("match_data_elements-1")
+def test_oversized_permissible_values_are_refused_before_any_upstream_call(tools, upstream):
+    before = len(upstream.log())
+    result = tools.call(
+        "match_data_elements",
+        {
+            "entities": [
+                {"name": "Patient Gender"},
+                {"name": "Other", "permissibleValues": ["Male"] * 11},
+            ]
+        },
+    )
+
+    assert error_code(result) == "invalid_request", result.content
+    assert result.content["error"]["details"]["parameter"] == "entities.permissibleValues"
+    assert upstream.log()[before:] == []
+
+
 TIMEOUTS = [
     pytest.param(
         name,

@@ -324,6 +324,21 @@ def test_each_column_is_matched_once_and_the_unmatched_are_listed(tools, upstrea
     assert registries == [UNPINNED_REGISTRY] * len(registries)
 
 
+@pytest.mark.own_server
+@pytest.mark.tool(HARMONIZE)
+@pytest.mark.requirement("harmonize_data_dictionary-1")
+def test_oversized_sample_values_are_refused_before_any_upstream_call(tools, upstream):
+    before = len(upstream.log())
+    result = tools.call(
+        HARMONIZE,
+        {"columns": [{"name": "Patient Gender"}, {"name": "Other", "sampleValues": ["Male"] * 11}]},
+    )
+
+    assert error_code(result) == "invalid_request", result.content
+    assert result.content["error"]["details"]["parameter"] == "columns.sampleValues"
+    assert upstream.log()[before:] == []
+
+
 @pytest.mark.scenario("cadsr/credentialed")
 @pytest.mark.tool(HARMONIZE)
 @pytest.mark.requirement("harmonize_data_dictionary-1")

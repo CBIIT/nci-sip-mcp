@@ -69,7 +69,7 @@ from .results import (
     ValueMeaningMatches,
     ValueSetExpansion,
 )
-from .validation import text_limit_description, validate_text_lengths
+from .validation import text_limit_description, validate_input_sizes
 
 # The CLI spellings that differ from the handler field: the negative flag of each True-default
 # boolean, and singular spellings of repeatable list arguments.
@@ -738,7 +738,7 @@ def invoke(
 
     def produce() -> dict[str, Any]:
         require(spec.operation)
-        validate_text_lengths(spec.arguments(args, kwargs))
+        validate_input_sizes(spec.arguments(args, kwargs))
         with (
             invocation_policy(resolution=spec.resolution),
             selection_scope(),

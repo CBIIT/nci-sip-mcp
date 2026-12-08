@@ -223,6 +223,7 @@ def test_what_a_tool_states_of_its_arguments_and_items_names_what_it_takes_and_r
 
     assert (stated | texts) - names == set()
     assert set(entry.get("lists", {})) - _list_inputs(tool) == set()
+    assert {path + "[]" for path in entry.get("list_limits", {})} <= set(entry.get("free_text", []))
     assert steps - {""} - _returned_fields(tool) == set()
 
 

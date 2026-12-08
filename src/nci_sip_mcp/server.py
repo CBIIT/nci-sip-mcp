@@ -211,12 +211,12 @@ def _serve_schemas(mcp: Any, name: str) -> None:
 
 
 def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    """The closed input schema, with descriptions and the shared per-path text bounds.
+    """The closed input schema, with descriptions and shared per-path text/list bounds.
 
     The server refuses any argument the tool does not declare, so the schema says so."""
 
     from .parameters import FIELD_DESCRIPTIONS
-    from .validation import TEXT_LIMITS
+    from .validation import LIST_LIMITS, TEXT_LIMITS
 
     definitions = {
         name: _described_record(record, FIELD_DESCRIPTIONS.get(name, {}))
@@ -248,6 +248,14 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
             if key in node:
                 node[key] = [project(item, path) for item in node[key]]
         if "items" in node:
+            if (maximum := LIST_LIMITS.get(path)) is not None:
+                node["maxItems"] = maximum
+                node["description"] = (
+                    node.get("description", "")
+                    + f" At most {maximum} items (provisional owner-selected work limit, "
+                    "not measured platform capacity); excess is invalid_request before "
+                    "any upstream work, never truncated. Omitted and empty lists are unchanged."
+                ).strip()
             node["items"] = project(node["items"], path)
         return node
 

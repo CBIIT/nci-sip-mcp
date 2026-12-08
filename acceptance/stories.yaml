@@ -390,6 +390,7 @@
     tests/test_cadsr.py::test_each_entity_s_matches_are_named_for_it_in_the_order_given: Each input entity keeps its own ordered candidate list.
     tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored: Unsupported tuning options and excessive entity input are refused rather than ignored.
     tests/test_cadsr.py::test_at_most_match_limit_matches_come_for_an_entity: Each entity returns no more than its requested match limit.
+    tests/test_cadsr.py::test_oversized_permissible_values_are_refused_before_any_upstream_call: A later entity with eleven permissible values is refused before any upstream call, naming the nested parameter.
     tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout: Both matching operations report a timeout when the fixture response exceeds the matching timeout.
     tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule: Value-meaning candidates retain source order, rules, item types and concepts, omitting unavailable crosswalks and unsupplied scores.
     tests/test_cadsr.py::test_each_value_meaning_match_names_its_exact_input_value: Each match identifies its exact input value, without assigning an unmatched input to another group's candidates.
@@ -526,6 +527,7 @@
   tests:
     tests/test_workflow.py::test_each_column_is_matched_once_and_the_unmatched_are_listed: Each column is submitted once with its description; Freezer Shelf Label remains unmatched and candidate records retain the registry state.
     tests/test_workflow.py::test_a_column_s_sample_values_align_to_the_value_meanings_vmmatch_gives: Patient Gender's sample-value alignments match the source's value-meaning and concept answers.
+    tests/test_workflow.py::test_oversized_sample_values_are_refused_before_any_upstream_call: A later column with eleven samples is refused before any upstream call, naming the nested parameter.
 
 - id: governed-caller-access
   title: Use only the information my account is allowed to retrieve

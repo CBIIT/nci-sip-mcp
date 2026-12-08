@@ -130,15 +130,14 @@ def _limits(tool: dict[str, Any]) -> str:
 def _forms(tool: dict[str, Any]) -> str:
     """Identifier forms, free-text arguments and input work limits (A7.6, A7.7)."""
 
-    forms = "".join(
-        f" `{argument}` form{_by_terminology(form)}."
-        for argument, form in tool.get("patterns", {}).items()
-    )
-    texts = tool.get("free_text", [])
-    forms += f" Free text: {', '.join(f'`{path}`' for path in texts)}." if texts else ""
+    forms = _field_forms(tool.get("patterns", {}), tool.get("free_text", []))
     forms += "".join(
         f" `{path}`: at most {bound['maxLength']} Unicode code points. Why: {cell(bound['why'])}"
         for path, bound in tool.get("text_limits", {}).items()
+    )
+    forms += "".join(
+        f" `{path}`: at most {bound['maxItems']} items. Why: {cell(bound['why'])}"
+        for path, bound in tool.get("list_limits", {}).items()
     )
     for key, label, maximum, unit in (
         ("encoded_target", "Encoded request target (path and query)", "maximumBytes", "bytes"),
@@ -153,6 +152,13 @@ def _forms(tool: dict[str, Any]) -> str:
         if bound := tool.get(key):
             forms += f" {label}: at most {bound[maximum]} {unit}. Why: {cell(bound['why'])}"
     return forms
+
+
+def _field_forms(patterns: dict[str, str | dict[str, str]], texts: list[str]) -> str:
+    forms = "".join(
+        f" `{argument}` form{_by_terminology(form)}." for argument, form in patterns.items()
+    )
+    return forms + (f" Free text: {', '.join(f'`{path}`' for path in texts)}." if texts else "")
 
 
 def _by_terminology(form: str | dict[str, str]) -> str:

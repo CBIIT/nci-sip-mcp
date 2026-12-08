@@ -247,7 +247,10 @@ Deadline-partial hierarchy has no `nextCursor` and never claims replay is comple
 less depth or fewer relationship kinds, or retry.
 
 `validation.py`'s `TEXT_LIMITS` supplies per-field Unicode-code-point limits published as
-`maxLength` in `inputSchema`; `MAX_TEXT_TARGET_BYTES` separately caps the complete encoded
+`maxLength` in `inputSchema`; `LIST_LIMITS` supplies separate provisional per-column sample
+and per-entity permissible-value counts as `maxItems`. Registry input validation checks all
+records before any upstream work; empty and omitted lists are unchanged, never truncated.
+`MAX_TEXT_TARGET_BYTES` separately caps the complete encoded
 URL path/query at 7,000 bytes, including filters and pins. Excess caller input is
 `invalid_request`, never shortened; upstream content is unchanged. The field-specific reasons,
 evidence and remeasurement criteria live in `spec/tools.yaml` and the

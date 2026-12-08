@@ -252,6 +252,14 @@ MAX_MATCH_TEXT = 2000
 # Dictionary metadata can contain descriptions and samples. The owner's 10,000-code-point
 # allowance bounds per-field work; remeasure real dictionary fields before changing it.
 MAX_DICTIONARY_TEXT = 10000
+# Provisional, owner-selected D8 bound on aggregate workflow work, not vmMatch capacity.
+# Existing batches hold ten; the 15.5 s observation supports caution, not a deadline
+# guarantee. Remeasure representative total inputs after response times improve (#797).
+MAX_SAMPLES_PER_COLUMN = 10
+# Provisional, independently owner-selected D8 policy, not measured CDE Match capacity:
+# vmMatch timing cannot establish it, and excluding values can affect matches. Remeasure
+# representative CDE Match total inputs after response times improve (#797).
+MAX_PERMISSIBLE_VALUES_PER_ENTITY = 10
 # EVS rejected an 8,046-byte target; 7,000 is its existing conservative batch budget.
 # For caDSR this is server policy, not measured capacity. Recheck encoded routes before raising.
 MAX_TEXT_TARGET_BYTES = 7000
@@ -272,6 +280,11 @@ TEXT_LIMITS = {
     "columns.sampleValues": MAX_DICTIONARY_TEXT,
 }
 
+LIST_LIMITS = {
+    "columns.sampleValues": MAX_SAMPLES_PER_COLUMN,
+    "entities.permissibleValues": MAX_PERMISSIBLE_VALUES_PER_ENTITY,
+}
+
 
 def text_limit_description() -> str:
     """The refusal contract shared by handler descriptions, without duplicating limits."""
@@ -283,16 +296,23 @@ def text_limit_description() -> str:
     )
 
 
-def validate_text_lengths(value: object, path: str = "") -> None:
-    """Validate caller text once, including nested records, without changing its content."""
+def validate_input_sizes(value: object, path: str = "") -> None:
+    """Validate caller text and nested list sizes once, without changing their content."""
     if isinstance(value, dict):
         for key, item in value.items():
-            validate_text_lengths(item, f"{path}.{key}" if path else str(key))
+            validate_input_sizes(item, f"{path}.{key}" if path else str(key))
     elif isinstance(value, list):
+        _list_length(len(value), path)
         for item in value:
-            validate_text_lengths(item, path)
+            validate_input_sizes(item, path)
     elif isinstance(value, str):
         _text_length(value, path)
+
+
+def _list_length(size: int, path: str) -> None:
+    maximum = LIST_LIMITS.get(path)
+    if maximum is not None and size > maximum:
+        raise InputValidationError(f"Use at most {maximum} items; never truncated", path)
 
 
 def _text_length(value: str, path: str) -> None:
