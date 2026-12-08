@@ -74,6 +74,12 @@ def retained_exception_messages(error):
 
 
 class PolicyErrorCompatibilityTest(unittest.TestCase):
+    def test_rejection_without_body_evidence_does_not_claim_a_confirmed_empty_body(self):
+        # Given no bounded body evidence, the public exception's default stays conservative;
+        # an explicit confirmed-empty flag remains available to callers that have evidence.
+        self.assertFalse(UpstreamRejectedError("refused").empty_body)
+        self.assertTrue(UpstreamRejectedError("refused", empty_body=True).empty_body)
+
     def test_public_exports_preserve_catch_identity_and_private_reason(self):
         self.assertIs(RequestPolicyError, errors.RequestPolicyError)
         self.assertIs(http_client.UpstreamError, errors.UpstreamError)
@@ -89,6 +95,22 @@ class PolicyErrorCompatibilityTest(unittest.TestCase):
 
 
 class HeadersTest(ServerTestCase):
+    def test_json_post_refuses_nonfinite_numbers_before_io_and_sends_finite_content(self):
+        # Given nonstandard JSON numbers, when the caller posts JSON, then serialization
+        # fails before I/O; a valid finite body still reaches the receiver unchanged.
+        server = self.serve()
+        client = self.client(server)
+        for value in (float("inf"), float("-inf"), float("nan")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                client.post_json("/json", {"number": value})
+        self.assertEqual((server.seen, server.bodies), ([], []))
+
+        result = client.post_json("/json", {"number": 1.5})
+
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual([path for path, _ in server.seen], ["/json"])
+        self.assertEqual([json.loads(body) for body in server.bodies], [{"number": 1.5}])
+
     def test_every_request_asks_for_json_and_carries_the_identifier_of_the_call(self):
         server = self.serve(Reply(503), Reply(503))
 
