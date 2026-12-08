@@ -47,12 +47,26 @@ def catalogue():
                 "impact": "The result cannot be reproduced.",
                 "workaround": "Fail closed.",
                 "acceptance": "The response names the requested pin.",
+                "on_change": "Use the published continuation token.",
             }
         ],
     }
 
 
 class PackageTests(unittest.TestCase):
+    def test_published_matching_limit_followup_preserves_its_issue_and_complete_handling(self):
+        # Given the real decision catalogue, when a team brief is generated, then
+        # issue references and the handling after them remain visible to the team.
+        brief = packages.generate()["cadsr.md"]
+        section = brief.split("## cadsr-match-latency\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn(
+            "**When this changes.** Replace the two provisional limits with separately "
+            "measured total-input limits through #797 and its specification decision; "
+            "retain validation before upstream work. Faster responses alone do not justify "
+            "an arbitrary increase, and vmMatch measurements will not set the CDE Match limit.",
+            section.splitlines(),
+        )
+
     def test_affected_tests_are_named_by_their_path_from_the_repository_root(self):
         source, fixture, live = catalogue(), report("fixture"), report("live")
 
@@ -134,6 +148,10 @@ class PackageTests(unittest.TestCase):
             {"tests": "not-a-list"},
             {"team": "unknown"},
             {"impact": ""},
+            {"on_change": ""},
+            {"on_change": "   "},
+            {"on_change": None},
+            {"on_change": 42},
             {"extra": "not supported"},
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
@@ -174,6 +192,31 @@ class PackageTests(unittest.TestCase):
         self.assertIn("| 2 passed | 2 not_live |", text)
         self.assertIn("**OP-E05**", text)
         self.assertIn("`X-1`", text)
+
+    def test_team_brief_includes_change_handling_only_when_supplied(self):
+        # Given an optional handling paragraph, when the entry is rendered, then the
+        # team sees that paragraph exactly once, or no heading when it is absent.
+        for fields, expected in (
+            ({}, []),
+            (
+                {"on_change": "Use the published continuation token."},
+                ["**When this changes.** Use the published continuation token."],
+            ),
+        ):
+            with self.subTest(fields=fields), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "fixture.json").write_text("{}")
+                entry = catalogue()["entries"][0]
+                del entry["on_change"]
+                entry.update(fields)
+                text = "\n".join(
+                    packages.entry_text(entry, report("fixture"), report("live"), root)
+                )
+
+                self.assertEqual(
+                    [line for line in text.splitlines() if line.startswith("**When this changes")],
+                    expected,
+                )
 
     def test_duplicate_ids_are_rejected_and_check_detects_changed_generated_output(self):
         with tempfile.TemporaryDirectory() as directory:
