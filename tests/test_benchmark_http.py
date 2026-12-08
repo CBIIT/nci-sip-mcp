@@ -219,12 +219,17 @@ class HTTPBenchmarkTest(ServerFixture):
         self.assertEqual(len(observed), 1)
 
     def test_timed_out_tool_call_is_retained_as_an_error_and_stops_further_work(self):
+        async def blocked(*args, **kwargs):
+            await asyncio.Event().wait()
+
         async def scenario():
             async with serving(self.settings, self.context) as url:
-                return await run_http(url, (url,), [self.case], Limits(), self.output, fixture=True)
+                return await run_http(
+                    url, (url,), [self.case], Limits(timeout=1), self.output, fixture=True
+                )
 
-        # Fail the measured call, not the initialization that shares the configured timeout.
-        with patch("scripts.benchmark_http.Client.call_tool", side_effect=TimeoutError) as call:
+        # Block only the measured call so its real timeout expires after initialization.
+        with patch("scripts.benchmark_http.Client.call_tool", side_effect=blocked) as call:
             report = asyncio.run(scenario())
         self.assertEqual(call.await_count, 1)
         self.assertEqual(json.loads(self.output.read_text()), report)
