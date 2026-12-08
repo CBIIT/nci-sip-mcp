@@ -103,17 +103,7 @@ def native_tree(monkeypatch, request):
             assert all(Path(path).resolve().is_relative_to(tree) for path in compiled)
             if "NATIVE_COVERAGE_CONTEXT" in env:
                 env["NATIVE_COVERAGE_CONTEXT"] = request.node.nodeid + "|run"
-            # Temporary #771 diagnostics: preserve pulse and transaction phases, not policy changes.
-            probe = Path(__file__).with_name("native_heartbeat_probe.py").read_text()
-            (tree / "acceptance/src/heartbeat_771_probe.py").write_text(probe)
-            (packages / "zz-heartbeat-771.pth").write_text("import heartbeat_771_probe\n")
-            try:
-                yield tree, python, env
-            finally:
-                for trace in sorted((tree / "acceptance/tmp/heartbeat-771").glob("*.json")):
-                    request.node.user_properties.append(
-                        ("heartbeat-771", f"heartbeat trace {trace.name}: {trace.read_text()}")
-                    )
+            yield tree, python, env
 
 
 def run_native(tree, python, env, *arguments):
@@ -153,8 +143,6 @@ def nested_diagnostic(tree, outcome):
     report = directory / "native-report.json"
     content = report.read_text()[-DIAGNOSTIC_TAIL:] if report.exists() else "absent"
     lines.append(f"native report tail: {content}")
-    for trace in sorted((directory / "heartbeat-771").glob("*.json")):
-        lines.append(f"heartbeat trace {trace.name}: {trace.read_text()}")
     return "\n".join(lines)
 
 
@@ -627,31 +615,6 @@ def pytest_sessionfinish(session):
     assert report["suite"] == expected_suite
     assert outcome.returncode != 0, outcome.stdout + outcome.stderr
     assert (tree / "acceptance/tmp/cleanup-visible.txt").read_text() == "visible"
-
-
-def test_declared_ledger_workload_771(native_tree):
-    """Temporary finite capture: declared request/concurrency limits, real ledger, no network."""
-    tree, python, env = native_tree
-    source = Path(__file__).with_name("native_ledger_load.py").read_text()
-    (tree / "acceptance/src/ledger_771_workload.py").write_text(source)
-    with WireReceiver({}) as receiver:
-        local_policy(tree, receiver)
-        outcome = subprocess.run(  # noqa: S603 - fixed owned furnished interpreter and module.
-            [str(python), "-I", "-m", "ledger_771_workload"],
-            cwd=tree / "acceptance",
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=90,
-            check=False,
-        )
-        assert outcome.returncode == 0, outcome.stdout + outcome.stderr
-        report = json.loads(outcome.stdout)
-        assert report["completed"] == [64, 64, 64, 64], json.dumps(report)
-        assert report["workerErrors"] == [], json.dumps(report)
-        assert report["failureDetail"] is None, json.dumps(report)
-        assert report["outwardError"] is None and report["capReached"] is False, json.dumps(report)
-        assert receiver.requests == [] and receiver.contacts == 0
 
 
 def test_native_ordinary_case_failure_is_a_completed_inspectable_run(native_tree):

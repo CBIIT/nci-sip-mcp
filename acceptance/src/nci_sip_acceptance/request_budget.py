@@ -61,7 +61,7 @@ LEDGER_VERSION = 2
 # #771 CI48005037741: at declared 256-request/4-participant load, a valid 1.032 s
 # writer wait outlasted the old 2 s freshness window after the observer's 1 s sleep.
 # Budget 2 s previous commit contention + 1 s pulse + 2 s next writer acquisition,
-# plus 1 s handling margin (observed commit I/O reached 0.342 s). Busy waits are not
+# plus 1 s handling margin (observed commit durations reached 0.342 s). Busy waits are not
 # wall deadlines: an older/future heartbeat still fails closed. Re-measure this sum
 # when BUSY_SECONDS, request_supervision.PULSE_SECONDS or supported load changes.
 STALE_SECONDS = 6.0
@@ -600,9 +600,7 @@ class ControlledRun:
             enabled, _heartbeat = self._supervision(connection)
             if not enabled:
                 self._deny("authorization")
-            connection.execute(
-                "UPDATE supervision SET heartbeat=?", (_clock(),)
-            )  # Temporary #771 baseline selection.
+            connection.execute("UPDATE supervision SET heartbeat=?", (_clock(),))
 
     def require_supervision_owner(self) -> None:
         if not self._owner:

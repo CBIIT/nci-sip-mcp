@@ -33,16 +33,6 @@ REVIEWED_ORIGINS = {
 SHARD_VARIABLE = "SELFTEST_SHARD"
 
 
-def pytest_runtest_logreport(report):
-    # Temporary #771 capture: xdist forwards properties to the controller, including on success.
-    if report.when != "teardown":
-        return
-    for name, value in report.user_properties:
-        if name == "heartbeat-771":
-            sys.stdout.write(value + "\n")
-            sys.stdout.flush()
-
-
 @contextmanager
 def unreachable_port() -> Iterator[int]:
     """Reserve a loopback endpoint without listening until the caller's check finishes."""
