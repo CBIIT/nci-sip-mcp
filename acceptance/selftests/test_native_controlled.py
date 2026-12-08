@@ -107,7 +107,13 @@ def native_tree(monkeypatch, request):
             probe = Path(__file__).with_name("native_heartbeat_probe.py").read_text()
             (tree / "acceptance/src/heartbeat_771_probe.py").write_text(probe)
             (packages / "zz-heartbeat-771.pth").write_text("import heartbeat_771_probe\n")
-            yield tree, python, env
+            try:
+                yield tree, python, env
+            finally:
+                for trace in sorted((tree / "acceptance/tmp/heartbeat-771").glob("*.json")):
+                    request.node.user_properties.append(
+                        ("heartbeat-771", f"heartbeat trace {trace.name}: {trace.read_text()}")
+                    )
 
 
 def run_native(tree, python, env, *arguments):
@@ -560,7 +566,11 @@ def pytest_sessionfinish(session):
     assert report["tests"] == {}
 
 
-def test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed(native_tree):
+# Temporary finite #771 load sample; every copy keeps the original wire/report assertions.
+@pytest.mark.parametrize("_heartbeat_trial", range(64))
+def test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed(
+    native_tree, _heartbeat_trial
+):
     tree, python, env = native_tree
     (tree / "acceptance/src/native_cleanup_only_probe.py").write_text("""
 from pathlib import Path

@@ -16,7 +16,24 @@ EVENTS = []
 CONNECT = sqlite3.connect
 
 
+def scheduling():
+    try:
+        return {
+            "enabled": Path("/proc/sys/kernel/sched_schedstats").read_text().strip(),
+            "counters": [
+                int(value)
+                for value in Path(f"/proc/self/task/{threading.get_native_id()}/schedstat")
+                .read_text()
+                .split()
+            ],
+        }
+    except OSError, ValueError:
+        return None
+
+
 def note(event, **fields):
+    if event in ("wait-enter", "wait-leave"):
+        fields["linux_scheduling"] = scheduling()
     EVENTS.append(
         {
             "at": time.monotonic(),
@@ -32,7 +49,9 @@ def note(event, **fields):
 def save():
     directory = Path(__file__).resolve().parents[1] / "tmp/heartbeat-771"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{os.getpid()}.json").write_text(json.dumps(EVENTS, indent=2))
+    (directory / f"{os.getpid()}.json").write_text(
+        "[\n" + ",\n".join(map(json.dumps, EVENTS)) + "\n]"
+    )
 
 
 class Connection(sqlite3.Connection):
