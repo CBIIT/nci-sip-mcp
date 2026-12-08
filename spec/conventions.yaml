@@ -30,9 +30,9 @@ A2:
 A3:
   title: Release identity
   rules:
-    A3.1: Every platform content request names the release explicitly. A per-call resolution or reuse of the MCP session’s implicit NCIt release pins every request of the call (X-22); a process-wide start-up default does not count.
-    A3.2: Unversioned platform access is used only to discover which releases exist, and, where the platform offers no release-pinned form of an operation, to call its unpinned form, verify the release the payload reports and fail closed on a difference (the verified fallback).
-    A3.3: The release in effect is recorded in the provenance of every result.
+    A3.1: Every platform content request names the release explicitly. A per-call resolution or reuse of the MCP session’s implicit NCIt release pins every request of the call (X-22); a process-wide start-up default does not count. Exception under X-22, exact Shared SI graph reads without an explicit release neither select, use as their release nor redefine an implicit EVS pin; they report only the graph's supplied NCIt version/date, omitting provenance.release when no version is supplied.
+    A3.2: Unversioned platform access is used only to discover which releases exist, and, where the platform offers no release-pinned form of an operation, to call its unpinned form, verify the release the payload reports and fail closed on a difference (the verified fallback). Exact Shared SI graph reads without an explicit release follow the graph-reporting exception in X-22; an explicit release still requires graph version alignment.
+    A3.3: The release in effect is recorded in the provenance of every result; Shared SI graph provenance without a supplied NCIt version omits release under X-22, never substituting EVS's release or date.
     A3.4: A cache or index derived from platform content is bound to its release; any mismatch between the release requested, the release the content reports and the release of derived content fails closed with a structured error.
     A3.5: Acceptance tests show fail-closed behaviour for each mismatch of A3.4.
     A3.6.1: The NCIt release is resolved by tag (monthly), never by the latest flag.
@@ -47,7 +47,7 @@ A3:
 A4:
   title: Provenance and citation
   rules:
-    A4.1: "Every item carries its canonical identifier and, where published, its status as fields of the item, and a camelCase provenance record sufficient to reproduce, audit or discard it: at least release (terminology or registry, identifier and date), source and retrievedAt; the full record is the provenance record below."
+    A4.1: "Every item carries its canonical identifier and, where published, its status as fields of the item, and a camelCase provenance record sufficient to reproduce, audit or discard it: at least release (terminology or registry, identifier and date), source and retrievedAt; only graph provenance without a supplied NCIt version may omit release (X-22). The full record is the provenance record below."
     A4.2: An item reached by traversal adds depth, relationship (code, name, kind), direction, qualifiers, polarity and evidence.
     A4.3: Every provenance field the platform supplies is passed through, including those not listed here.
     A4.4: Provenance is attached per item, not per response.
@@ -163,9 +163,9 @@ M2:
   title: Caching hints
   rules:
     M2.1: tools/list, prompts/list, resources/list, resources/templates/list, resources/read and server/discover carry ttlMs and cacheScope.
-    M2.2: "A result's ttlMs follows what it holds: release-pinned content 86,400,000 (long); governed content that no release pins (caDSR content while caDSR publishes no registry release) a short positive ttlMs, at most 3,600,000; a result computed from caller-supplied values (the tools marked computed in tools.yaml) 0; resolve_release, resolve_registry_release and get_release_alignment 0; a result that joins content of two states (a cross-domain or workflow result resting on release-pinned NCIt and on caDSR content) the shorter of their ttlMs. tools/list is long and public. Exception (X-22): a call that implicitly selects its NCIt release returns ttlMs 0 and cacheScope private, since its arguments do not key the effective release; explicit-release calls and resources retain their existing policy."
-    M2.3: cacheScope is public for governed content, the resolve tools included, and private for results computed from caller-supplied values and for implicit NCIt release selection under M2.2.
-    M2.4: A cursor pins the release it was issued against; presented after that release is superseded, it is a structured error. A cursor is never a permission grant; every page reauthorizes the caller.
+    M2.2: "A result's ttlMs follows what it holds: release-pinned content 86,400,000 (long); governed content that no release pins (caDSR content while caDSR publishes no registry release) a short positive ttlMs, at most 3,600,000; a result computed from caller-supplied values (the tools marked computed in tools.yaml) 0; resolve_release, resolve_registry_release and get_release_alignment 0; a result that joins content of two states (a cross-domain or workflow result resting on release-pinned NCIt and on caDSR content) the shorter of their ttlMs. tools/list is long and public. Exception (X-22): a call that implicitly selects its NCIt release returns ttlMs 0 and cacheScope private, since its arguments do not key the effective release; exact Shared SI graph calls without an explicit release retain 0/private without selecting EVS. Explicit-release calls and resources retain their existing policy."
+    M2.3: cacheScope is public for governed content, the resolve tools included, and private for results computed from caller-supplied values, implicit NCIt release selection and exact Shared SI graph calls without an explicit release under M2.2.
+    M2.4: A cursor pins the release it was issued against; presented after that release is superseded, it is a structured error. Exact unpinned graph cursors instead bind the graph identities and retrieved content snapshot, without selecting an EVS release. A cursor is never a permission grant; every page reauthorizes the caller.
     M2.5: "A tool result carries ttlMs and cacheScope in its _meta; the result of resources/read, as of the list methods, carries them as fields of the result, never in its _meta. The hint of a resource is of the class M2.2 gives what it holds, not necessarily its tool's own."
     M2.6: "In opt-in secured mode, discovery, content and denials override M2.2/M2.3 with ttlMs 0 and cacheScope private, even for explicit releases. HTTP responses carry Cache-Control: no-store, including for protocols without native cache hints. There is no shared authenticated response cache. Cursors and session identifiers never grant permissions; each request and page uses fresh authority. Already delivered content cannot be recalled."
   why:

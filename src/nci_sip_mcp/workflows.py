@@ -13,6 +13,7 @@ from .context import Context
 from .errors import InputValidationError, PlatformError
 from .models import Truncation, results_cut
 from .parameters import (
+    RELEASE_DETAIL_GUIDANCE,
     Described,
     MatchFilters,
     NcitRelease,
@@ -81,11 +82,15 @@ def _hop(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, An
 
 
 def _ground_hops(
-    context: Context, selected: ReleaseContext, code: str, commons: str | None
+    context: Context,
+    selected: ReleaseContext,
+    code: str,
+    commons: str | None,
+    requested_release: str | None,
 ) -> dict[str, Any]:
     require("find_data_elements_for_concept")
-    graphs = context.ssis.get_graph_identities()
-    provenance = seam._provenance(context, selected, graphs)
+    graphs, _ = seam._graph_state(context, requested_release, False)
+    provenance = seam._provenance(context, graphs)
     elements = context.ssis.find_data_elements(code, maximum=seam.MAX_RESULTS)
     values = context.ssis.find_permissible_values(code, maximum=seam.MAX_RESULTS)
     hops = {
@@ -142,7 +147,20 @@ def ground_value(
             "stored values."
         ),
     ] = None,
-    release: NcitRelease = None,
+    release: Annotated[
+        str | None,
+        Described(
+            "NCIt release for the EVS concept, for example 26.06e. Leave unset for normal "
+            "EVS channel selection, held in stateful handshake HTTP sessions and stdio "
+            "connections. Sessionless 2026-07-28 HTTP resolves per call. An explicit release "
+            "must also match the Shared SI NCIt graph: release_mismatch on a difference, "
+            "release_not_available when its version is absent. Graph provenance reports "
+            "only the graph's version/date or omits release; it never carries the EVS pin. "
+            "For stable EVS content, pass concept.provenance.release.identifier explicitly "
+            "and handle graph alignment errors. " + RELEASE_DETAIL_GUIDANCE,
+            pattern=RELEASE_FORM,
+        ),
+    ] = None,
     registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Ground a concept, or a text that names one, in both EVS and caDSR: the concept, the data
@@ -162,8 +180,12 @@ def ground_value(
     Text is bounded by its inputSchema maxLength; longer input is refused with invalid_request
     before any upstream or index work, never shortened.
 
-    Returns the concept, dataElements, permissibleValues and, with commons, storedValues; every
-    joined record names both content states. Each hop holds at most 1000 results; a cut reports
+    Returns the concept, dataElements, permissibleValues and, with commons, storedValues.
+    The concept keeps normal EVS release selection. The graph hops and result-level provenance
+    name the graph's NCIt version/date, or omit release when its version is absent; an omitted
+    release never uses the EVS pin for those graph reads. An explicit release must also match
+    the graph: release_mismatch on a difference, release_not_available for an absent version.
+    Both graph identities remain present. Each hop holds at most 1000 results; a cut reports
     a full perHop truncation record and never cuts another hop.
     GDC values come from the exact pinned concept maps plus a separately verified map-set
     identity; their request origins remain present even when the stored-value hop is empty.
@@ -186,7 +208,7 @@ def ground_value(
         pin = None if implicit_selection() else selected.version
         require("get_concept")
         concept = content.get_concept(context, "ncit", code, pin)
-        result = {"concept": concept} | _ground_hops(context, selected, code, commons)
+        result = {"concept": concept} | _ground_hops(context, selected, code, commons, release)
     seam._mixed_cache()
     return result
 

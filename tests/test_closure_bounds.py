@@ -77,10 +77,10 @@ class DescendantClosureTest(ServerFixture, ServerTestCase):
                     ],
                 )
 
-    def test_exact_lookup_does_not_count_or_require_hierarchy_alignment(self, _):
+    def test_unpinned_exact_lookup_does_not_count_or_require_hierarchy_alignment(self, _):
         self.context.ssis.closure_count = 1001
         self.context.ssis.graphs[0]["version"] = "older"
-        result = self.find()
+        result = self.find(release=None)
         self.assertFalse(result.is_error, result.content)
         self.assertEqual(
             result.structured_content["dataElements"][0]["dataElement"]["publicId"], "123"

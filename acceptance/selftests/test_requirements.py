@@ -176,8 +176,9 @@ def test_the_specification_document_is_what_spec_renders(pytester, monkeypatch):
     ) in on_disk
     # A field's forms, and an input list's maximum, as tools.yaml and records.yaml state them.
     assert (
-        "the terminology form `{ terminology, identifier, date }`: the terminology and the"
-        " release the call pinned; the registry form `{ registry, identifier?, date? }`:"
+        "the terminology form `{ terminology, identifier, date? }`: the terminology and the"
+        " release the call pinned, or the NCIt graph's supplied version/date for graph provenance;"
+        " the registry form `{ registry, identifier?, date? }`:"
         " registry is cadsr;" in on_disk
     )
     assert "`entities`: at most 10 a call." in on_disk

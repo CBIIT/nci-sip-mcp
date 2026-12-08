@@ -280,6 +280,10 @@ A terminal 429 supplies the configured synthetic EVS licence key in Retry-After.
 
 EVS serves C4817 of another release; the NCIt graph names the one pinned. Crafted, 1 fixture, for A3.4: the content served names another release than the one requested.
 
+### `release/graph-independent`
+
+The NCIt graph reports a different version and date while EVS returns 503; graph joins remain available. Crafted, 1 fixture, for X-22: graph availability does not depend on EVS release discovery. Crafted, 2 fixtures, for X-22: unpinned exact reads use only graph-supplied version and date.
+
 ### `search/first-not-named`
 
 The lexical search for "ewing sarcoma" with Disease or Disorder (C2991) put first, an invented order. Crafted, 1 fixture, for ground_value-3: a search whose first result is not the concept named like the text.

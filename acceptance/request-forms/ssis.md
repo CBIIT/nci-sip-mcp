@@ -1272,7 +1272,11 @@ The Shared SI Service's NCIt graph names another release; EVS serves the one pin
 
 ### `release/graph-version-missing`
 
-Both graph identities and dates remain; only the optional NCIt version is omitted. Crafted, 2 fixtures, for find_data_elements_for_concept-4: only expansion requires the NCIt graph version.
+Both graph identities and dates remain; only the optional NCIt version is omitted. Crafted, 2 fixtures, for find_data_elements_for_concept-4: explicit releases and expansion require the NCIt graph version; unpinned exact reads omit release when it is absent.
+
+### `release/graph-independent`
+
+The NCIt graph reports a different version and date while EVS returns 503; graph joins remain available. Crafted, 1 fixture, for X-22: graph availability does not depend on EVS release discovery. Crafted, 2 fixtures, for X-22: unpinned exact reads use only graph-supplied version and date.
 
 ### `upstream/masked-error`
 

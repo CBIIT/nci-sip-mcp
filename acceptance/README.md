@@ -252,8 +252,14 @@ from an individual item's serving location.
 Live-capable cases are explicitly marked; scenario cases remain fixture-only.
 Alongside protocol, discovery, argument and cache checks,
 content checks discover the current monthly NCIt release for concept identity, includes,
-paths, maps, relationship catalogues and cross-domain CDE discovery. They check contracts
-and matching release provenance, not historical names, counts or order; fixture mode retains
+paths, maps, relationship catalogues and descendant-expanded cross-domain CDE discovery.
+Exact CDE discovery omits release and does not discover EVS: graph-owned provenance names the
+NCIt graph's supplied version and normalized graph date, with no release key when its
+version is absent. Required graph metadata remains validated. An explicit release must match
+that version even for exact reads; expansion
+still requires EVS alignment. Grounding keeps EVS concept provenance separate from its
+graph-owned uses and envelope. These cases check contracts and source-owned release provenance,
+not historical names, counts or order; fixture mode retains
 the exact recorded comparisons. These bounded calls prepare no index. Upstream errors and
 mismatched provenance fail, never become `not_live`.
 

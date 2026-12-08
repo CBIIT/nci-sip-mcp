@@ -2,6 +2,7 @@
 
 import base64
 import json
+from copy import deepcopy
 from http import HTTPStatus
 from pathlib import Path
 from urllib.error import HTTPError
@@ -336,6 +337,28 @@ def test_mismatch_names_another_release_for_the_shared_si_ncit_graph(file):
     assert versions(crafted) == {
         graph: version and MISMATCHED_RELEASE for graph, version in versions(recorded).items()
     }
+
+
+@pytest.mark.parametrize("file", [IDENTITIES, BOUNDED_IDENTITIES])
+def test_independent_graph_changes_only_ncit_version_and_date_and_refuses_evs(file):
+    original = Recorded(FIXTURES)(file)
+    documents = crafted_documents()
+    graph = documents[f"scenarios/release/graph-independent/{Path(file).name}"]
+    expected = deepcopy(original["response"])
+    for row in expected["body"]["results"]["bindings"]:
+        if row["graph"]["value"].endswith("Thesaurus.rdf"):
+            row["version"]["value"] = MISMATCHED_RELEASE
+            row["date"]["value"] = "August 31, 2026"
+    assert graph["request"] == original["request"]
+    assert graph["response"] == expected
+    outage = documents["scenarios/release/graph-independent/evs.json"]
+    assert outage["request"] == {
+        "surface": "evs",
+        "method": "GET",
+        "path": "*",
+        "ignored": {"*": "crafted: EVS unavailable while Shared SI remains available"},
+    }
+    assert outage["response"] == {"status": 503, "body": {"message": "Service Unavailable"}}
 
 
 def test_mismatch_serves_another_release_wherever_the_pinned_one_is_reported(upstream):

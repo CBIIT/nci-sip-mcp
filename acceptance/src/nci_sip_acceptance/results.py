@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from nci_sip_acceptance.spec import RECORDS, REQUIRED_TOOLS
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from nci_sip_acceptance.tools import Result
 
@@ -56,10 +56,40 @@ def _words(entry: dict[str, Any]) -> set[str]:
 # The fields of a provenance record, and those every item's carries (X-7).
 PROVENANCE_FIELDS = RECORDS["provenance"]["fields"] | RECORDS["traversal"]["fields"]
 CARRIED = ("release", "source", "retrievedAt", "servedBy", "correlationId")
+NCIT_GRAPH = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf"
 
 
 def provenance_of(item: Any) -> dict[str, Any]:
     return (item.get("provenance") or {}) if isinstance(item, dict) else {}
+
+
+def wrong_graph_release(provenance: Mapping[str, object]) -> list[str]:
+    """Check a declared graph-owned path, never infer its obligations from its source tag.
+
+    Its NCIt graph metadata owns the release: no version means no release key, and a
+    supplied version and required graph date must be preserved, never borrowed from EVS.
+    """
+    graphs = provenance.get("graphs")
+    if not isinstance(graphs, list):
+        return ["graphs"]
+    ncit = [row for row in graphs if isinstance(row, dict) and row.get("graph") == NCIT_GRAPH]
+    if len(ncit) != 1:
+        return ["graphs"]
+    return _graph_release_errors(provenance, ncit[0])
+
+
+def _graph_release_errors(
+    provenance: Mapping[str, object], graph: Mapping[str, object]
+) -> list[str]:
+    if not is_iso8601(graph.get("date")):
+        return ["graphs.date"]
+    if "version" not in graph:
+        return ["release"] if "release" in provenance else []
+    version = graph["version"]
+    if not is_name(version):
+        return ["graphs.version"]
+    expected = {"terminology": "ncit", "identifier": version, "date": graph["date"]}
+    return [] if provenance.get("release") == expected else ["release"]
 
 
 def wrong_fields(provenance: dict[str, Any], names: Iterable[str]) -> list[str]:
