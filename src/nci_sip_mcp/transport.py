@@ -46,7 +46,7 @@ class HTTPBoundary:
         self,
         app: ASGIApp,
         security: Any,
-        protected: bool = False,  # sweep
+        protected: bool = False,
         required_scopes: tuple[str, ...] = (),
     ) -> None:
         from mcp.server.transport_security import TransportSecurityMiddleware
@@ -59,35 +59,28 @@ class HTTPBoundary:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         from starlette.requests import Request
 
-        if scope["type"] != "http":  # sweep
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
         async def report(message: Message) -> None:
-            if message["type"] != "http.response.start":  # sweep
+            if message["type"] != "http.response.start":
                 await send(message)
                 return
             if self.protected:
                 headers = [
-                    (k, v)
-                    for k, v in message.get("headers", [])
-                    if k.lower() != b"cache-control"  # sweep
+                    (k, v) for k, v in message.get("headers", []) if k.lower() != b"cache-control"
                 ]
-                message = {
-                    **message,
-                    "headers": [*headers, (b"cache-control", b"no-store")],
-                }  # sweep
+                message = {**message, "headers": [*headers, (b"cache-control", b"no-store")]}
             if _auth_refusal(message):
                 message = {
                     **message,
-                    "headers": [  # sweep
+                    "headers": [
                         _scope_challenge(header, self.required_scopes)
-                        for header in message["headers"]  # sweep
+                        for header in message["headers"]
                     ],
                 }
-                emit(
-                    logger, logging.WARNING, "http_auth_rejected", status=message["status"]
-                )  # sweep
+                emit(logger, logging.WARNING, "http_auth_rejected", status=message["status"])
             await send(message)
 
         if refused := await self.security.validate_request(Request(scope)):
@@ -97,32 +90,31 @@ class HTTPBoundary:
 
 
 def _auth_refusal(message: Message) -> bool:
-    return message["status"] in (401, 403) and any(  # sweep
-        key.lower() == b"www-authenticate"
-        for key, _ in message.get("headers", [])  # sweep
+    return message["status"] in (401, 403) and any(
+        key.lower() == b"www-authenticate" for key, _ in message.get("headers", [])
     )
 
 
 def _scope_challenge(header: tuple[bytes, bytes], scopes: tuple[str, ...]) -> tuple[bytes, bytes]:
     key, value = header
     scheme, _, parameters = value.partition(b" ")
-    if key.lower() != b"www-authenticate" or scheme.lower() != b"bearer" or not scopes:  # sweep
-        return header  # sweep
+    if key.lower() != b"www-authenticate" or scheme.lower() != b"bearer" or not scopes:
+        return header
     # Parse only to detect an existing parameter; preserve all original challenge bytes.
     names = [
         part.partition("=")[0].strip().lower()
         for part in parse_http_list(parameters.decode("latin1"))
     ]
-    if "scope" in names:  # sweep
-        return header  # sweep
-    return key, value + b', scope="' + " ".join(scopes).encode("ascii") + b'"'  # sweep
+    if "scope" in names:
+        return header
+    return key, value + b', scope="' + " ".join(scopes).encode("ascii") + b'"'
 
 
 def _readiness_error(context: Context, require_index: bool) -> str | None:
     try:
-        if not require_index and context.index.get_active_manifest() is None:  # sweep
-            return None  # sweep
-        context.index.verify_active(context.embedding_provider)  # sweep
+        if not require_index and context.index.get_active_manifest() is None:
+            return None
+        context.index.verify_active(context.embedding_provider)
     except (
         IndexStorageError,
         IndexCompatibilityError,
@@ -130,10 +122,8 @@ def _readiness_error(context: Context, require_index: bool) -> str | None:
         IndexCapabilityError,
         PlatformError,
     ) as exc:
-        return (
-            "PlatformError" if isinstance(exc, IndexCapabilityError) else type(exc).__name__
-        )  # sweep
-    return None  # sweep
+        return "PlatformError" if isinstance(exc, IndexCapabilityError) else type(exc).__name__
+    return None
 
 
 def create_http_app(
@@ -150,14 +140,14 @@ def create_http_app(
     from starlette.responses import JSONResponse
     from starlette.routing import Route
 
-    if settings.http_auth_mode == "required":  # sweep
+    if settings.http_auth_mode == "required":
         from .http_auth import configured_auth
 
         integration = configured_auth(settings)
         auth = integration.auth
         token_verifier = integration.token_verifier
         authority_resolver = integration.authority_resolver
-    context = context or Context(settings)  # sweep
+    context = context or Context(settings)
     mcp = create_mcp(
         settings,
         context=context,
@@ -166,13 +156,13 @@ def create_http_app(
         authority_resolver=authority_resolver,
     )
     security = TransportSecuritySettings(
-        enable_dns_rebinding_protection=True,  # sweep
+        enable_dns_rebinding_protection=True,
         allowed_hosts=list(settings.http_allowed_hosts),
         allowed_origins=list(settings.http_allowed_origins),
     )
     app = mcp.streamable_http_app(
-        stateless_http=settings.http_sessions == "stateless",  # sweep
-        json_response=True,  # sweep
+        stateless_http=settings.http_sessions == "stateless",
+        json_response=True,
         max_request_body_size=settings.http_max_request_bytes,
         transport_security=security,
         session_idle_timeout=SESSION_IDLE_TIMEOUT_SECONDS,
@@ -180,44 +170,44 @@ def create_http_app(
     )
 
     async def health(request: Any) -> JSONResponse:
-        return JSONResponse({"status": "ok"})  # sweep
+        return JSONResponse({"status": "ok"})
 
-    was_ready = True  # sweep
+    was_ready = True
 
     async def ready(request: Any) -> JSONResponse:
         nonlocal was_ready
         # SQLite can wait on a writer; health and MCP requests must remain responsive.
         error = await run_in_threadpool(_readiness_error, context, settings.http_require_index)
         # Keep the transition atomic on the event loop after the storage check.
-        available = error is None  # sweep
-        if was_ready and not available:  # sweep
-            emit(logger, logging.WARNING, "http_not_ready", errorType=error)  # sweep
+        available = error is None
+        if was_ready and not available:
+            emit(logger, logging.WARNING, "http_not_ready", errorType=error)
         was_ready = available
-        return JSONResponse(  # sweep
-            {"status": "ready" if available else "not_ready"},  # sweep
+        return JSONResponse(
+            {"status": "ready" if available else "not_ready"},
             status_code=200 if available else 503,
         )
 
-    app.routes.extend([Route("/health", health), Route("/ready", ready)])  # sweep
-    app.add_middleware(  # sweep
+    app.routes.extend([Route("/health", health), Route("/ready", ready)])
+    app.add_middleware(
         HTTPBoundary,
         security=security,
-        protected=auth is not None or authority_resolver is not None,  # sweep
-        required_scopes=tuple(auth.required_scopes or ()) if auth else (),  # sweep
+        protected=auth is not None or authority_resolver is not None,
+        required_scopes=tuple(auth.required_scopes or ()) if auth else (),
     )
-    return app  # sweep
+    return app
 
 
 def run_http(settings: Settings, context: Context) -> None:
     """One process owns its sessions; a supervisor can start independent replicas."""
     import uvicorn
 
-    uvicorn.run(  # sweep
+    uvicorn.run(
         create_http_app(settings, context=context),
         host=settings.http_host,
         port=settings.http_port,
         log_config=None,
-        access_log=False,  # sweep
-        proxy_headers=False,  # sweep
+        access_log=False,
+        proxy_headers=False,
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
