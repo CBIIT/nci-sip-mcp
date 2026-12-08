@@ -250,12 +250,11 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
         if "items" in node:
             if (maximum := LIST_LIMITS.get(path)) is not None:
                 node["maxItems"] = maximum
-                node["description"] = (
-                    node.get("description", "")
-                    + f" At most {maximum} items (provisional owner-selected work limit, "
+                node["description"] += (
+                    f" At most {maximum} items (provisional owner-selected work limit, "
                     "not measured platform capacity); excess is invalid_request before "
                     "any upstream work, never truncated. Omitted and empty lists are unchanged."
-                ).strip()
+                )
             node["items"] = project(node["items"], path)
         return node
 
