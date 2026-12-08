@@ -381,14 +381,15 @@ class HTTPTest(ServerFixture):
                 await client.get("/ready")
                 invoke(self.context, "index_codes", ["C3262"])
                 recovered = await client.get("/ready")
+                healthy = await client.get("/ready")
                 self.context.embedding_provider = HashingEmbeddingProvider(32)
                 incompatible = await client.get("/ready")
                 await client.get("/ready")
-                return [r.status_code for r in (missing, recovered, incompatible)]
+                return [r.status_code for r in (missing, recovered, healthy, incompatible)]
 
         logging.disable(logging.NOTSET)
         with self.assertLogs("nci_sip_mcp.transport", level="WARNING") as logs:
-            self.assertEqual(asyncio.run(scenario()), [503, 200, 503])
+            self.assertEqual(asyncio.run(scenario()), [503, 200, 200, 503])
         records = [json.loads(JsonFormatter().format(record)) for record in logs.records]
         self.assertEqual(len(records), 2)
         self.assertEqual(
