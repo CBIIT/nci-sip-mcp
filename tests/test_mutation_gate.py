@@ -1040,51 +1040,83 @@ class MutationExecutionTest(unittest.TestCase):
     def test_scheduler_exit_allows_worker_to_reap_its_separate_session_runner(self):
         # Given cleanup gated on leader exit, program must let the worker finish
         # before sweeping its group, without signaling an unrelated session.
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            scheduler = self.cleanup_scheduler(root)
-            released = []
-            release = Thread(target=self.release_worker, args=(root, released))
-            unrelated = subprocess.Popen(
-                [sys.executable, "-c", "import signal; signal.pause()"],
-                start_new_session=True,
-            )
-            release.start()
-            try:
-                status = program(
-                    [sys.executable, "-c", scheduler],
-                    ROOT,
-                    dict(os.environ),
-                    20,
-                    root / "scheduler.log",
+        for during_publication in (False, True):
+            with (
+                self.subTest(during_publication=during_publication),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
+                root = Path(temporary)
+                scheduler = self.cleanup_scheduler(root, during_publication=during_publication)
+                released = []
+                release = Thread(
+                    target=self.release_worker,
+                    args=(root, released),
+                    kwargs={"during_publication": during_publication},
                 )
-                release.join(timeout=10)
-                self.assertEqual(released, [True], (root / "scheduler.log").read_text())
-                self.assertEqual(status, 0)
-                self.assertTrue(
-                    wait_until(
-                        lambda: not self.process_exists(int((root / "runner").read_text())),
-                        5,
-                        interval=0.01,
-                    ),
-                    "Nested session child survived scheduler group stop",
+                unrelated = subprocess.Popen(
+                    [sys.executable, "-c", "import signal; signal.pause()"],
+                    start_new_session=True,
                 )
-                self.assertTrue((root / "cleaned").exists(), "Worker cleanup was swept early")
-                self.assertIsNone(unrelated.poll())
-            finally:
-                (root / "release").touch()
-                release.join(timeout=10)
-                stop(unrelated, group=True)
-                self.kill_marked_group(root / "runner")
-                self.kill_marked_group(root / "scheduler")
+                release.start()
+                try:
+                    status = program(
+                        [sys.executable, "-c", scheduler],
+                        ROOT,
+                        dict(os.environ),
+                        20,
+                        root / "scheduler.log",
+                    )
+                    release.join(timeout=10)
+                    if during_publication:
+                        self.assertTrue((root / "publishing").exists())
+                    self.assertEqual(released, [True], (root / "scheduler.log").read_text())
+                    self.assertEqual(status, 0)
+                    self.assertTrue(
+                        wait_until(
+                            lambda root=root: (
+                                not self.process_exists(int((root / "runner").read_text()))
+                            ),
+                            5,
+                            interval=0.01,
+                        ),
+                        "Nested session child survived scheduler group stop",
+                    )
+                    self.assertTrue((root / "cleaned").exists(), "Worker cleanup was swept early")
+                    self.assertIsNone(unrelated.poll())
+                finally:
+                    (root / "release").touch()
+                    release.join(timeout=10)
+                    stop(unrelated, group=True)
+                    self.kill_marked_group(root / "runner")
+                    self.kill_marked_group(root / "scheduler")
 
     @staticmethod
-    def cleanup_scheduler(root):
+    def cleanup_scheduler(root, *, during_publication=False):
+        publication = (
+            (
+                "original_write, original_rename = Path.write_text, Path.rename\n"
+                "def at_boundary():\n"
+                "    (root / 'publishing').touch()\n"
+                "    signal.pause()\n"
+                "def write(path, *args, **kwargs):\n"
+                "    result = original_write(path, *args, **kwargs)\n"
+                "    if path == root / 'runner': at_boundary()\n"
+                "    return result\n"
+                "def rename(path, target):\n"
+                "    result = original_rename(path, target)\n"
+                "    if Path(target) == root / 'runner': at_boundary()\n"
+                "    return result\n"
+                "Path.write_text, Path.rename = write, rename\n"
+            )
+            if during_publication
+            else ""
+        )
         worker = (
             "import signal, subprocess, sys; from pathlib import Path; "
             "from scripts.processes import exit_on_sigterm, stop, wait_until; "
-            f"root = Path({str(root)!r}); exit_on_sigterm(); "
-            "runner = subprocess.Popen([sys.executable, '-c', "
+            f"root = Path({str(root)!r}); exit_on_sigterm()\n"
+            + publication
+            + "runner = subprocess.Popen([sys.executable, '-c', "
             "\"import signal; print('ready', flush=True); signal.pause()\"], "
             "stdout=subprocess.PIPE, text=True, start_new_session=True); "
             "runner.stdout.readline(); (root / 'runner').write_text(str(runner.pid))\n"
@@ -1110,9 +1142,19 @@ class MutationExecutionTest(unittest.TestCase):
         )
 
     @staticmethod
-    def release_worker(root, released):
+    def release_worker(root, released, *, during_publication=False):
         if not wait_until(
-            lambda: (root / "runner").exists() and (root / "scheduler").exists(),
+            lambda: (
+                (root / "runner").exists()
+                and (root / "scheduler").exists()
+                and (
+                    not during_publication
+                    or (
+                        (root / "publishing").exists()
+                        and (root / "scheduler").read_text().isdigit()
+                    )
+                )
+            ),
             10,
             interval=0.01,
         ):
