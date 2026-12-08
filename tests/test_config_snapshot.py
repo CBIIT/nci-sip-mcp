@@ -77,7 +77,7 @@ class ConfigurationSnapshotTest(unittest.TestCase):
                 snapshot = capture(Settings(), set())
                 if mutation == "secret":
                     snapshot["settings"]["embedding_model"] = {
-                        "value": "PRIVATE-MODEL",
+                        "value": "hashing",
                         "origin": "default",
                     }
                 else:
@@ -166,7 +166,7 @@ class ConfigurationSnapshotTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_snapshot(snapshot)
 
-    def test_rehashed_settings_collections_must_be_objects(self):
+    def test_rehashed_settings_require_an_object_with_every_safe_field(self):
         template = capture(Settings(), set())
         for rows in (None, list(template["settings"])):
             snapshot = capture(Settings(), set())
@@ -174,6 +174,11 @@ class ConfigurationSnapshotTest(unittest.TestCase):
             rehashed(snapshot)
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 validate_snapshot(snapshot)
+        snapshot = capture(Settings(), set())
+        del snapshot["settings"]["profile"]
+        rehashed(snapshot)
+        with self.assertRaises(ValueError):
+            validate_snapshot(snapshot)
 
     def test_rehashed_invalid_settings_are_rejected_without_digest_backstop(self):
         for name, row in (
