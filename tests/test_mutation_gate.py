@@ -1118,9 +1118,13 @@ class MutationExecutionTest(unittest.TestCase):
             + publication
             + "runner = subprocess.Popen([sys.executable, '-c', "
             "\"import signal; print('ready', flush=True); signal.pause()\"], "
-            "stdout=subprocess.PIPE, text=True, start_new_session=True); "
-            "runner.stdout.readline(); (root / 'runner').write_text(str(runner.pid))\n"
-            "try:\n    runner.wait(timeout=30)\n"
+            "stdout=subprocess.PIPE, text=True, start_new_session=True)\n"
+            "try:\n"
+            "    runner.stdout.readline()\n"
+            "    pending = root / 'runner.pending'\n"
+            "    pending.write_text(str(runner.pid))\n"
+            "    pending.rename(root / 'runner')\n"
+            "    runner.wait(timeout=30)\n"
             "finally:\n"
             "    (root / 'cleaning').touch()\n"
             "    wait_until((root / 'release').exists, 30, interval=0.01)\n"
@@ -1137,7 +1141,9 @@ class MutationExecutionTest(unittest.TestCase):
             "    raise SystemExit(0)\n"
             "signal.signal(signal.SIGTERM, finish)\n"
             f"subprocess.Popen([sys.executable, '-c', {worker!r}])\n"
-            "(root / 'scheduler').write_text(str(os.getpid()))\n"
+            "pending = root / 'scheduler.pending'\n"
+            "pending.write_text(str(os.getpid()))\n"
+            "pending.rename(root / 'scheduler')\n"
             "signal.pause()\n"
         )
 
