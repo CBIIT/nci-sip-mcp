@@ -288,6 +288,7 @@ class WorkerLogTest(unittest.TestCase):
             log = directory / "worker.log"
             code = (
                 "import os,sys; "
+                f"sys.stdout.buffer.write(b'x' * {3 * self.PART}); sys.stdout.flush(); "
                 f"open({str(ready)!r},'w').write(str(os.getpid()))\n"
                 "while True: sys.stdout.buffer.write(b'x' * 65536); sys.stdout.flush()"
             )
@@ -295,7 +296,8 @@ class WorkerLogTest(unittest.TestCase):
             with ThreadPoolExecutor(max_workers=1) as pool:
                 future = pool.submit(self.run_worker, directory, code, cancelled=cancelled)
                 try:
-                    # More than a pipe buffer has been copied while the worker still writes.
+                    # Readiness follows a flushed payload beyond the head+tail bound;
+                    # cancellation cannot leave the valid untruncated middle-size case.
                     deadline = time.monotonic() + 10
                     while time.monotonic() < deadline and not (
                         ready.exists() and log.exists() and log.stat().st_size > 4 * 65536
@@ -309,7 +311,7 @@ class WorkerLogTest(unittest.TestCase):
             with self.assertRaises(ProcessLookupError):
                 os.kill(int(ready.read_text()), 0)
             parts = re.split(rb"\n\[worker\.log: \d+ bytes omitted\]\n", log.read_bytes())
-            self.assertIn(len(parts), (1, 2))
+            self.assertEqual(len(parts), 2)
             for part in parts:
                 self.assertEqual(part, b"x" * len(part))
                 self.assertLessEqual(len(part), self.PART)
