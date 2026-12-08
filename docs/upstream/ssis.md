@@ -76,13 +76,15 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Reproduction.** Read both graph identity rows from the linked query, requiring both graphs; inspect datatype and version rather than substituting today's date.
 
-**Expected.** Use xsd:date consistently and publish a stable caDSR export/version identifier alongside the NCIt version.
+**Expected.** Use xsd:date consistently and publish a stable caDSR export/version identifier alongside each graph's own NCIt version/date, with NCIt versions aligned with EVS releases (#672 D4, #794).
 
 **Impact.** Cross-domain provenance is dated but registry reproducibility and automated alignment are weaker than a shared version contract.
 
-**Workaround.** Preserve each graph's identity, parse only supported date forms, verify explicit NCIt releases even for exact reads, align descendant expansion with EVS and never manufacture a registry identifier. Unpinned exact graph provenance uses only its supplied version/date; grounding keeps its normal EVS concept provenance separate. PV lookup reads caDSR API primary flags and pinned EVS content, with caDSR and EVS provenance and no Shared SI dependency. The [dependency register](ssis-dependencies.md) records the registered queries and their weekly structural check.
+**Workaround.** Preserve each graph's identity and parse only supported date forms; never manufacture a registry identifier. Compare an explicit NCIt release even for exact reads, and require EVS hierarchy alignment for expansion. Unpinned exact find and graph-owned grounding provenance use only graph version/date, omitting release when its version is absent; they neither substitute an EVS session pin nor change it (#794). Grounding keeps normal EVS concept provenance separate. PV lookup uses caDSR API primary flags and pinned EVS content with no Shared SI dependency. The [dependency register](ssis-dependencies.md) records the registered queries and weekly structural check.
 
-**Acceptance criteria.** Both graphs return unambiguous identities; missing/duplicate identities fail closed and dates compute the correct interval. Explicit releases and expansion refuse a mismatched NCIt version with release_mismatch or an absent version with release_not_available. Unpinned exact find and graph-owned grounding provenance preserve graph version/date without EVS substitution, omitting release when the version is absent.
+**Acceptance criteria.** Both graphs publish unambiguous identities and typed dates, with complete graph-owned NCIt versions aligned with EVS; dates compute the correct interval without asserting caDSR freshness. Missing/duplicate graph identities fail closed. Explicit releases and expansion refuse a mismatched NCIt version with release_mismatch or an absent version with release_not_available; unpinned exact provenance still uses graph fields only.
+
+**When this changes.** When every graph supplies its own NCIt version/date aligned with EVS, consistently include those supplied fields in graph-owned provenance instead of omitting release for an absent version. Retain explicit-release refusal and expansion alignment, separate EVS concept provenance and independent caDSR registry identity; never infer a registry version or freshness from NCIt agreement.
 
 Evidence (linked request/response files retain their original form):
 
@@ -94,6 +96,67 @@ Evidence (linked request/response files retain their original form):
 |---|---|---|
 | `acceptance/tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states` | 1 passed | 1 not_live |
 | `acceptance/tests/test_cross_domain.py::test_every_dataset_is_dated_with_the_largest_interval_and_a_warning_above_the_threshold` | 2 passed | 2 not_live |
+
+## ssis-authoritative-labels
+
+**Publish one authoritative data element label per version**
+
+Platform requirement/operation: **S-3; S-5**.
+Specification requirements: `find_data_elements_for_concept-1`, `ground_value-2`.
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/672).
+
+**Observation.** #672 D3, delivered by #793, rejects promoting MIN(?label) to an authoritative name for a version-merged public ID. The registered queries now count distinct labels; historical MIN-label recordings do not establish uniqueness, and the label-cardinality regression scenarios are synthetic, not new live observations.
+
+**Reproduction.** Count distinct labels for each public ID independently of duplicate rows and inspect whether labels are tied to individual data element versions.
+
+**Expected.** Publish one authoritative label per data element version and an unambiguous way to read its version association from the graph.
+
+**Impact.** Arbitrarily choosing one of several real labels can misrepresent a merged identity as having one authoritative or current-version name.
+
+**Workaround.** Return dataElement.longName unchanged only for exactly one distinct graph label; otherwise omit it. A unique label makes no current-version claim; callers needing a version's name use get_data_element with an explicit version. Current owning test is [test_only_one_distinct_graph_label_is_returned_unchanged](../../acceptance/tests/test_graph_roles.py) (post-Phase-5); the table retains frozen historical outcomes.
+
+**Acceptance criteria.** Each data element version has one identifiable authoritative label, and a query can return that label with its version without MIN selection across unrelated labels.
+
+**When this changes.** Read and consistently return the authoritative label for the identified data element version, rather than omit longName because a merged public ID has several labels. Preserve the supplied text and version association; do not infer which version is current.
+
+Evidence (linked request/response files retain their original form):
+
+- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `bbef62283756196ac674deb2fa82e303e45658f668ed1823d27979a2fda7a2c4`.
+- [acceptance/fixtures/recorded/ssis-sparql/data-elements-c17357.json](../../acceptance/fixtures/recorded/ssis-sparql/data-elements-c17357.json) — recorded on 2026-10-03; POST ssis-sparql /sparql; SHA-256 `c0ac28321eb504260417cddb286358b26da9769950c238fdc8728e9fd00e132a`.
+
+| Affected test function | Fixture | Live |
+|---|---|---|
+| `acceptance/tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too` | 2 passed | 2 not_live |
+
+## ssis-crdc-compound-semantics
+
+**Document CRDC compound concept relationships**
+
+Platform requirement/operation: **OP-C08; S-3**.
+Specification requirements: `resolve_stored_value-2`.
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/672).
+
+**Observation.** The recorded CRDC crosswalk binds Infusion Nurse to C15388:C20821. #672 D6, delivered by #795, distinguishes component membership from equivalence to the compound. This CRDC question is routed to CRDC/Shared SI; it is not the caDSR code::value primary-reference question in cadsr-concept-sources.
+
+**Reproduction.** Inspect the complete Concept Code on that recorded crosswalk value and query each whole component separately; distinguish single-colon CRDC bindings from other surfaces' separators.
+
+**Expected.** CRDC/Shared SI publishes the compound's meaning, composition rules and the relationship between each component and the whole, for example documented post-coordination semantics.
+
+**Impact.** A component hit alone cannot establish that the queried concept is equivalent to the entire compound or its stored value.
+
+**Workaround.** Match only a complete colon-separated component, never a substring; return the full upstream conceptCode unchanged for standalone and compound matches and claim no equivalence to the compound. Current owning test is [test_crosswalk_component_matches_keep_the_complete_upstream_code](../../acceptance/tests/test_cross_domain.py) (post-Phase-5); the frozen table predates that added field. Permissible-value primary-concept resolution remains unchanged and does not collapse compounds.
+
+**Acceptance criteria.** Published semantics identify the documented component-to-compound relationship without assuming equivalence or silently replacing the complete code with one component.
+
+**When this changes.** State the documented relationship, with its source, when reporting a component match, following a specification decision for any new result field. Retain the complete upstream compound code; claim equivalence only if the published semantics actually establish it, and do not collapse the compound into a primary concept.
+
+Evidence (linked request/response files retain their original form):
+
+- [acceptance/fixtures/recorded/cadsr/crdc-list.json](../../acceptance/fixtures/recorded/cadsr/crdc-list.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/DataElements/getCRDCList; SHA-256 `90d291bdfb918f06599283251a2a00a88fd1f3a16a972b29336f3c7e6406e9e2`.
+
+| Affected test function | Fixture | Live |
+|---|---|---|
+| `acceptance/tests/test_cross_domain.py::test_another_commons_value_resolves_through_the_crdc_crosswalk` | 1 passed | 1 not_live |
 
 ## ssis-version-status-pairing
 

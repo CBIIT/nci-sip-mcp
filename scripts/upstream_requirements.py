@@ -38,11 +38,12 @@ def validate_reports(fixture: dict[str, Any], live: dict[str, Any]) -> None:
 
 def validate_entry(entry: dict[str, Any], fixture: dict[str, Any], root: Path) -> None:
     required = {"id", "team", "title", "platform", "source", "requirements", "tests", "evidence"}
-    if set(entry) != required | set(PARAGRAPHS):
+    if set(entry) - {"on_change"} != required | set(PARAGRAPHS):
         raise ValueError("Each entry must supply exactly the documented catalogue fields")
     if entry["team"] not in TEAMS:
         raise ValueError("Unknown upstream team")
-    for key in required - {"requirements", "tests", "evidence"} | set(PARAGRAPHS):
+    text_fields = set(PARAGRAPHS) | (entry.keys() & {"on_change"})
+    for key in required - {"requirements", "tests", "evidence"} | text_fields:
         if not isinstance(entry[key], str) or not entry[key].strip():
             raise ValueError(f"Missing text for {key}")
     validate_references(entry, fixture, root)
@@ -118,6 +119,8 @@ def entry_text(entry: dict[str, Any], fixture: dict[str, Any], live: dict[str, A
     for field in PARAGRAPHS:
         label = "Acceptance criteria" if field == "acceptance" else field.capitalize()
         lines += [f"**{label}.** {entry[field]}", ""]
+    if "on_change" in entry:
+        lines += [f"**When this changes.** {entry['on_change']}", ""]
     lines += ["Evidence (linked request/response files retain their original form):", ""]
     lines += [evidence_line(root, name) for name in entry["evidence"]]
     lines += ["", "| Affected test function | Fixture | Live |", "|---|---|---|"]
