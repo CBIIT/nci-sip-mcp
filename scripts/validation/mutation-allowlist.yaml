@@ -32,6 +32,133 @@
     validation, serialization, SDK/schema generation or any supported reflection consumer.
 # #764: source-bound SURVIVED in 47936569527 at 6c9fff3; independent raw review.
 # Advisor trial approval: #764 comment 7498895611; 179 -> 189 entries.
+# #773: first-run SURVIVED at dbb1e86, CI 47981530918; proposed for Advisor technical review.
+- file: src/nci_sip_mcp/server.py
+  qualname: create_mcp.tool_call
+  operator: call:remove
+  site: /body/2
+  context: dd5a0f844ac360e2da1ccc4d5b1ed2227b8f72919eeb3c0f86bf48089a5b568f
+  original: 69aa8801c5834b8477df11c1b371b0b5aab6fd187420bb76c277d06a83c6421b
+  mutated: ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a
+  reason: >-
+    Proposed equivalence for #773 Advisor review. audit._outcome computes the same UTF-8 length from compact(result)
+    when result_text supplies none; tool_call sends that identical text and does not mutate its result afterward.
+    Reassess if text formatting, post-serialization mutation or audit size semantics change.
+- file: src/nci_sip_mcp/server.py
+  qualname: _callback
+  operator: string:key-mode-setting
+  site: /body/6/value/0/right/0/keys/0
+  context: 1956b8f924a013e11a9887ef882979831c7f21949b278e35c5161e1f5c2c5102
+  original: 99aaa924e3d8b556a6c254b580d393648921a1f606177cb5e576b6cf32e91d48
+  mutated: 62b0ffd702ca38a31a9ad502b5aecf5c94f77ce5827e92fdd1d13cd409d93b24
+  reason: >-
+    Proposed equivalence for #773 Advisor review. SDK output schemas use the unchanged explicit Signature.return_annotation;
+    callbacks have no SDK resolvers/control-flow returns, and resource validate_call does not validate returns.
+    Reassess for resolvers, control-flow returns, enabled return validation, annotation-map schema inspection or
+    removal of the explicit signature.
+- file: src/nci_sip_mcp/server.py
+  qualname: _validate_inputs.validate
+  operator: string:key-mode-setting
+  site: /body/1/value/0/body/0/args/0/args/1
+  context: 01f0c47228f3e6d3fd07eb1920163cbae1880988ed13cfd501e70d709bc1f92b
+  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
+  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
+  reason: >-
+    Proposed equivalence for #773 Advisor review. Neither the empty string nor the mutated missing-name sentinel
+    is a current model key, so both forward the unchanged malformed request to SDK rejection. Reassess if the registry
+    permits either spelling as a model key or this middleware handles missing names itself.
+- file: src/nci_sip_mcp/server.py
+  qualname: _release_session
+  operator: string:key-mode-setting
+  site: /body/2/body/0/value/0/args/0
+  context: 4d4cd7efccb5dd0d67aefcdafcf082fbbe8cb753ca6f4699c53e1aab4b93242d
+  original: d4eefe9e8852b01de44352a48028eb350403524517743c67c6bad36442ce39cb
+  mutated: c51b8edda8eabf43e50b5b7e59d945a9fc6efd918e965158339f757875e56967
+  reason: >-
+    Proposed equivalence for #773 Advisor review. This setdefault alone accesses the private session-pin key;
+    SDK/stdio state start empty and principal binding uses another key. Either consistent spelling reuses the
+    same SessionRelease object. Reassess for another accessor, key collision, persisted/migrated state or hot reload
+    retaining dictionaries.
+- file: src/nci_sip_mcp/server.py
+  qualname: _register_prompts
+  operator: boolean:drop:0
+  site: /body/2/value/0/generators/0/ifs/0
+  context: e244accbba9abcb83a2d222bd4a6517787f00495f25b2d0a075adb95ba392e03
+  original: b22805515cd25d7e130342077009569d60d0530b76eca955b078031d5bf01f3d
+  mutated: 85df1cff4740359cf16fd7c5062f8a39a1a841bf644a837e3445aa1154f0e648
+  reason: >-
+    Proposed equivalence for #773 Advisor review. The name guard removal only adds None to available tools;
+    servable_prompts uses subset checks against packaged string tool identifiers, so prompt inclusion/rendering
+    stays unchanged. Reassess for null/non-string prompt identifiers or cardinality/truthiness-based filtering.
+- file: src/nci_sip_mcp/server.py
+  qualname: _callback
+  operator: boolean:drop:0
+  site: /body/4/value/0
+  context: 1956b8f924a013e11a9887ef882979831c7f21949b278e35c5161e1f5c2c5102
+  original: 6231b0b1d3eb5fa2918445d06918fa93a128dcd22b9ec507812b323b12c4e21d
+  mutated: d641b2171abf550e21488b097e7f07400ee92677097f00f1c5dba25a87f9c4b2
+  reason: >-
+    Proposed equivalence for #773 Advisor review. Every current named ToolSpec has name equal to operation;
+    resource-only specs have no name and select operation in both expressions. Tools also receive their explicit
+    registry name. Reassess for an alias differing from its handler operation or a new callback-name consumer.
+- file: src/nci_sip_mcp/server.py
+  qualname: _check_arguments
+  operator: integer:+1
+  site: /body/1/handlers/0/body/2/test/0/values/1/comparators/0
+  context: 292b354a76ed4ec91861c6b939ca1178a7659480de08cac2a1215987afefa2ef
+  original: dcce64221460ae02ade35eabf689c8afe44d59a36c7cf9a2a9db244a4284ded2
+  mutated: 20570eacc1f0181a8f780156cad5434571be922811223cc6d233de004d4a5e2b
+  reason: >-
+    Proposed equivalence for #773 Advisor review. The current 29 named unified models have missing-field locations
+    of length one or at least three: entities/columns list items and filters.classificationScheme fields; none
+    has a required nested field at length two. Reassess when a model adds a required field directly inside a
+    top-level object argument.
+- file: src/nci_sip_mcp/server.py
+  qualname: _callback
+  operator: call:remove
+  site: /body/2
+  context: 1956b8f924a013e11a9887ef882979831c7f21949b278e35c5161e1f5c2c5102
+  original: f58c82177fce37accb812e8dda7324b460d9237b65bb1aa14d9abaab50438a72
+  mutated: ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a
+  reason: >-
+    Proposed equivalence for #773 Advisor review. _callback explicitly replaces description, name, signature
+    and annotations after update_wrapper; registry hints are resolved and SDK schemas follow the explicit signature.
+    Copied module/qualname/wrapped metadata has no current consumer. Reassess for new metadata consumers,
+    unresolved annotations or SDK inspection changes.
+- file: src/nci_sip_mcp/server.py
+  qualname: _audit_tools
+  operator: boolean:literal
+  site: /args/0/kw_defaults/0
+  context: a4d75bfdcd5709b54a9bbda0b875e570a8c6c955512b7abe9abc7ee74f31d2d3
+  original: bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9
+  mutated: 2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6
+  reason: >-
+    Proposed equivalence for #773 Advisor review. create_mcp is the only production caller of this private
+    middleware factory and always supplies protected explicitly from its auth/resolver decision. Reassess if a
+    production caller omits protected or the factory becomes a supported independent interface.
+- file: src/nci_sip_mcp/server.py
+  qualname: _audit_tools.record_call
+  operator: string:key-mode-setting
+  site: /body/2/value/0/args/1
+  context: b6e9c2c51732a5c1d2d5927cfe737be34620f823f896475e8f614288acc0348e
+  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
+  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
+  reason: >-
+    Proposed consumer-equivalence for #773 Advisor review, not identical telemetry: an absent tool name gets
+    a different digest of its private unknown-target surrogate. Current consumers attach no meaning to that
+    omission surrogate; SDK rejection and argument hashing are unchanged. Reassess if a consumer relies on that
+    exact absent-name digest or it becomes a supported audit identity.
+- file: src/nci_sip_mcp/server.py
+  qualname: _check_arguments
+  operator: boolean:literal
+  site: /body/1/handlers/0/body/0/value/0/value/0/keywords/0/value/0
+  context: 292b354a76ed4ec91861c6b939ca1178a7659480de08cac2a1215987afefa2ef
+  original: bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9
+  mutated: 2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6
+  reason: >-
+    Proposed equivalence for #773 Advisor review. _check_arguments consumes only msg, loc and type from the
+    first Pydantic error; optional input stays transient, never returned, logged or used. Reassess if diagnostics,
+    serialization or another consumer uses the complete errors dictionary or its input member.
 - file: src/nci_sip_mcp/server_permissions.py
   qualname: _check_target
   operator: string:key-mode-setting
