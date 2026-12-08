@@ -88,7 +88,7 @@ def _identity(snapshot: dict[str, Any]) -> None:
             raise ValueError("Invalid configuration identity")
 
 
-def _values(rows: Any) -> dict[str, Any]:
+def _validate_values(rows: Any) -> None:
     if not isinstance(rows, dict) or set(rows) != set(SAFE_FIELDS):
         raise ValueError("Configuration settings must match the safe allowlist")
     defaults = Settings()
@@ -101,7 +101,6 @@ def _values(rows: Any) -> dict[str, Any]:
     # Validate safe values without needing excluded fixture endpoints or provider settings.
     validation_values: dict[str, Any] = values | {"upstream_mode": "live"}
     Settings(**validation_values)
-    return values
 
 
 def _setting(name: str, row: Any, defaults: Settings) -> None:
@@ -119,7 +118,7 @@ def validate_snapshot(snapshot: Any) -> dict[str, Any]:
     if not isinstance(snapshot, dict):
         raise ValueError("Configuration snapshot must be an object")
     _metadata(snapshot)
-    _values(snapshot["settings"])
+    _validate_values(snapshot["settings"])
     if _revision(snapshot) != snapshot["revision"]:
         raise ValueError("Configuration snapshot revision mismatch")
     return snapshot

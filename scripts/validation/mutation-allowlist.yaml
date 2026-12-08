@@ -1977,3 +1977,12 @@
   original: "39579403151748377d45dbf4ef1e977b5ce8aabfec4cccda3a40d9c51e9b8a4e"
   mutated: "7f6751bafd5e7e795fa03563ddb45803d0dbce3177281385b223cc9c430bb6cd"
   reason: "Equivalent for the supported recovery: the child runs via -m in a complete tagged checkout that contains the helper and its dependencies, and imports its own helper from that checkout (probe r8-60-q1-probe.log shows both helper modules loaded from the tagged temporary checkout); the extra PYTHONPATH entry does not supply that module, and recovery without an inherited PYTHONPATH recovers the identical body. Reassess if checkout contents, the child cwd, the module layout or the interpreter or import-mode semantics change. It is not a promise for arbitrary missing-package or isolated-import environments."
+# Approved: #776 Advisor decision, PR #809 comment 7523872515; native SURVIVED in run 48100091758.
+- file: "src/nci_sip_mcp/config_snapshot.py"
+  qualname: "_revision"
+  operator: "boolean:literal"
+  site: "/body/1/value/0/func/0/value/0/args/0/func/0/value/0/keywords/1/value/0"
+  context: "43d576b001916ae807c1fad699049ce3ea258c50ff0726f6ec6207155fbbbcfa"
+  original: "bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9"
+  mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
+  reason: "Equivalent on supported paths: capture hashes only SAFE_FIELDS of validated Settings, and validate_snapshot checks metadata, exact safe-field types and Settings bounds before hashing. Settings.__post_init__ enforces finite bounds for every safe float field (timeouts and retry backoff), so allow_nan=True changes neither bytes nor revision. Reconsider new safe numeric/container fields without finite validation, hashing before untrusted-input validation, or new arbitrary-dictionary/public callers of _revision. Preserve the production nonfinite defense."

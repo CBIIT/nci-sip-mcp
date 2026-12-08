@@ -1,6 +1,7 @@
 """Real loopback forms expose only safe recorded settings and advisory diffs."""
 
 import json
+import re
 import threading
 import unittest
 from http.client import HTTPConnection
@@ -13,7 +14,7 @@ from scripts.portal_http import create_server
 from scripts.portal_store import EvidenceStore
 
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.config_snapshot import capture
+from nci_sip_mcp.config_snapshot import capture, serving_snapshot
 
 
 class ConfigurationHTTPTest(unittest.TestCase):
@@ -75,6 +76,17 @@ class ConfigurationHTTPTest(unittest.TestCase):
         self.assertIn("Nothing has been applied", page)
         self.assertIn("23.0", page)
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_published_snapshot_settings_are_presented_in_alphabetical_order(self):
+        self.path.unlink()
+        with serving_snapshot(self.path, Settings(), set()) as snapshot:
+            status, page = self.request()
+            self.assertEqual(status, 200)
+            caption = "<caption>Recorded safe settings</caption>"
+            self.assertIn(caption, page)
+            settings_table = page.partition(caption)[2].partition("</tbody>")[0]
+            names = re.findall(r"<tr><td>([^<]+)</td>", settings_table)
+            self.assertEqual(names, sorted(snapshot["settings"]))
 
     def test_stale_foreign_unknown_and_duplicate_intents_are_distinct_failures(self):
         for fields, origin, expected in (
