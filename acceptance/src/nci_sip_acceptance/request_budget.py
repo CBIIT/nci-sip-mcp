@@ -58,8 +58,13 @@ if TYPE_CHECKING:
 BUSY_SECONDS = 2.0
 type LedgerState = Literal["created", "open", "closed", "failed"]
 LEDGER_VERSION = 2
-# Refuse when the last heartbeat is more than two seconds old at the freshness check.
-STALE_SECONDS = 2.0
+# #771 CI48005037741: at declared 256-request/4-participant load, a valid 1.032 s
+# writer wait outlasted the old 2 s freshness window after the observer's 1 s sleep.
+# Budget 2 s previous commit contention + 1 s pulse + 2 s next writer acquisition,
+# plus 1 s handling margin (observed commit durations reached 0.342 s). Busy waits are not
+# wall deadlines: an older/future heartbeat still fails closed. Re-measure this sum
+# when BUSY_SECONDS, request_supervision.PULSE_SECONDS or supported load changes.
+STALE_SECONDS = 6.0
 STATES: dict[str, LedgerState] = {value: value for value in get_args(LedgerState.__value__)}
 REASONS: dict[str, PolicyReason] = {value: value for value in get_args(PolicyReason.__value__)}
 # Preserve the existing vocabulary export; request_failure owns the one table.

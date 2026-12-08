@@ -322,8 +322,9 @@ observation, production transport or furnished-caller protection; those successo
 `request_supervision.SupervisedRun.create(authorization, owned_directory)` wraps the ledger
 for an explicitly cooperating diagnostic caller. Enter its context before using `.run`:
 initial strict `summary.json` publication succeeds before controller admission opens.
-Supervised participants refuse a heartbeat older than two seconds; the controller observes
-about once per second. This is cooperative observation, not instantaneous death detection.
+Supervised participants refuse stale heartbeats under the documented
+[controller-liveness policy](acceptance/README.md#bounded-serial-execution). This is
+cooperative observation, not instantaneous death detection.
 Existing explicitly unmanaged accounting callers retain their current behavior.
 
 Authorize attached participants with `owner.run.authorize_participant(...)` before releasing
