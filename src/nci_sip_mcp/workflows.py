@@ -150,6 +150,9 @@ def ground_value(
     Data element uses name every graph role and actual matching conceptCode, with optional
     integer displayOrder; the graph gives no primary flag, so use get_data_element for
     caDSR's primary indicator.
+    dataElement.longName is present unchanged only when the public ID has exactly one distinct
+    graph label; otherwise it is absent. A unique label makes no current-version claim.
+    For a version's name, call get_data_element with an explicit version.
     Optional workflowStatuses and registrationStatuses are unchanged sorted sets across
     the graph's merged versions, unpaired and possibly mixed. For one version's own
     status pair, call get_data_element with that explicit version.

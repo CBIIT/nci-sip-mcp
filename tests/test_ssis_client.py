@@ -2,6 +2,7 @@
 
 The bounded identity template adds LIMIT 3 to the original recording;
 its response is reused offline, not represented as a new live recording.
+Element label counts are synthetic assumptions over historical role/status rows.
 """
 
 import copy
@@ -11,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
+from nci_sip_acceptance.craft import Recorded, ssis_public_id_projections
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import InputValidationError, PlatformError
 from nci_sip_mcp.http_client import UpstreamTimeoutError, UpstreamTooLargeError
@@ -25,6 +27,13 @@ FIXTURES = Path(__file__).resolve().parents[1] / "acceptance/fixtures/recorded"
 
 def recording(name):
     return json.loads((FIXTURES / name).read_text())
+
+
+def projection(name):
+    """Current queries with explicitly synthetic label counts, never amended recordings."""
+    return ssis_public_id_projections(Recorded(FIXTURES.parent))[
+        f"crafted/ssis-public-id/{name}.json"
+    ]
 
 
 def sparql_reply(rows):
@@ -48,9 +57,7 @@ PREFIX dc: <http://purl.org/dc/elements/1.1/>
 PREFIX mdr: <http://www.iso.org/11179/MDR#>
 PREFIX cadsr: <http://cbiit.nci.nih.gov/caDSR#>
 PREFIX ncit: <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#>"""
-        elements = recording("ssis-sparql/data-elements-statuses-c17357.json")["request"]["form"][
-            "query"
-        ]
+        elements = projection("data-elements-labels-c17357")["request"]["form"]["query"]
         elements = (
             elements.removeprefix(prefixes + "\n")
             .replace("VALUES ?concept { ncit:C17357 }", "CONCEPT_CLAUSE")
@@ -111,9 +118,9 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
 
     def test_content_queries_preserve_crafted_public_id_projection_rows(self):
         for name, method, argument, options in (
-            ("data-elements-roles-c17357", "find_data_elements", "C17357", {}),
+            ("data-elements-labels-c17357", "find_data_elements", "C17357", {}),
             (
-                "data-elements-roles-c17357-descendants",
+                "data-elements-labels-c17357-descendants",
                 "find_data_elements",
                 "C17357",
                 {"expand_descendants": True},
@@ -127,15 +134,10 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
             ),
         ):
             with self.subTest(name=name):
-                fixture = recording(f"ssis-sparql/{name}.json")
+                fixture = projection(name)
                 rows = fixture["response"]["body"]["results"]["bindings"]
-                projected = [
-                    {key: value for key, value in row.items() if key != "version"} for row in rows
-                ]
-                fixture["response"]["body"]["results"]["bindings"] = projected
                 server = self.serve(Reply(body=json.dumps(fixture["response"]["body"]).encode()))
                 result = getattr(self.ssis(server), method)(argument, **options)
-                rows = fixture["response"]["body"]["results"]["bindings"]
                 self.assertEqual(
                     without_roles(result),
                     plain_rows(without_roles(rows)),
@@ -144,7 +146,7 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
                 self.assertNotIn("TRANSITIVE", query)
 
     def test_maximum_plus_one_retains_the_sentinel_and_rejects_an_unbounded_answer(self):
-        fixture = recording("ssis-sparql/data-elements-roles-c17357.json")
+        fixture = projection("data-elements-labels-c17357")
         rows = fixture["response"]["body"]["results"]["bindings"]
         server = self.serve(sparql_reply(rows[:3]), sparql_reply(rows[:4]))
         client = self.ssis(server)
@@ -180,10 +182,10 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
                 self.assertEqual(raised.exception.code, "upstream_unavailable")
 
     def test_each_selected_variable_is_required_and_malformed_terms_fail(self):
-        original = recording("ssis-sparql/data-elements-roles-c17357.json")["response"]["body"][
-            "results"
-        ]["bindings"][0]
-        for key in ("id", "name", "roles"):
+        original = projection("data-elements-labels-c17357")["response"]["body"]["results"][
+            "bindings"
+        ][0]
+        for key in ("id", "name", "labelCount", "roles"):
             for term in ("missing", None, {}, {"value": "x"}, {"type": "literal", "value": 4}):
                 with self.subTest(key=key, term=term):
                     row = copy.deepcopy(original)
@@ -194,6 +196,40 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
                     with self.assertRaises(PlatformError) as raised:
                         self.ssis(self.serve(sparql_reply([row]))).find_data_elements("C17357")
                     self.assertEqual(raised.exception.code, "upstream_unavailable")
+
+    def test_label_count_requires_an_ascii_nonnegative_integer_literal(self):
+        """Given otherwise valid elements, malformed counts fail rather than mean no label."""
+        original = projection("data-elements-labels-c17357")["response"]["body"]["results"][
+            "bindings"
+        ][0]
+        terms = [
+            {"type": "literal", "value": value}
+            for value in ("", "-1", "+1", "1.0", " 1", "1 ", "1\n", "\u0661", "\uff11")
+        ] + [{"type": "uri", "value": "1"}]
+        for term in terms:
+            with self.subTest(term=term):
+                row = original | {"labelCount": term}
+                with self.assertRaises(PlatformError) as raised:
+                    self.ssis(self.serve(sparql_reply([row]))).find_data_elements("C17357")
+                self.assertEqual(raised.exception.code, "upstream_unavailable")
+
+    def test_label_counts_preserve_literal_spelling_without_a_machine_integer_bound(self):
+        """Given valid count terms, the parser preserves their nonnegative strings unchanged."""
+        original = projection("data-elements-labels-c17357")["response"]["body"]["results"][
+            "bindings"
+        ][0]
+        for kind, value in (
+            ("literal", "000"),
+            ("literal", "0001"),
+            ("typed-literal", "01"),
+            ("typed-literal", "0002"),
+            ("literal", "9" * 5000),
+        ):
+            with self.subTest(kind=kind, count_length=len(value)):
+                row = original | {"labelCount": {"type": kind, "value": value}}
+                result = self.ssis(self.serve(sparql_reply([row]))).find_data_elements("C17357")
+                self.assertEqual(result[0]["labelCount"], value)
+                self.assertEqual(result[0]["name"], original["name"]["value"])
 
     def test_invalid_graph_metadata_is_rejected_without_a_fabricated_identity(self):
         original = recording("ssis-sparql/graph-identities.json")["response"]["body"]["results"][
@@ -295,7 +331,7 @@ class SSISValidationTest(unittest.TestCase):
 
 class SSISContractsTest(ServerTestCase):
     def test_role_encoding_and_present_order_errors_fail_the_client_contract(self):
-        source = recording("ssis-sparql/data-elements-roles-c17357.json")
+        source = projection("data-elements-labels-c17357")
         row = source["response"]["body"]["results"]["bindings"][0]
         prefix = (
             "property|http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2FThesaurus.owl%23C17357|"
@@ -320,7 +356,7 @@ class SSISContractsTest(ServerTestCase):
                 self.assertEqual(raised.exception.code, "upstream_unavailable")
 
     def test_normalized_roles_are_stable_across_aggregate_order_and_duplicate_spelling(self):
-        source = recording("ssis-sparql/data-elements-roles-c17357.json")
+        source = projection("data-elements-labels-c17357")
         row = source["response"]["body"]["results"]["bindings"][0]
         token = row["roles"]["value"]
         alternate = token.rsplit("|", 1)[0] + "|%20%2B00%20"
@@ -338,7 +374,7 @@ class SSISContractsTest(ServerTestCase):
         self.assertEqual(first[0]["registrationStatuses"], "v vStandard")
 
     def test_same_role_and_concept_preserve_distinct_orders(self):
-        source = recording("ssis-sparql/data-elements-roles-c17357.json")
+        source = projection("data-elements-labels-c17357")
         row = source["response"]["body"]["results"]["bindings"][0]
         prefix = (
             "property|http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2FThesaurus.owl%23C17357|"
@@ -348,7 +384,7 @@ class SSISContractsTest(ServerTestCase):
         self.assertEqual(result[0]["roles"], prefix + "0 " + prefix + "2")
 
     def test_distinct_role_tuples_are_sorted_independently_of_aggregate_order(self):
-        source = recording("ssis-sparql/data-elements-roles-c17357.json")
+        source = projection("data-elements-labels-c17357")
         row = source["response"]["body"]["results"]["bindings"][0]
         concept = "http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2FThesaurus.owl%23C17357"
         object_class = f"objectClass|{concept}|0"

@@ -154,8 +154,11 @@ def _concept_code(uri: str) -> str:
 
 
 def _element_use(row: dict[str, str], provenance: dict[str, Any]) -> dict[str, Any]:
+    identity = _identity(row)
+    if row["labelCount"].lstrip("0") == "1":
+        identity["longName"] = _text(row.get("name"), "data-element name")
     return {
-        "dataElement": _identity(row) | {"longName": _text(row.get("name"), "data-element name")},
+        "dataElement": identity,
         "roles": graph_roles(row.get("roles", "")),
         **{
             field: statuses
@@ -308,6 +311,9 @@ def find_data_elements_for_concept(
 
     Shared SI merges CDE versions: graph associations identify a public ID only, never
     a version or a value-to-version assignment. caDSR API records keep their item versions.
+    dataElement.longName is present unchanged only when the public ID has exactly one distinct
+    graph label; otherwise it is absent. A unique label makes no current-version claim.
+    For a version's name, call get_data_element with an explicit version.
     Optional workflowStatuses and registrationStatuses are unchanged sorted sets across
     merged versions, unpaired and possibly mixed. For one version's own status pair,
     call get_data_element with that explicit version.

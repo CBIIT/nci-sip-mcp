@@ -67,6 +67,11 @@ def term_value(key: str, term: Any) -> str:
     if key in STATUS_FIELDS:
         require(term.get("type") == "literal", f"{key}: expected aggregate literal")
     require(isinstance(value, str), f"{key}: term value must be a string")
+    if key == "labelCount":
+        require(
+            term["type"] in ("literal", "typed-literal") and bool(re.fullmatch(r"[0-9]+", value)),
+            "labelCount: expected nonnegative integer literal",
+        )
     if key in ("concept", "graph"):
         require(
             term["type"] == "uri" and bool(re.fullmatch(r"https?://\S+", value)),
