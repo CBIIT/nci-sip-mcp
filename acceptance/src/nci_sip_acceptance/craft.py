@@ -204,7 +204,8 @@ def release_mismatch(recorded: Recorded) -> Documents:
 def release_one_surface_behind(recorded: Recorded) -> Documents:
     """Another release on one surface only, as release/mismatch has it: the Shared SI
     Service's graph identities (release/graph-behind), or EVS's C4817 (release/concept-behind).
-    Exact grounding accepts graph lag but still checks EVS content (ground_value-1)."""
+    Unpinned exact grounding accepts graph lag but still checks EVS content (ground_value-1).
+    Explicit releases require matching graph metadata even for exact reads."""
 
     behind = release_mismatch(recorded)
     sides = {
@@ -236,11 +237,37 @@ def release_graph_version_missing(recorded: Recorded) -> Documents:
             for row in rows
         ]
         documents[f"scenarios/release/graph-version-missing/{Path(file).name}"] = crafted(
-            "find_data_elements_for_concept-4: only expansion requires the NCIt graph version",
+            "find_data_elements_for_concept-4: explicit releases and expansion require the "
+            "NCIt graph version; unpinned exact reads omit release when it is absent",
             source["request"],
             response=source["response"]
             | {"body": body | {"results": body["results"] | {"bindings": bindings}}},
         )
+    return documents
+
+
+def release_graph_independent(recorded: Recorded) -> Documents:
+    """A different graph version/date while EVS is unavailable, without changing joins."""
+    documents = {}
+    for file in (
+        "recorded/ssis-sparql/graph-identities.json",
+        "crafted/ssis-sparql/graph-identities-bounded.json",
+    ):
+        source = recorded(file)
+        for row in source["response"]["body"]["results"]["bindings"]:
+            if row["graph"]["value"].endswith("Thesaurus.rdf"):
+                row["version"]["value"] = OTHER_RELEASE
+                row["date"]["value"] = "August 31, 2026"
+        documents[f"scenarios/release/graph-independent/{Path(file).name}"] = crafted(
+            "X-22: unpinned exact reads use only graph-supplied version and date",
+            source["request"],
+            response=source["response"],
+        )
+    documents["scenarios/release/graph-independent/evs.json"] = crafted(
+        "X-22: graph availability does not depend on EVS release discovery",
+        _every_request("evs", "GET", "EVS unavailable while Shared SI remains available"),
+        response={"status": 503, "body": {"message": "Service Unavailable"}},
+    )
     return documents
 
 
@@ -1750,6 +1777,7 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     license_attributed,
     release_one_surface_behind,
     release_graph_version_missing,
+    release_graph_independent,
     search_first_not_named,
     cadsr_with_registry_release,
     cadsr_credentialed,

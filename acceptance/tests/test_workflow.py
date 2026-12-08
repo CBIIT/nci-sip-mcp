@@ -13,8 +13,10 @@ from nci_sip_acceptance.results import (
     bare_code,
     element_ids,
     error_code,
+    release_of,
     sparql_rows,
     value_ids,
+    wrong_graph_release,
 )
 from nci_sip_acceptance.spec import TOOLS, defaults
 
@@ -96,7 +98,8 @@ def test_evs_concept_of_another_ncit_release_fails_closed(tools, pinned):
     ],
 )
 def test_exact_grounding_accepts_graph_lag_or_absent_version(tools, pinned, recorded, scenario):
-    content = _ok(_ground(tools, pinned))
+    result = tools.call(GROUND, {"conceptCode": EWING})
+    content = _ok(result)
     assert content["concept"]["code"] == EWING
     assert content["concept"]["provenance"]["sourceUri"].endswith(
         f"/ncit_{pinned['release']}/{EWING}"
@@ -114,8 +117,33 @@ def test_exact_grounding_accepts_graph_lag_or_absent_version(tools, pinned, reco
         else "graph-identities.json"
     )
     graphs = sparql_rows(recorded(f"scenarios/release/{scenario}/{filename}"))
-    for item in [*content["dataElements"], *content["permissibleValues"]]:
+    for item in [content, *content["dataElements"], *content["permissibleValues"]]:
         assert item["provenance"]["upstream"]["graphs"] == graphs
+        assert wrong_graph_release(item["provenance"]) == []
+    assert release_of(content["concept"]) == ("ncit", pinned["release"])
+    assert (result.meta.get("ttlMs"), result.meta.get("cacheScope")) == (0, "private")
+
+
+@pytest.mark.tool(GROUND)
+@pytest.mark.requirement("ground_value-1")
+@pytest.mark.own_server
+@pytest.mark.parametrize(
+    ("scenario", "code"),
+    [
+        pytest.param(name, code, marks=pytest.mark.scenario(f"release/{name}"))
+        for name, code in (
+            ("graph-behind", "release_mismatch"),
+            ("graph-version-missing", "release_not_available"),
+        )
+    ],
+)
+def test_exact_grounding_with_explicit_release_refuses_unverifiable_graph_before_rows(
+    tools, pinned, upstream, scenario, code
+):
+    result = _ground(tools, pinned)
+    assert error_code(result) == code, result.content
+    if upstream is not None:
+        assert Counter(entry["surface"] for entry in upstream.log())["ssis-sparql"] == 1
 
 
 @pytest.mark.tool(GROUND)

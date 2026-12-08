@@ -309,10 +309,7 @@ def test_a_release_the_platform_does_not_serve_fails_closed(tools, pinned, name)
 @pytest.mark.requirement("X-3")
 @pytest.mark.parametrize("name", _per_tool(RELEASED, "release/mismatch"))
 def test_content_of_another_release_fails_closed(tools, pinned, name):
-    arguments = CALLS[name]["arguments"]
-    if name == "find_data_elements_for_concept":
-        arguments = arguments | {"expandDescendants": True}
-    result = _call(tools, pinned, name, arguments)
+    result = _call(tools, pinned, name)
 
     assert error_code(result) == "release_mismatch", result.content
 
@@ -804,7 +801,10 @@ def test_a_bounded_argument_below_one_is_an_invalid_request(tools, pinned, name,
 @pytest.mark.parametrize("name", PINNED)
 def test_a_call_without_release_names_the_resolved_ncit_release(tools, pinned, name):
     unpinned = {key: value for key, value in pinned.items() if key != "release"}
-    result = _call(tools, unpinned, name)
+    arguments = CALLS[name]["arguments"]
+    if name == "find_data_elements_for_concept":
+        arguments = arguments | {"expandDescendants": True}
+    result = _call(tools, unpinned, name, arguments)
 
     assert not result.is_error, result.content
     items = items_of(name, result.content) or [result.content]

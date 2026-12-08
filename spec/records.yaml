@@ -8,11 +8,16 @@ provenance:
     Every returned item carries one, beside its identifier and status, which are fields of the
     item (A4.1, A4.4). A result with no items carries one as its own provenance field (M3.2); a
     result with items does not, the items carrying theirs. Field names are camelCase.
+    release is required except on Shared SI graph provenance when the graph supplies no
+    NCIt version (X-22): then the key is absent, never null or empty. Graph provenance uses
+    only the NCIt graph's supplied version and normalized date, never EVS's selected version
+    or date. ground_value applies this to graph hops and its result-level graph envelope,
+    not to the EVS concept.
   fields:
     release:
       content: The release in effect, in one of two forms
       forms:
-        terminology: "{ terminology, identifier, date }: the terminology and the release the call pinned"
+        terminology: "{ terminology, identifier, date? }: the terminology and the release the call pinned, or the NCIt graph's supplied version/date for graph provenance"
         registry: >-
           { registry, identifier?, date? }: registry is cadsr; identifier and date are the
           registry release's, present only where caDSR publishes one (A3.8.1). Content the API
@@ -51,7 +56,7 @@ provenance:
     registry:
       content: >-
         The registry state, { registry, identifier?, date? } as the registry form of release
-        gives it, beside release in its terminology form: present exactly where an item of a
+        gives it, beside the terminology release when supplied: present exactly where an item of a
         cross-domain or workflow tool rests on caDSR content, so that the item names both
         content states
       optional: true
@@ -860,8 +865,9 @@ data_element_use:
       of: A1.2
     provenance:
       content: >-
-        The provenance record: release in the terminology form, the NCIt release the surface
-        used where it names one; registry; graphs where the Shared SI Service served it
+        The provenance record with registry and both graphs. release in the terminology form
+        names only the NCIt graph's supplied version and normalized date, never EVS's selected
+        release/date; release is absent when the graph supplies no version (X-22)
       of: A1.5
 value_use:
   title: The permissible value use record

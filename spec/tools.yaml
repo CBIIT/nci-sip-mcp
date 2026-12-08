@@ -421,10 +421,13 @@ find_data_elements_for_concept:
     displayOrder; the graph gives no primary flag, so use get_data_element for caDSR's primary
     indicator.
     Representation-term use is not covered by this route, so absence does not establish non-use.
-    Only descendant expansion compares the effective release (X-22) with the Shared SI NCIt
-    graph's: release_mismatch on a difference, release_not_available for an absent version.
-    Exact-code queries preserve both actual graph identities and dates, including an optional
-    version only when supplied, without requiring hierarchy alignment.
+    An explicit release must match the Shared SI NCIt graph version even without expansion:
+    release_mismatch on a difference, release_not_available for an absent version, before
+    graph content rows are read. Without release or expansion, provenance.release reports
+    only the graph's supplied NCIt version/date, or is absent when its version is absent;
+    EVS is not resolved and its implicit session pin is neither used as the graph release
+    nor changed (X-22). Both actual graph identities and dates remain present. Expansion
+    retains EVS call/session selection and graph alignment.
     Descendant expansion first counts the distinct closure concepts, including the start;
     more than 1,000 is bound_exceeded with bound closure_concepts, limit and reached, before
     any data-element join. No caller parameter changes that work bound.
@@ -504,9 +507,12 @@ ground_value:
   summary: >-
     For a concept: the data elements that use it, the permissible values that stand for it,
     and, with commons, the stored values a commons uses for it, each asked by the concept, under
-    one provenance envelope naming both content states (release and registry).
-    Its Shared SI hops are exact-code queries: graph hierarchy lag or an absent optional version
-    does not refuse them; both actual graph identities remain required. EVS content stays pinned.
+    a graph provenance envelope naming the actual graph states and registry.
+    The concept keeps normal EVS release selection. Graph hops and result-level provenance
+    report only the graph's supplied NCIt version/date, or omit release when its version is
+    absent, independently of an implicit EVS pin (X-22). An explicit release must also match
+    the graph version: release_mismatch on a difference, release_not_available when absent,
+    before graph content rows are read. Both actual graph identities remain required.
     dataElement.longName is present unchanged only when the public ID has exactly one distinct
     graph label; otherwise it is absent. A unique label makes no current-version claim.
     For a version's name, call get_data_element with an explicit version.

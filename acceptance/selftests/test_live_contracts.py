@@ -37,6 +37,7 @@ FAMILIES = {
     ),
 }
 PIN = {"terminology": "ncit", "release": "99.test"}
+NCIT_GRAPH = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf"
 ORIGIN = {
     "release": {"terminology": "ncit", "identifier": "99.test"},
     "source": "evs_rest",
@@ -115,7 +116,7 @@ def reply(tool, arguments, result, family=None):
     }
 
 
-def replies():
+def replies(exact_graph=None):
     rows = [
         reply(
             "resolve_release",
@@ -184,7 +185,7 @@ def replies():
             "relationships",
         )
     )
-    return rows + cde_replies() + cross_replies()
+    return rows + cde_replies() + cross_replies(exact_graph)
 
 
 def cde_replies():
@@ -219,20 +220,38 @@ def cde_replies():
     ]
 
 
-def cross_replies():
+def graph_item(ncit):
+    graphs = [
+        {"graph": NCIT_GRAPH} | ncit,
+        {"graph": "http://cbiit.nci.nih.gov/caDSR", "date": "2026-07-01"},
+    ]
     origin = ORIGIN | {
         "source": "ssis_sparql",
-        "registry": {"published": False, "generatedAt": "2026-10-10"},
+        "registry": {"registry": "cadsr"},
+        "graphs": graphs,
+        "upstream": {"graphs": graphs},
+        "correlationId": "live-graph-contract",
     }
-    item = {
+    if "version" in ncit:
+        origin["release"] = {"terminology": "ncit", "identifier": ncit["version"]} | {
+            key: value for key, value in ncit.items() if key == "date"
+        }
+    else:
+        del origin["release"]
+    return {
         "dataElement": {"publicId": "882", "longName": "New CDE"},
         "provenance": origin,
     }
+
+
+def cross_replies(exact_graph=None):
+    aligned = {"version": PIN["release"], "date": "2026-09-01"}
+    exact = aligned if exact_graph is None else exact_graph
     return [
         reply(
             "find_data_elements_for_concept",
-            PIN | {"conceptCode": "C17357", "expandDescendants": expand},
-            {"dataElements": [item]},
+            (PIN if expand else {}) | {"conceptCode": "C17357", "expandDescendants": expand},
+            {"dataElements": [graph_item(aligned if expand else exact)]},
             "cross-domain",
         )
         for expand in (False, True)
@@ -274,8 +293,8 @@ def live_suite(compliant, monkeypatch):
     return compliant
 
 
-def run_family(suite, family, replacement=None, corruption=None):
-    responses = replies()
+def run_family(suite, family, replacement=None, corruption=None, exact_graph=None):
+    responses = replies(exact_graph)
     selected = [row for row in responses if row["family"] == family]
     if corruption is not None:
         index, path, value = corruption
@@ -341,6 +360,40 @@ def test_live_graph_label_can_be_omitted_without_losing_the_public_id(live_suite
 
     assert set(outcomes.values()) == {"passed"}
     assert result.ret == 0
+
+
+@pytest.mark.parametrize(
+    "graph",
+    [
+        {"version": "old", "date": "2026-08-31"},
+        {"date": "2026-08-31"},
+    ],
+    ids=["graph-lag", "versionless"],
+)
+def test_live_exact_graph_accepts_its_own_optional_content_state_without_evs_pin(live_suite, graph):
+    result, outcomes = run_family(live_suite, "cross-domain", exact_graph=graph)
+    assert set(outcomes.values()) == {"passed"}
+    assert result.ret == 0
+
+
+@pytest.mark.parametrize(
+    ("graph", "release"),
+    [
+        ({"date": "2026-08-31"}, {"terminology": "ncit", "identifier": PIN["release"]}),
+        ({"date": "2026-08-31"}, None),
+        ({"date": "2026-08-31"}, {}),
+    ],
+    ids=["fabricated-version", "null-release", "empty-release"],
+)
+def test_live_exact_graph_rejects_backfilled_release_metadata(live_suite, graph, release):
+    result, outcomes = run_family(
+        live_suite,
+        "cross-domain",
+        exact_graph=graph,
+        corruption=(0, "dataElements.0.provenance.release", release),
+    )
+    assert "failed" in outcomes.values(), outcomes
+    assert result.ret == 1
 
 
 def corrupt(content, path, value):
@@ -416,6 +469,14 @@ CORRUPTIONS = (
     ]
     + [
         ("cross-domain", 0, "dataElements.0.dataElement.publicId", MISSING),
+        ("cross-domain", 0, "dataElements.0.provenance.release.date", "2026-10-10"),
+        ("cross-domain", 0, "dataElements.0.provenance.release", MISSING),
+        ("cross-domain", 0, "dataElements.0.provenance.graphs", MISSING),
+        ("cross-domain", 0, "dataElements.0.provenance.graphs", []),
+        ("cross-domain", 0, "dataElements.0.provenance.graphs.0.version", ""),
+        ("cross-domain", 0, "dataElements.0.provenance.graphs.0.version", None),
+        ("cross-domain", 0, "dataElements.0.provenance.graphs.0.date", "not a date"),
+        ("cross-domain", 0, "dataElements.0.provenance.graphs.0.date", MISSING),
         *[
             ("cross-domain", 0, "dataElements.0.dataElement.longName", value)
             for value in (None, "", 42)

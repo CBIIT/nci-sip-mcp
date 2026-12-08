@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx2
 from mcp.client import Client
 
-from fakes import concept, release, terminology_row
+from fakes import FakeSSIS, concept, element, release, terminology_row
 from nci_sip_mcp.bounds import Budget
 from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
 from nci_sip_mcp.registry import invoke
@@ -292,6 +292,138 @@ class ReleaseSelectionTest(ServerFixture):
                     cursor=first["nextCursor"],
                 )
                 self.assertEqual(changed["error"]["code"], "invalid_request")
+
+    def test_unpinned_graph_calls_neither_create_use_nor_replace_a_stateful_evs_pin(self):
+        self.context.ssis = FakeSSIS(self.settings)
+        self.context.ssis.graphs[0]["version"] = "26.05d"
+        self.context.ssis.elements = [element(123)]
+
+        async def graph(client, headers):
+            response = await client.post(
+                "/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "find_data_elements_for_concept",
+                        "arguments": {"conceptCode": "C3262"},
+                    },
+                },
+            )
+            response.raise_for_status()
+            return response.json()["result"]["structuredContent"]
+
+        async def scenario(client):
+            headers = await initialize_http(client)
+            first = await graph(client, headers)
+            first_calls = self.evs.calls[:]
+            self.move()
+            selected = await http_concept(client, headers)
+            selected_calls = self.evs.calls[:]
+            held = await graph(client, headers)
+            held_calls = self.evs.calls[:]
+            self.context.ssis.graphs[0].pop("version")
+            absent = await graph(client, headers)
+            absent_calls = self.evs.calls[:]
+            self.evs.release = release("26.06e")
+            retained = await http_concept(client, headers)
+            return (
+                headers,
+                first,
+                selected,
+                held,
+                absent,
+                retained,
+                (first_calls, selected_calls, held_calls, absent_calls),
+            )
+
+        app = create_mcp(self.settings, context=self.context).streamable_http_app(
+            stateless_http=False, json_response=True
+        )
+        with (
+            patch.dict(PUBLISHED, {"26.05d": concept("C3262", version="26.05d", active=True)}),
+            patch.object(self.evs, "get_concept", side_effect=release_addressed),
+        ):
+            headers, first, selected, held, absent, retained, calls = asyncio.run(
+                over_http(app, scenario)
+            )
+        self.assertIn("Mcp-Session-Id", headers)
+        self.assertEqual(calls[0], [])
+        self.assertEqual(calls[1], calls[2])
+        self.assertEqual(calls[1], calls[3])
+        self.assertEqual([version(selected), version(retained)], ["26.07d", "26.07d"])
+        self.assertEqual(
+            [
+                first["dataElements"][0]["provenance"]["release"]["identifier"],
+                held["dataElements"][0]["provenance"]["release"]["identifier"],
+            ],
+            ["26.05d", "26.05d"],
+        )
+        self.assertNotIn("release", absent["dataElements"][0]["provenance"])
+
+    def test_unpinned_expansion_selects_and_retains_the_evs_pin_and_verifies_graph_alignment(self):
+        # Given no explicit release, expansion keeps normal EVS session selection;
+        # exact graph reads remain the separate exception.
+        self.context.ssis = FakeSSIS(self.settings)
+        self.context.ssis.elements = [element(123)]
+
+        async def expanded(client, headers):
+            response = await client.post(
+                "/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "find_data_elements_for_concept",
+                        "arguments": {"conceptCode": "C3262", "expandDescendants": True},
+                    },
+                },
+            )
+            response.raise_for_status()
+            return response.json()["result"]["structuredContent"]
+
+        async def scenario(client):
+            headers = await initialize_http(client)
+            first = await expanded(client, headers)
+            self.move()
+            self.context.ssis.graphs[0]["version"] = "26.05d"
+            self.context.ssis.calls.clear()
+            wrong = await expanded(client, headers)
+            wrong_reads = self.context.ssis.calls[:]
+            self.context.ssis.graphs[0].pop("version")
+            self.context.ssis.calls.clear()
+            absent = await expanded(client, headers)
+            absent_reads = self.context.ssis.calls[:]
+            self.context.ssis.graphs[0]["version"] = "26.06e"
+            retained = await expanded(client, headers)
+            concept_result = await http_concept(client, headers)
+            return first, wrong, absent, retained, concept_result, wrong_reads, absent_reads
+
+        app = create_mcp(self.settings, context=self.context).streamable_http_app(
+            stateless_http=False, json_response=True
+        )
+        with patch.object(self.evs, "get_concept", side_effect=release_addressed):
+            first, wrong, absent, retained, concept_result, wrong_reads, absent_reads = asyncio.run(
+                over_http(app, scenario)
+            )
+        for result in (first, retained):
+            self.assertNotIn("error", result)
+            self.assertEqual(result["dataElements"][0]["dataElement"]["publicId"], "123")
+            self.assertEqual(version(result["dataElements"][0]), "26.06e")
+        self.assertEqual(version(concept_result), "26.06e")
+        self.assertEqual(self.evs.calls, [("get_terminologies", "ncit", (True, "monthly"))])
+        for result, code, reads in (
+            (wrong, "release_mismatch", wrong_reads),
+            (absent, "release_not_available", absent_reads),
+        ):
+            self.assertEqual(result["error"]["code"], code)
+            self.assertEqual(result["error"]["details"]["requested"], "26.06e")
+            self.assertEqual(reads, [("identities",)])
+        self.assertEqual(wrong["error"]["details"]["served"], ["26.05d"])
 
     def test_real_stateless_http_resolves_each_call(self):
         async def scenario(client):
