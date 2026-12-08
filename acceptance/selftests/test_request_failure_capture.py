@@ -5,7 +5,6 @@ import inspect
 import json
 import os
 import sqlite3
-import sys
 import textwrap
 import threading
 from contextlib import closing
@@ -15,7 +14,7 @@ import pytest
 from outward_error import capture_outward_error
 from test_request_supervision import authorization
 
-from nci_sip_acceptance import request_budget
+from nci_sip_acceptance import request_budget, request_failure, request_supervision
 from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_acceptance.request_summary import project, publish
 from nci_sip_mcp.errors import RequestPolicyError
@@ -146,10 +145,11 @@ def test_capture_failure_keeps_the_original_busy_refusal_and_marks_diagnostic_lo
     run, _clock = ledger
     run.open()
 
-    def unavailable():
-        raise RuntimeError("private diagnostic failure")
+    class UnavailableSnapshot(dict):
+        def copy(self):
+            raise RuntimeError("private diagnostic failure")
 
-    monkeypatch.setattr(sys, "_current_frames", unavailable)
+    monkeypatch.setattr(request_failure, "_TRANSACTIONS", UnavailableSnapshot())
     monkeypatch.setattr(request_budget, "BUSY_SECONDS", 0.0)
     with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
         blocker.execute("BEGIN IMMEDIATE")
@@ -242,8 +242,11 @@ def observed_origin():
     "field,value",
     [
         ("module", []),
+        ("module", None),
         ("function", 1),
         ("participant", None),
+        ("participant", False),
+        ("participant", True),
         ("participant", "private/path"),
         ("line", True),
         ("process_id", True),
@@ -252,6 +255,8 @@ def observed_origin():
         ("thread_id", "private"),
         ("now", float("inf")),
         ("heartbeat", "private"),
+        ("heartbeat", float("inf")),
+        ("heartbeat", float("nan")),
         ("enabled", True),
     ],
 )
@@ -359,3 +364,240 @@ def test_null_heartbeat_reports_the_explicit_storage_refusal(ledger):
     finally:
         with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection, connection:
             connection.execute("UPDATE supervision SET heartbeat=1000.0")
+
+
+@pytest.mark.parametrize("origin", [None, True, False, [], "private"])
+def test_origin_must_be_a_record(ledger, origin):
+    run, _clock = ledger
+    (run.directory / "failed.detail").write_text(
+        json.dumps({"category": "other", "origin": origin})
+    )
+    assert run.failure_detail() is None
+
+
+@pytest.mark.parametrize(
+    "holders,status",
+    [
+        (None, "unobserved"),
+        (False, "unobserved"),
+        (True, "observed"),
+        ([False], "observed"),
+        ([True], "observed"),
+        ([None], "observed"),
+    ],
+)
+def test_holder_capture_cannot_accept_primitive_records(ledger, holders, status):
+    run, _clock = ledger
+    detail = {
+        "category": "sqlite",
+        "sqlite_errorcode": 5,
+        "sqlite_errorname": "SQLITE_BUSY",
+        "lock_holders": holders,
+        "lock_holder_scope": "process",
+        "lock_holder_status": status,
+    }
+    (run.directory / "failed.detail").write_text(json.dumps(detail))
+    assert run.failure_detail() is None
+
+
+@pytest.mark.parametrize("category", ["sqlite", "unknown"])
+def test_an_origin_cannot_reclassify_another_category(ledger, observed_origin, category):
+    run, _clock = ledger
+    detail = {"category": category, "origin": observed_origin}
+    (run.directory / "failed.detail").write_text(json.dumps(detail))
+    assert run.failure_detail() is None
+
+
+def test_classifier_failure_preserves_the_refusal_and_marks_diagnostic_loss(ledger, monkeypatch):
+    run, _clock = ledger
+    run.open()
+
+    class UnreadableCode(sqlite3.OperationalError):
+        @property
+        def sqlite_errorcode(self):
+            raise RuntimeError("private code reader")
+
+    def failed_connect(*args, **kwargs):
+        raise UnreadableCode("private exception")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(request_budget.sqlite3, "connect", failed_connect)
+        with pytest.raises(RequestPolicyError) as refused:
+            run.check_wait(0)
+    assert refused.value.reason == "accounting"
+    assert run.failure_detail() == {"category": "other", "capture_error": True}
+    assert "private" not in (run.directory / "failed.detail").read_text()
+    assert run.snapshot().failure == "accounting"
+
+
+def test_origin_keeps_a_caught_helper_location_without_self(ledger):
+    run, _clock = ledger
+    run.open()
+    with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection, connection:
+        (binding,) = connection.execute("SELECT binding FROM run").fetchone()
+        connection.execute("UPDATE run SET binding=NULL")
+    try:
+        with pytest.raises(RequestPolicyError) as refused:
+            run.check_wait(0)
+        assert refused.value.reason == "accounting"
+        detail = run.failure_detail()
+        assert detail is not None
+        assert (detail["origin"]["function"], detail["origin"]["participant"]) == (
+            "_same_binding",
+            "controller",
+        )
+    finally:
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection, connection:
+            connection.execute("UPDATE run SET binding=?", (binding,))
+
+
+def test_observer_failure_keeps_its_supervision_origin(ledger, monkeypatch):
+    run, _clock = ledger
+    run.enable_supervision()
+    owner = request_supervision.SupervisedRun(run)
+    opened = threading.Event()
+
+    def failed_inspection():
+        assert opened.wait(10), "The test did not open admission before its inspection fault"
+        raise OSError("private inspection failure")
+
+    monkeypatch.setattr(owner, "_pulse", failed_inspection)
+    with pytest.raises(RequestPolicyError) as refused, owner:
+        opened.set()
+        assert owner._stop.wait(10), "The known inspection fault did not stop observation"
+    assert refused.value.reason == "accounting"
+    detail = run.failure_detail()
+    assert detail is not None
+    assert (detail["origin"]["module"], detail["origin"]["function"]) == (
+        "request_supervision",
+        "_record_failure",
+    )
+    assert "private" not in (run.directory / "failed.detail").read_text()
+
+
+def test_holder_capture_never_names_another_ledger(ledger, tmp_path, monkeypatch):
+    run, _clock = ledger
+    run.open()
+    other = ControlledRun.create(authorization(), tmp_path / "other")
+    other.open()
+    held, release = threading.Event(), threading.Event()
+    original = other._guard
+    errors = []
+
+    def pause(connection, delay=0):
+        held.set()
+        assert release.wait(10), "The test did not release its other-ledger transaction"
+        return original(connection, delay)
+
+    def actor():
+        with capture_outward_error(errors):
+            other.authorize_participant("other-work")
+
+    monkeypatch.setattr(other, "_guard", pause)
+    worker = threading.Thread(target=actor, name="other-ledger-holder")
+    worker.start()
+    try:
+        assert held.wait(10), "The other-ledger transaction did not acquire its reservation"
+        monkeypatch.setattr(request_budget, "BUSY_SECONDS", 0.0)
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
+            blocker.execute("BEGIN IMMEDIATE")
+            with pytest.raises(RequestPolicyError) as refused:
+                run.authorize_participant("contender")
+        assert refused.value.reason == "accounting"
+        detail = run.failure_detail()
+        assert detail is not None
+        assert (detail["lock_holder_status"], detail["lock_holders"]) == ("unobserved", [])
+    finally:
+        release.set()
+        worker.join(10)
+        other.close()
+    assert not worker.is_alive()
+    assert errors == []
+
+
+@pytest.mark.parametrize("participant", [None, "private/path"])
+def test_mutated_participant_never_enters_a_holder_record(ledger, monkeypatch, participant):
+    run, _clock = ledger
+    run.open()
+    original = run._identity
+    held, release = threading.Event(), threading.Event()
+    errors = []
+
+    def pause(connection):
+        if threading.current_thread().name == "unsafe-observation-holder":
+            held.set()
+            assert release.wait(10), "The test did not release its known transaction"
+        return original(connection)
+
+    def actor():
+        with capture_outward_error(errors):
+            run.authorize_participant("holder-work")
+
+    monkeypatch.setattr(run, "_identity", pause)
+    run.participant = participant
+    worker = threading.Thread(target=actor, name="unsafe-observation-holder")
+    worker.start()
+    try:
+        assert held.wait(10), "The known transaction did not acquire its reservation"
+        run.participant = "controller"
+        monkeypatch.setattr(request_budget, "BUSY_SECONDS", 0.0)
+        with pytest.raises(RequestPolicyError) as refused:
+            run.authorize_participant("contender")
+        assert refused.value.reason == "accounting"
+        detail = run.failure_detail()
+        assert detail is not None
+        assert (detail["lock_holder_status"], detail["lock_holders"]) == ("unobserved", [])
+        assert "private" not in (run.directory / "failed.detail").read_text()
+    finally:
+        run.participant = "controller"
+        release.set()
+        worker.join(10)
+    assert not worker.is_alive()
+    assert len(errors) == 1 and type(errors[0]) is RequestPolicyError
+    assert errors[0].reason == "closed"
+
+
+@pytest.mark.parametrize("participant", [None, "private/path"])
+def test_mutated_participant_marks_unavailable_origin_without_changing_refusal(
+    ledger, monkeypatch, participant
+):
+    run, _clock = ledger
+    run.open()
+
+    def unreadable_clock():
+        raise RequestPolicyError("accounting")
+
+    run.participant = participant
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(request_budget, "_clock", unreadable_clock)
+            with pytest.raises(RequestPolicyError) as refused:
+                run.check_wait(0)
+        assert refused.value.reason == "authorization"
+        assert (run.directory / "failed").read_text() == "accounting"
+        assert run.failure_detail() == {"category": "other", "capture_error": True}
+        assert "private" not in (run.directory / "failed.detail").read_text()
+    finally:
+        run.participant = "controller"
+
+
+def test_unreadable_clock_keeps_its_caught_origin(ledger, monkeypatch):
+    run, _clock = ledger
+    run.open()
+
+    def unreadable():
+        raise OSError("private clock failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(request_budget, "time", SimpleNamespace(monotonic=unreadable))
+        with pytest.raises(RequestPolicyError) as refused:
+            run.check_wait(0)
+    assert refused.value.reason == "accounting"
+    detail = run.failure_detail()
+    assert detail is not None
+    assert (detail["origin"]["module"], detail["origin"]["function"]) == (
+        "request_budget",
+        "_clock",
+    )
+    assert "private" not in (run.directory / "failed.detail").read_text()
+    assert run.snapshot().failure == "accounting"

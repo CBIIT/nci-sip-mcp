@@ -3,6 +3,33 @@
 # #743: measured CI survivors, scoped technical equivalence under the same trial.
 # #759: six #750 survivors approved by the Advisor under the same trial.
 # #762: first-run equivalents approved by the Advisor under the trial.
+# #768: annotation-only SURVIVED at 086dd8a, run 47966991542; Advisor trial approval.
+- file: acceptance/src/nci_sip_acceptance/request_failure.py
+  qualname: FailureDetail
+  operator: string:key-mode-setting
+  site: /body/5/annotation/0/slice/0/slice/0
+  context: c517fbfb6b68b5e5dc7ac5962f50d4641e8bfbd101206a3c562aaec36492f98b
+  original: 8883d2e87780784b8af9e332a77c6aab021004aa7541b5ae792fbb0d0c22cd51
+  mutated: 1e784047083669e3322436ca3b97191c8e7b50e3a894fd01baadeaa94d909cba
+  reason: >-
+    Reviewed runtime-equivalent SURVIVED in 47966991542. This changes only the
+    Literal annotation for lock_holder_scope; application-created and validated JSON
+    still uses process. FailureDetail has no supported runtime annotation consumer.
+    Preserve the correct production annotation. Reconsider if annotations feed runtime
+    validation, serialization, SDK/schema generation or any supported reflection consumer.
+- file: acceptance/src/nci_sip_acceptance/request_failure.py
+  qualname: FailureDetail
+  operator: boolean:literal
+  site: /body/7/annotation/0/slice/0/slice/0
+  context: c517fbfb6b68b5e5dc7ac5962f50d4641e8bfbd101206a3c562aaec36492f98b
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    Reviewed runtime-equivalent SURVIVED in 47966991542. This changes only capture_error's
+    Literal annotation, not emitted or validated JSON. FailureDetail has no supported
+    runtime annotation consumer; static checking is separate from runtime equivalence.
+    Preserve the correct production annotation. Reconsider if annotations feed runtime
+    validation, serialization, SDK/schema generation or any supported reflection consumer.
 # #764: source-bound SURVIVED in 47936569527 at 6c9fff3; independent raw review.
 # Advisor trial approval: #764 comment 7498895611; 179 -> 189 entries.
 - file: src/nci_sip_mcp/server_permissions.py
@@ -1185,7 +1212,7 @@
   qualname: "ControlledRun._connection"
   operator: "boolean:literal"
   site: "/body/5/body/2/value/0/keywords/0/value/0"
-  context: "02e076df4747492f3603eee27cbc545de4e9f4f20e98a4d6d59ef0587c47b139"
+  context: "98489dfe2df9eabcfd250d032e9e03707dfd160a9ad6606c1dfc9a6ed6a10286"
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Conditional host equivalence: when SQLite is compiled with USE_URI, URI parsing already applies even with uri=False; native positive/missing-mode=rw controls are identical. Keep uri=True for portability: on a build where this flag matters, existing successful-run and missing-state controls kill this mutation. This is not a universal URI equivalence."

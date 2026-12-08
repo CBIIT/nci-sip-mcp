@@ -346,6 +346,8 @@ For `accounting`/`category: other`, `origin` identifies the module, function, so
 participant and process/thread; available numeric heartbeat values accompany it.
 For validated SQLite BUSY/LOCKED codes, `lock_holders` reports transactions observed in this
 process, with `lock_holder_scope: process` and `lock_holder_status: observed` or `unobserved`.
+Holder locations are the recorded acquisition sites of still-observed transactions, not live
+execution positions. Participant labels are sanitized when captured and when read back.
 These observations are not OS-wide lock attribution: an external holder, an unavailable
 observation or a transaction that has already ended may be unobserved. Capture performs no
 diagnostic SQLite queries or retries. `capture_error: true` marks failed refusal-time capture;

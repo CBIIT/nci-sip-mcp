@@ -377,9 +377,9 @@ class ControlledRun:
             try:
                 began = _clock()
                 remaining = self.started + self.authorization.limits.seconds - began
-            except RequestPolicyError:
+            except RequestPolicyError as error:
                 # Close admission, but allow identity-valid receipts without waiting.
-                self._mark_failed("accounting")
+                self._mark_failed("accounting", cause=error)
                 remaining = 0.0
             timeout = max(0, min(BUSY_SECONDS, remaining))
             connection = sqlite3.connect(
@@ -390,7 +390,7 @@ class ControlledRun:
                 with connection:
                     stage = "begin"
                     connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-                    begin_observation(observation)
+                    begin_observation(observation, self.participant)
                     stage = "identity"
                     self._identity(connection)
                     stage = "body"
@@ -480,7 +480,8 @@ class ControlledRun:
     ) -> None:
         # Latch the event and its diagnostic snapshot together; never check then assign.
         local_reason, local_event, detail = self._local_failure.setdefault(
-            "first", (reason, event, capture_detail(reason, cause, self.directory))
+            "first",
+            (reason, event, capture_detail(reason, cause, self.directory, self.participant)),
         )
         try:
             with (self.directory / "failed").open("x") as stream:
