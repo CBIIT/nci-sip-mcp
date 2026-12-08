@@ -103,6 +103,10 @@ def native_tree(monkeypatch, request):
             assert all(Path(path).resolve().is_relative_to(tree) for path in compiled)
             if "NATIVE_COVERAGE_CONTEXT" in env:
                 env["NATIVE_COVERAGE_CONTEXT"] = request.node.nodeid + "|run"
+            # Temporary #771 diagnostics: preserve pulse and transaction phases, not policy changes.
+            probe = Path(__file__).with_name("native_heartbeat_probe.py").read_text()
+            (tree / "acceptance/src/heartbeat_771_probe.py").write_text(probe)
+            (packages / "zz-heartbeat-771.pth").write_text("import heartbeat_771_probe\n")
             yield tree, python, env
 
 
@@ -143,6 +147,8 @@ def nested_diagnostic(tree, outcome):
     report = directory / "native-report.json"
     content = report.read_text()[-DIAGNOSTIC_TAIL:] if report.exists() else "absent"
     lines.append(f"native report tail: {content}")
+    for trace in sorted((directory / "heartbeat-771").glob("*.json")):
+        lines.append(f"heartbeat trace {trace.name}: {trace.read_text()}")
     return "\n".join(lines)
 
 

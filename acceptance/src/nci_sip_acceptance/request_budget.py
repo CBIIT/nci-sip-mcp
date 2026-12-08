@@ -595,7 +595,9 @@ class ControlledRun:
             enabled, _heartbeat = self._supervision(connection)
             if not enabled:
                 self._deny("authorization")
-            connection.execute("UPDATE supervision SET heartbeat=?", (_clock(),))
+            connection.execute(
+                "UPDATE supervision SET heartbeat=?", (_clock(),)
+            )  # Temporary #771 baseline selection.
 
     def require_supervision_owner(self) -> None:
         if not self._owner:
