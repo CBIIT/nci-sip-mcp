@@ -5,16 +5,17 @@ from unittest.mock import patch
 
 import httpx2
 import uvicorn
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from nci_sip_mcp.transport import run_http
+from nci_sip_mcp.transport import HTTPBoundary, run_http
 from test_server import ServerFixture
 
 
 class HTTPLaunchTest(ServerFixture):
-    def test_http_shutdown_has_the_documented_twenty_second_drain(self):
+    def test_http_launcher_keeps_explicit_privacy_and_shutdown_policy(self):
         configs = []
 
         def serve(app, **options):
@@ -27,10 +28,30 @@ class HTTPLaunchTest(ServerFixture):
                 configs[0].host,
                 configs[0].port,
                 configs[0].proxy_headers,
+                configs[0].access_log,
                 configs[0].timeout_graceful_shutdown,
             ),
-            ("127.0.0.1", 8000, False, 20),
+            ("127.0.0.1", 8000, False, False, 20),
         )
+
+    def test_default_http_boundary_preserves_a_public_response(self):
+        async def reply(request):
+            return JSONResponse({"public": True}, headers={"Cache-Control": "public"})
+
+        async def scenario():
+            app = HTTPBoundary(
+                Starlette(routes=[Route("/public", reply)]),
+                TransportSecuritySettings(allowed_hosts=["127.0.0.1:8000"]),
+            )
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app), base_url="http://127.0.0.1:8000"
+            ) as client:
+                return await client.get("/public")
+
+        response = asyncio.run(scenario())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"public": True})
+        self.assertEqual(response.headers.get_list("cache-control"), ["public"])
 
     def test_forwarded_headers_do_not_rewrite_client_identity_or_scheme(self):
         async def identity(request):

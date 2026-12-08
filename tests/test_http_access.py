@@ -179,6 +179,7 @@ class OAuthDiscoveryTest(GovernedFixture):
         )
         configured = [(*case, ["mcp", "records:read"]) for case in cases]
         configured.append((401, challenge, challenge, []))
+        configured.append((401, challenge, challenge, None))
         for status, original, expected, scopes in configured:
             policy = self.policy()
             policy.bundle.auth.required_scopes = scopes
