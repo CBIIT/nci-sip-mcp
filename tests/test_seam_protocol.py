@@ -15,6 +15,33 @@ from test_server import ServerFixture
 
 @patch("nci_sip_mcp.server.configure_logging")
 class SeamProtocolTest(ServerFixture):
+    def test_graph_derived_elements_keep_a_name_only_for_one_distinct_label(self, _):
+        # Given graph label aggregates, both MCP routes preserve only an unambiguous label.
+        self.context.ssis = FakeSSIS(self.settings)
+        cases = (
+            ([" Unique café \t"], {"publicId": "123", "longName": " Unique café \t"}),
+            (["Earlier", "Later"], {"publicId": "123"}),
+            (["Repeated", "Repeated"], {"publicId": "123", "longName": "Repeated"}),
+        )
+        for labels, expected in cases:
+            self.context.ssis.elements = [
+                element(123) | {"name": min(labels), "labelCount": str(len(set(labels)))}
+            ]
+            for tool in ("find_data_elements_for_concept", "ground_value"):
+                with self.subTest(labels=labels, tool=tool):
+                    result = self.session(
+                        lambda client, tool=tool: client.call_tool(
+                            tool, {"conceptCode": "C3262", "release": "26.06e"}
+                        )
+                    )
+                    self.assertFalse(result.is_error, result.content)
+                    (use,) = result.structured_content["dataElements"]
+                    self.assertEqual(use["dataElement"], expected)
+                    self.assertNotIn("version", use["dataElement"])
+                    self.assertEqual(
+                        use["provenance"]["upstream"]["graphs"], self.context.ssis.graphs
+                    )
+
     def test_bound_value_without_a_crdc_field_name_is_an_upstream_error(self, _):
         # Given a valid value before an unnamed bound value, neither route returns partial content.
         self.context.ssis = FakeSSIS(self.settings)
