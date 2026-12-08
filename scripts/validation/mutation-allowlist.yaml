@@ -129,6 +129,33 @@
     Renaming it consistently preserves first-owner binding and full-principal checks.
     Reconsider if the key gains another writer or reader, becomes a public constant,
     or session state is shared, persisted or reused across code versions/processes.
+# #763: two producer-projection equivalents under the trial.
+- file: src/nci_sip_mcp/permissions.py
+  qualname: _selected_dependencies
+  operator: boolean:drop:0
+  site: /body/2/test/0
+  context: c93bcc6903b3c073b5e62efca050b75c48fa4d7b6f89e3d7a5d3afd3e608837e
+  original: 8e7d946df79fd4b0b903cf6e63cabe3d07db2c246f5f3546efa2b04de2ea0184
+  mutated: f3cbe9ed46915221091b338d0a4bb9815cfc4bce12b76786ff9dc8f22e9e595b
+  reason: >-
+    CI SURVIVED in 47932852784 through fixtures. Every require_operation caller builds
+    an operation-specific dict; only ground_value and resolve_stored_value supply commons.
+    Other callers omit it, so the remaining not-in predicate is false through the None
+    default. This does not depend on validation order. Reassess if another producer supplies
+    commons, raw arguments reach selection, or arbitrary operation/dict pairs become supported.
+- file: src/nci_sip_mcp/permissions.py
+  qualname: _selected_dependencies
+  operator: boolean:drop:0
+  site: /body/3/test/0
+  context: c93bcc6903b3c073b5e62efca050b75c48fa4d7b6f89e3d7a5d3afd3e608837e
+  original: 720dd20a45cb789184607edeb3a5c08affd30a21d98c6588159f925222a241cb
+  mutated: d382ae0972aafaf1c35a55e9a2173d9fed60b2e61da2568134cd6ec08eb43ded
+  reason: >-
+    CI SURVIVED in 47932852784 through fixtures. Every require_operation caller builds
+    an operation-specific dict; only harmonize_data_dictionary supplies columns. Other
+    callers omit it, so the remaining any expression is false over its empty-list default.
+    This does not depend on validation order. Reassess if another producer supplies columns,
+    raw arguments reach selection, or arbitrary operation/dict pairs become supported.
 - file: src/nci_sip_mcp/http_auth.py
   qualname: HTTPAuthIntegration
   operator: boolean:literal
