@@ -1,12 +1,14 @@
 """The cross-domain wire schemas and adapters, exercised through real MCP sessions."""
 
 import asyncio
+import json
 from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 
-from fakes import NCIT, FakeSSIS, element, gdc_map, primary_element
+from fakes import NCIT, FakeSSIS, concept, element, gdc_map, primary_element
 from nci_sip_mcp.cli import build_parser
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
@@ -15,6 +17,85 @@ from test_server import ServerFixture
 
 @patch("nci_sip_mcp.server.configure_logging")
 class SeamProtocolTest(ServerFixture):
+    def test_recorded_crosswalk_components_return_the_complete_binding(self, _):
+        """Recorded component queries retain the full upstream binding; prefixes do not match."""
+        path = Path(__file__).parents[1] / "acceptance/fixtures/recorded/cadsr/crdc-list.json"
+        rows = json.loads(path.read_text())["response"]["body"]["CRDCDataElements"]
+        cases = [
+            ("C15388", {("Infusion Nurse", "C15388:C20821")}),
+            ("C20821", {("Nurse", "C20821"), ("Infusion Nurse", "C15388:C20821")}),
+            ("C20832", {("Clinical Nurse Specialist", "C20832")}),
+            ("C1538", set()),
+        ]
+
+        async def calls(client):
+            return [
+                await client.call_tool(
+                    "resolve_stored_value",
+                    {
+                        "conceptCode": code,
+                        "commons": "Pediatric Cancer",
+                        "dataElementId": "2201713",
+                        "release": "26.06e",
+                    },
+                )
+                for code, _expected in cases
+            ]
+
+        with patch.object(self.context.cadsr, "get_crdc_list", return_value=rows):
+            responses = self.session(calls)
+        for (code, expected), response in zip(cases, responses, strict=True):
+            with self.subTest(code=code):
+                self.assertFalse(response.is_error, response.content)
+                data = response.structured_content
+                self.assertEqual(
+                    {(value["value"], value.get("conceptCode")) for value in data["storedValues"]},
+                    expected,
+                )
+                self.assertEqual(data["evidence"]["coverage"], len(expected))
+
+    def test_unpinned_grounding_keeps_complete_crosswalk_bindings_beside_graph_provenance(self, _):
+        path = Path(__file__).parents[1] / "acceptance/fixtures/recorded/cadsr/crdc-list.json"
+        rows = json.loads(path.read_text())["response"]["body"]["CRDCDataElements"]
+        with (
+            patch.object(self.context.cadsr, "get_crdc_list", return_value=rows),
+            patch.dict(self.evs.concepts, {"C20821": concept("C20821", active=True)}),
+        ):
+            for graph_version in ("26.05d", None):
+                self.context.ssis = FakeSSIS(self.settings)
+                self.context.ssis.elements = [element(123)]
+                self.context.ssis.graphs[0].pop("version")
+                if graph_version is not None:
+                    self.context.ssis.graphs[0]["version"] = graph_version
+                with self.subTest(graph_version=graph_version):
+                    result = self.session(
+                        lambda client: client.call_tool(
+                            "ground_value", {"conceptCode": "C20821", "commons": "Pediatric Cancer"}
+                        )
+                    )
+                    self.assertFalse(result.is_error, result.content)
+                    data = result.structured_content
+                    self.assertEqual(
+                        data["concept"]["provenance"]["release"]["identifier"], "26.06e"
+                    )
+                    self.assertEqual(
+                        {(row["value"], row["conceptCode"]) for row in data["storedValues"]},
+                        {("Nurse", "C20821"), ("Infusion Nurse", "C15388:C20821")},
+                    )
+                    self.assertEqual(
+                        {
+                            row["provenance"]["release"]["identifier"]
+                            for row in data["storedValues"]
+                        },
+                        {"26.06e"},
+                    )
+                    graph_origins = [data["provenance"], data["dataElements"][0]["provenance"]]
+                    for provenance in graph_origins:
+                        if graph_version is None:
+                            self.assertNotIn("release", provenance)
+                        else:
+                            self.assertEqual(provenance["release"]["identifier"], graph_version)
+
     def test_graph_derived_elements_keep_a_name_only_for_one_distinct_label(self, _):
         # Given graph label aggregates, both MCP routes preserve only an unambiguous label.
         self.context.ssis = FakeSSIS(self.settings)
@@ -485,6 +566,7 @@ class CrossDomainRecordSchemaTest(ServerFixture):
             )
         self.assertEqual(data["confidence"], "asserted")
         self.assertEqual(data["storedValues"][0]["source"]["version"], "26.06e")
+        self.assertNotIn("conceptCode", data["storedValues"][0])
         self.assertEqual(data["evidence"]["sources"], [data["storedValues"][0]["source"]])
         self.rejects_missing(
             validator,
@@ -517,9 +599,21 @@ class CrossDomainRecordSchemaTest(ServerFixture):
             )
         self.assertEqual(data["confidence"], "asserted")
         self.assertEqual(data["storedValues"][0]["source"]["crosswalk"], "CRDC")
+        self.assertEqual(data["storedValues"][0].get("conceptCode"), "C3262")
         self.assertEqual(data["evidence"]["sources"], [data["storedValues"][0]["source"]])
-        self.rejects_missing(validator, data, [("storedValues", 0, "source", "crosswalk")])
-        self.rejects_types(validator, data, [(("storedValues", 0, "source", "crosswalk"), 7)])
+        self.rejects_missing(
+            validator,
+            data,
+            [("storedValues", 0, "source", "crosswalk"), ("storedValues", 0, "conceptCode")],
+        )
+        self.rejects_types(
+            validator,
+            data,
+            [
+                (("storedValues", 0, "source", "crosswalk"), 7),
+                (("storedValues", 0, "conceptCode"), 7),
+            ],
+        )
 
     def test_cross_domain_terminology_input_is_advertised_as_ncit_only(self, _):
         listing = self.session(lambda client: client.list_tools())

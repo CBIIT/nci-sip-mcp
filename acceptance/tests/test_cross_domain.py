@@ -549,8 +549,7 @@ def test_a_gdc_value_resolves_through_the_mapset_its_source_names(tools, pinned,
 
 
 def _bound(crosswalk, commons, code):
-    """The values of the crosswalk's data elements a commons uses that stand for `code`, each
-    with its data element's CRDC name, public id and version."""
+    """Values whose complete code components include `code`, retaining each full binding."""
 
     return {
         (
@@ -558,6 +557,7 @@ def _bound(crosswalk, commons, code):
             element["CRDC Name"],
             element["CDE Public ID"],
             element["Version"],
+            value["Concept Code"],
         )
         for element in crosswalk
         if commons in _users(element)
@@ -575,7 +575,13 @@ def _users(element):
 
 def _crosswalked(value):
     element = value["source"]["dataElement"]
-    return value["value"], value["field"], element["publicId"], element["version"]
+    return (
+        value["value"],
+        value["field"],
+        element["publicId"],
+        element["version"],
+        value.get("conceptCode"),
+    )
 
 
 @pytest.mark.tool(STORED)
@@ -596,6 +602,44 @@ def test_another_commons_value_resolves_through_the_crdc_crosswalk(tools, pinned
     assert all(value["source"] in evidence["sources"] for value in stored)
     assert (content["confidence"], evidence["valueLevelBinding"]) == ("asserted", True)
     assert evidence["coverage"] == len(stored)
+
+
+@pytest.mark.tool(STORED)
+@pytest.mark.requirement("resolve_stored_value-2")
+@pytest.mark.parametrize("code", ["C15388", "C20821"])
+def test_crosswalk_component_matches_keep_the_complete_upstream_code(tools, pinned, recorded, code):
+    crosswalk = recorded(CROSSWALK)["response"]["body"]["CRDCDataElements"]
+    expected = _bound(crosswalk, "Pediatric Cancer", code)
+    assert ("Infusion Nurse", "Person Role Type", "2201713", "2", "C15388:C20821") in expected
+    content = _ok(
+        tools.call(
+            STORED,
+            {"conceptCode": code, "commons": "Pediatric Cancer", "release": pinned["release"]},
+        )
+    )
+    assert set(map(_crosswalked, content["storedValues"])) == expected
+    assert content["evidence"]["coverage"] == len(content["storedValues"])
+
+
+@pytest.mark.tool(STORED)
+@pytest.mark.requirement("resolve_stored_value-2")
+def test_a_substring_of_a_crosswalk_component_is_not_a_match(tools, pinned):
+    content = _ok(
+        tools.call(
+            STORED,
+            {
+                "conceptCode": "C1538",
+                "commons": "Pediatric Cancer",
+                "dataElementId": "2201713",
+                "release": pinned["release"],
+            },
+        )
+    )
+    assert (content["storedValues"], content["confidence"], content["evidence"]["coverage"]) == (
+        [],
+        "none",
+        0,
+    )
 
 
 @pytest.mark.tool(STORED)
