@@ -38,12 +38,6 @@ from nci_sip_acceptance.request_authorization import (
     RequestGrant,
     RunDescriptor,
 )
-from nci_sip_acceptance.request_budget import (
-    BUSY_SECONDS,
-    AttemptLease,
-    ControlledRun,
-    LedgerSnapshot,
-)
 from nci_sip_acceptance.request_summary import project, publish
 from nci_sip_mcp.http_client import RequestPolicyError, _Attempt, _TransportStart
 
@@ -64,7 +58,7 @@ from nci_sip_mcp.request_policy import Exchange
 http_client._OPENER = build_opener(ProxyHandler({}), http_client._RefuseRedirects())
 settings = json.loads(Path(sys.argv[1]).read_text())
 sys.stdin.readline()  # The parent authorizes the participant before releasing its child.
-import nci_sip_acceptance.request_budget as module
+import nci_sip_acceptance.request_budget as request_budget_module
 from nci_sip_mcp.traffic_identity import product_user_agent
 
 class ActorPolicy:
@@ -104,16 +98,17 @@ class ActorPolicy:
 
 try:
     body = settings.get("body")
-    grant = module.RequestGrant(
+    grant = request_budget_module.RequestGrant(
         "GET", settings["url"],
         tuple(tuple(row) for row in settings.get("headers", (("accept", "application/json"),))),
         body.encode() if body is not None else None,
     )
-    authorization = module.Authorization(
-        (grant,), module.Limits(**settings["limits"]), settings.get("policy", "a" * 64)
+    authorization = request_budget_module.Authorization(
+        (grant,), request_budget_module.Limits(**settings["limits"]),
+        settings.get("policy", "a" * 64)
     )
-    run = module.ControlledRun.attach(
-        module.RunDescriptor.from_record(settings["descriptor"]), authorization,
+    run = request_budget_module.ControlledRun.attach(
+        request_budget_module.RunDescriptor.from_record(settings["descriptor"]), authorization,
         participant=settings["participant"],
     )
 except RequestPolicyError as error:
@@ -154,7 +149,7 @@ EXPECTED_REFUSALS = 2
 def run_context(base, directory, limits):
     grant = RequestGrant("GET", base + "/api/v1/version", (("accept", "application/json"),))
     authorization = Authorization((grant,), Limits(**limits), "a" * 64)
-    run = ControlledRun.create(authorization, directory / "runs")
+    run = request_budget_module.ControlledRun.create(authorization, directory / "runs")
     try:
         run.open()
         yield run
@@ -322,9 +317,7 @@ def test_attached_child_changed_authorization_has_zero_contacts(tmp_path, change
 HELD_ACTOR = """import json, sys
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
-from nci_sip_acceptance.request_budget import (
-    Authorization, ControlledRun, Limits, RequestGrant, RunDescriptor,
-)
+import nci_sip_acceptance.request_budget as request_budget_module
 from nci_sip_mcp.http_client import _Attempt, _TransportStart
 from nci_sip_mcp.http_client import RequestPolicyError
 
@@ -332,10 +325,14 @@ settings = json.loads(Path(sys.argv[1]).read_text())
 sys.stdin.readline()
 reason = None
 try:
-    grant = RequestGrant("GET", settings["url"], ())
-    authorization = Authorization((grant,), Limits(**settings["limits"]), "a" * 64)
-    run = ControlledRun.attach(RunDescriptor.from_record(settings["descriptor"]), authorization,
-                               participant=settings["participant"])
+    grant = request_budget_module.RequestGrant("GET", settings["url"], ())
+    authorization = request_budget_module.Authorization(
+        (grant,), request_budget_module.Limits(**settings["limits"]), "a" * 64
+    )
+    run = request_budget_module.ControlledRun.attach(
+        request_budget_module.RunDescriptor.from_record(settings["descriptor"]), authorization,
+        participant=settings["participant"]
+    )
     with run.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
         # This raw accounting caller declares transport entry; it is not the production provider.
         lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
@@ -368,7 +365,7 @@ def tiny_run(tmp_path, **overrides):
     limits.update(overrides)
     with FixtureServer(fixtures) as upstream:
         grant = RequestGrant("GET", upstream.base_url("evs") + "/owned", ())
-        run = ControlledRun.create(
+        run = request_budget_module.ControlledRun.create(
             Authorization((grant,), Limits(**limits), "a" * 64), tmp_path / "runs"
         )
         try:
@@ -435,7 +432,7 @@ def test_snapshot_reads_committed_counters_without_reserving_a_writer(tmp_path):
                     observed = error
             finally:
                 writer.rollback()
-        assert isinstance(observed, LedgerSnapshot), observed
+        assert isinstance(observed, request_budget_module.LedgerSnapshot), observed
         assert (
             observed.state,
             observed.logical,
@@ -748,13 +745,15 @@ def assert_ledger_refusal(operation, *, reason, grouped):
 def test_explicit_attachment_and_receipt_snapshot(tmp_path):
     grant = RequestGrant("GET", "http://127.0.0.1:9/owned", ())
     authorization = Authorization((grant,), Limits(), "a" * 64)
-    run = ControlledRun.create(authorization, tmp_path)
+    run = request_budget_module.ControlledRun.create(authorization, tmp_path)
     try:
         assert run.snapshot().state == "created"
         run.open()
         run.authorize_participant("local-worker")
         descriptor = RunDescriptor.from_record(run.descriptor.to_record())
-        attached = ControlledRun.attach(descriptor, authorization, participant="local-worker")
+        attached = request_budget_module.ControlledRun.attach(
+            descriptor, authorization, participant="local-worker"
+        )
         with attached.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
             lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             assert lease.read(lambda maximum: b"known"[:maximum], 6) == b"known"
@@ -808,7 +807,9 @@ def test_snapshot_rejects_incoherent_ledger_values(tmp_path, query, value):
     limits = Limits(
         logical=2, attempts=3, per_logical=2, concurrent=1, response_bytes=5, total_bytes=12
     )
-    run = ControlledRun.create(Authorization((grant,), limits, "a" * 64), tmp_path)
+    run = request_budget_module.ControlledRun.create(
+        Authorization((grant,), limits, "a" * 64), tmp_path
+    )
     try:
         run.open()
         if query is None:
@@ -851,7 +852,9 @@ def retirement_run(
         response_bytes=response_bytes,
         total_bytes=total_bytes,
     )
-    run = ControlledRun.create(Authorization((grant,), limits, "a" * 64), tmp_path)
+    run = request_budget_module.ControlledRun.create(
+        Authorization((grant,), limits, "a" * 64), tmp_path
+    )
     try:
         if opened:
             run.open()
@@ -894,7 +897,9 @@ def test_release_is_identity_checked_and_idempotent(tmp_path, closed):
 def test_retired_release_checks_authority(tmp_path, change):
     with retirement_run(tmp_path) as (run, grant):
         run.authorize_participant("other")
-        other = ControlledRun.attach(run.descriptor, run.authorization, participant="other")
+        other = request_budget_module.ControlledRun.attach(
+            run.descriptor, run.authorization, participant="other"
+        )
         retired = retired_lease(run, grant)
         with run.logical(grant) as logical, logical.attempt(response_limit=5):
             run.close()
@@ -911,9 +916,9 @@ def test_retired_release_checks_authority(tmp_path, change):
             elif change == "participant":
                 run.participant = "unregistered"
             elif change == "unknown":
-                target = AttemptLease(run, "0" * 32)
+                target = request_budget_module.AttemptLease(run, "0" * 32)
             else:
-                target = AttemptLease(other, retired.lease_id)
+                target = request_budget_module.AttemptLease(other, retired.lease_id)
             try:
                 observed = refusal(target.release)
             finally:
@@ -985,14 +990,18 @@ def test_run_boundaries_refuse_shapes_before_field_use(tmp_path, boundary, kind)
     with retirement_run(tmp_path) as (run, _):
         run.authorize_participant("worker")
         calls = {
-            "create": lambda: ControlledRun.create(value, tmp_path / "rejected"),
-            "attach_authority": lambda: ControlledRun.attach(
+            "create": lambda: request_budget_module.ControlledRun.create(
+                value, tmp_path / "rejected"
+            ),
+            "attach_authority": lambda: request_budget_module.ControlledRun.attach(
                 run.descriptor, value, participant="worker"
             ),
-            "attach_descriptor": lambda: ControlledRun.attach(
+            "attach_descriptor": lambda: request_budget_module.ControlledRun.attach(
                 value, run.authorization, participant="worker"
             ),
-            "directory": lambda: ControlledRun.create(run.authorization, value),
+            "directory": lambda: request_budget_module.ControlledRun.create(
+                run.authorization, value
+            ),
         }
         observed = refusal(calls[boundary])
         assert reads == []
@@ -1008,11 +1017,13 @@ def test_run_boundaries_refuse_extended_records(tmp_path, boundary):
             **{field.name: getattr(value, field.name) for field in fields(value)}
         )
         calls = {
-            "create": lambda: ControlledRun.create(extended, tmp_path / "rejected"),
-            "attach_authority": lambda: ControlledRun.attach(
+            "create": lambda: request_budget_module.ControlledRun.create(
+                extended, tmp_path / "rejected"
+            ),
+            "attach_authority": lambda: request_budget_module.ControlledRun.attach(
                 run.descriptor, extended, participant="worker"
             ),
-            "attach_descriptor": lambda: ControlledRun.attach(
+            "attach_descriptor": lambda: request_budget_module.ControlledRun.attach(
                 extended, run.authorization, participant="worker"
             ),
         }
@@ -1039,7 +1050,9 @@ def test_run_boundaries_refuse_extended_records(tmp_path, boundary):
 def test_invalid_monotonic_clock_is_terminal(tmp_path, monkeypatch, operation, clock):
     with retirement_run(tmp_path) as (run, _):
         calls = {
-            "create": lambda: ControlledRun.create(run.authorization, tmp_path / "invalid-clock"),
+            "create": lambda: request_budget_module.ControlledRun.create(
+                run.authorization, tmp_path / "invalid-clock"
+            ),
             "wait": lambda: run.check_wait(0),
         }
 
@@ -1067,7 +1080,11 @@ def test_unrepresentable_run_deadline_is_terminal(tmp_path, monkeypatch):
             patch.setattr(
                 "nci_sip_acceptance.request_budget.time", SimpleNamespace(monotonic=lambda: 1e308)
             )
-            observed = refusal(lambda: ControlledRun.create(authority, tmp_path / "overflow-clock"))
+            observed = refusal(
+                lambda: request_budget_module.ControlledRun.create(
+                    authority, tmp_path / "overflow-clock"
+                )
+            )
         assert observed == (RequestPolicyError, "Controlled upstream request refused.", None)
 
 
@@ -1077,7 +1094,9 @@ def test_finite_monotonic_origins_are_supported(tmp_path, monkeypatch, clock):
         patch.setattr(
             "nci_sip_acceptance.request_budget.time", SimpleNamespace(monotonic=lambda: clock)
         )
-        run = ControlledRun.create(parent.authorization, tmp_path / "finite-clock")
+        run = request_budget_module.ControlledRun.create(
+            parent.authorization, tmp_path / "finite-clock"
+        )
         try:
             run.open()
             run.check_wait(0)
@@ -1147,7 +1166,9 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
         )
         run.open()
         run.authorize_participant("caller")
-        caller = ControlledRun.attach(run.descriptor, run.authorization, participant="caller")
+        caller = request_budget_module.ControlledRun.attach(
+            run.descriptor, run.authorization, participant="caller"
+        )
         errors = []
         with capture_outward_error(errors):
             clock[0] = 1003.0
@@ -1171,7 +1192,9 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
 def test_rejected_snapshot_closes_other_participant_admission(tmp_path, invalid):
     with retirement_run(tmp_path) as (run, grant):
         run.authorize_participant("other")
-        other = ControlledRun.attach(run.descriptor, run.authorization, participant="other")
+        other = request_budget_module.ControlledRun.attach(
+            run.descriptor, run.authorization, participant="other"
+        )
         if invalid:
             with (
                 closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection,
@@ -1274,7 +1297,9 @@ def test_attach_never_creates_missing_state(tmp_path, directory_exists):
             missing.mkdir()
         descriptor = replace(run.descriptor, directory=missing)
         assert refusal(
-            lambda: ControlledRun.attach(descriptor, run.authorization, participant="worker")
+            lambda: request_budget_module.ControlledRun.attach(
+                descriptor, run.authorization, participant="worker"
+            )
         ) == (RequestPolicyError, "Controlled upstream request refused.", None)
         assert not (missing / "ledger.sqlite").exists()
         assert not (missing / "key").exists()
@@ -1285,7 +1310,9 @@ def test_attach_never_creates_missing_state(tmp_path, directory_exists):
 def test_only_controller_can_change_run_lifecycle(tmp_path, operation):
     with retirement_run(tmp_path) as (run, _):
         run.authorize_participant("worker")
-        worker = ControlledRun.attach(run.descriptor, run.authorization, participant="worker")
+        worker = request_budget_module.ControlledRun.attach(
+            run.descriptor, run.authorization, participant="worker"
+        )
         if operation == "attach_closed":
             run.close()
         calls = {
@@ -1293,7 +1320,7 @@ def test_only_controller_can_change_run_lifecycle(tmp_path, operation):
             "register": lambda: worker.authorize_participant("unauthorized"),
             "close": worker.close,
             "reopen": run.open,
-            "attach_closed": lambda: ControlledRun.attach(
+            "attach_closed": lambda: request_budget_module.ControlledRun.attach(
                 run.descriptor, run.authorization, participant="worker"
             ),
         }
@@ -1446,7 +1473,7 @@ def test_every_ledger_operation_checks_identity(tmp_path, monkeypatch, change, o
             ),
             "read": lambda: lease.read(reader, 6),
             "receipt": lambda: lease.read(reader, 6),
-            "release": partial(AttemptLease.release, lease),
+            "release": partial(request_budget_module.AttemptLease.release, lease),
             "snapshot": run.snapshot,
         }
         assert_ledger_refusal(
@@ -1911,7 +1938,7 @@ def test_storage_boundaries_close_real_connections(
     authorization = Authorization((grant,), Limits(), "a" * 64)
     original_connect, connections, run = sqlite3.connect, [], None
     if boundary == "register":
-        run = ControlledRun.create(authorization, tmp_path)
+        run = request_budget_module.ControlledRun.create(authorization, tmp_path)
         run.open()
 
     def connect(*args, **kwargs):
@@ -1923,7 +1950,7 @@ def test_storage_boundaries_close_real_connections(
 
     def invoke_boundary():
         if boundary == "create":
-            return ControlledRun.create(authorization, tmp_path)
+            return request_budget_module.ControlledRun.create(authorization, tmp_path)
         run.authorize_participant("worker")
         return run
 
@@ -1957,7 +1984,10 @@ def test_participant_boundary_refuses_unsupported_identity(tmp_path, participant
     with retirement_run(tmp_path) as (run, _):
         action = (
             partial(
-                ControlledRun.attach, run.descriptor, run.authorization, participant=participant
+                request_budget_module.ControlledRun.attach,
+                run.descriptor,
+                run.authorization,
+                participant=participant,
             )
             if operation == "attach"
             else partial(run.authorize_participant, participant)
@@ -1988,7 +2018,9 @@ def test_create_refuses_unavailable_parent_storage(tmp_path):
     with retirement_run(tmp_path) as (run, _):
         blocked = tmp_path / "not-a-directory"
         blocked.write_text("owned synthetic obstruction")
-        assert refusal(partial(ControlledRun.create, run.authorization, blocked)) == (
+        assert refusal(
+            partial(request_budget_module.ControlledRun.create, run.authorization, blocked)
+        ) == (
             RequestPolicyError,
             "Controlled upstream request refused.",
             None,
@@ -2351,7 +2383,9 @@ def test_failed_creator_cannot_reopen_when_the_clock_also_fails(tmp_path, monkey
 def test_worker_open_refuses_as_closed_before_reading_a_broken_marker(tmp_path):
     with retirement_run(tmp_path) as (run, _):
         run.authorize_participant("worker")
-        worker = ControlledRun.attach(run.descriptor, run.authorization, participant="worker")
+        worker = request_budget_module.ControlledRun.attach(
+            run.descriptor, run.authorization, participant="worker"
+        )
         marker = run.directory / "failed"
         marker.mkdir()
         try:
@@ -2550,7 +2584,9 @@ def test_old_entry_schema_refuses_attachment_without_migration(tmp_path):
                 storage.execute("ALTER TABLE leases DROP COLUMN entry_pending")
             try:
                 with pytest.raises(RequestPolicyError) as refused:
-                    ControlledRun.attach(run.descriptor, run.authorization, participant="worker")
+                    request_budget_module.ControlledRun.attach(
+                        run.descriptor, run.authorization, participant="worker"
+                    )
                 assert (refused.value.reason, str(refused.value), refused.value.__cause__) == (
                     "accounting",
                     "Controlled upstream request refused.",
@@ -2831,7 +2867,7 @@ def test_body_sql_error_records_the_body_stage_and_the_calling_method(tmp_path, 
                 {
                     "stage": "body",
                     "write": True,
-                    "timeout_s": BUSY_SECONDS,
+                    "timeout_s": request_budget_module.BUSY_SECONDS,
                     "elapsed_with_closure_s": second - first,
                     "caught": {"category": "sqlite"},
                     "raised_in": "logical",
@@ -2902,7 +2938,7 @@ def test_effective_timeout_and_elapsed_come_from_the_run_clock(tmp_path, monkeyp
         kept = immediate(run)["records"]
         assert len(kept) == 1, kept
         record = kept[0]
-        assert record["timeout_s"] == max(0, min(BUSY_SECONDS, left))
+        assert record["timeout_s"] == max(0, min(request_budget_module.BUSY_SECONDS, left))
         assert record["elapsed_with_closure_s"] == second - first
 
 
