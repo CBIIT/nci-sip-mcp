@@ -11,6 +11,7 @@ TESTS_AND_TEMPLATES = (
     "tests/*",
     ".github/ISSUE_TEMPLATE/*",
     ".github/PULL_REQUEST_TEMPLATE*",
+    ".github/pull_request_template.md",
 )
 # Acceptance self-tests are archived into Admin; AGENTS is a checked site link.
 # README feeds installed wheel metadata, so it is deliberately absent from both lists.
