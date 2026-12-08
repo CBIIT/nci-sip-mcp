@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NoReturn, NotRequired, Self, TypedDict, get_args
 
+from nci_sip_acceptance import request_failure
 from nci_sip_acceptance.request_authorization import (
     MAX_COUNTER,
     Authorization,
@@ -24,6 +25,19 @@ from nci_sip_acceptance.request_authorization import (
     ReleaseTarget,
     RequestGrant,
     RunDescriptor,
+)
+from nci_sip_acceptance.request_failure import (
+    FailureDetail,
+    ObservationToken,
+    begin_observation,
+    capture_detail,
+    end_observation,
+)
+from nci_sip_acceptance.request_failure import (
+    failure_detail as _failure_detail,
+)
+from nci_sip_acceptance.request_failure import (
+    validated_detail as _validated_detail,
 )
 from nci_sip_acceptance.request_summary import read_summary
 from nci_sip_mcp.errors import RequestPolicyError
@@ -48,42 +62,8 @@ LEDGER_VERSION = 2
 STALE_SECONDS = 2.0
 STATES: dict[str, LedgerState] = {value: value for value in get_args(LedgerState.__value__)}
 REASONS: dict[str, PolicyReason] = {value: value for value in get_args(PolicyReason.__value__)}
-
-
-# The only SQLite error codes a failure detail may name; any other code is recorded as absent.
-SQLITE_NAMES = {
-    5: "SQLITE_BUSY",
-    261: "SQLITE_BUSY_RECOVERY",
-    517: "SQLITE_BUSY_SNAPSHOT",
-    773: "SQLITE_BUSY_TIMEOUT",
-    6: "SQLITE_LOCKED",
-    262: "SQLITE_LOCKED_SHAREDCACHE",
-    518: "SQLITE_LOCKED_VTAB",
-    10: "SQLITE_IOERR",
-    14: "SQLITE_CANTOPEN",
-    11: "SQLITE_CORRUPT",
-    26: "SQLITE_NOTADB",
-    8: "SQLITE_READONLY",
-    13: "SQLITE_FULL",
-    7: "SQLITE_NOMEM",
-}
-
-
-class FailureDetail(TypedDict):
-    category: Literal["sqlite", "other"]
-    sqlite_errorcode: NotRequired[int]
-    sqlite_errorname: NotRequired[str]
-
-
-def _failure_detail(cause: BaseException | None) -> FailureDetail:
-    detail: FailureDetail = {"category": "other"}
-    if isinstance(cause, sqlite3.Error):
-        detail["category"] = "sqlite"
-        code = getattr(cause, "sqlite_errorcode", None)
-        name = getattr(cause, "sqlite_errorname", None)
-        if type(code) is int and code in SQLITE_NAMES and SQLITE_NAMES[code] == name:
-            detail["sqlite_errorcode"], detail["sqlite_errorname"] = code, SQLITE_NAMES[code]
-    return detail
+# Preserve the existing vocabulary export; request_failure owns the one table.
+SQLITE_NAMES = request_failure.SQLITE_NAMES
 
 
 # Where a connection refusal was caught: before `sqlite3.connect`, before BEGIN, inside the
@@ -117,7 +97,7 @@ class ImmediateRefusals(TypedDict):
     dropped: int
 
 
-_MODULE_FILE = _failure_detail.__code__.co_filename
+_MODULE_FILE = __file__
 
 
 def _raised_in(error: BaseException) -> str | None:
@@ -135,22 +115,6 @@ def _stage_of(stage: Stage, error: BaseException) -> Stage:
     if stage == "body" and isinstance(error, sqlite3.Error | OSError) and error.__context__:
         return "unknown"
     return stage
-
-
-def _validated_detail(value: object) -> FailureDetail | None:
-    if not isinstance(value, dict):
-        return None
-    candidate: FailureDetail
-    if value.get("category") == "other":
-        candidate = {"category": "other"}
-    elif value.get("category") == "sqlite":
-        candidate = {"category": "sqlite"}
-        code = value.get("sqlite_errorcode")
-        if type(code) is int and code in SQLITE_NAMES:
-            candidate["sqlite_errorcode"], candidate["sqlite_errorname"] = code, SQLITE_NAMES[code]
-    else:
-        return None
-    return candidate if value == candidate else None
 
 
 def _clock() -> float:
@@ -215,7 +179,7 @@ class ControlledRun:
             raise RequestPolicyError("accounting") from None
         self._owner = False
         self._local_failure: dict[
-            str, tuple[PolicyReason, BaseException | None, BaseException | None]
+            str, tuple[PolicyReason, BaseException | None, FailureDetail]
         ] = {}
         self._marker_failure: BaseException | None = None
         self._refusals: list[ImmediateRefusal] = []
@@ -405,6 +369,7 @@ class ControlledRun:
     @contextmanager
     def _connection(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
         connection = None
+        observation: ObservationToken = (self.directory, object())
         stage: Stage = "connect"
         began: float | None = None
         timeout: float | None = None
@@ -421,14 +386,18 @@ class ControlledRun:
                 (self.directory / "ledger.sqlite").as_uri() + "?mode=rw", uri=True, timeout=timeout
             )
             connection.row_factory = sqlite3.Row
-            with connection:
-                stage = "begin"
-                connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-                stage = "identity"
-                self._identity(connection)
-                stage = "body"
-                yield connection
-                stage = "transaction-exit"
+            try:
+                with connection:
+                    stage = "begin"
+                    connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                    begin_observation(observation)
+                    stage = "identity"
+                    self._identity(connection)
+                    stage = "body"
+                    yield connection
+                    stage = "transaction-exit"
+            finally:
+                end_observation(observation)
         except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError) as error:
             self._refuse_connection(error, stage, write, timeout, began)
         finally:
@@ -509,15 +478,15 @@ class ControlledRun:
         event: BaseException | None = None,
         cause: BaseException | None = None,
     ) -> None:
-        # One built-in string key atomically latches the immutable triple; never check then assign.
-        local_reason, local_event, local_cause = self._local_failure.setdefault(
-            "first", (reason, event, cause)
+        # Latch the event and its diagnostic snapshot together; never check then assign.
+        local_reason, local_event, detail = self._local_failure.setdefault(
+            "first", (reason, event, capture_detail(reason, cause, self.directory))
         )
         try:
             with (self.directory / "failed").open("x") as stream:
                 self._marker_failure = local_event
                 stream.write(local_reason)
-            self._write_detail(local_cause)
+            self._write_detail(detail)
         except FileExistsError:
             # An existing marker already closes admission; do not replace it.
             pass
@@ -525,12 +494,12 @@ class ControlledRun:
             # This participant still refuses; inability to publish never authorizes traffic.
             raise RequestPolicyError("accounting") from None
 
-    def _write_detail(self, cause: BaseException | None) -> None:
+    def _write_detail(self, detail: FailureDetail) -> None:
         # Diagnostic only, never read on a fail-closed path and never replacing the reason:
-        # a closed category and a validated SQLite code, no message, class name or path.
-        detail = json.dumps(_failure_detail(cause))
+        # Closed own-code observations only; no message, exception class name or private path.
+        encoded = json.dumps(detail)
         with suppress(OSError), (self.directory / "failed.detail").open("x") as stream:
-            stream.write(detail)
+            stream.write(encoded)
 
     def _deny(self, reason: PolicyReason, *, cause: BaseException | None = None) -> NoReturn:
         error = RequestPolicyError(reason)
@@ -545,7 +514,11 @@ class ControlledRun:
             return None
 
     def _count(self, value: object) -> int:
-        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= MAX_COUNTER:
+        if (
+            not isinstance(value, int)  # Keep a distinct refusal origin for malformed storage.
+            or isinstance(value, bool)
+            or not 0 <= value <= MAX_COUNTER
+        ):
             self._deny("accounting")
         return value
 
@@ -556,7 +529,7 @@ class ControlledRun:
         try:
             text = (self.directory / "failed").read_text()
         except FileNotFoundError:
-            reason, event, _ = self._local_failure.get("first", (None, None, None))
+            reason, event, _detail = self._local_failure.get("first", (None, None, None))
             return reason, event
         if text not in REASONS:
             self._deny("accounting")
@@ -590,7 +563,10 @@ class ControlledRun:
             if heartbeat is not None:
                 self._deny("accounting")
             return None
-        if type(heartbeat) is not float or not math.isfinite(heartbeat):
+        if (
+            type(heartbeat) is not float  # A fallback TypeError has a different diagnostic origin.
+            or not math.isfinite(heartbeat)
+        ):
             self._deny("accounting")
         return heartbeat
 
@@ -850,7 +826,7 @@ class AttemptLease:
             (self.lease_id, self.run.participant),
         ).fetchone()
         if row is None:
-            self.run._deny("accounting")
+            self.run._deny("accounting")  # Preserve the missing-lease refusal origin.
         if row["retired"] not in (0, 1) or (row["retired"] and not allow_retired):
             self.run._deny("accounting")
         if row["entry_pending"] not in (0, 1):

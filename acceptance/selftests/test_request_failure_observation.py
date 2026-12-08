@@ -118,8 +118,18 @@ def test_refused_ledger(tmp_path):
     )
     result = pytester.runpytest_subprocess("-q", "-p", "no:cacheprovider", timeout=60)
     result.assert_outcomes(failed=1)
-    detail = {"category": "sqlite", "sqlite_errorcode": 5, "sqlite_errorname": "SQLITE_BUSY"}
-    assert f"ledger failure detail: {json.dumps(detail)}" in result.stdout.str()
+    detail = {
+        "category": "sqlite",
+        "sqlite_errorcode": 5,
+        "sqlite_errorname": "SQLITE_BUSY",
+        "lock_holders": [],
+        "lock_holder_scope": "process",
+        "lock_holder_status": "unobserved",
+    }
+    prefix = "ledger failure detail: "
+    notes = [line.split(prefix, 1)[1] for line in result.stdout.lines if prefix in line]
+    assert len(notes) == 1
+    assert json.loads(notes[0]) == detail
 
 
 def test_junit_keeps_initiating_record_after_teardown_failure(pytester):

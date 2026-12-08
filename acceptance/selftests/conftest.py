@@ -18,8 +18,6 @@ import pytest
 from nci_sip_acceptance.craft import Recorded, craft, release_session
 from nci_sip_acceptance.record import FIXTURES
 
-pytest_plugins = ["_ledger_probe"]
-
 # Independent literal expected origins shared by policy and native-report owners.
 REVIEWED_ORIGINS = {
     "evs": "https://api-evsrest.nci.nih.gov",

@@ -1150,38 +1150,18 @@
   reason: "Every returned snapshot satisfies pending_receipts <= active. Hence active == 0 implies pending == 0; dropping the pending conjunct cannot change a returned completion flag. Corrupt pending > active is refused by the independently tested cross-field bound."
 
 # Reviewer-approved #468 equivalence: issuecomment-6737964204; SURVIVED at 7b74cc0.
-- file: "acceptance/src/nci_sip_acceptance/request_budget.py"
-  qualname: "ControlledRun._count"
-  operator: "boolean:drop:0"
-  site: "/body/0/test/0"
-  context: "df5d570c77bff95d3edfe4b94336a193ce182974c91a64682fd93bbe4d6afc25"
-  original: "b48e4d23bcf9cfcf79bc64c4d1467db00c511b554b844b5ce6369f55fceb3366"
-  mutated: "906f2117e03fca4a6fee40cabca307bcaa1ae32060a23e227184601c37be8efd"
-  reason: "The owning inputs are STRICT SQLite INTEGER columns and count(*), with NULL rejected. SQLite yields int rather than Python bool; comparison TypeError for NULL is translated at the same connection boundary to the identical terminal accounting refusal. No public call accepts arbitrary _count inputs."
-
-# Reviewer-approved #468 equivalence: issuecomment-6737964204; SURVIVED at 7b74cc0.
 # Reviewed #507 rekey: issuecomment-6958389395; only the existing host-conditional URI site.
 # Reviewed #496 rekey: issuecomment-7105163280; except-clause change only; unchanged uri=True site and predicate.
 # Reviewed PR #631 rekey: issuecomment-7164568085; the same uri=True keyword moved by #630; rationale unchanged.
+# #768 rekey: transaction-observation lifecycle moved the same uri=True keyword; rationale unchanged.
 - file: "acceptance/src/nci_sip_acceptance/request_budget.py"
   qualname: "ControlledRun._connection"
   operator: "boolean:literal"
-  site: "/body/4/body/2/value/0/keywords/0/value/0"
-  context: "f3eee354200060fe85bfc36df66d9d87568523cb731b92a3467d6383a5a63aeb"
+  site: "/body/5/body/2/value/0/keywords/0/value/0"
+  context: "02e076df4747492f3603eee27cbc545de4e9f4f20e98a4d6d59ef0587c47b139"
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Conditional host equivalence: when SQLite is compiled with USE_URI, URI parsing already applies even with uri=False; native positive/missing-mode=rw controls are identical. Keep uri=True for portability: on a build where this flag matters, existing successful-run and missing-state controls kill this mutation. This is not a universal URI equivalence."
-
-# Reviewer-approved #468 equivalence: issuecomment-6737964204; SURVIVED at 7b74cc0.
-# Reviewed #474 rekey: issuecomment-6780656194; historical SURVIVED retained.
-- file: "acceptance/src/nci_sip_acceptance/request_budget.py"
-  qualname: "AttemptLease._row"
-  operator: "call:remove"
-  site: "/body/1/body/0"
-  context: "b8a653b547b86ce0a985de462e7154da35d723daf177162a3663973a9234b082"
-  original: "444301ac416d5d5f994a87e7efb9ffa99de8d51e5a95b883e3e423b1ee12d9f9"
-  mutated: "ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a"
-  reason: "After a missing lookup, the same _row method unconditionally indexes the retired field before returning or causing effects. Missing lookup falls through as None, whose TypeError is translated by the same connection scope into the identical terminal accounting refusal with no byte/refund/entry effect; direct private helper return values are not a caller contract."
 
 # Reviewer-approved #468 equivalence: issuecomment-6737964204; SURVIVED at 7b74cc0.
 # Reviewed #474 rekey: issuecomment-6780656194; historical SURVIVED retained.
@@ -1221,15 +1201,6 @@
   original: "353401809590fce03527be76d16055befec3bf00b4443d2e1a26c5300e3da6a4"
   mutated: "4d40361fc85c2c1588359b7bbefb67ffbd5ed15730fe3cec6085464279212055"
   reason: "The validated disabled-mode heartbeat sentinel is discarded by identity/enrollment/owner operations or short-circuited by enabled=0 in freshness. It is never persisted or published; return True changes no current consumer. Keep the nullable defense; a new sentinel consumer invalidates this equivalence."
-# Approved: #467 comment 6760836237; exact S08 at 14c5d89, conditional producer/consumer proof in 6760788287.
-- file: "acceptance/src/nci_sip_acceptance/request_budget.py"
-  qualname: "ControlledRun._heartbeat_value"
-  operator: "boolean:drop:0"
-  site: "/body/1/test/0"
-  context: "029bedf513ecd6c916d026b7c9f29d34c246107edd75b9c701984ae7bf2f7c64"
-  original: "f0c26e11c67b68e01ad35996192365e5a7bb36349f645398ad58a574d27c3388"
-  mutated: "c4397ebc108b2f57e4b5fe98d86fe66362802e3876ee3cd2bf4c4072029f085b"
-  reason: "Equivalent only under the generated STRICT REAL schema and current connection sanitation: actual heartbeat rows return float or NULL, remaining finite validation rejects nonfinite values, and NULL TypeError is sanitized to the same accounting/first-failure behavior. Keep exact-float validation; new schema/producer or sanitation changes require reevaluation."
 # Approved: #467 comment 6760836237; exact S09 at 14c5d89, conditional producer/consumer proof in 6760788287.
 - file: "acceptance/src/nci_sip_acceptance/request_budget.py"
   qualname: "ControlledRun._fresh"

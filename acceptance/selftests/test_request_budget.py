@@ -461,6 +461,9 @@ def test_failed_marker_detail_names_the_sqlite_cause(tmp_path):
             "category": "sqlite",
             "sqlite_errorcode": 5,
             "sqlite_errorname": "SQLITE_BUSY",
+            "lock_holder_scope": "process",
+            "lock_holder_status": "unobserved",
+            "lock_holders": [],
         }
 
 
@@ -508,7 +511,24 @@ def test_failed_detail_is_a_closed_category_without_private_text(
             run.check_wait(0)
         monkeypatch.undo()
         text = (run.directory / "failed.detail").read_text()
-        assert json.loads(text) == expected
+        detail = json.loads(text)
+        origin = detail.pop("origin", None)
+        assert detail == expected
+        if expected["category"] == "other":
+            assert origin is not None
+            assert (origin["module"], origin["function"], origin["participant"]) == (
+                "request_budget",
+                "_connection",
+                "controller",
+            )
+            assert set(origin) == {
+                "module",
+                "function",
+                "participant",
+                "line",
+                "process_id",
+                "thread_id",
+            }
         assert PRIVATE_CANARY not in text and "PrivateClass" not in text
 
 
@@ -2593,6 +2613,12 @@ def test_wrong_logical_record_has_sanitized_refusal(tmp_path):
 
 
 BUSY_DETAIL = {"category": "sqlite", "sqlite_errorcode": 5, "sqlite_errorname": "SQLITE_BUSY"}
+PERSISTED_BUSY_DETAIL = {
+    **BUSY_DETAIL,
+    "lock_holder_scope": "process",
+    "lock_holder_status": "unobserved",
+    "lock_holders": [],
+}
 CANTOPEN_DETAIL = {
     "category": "sqlite",
     "sqlite_errorcode": 14,
@@ -2907,8 +2933,8 @@ def test_failed_diagnostic_observes_the_latch_and_never_replaces_the_refusal(tmp
         assert isinstance(error.__context__, sqlite3.OperationalError)
         assert (error.__cause__, error.__suppress_context__) == (None, True)
         assert (run.directory / "failed").read_text() == "accounting"
-        assert json.loads((run.directory / "failed.detail").read_text()) == BUSY_DETAIL
-        assert entered == [("accounting", BUSY_DETAIL)]
+        assert json.loads((run.directory / "failed.detail").read_text()) == PERSISTED_BUSY_DETAIL
+        assert entered == [("accounting", PERSISTED_BUSY_DETAIL)]
         assert immediate(run) == {"records": [], "dropped": 1}
 
 
