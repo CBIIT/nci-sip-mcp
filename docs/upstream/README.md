@@ -78,7 +78,9 @@ None.
 | [Clarify Engine controls and Match 2.0 compatibility](cadsr.md#cadsr-match-parameters) | caDSR | C-6; OP-M01 |
 | [Provide access for CDE Match and lists of values](cadsr.md#cadsr-access) | caDSR | C-6; OP-M01; OP-C13 |
 | [Reconcile matching request and sentinel semantics](cadsr.md#cadsr-match-wire) | caDSR | C-6; OP-M01; OP-M02 |
-| [Bound common-value matching latency](cadsr.md#cadsr-match-latency) | caDSR | C-6; OP-M02 |
+| [Improve matching response times so input limits can be measured](cadsr.md#cadsr-match-latency) | caDSR | C-6; OP-M01; OP-M02 |
+| [Publish vmMatch ranking or stable result-size controls](cadsr.md#cadsr-vmmatch-ranking) | caDSR | C-6; OP-M02 |
+| [Make vmMatch input-to-group identity explicit](cadsr.md#cadsr-vmmatch-input-pairing) | caDSR | C-6; OP-M02 |
 | [Supply a public released form and clarify form lookup](cadsr.md#cadsr-forms) | caDSR | OP-C12; C-1 |
 | [Distinguish invalid input, absence and upstream failure](cadsr.md#cadsr-errors) | caDSR | OP-C01; OP-C09; X-15 |
 | [Complete permissible-value and classification discovery](cadsr.md#cadsr-discovery) | caDSR | OP-C07; OP-C10; OP-C13; C-11 |
@@ -86,5 +88,7 @@ None.
 | [Make façade caps, discovery and failures explicit](ssis.md#ssis-facade) | Shared SI | S-5; OP-S02; X-15 |
 | [Publish query-inspection rules and protocol errors](ssis.md#ssis-inspection) | Shared SI | S-5; X-15 |
 | [Publish typed graph dates and a registry version](ssis.md#ssis-identities) | Shared SI | S-5; C-1 |
+| [Publish one authoritative data element label per version](ssis.md#ssis-authoritative-labels) | Shared SI | S-3; S-5 |
+| [Document CRDC compound concept relationships](ssis.md#ssis-crdc-compound-semantics) | Shared SI | OP-C08; S-3 |
 | [Preserve version-specific status pairs](ssis.md#ssis-version-status-pairing) | Shared SI | S-3; S-5 |
 | [Clarify merged CDE versions and value concept roles](ssis.md#ssis-public-id-associations) | Shared SI | S-3; S-5 |
