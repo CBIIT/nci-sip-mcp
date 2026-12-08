@@ -220,6 +220,37 @@ class SeamProtocolTest(ServerFixture):
                             {"terminology": "ncit", "identifier": version, "date": "2026-07-03"},
                         )
 
+    def test_implicit_expansion_continues_then_rejects_bad_cursors_before_upstream_reads(self, _):
+        self.context.ssis = FakeSSIS(self.settings)
+        self.context.ssis.elements = [element(123), element(456)]
+        arguments = {"conceptCode": "C3262", "expandDescendants": True, "limit": 1}
+        first = self.session(
+            lambda client: client.call_tool("find_data_elements_for_concept", arguments)
+        )
+        self.assertFalse(first.is_error, first.content)
+        continued = self.session(
+            lambda client: client.call_tool(
+                "find_data_elements_for_concept",
+                arguments | {"cursor": first.structured_content["nextCursor"]},
+            )
+        )
+        self.assertFalse(continued.is_error, continued.content)
+        self.assertEqual(
+            continued.structured_content["dataElements"][0]["dataElement"]["publicId"], "456"
+        )
+        self.evs.calls.clear()
+        self.context.ssis.calls.clear()
+        refused = self.session(
+            lambda client: client.call_tool(
+                "find_data_elements_for_concept", arguments | {"cursor": "not-a-cursor"}
+            )
+        )
+        self.assertTrue(refused.is_error, refused.content)
+        self.assertEqual(refused.structured_content["error"]["code"], "invalid_request")
+        self.assertEqual(refused.structured_content["error"]["details"]["parameter"], "cursor")
+        self.assertEqual(self.evs.calls, [])
+        self.assertEqual(self.context.ssis.calls, [])
+
     def test_all_four_tools_serialize_their_real_records_and_cache_policies(self, _):
         self.context.ssis = FakeSSIS(self.settings)
         self.context.ssis.elements = [element(123)]

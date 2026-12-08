@@ -26,6 +26,7 @@ from nci_sip_acceptance.results import (
     sparql_rows,
     value_ids,
     wrong_fields,
+    wrong_graph_release,
     wrong_origin,
 )
 from nci_sip_acceptance.spec import items_of
@@ -200,6 +201,54 @@ PROVENANCE = {
     "servedBy": "live",
     "retrievedAt": "2026-10-04T10:00:00+00:00",
 }
+
+
+GRAPH_STATE = {
+    "graph": "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf",
+    "version": "26.09d",
+    "date": "2026-09-28",
+}
+GRAPH_RELEASE = {"terminology": "ncit", "identifier": "26.09d", "date": "2026-09-28"}
+VERSIONLESS_GRAPH = {key: value for key, value in GRAPH_STATE.items() if key != "version"}
+
+
+@pytest.mark.parametrize(
+    ("provenance", "fields"),
+    [
+        pytest.param({"graphs": None}, ["graphs"], id="not-a-list"),
+        pytest.param({"graphs": []}, ["graphs"], id="no-ncit-graph"),
+        pytest.param({"graphs": [GRAPH_STATE, GRAPH_STATE]}, ["graphs"], id="duplicate-ncit"),
+        pytest.param({"graphs": [None]}, ["graphs"], id="non-record-row"),
+        pytest.param(
+            {"graphs": [GRAPH_STATE | {"date": "not-a-date"}], "release": GRAPH_RELEASE},
+            ["graphs.date"],
+            id="invalid-date",
+        ),
+        *[
+            pytest.param(
+                {"graphs": [GRAPH_STATE | {"version": value}], "release": GRAPH_RELEASE},
+                ["graphs.version"],
+                id=f"invalid-version-{value!r}",
+            )
+            for value in (None, "")
+        ],
+        pytest.param({"graphs": [GRAPH_STATE], "release": GRAPH_RELEASE}, [], id="graph-release"),
+        pytest.param({"graphs": [VERSIONLESS_GRAPH]}, [], id="versionless"),
+        pytest.param(
+            {"graphs": [VERSIONLESS_GRAPH], "release": GRAPH_RELEASE},
+            ["release"],
+            id="fabricated-release",
+        ),
+        pytest.param(
+            {"graphs": [GRAPH_STATE], "release": GRAPH_RELEASE | {"date": "2026-10-01"}},
+            ["release"],
+            id="borrowed-evs-date",
+        ),
+    ],
+)
+def test_graph_provenance_diagnostics_name_the_unverifiable_fields(provenance, fields):
+    # Live-contract tests own refusal; this interface owns the exact field diagnostics it prints.
+    assert wrong_graph_release(provenance) == fields
 
 
 def test_a_provenance_record_lacking_a_carried_field_or_holding_one_off_its_set_is_named():
