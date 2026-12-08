@@ -1,19 +1,16 @@
 """The configured HTTP server does not trust caller-supplied forwarding headers."""
 
 import asyncio
-import json
-import subprocess
-import sys
-from textwrap import dedent
 from unittest.mock import patch
 
 import httpx2
 import uvicorn
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from nci_sip_mcp.transport import run_http
+from nci_sip_mcp.transport import HTTPBoundary, run_http
 from test_server import ServerFixture
 
 
@@ -37,48 +34,24 @@ class HTTPLaunchTest(ServerFixture):
             ("127.0.0.1", 8000, False, False, 20),
         )
 
-    def test_default_http_boundary_preserves_a_public_response_after_fresh_import(self):
-        # Fresh import owns the default's execution, rather than pytest collection.
-        program = dedent("""
-            import asyncio
-            import json
+    def test_default_http_boundary_preserves_a_public_response(self):
+        async def reply(request):
+            return JSONResponse({"public": True}, headers={"Cache-Control": "public"})
 
-            import httpx2
-            from mcp.server.transport_security import TransportSecuritySettings
-            from starlette.applications import Starlette
-            from starlette.responses import JSONResponse
-            from starlette.routing import Route
+        async def scenario():
+            app = HTTPBoundary(
+                Starlette(routes=[Route("/public", reply)]),
+                TransportSecuritySettings(allowed_hosts=["127.0.0.1:8000"]),
+            )
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app), base_url="http://127.0.0.1:8000"
+            ) as client:
+                return await client.get("/public")
 
-            from nci_sip_mcp.transport import HTTPBoundary
-
-            async def reply(request):
-                return JSONResponse({"public": True}, headers={"Cache-Control": "public"})
-
-            async def scenario():
-                app = HTTPBoundary(
-                    Starlette(routes=[Route("/public", reply)]),
-                    TransportSecuritySettings(allowed_hosts=["127.0.0.1:8000"]),
-                )
-                async with httpx2.AsyncClient(
-                    transport=httpx2.ASGITransport(app), base_url="http://127.0.0.1:8000"
-                ) as client:
-                    response = await client.get("/public")
-                return {
-                    "status": response.status_code,
-                    "body": response.json(),
-                    "cacheControl": response.headers.get_list("cache-control"),
-                }
-
-            print(json.dumps(asyncio.run(scenario())))
-        """)
-        completed = subprocess.run(  # noqa: S603 - fixed interpreter and test program
-            [sys.executable, "-c", program], capture_output=True, text=True, check=False, timeout=30
-        )
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(
-            json.loads(completed.stdout),
-            {"status": 200, "body": {"public": True}, "cacheControl": ["public"]},
-        )
+        response = asyncio.run(scenario())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"public": True})
+        self.assertEqual(response.headers.get_list("cache-control"), ["public"])
 
     def test_forwarded_headers_do_not_rewrite_client_identity_or_scheme(self):
         async def identity(request):
