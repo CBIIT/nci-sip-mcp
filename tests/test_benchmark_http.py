@@ -219,26 +219,31 @@ class HTTPBenchmarkTest(ServerFixture):
         self.assertEqual(len(observed), 1)
 
     def test_timed_out_tool_call_is_retained_as_an_error_and_stops_further_work(self):
-        original = self.evs.get_concept
-
-        def slow(*args, **kwargs):
-            time.sleep(0.2)
-            return original(*args, **kwargs)
+        async def blocked(*args, **kwargs):
+            await asyncio.Event().wait()
 
         async def scenario():
             async with serving(self.settings, self.context) as url:
                 return await run_http(
-                    url, (url,), [self.case], Limits(timeout=0.05), self.output, fixture=True
+                    url, (url,), [self.case], Limits(timeout=1), self.output, fixture=True
                 )
 
-        with patch.object(self.evs, "get_concept", side_effect=slow):
+        # Block only the measured call so its real timeout expires after initialization.
+        with patch("scripts.benchmark_http.Client.call_tool", side_effect=blocked) as call:
             report = asyncio.run(scenario())
+        self.assertEqual(call.await_count, 1)
+        self.assertEqual(json.loads(self.output.read_text()), report)
         self.assertEqual(report["state"], "failed")
+        self.assertFalse(report["complete"])
         self.assertEqual(report["stopReason"], "timeout")
-        phase = report["cases"][0]["cold"]
+        case = report["cases"][0]
+        phase = case["cold"]
         self.assertEqual(phase["summary"]["errorRate"], 1)
+        self.assertEqual(phase["samples"][0]["responseCode"], "timeout")
         self.assertIsNone(phase["samples"][0]["resultBytes"])
         self.assertEqual(len(phase["samples"]), 1)
+        self.assertEqual(case["warmups"]["samples"], [])
+        self.assertEqual(case["warm"]["samples"], [])
 
     def test_unexpected_grouped_bug_is_not_hidden_by_an_expected_budget_failure(self):
         failure = ExceptionGroup("both", [RunStoppedError("request_budget"), AssertionError("bug")])
