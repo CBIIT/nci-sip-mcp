@@ -414,6 +414,9 @@ find_data_elements_for_concept:
     permissible values whose value meaning stands for it (the reverse lookup, OP-S04).
     Graph associations identify public IDs only, never CDE versions or value-to-version
     assignments, because Shared SI merges versions. caDSR API item versions remain unchanged.
+    dataElement.longName is present unchanged only when the public ID has exactly one distinct
+    graph label; otherwise it is absent. A unique label makes no current-version claim.
+    For a version's name, call get_data_element with an explicit version.
     Each use names all graph roles and actual matching concept codes, with optional integer
     displayOrder; the graph gives no primary flag, so use get_data_element for caDSR's primary
     indicator.
@@ -501,6 +504,9 @@ ground_value:
     one provenance envelope naming both content states (release and registry).
     Its Shared SI hops are exact-code queries: graph hierarchy lag or an absent optional version
     does not refuse them; both actual graph identities remain required. EVS content stays pinned.
+    dataElement.longName is present unchanged only when the public ID has exactly one distinct
+    graph label; otherwise it is absent. A unique label makes no current-version claim.
+    For a version's name, call get_data_element with an explicit version.
     Data element uses name all graph roles and actual matching concept codes, with optional
     integer displayOrder; the graph gives no primary flag, so use get_data_element for caDSR's
     primary indicator.

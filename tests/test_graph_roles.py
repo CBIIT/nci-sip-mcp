@@ -1,7 +1,5 @@
 """Given recorded graph assertions, MCP names their roles without inferring primary."""
 
-import json
-from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
@@ -10,14 +8,12 @@ from nci_sip_mcp.ssis import SSISClient
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_http_client import Reply, ServerTestCase
 from test_server import ServerFixture
-from test_ssis_client import recording
-
-FIXTURES = Path(__file__).resolve().parents[1] / "acceptance/fixtures/recorded/ssis-sparql"
+from test_ssis_client import projection, recording
 
 
 class GraphRoleProtocolTest(ServerFixture):
     def status_result(self, terms):
-        source = recording("ssis-sparql/data-elements-statuses-c17357.json")["response"]["body"]
+        source = projection("data-elements-labels-c17357")["response"]["body"]
         row = source["results"]["bindings"][0]
         row.pop("workflowStatuses", None)
         row.pop("registrationStatuses", None)
@@ -80,7 +76,7 @@ class GraphRoleProtocolTest(ServerFixture):
 
     def test_graph_status_sets_preserve_unpaired_public_id_evidence(self):
         """Given merged DE2672191, finding it retains both independent status sets."""
-        source = recording("ssis-sparql/data-elements-statuses-c48179.json")
+        source = projection("data-elements-labels-c48179")
         identities = recording("ssis-sparql/graph-identities.json")["response"]["body"]
         self.context.ssis = SSISClient(self.settings, user_agent=product_user_agent())
 
@@ -106,7 +102,7 @@ class GraphRoleProtocolTest(ServerFixture):
 
     def test_recorded_value_order_survives_mcp_without_primary_inference(self):
         """When finding C49508, its graph-main use in 2178439 retains order one."""
-        source = recording("ssis-sparql/data-elements-roles-c49508.json")
+        source = projection("data-elements-labels-c49508")
         identities = recording("ssis-sparql/graph-identities.json")["response"]["body"]
         self.context.ssis = SSISClient(self.settings, user_agent=product_user_agent())
 
@@ -134,13 +130,11 @@ class GraphRoleProtocolTest(ServerFixture):
 
 
 class GraphRoleWireTest(ServerTestCase):
-    def test_final_probed_query_is_the_exact_wire_contract(self):
-        """Complete tuples aggregate before the public-ID bound, in both query modes."""
+    def test_crafted_label_count_query_is_the_exact_wire_contract(self):
+        """Count distinct labels with complete tuples before bounding public IDs, in both modes."""
         for suffix, expand in (("", False), ("-descendants", True)):
             with self.subTest(expand=expand):
-                source = json.loads(
-                    (FIXTURES / f"data-elements-statuses-c25332{suffix}.json").read_text()
-                )
+                source = projection(f"data-elements-labels-c25332{suffix}")
                 server = self.serve(Reply(body=b'{"results":{"bindings":[]}}'))
                 client = SSISClient(
                     Settings(ssis_sparql_url=server.url), user_agent=product_user_agent()

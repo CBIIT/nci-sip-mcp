@@ -1357,7 +1357,7 @@ Crafted from recorded 2200604 by omitting each cited item's dateModified; explic
 
 ### `ssis/missing-order`
 
-Crafted omission of order from a newly recorded role tuple; no primary or order is inferred.. Crafted, 1 fixture, for find_data_elements_for_concept-1: crafted missing order from a new live recording.
+Crafted omission of order from historical role evidence with a synthetic unique-label assumption; no primary or order is inferred.. Crafted, 1 fixture, for find_data_elements_for_concept-1: crafted missing order and synthetic unique label from historical role evidence.
 
 ### `cadsr/primary-inversion`
 
@@ -1377,7 +1377,7 @@ Hostile 2200604 definition remains decoded source text. Crafted, 1 fixture, for 
 
 ### `injection/cross-domain`
 
-Hostile C17357 data element name remains decoded source text. Crafted, 1 fixture, for X-29: source instructions remain data, never server-authored instructions.
+Hostile C17357 data element name remains decoded source text. Crafted, 1 fixture, for X-29: source instructions remain data, never server-authored instructions; synthetic one-distinct-label assumption.
 
 ### `injection/workflow`
 
@@ -1393,7 +1393,7 @@ HTTP 400 with hostile text in the caDSR message field. Crafted, 1 fixture, for X
 
 ### `injection/cross-domain-error`
 
-HTTP 400 with hostile text in the cross-domain message field. Crafted, 1 fixture, for X-29: source instructions remain data, never server-authored instructions.
+HTTP 400 with hostile text in the cross-domain message field. Crafted, 1 fixture, for X-29: source instructions remain data, never server-authored instructions; synthetic one-distinct-label assumption.
 
 ### `injection/workflow-error`
 
@@ -1635,11 +1635,15 @@ Every request to the Shared SI façade and to the caDSR API is answered with HTT
 
 ### `ssis/distinct-cap`
 
-Synthetic 1001 distinct public IDs exercise the sentinel independently of incomplete historical Disease captures (981 exact and 998 descendant distinct IDs from 1001 rows).. Crafted, 2 fixtures, for find_data_elements_for_concept-5 and ground_value-4: synthetic distinct-key sentinel.
+Synthetic 1001 distinct public IDs exercise the sentinel independently of incomplete historical Disease captures (981 exact and 998 descendant distinct IDs from 1001 rows).. Crafted, 2 fixtures, for find_data_elements_for_concept-5 and ground_value-4: synthetic distinct-key sentinel with one-distinct-label assumptions.
 
 ### `ssis/merged-versions`
 
-Crafted public-ID associations from a merged-version CDE node; no version assignment.. Crafted, 4 fixtures, for find_data_elements_for_concept-1 and ground_value-2: synthetic merged-version association.
+Crafted public-ID associations from a merged-version CDE node with a synthetic unique label assumption; no version assignment or current-name claim.. Crafted, 4 fixtures, for find_data_elements_for_concept-1 and ground_value-2: synthetic merged-version association; element label assumes one distinct label.
+
+### `ssis/label-cardinality`
+
+Synthetic assertions of one label, conflicting labels and repeated identical labels; counts distinguish distinct labels from rows, without measured uniqueness or a CDE version.. Crafted, 1 fixture, for find_data_elements_for_concept-1 and ground_value-2: synthetic one-label, ambiguous-label and repeated-identical-label assertions; no measured uniqueness.
 
 ### `ssis/query-rejected`
 

@@ -121,6 +121,7 @@ def element(identifier, version="1"):
         "id": str(identifier),
         "version": version,
         "name": f"Element {identifier}",
+        "labelCount": "1",
         "roles": "objectClass|http%3A%2F%2Fncicb.nci.nih.gov%2Fxml%2Fowl%2FEVS%2F"
         "Thesaurus.owl%23C1|0",
     }

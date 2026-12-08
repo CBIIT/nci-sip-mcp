@@ -24,8 +24,8 @@ from nci_sip_mcp.ssis import SSISClient
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = (
     "crafted/ssis-sparql/graph-identities-bounded.json",
-    "recorded/ssis-sparql/data-elements-statuses-c17357.json",
-    "recorded/ssis-sparql/data-elements-statuses-c17357-descendants.json",
+    "crafted/ssis-public-id/data-elements-labels-c17357.json",
+    "crafted/ssis-public-id/data-elements-labels-c17357-descendants.json",
     "crafted/ssis-public-id/values-c20197.json",
     "crafted/ssis-public-id/values-c17357-descendants.json",
     "crafted/ssis-closure/C17357.json",
@@ -40,8 +40,8 @@ IDS = (
 )
 REQUIRED = (
     ("graph", "date"),
-    ("id", "name", "roles"),
-    ("id", "name", "roles"),
+    ("id", "name", "labelCount", "roles"),
+    ("id", "name", "labelCount", "roles"),
     ("id", "value", "concept"),
     ("id", "value", "concept"),
     ("count",),
@@ -226,7 +226,7 @@ class SSISContractCommandTest(ServerTestCase):
         expected[1] = {
             "id": "elements-exact",
             "status": "fail",
-            "error": "head.vars must be exactly: id, name, roles, "
+            "error": "head.vars must be exactly: id, name, labelCount, roles, "
             "workflowStatuses, registrationStatuses",
         }
         self.assertEqual(result.stdout, json.dumps(expected, indent=2) + "\n")
@@ -388,6 +388,38 @@ def query_operations():
 
 
 class SSISRegisterTest(unittest.TestCase):
+    def test_element_label_counts_reject_noninteger_or_nonliteral_terms(self):
+        # Given otherwise valid element bindings, when the independent monitor validates
+        # label cardinality, then it rejects malformed counts, not content ambiguity.
+        entries = yaml.safe_load(REGISTER.read_text())["queries"]
+        terms = [
+            {"type": "literal", "value": value}
+            for value in ("", "-1", "+1", "1.5", " 1", "1 ", "1\n", "\u0661", "\uff11")
+        ] + [{"type": "uri", "value": "1"}]
+        for entry, original in zip(entries[1:3], bodies()[1:3], strict=True):
+            for term in terms:
+                with self.subTest(family=entry["id"], term=term):
+                    payload = copy.deepcopy(original)
+                    payload["results"]["bindings"][0]["labelCount"] = term
+                    with self.assertRaises(ValueError) as raised:
+                        validate(payload, entry)
+                    self.assertEqual(
+                        str(raised.exception), "labelCount: expected nonnegative integer literal"
+                    )
+
+    def test_element_label_counts_accept_ambiguity_zero_and_unbounded_integer_literals(self):
+        entry = yaml.safe_load(REGISTER.read_text())["queries"][1]
+        for kind, value in (
+            ("literal", "0"),
+            ("literal", "0001"),
+            ("typed-literal", "2"),
+            ("typed-literal", "9" * 5000),
+        ):
+            with self.subTest(kind=kind, count_length=len(value)):
+                payload = bodies()[1]
+                payload["results"]["bindings"][0]["labelCount"] = {"type": kind, "value": value}
+                self.assertIsNone(validate(payload, entry))
+
     def test_content_versions_are_unselected_in_every_public_id_family(self):
         # Given a graph-derived content binding, when it claims an item version,
         # then the checker rejects the field that no consumer can attribute.

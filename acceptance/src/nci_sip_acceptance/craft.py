@@ -1357,7 +1357,7 @@ def content_injection(recorded: Recorded) -> Documents:
     projections = ssis_public_id_projections(recorded)
     for group, (file, path) in sources.items():
         source = (
-            _current_graph_source(recorded, file, projections)
+            _current_graph_source(file, projections)
             if group in ("cross-domain", "workflow")
             else recorded(file)
         )
@@ -1386,7 +1386,8 @@ def _injection_variants(group: str, file: str, source: dict[str, Any]) -> Docume
             request = {key: value for key, value in request.items() if key != "params"}
             request |= {"ignored": {"include": "X-29: failure regardless of selected sections"}}
         documents[f"scenarios/injection/{suffix}/{name}"] = crafted(
-            "X-29: source instructions remain data, never server-authored instructions",
+            "X-29: source instructions remain data, never server-authored instructions"
+            + {"cross-domain": "; synthetic one-distinct-label assumption"}.get(group, ""),
             request,
             response=source["response"]
             | {
@@ -1427,7 +1428,7 @@ def _injection_envelopes(source: dict[str, Any]) -> Documents:
 
 def ssis_public_id_projections(recorded: Recorded) -> Documents:
     """Craft derived projections, not current complete answers from bounded old captures."""
-    documents = {}
+    documents = _element_label_projections(recorded)
     for file in recorded.files():
         if "/ssis-sparql/" not in file or not Path(file).name.startswith("values-c"):
             continue
@@ -1457,6 +1458,50 @@ def ssis_public_id_projections(recorded: Recorded) -> Documents:
     return documents
 
 
+def _element_label_projections(recorded: Recorded) -> Documents:
+    """Assume one distinct label; historical MIN labels cannot establish cardinality."""
+    documents = {}
+    for file in recorded.files():
+        if not file.startswith("recorded/ssis-sparql/data-elements-statuses-"):
+            continue
+        source = recorded(file)
+        query = source["request"]["form"]["query"].replace(
+            "SELECT ?id (MIN(?label) AS ?name)",
+            "SELECT ?id (MIN(?label) AS ?name) (COUNT(DISTINCT ?label) AS ?labelCount)",
+        )
+        body = source["response"]["body"]
+        rows = [
+            row | {"labelCount": {"type": "literal", "value": "1"}}
+            for row in body["results"]["bindings"]
+        ]
+        response = source["response"] | {
+            "body": body
+            | {
+                "head": body["head"]
+                | {
+                    "vars": [
+                        "id",
+                        "name",
+                        "labelCount",
+                        "roles",
+                        "workflowStatuses",
+                        "registrationStatuses",
+                    ]
+                },
+                "results": body["results"] | {"bindings": rows},
+            }
+        }
+        name = Path(file).name.replace("data-elements-statuses-", "data-elements-labels-")
+        documents[f"crafted/ssis-public-id/{name}"] = crafted(
+            "find_data_elements_for_concept-1 and ground_value-2: historical role/status rows "
+            "with synthetic assumption of one distinct label per public ID; label uniqueness "
+            "is unverified, not measured by the historical MIN query; not a current answer",
+            source["request"] | {"form": {"query": query}},
+            response=response,
+        ) | {"derived_from": file}
+    return documents
+
+
 def _public_id_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     projected: dict[tuple[str, ...], dict[str, Any]] = {}
     for row in rows:
@@ -1473,9 +1518,9 @@ def _association_key(item: dict[str, Any]) -> tuple[str, ...]:
     return tuple(item[field]["value"] for field in ("id", "value", "concept") if field in item)
 
 
-def _current_graph_source(recorded: Recorded, file: str, projections: Documents) -> dict[str, Any]:
+def _current_graph_source(file: str, projections: Documents) -> dict[str, Any]:
     if Path(file).name.startswith("data-elements-"):
-        return recorded(file.replace("data-elements-", "data-elements-statuses-"))
+        file = file.replace("data-elements-", "data-elements-labels-")
     return projections[f"crafted/ssis-public-id/{Path(file).name}"]
 
 
@@ -1484,10 +1529,11 @@ def ssis_merged_versions(recorded: Recorded) -> Documents:
     documents = {}
     projections = ssis_public_id_projections(recorded)
     for name in ("data-elements-c4817", "values-c4817", "values-c4817-bounded"):
-        source = _current_graph_source(recorded, f"recorded/ssis-sparql/{name}.json", projections)
+        source = _current_graph_source(f"recorded/ssis-sparql/{name}.json", projections)
         row = {"id": {"type": "literal", "value": "2008092"}}
         if name.startswith("data-elements"):
             row["name"] = {"type": "literal", "value": "Merged CDE"}
+            row["labelCount"] = {"type": "literal", "value": "1"}
             row["roles"] = source["response"]["body"]["results"]["bindings"][0]["roles"]
         else:
             row |= {
@@ -1499,7 +1545,7 @@ def ssis_merged_versions(recorded: Recorded) -> Documents:
             }
         documents[f"scenarios/ssis/merged-versions/{name}.json"] = crafted(
             "find_data_elements_for_concept-1 and ground_value-2: "
-            "synthetic merged-version association",
+            "synthetic merged-version association; element label assumes one distinct label",
             source["request"],
             response={"status": 200, "body": {"results": {"bindings": [row]}}},
         )
@@ -1518,7 +1564,7 @@ def ssis_distinct_cap(recorded: Recorded) -> Documents:
     projections = ssis_public_id_projections(recorded)
     documents = {}
     for name in ("data-elements-c2991", "data-elements-c2991-descendants"):
-        source = _current_graph_source(recorded, f"recorded/ssis-sparql/{name}.json", projections)
+        source = _current_graph_source(f"recorded/ssis-sparql/{name}.json", projections)
         evidence = next(
             row["roles"]
             for row in source["response"]["body"]["results"]["bindings"]
@@ -1528,16 +1574,49 @@ def ssis_distinct_cap(recorded: Recorded) -> Documents:
             {
                 "id": {"type": "literal", "value": str(SYNTHETIC_PUBLIC_ID + i)},
                 "name": {"type": "literal", "value": f"Synthetic element {i}"},
+                "labelCount": {"type": "literal", "value": "1"},
                 "roles": evidence,
             }
             for i in range(1001)
         ]
         documents[f"scenarios/ssis/distinct-cap/{name}.json"] = crafted(
-            "find_data_elements_for_concept-5 and ground_value-4: synthetic distinct-key sentinel",
+            "find_data_elements_for_concept-5 and ground_value-4: synthetic distinct-key sentinel "
+            "with one-distinct-label assumptions",
             source["request"],
             response={"status": 200, "body": {"results": {"bindings": rows}}},
         )
     return documents
+
+
+def ssis_label_cardinality(recorded: Recorded) -> Documents:
+    """Synthetic label assertions exercise distinct labels, not row multiplicity."""
+    source = ssis_public_id_projections(recorded)[
+        "crafted/ssis-public-id/data-elements-labels-c4817.json"
+    ]
+    assumptions = {
+        "99000000": ["  Unique café 🧬  "],
+        "99000001": ["Earlier label", "Later label"],
+        "99000002": ["Repeated identical label", "Repeated identical label"],
+    }
+    role = source["response"]["body"]["results"]["bindings"][0]["roles"]
+    rows = [
+        {
+            "id": {"type": "literal", "value": identifier},
+            "name": {"type": "literal", "value": min(labels)},
+            "labelCount": {"type": "literal", "value": str(len(set(labels)))},
+            "roles": role,
+        }
+        for identifier, labels in assumptions.items()
+    ]
+    return {
+        "scenarios/ssis/label-cardinality/elements.json": crafted(
+            "find_data_elements_for_concept-1 and ground_value-2: synthetic one-label, "
+            "ambiguous-label and repeated-identical-label assertions; no measured uniqueness",
+            source["request"],
+            response={"status": 200, "body": {"results": {"bindings": rows}}},
+        )
+        | {"assumed_label_assertions": assumptions}
+    }
 
 
 def _closure_answer(recorded: Recorded, code: str, count: int) -> dict[str, object]:
@@ -1610,12 +1689,15 @@ def ssis_closure_over_limit(recorded: Recorded) -> Documents:
 
 def ssis_missing_order(recorded: Recorded) -> Documents:
     """Missing order cannot currently be obtained live; remove it from recorded evidence."""
-    source = recorded("recorded/ssis-sparql/data-elements-statuses-c17357.json")
+    source = ssis_public_id_projections(recorded)[
+        "crafted/ssis-public-id/data-elements-labels-c17357.json"
+    ]
     row = source["response"]["body"]["results"]["bindings"][0]
     row["roles"]["value"] = row["roles"]["value"].rsplit("|", 1)[0] + "|"
     return {
         "scenarios/ssis/missing-order/elements.json": crafted(
-            "find_data_elements_for_concept-1: crafted missing order from a new live recording",
+            "find_data_elements_for_concept-1: crafted missing order and synthetic unique label "
+            "from historical role evidence",
             source["request"],
             response={"status": 200, "body": {"results": {"bindings": [row]}}},
         )
@@ -1645,6 +1727,7 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     content_injection,
     ssis_public_id_projections,
     ssis_distinct_cap,
+    ssis_label_cardinality,
     ssis_closure_counts,
     ssis_closure_over_limit,
     ssis_merged_versions,
