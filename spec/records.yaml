@@ -890,10 +890,19 @@ value_use:
       of: A1.5
 stored_value:
   title: The stored value record
-  about: A literal a data commons stores for a concept, as resolve_stored_value returns it.
+  about: >-
+    A literal a data commons stores for a concept, as resolve_stored_value returns it.
+    A CRDC match means the queried code is one complete component of the published binding,
+    not that it is equivalent to the whole compound.
   fields:
     value:
       content: The literal, as its source gives it (GDC through the mapset, the map's targetName)
+      of: A9.1
+    conceptCode:
+      content: >-
+        Required for every CRDC crosswalk match: its complete upstream conceptCode unchanged,
+        standalone or colon-joined (C15388:C20821). Absent on GDC mapset values
+      optional: true
       of: A9.1
     field:
       content: >-

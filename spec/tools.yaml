@@ -468,7 +468,10 @@ resolve_stored_value:
     The literal a data commons stores for a concept of the release given: for GDC through the
     EVS mapset NCIt_Maps_To_GDC, served unpinned, so the release the mapset reports is compared
     with the one asked for (release_mismatch on a difference); for the other commons through
-    the CRDC crosswalk, which names the registry state. confidence is asserted
+    the CRDC crosswalk, which names the registry state. A CRDC query matches one complete,
+    nonempty ':'-separated component of the upstream conceptCode, never a substring. Each
+    crosswalk value retains its complete conceptCode unchanged, standalone or compound;
+    component membership does not assert equivalence to the compound. confidence is asserted
     when a published source names the value and none otherwise; evidence names each source
     consulted ({ mapset, version } or { crosswalk, dataElement }), whether the commons binds
     values to concepts (valueLevelBinding), and its coverage: the number of stored values

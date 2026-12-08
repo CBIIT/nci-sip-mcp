@@ -339,7 +339,7 @@ resolve_stored_value-1:
   statement: A GDC value resolves through the mapset named in each stored value's source and in evidence, confidence asserted, the release the mapset reports matching the one the call requires (release_mismatch otherwise).
   basis: [resolve_stored_value, stored_value]
 resolve_stored_value-2:
-  statement: Another commons' value resolves through the CRDC crosswalk, each stored value naming its data element.
+  statement: Another commons' value resolves through the CRDC crosswalk when the queried code equals one complete nonempty colon-separated component of its conceptCode, never a substring; each match names its data element and retains the complete upstream conceptCode unchanged, standalone or compound. Component membership does not assert equivalence to the whole compound.
   basis: [resolve_stored_value, stored_value]
 resolve_stored_value-3:
   statement: A commons without a value-level binding returns no stored value, evidence saying so with its coverage and confidence none, never the preferred term as if stored.

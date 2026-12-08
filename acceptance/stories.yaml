@@ -474,10 +474,12 @@
   goal: As a harmonization analyst, I want a commons' literal stored values with evidence, not a terminology label presented as though it were stored data.
   given: GDC has a named mapping source and other supported commons use the CRDC crosswalk.
   when: I resolve a concept to stored values in a selected commons.
-  then: Returned values follow that commons' mapping source with provenance and confidence; absent value-level binding is reported explicitly without substituting a preferred term.
+  then: Returned values follow that commons' mapping source with provenance and confidence; CRDC component matches retain their complete upstream concept code without claiming compound equivalence; absent value-level binding is reported explicitly without substituting a preferred term.
   tests:
     tests/test_cross_domain.py::test_a_gdc_value_resolves_through_the_mapset_its_source_names: GDC values come from the named mapset with matching release identity and asserted evidence.
     tests/test_cross_domain.py::test_another_commons_value_resolves_through_the_crdc_crosswalk: Other supported commons use the CRDC crosswalk and name each value's data element.
+    tests/test_cross_domain.py::test_crosswalk_component_matches_keep_the_complete_upstream_code: Either complete component of the recorded Infusion Nurse binding matches while its full conceptCode remains unchanged.
+    tests/test_cross_domain.py::test_a_substring_of_a_crosswalk_component_is_not_a_match: A valid NCIt code that is only a prefix of a recorded binding component returns no stored values.
     tests/test_cross_domain.py::test_a_commons_without_a_value_level_binding_stores_no_value_and_says_so: Without value binding, no stored value is invented and the evidence states the limitation and lack of confidence.
 
 - id: release-alignment

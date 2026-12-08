@@ -674,6 +674,7 @@ def _crosswalk_values(
                 values.append(
                     {
                         "value": value["value"],
+                        "conceptCode": value["conceptCode"],
                         "field": _text(row.get("crdcName"), "CRDC field name", "cadsr"),
                         "source": source,
                         "provenance": row["provenance"]
@@ -688,7 +689,8 @@ def resolve_stored_value(
     conceptCode: Annotated[
         str,
         Described(
-            "NCIt code of the concept whose stored value to find, for example C3262.",
+            "Single NCIt code, for example C3262. CRDC matches one complete ':'-separated "
+            "component of the upstream binding.",
             pattern=NCIT_CODE_FORM,
         ),
     ],
@@ -708,9 +710,14 @@ def resolve_stored_value(
 
     commons is the GDC (its mapset) or a CRDC commons (the crosswalk).
 
-    Returns storedValues, each with its literal, confidence and evidence, and coverage. With no
-    binding there are no values, confidence none and coverage zero; the preferred term is never
-    substituted.
+    CRDC matches one complete, nonempty ':'-separated component of the upstream conceptCode,
+    never a substring. Each match retains that full conceptCode unchanged, including compounds;
+    component membership does not assert equivalence to the compound.
+
+    Returns storedValues with their literal, field, source and provenance; CRDC values also
+    carry conceptCode. Confidence and evidence describe the response and its coverage. With
+    no binding there are no values, confidence none and coverage zero; the preferred term is
+    never substituted.
 
     capability_unavailable for dataElementId on the GDC; release_mismatch when the GDC mapset is
     another release; bound_exceeded when the exact route returns more than 1000 GDC rows;
