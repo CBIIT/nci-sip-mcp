@@ -99,15 +99,9 @@ class UpstreamRejectedError(UpstreamError):
     """
 
     def __init__(
-        self,
-        message: str,
-        /,
-        *,
-        empty_body: bool = False,
-        body_message: str = "",
-        **details: Any,  # sweep
+        self, message: str, /, *, empty_body: bool = False, body_message: str = "", **details: Any
     ) -> None:
-        super().__init__(message, **details)  # sweep
+        super().__init__(message, **details)
         self.empty_body = empty_body
         # Full body prose stays internal; EVS may extract the caller's requested identifier
         # into the existing structured error details, never the full prose into public wording.
@@ -125,13 +119,13 @@ class _Transient(Exception):  # noqa: N818 - control flow inside this module, ne
         self,
         message: str,
         *,
-        timed_out: bool = False,  # sweep
+        timed_out: bool = False,
         status: int | None = None,
         retry_after: str | None = None,
-        retryable: bool = True,  # sweep
-        unresolved: bool = False,  # sweep
+        retryable: bool = True,
+        unresolved: bool = False,
     ) -> None:
-        super().__init__(message)  # sweep
+        super().__init__(message)
         self.message = message
         self.unresolved = unresolved
         self.timed_out = timed_out
@@ -140,18 +134,18 @@ class _Transient(Exception):  # noqa: N818 - control flow inside this module, ne
         self.retryable = retryable
 
     def http_details(self, redact: Callable[[str], str]) -> dict[str, Any]:
-        if self.status is None:  # sweep
-            return {}  # sweep
-        details: dict[str, Any] = {"status": self.status}  # sweep
+        if self.status is None:
+            return {}
+        details: dict[str, Any] = {"status": self.status}
         retry_after = _retry_after_detail(self.retry_after, redact)
-        if retry_after is not None:  # sweep
-            details["retryAfter"] = retry_after  # sweep
-        elif self.retry_after is not None:  # sweep
-            details["withheld"] = ["retryAfter"]  # sweep
-        return details  # sweep
+        if retry_after is not None:
+            details["retryAfter"] = retry_after
+        elif self.retry_after is not None:
+            details["withheld"] = ["retryAfter"]
+        return details
 
 
-@dataclass(slots=True)  # sweep
+@dataclass(slots=True)
 class _Attempt:
     """One request in flight: its number, and what it turned out to be, for the record."""
 
@@ -159,49 +153,49 @@ class _Attempt:
     status: int | None = None
     failure: str | None = None
     error_type: str | None = None
-    entered: bool = False  # sweep
-    refused_before_entry: bool = False  # sweep
+    entered: bool = False
+    refused_before_entry: bool = False
 
 
-@dataclass(frozen=True, slots=True)  # sweep
+@dataclass(frozen=True, slots=True)
 class _TransportStart:
     enter: Callable[[], None]
     attempt: _Attempt
 
     @property
     def refused_before_entry(self) -> bool:
-        return self.attempt.refused_before_entry  # sweep
+        return self.attempt.refused_before_entry
 
     def __call__(self) -> None:
-        self.enter()  # sweep
+        self.enter()
 
     def invoke[T](self, *, admit: Callable[[], None], operation: Callable[[], T]) -> T:
-        self.attempt.refused_before_entry = False  # sweep
-        check_deadline()  # sweep
-        admit()  # sweep
+        self.attempt.refused_before_entry = False
+        check_deadline()
+        admit()
         try:
-            self.enter()  # sweep
+            self.enter()
         except CallDeadlineError, RequestBudgetError:
-            if not self.attempt.entered:  # sweep
-                self.attempt.refused_before_entry = True  # sweep
-            raise  # sweep
-        return operation()  # sweep
+            if not self.attempt.entered:
+                self.attempt.refused_before_entry = True
+            raise
+        return operation()
 
 
 def _require_transport_entry(controlled: ControlledRequest | None, attempt: _Attempt) -> None:
-    if controlled is not None and not attempt.entered:  # sweep
-        raise RequestPolicyError("transport") from None  # sweep
+    if controlled is not None and not attempt.entered:
+        raise RequestPolicyError("transport") from None
 
 
 class _RefuseRedirects(HTTPErrorProcessor):
     """Reject every 3xx before urllib inspects Location or dispatches another request."""
 
     def http_response(self, request: Request, response: HTTPResponse) -> HTTPResponse:
-        if HTTPStatus.MULTIPLE_CHOICES <= response.status < HTTPStatus.BAD_REQUEST:  # sweep
+        if HTTPStatus.MULTIPLE_CHOICES <= response.status < HTTPStatus.BAD_REQUEST:
             raise HTTPError(
                 request.full_url, response.status, "redirect refused", response.headers, response
-            )  # sweep
-        return super().http_response(request, response)  # sweep
+            )
+        return super().http_response(request, response)
 
     https_response = http_response
 
@@ -211,7 +205,7 @@ _OPENER = build_opener(_RefuseRedirects)
 
 def _open(request: Request, timeout: float) -> Any:
     # The request is built by `HttpClient`, from an http or https base URL.
-    return _OPENER.open(request, timeout=timeout)  # sweep
+    return _OPENER.open(request, timeout=timeout)
 
 
 def _error_detail(exc: HTTPError) -> tuple[str, bool]:
@@ -220,9 +214,9 @@ def _error_detail(exc: HTTPError) -> tuple[str, bool]:
     try:
         payload = _read_progress(exc, 4096)
     except OSError, HTTPException:
-        check_deadline()  # sweep
-        return "", False  # sweep
-    return _error_payload(payload)  # sweep
+        check_deadline()
+        return "", False
+    return _error_payload(payload)
 
 
 def _error_payload(payload: bytes) -> tuple[str, bool]:
@@ -231,10 +225,10 @@ def _error_payload(payload: bytes) -> tuple[str, bool]:
     except RecursionError:
         raise UpstreamUnavailableError(
             "The upstream error body exceeds JSON nesting limits. Retry later."
-        ) from None  # sweep
+        ) from None
     except ValueError:
-        return "", not payload  # sweep
-    return (str(body.get("message") or "") if isinstance(body, dict) else ""), False  # sweep
+        return "", not payload
+    return (str(body.get("message") or "") if isinstance(body, dict) else ""), False
 
 
 def _read_progress(response: Any, limit: int) -> bytes:
@@ -243,99 +237,98 @@ def _read_progress(response: Any, limit: int) -> bytes:
     That timeout is at most NCI_SIP_TIMEOUT_SECONDS (the match setting for matching).
     Connection-level refresh is deferred pending evidence of live mid-body stalls.
     """
-    if current_deadline() is None:  # sweep
-        return response.read(limit)  # sweep
+    if current_deadline() is None:
+        return response.read(limit)
     chunks: list[bytes] = []
     remaining = limit
     while remaining:
         chunk = response.read1(min(65536, remaining))
-        check_deadline()  # sweep
-        if not chunk:  # sweep
+        check_deadline()
+        if not chunk:
             break
-        chunks.append(chunk)  # sweep
+        chunks.append(chunk)
         remaining -= len(chunk)
-    return b"".join(chunks)  # sweep
+    return b"".join(chunks)
 
 
 def _status_reason(status: int) -> str:
     """Use the standard reason, never the platform-controlled status line."""
     try:
-        return HTTPStatus(status).phrase  # sweep
+        return HTTPStatus(status).phrase
     except ValueError:
-        return ""  # sweep
+        return ""
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
     """The wait a Retry-After header names, in its seconds or HTTP-date form, or None."""
 
-    value = (value or "").strip()  # sweep
+    value = (value or "").strip()
     if value.isdecimal():
-        return float(value)  # sweep
+        return float(value)
     try:
         when = parsedate_to_datetime(value)
     except TypeError, ValueError:
-        return None  # sweep
-    if when.tzinfo is None:  # sweep
+        return None
+    if when.tzinfo is None:
         # HTTP's obsolete asctime form implies UTC (RFC 9110 section 5.6.7).
         # Other zone-less email dates are not HTTP dates.
         asctime = r"[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4}"
-        if not re.fullmatch(asctime, value):  # sweep
-            return None  # sweep
+        if not re.fullmatch(asctime, value):
+            return None
         when = when.replace(tzinfo=UTC)
-    return max(0.0, (when - datetime.now(UTC)).total_seconds())  # sweep
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
 def _retry_after_detail(value: str | None, redact: Callable[[str], str]) -> str | None:
-    if not value or redact(value) != value:  # sweep
-        return None  # sweep
-    if value.isascii() and value.isdecimal():  # sweep
-        return value  # sweep
-    if _HTTP_DATE.fullmatch(value) is None:  # sweep
-        return None  # sweep
+    if not value or redact(value) != value:
+        return None
+    if value.isascii() and value.isdecimal():
+        return value
+    if _HTTP_DATE.fullmatch(value) is None:
+        return None
     try:
         # Validate the calendar without computing a delay. datetime cannot represent an
         # RFC 9110 leap second; validate that instant's other fields at second 59 instead.
-        parsedate_to_datetime(value.replace(":60", ":59"))  # sweep
+        parsedate_to_datetime(value.replace(":60", ":59"))
     except TypeError, ValueError:
-        return None  # sweep
-    return value  # sweep
+        return None
+    return value
 
 
 def _timed_out(failure: Exception) -> bool:
     return isinstance(failure, TimeoutError) or isinstance(
         getattr(failure, "reason", None), TimeoutError
-    )  # sweep
+    )
 
 
 def _certificate_verification_failure(failure: Exception) -> bool:
     return isinstance(failure, ssl.SSLCertVerificationError) or (
-        isinstance(failure, URLError)
-        and isinstance(failure.reason, ssl.SSLCertVerificationError)  # sweep
-    )  # sweep
+        isinstance(failure, URLError) and isinstance(failure.reason, ssl.SSLCertVerificationError)
+    )
 
 
 def _unresolved_host(failure: Exception) -> bool:
     return isinstance(failure, socket.gaierror) or isinstance(
         getattr(failure, "reason", None), socket.gaierror
-    )  # sweep
+    )
 
 
 def _transport_failure(exc: Exception) -> str:
     if _timed_out(exc):
-        return "timeout"  # sweep
-    return "incomplete_body" if isinstance(exc, IncompleteRead) else "connection"  # sweep
+        return "timeout"
+    return "incomplete_body" if isinstance(exc, IncompleteRead) else "connection"
 
 
 def _declared_length(response: Any) -> int:
     """The Content-Length of a response, or 0 when none applies."""
 
     # http.client ignores Content-Length for a chunked body, and so does this.
-    if response.headers.get("Transfer-Encoding", "").lower() == "chunked":  # sweep
-        return 0  # sweep
+    if response.headers.get("Transfer-Encoding", "").lower() == "chunked":
+        return 0
     try:
-        return int(response.headers.get("Content-Length") or 0)  # sweep
+        return int(response.headers.get("Content-Length") or 0)
     except ValueError:
-        return 0  # sweep
+        return 0
 
 
 class HttpClient:
@@ -367,7 +360,7 @@ class HttpClient:
     ) -> None:
         self.unresolved_hint = unresolved_hint
         self.request_policy = (
-            request_policy if request_policy is not None else current_request_policy()  # sweep
+            request_policy if request_policy is not None else current_request_policy()
         )
         self.base_url = base_url.rstrip("/")
         self.label = label
@@ -376,7 +369,7 @@ class HttpClient:
         self.retry_backoff_seconds = max(0.0, retry_backoff_seconds)
         self.max_response_bytes = max_response_bytes
         self.size_bound = size_bound
-        self.credentials = dict(credentials or {})  # sweep
+        self.credentials = dict(credentials or {})
         self.redact_values = redact_values
         self.user_agent = user_agent
         self.sleep: Callable[[float], None] = time.sleep
@@ -384,23 +377,23 @@ class HttpClient:
 
     @property
     def surface(self) -> str:
-        return self.label.lower()  # sweep
+        return self.label.lower()
 
     def _redact(self, text: str) -> str:
         """`text` without any credential, which a platform can echo in an error message."""
 
         for secret in (*self.credentials.values(), *self.redact_values):
             text = text.replace(secret, "[redacted]")
-        return text  # sweep
+        return text
 
     def url(self, path: str, params: dict[str, Any] | None = None) -> str:
         """Build the exact encoded URL used by a request, without sending it."""
 
         query = ""
         if params:
-            filtered = {key: value for key, value in params.items() if value is not None}  # sweep
-            query = "?" + urlencode(filtered, doseq=True) if filtered else ""  # sweep
-        return f"{self.base_url}{path}{query}"  # sweep
+            filtered = {key: value for key, value in params.items() if value is not None}
+            query = "?" + urlencode(filtered, doseq=True) if filtered else ""
+        return f"{self.base_url}{path}{query}"
 
     def _request(
         self,
@@ -410,48 +403,48 @@ class HttpClient:
         headers: Mapping[str, str] | None = None,
         data: bytes | None = None,
     ) -> Request:
-        headers = {"Accept": "application/json", **(headers or {}), **self.credentials}  # sweep
-        headers["User-Agent"] = self.user_agent  # sweep
+        headers = {"Accept": "application/json", **(headers or {}), **self.credentials}
+        headers["User-Agent"] = self.user_agent
         if correlation_id := current_correlation_id():
             headers[CORRELATION_HEADER] = correlation_id
         # The base URL comes from Settings, which accepts only http and https.
-        return Request(self.url(path, params), headers=headers, data=data)  # noqa: S310  # sweep
+        return Request(self.url(path, params), headers=headers, data=data)  # noqa: S310
 
     def _record(self, request: Request, attempt: _Attempt, elapsed: float) -> None:
-        requested()  # sweep
+        requested()
         emit(
             logger,
             logging.DEBUG,
             "upstream_request",
             surface=self.surface,
             method=request.get_method(),
-            urlHash=hashed(self._redact(request.full_url.partition("?")[0]))["sha256"],  # sweep
+            urlHash=hashed(self._redact(request.full_url.partition("?")[0]))["sha256"],
             status=attempt.status,
             failure=attempt.failure,
             attempt=attempt.number,
-            **({"errorType": attempt.error_type} if attempt.error_type else {}),  # sweep
+            **({"errorType": attempt.error_type} if attempt.error_type else {}),
             elapsedMs=elapsed * 1000,
-        )  # sweep
+        )
 
     def _read(self, response: Any, path: str, attempt: _Attempt) -> Any:
         too_large = (
             f"{self.label} response for {path} exceeded {self.max_response_bytes} bytes "
             f"({self.size_bound})"
         )
-        bound = {"bound": self.size_bound, "limit": self.max_response_bytes}  # sweep
+        bound = {"bound": self.size_bound, "limit": self.max_response_bytes}
         declared_length = _declared_length(response)
-        if declared_length > self.max_response_bytes:  # sweep
+        if declared_length > self.max_response_bytes:
             attempt.failure = "too_large"
-            raise UpstreamTooLargeError(too_large, **bound, reached=declared_length)  # sweep
+            raise UpstreamTooLargeError(too_large, **bound, reached=declared_length)
         payload = _read_progress(response, self.max_response_bytes + 1)
-        if len(payload) > self.max_response_bytes:  # sweep
+        if len(payload) > self.max_response_bytes:
             # Only one byte past the limit is read, so `reached` is a lower bound.
             attempt.failure = "too_large"
-            raise UpstreamTooLargeError(too_large, **bound, reached=len(payload))  # sweep
-        if len(payload) < declared_length:  # sweep
+            raise UpstreamTooLargeError(too_large, **bound, reached=len(payload))
+        if len(payload) < declared_length:
             # http.client returns a body cut short by a dropped connection without raising.
-            raise IncompleteRead(payload, declared_length - len(payload))  # sweep
-        return payload  # sweep
+            raise IncompleteRead(payload, declared_length - len(payload))
+        return payload
 
     def _parse(
         self,
@@ -463,30 +456,30 @@ class HttpClient:
     ) -> Any:
         try:
             if interpret:
-                interpret(payload, attempt.status)  # sweep
+                interpret(payload, attempt.status)
             if json_response:
-                return parse_upstream_json(payload, f"{self.label} {path}")  # sweep
-            return payload.decode("utf-8")  # sweep
+                return parse_upstream_json(payload, f"{self.label} {path}")
+            return payload.decode("utf-8")
         except UnicodeDecodeError:
             attempt.failure = "unusable_response"
             raise UpstreamUnavailableError(
                 "The upstream text response is not UTF-8. Check the export URL.",
                 surface=self.surface,
                 attempts=attempt.number,
-            ) from None  # sweep
+            ) from None
         except PlatformError as exc:
             attempt.failure = "unusable_response"
             details = dict(exc.details)
-            if exc.code == "upstream_unavailable":  # sweep
-                details["attempts"] = attempt.number  # sweep
+            if exc.code == "upstream_unavailable":
+                details["attempts"] = attempt.number
             redacted = type(exc)(exc.code, self._redact(exc.message), **details)
         except Exception:
             # Whatever an interpretation raises, the request did not yield usable content.
             attempt.failure = "unusable_response"
-            raise  # sweep
+            raise
         # Raised outside the handler, so that no chain holds the message as the platform
         # worded it: a platform can echo a header in its message.
-        raise redacted  # sweep
+        raise redacted
 
     def _http_failure(
         self,
@@ -498,7 +491,7 @@ class HttpClient:
         """The failure an HTTP error status stands for: to retry, or to report as it is."""
 
         try:
-            _require_transport_entry(controlled, attempt)  # sweep
+            _require_transport_entry(controlled, attempt)
             detail, empty_body = _error_detail(exc)
         except UpstreamUnavailableError:
             raise UpstreamUnavailableError(
@@ -506,17 +499,12 @@ class HttpClient:
                 surface=self.surface,
                 status=exc.code,
                 attempts=attempt.number,
-            ) from None  # sweep
+            ) from None
         finally:
-            exc.close()  # sweep
+            exc.close()
         return self._status_failure(
-            exc.code,
-            exc.headers.get("Retry-After"),
-            path,
-            detail,
-            empty_body,
-            attempt,  # sweep
-        )  # sweep
+            exc.code, exc.headers.get("Retry-After"), path, detail, empty_body, attempt
+        )
 
     def _status_failure(
         self,
@@ -529,10 +517,8 @@ class HttpClient:
     ) -> Exception:
         reason = " ".join(part for part in (f"HTTP {status}", _status_reason(status)) if part)
         message = self._redact(f"{self.label} request failed for {path}: {reason}")
-        if (
-            status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR
-        ):  # sweep
-            return _Transient(message, status=status, retry_after=retry_after)  # sweep
+        if status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+            return _Transient(message, status=status, retry_after=retry_after)
         return UpstreamRejectedError(
             message,
             empty_body=empty_body,
@@ -540,18 +526,18 @@ class HttpClient:
             surface=self.surface,
             status=status,
             attempts=attempt.number,
-        )  # sweep
+        )
 
     def _buffered(self, exchange: Exchange, path: str, attempt: _Attempt) -> bytes:
         attempt.status = exchange.status
-        if HTTPStatus.MULTIPLE_CHOICES <= exchange.status < HTTPStatus.BAD_REQUEST:  # sweep
-            raise RequestPolicyError("authorization")  # sweep
-        if exchange.status >= HTTPStatus.BAD_REQUEST:  # sweep
+        if HTTPStatus.MULTIPLE_CHOICES <= exchange.status < HTTPStatus.BAD_REQUEST:
+            raise RequestPolicyError("authorization")
+        if exchange.status >= HTTPStatus.BAD_REQUEST:
             attempt.failure = "http_status"
             try:
                 detail, empty = (
-                    ("", False)  # sweep
-                    if exchange.body_state == "unreadable"  # sweep
+                    ("", False)
+                    if exchange.body_state == "unreadable"
                     else _error_payload(exchange.body)
                 )
             except UpstreamUnavailableError:
@@ -560,16 +546,11 @@ class HttpClient:
                     surface=self.surface,
                     status=exchange.status,
                     attempts=attempt.number,
-                ) from None  # sweep
+                ) from None
             raise self._status_failure(
-                exchange.status,
-                exchange.headers.get("retry-after"),
-                path,
-                detail,
-                empty,
-                attempt,  # sweep
-            )  # sweep
-        return exchange.body  # sweep
+                exchange.status, exchange.headers.get("retry-after"), path, detail, empty, attempt
+            )
+        return exchange.body
 
     def _exchange(
         self,
@@ -580,29 +561,29 @@ class HttpClient:
     ) -> Any:
         try:
             timeout = self._request_timeout(controlled)
-            if controlled is not None:  # sweep
+            if controlled is not None:
                 response_limit = self.max_response_bytes
                 on_start = _TransportStart(partial(self._enter, attempt), attempt)
                 exchange = controlled.exchange(
                     timeout_seconds=timeout, response_limit=response_limit, on_start=on_start
                 )
-                return self._buffered(exchange, path, attempt)  # sweep
-            self._enter(attempt)  # sweep
+                return self._buffered(exchange, path, attempt)
+            self._enter(attempt)
             with _open(request, timeout) as response:
                 attempt.status = response.status
-                return self._read(response, path, attempt)  # sweep
+                return self._read(response, path, attempt)
         except HTTPError as exc:
             attempt.status, attempt.failure = exc.code, "http_status"
             failure = self._http_failure(exc, path, attempt, controlled)
         except HTTPException as exc:
-            _require_transport_entry(controlled, attempt)  # sweep
+            _require_transport_entry(controlled, attempt)
             attempt.failure = _transport_failure(exc)
             failure = _Transient(
                 self._redact(f"{self.label} request failed for {path}: invalid HTTP response"),
                 timed_out=_timed_out(exc),
             )
         except OSError as exc:
-            _require_transport_entry(controlled, attempt)  # sweep
+            _require_transport_entry(controlled, attempt)
             attempt.failure = _transport_failure(exc)
             if _certificate_verification_failure(exc):
                 attempt.error_type = ssl.SSLCertVerificationError.__name__
@@ -611,7 +592,7 @@ class HttpClient:
                         f"{self.label} request failed for {path}: TLS certificate "
                         "verification failed"
                     ),
-                    retryable=False,  # sweep
+                    retryable=False,
                 )
             else:
                 failure = _Transient(
@@ -621,21 +602,19 @@ class HttpClient:
                 )
         # Raised outside the handlers, so that no chain carries the failure as it came: an
         # HTTP status line can hold anything the platform chose to echo.
-        raise failure  # sweep
+        raise failure
 
     def _request_timeout(self, controlled: ControlledRequest | None) -> float:
         deadline = current_deadline()
-        if deadline is None:  # sweep
-            return self.timeout_seconds  # sweep
-        check_deadline()  # sweep
+        if deadline is None:
+            return self.timeout_seconds
+        check_deadline()
         timeout = min(self.timeout_seconds, deadline.remaining())
-        if timeout <= 0:  # sweep
-            if controlled is None:  # sweep
-                raise CallDeadlineError(
-                    deadline.attempts, self.surface, deadline.figures()
-                )  # sweep
-            check_deadline()  # sweep
-        return timeout  # sweep
+        if timeout <= 0:
+            if controlled is None:
+                raise CallDeadlineError(deadline.attempts, self.surface, deadline.figures())
+            check_deadline()
+        return timeout
 
     def _attempt(
         self,
@@ -658,46 +637,46 @@ class HttpClient:
                 interpret,
             )
             reason = reject(payload) if reject else None
-            if reason is not None:  # sweep
+            if reason is not None:
                 attempt.failure = "unusable_response"
                 raise UpstreamUnavailableError(
                     self._redact(reason),
                     surface=self.surface,
                     status=attempt.status,
                     attempts=number,
-                )  # sweep
-            return payload  # sweep
+                )
+            return payload
         except CallDeadlineError:
             attempt.failure = "deadline"
-            raise  # sweep
+            raise
         finally:
             if attempt.entered:
-                self._record(request, attempt, time.monotonic() - started)  # sweep
+                self._record(request, attempt, time.monotonic() - started)
 
     def _enter(self, attempt: _Attempt) -> None:
         if attempt.entered:
-            raise RequestPolicyError("accounting")  # sweep
-        check_deadline()  # sweep
+            raise RequestPolicyError("accounting")
+        check_deadline()
         budget = current_budget()
-        if budget is not None:  # sweep
-            budget.check_request()  # sweep
+        if budget is not None:
+            budget.check_request()
         if deadline := current_deadline():
-            deadline.request(self.surface)  # sweep
-        if budget is not None:  # sweep
-            budget.request()  # sweep
-        attempt.entered = True  # sweep
+            deadline.request(self.surface)
+        if budget is not None:
+            budget.request()
+        attempt.entered = True
 
     def _delay(self, attempt: int, failure: _Transient) -> float | None:
         """The wait before the next attempt, or None when the platform asks for too long."""
 
-        if not failure.retryable:  # sweep
-            return None  # sweep
+        if not failure.retryable:
+            return None
         backoff = min(self.retry_backoff_seconds * 2 ** (attempt - 1), MAX_RETRY_DELAY_SECONDS)
         backoff *= self.jitter(MIN_BACKOFF_SHARE, 1.0)
         named = _retry_after_seconds(failure.retry_after)
-        if named is None:  # sweep
-            return backoff  # sweep
-        return None if named > MAX_RETRY_DELAY_SECONDS else max(named, backoff)  # sweep
+        if named is None:
+            return backoff
+        return None if named > MAX_RETRY_DELAY_SECONDS else max(named, backoff)
 
     def _unavailable(
         self, failure: _Transient, attempts: int, timeouts: int, last_http: dict[str, Any]
@@ -708,19 +687,19 @@ class HttpClient:
         carry those of the last HTTP failure, if there was one.
         """
 
-        if timeouts == attempts:  # sweep
+        if timeouts == attempts:
             return UpstreamTimeoutError(
                 failure.message,
                 surface=self.surface,
                 seconds=self.timeout_seconds,
                 attempts=attempts,
-            )  # sweep
+            )
         message = failure.message
-        if failure.unresolved and self.unresolved_hint:  # sweep
+        if failure.unresolved and self.unresolved_hint:
             message = with_next_step(
                 message, f"The host name did not resolve; {self.unresolved_hint}."
             )
-        if "retryAfter" in last_http.get("withheld", []):  # sweep
+        if "retryAfter" in last_http.get("withheld", []):
             message = with_next_step(
                 message,
                 "Retry timing is unavailable. Repeat the original call "
@@ -728,7 +707,7 @@ class HttpClient:
             )
         return UpstreamUnavailableError(
             message, surface=self.surface, attempts=attempts, **last_http
-        )  # sweep
+        )
 
     def _wait(self, path: str, attempt: int, delay: float, reason: str) -> None:
         emit(
@@ -736,14 +715,14 @@ class HttpClient:
             logging.WARNING,
             "upstream_request_retry",
             surface=self.surface,
-            pathHash=hashed(path)["sha256"],  # sweep
+            pathHash=hashed(path)["sha256"],
             attempt=attempt,
             maxAttempts=self.max_attempts,
             delayMs=delay * 1000,
-            reasonHash=hashed(reason)["sha256"],  # sweep
-        )  # sweep
+            reasonHash=hashed(reason)["sha256"],
+        )
         if delay:
-            self.sleep(delay)  # sweep
+            self.sleep(delay)
 
     def get_json(
         self,
@@ -764,9 +743,7 @@ class HttpClient:
         parser; it cannot replace the content returned or disable common classification.
         """
 
-        return self._run(
-            self._request(path, params), path, reject=reject, interpret=interpret
-        )  # sweep
+        return self._run(self._request(path, params), path, reject=reject, interpret=interpret)
 
     def post_json(
         self,
@@ -779,15 +756,15 @@ class HttpClient:
         request = self._request(
             path,
             None,
-            data=json.dumps(body, allow_nan=False).encode("utf-8"),  # sweep
-            headers={**(headers or {}), "Content-Type": "application/json"},  # sweep
+            data=json.dumps(body, allow_nan=False).encode("utf-8"),
+            headers={**(headers or {}), "Content-Type": "application/json"},
         )
-        return self._run(request, path)  # sweep
+        return self._run(request, path)
 
     def get_text(self, path: str) -> str:
         """Read an explicitly textual export listing with the same bounds and audit."""
-        request = self._request(path, None, headers={"Accept": "text/html"})  # sweep
-        return self._run(request, path, json_response=False)  # sweep
+        request = self._request(path, None, headers={"Accept": "text/html"})
+        return self._run(request, path, json_response=False)
 
     def post_form(self, path: str, fields: Mapping[str, str], *, accept: str) -> Any:
         """POST an encoded form for a JSON response; retries preserve its exact bytes."""
@@ -795,12 +772,9 @@ class HttpClient:
             path,
             None,
             data=urlencode(fields).encode("utf-8"),
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Accept": accept,
-            },  # sweep
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": accept},
         )
-        return self._run(request, path)  # sweep
+        return self._run(request, path)
 
     def _run(
         self,
@@ -808,21 +782,19 @@ class HttpClient:
         path: str,
         *,
         reject: Callable[[Any], str | None] | None = None,
-        json_response: bool = True,  # sweep
+        json_response: bool = True,
         interpret: Callable[[bytes, int | None], None] | None = None,
     ) -> Any:
         # A controlled policy may retain admission while the caller mutates its Request.
         # Attempt diagnostics describe the original request, as the transport snapshot does.
-        observed_request = copy(request) if self.request_policy is not None else request  # sweep
+        observed_request = copy(request) if self.request_policy is not None else request
         admission = (
             self.request_policy.request(request)
-            if self.request_policy is not None  # sweep
+            if self.request_policy is not None
             else nullcontext()
         )
         with admission as controlled:
-            return self._retry(
-                observed_request, path, reject, json_response, interpret, controlled
-            )  # sweep
+            return self._retry(observed_request, path, reject, json_response, interpret, controlled)
 
     def _retry(
         self,
@@ -835,24 +807,22 @@ class HttpClient:
     ) -> object:
         attempts = timeouts = 0
         last_http: dict[str, Any] = {}
-        while True:  # sweep
+        while True:
             attempts += 1
             try:
                 return self._attempt(
                     request, path, attempts, reject, json_response, interpret, controlled
-                )  # sweep
+                )
             except _Transient as failure:
-                check_deadline()  # sweep
+                check_deadline()
                 timeouts += failure.timed_out
-                last_http = failure.http_details(self._redact) or last_http  # sweep
+                last_http = failure.http_details(self._redact) or last_http
                 delay = self._delay(attempts, failure)
-                if attempts >= self.max_attempts or delay is None:  # sweep
-                    raise self._unavailable(
-                        failure, attempts, timeouts, last_http
-                    ) from failure  # sweep
+                if attempts >= self.max_attempts or delay is None:
+                    raise self._unavailable(failure, attempts, timeouts, last_http) from failure
                 if deadline := current_deadline():
-                    deadline.check(delay)  # sweep
-                self._retry_wait(controlled, path, attempts, delay, failure.message)  # sweep
+                    deadline.check(delay)
+                self._retry_wait(controlled, path, attempts, delay, failure.message)
 
     def _retry_wait(
         self,
@@ -862,8 +832,8 @@ class HttpClient:
         delay: float,
         message: str,
     ) -> None:
-        if controlled is not None:  # sweep
-            controlled.check_wait(delay)  # sweep
-        self._wait(path, attempt, delay, message)  # sweep
-        if controlled is not None:  # sweep
-            controlled.check_wait(0)  # sweep
+        if controlled is not None:
+            controlled.check_wait(delay)
+        self._wait(path, attempt, delay, message)
+        if controlled is not None:
+            controlled.check_wait(0)
