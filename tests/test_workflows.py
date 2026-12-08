@@ -492,14 +492,16 @@ class HarmonizationTest(ServerTestCase):
         server = self.serve(
             reply(cde_response("First", [cde_row()])),
             reply(cde_response("Second", [cde_row()])),
+            reply(cde_response("Third", [cde_row()])),
             reply({"matchResults": responses[:10]}),
             reply({"matchResults": responses[10:]}),
         )
         result = self.call(
             server,
             columns=[
-                {"name": "First", "sampleValues": values},
+                {"name": "First", "sampleValues": values[:10]},
                 {"name": "Second", "sampleValues": values[:10]},
+                {"name": "Third", "sampleValues": values[10:]},
             ],
         )
         self.assertEqual(
@@ -507,10 +509,10 @@ class HarmonizationTest(ServerTestCase):
                 [m["item"]["name"] for m in c["permissibleValueAlignment"]]
                 for c in result["columns"]
             ],
-            [values, values[:10]],
+            [values[:10], values[:10], values[10:]],
         )
         self.assertEqual(
-            [json.loads(body) for body in server.bodies[2:]],
+            [json.loads(body) for body in server.bodies[3:]],
             [[{"name": value} for value in values[:10]], [{"name": values[10]}]],
         )
 

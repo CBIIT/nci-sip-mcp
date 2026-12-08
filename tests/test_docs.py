@@ -42,8 +42,10 @@ from nci_sip_mcp.validation import (
     MAX_DESCENDANT_CLOSURE_CONCEPTS,
     MAX_DICTIONARY_TEXT,
     MAX_MATCH_TEXT,
+    MAX_PERMISSIBLE_VALUES_PER_ENTITY,
     MAX_QUERY_TEXT,
     MAX_QUESTION_TEXT,
+    MAX_SAMPLES_PER_COLUMN,
     MAX_SEARCH_FILTER_TEXT,
     MAX_TEXT_TARGET_BYTES,
     PROFILES,
@@ -779,6 +781,12 @@ class DocumentationTest(unittest.TestCase):
             "`match_value_meanings.values[]`": f"{MAX_MATCH_TEXT:,} each",
             "Dictionary `columns[].name`, `description`, `sampleValues[]`": (
                 f"{MAX_DICTIONARY_TEXT:,} each"
+            ),
+            "`harmonize_data_dictionary.columns[].sampleValues`": (
+                f"{MAX_SAMPLES_PER_COLUMN} per column"
+            ),
+            "`match_data_elements.entities[].permissibleValues`": (
+                f"{MAX_PERMISSIBLE_VALUES_PER_ENTITY} per entity"
             ),
             "URL-carried free text: complete encoded request target, including filters/pins": (
                 f"{MAX_TEXT_TARGET_BYTES:,} bytes"

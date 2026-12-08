@@ -276,6 +276,10 @@ def harmonize_data_dictionary(
     registryRelease is left unset today (C-1); every match names the same registry state.
     Each column name, description and sample value is bounded by its inputSchema maxLength;
     longer input is refused with invalid_request before any upstream work, never shortened.
+    Each column's sampleValues list is bounded by inputSchema maxItems, a provisional
+    owner-selected aggregate-work limit, not measured vmMatch capacity or a deadline guarantee.
+    Excess is invalid_request before any upstream call, never truncated; omitted and empty
+    lists keep their meaning. Existing vmMatch batching is unchanged.
 
     Returns the columns in caller order, each with every platform match and its aligned sample
     values, plus the names that matched nothing. Results are computed from the text given.

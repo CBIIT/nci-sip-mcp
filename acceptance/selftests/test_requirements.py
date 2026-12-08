@@ -244,6 +244,14 @@ def test_a_tool_row_states_its_identifier_forms_and_free_text():
         ({}, ""),
         (
             {
+                "list_limits": {
+                    "columns[].sampleValues": {"maxItems": 10, "why": "Provisional | remeasure."}
+                }
+            },
+            " `columns[].sampleValues`: at most 10 items. Why: Provisional \\| remeasure.",
+        ),
+        (
+            {
                 "text_limits": {
                     "query": {"maxLength": 123, "why": "Search phrase budget."},
                     "entities[].permissibleValues[]": {

@@ -303,6 +303,14 @@ match_data_elements:
   values: {filters: [context, workflowStatus, registrationStatus, classificationScheme, valueDomainType]}
   bounds: {matchLimit: {default: 10, maximum: 100}}
   lists: {entities: 10}
+  list_limits:
+    entities[].permissibleValues:
+      maxItems: 10
+      why: >-
+        Provisional owner-selected per-entity work policy, not measured CDE Match capacity;
+        vmMatch timing does not establish that capacity, and excluding values can affect
+        matching. Current latency justifies caution, not intended capacity. Remeasure
+        representative total inputs after response times improve (#797).
   computed: true
   summary: >-
     registrationStatus is a free-string match header (Standard, Superceded or Superseded),
@@ -316,6 +324,9 @@ match_data_elements:
     Requires a caDSR credential accepted by the configured endpoint; the credential issued to
     this project is for caDSR staging and must be paired with the staging address and the NIH
     VPN.
+    Each entity may supply at most 10 permissible values. An oversized nested list is
+    invalid_request naming entities.permissibleValues before any upstream call, never
+    silently truncated; omitted and empty lists retain their meaning.
 match_value_meanings:
   title: Value meaning candidates
   group: cadsr
@@ -559,11 +570,23 @@ harmonize_data_dictionary:
   items: ["columns[].matches[].dataElement"]
   computed: true
   lists: {columns: 10}
+  list_limits:
+    columns[].sampleValues:
+      maxItems: 10
+      why: >-
+        Provisional owner-selected bound on aggregate workflow work, matching the direct
+        tool's input allowance; existing vmMatch batching stays unchanged. One value took
+        15.5 seconds, which justifies caution, not intended capacity or proof that ten
+        values, or ten columns of ten, finish within the deadline. Remeasure representative
+        total inputs after response times improve (#797).
   summary: >-
     A data dictionary's columns matched to data elements, one match call per column (its name
     as the entity, its description as entityUserTip), and each column's sample values aligned to
     value meanings (vmMatch); unmatched names the columns without a match; every match names
     one registry state.
+    Each column may supply at most 10 sample values. An oversized nested list is
+    invalid_request naming columns.sampleValues before any upstream call, never silently
+    truncated; omitted and empty lists retain their meaning.
     Its CDE matching calls require a caDSR credential accepted by the configured endpoint; the
     credential issued to this project is for caDSR staging and must be paired with the staging
     address and the NIH VPN.

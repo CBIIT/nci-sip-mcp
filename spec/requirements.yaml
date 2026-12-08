@@ -293,7 +293,7 @@ search_data_elements-2:
   basis: [search_data_elements, A9.3]
   planned: "#698"
 match_data_elements-1:
-  statement: Matches are scored and rule-attributed, at most matchLimit for an entity; modelVariant and similarityThreshold are refused as an invalid request, never ignored; more entities than the tool's maximum is an invalid request; a platform slower than the match timeout is a timeout error, never an empty result.
+  statement: Matches are scored and rule-attributed, at most matchLimit for an entity; modelVariant and similarityThreshold are refused as an invalid request, never ignored; more entities than the tool's maximum is an invalid request; more than the provisional ten permissible values per entity is invalid_request naming entities.permissibleValues before any upstream call, never truncated, with omitted and empty lists unchanged; a platform slower than the match timeout is a timeout error, never an empty result.
   basis: [match_data_elements, data_element_match, A5.2, A2.5]
 match_value_meanings-1:
   statement: "As match_data_elements, for value meanings and concepts: each match rule-attributed, scored where the platform scores (vmMatch does not), naming the item's type and the code system of its concept, with its crosswalk, none where the platform says NA."
@@ -377,7 +377,7 @@ expand_cohort-1:
   statement: The codes are the concept itself and its descendants to maxDepth, less the codes an exclusion role of the concept asserts, each assertion listed in excluded; with includeNegative they stay in codes and are still listed; maxNodes counts the codes, the concept included; the result equals composing get_concept_hierarchy and get_concept_neighborhood.
   basis: [expand_cohort, A5.6]
 harmonize_data_dictionary-1:
-  statement: One upstream match call per column, its description as the entity's user tip; unmatched columns listed by name; each sample value aligned to the value meanings vmMatch gives; one registry state across all matches; without registryRelease the registry is unpinned, as X-21 reads it.
+  statement: One upstream match call per column, its description as the entity's user tip; unmatched columns listed by name; each sample value aligned to the value meanings vmMatch gives; more than the provisional ten samples per column is invalid_request naming columns.sampleValues before any upstream call, never truncated, with omitted and empty lists unchanged and vmMatch batching retained; one registry state across all matches; without registryRelease the registry is unpinned, as X-21 reads it.
   basis: [harmonize_data_dictionary, data_element_match]
 
 # Approved caller-policy contracts (ADR labels AUTH-1 through AUTH-3).
