@@ -405,7 +405,10 @@ class SettingsEdgeCaseTest(unittest.TestCase):
             self.assertNotIn(secret, str(raised.exception))
 
     def test_direct_construction_rejects_empty_values(self):
-        self.assert_rejected("NCI_SIP_EVS_LICENSE_KEY", evs_license_key="")
+        with self.assertRaisesRegex(
+            ValueError, "^NCI_SIP_EVS_LICENSE_KEY must be a key without whitespace$"
+        ):
+            Settings(evs_license_key="")
         self.assert_rejected("NCI_SIP_EXCLUSION_ROLE_CODES", exclusion_role_codes=())
 
     def test_control_characters_and_non_ascii_digits_are_rejected_without_the_value(self):
