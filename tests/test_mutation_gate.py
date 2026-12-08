@@ -399,6 +399,106 @@ class MutationOperatorsTest(unittest.TestCase):
                 )
 
 
+class DefaultArgumentSelectionTest(unittest.TestCase):
+    def routes(self, source, mapping):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            project(root, source)
+            mutants, _ = candidates("src/example.py", source.encode())
+            return mutation_gate.manifest_data(root, mutants, mapping, 20)["mutants"]
+
+    def test_uncovered_defaults_select_only_the_owning_body_tests(self):
+        for definition, default_line, body_line in (
+            ("def answer(\n    enabled=False,\n):\n    return enabled\n", 2, 4),
+            ("def answer(\n    *,\n    enabled=False,\n):\n    return enabled\n", 3, 5),
+            ("async def answer(\n    enabled=False,\n):\n    return enabled\n", 2, 4),
+            (
+                (
+                    "class Example:\n    def answer(\n        self,\n        enabled=False,\n"
+                    "    ):\n        return enabled\n"
+                ),
+                4,
+                6,
+            ),
+            ("def answer(\n    enabled=(False or True),\n):\n    return enabled\n", 2, 4),
+            (
+                (
+                    "def outer():\n    def answer(\n        enabled=False,\n    ):\n"
+                    "        return enabled\n    return answer\n"
+                ),
+                3,
+                5,
+            ),
+        ):
+            other_line = len(definition.splitlines()) + 3
+            source = definition + "\ndef unrelated():\n    return True\n"
+            mapping = {
+                "unit": {
+                    "src/example.py": {
+                        body_line: ["tests/test_example.py::test_default|run"],
+                        other_line: ["tests/test_example.py::test_unrelated|run"],
+                    }
+                }
+            }
+            with self.subTest(source=source):
+                rows = self.routes(source, mapping)
+                target = next(
+                    row
+                    for row in rows
+                    if row["line"] == default_line
+                    and row["operator"] == "boolean:literal"
+                    and row["after"] == "True"
+                )
+                self.assertEqual(
+                    target["selected"], {"unit": ["tests/test_example.py::test_default"]}
+                )
+
+    def test_ordinary_sites_keep_direct_selection_and_uncovered_sites_stay_unselected(self):
+        source = (
+            "def answer(\n    enabled=False,\n):\n    if enabled:\n"
+            "        return True\n    return False\n"
+        )
+        mapping = {"unit": {"src/example.py": {6: ["tests/test_example.py::test_default|run"]}}}
+        rows = self.routes(source, mapping)
+        for line, expected in ((5, {}), (6, {"unit": ["tests/test_example.py::test_default"]})):
+            with self.subTest(line=line):
+                target = next(
+                    row
+                    for row in rows
+                    if row["line"] == line and row["operator"] == "boolean:literal"
+                )
+                self.assertEqual(target["selected"], expected)
+
+    def test_covered_default_keeps_its_direct_tests_instead_of_broadening_to_the_body(self):
+        source = "def answer(\n    enabled=False,\n):\n    return enabled\n"
+        mapping = {
+            "unit": {
+                "src/example.py": {
+                    2: ["tests/test_example.py::test_definition|run"],
+                    4: ["tests/test_example.py::test_body|run"],
+                }
+            }
+        }
+        target = next(
+            row for row in self.routes(source, mapping) if row["operator"] == "boolean:literal"
+        )
+        self.assertEqual(target["selected"], {"unit": ["tests/test_example.py::test_definition"]})
+
+    def test_uncovered_default_without_body_coverage_does_not_select_an_unrelated_test(self):
+        source = (
+            "def answer(\n    enabled=False,\n):\n    return enabled\n"
+            "\ndef unrelated():\n    return True\n"
+        )
+        default_line = 2
+        mapping = {"unit": {"src/example.py": {7: ["tests/test_example.py::test_unrelated|run"]}}}
+        target = next(
+            row
+            for row in self.routes(source, mapping)
+            if row["line"] == default_line and row["operator"] == "boolean:literal"
+        )
+        self.assertEqual(target["selected"], {})
+
+
 class MutationExecutionTest(unittest.TestCase):
     def test_cli_parallelizes_unit_baseline_and_keeps_mutant_runs_serial(self):
         # Given a unit baseline and its selected assertion owners, the CLI must

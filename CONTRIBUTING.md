@@ -459,6 +459,11 @@ Baseline Python children inherit their parent's test-phase coverage context. Cal
 select their exact owning tests. A span with the empty import/collection context selects all
 call owners in that domain that execute any line of the same file, so consumers of constants
 and decorators need not repeat imports. With no identifiable call owner, the whole domain runs.
+Only a parameter-default site with no coverage on its own span falls back to the owning
+function's body lines, including positional and keyword-only defaults of named functions,
+async functions and methods. Directly covered defaults and ordinary sites keep their existing
+selection. A default with no body coverage still has no selected owner; this does not exempt
+`NO_TESTS` or change verdict policy.
 Unrecognized contexts fail mapping. Each result names its `fallback_domains`; shard
 summaries count fallback mutants overall and per domain, alongside outcomes and kill kinds.
 Domains run in unit, self-test, then fixture order. A domain result of `NO_TESTS` is skipped so

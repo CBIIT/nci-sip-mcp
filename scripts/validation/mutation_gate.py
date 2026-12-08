@@ -25,7 +25,14 @@ from scripts.validation.mutation_run import (
     selection,
     snapshot,
 )
-from scripts.validation.mutation_source import Mutant, allowlist, candidates, digest, scope
+from scripts.validation.mutation_source import (
+    Mutant,
+    allowlist,
+    candidates,
+    default_body_spans,
+    digest,
+    scope,
+)
 
 OUTCOMES = ("KILLED", "TIMEOUT", "SURVIVED", "NO_TESTS", "INFRA")
 DOMAINS = ("unit", "selftest", "fixture")
@@ -126,15 +133,23 @@ def collect(root: Path, selected: dict) -> tuple[list[Mutant], list[dict]]:
 
 
 def manifest_data(root: Path, mutants: list[Mutant], mapping: dict, timeout: float) -> dict:
+    sources = {
+        file: (root / file).read_bytes().decode() for file in sorted({m.file for m in mutants})
+    }
+    defaults = {file: default_body_spans(source.encode()) for file, source in sources.items()}
     return {
         "root": str(root),
-        "sources": {
-            file: (root / file).read_bytes().decode() for file in sorted({m.file for m in mutants})
-        },
+        "sources": sources,
         "mutants": [
             {
                 **{key: value for key, value in asdict(mutant).items() if key != "before"},
-                "selected": selection(mapping, mutant.file, mutant.line, mutant.end_line),
+                "selected": selection(
+                    mapping,
+                    mutant.file,
+                    mutant.line,
+                    mutant.end_line,
+                    fallback=defaults[mutant.file].get((mutant.start, mutant.end)),
+                ),
             }
             for mutant in mutants
         ],
