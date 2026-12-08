@@ -473,6 +473,13 @@ def test_expected_cleanup_preserves_policy_reason_and_retirement(
         assert snapshot.failure == reason
         assert snapshot.observation_complete is (not active)
         assert owner.snapshot()["state"] == "failed"
+        if stage == "release":
+            detail = owner.run.failure_detail()
+            assert detail is not None and detail["category"] == "other"
+            assert (detail["origin"]["module"], detail["origin"]["function"]) == (
+                "request_budget",
+                "_mark_failed",
+            )
 
 
 @pytest.mark.parametrize("limit", [False, 0, -1, 1.5])

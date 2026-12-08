@@ -341,6 +341,19 @@ Even a terminal ledger refusal caught inside the context produces one outer `Req
 ledger's original reason. Observer notification does not duplicate that failure. An initiating
 caller exception remains first when additional cleanup failures require a `BaseExceptionGroup`.
 
+`owner.run.failure_detail()` reads the first refusal's sanitized `failed.detail` record.
+For `accounting`/`category: other`, `origin` identifies the module, function, source line,
+participant and process/thread; available numeric heartbeat values accompany it.
+For validated SQLite BUSY/LOCKED codes, `lock_holders` reports transactions observed in this
+process, with `lock_holder_scope: process` and `lock_holder_status: observed` or `unobserved`.
+Holder locations are the recorded acquisition sites of still-observed transactions, not live
+execution positions. Participant labels are sanitized when captured and when read back.
+These observations are not OS-wide lock attribution: an external holder, an unavailable
+observation or a transaction that has already ended may be unobserved. Capture performs no
+diagnostic SQLite queries or retries. `capture_error: true` marks failed refusal-time capture;
+diagnostic files remain best-effort and never grant admission or replace the refusal.
+`request_failure.py` owns this closed diagnostic format; the ledger retains admission authority.
+
 The controller alone publishes initial/final summaries; the observer never writes them.
 Failed final publication preserves the last file and reports a failed public snapshot.
 `request_summary.read_summary(path, run_id=..., policy_sha256=...)` validates the separate

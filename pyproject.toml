@@ -245,6 +245,7 @@ ignore_names = [
     "bodyBytes", "transportEntries", "peakActive", "schemaVersion", "runId", "policySha256",
     "reservations", "denials", "observationComplete", "sqlite_errorcode", "sqlite_errorname",
     "timeout_s", "elapsed_with_closure_s", "raised_in",
+    "process_id", "lock_holders", "lock_holder_scope", "lock_holder_status", "capture_error",
     # Uvicorn reads this externally assigned shutdown flag in its server loop.
     "should_exit",
     # Principal equality binds the tenant too; dataclasses reads this field implicitly.
