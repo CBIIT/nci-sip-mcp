@@ -13,6 +13,7 @@ from .context import Context
 from .errors import InputValidationError, PlatformError
 from .models import Truncation, results_cut
 from .parameters import (
+    RELEASE_DETAIL_GUIDANCE,
     Described,
     MatchFilters,
     NcitRelease,
@@ -146,7 +147,20 @@ def ground_value(
             "stored values."
         ),
     ] = None,
-    release: NcitRelease = None,
+    release: Annotated[
+        str | None,
+        Described(
+            "NCIt release for the EVS concept, for example 26.06e. Leave unset for normal "
+            "EVS channel selection, held in stateful handshake HTTP sessions and stdio "
+            "connections. Sessionless 2026-07-28 HTTP resolves per call. An explicit release "
+            "must also match the Shared SI NCIt graph: release_mismatch on a difference, "
+            "release_not_available when its version is absent. Graph provenance reports "
+            "only the graph's version/date or omits release; it never carries the EVS pin. "
+            "For stable EVS content, pass concept.provenance.release.identifier explicitly "
+            "and handle graph alignment errors. " + RELEASE_DETAIL_GUIDANCE,
+            pattern=RELEASE_FORM,
+        ),
+    ] = None,
     registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Ground a concept, or a text that names one, in both EVS and caDSR: the concept, the data

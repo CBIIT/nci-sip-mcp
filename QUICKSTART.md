@@ -756,7 +756,7 @@ session or stdio connection. Sessionless 2026-07-28 HTTP resolves per call even 
 pass the release from the first result's provenance explicitly to keep content stable. An explicit release
 applies only to that call and never changes the session pin. Other terminologies require an
 explicit release. If EVS withdraws the session release, start a new session or name a release;
-the server never silently switches it. Cursors bind the effective release. For example, call
+the server never silently switches it. EVS cursors bind the effective release. For example, call
 `get_concept` with `{"terminology": "ncit", "code": "C3262"}`. EVS results still name their release.
 
 **Exact graph exception (X-22):** `find_data_elements_for_concept` without `release` or
@@ -768,13 +768,18 @@ the graph's NCIt version even for exact reads: a difference is `release_mismatch
 version is `release_not_available`, before graph content rows are read. Expansion retains
 EVS release selection and graph alignment. `ground_value` keeps normal EVS selection for
 its concept; its graph hops and result-level graph provenance follow the graph rule separately.
+Exact unpinned graph cursors bind the original arguments, both graph identities and the
+retrieved content snapshot instead of an EVS release. Keep `release` omitted when continuing
+such a cursor. In grounding, `concept.provenance.release` names the EVS release; the
+result-level graph provenance does not.
 Unpinned exact graph calls retain `ttlMs: 0`, `cacheScope: private` without resolving EVS.
 Matching NCIt versions do not establish caDSR graph freshness; use `get_release_alignment`
 to inspect the independent dataset dates.
-CLI invocations and HTTP calls without a session resolve independently. Discovery operations
+EVS CLI invocations and HTTP calls without a session resolve independently. Discovery operations
 remain fresh, and resource URIs keep an explicit release. Completion audit records name the
-selection as `explicit`, `session-held` or `freshly-resolved`. Implicit NCIt calls use
-`ttlMs: 0` / `cacheScope: private`; explicit-release calls retain `86,400,000/public`.
+EVS selection as `explicit`, `session-held` or `freshly-resolved`. Implicit EVS calls and
+unpinned exact graph calls use `ttlMs: 0` / `cacheScope: private`; explicit-release calls
+retain their existing cache class (short/public for graph joins, long/public for EVS content).
 An explicit content pin has no `channel` field in the audit's selected release, never a null
 channel. Real discovery channels and the release metadata resource's channel remain unchanged.
 
@@ -884,13 +889,14 @@ appropriate to your task. These are argument examples, not captured results or s
 
 For tools with `limit` and `cursor`, request the page size you need and pass a returned
 `nextCursor` unchanged as `cursor` to continue. Preserve the original query, options and
-effective release/registry pin; changing them is not continuation. For omitted NCIt releases,
+effective release/registry pin; changing them is not continuation. For omitted EVS releases,
 use the effective release in the first result's provenance to keep sessionless calls stable
 ([release rules](#mcp-tools)). `get_concept_hierarchy` uses these controls for parent/child
 pages; `pathsToRoot` does not use depth, limit or cursor. `expand_value_set` instead uses
 `count` and `offset`: continue by the number of members returned, with the same selection,
 until the returned `total` is reached. It has no cursor. `list_relationships` has no caller
-size or section selector.
+size or section selector. For exact unpinned graph continuations, leave `release` omitted:
+their cursors bind the original arguments and the graph/content snapshot, not an EVS pin.
 
 caDSR list cursors (`search_data_elements`, `list_contexts`, CRDC `get_code_map`) also bind
 the ordered identities of the complete applied list. A reordered, lengthened, shortened

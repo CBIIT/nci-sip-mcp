@@ -319,7 +319,7 @@ find_data_elements_for_concept-2:
   statement: With includePermissibleValues the permissible values whose value meaning stands for the concept (or a descendant) are returned as well.
   basis: [find_data_elements_for_concept, value_use]
 find_data_elements_for_concept-3:
-  statement: An answer of the Shared SI Service names both graphs' identities and dates, the NCIt release in release and the registry state in registry.
+  statement: An answer of the Shared SI Service names both graphs' identities and dates, the NCIt graph's supplied version/date in release where its version is supplied (otherwise release is absent under X-22), and the registry state in registry. EVS's selected release/date is never substituted.
   basis: [find_data_elements_for_concept, provenance, A1.5, A3.7]
 find_data_elements_for_concept-4:
   statement: An explicit release is checked against the NCIt graph version even for exact-code reads, release_mismatch on a difference and release_not_available when its optional version is absent, before graph content rows are read. Without release or expansion, provenance.release reports only the graph's supplied NCIt version/date or is omitted when its version is absent; EVS is not resolved and its session pin is neither used as the graph release nor changed. Expansion retains effective EVS release alignment (X-22). Both actual graph identities and dates remain present; missing or malformed required identities remain upstream failures. A terminology other than ncit is an invalid request.

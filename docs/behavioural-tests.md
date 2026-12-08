@@ -1925,7 +1925,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 **When:** I find data elements for an NCIt concept, optionally expanding descendants and including permissible values.
 
-**Then:** Uses come from the selected concept population, optional value uses are included when requested, provenance identifies both content states, and release mismatch or result caps are explicit. Descendant closures above 1,000 distinct concepts including the start are refused before any data-element join.
+**Then:** Uses come from the selected concept population and optional value uses are included when requested. Provenance identifies both graphs and reports only the NCIt graph's supplied release/date, omitting release when its version is absent (X-22). An explicit release is verified before graph rows, refusing a difference or absent version; expansion retains EVS alignment. Result caps are explicit. Descendant closures above 1,000 distinct concepts including the start are refused before any data-element join.
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|

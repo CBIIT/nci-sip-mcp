@@ -24,6 +24,7 @@ from .models import (
     with_attribution,
 )
 from .parameters import (
+    RELEASE_DETAIL_GUIDANCE,
     Cursor,
     Described,
     NcitRelease,
@@ -311,7 +312,8 @@ def find_data_elements_for_concept(
             "Without release or expansion, report only the graph's version/date, or omit "
             "provenance.release when its version is absent; do not select or use an EVS "
             "session pin. "
-            "With expandDescendants, an omitted release uses normal EVS call/session selection.",
+            "With expandDescendants, an omitted release uses normal EVS call/session selection. "
+            + RELEASE_DETAIL_GUIDANCE,
             pattern=RELEASE_FORM,
         ),
     ] = None,

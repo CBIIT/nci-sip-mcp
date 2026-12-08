@@ -160,13 +160,13 @@ Implemented in `bounds.py`: the traversal handler creates one `Budget`, includin
 
 ### 3.6 Caching hints (`platform/caching.py`)
 
-The values are the specification's M2.2 and M2.3 (`spec/conventions.yaml`): explicitly release-pinned content 86,400,000 and public; implicit NCIt calls 0 and private; governed content no release pins (caDSR content while caDSR publishes no registry release) short and positive, at most 3,600,000, public; results computed from caller-supplied values 0 and private; the resolve tools 0 and public; `tools/list` long and public.
+The values are the specification's M2.2 and M2.3 (`spec/conventions.yaml`): explicitly release-pinned content 86,400,000 and public; implicit EVS calls and unpinned exact graph calls 0 and private; governed content no release pins (caDSR content while caDSR publishes no registry release) short and positive, at most 3,600,000, public; results computed from caller-supplied values 0 and private; the resolve tools 0 and public; `tools/list` long and public.
 
-A tool result carries both in its `_meta` (M2.5). A cursor binds the effective release. Explicit-release cursors continue while EVS serves that release; withdrawal expires them. An implicit session pin instead fails with `release_not_available` and asks for a new session or a named release, without rediscovery (X-22). Replacing an active index build expires its cursors even at the same release.
+A tool result carries both in its `_meta` (M2.5). An EVS cursor binds the effective release. Explicit EVS release cursors continue while EVS serves that release; withdrawal expires them. An implicit EVS session pin instead fails with `release_not_available` and asks for a new session or a named release, without rediscovery (X-22). Exact unpinned graph cursors bind their original arguments and the graph/content snapshot without selecting an EVS release. Replacing an active index build expires its cursors even at the same release.
 
 Implemented for current producers in `caching.py` and the MCP adapter: explicitly pinned content and
 the list/discovery surface use 86,400,000/public, resolution/status uses 0/public, and tool
-errors and implicit NCIt calls use 0/private. List, discovery and resource-read hints are protocol result fields;
+errors, implicit EVS calls and unpinned exact graph calls use 0/private. List, discovery and resource-read hints are protocol result fields;
 tool hints are protocol `_meta`, preserving other metadata. All EVS resource URIs are
 release-pinned and use the content policy. Missing indexes and mismatched releases are
 protocol errors, not status content. CLI release reports remain status results.
