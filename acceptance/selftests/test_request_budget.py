@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from outward_error import capture_outward_error
 
 import nci_sip_acceptance
 import nci_sip_acceptance.request_budget as request_budget_module
@@ -1088,7 +1089,7 @@ def test_finite_monotonic_origins_are_supported(tmp_path, monkeypatch, clock):
 
 @pytest.mark.parametrize(
     ("now", "admitted"),
-    [(1001.0, True), (1002.5, True), (1003.0, True), (1003.5, False), (1000.5, False)],
+    [(1001.0, True), (1003.5, True), (1007.0, True), (1007.001, False), (1000.5, False)],
 )
 def test_supervision_freshness_at_the_ledger_boundary(tmp_path, monkeypatch, now, admitted):
     """A supervised run admits work only within STALE_SECONDS after its last heartbeat.
@@ -1132,6 +1133,38 @@ def test_supervision_freshness_at_the_ledger_boundary(tmp_path, monkeypatch, now
                 operation()
         snapshot = run.snapshot()
         assert (snapshot.state, snapshot.logical, snapshot.failure) == ("failed", 0, "accounting")
+
+
+def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monkeypatch):
+    """After a pulse plus allowed lock delay, a controller refresh still permits caller entry."""
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, grant):
+        run.enable_supervision()
+        publish(
+            run.directory / "summary.json",
+            project(run.snapshot(), run.authorization.limits, "incomplete"),
+        )
+        run.open()
+        run.authorize_participant("caller")
+        caller = ControlledRun.attach(run.descriptor, run.authorization, participant="caller")
+        errors = []
+        with capture_outward_error(errors):
+            clock[0] = 1003.0
+            run.heartbeat()
+            # Beyond the original heartbeat's window: a missing UPDATE cannot pass this entry.
+            clock[0] = 1006.1
+            with caller.logical(grant) as logical, logical.attempt(response_limit=5) as lease:
+                lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
+        assert errors == []
+        snapshot = run.snapshot()
+        assert (
+            snapshot.logical,
+            snapshot.attempts,
+            snapshot.transport_entries,
+            snapshot.active,
+            snapshot.failure,
+        ) == (1, 1, 1, 0, None)
 
 
 @pytest.mark.parametrize("invalid", [False, True])

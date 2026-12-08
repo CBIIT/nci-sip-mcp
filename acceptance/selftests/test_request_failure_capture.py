@@ -39,7 +39,7 @@ def test_stale_refusal_persists_its_origin_and_keeps_admission_closed(ledger):
         project(run.snapshot(), run.authorization.limits, "incomplete"),
     )
     run.open()
-    clock[0] = 1003.0
+    clock[0] = 1007.0
     with pytest.raises(RequestPolicyError) as refused:
         run.check_wait(0)
     assert refused.value.reason == "accounting"
@@ -52,7 +52,7 @@ def test_stale_refusal_persists_its_origin_and_keeps_admission_closed(ledger):
         "_fresh",
         "controller",
     )
-    assert (origin["now"], origin["heartbeat"], origin["enabled"]) == (1003.0, 1000.0, 1)
+    assert (origin["now"], origin["heartbeat"], origin["enabled"]) == (1007.0, 1000.0, 1)
     assert (origin["process_id"], origin["thread_id"]) == (os.getpid(), threading.get_ident())
     assert type(origin["line"]) is int and origin["line"] > 0
     assert json.loads((run.directory / "failed.detail").read_text()) == detail

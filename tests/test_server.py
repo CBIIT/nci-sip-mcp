@@ -1,7 +1,9 @@
 import asyncio
+import hashlib
 import json
 import logging
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -169,6 +171,40 @@ class ServerStartupTest(unittest.TestCase):
         self.assertIn(f"mcp {metadata.version('mcp')}", str(raised.exception))
 
 
+class ServerLoggingTest(unittest.TestCase):
+    def test_server_factory_applies_the_requested_diagnostic_level_and_json_format(self):
+        script = """
+import logging
+import sys
+from pathlib import Path
+from nci_sip_mcp.config import Settings
+from nci_sip_mcp.server import create_mcp
+create_mcp(Settings(data_dir=Path(sys.argv[1]), log_level="DEBUG"))
+logging.getLogger("operator").debug("startup-diagnostic-canary")
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(  # noqa: S603 - fixed child script and owned fixture directory
+                [sys.executable, "-c", script, directory],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        messages = [json.loads(line) for line in result.stderr.splitlines()]
+        expected = hashlib.sha256(json.dumps("startup-diagnostic-canary").encode()).hexdigest()
+        self.assertEqual(
+            [
+                (message["event"], message["level"])
+                for message in messages
+                if message["messageHash"] == expected
+            ],
+            [("diagnostic", "DEBUG")],
+        )
+        self.assertNotIn("startup-diagnostic-canary", result.stderr)
+
+
 class ServerFixture(unittest.TestCase):
     def setUp(self):
         # Creating an MCPServer installs a root log handler; keep it quiet and
@@ -233,6 +269,14 @@ class ServerFixture(unittest.TestCase):
 
 @patch("nci_sip_mcp.server.configure_logging")
 class ServerTest(ServerFixture):
+    def test_hidden_tool_with_invalid_arguments_keeps_the_unknown_tool_result(self, _):
+        self.settings = replace(self.settings, profile="cadsr")
+        result = self.session(lambda client: client.call_tool("get_concept", {}))
+        self.assertTrue(result.is_error)
+        self.assertIsNone(result.structured_content)
+        self.assertEqual([item.text for item in result.content], ["Unknown tool: get_concept"])
+        self.assertEqual(self.evs.calls, [])
+
     def test_server_reports_its_version_and_its_instructions(self, _):
         async def server_info(client):
             return client.server_info, client.instructions
