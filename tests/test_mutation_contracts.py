@@ -27,6 +27,7 @@ from scripts.validation import mutation_gate as gate
 from scripts.validation import mutation_probe as probe
 from scripts.validation import mutation_run as runner
 from scripts.validation import mutation_source as source
+from scripts.validation.mutation_coverage import SHARDS, export
 
 from test_mutation_gate import cli, command, project
 
@@ -138,6 +139,161 @@ def malformed_entries(entry):
         {key: value for key, value in entry.items() if key != missing} for missing in entry
     )
     return [(json.dumps([shape]), "Malformed allowlist entry fields") for shape in shapes]
+
+
+def changed_report_project(root, *, documentation=False):
+    project(root, "def answer(value=True):\n    return value\n")
+    (root / "note.txt").write_text("documented value")
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "test: original callers")
+    base = git(root, "rev-parse", "HEAD")
+    tests = (
+        "import example\n"
+        "def test_true():\n"
+        "    assert example.answer() is True\n"
+        "    assert example.answer(True) is True\n"
+        "def test_false():\n"
+        "    assert example.answer(False) is False\n"
+    )
+    if documentation:
+        tests += (
+            "def test_documentation():\n"
+            "    from pathlib import Path\n"
+            "    assert (Path(__file__).parents[1] / 'note.txt').read_text() "
+            "== 'documented value'\n"
+        )
+    (root / "tests/test_example.py").write_text(tests)
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "test: strengthen both callers")
+    return base
+
+
+def changed_report_fragments(root):
+    output = root / "coverage"
+    output.mkdir()
+    contexts = {
+        "unit": ["tests/test_example.py::test_true", "tests/test_example.py::test_false"],
+        "selftest": ["selftests/test_harness.py::test_harness"],
+        "fixture": ["tests/test_contract.py::test_contract"],
+    }
+    for domain, count in SHARDS.items():
+        for index in range(1, count + 1):
+            data_file = root / f".coverage-{domain}-{index}"
+            data = CoverageData(basename=str(data_file))
+            for node in contexts[domain]:
+                data.set_context(node + "|run")
+                data.add_lines({str(root / "src/example.py"): {2}})
+            data.write()
+            export(root, data_file, domain, f"{index}/{count}", output / f"{domain}-{index}.json")
+    return output
+
+
+class ChangedTestReportContractsTest(unittest.TestCase):
+    def test_each_changed_test_gets_only_its_observed_kills_even_when_another_test_fails_first(
+        self,
+    ):
+        # Given two callers covering the same sites but relying on different results,
+        # mutation execution credits each failing call, not merely coverage or first owner.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            base = changed_report_project(root)
+            coverage = changed_report_fragments(root)
+
+            result = cli(root, "--base", base, "--head", "HEAD", "--coverage-dir", str(coverage))
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            rows = [json.loads(line) for line in result.stdout.splitlines()]
+            reports = {row["test"]: row for row in rows if row["outcome"] == "TEST_REPORT"}
+            self.assertEqual(
+                set(reports),
+                {"tests/test_example.py::test_true", "tests/test_example.py::test_false"},
+            )
+            self.assertEqual(
+                sorted(
+                    item["operator"]
+                    for item in reports["tests/test_example.py::test_true"]["kills"]
+                ),
+                ["boolean:literal", "return:False", "return:None"],
+            )
+            self.assertEqual(
+                sorted(
+                    item["operator"]
+                    for item in reports["tests/test_example.py::test_false"]["kills"]
+                ),
+                ["return:None", "return:True"],
+            )
+
+    def test_a_changed_test_without_any_native_kill_fails_instead_of_passing_on_empty_coverage(
+        self,
+    ):
+        # Given a new documentation check with no mutable production footprint, absence
+        # of a native kill needs the PR's explicit reviewer-judged reason, not silent EMPTY.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            base = changed_report_project(root, documentation=True)
+            coverage = changed_report_fragments(root)
+
+            result = cli(root, "--base", base, "--head", "HEAD", "--coverage-dir", str(coverage))
+
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            reports = [json.loads(line) for line in result.stdout.splitlines()]
+            matching = [
+                row for row in reports if row.get("test", "").endswith("::test_documentation")
+            ]
+            self.assertEqual(len(matching), 1)
+            (report,) = matching
+            self.assertEqual(
+                report,
+                {
+                    "outcome": "TEST_REPORT",
+                    "test": "tests/test_example.py::test_documentation",
+                    "kills": [],
+                    "status": "failed",
+                },
+            )
+
+    def test_only_a_stated_documentation_reason_permits_a_zero_kill_test(self):
+        # Given an explicit PR reason for the exact documentation test, that reason is
+        # visible beside its zero kills and does not change any native mutant verdict.
+        reason = "documentation-consistency: checks note.txt's exact documented value"
+        body = (
+            "<!-- mutation-test-reasons\n"
+            + json.dumps(
+                {
+                    "tests/test_example.py::test_documentation": reason,
+                }
+            )
+            + "\n-->"
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"MUTATION_TEST_REASONS": body}),
+        ):
+            root = Path(directory).resolve()
+            base = changed_report_project(root, documentation=True)
+            coverage = changed_report_fragments(root)
+
+            result = cli(root, "--base", base, "--head", "HEAD", "--coverage-dir", str(coverage))
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            reports = [json.loads(line) for line in result.stdout.splitlines()]
+            matching = [
+                row for row in reports if row.get("test", "").endswith("::test_documentation")
+            ]
+            self.assertEqual(len(matching), 1)
+            (report,) = matching
+            self.assertEqual(
+                report,
+                {
+                    "outcome": "TEST_REPORT",
+                    "test": "tests/test_example.py::test_documentation",
+                    "kills": [],
+                    "status": "exempt",
+                    "reason": reason,
+                },
+            )
+            self.assertTrue(all(row["outcome"] == "KILLED" for row in reports if "site" in row))
 
 
 class MutationCliContractsTest(unittest.TestCase):

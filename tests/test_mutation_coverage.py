@@ -262,6 +262,299 @@ def cli_mutants(result):
     return [row for row in rows if "site" in row]
 
 
+SCOPE_SOURCE = (
+    "def answer():\n    return True\n\n\n"
+    "def unrelated(value):\n    return value == 1\n\n\n"
+    "def edited():\n    return True\n"
+)
+SCOPE_TESTS = (
+    "import example\n\n"
+    "def test_changed():\n    assert example.answer()\n\n\n"
+    "def test_untouched():\n    assert example.unrelated(1)\n"
+)
+SCOPE_UNIT_CLASS = (
+    "import unittest, example\n"
+    "class TestValue(unittest.TestCase):\n"
+    "    def test_value(self):\n"
+    "        self.assertTrue(example.answer())\n"
+)
+SCOPE_PARAMETER_CLASS = (
+    "import pytest, example\n"
+    "class TestValue:\n"
+    "    @pytest.mark.parametrize('value', [True])\n"
+    "    def test_value(self, value):\n"
+    "        assert example.answer() is value\n"
+)
+
+
+def scope_commit(root):
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)  # noqa: S607
+    subprocess.run(
+        [  # noqa: S607 - fixed fixture commit; no hooks exist in the owned repository
+            "git",
+            "-c",
+            "user.name=Test role",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "test: changed-test scope",
+        ],
+        cwd=root,
+        check=True,
+    )
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"],  # noqa: S607 - fixed fixture Git read
+        cwd=root,
+        text=True,
+    ).strip()
+
+
+def scope_project(root, source=SCOPE_SOURCE):
+    repository(root)
+    (root / "src/example.py").write_text(source)
+    (root / "tests/test_example.py").write_text(SCOPE_TESTS)
+    return scope_commit(root)
+
+
+def scope_fragments(root, mapping):
+    """Keep the real thirteen-shard contract, with distinct unchanged-test coverage."""
+    output = root / "coverage"
+    fragments(root, output)
+    defaults = {
+        "unit": "tests/test_example.py::test_untouched",
+        "selftest": "selftests/test_harness.py::test_harness",
+        "fixture": "tests/test_contract.py::test_contract",
+    }
+    for path in output.glob("*.json"):
+        record = json.loads(path.read_text())
+        domain = record["domain"]
+        record["mapping"] = mapping.get(
+            domain, {"src/example.py": {"6": [f"{defaults[domain]}|run"]}}
+        )
+        path.write_text(json.dumps(record))
+
+
+def scope_domain_project(root):
+    scope_project(root)
+    for domain, folder in FOLDERS.items():
+        (root / folder / "test_scope.py").write_text(
+            SCOPE_UNIT_CLASS if domain == "unit" else SCOPE_PARAMETER_CLASS
+        )
+    return scope_commit(root)
+
+
+def scope_domain_mapping(changed_domain):
+    mapping = {}
+    for domain, folder in FOLDERS.items():
+        node = f"{Path(folder).name}/test_scope.py::TestValue::test_value"
+        suffixes = ("",) if domain == "unit" else ("[True]", "[False]")
+        line = "2" if domain == changed_domain else "6"
+        mapping[domain] = {"src/example.py": {line: [f"{node}{suffix}|run" for suffix in suffixes]}}
+    return mapping
+
+
+class ChangedTestCatalogueTest(unittest.TestCase):
+    def catalogue(self, root, base):
+        result = cli(
+            root,
+            "--base",
+            base,
+            "--head",
+            "HEAD",
+            "--coverage-dir",
+            str(root / "coverage"),
+            "--catalogue-only",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertFalse((root / "tmp/mutation-runs").exists())
+        return rows[-1]["outcome"], rows[-1]["mutants"]
+
+    def test_added_or_strengthened_tests_select_only_the_production_they_cover(self):
+        # Given unchanged production and distinct unchanged-test coverage, when a test is
+        # added or strengthened, then only its three production mutations enter the gate.
+        for change in ("added", "strengthened"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                base = scope_project(root)
+                path = root / "tests/test_example.py"
+                if change == "added":
+                    path = root / "tests/test_added.py"
+                    path.write_text(
+                        "import example\ndef test_changed():\n    assert example.answer()\n"
+                    )
+                else:
+                    path.write_text(
+                        SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
+                    )
+                scope_commit(root)
+                scope_fragments(
+                    root,
+                    {
+                        "unit": {
+                            "src/example.py": {
+                                "2": [f"{path.relative_to(root)}::test_changed|run"],
+                                "6": ["tests/test_example.py::test_untouched|run"],
+                            }
+                        }
+                    },
+                )
+
+                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+
+    def test_test_coverage_is_unioned_with_changed_production_without_duplicate_sites(self):
+        # Given a production edit and a strengthened test covering both edited and unchanged
+        # functions, when catalogued, then both functions occur once and unrelated tests do not.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            base = scope_project(root)
+            (root / "src/example.py").write_text(
+                SCOPE_SOURCE.replace("return True\n", "return False\n", 1)
+            )
+            (root / "tests/test_example.py").write_text(
+                SCOPE_TESTS.replace("example.answer()", "example.answer() is False")
+            )
+            scope_commit(root)
+            scope_fragments(
+                root,
+                {
+                    "unit": {
+                        "src/example.py": {
+                            "2": ["tests/test_example.py::test_changed|run"],
+                            "6": ["tests/test_example.py::test_untouched|run"],
+                            "10": ["tests/test_example.py::test_changed|run"],
+                        }
+                    }
+                },
+            )
+
+            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 6))
+
+    def test_test_coverage_selects_only_the_three_production_roots(self):
+        # Given coverage of both production and support files, when a test changes, then
+        # only Python modules under src/, scripts/ and acceptance/src/ are mutation subjects.
+        for folder in ("src", "scripts", "acceptance/src"):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                scope_project(root)
+                names = [
+                    f"{folder}/covered.py",
+                    "docs/covered.py",
+                    "tests/helper.py",
+                    "acceptance/selftests/helper.py",
+                ]
+                for name in names:
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("def covered():\n    return True\n")
+                base = scope_commit(root)
+                (root / "tests/test_example.py").write_text(
+                    SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
+                )
+                scope_commit(root)
+                scope_fragments(
+                    root,
+                    {
+                        "unit": {
+                            name: {"2": ["tests/test_example.py::test_changed|run"]}
+                            for name in names
+                        }
+                    },
+                )
+
+                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+
+    def test_class_and_parameter_nodes_keep_their_repository_domain_identity(self):
+        # Given matching class/method names in all domains, when one changes, then domain
+        # prefixes and parameter suffixes identify only that test's production coverage.
+        for domain in SHARDS:
+            with self.subTest(domain=domain), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                base = scope_domain_project(root)
+                path = root / FOLDERS[domain] / "test_scope.py"
+                changed = SCOPE_UNIT_CLASS.replace(
+                    "assertTrue(example.answer())", "assertIs(example.answer(), True)"
+                )
+                if domain != "unit":
+                    changed = SCOPE_PARAMETER_CLASS.replace("[True]", "[True, False]")
+                path.write_text(changed)
+                scope_commit(root)
+                scope_fragments(root, scope_domain_mapping(domain))
+
+                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+
+    def test_deleting_an_assertion_inside_a_surviving_test_changes_its_scope(self):
+        # Given two assertions in a surviving test, when one is deleted with no added lines,
+        # then that test's production sites still enter the catalogue.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            scope_project(root)
+            before = SCOPE_TESTS.replace(
+                "    assert example.answer()\n",
+                "    assert example.answer()\n    assert example.answer() is True\n",
+            )
+            path = root / "tests/test_example.py"
+            path.write_text(before)
+            base = scope_commit(root)
+            path.write_text(before.replace("    assert example.answer()\n", ""))
+            scope_commit(root)
+            scope_fragments(
+                root,
+                {"unit": {"src/example.py": {"2": ["tests/test_example.py::test_changed|run"]}}},
+            )
+
+            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+
+    def test_removed_tests_do_not_mark_the_next_surviving_test_as_changed(self):
+        # Given a removed test immediately before an unchanged survivor, when another test
+        # changes, then neither the removed test nor its new-line neighbour widens selection.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            scope_project(root)
+            path = root / "tests/test_removed.py"
+            removed = "def test_removed():\n    assert example.edited() is True\n\n"
+            survivor = "def test_survivor():\n    assert example.unrelated(1)\n"
+            path.write_text("import example\n" + removed + survivor)
+            base = scope_commit(root)
+            path.write_text("import example\n" + survivor)
+            (root / "tests/test_example.py").write_text(
+                SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
+            )
+            scope_commit(root)
+            scope_fragments(
+                root,
+                {
+                    "unit": {
+                        "src/example.py": {
+                            "2": ["tests/test_example.py::test_changed|run"],
+                            "6": ["tests/test_removed.py::test_survivor|run"],
+                        }
+                    }
+                },
+            )
+
+            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+
+    def test_changed_tests_retain_the_untraced_default_argument_body_fallback(self):
+        # Given an untraced default and per-test coverage only on its function body, when
+        # the caller's test changes, then the default mutation is selected with the body.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = "def answer(\n    enabled=True,\n):\n    return enabled\n"
+            base = scope_project(root, source)
+            (root / "tests/test_example.py").write_text(
+                SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
+            )
+            scope_commit(root)
+            scope_fragments(
+                root,
+                {"unit": {"src/example.py": {"4": ["tests/test_example.py::test_changed|run"]}}},
+            )
+
+            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 4))
+
+
 class SharedCoverageTest(unittest.TestCase):
     def test_fragment_counts_match_the_real_ci_matrix_independently(self):
         self.assertEqual(SHARDS, {"unit": 4, "selftest": 8, "fixture": 1})
