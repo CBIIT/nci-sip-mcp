@@ -109,7 +109,8 @@
   original: dcce64221460ae02ade35eabf689c8afe44d59a36c7cf9a2a9db244a4284ded2
   mutated: 20570eacc1f0181a8f780156cad5434571be922811223cc6d233de004d4a5e2b
   reason: >-
-    Proposed equivalence for #773 Advisor review. The current 29 named unified models have missing-field locations
+    Proposed equivalence for #773 Advisor review, source-bound SURVIVED in CI 47981530918. Follow-up 47991689515
+    recorded unit SURVIVED and fixture TIMEOUT, not an assertion kill. The current 29 named unified models have missing-field locations
     of length one or at least three: entities/columns list items and filters.classificationScheme fields; none
     has a required nested field at length two. Reassess when a model adds a required field directly inside a
     top-level object argument.

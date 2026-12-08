@@ -78,11 +78,11 @@ def _require_session_connection(session_type: type) -> None:
     # ServerSession._connection (see _session_state); fail at startup, not on the first call.
     # It is set in __init__, so the class has no attribute to test for; the code object's
     # names hold the attribute without needing the SDK's source files.
-    if "_connection" not in session_type.__init__.__code__.co_names:  # #773 catalogue touch
+    if "_connection" not in session_type.__init__.__code__.co_names:
         raise RuntimeError(
             f"mcp {version('mcp')} no longer gives ServerSession a '_connection' attribute, "
             "which HTTP session identity depends on; install the mcp version in pdm.lock"
-        )  # #773 catalogue touch
+        )
 
 
 def create_mcp(
@@ -105,15 +105,15 @@ def create_mcp(
         raise RuntimeError(
             "The MCP server needs the 'server' extra, which installs mcp>=2,<3 "
             f"(pdm install). Import failed: {exc}"
-        ) from exc  # #773 catalogue touch
+        ) from exc
 
-    _require_session_connection(ServerSession)  # #773 catalogue touch
-    resolved_settings = settings or Settings.from_env()  # #773 catalogue touch
-    configure_logging(resolved_settings.log_level)  # #773 catalogue touch
-    context = context or Context(resolved_settings)  # #773 catalogue touch
+    _require_session_connection(ServerSession)
+    resolved_settings = settings or Settings.from_env()
+    configure_logging(resolved_settings.log_level)
+    context = context or Context(resolved_settings)
     from .server_permissions import authorization
 
-    protected = authority_resolver is not None or auth is not None  # #773 catalogue touch
+    protected = authority_resolver is not None or auth is not None
     mcp = MCPServer(
         "nci-sip-mcp",
         instructions=INSTRUCTIONS,
@@ -146,28 +146,26 @@ def create_mcp(
     def tool_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
         result = invoke(context, spec.operation, **arguments)
         text = compact(result)
-        result_text(text)  # #773 catalogue touch
+        result_text(text)
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
             structured_content=result,
             is_error=is_error_record(result),
-        )  # #773 catalogue touch
+        )
 
     def resource_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
         result = invoke(context, spec.operation, **arguments)
         if is_error_record(result):
-            raise ResourceError(compact(result))  # #773 catalogue touch
-        return result  # #773 catalogue touch
+            raise ResourceError(compact(result))
+        return result
 
     def register(spec: ToolSpec) -> None:
-        if spec.name and spec.visible_in(resolved_settings.profile):  # #773 catalogue touch
+        if spec.name and spec.visible_in(resolved_settings.profile):
             # The SDK wraps a bare union in a synthetic result field. RootModel keeps
             # the existing top-level object and all optional wire fields unchanged.
             # Handshake-era MCP requires outputSchema.type=object even for a union.
             # Every registry arm is an object; retain the union's detailed validation.
-            record = Annotated[
-                spec.output, Field(json_schema_extra={"type": "object"})
-            ]  # #773 catalogue touch
+            record = Annotated[spec.output, Field(json_schema_extra={"type": "object"})]
             output = Annotated[CallToolResult, RootModel[record]]
             fn = _callback(spec, tool_call, output_type=output)
             mcp.add_tool(
@@ -175,18 +173,18 @@ def create_mcp(
                 name=spec.name,
                 title=spec.title,
                 annotations=ToolAnnotations.model_validate(spec.annotations),
-                meta={"group": spec.group},  # #773 catalogue touch
-                structured_output=True,  # #773 catalogue touch
-            )  # #773 catalogue touch
-            _serve_schemas(mcp, spec.name)  # #773 catalogue touch
-        if spec.uri and spec.visible_in(resolved_settings.profile):  # #773 catalogue touch
+                meta={"group": spec.group},
+                structured_output=True,
+            )
+            _serve_schemas(mcp, spec.name)
+        if spec.uri and spec.visible_in(resolved_settings.profile):
             fn = _callback(spec, resource_call)
-            mcp.resource(spec.uri, mime_type="application/json")(fn)  # #773 catalogue touch
+            mcp.resource(spec.uri, mime_type="application/json")(fn)
 
     for spec in SPECS:
-        register(spec)  # #773 catalogue touch
-    _register_prompts(mcp, resolved_settings.profile)  # #773 catalogue touch
-    return mcp  # #773 catalogue touch
+        register(spec)
+    _register_prompts(mcp, resolved_settings.profile)
+    return mcp
 
 
 def _serve_schemas(mcp: Any, name: str) -> None:
@@ -200,20 +198,14 @@ def _serve_schemas(mcp: Any, name: str) -> None:
     tool: Any = mcp._tool_manager.get_tool(name)
     tool.parameters = _served_input_schema(_drop_titles(tool.parameters))
     metadata = tool.fn_metadata
-    metadata.output_schema = {
-        "title": f"{name} result",
-        **_drop_titles(metadata.output_schema),
-    }  # #773 catalogue touch
+    metadata.output_schema = {"title": f"{name} result", **_drop_titles(metadata.output_schema)}
     # Keep arbitrary existing detail values as dictionaries, including on Python 3.14;
     # the shared omission marker alone has a newly declared, closed value shape.
-    if record := metadata.output_schema.get("$defs", {}).get("ErrorRecord"):  # #773 catalogue touch
-        record["properties"]["details"]["properties"] = {  # #773 catalogue touch
-            "withheld": {  # #773 catalogue touch
-                "type": "array",  # #773 catalogue touch
-                "items": {
-                    "type": "string",
-                    "enum": list(get_args(ErrorDetailKey)),
-                },  # #773 catalogue touch
+    if record := metadata.output_schema.get("$defs", {}).get("ErrorRecord"):
+        record["properties"]["details"]["properties"] = {
+            "withheld": {
+                "type": "array",
+                "items": {"type": "string", "enum": list(get_args(ErrorDetailKey))},
             }
         }
 
@@ -228,71 +220,63 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
     definitions = {
         name: _described_record(record, FIELD_DESCRIPTIONS.get(name, {}))
-        for name, record in schema.get("$defs", {}).items()  # #773 catalogue touch
+        for name, record in schema.get("$defs", {}).items()
     }
 
     def bounded_text(node: Any, path: str) -> Any:
         maximum = TEXT_LIMITS.get(path)
-        if maximum is None:  # #773 catalogue touch
-            return node  # #773 catalogue touch
-        if node.get("type") == "string":  # #773 catalogue touch
-            node["maxLength"] = maximum  # #773 catalogue touch
-        node["description"] = (  # #773 catalogue touch
-            node.get("description", "")  # #773 catalogue touch
+        if maximum is None:
+            return node
+        if node.get("type") == "string":
+            node["maxLength"] = maximum
+        node["description"] = (
+            node.get("description", "")
             + f" At most {maximum} Unicode code points per text value; longer input "
             "is refused with invalid_request before upstream or index work, "
             "never shortened."
         ).strip()
-        if path in {"query", "questionText"}:  # #773 catalogue touch
-            node["description"] += (  # #773 catalogue touch
+        if path in {"query", "questionText"}:
+            node["description"] += (
                 " URL-carried text also has a separate 7,000-byte encoded request-target "
                 "ceiling, including filters and pins; for caDSR this is conservative "
                 "server policy, not measured capacity."
             )
-        return node  # #773 catalogue touch
+        return node
 
     def descend(node: Any, path: str) -> Any:
         for key in ("anyOf", "oneOf", "allOf"):
-            if key in node:  # #773 catalogue touch
+            if key in node:
                 node[key] = [project(item, path) for item in node[key]]
-        if "items" in node:  # #773 catalogue touch
-            node["items"] = project(node["items"], path)  # #773 catalogue touch
-        return node  # #773 catalogue touch
+        if "items" in node:
+            node["items"] = project(node["items"], path)
+        return node
 
     def project(node: Any, path: str) -> Any:
-        if "$ref" in node:  # #773 catalogue touch
-            name = node["$ref"].rpartition("/")[2]  # #773 catalogue touch
+        if "$ref" in node:
+            name = node["$ref"].rpartition("/")[2]
             definitions[name] = project(definitions[name], path)
         result = {**node}
-        if "properties" in node:  # #773 catalogue touch
-            result["properties"] = {  # #773 catalogue touch
+        if "properties" in node:
+            result["properties"] = {
                 name: project(item, f"{path}.{name}".lstrip("."))
-                for name, item in node["properties"].items()  # #773 catalogue touch
+                for name, item in node["properties"].items()
             }
-        return bounded_text(descend(result, path), path)  # #773 catalogue touch
+        return bounded_text(descend(result, path), path)
 
-    projected = project(
-        {key: value for key, value in schema.items() if key != "$defs"}, ""
-    )  # #773 catalogue touch
+    projected = project({key: value for key, value in schema.items() if key != "$defs"}, "")
     return {
         **projected,
-        **({"$defs": definitions} if definitions else {}),  # #773 catalogue touch
-        "additionalProperties": False,  # #773 catalogue touch
-    }  # #773 catalogue touch
+        **({"$defs": definitions} if definitions else {}),
+        "additionalProperties": False,
+    }
 
 
 def _described_record(record: dict[str, Any], descriptions: dict[str, str]) -> dict[str, Any]:
     properties = {
-        name: {**spec, "description": descriptions[name]}
-        if name in descriptions
-        else spec  # #773 catalogue touch
-        for name, spec in record["properties"].items()  # #773 catalogue touch
+        name: {**spec, "description": descriptions[name]} if name in descriptions else spec
+        for name, spec in record["properties"].items()
     }
-    return {
-        **record,
-        "properties": properties,
-        "additionalProperties": False,
-    }  # #773 catalogue touch
+    return {**record, "properties": properties, "additionalProperties": False}
 
 
 def _field_annotation(annotation: Any) -> Any:
@@ -300,63 +284,55 @@ def _field_annotation(annotation: Any) -> Any:
 
     from pydantic import Field
 
-    if get_origin(annotation) is not Annotated:  # #773 catalogue touch
-        return annotation  # #773 catalogue touch
+    if get_origin(annotation) is not Annotated:
+        return annotation
     base, *metadata = get_args(annotation)
     fields = [Field(**m.field_arguments()) if isinstance(m, Described) else m for m in metadata]
-    return Annotated[(base, *fields)]  # #773 catalogue touch
+    return Annotated[(base, *fields)]
 
 
 def _drop_titles(node: Any) -> Any:
     """`node` without its `title` keywords; the names under `properties` are kept."""
 
     if isinstance(node, list):
-        return [_drop_titles(item) for item in node]  # #773 catalogue touch
-    if not isinstance(node, dict):  # #773 catalogue touch
-        return node  # #773 catalogue touch
+        return [_drop_titles(item) for item in node]
+    if not isinstance(node, dict):
+        return node
     return {
-        key: _named(value) if key == "properties" else _drop_titles(value)  # #773 catalogue touch
+        key: _named(value) if key == "properties" else _drop_titles(value)
         for key, value in node.items()
-        if key != "title"  # #773 catalogue touch
-    }  # #773 catalogue touch
+        if key != "title"
+    }
 
 
 def _named(properties: Any) -> Any:
-    return {
-        name: _drop_titles(schema) for name, schema in properties.items()
-    }  # #773 catalogue touch
+    return {name: _drop_titles(schema) for name, schema in properties.items()}
 
 
 def _register_prompts(mcp: Any, profile: str) -> None:
     from mcp.server.mcpserver.prompts import Prompt
     from mcp.server.mcpserver.prompts.base import PromptArgument
 
-    tools = {
-        spec.name for spec in SPECS if spec.name and spec.visible_in(profile)
-    }  # #773 catalogue touch
+    tools = {spec.name for spec in SPECS if spec.name and spec.visible_in(profile)}
     for name, template in servable_prompts(tools).items():
         mcp.add_prompt(
             Prompt(
                 name=name,
-                title=template["title"],  # #773 catalogue touch
-                description=template["adds"],  # #773 catalogue touch
-                arguments=[
-                    PromptArgument(**argument) for argument in template["arguments"]
-                ],  # #773 catalogue touch
+                title=template["title"],
+                description=template["adds"],
+                arguments=[PromptArgument(**argument) for argument in template["arguments"]],
                 fn=_prompt_callback(template),
                 context_kwarg=None,
             )
-        )  # #773 catalogue touch
+        )
 
 
 def _prompt_callback(template: dict[str, Any]) -> Callable[..., str]:
     def render(**arguments: str) -> str:
-        values = {
-            a["name"]: "" for a in template["arguments"] if not a["required"]
-        }  # #773 catalogue touch
-        return template["template"].format(**(values | arguments))  # #773 catalogue touch
+        values = {a["name"]: "" for a in template["arguments"] if not a["required"]}
+        return template["template"].format(**(values | arguments))
 
-    return render  # #773 catalogue touch
+    return render
 
 
 def _callback(
@@ -366,76 +342,64 @@ def _callback(
     output_type: Any = dict[str, Any],
 ) -> Callable[..., Any]:
     def callback(**arguments: Any) -> Any:
-        return call(spec, arguments)  # #773 catalogue touch
+        return call(spec, arguments)
 
     parameters = [p.replace(annotation=_field_annotation(p.annotation)) for p in spec.parameters]
-    update_wrapper(callback, spec.handler)  # #773 catalogue touch
+    update_wrapper(callback, spec.handler)
     callback.__doc__ = spec.description
-    callback.__name__ = spec.name or spec.operation  # #773 catalogue touch
-    callback.__dict__["__signature__"] = Signature(
-        parameters, return_annotation=output_type
-    )  # #773 catalogue touch
-    callback.__annotations__ = {p.name: p.annotation for p in parameters} | {
-        "return": output_type
-    }  # #773 catalogue touch
-    return callback  # #773 catalogue touch
+    callback.__name__ = spec.name or spec.operation
+    callback.__dict__["__signature__"] = Signature(parameters, return_annotation=output_type)
+    callback.__annotations__ = {p.name: p.annotation for p in parameters} | {"return": output_type}
+    return callback
 
 
-def _audit_tools(
-    context: Context, profile: str, *, protected: bool = False
-) -> Callable[..., Any]:  # #773 catalogue touch
-    specs = {
-        spec.name: spec for spec in SPECS if spec.name and spec.visible_in(profile)
-    }  # #773 catalogue touch
+def _audit_tools(context: Context, profile: str, *, protected: bool = False) -> Callable[..., Any]:
+    specs = {spec.name: spec for spec in SPECS if spec.name and spec.visible_in(profile)}
     # Secured calls hash every argument: identifiers are not disclosed in telemetry
     # (docs/caller-permissions.md).
     fields = {name: {} if protected else spec.audit for name, spec in specs.items()}
     hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
 
     async def record_call(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
-        if ctx.method != "tools/call":  # #773 catalogue touch
-            return await call_next(ctx)  # #773 catalogue touch
-        params = ctx.params or {}  # #773 catalogue touch
-        name = params.get("name", "")  # #773 catalogue touch
+        if ctx.method != "tools/call":
+            return await call_next(ctx)
+        params = ctx.params or {}
+        name = params.get("name", "")
         spec = specs.get(name)
-        arguments = params.get("arguments", {})  # #773 catalogue touch
+        arguments = params.get("arguments", {})
         with audited(
             name if spec else compact(hashed(name)),
-            arguments
-            if isinstance(arguments, dict)
-            else {"arguments": arguments},  # #773 catalogue touch
+            arguments if isinstance(arguments, dict) else {"arguments": arguments},
             fields.get(name, {}),
             hidden,
-            safe_correlation(
-                ctx.meta.get("correlationId") if ctx.meta else None
-            ),  # #773 catalogue touch
+            safe_correlation(ctx.meta.get("correlationId") if ctx.meta else None),
         ) as record:
             refused = call(name, lambda: _validate_meta_correlation(ctx.meta))
             if is_error_record(refused):
                 result = _invalid_tool_result(refused)
             else:
                 result = await call_next(ctx)
-            record.result = result.get("structuredContent")  # #773 catalogue touch
-            return result  # #773 catalogue touch
+            record.result = result.get("structuredContent")
+            return result
 
-    return record_call  # #773 catalogue touch
+    return record_call
 
 
 def _validate_meta_correlation(meta: Any) -> Any:
     return validate_correlation(
-        meta.get("correlationId") if meta else None,  # #773 catalogue touch
-        supplied=bool(meta and "correlationId" in meta),  # #773 catalogue touch
-    )  # #773 catalogue touch
+        meta.get("correlationId") if meta else None,
+        supplied=bool(meta and "correlationId" in meta),
+    )
 
 
 def _invalid_tool_result(result: Any) -> Any:
     from mcp.types import CallToolResult, TextContent
 
     return CallToolResult(
-        is_error=True,  # #773 catalogue touch
+        is_error=True,
         structured_content=result,
         content=[TextContent(type="text", text=compact(result))],
-    ).model_dump(by_alias=True, exclude_none=True)  # #773 catalogue touch
+    ).model_dump(by_alias=True, exclude_none=True)
 
 
 def _validate_inputs(profile: str) -> Callable[..., Any]:
@@ -444,32 +408,26 @@ def _validate_inputs(profile: str) -> Callable[..., Any]:
     from mcp.types import CallToolResult, TextContent
 
     models = {
-        spec.name: _input_model(spec)
-        for spec in SPECS
-        if spec.name and spec.visible_in(profile)  # #773 catalogue touch
+        spec.name: _input_model(spec) for spec in SPECS if spec.name and spec.visible_in(profile)
     }
 
     async def validate(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
-        params = ctx.params or {}  # #773 catalogue touch
-        model = (
-            models.get(params.get("name", "")) if ctx.method == "tools/call" else None
-        )  # #773 catalogue touch
-        if model is not None:  # #773 catalogue touch
+        params = ctx.params or {}
+        model = models.get(params.get("name", "")) if ctx.method == "tools/call" else None
+        if model is not None:
             result = call(
-                params["name"],  # #773 catalogue touch
-                lambda: _check_arguments(
-                    model, params.get("arguments", {})
-                ),  # #773 catalogue touch
+                params["name"],
+                lambda: _check_arguments(model, params.get("arguments", {})),
             )
             if is_error_record(result):
                 return CallToolResult(
-                    is_error=True,  # #773 catalogue touch
+                    is_error=True,
                     structured_content=result,
                     content=[TextContent(type="text", text=compact(result))],
-                ).model_dump(by_alias=True, exclude_none=True)  # #773 catalogue touch
-        return await call_next(ctx)  # #773 catalogue touch
+                ).model_dump(by_alias=True, exclude_none=True)
+        return await call_next(ctx)
 
-    return validate  # #773 catalogue touch
+    return validate
 
 
 def _input_model(spec: ToolSpec) -> Any:
@@ -478,68 +436,62 @@ def _input_model(spec: ToolSpec) -> Any:
     fields: dict[str, Any] = {
         p.name: (
             _field_annotation(p.annotation),
-            ... if p.default is Parameter.empty else p.default,  # #773 catalogue touch
+            ... if p.default is Parameter.empty else p.default,
         )
         for p in spec.parameters
     }
     return create_model(
-        spec.operation + "Arguments",
-        __config__=ConfigDict(strict=True, extra="forbid"),
-        **fields,  # #773 catalogue touch
-    )  # #773 catalogue touch
+        spec.operation + "Arguments", __config__=ConfigDict(strict=True, extra="forbid"), **fields
+    )
 
 
 def _check_arguments(model: Any, arguments: Any) -> dict[str, Any]:
     from pydantic import ValidationError
 
     try:
-        model.model_validate(arguments)  # #773 catalogue touch
+        model.model_validate(arguments)
     except ValidationError as exc:
-        error = exc.errors(include_input=False)[0]  # #773 catalogue touch
-        parameter = str(error["loc"][0]) if error["loc"] else "arguments"  # #773 catalogue touch
-        if error["type"] == "missing" and len(error["loc"]) > 1:  # #773 catalogue touch
+        error = exc.errors(include_input=False)[0]
+        parameter = str(error["loc"][0]) if error["loc"] else "arguments"
+        if error["type"] == "missing" and len(error["loc"]) > 1:
             # Name the incomplete object, as callers must supply its required fields.
-            parameter = ".".join(str(part) for part in error["loc"][:-1])  # #773 catalogue touch
-        raise InputValidationError(error["msg"], parameter) from None  # #773 catalogue touch
-    return {}  # #773 catalogue touch
+            parameter = ".".join(str(part) for part in error["loc"][:-1])
+        raise InputValidationError(error["msg"], parameter) from None
+    return {}
 
 
 async def _cache_results(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
     """Keep tool hints in protocol metadata and resource hints on the protocol result."""
 
-    if ctx.method not in {"tools/call", "resources/read"}:  # #773 catalogue touch
-        return await call_next(ctx)  # #773 catalogue touch
+    if ctx.method not in {"tools/call", "resources/read"}:
+        return await call_next(ctx)
     with cache_call() as decision:
         result = await call_next(ctx)
-        hint = (
-            cache_hint(error=True) if result.get("isError", False) else decision
-        )  # #773 catalogue touch
-        if not hint:  # #773 catalogue touch
-            raise RuntimeError(
-                "A registered tool or resource must declare its cache policy."
-            )  # #773 catalogue touch
-        if ctx.method == "tools/call":  # #773 catalogue touch
-            return {**result, "_meta": {**result.get("_meta", {}), **hint}}  # #773 catalogue touch
-        return {**result, **hint}  # #773 catalogue touch
+        hint = cache_hint(error=True) if result.get("isError", False) else decision
+        if not hint:
+            raise RuntimeError("A registered tool or resource must declare its cache policy.")
+        if ctx.method == "tools/call":
+            return {**result, "_meta": {**result.get("_meta", {}), **hint}}
+        return {**result, **hint}
 
 
 async def _release_session(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
     state = _session_state(ctx)
     pin = None
-    if state is not None:  # #773 catalogue touch
-        pin = state.setdefault("nci_si_implicit_release", SessionRelease())  # #773 catalogue touch
+    if state is not None:
+        pin = state.setdefault("nci_si_implicit_release", SessionRelease())
     with session_scope(pin):
-        return await call_next(ctx)  # #773 catalogue touch
+        return await call_next(ctx)
 
 
 def _session_state(ctx: Any) -> dict[str, Any] | None:
     # MCP 2 creates ServerSession per request. Its connection owns the validated
     # HTTP session, not the proxy or an untrusted Mcp-Session-Id header.
     connection = ctx.session._connection
-    if ctx.request is None:  # #773 catalogue touch
+    if ctx.request is None:
         # A stdio lifespan is one session, including the SDK's envelope protocol
         # which creates a fresh Connection for each request on that same stream.
-        return ctx.lifespan_context  # #773 catalogue touch
-    if connection.session_id is not None:  # #773 catalogue touch
-        return connection.state  # #773 catalogue touch
-    return None  # #773 catalogue touch
+        return ctx.lifespan_context
+    if connection.session_id is not None:
+        return connection.state
+    return None
