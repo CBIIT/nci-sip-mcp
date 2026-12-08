@@ -9,7 +9,16 @@ from unittest.mock import patch
 from mcp.client import Client
 from mcp.shared.exceptions import MCPError
 
-from fakes import captured, cde_response, cde_row, concept, gdc_map, primary_element, records
+from fakes import (
+    captured,
+    cde_response,
+    cde_row,
+    code_map,
+    concept,
+    gdc_map,
+    primary_element,
+    records,
+)
 from nci_sip_mcp import cadsr_content, cadsr_matching, seam, workflows
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.errors import PlatformError, correlated
@@ -23,6 +32,7 @@ from nci_sip_mcp.permissions import (
     secured,
 )
 from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.release import RegistryState
 from nci_sip_mcp.server import create_mcp
 from test_evs_client import FakeResponse
 from test_index import normalized
@@ -73,11 +83,11 @@ class AuthorityTest(unittest.TestCase):
 
     def test_a_secured_request_permits_only_granted_tools_the_server_has(self):
         with authority_scope(authority("get_concept", "no_such_tool")):
-            self.assertTrue(permits("get_concept"))
-            self.assertFalse(permits("lookup"))
-            self.assertFalse(permits("no_such_tool"))
+            self.assertIs(permits("get_concept"), True)
+            self.assertIs(permits("lookup"), False)
+            self.assertIs(permits("no_such_tool"), False)
         with authority_scope(None):
-            self.assertFalse(permits("get_concept"))
+            self.assertIs(permits("get_concept"), False)
 
     def test_snapshot_cannot_gain_permissions_from_a_mutated_input_set(self):
         capabilities = {"get_concept"}
@@ -126,6 +136,67 @@ class AuthorityTest(unittest.TestCase):
                 require("get_data_element")
         self.assertEqual(raised.exception.code, "permission_denied")
         require("get_data_element")  # Trusted-local scope is restored.
+
+
+class ResourceGrantTest(ServerFixture):
+    def test_each_metadata_resource_obeys_its_grant_and_policy_revocation(self):
+        """Given a resource grant, its MCP read succeeds until the resolver revokes it."""
+        invoke(self.context, "index_codes", ["C3262"])
+        cases = (
+            ("resolve_release", "ncit://release/26.06e", ("version",), "26.06e"),
+            (
+                "search_concepts",
+                "ncit://index/manifest/26.06e",
+                ("version",),
+                "26.06e",
+            ),
+            (
+                "resolve_registry_release",
+                "cadsr://registry/release",
+                ("identifier",),
+                "known",
+            ),
+            (
+                "get_code_map",
+                "cadsr://crosswalk/crdc",
+                ("codeMaps", 0, "dataElement", "publicId"),
+                "123",
+            ),
+        )
+        with (
+            patch("nci_sip_mcp.permissions.time", return_value=1000),
+            patch.object(
+                self.context.cadsr,
+                "resolve_registry_release",
+                return_value=RegistryState("known", "2026-07-01T22:19", "distribution"),
+            ),
+            patch.object(self.context.cadsr, "get_crdc_list", return_value=[code_map()]),
+        ):
+            for capability, uri, path, expected in cases:
+                with self.subTest(uri=uri):
+                    observed = asyncio.run(self.read_then_revoke(capability, uri, path))
+                    self.assertEqual(observed, (expected, (0, "private"), "permission_denied"))
+
+    async def read_then_revoke(self, capability, uri, path):
+        current = authority(capability, expires_at=1060)
+
+        async def resolve():
+            return current
+
+        server = create_mcp(self.settings, context=self.context, authority_resolver=resolve)
+        async with Client(server, cache=None) as client:
+            allowed = await client.read_resource(uri)
+            value = json.loads(allowed.contents[0].text)
+            for key in path:
+                value = value[key]
+            current = authority(expires_at=1060)
+            with self.assertRaises(MCPError) as denied:
+                await client.read_resource(uri)
+            return (
+                value,
+                (allowed.ttl_ms, allowed.cache_scope),
+                denied.exception.data["error"]["code"],
+            )
 
 
 class RegistryPermissionTest(ServerFixture):
