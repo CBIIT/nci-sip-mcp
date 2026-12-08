@@ -273,7 +273,7 @@ def test_stale_refusal_preserves_post_read_receipt(tmp_path, monkeypatch):
         with monkeypatch.context() as clock:
 
             def reader(_maximum):
-                clock.setattr(request_budget, "_clock", lambda: now + 3)
+                clock.setattr(request_budget, "_clock", lambda: now + 7)
                 return b"hello"
 
             with (
@@ -572,7 +572,7 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
             controller.terminate()
             controller.wait(timeout=5)
         try:
-            time.sleep(3)  # Independent headroom beyond the declared two-second stale window.
+            time.sleep(7)  # Independent headroom beyond the declared six-second stale window.
             with pytest.raises(RequestPolicyError) as caught:
                 run.check_wait(0)
             assert caught.value.reason == "accounting"
@@ -823,7 +823,7 @@ def test_suspended_closure_cannot_keep_renewing_caller_authority(tmp_path, monke
 
     def suspended_close():
         closing.set()
-        assert release.wait(8), "The caller did not release admission closure"
+        assert release.wait(12), "The caller did not release admission closure"
         original_close()
 
     def control():
@@ -845,7 +845,7 @@ def test_suspended_closure_cannot_keep_renewing_caller_authority(tmp_path, monke
         )
         leaving.set()
         assert closing.wait(3), "The controller did not begin closure"
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 7
         owner._observer.join(timeout=3)
         time.sleep(max(0, deadline - time.monotonic()))
         with (
@@ -858,7 +858,7 @@ def test_suspended_closure_cannot_keep_renewing_caller_authority(tmp_path, monke
     finally:
         leaving.set()
         release.set()
-        controller.join(timeout=8)
+        controller.join(timeout=12)
         if owner._observer.ident is not None:
             owner._observer.join(timeout=3)
         assert not controller.is_alive() and not owner._observer.is_alive()
@@ -931,7 +931,7 @@ def test_supervision_entry_rechecks_created_owner(tmp_path, monkeypatch, fault):
         owner.run.close()
     if fault == "stale":
         now = request_budget._clock()
-        monkeypatch.setattr(request_budget, "_clock", lambda: now + 3)
+        monkeypatch.setattr(request_budget, "_clock", lambda: now + 7)
     try:
         with pytest.raises(RequestPolicyError) as failure, owner:
             pytest.fail("Invalid created owner entered supervision")
