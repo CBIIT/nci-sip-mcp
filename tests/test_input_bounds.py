@@ -28,6 +28,40 @@ def request_bodies(opened):
 
 
 class InputBoundsTest(ServerFixture):
+    def test_nested_list_descriptions_keep_field_meaning_and_all_limits(self):
+        listing = self.session(lambda client: client.list_tools())
+        schemas = {tool.name: tool.input_schema for tool in listing.tools}
+        for tool, record, field, meaning, text_maximum in (
+            (
+                "harmonize_data_dictionary",
+                "DictionaryColumn",
+                "sampleValues",
+                (
+                    'Example values of the column, for example ["male", "female"]; they are '
+                    "aligned to value meanings."
+                ),
+                10000,
+            ),
+            (
+                "match_data_elements",
+                "MatchEntity",
+                "permissibleValues",
+                'Values it may take, for example ["Stage I", "Stage II"].',
+                2000,
+            ),
+        ):
+            with self.subTest(tool=tool):
+                description = schemas[tool]["$defs"][record]["properties"][field].get("description")
+                self.assertEqual(
+                    description,
+                    meaning + " At most 10 items (provisional owner-selected work limit, "
+                    "not measured platform capacity); excess is invalid_request before "
+                    "any upstream work, never truncated. Omitted and empty lists are unchanged."
+                    + f" At most {text_maximum} Unicode code points per text value; longer input "
+                    "is refused with invalid_request before upstream or index work, "
+                    "never shortened.",
+                )
+
     def test_oversized_search_is_invalid_before_any_evs_request(self):
         with patch.object(self.evs, "search_concepts", create=True, return_value=(0, [])):
             failed, result = self.call("search_concepts", query="a" * 1001, mode="lexical")
