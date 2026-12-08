@@ -437,7 +437,7 @@
   when: I find data elements for an NCIt concept, optionally expanding descendants and including permissible values.
   then: Uses come from the selected concept population, optional value uses are included when requested, provenance identifies both content states, and release mismatch or result caps are explicit. Descendant closures above 1,000 distinct concepts including the start are refused before any data-element join.
   tests:
-    tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too: Concept-only and descendant-expanded fixture searches use historical Shared SI role/status rows with explicitly synthetic unique-label counts, while older captures remain the public-ID oracle; live uses require identity and provenance but may omit an ambiguous graph label.
+    tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too: Exact discovery makes no EVS release-discovery call and checks graph-owned optional release/date; expansion uses the discovered EVS pin and requires alignment. Fixture searches retain the historical public-ID oracle and synthetic unique-label counts; live labels may be absent when ambiguous.
     tests/test_graph_roles.py::test_every_matching_graph_role_and_actual_concept_is_preserved: Exact and descendant queries preserve all recorded role assertions.
     tests/test_graph_roles.py::test_graph_main_at_order_one_never_claims_primary: CDE 2178439 retains orders one and zero without a primary claim.
     tests/test_graph_roles.py::test_missing_graph_order_stays_absent: Omitted order is not inferred.
@@ -448,7 +448,9 @@
     tests/test_cross_domain.py::test_with_the_flag_the_permissible_values_that_stand_for_the_concept_come_too: Requested permissible-value uses represent the concept or selected descendants; fixture value uses are crafted public-ID projections of historical source uses, separate from element projections with synthetic unique-label assumptions.
     tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states: Answers preserve both graph identities and dates and distinguish NCIt release from registry state.
     tests/test_cross_domain.py::test_expansion_with_another_ncit_graph_release_fails_closed: Descendant expansion rejects a hierarchy release different from the pinned NCIt release.
-    tests/test_cross_domain.py::test_exact_find_preserves_actual_graph_states_without_hierarchy_alignment: Exact find succeeds with graph lag or an absent optional version and preserves both actual graph states.
+    tests/test_cross_domain.py::test_exact_find_preserves_actual_graph_states_without_hierarchy_alignment: Unpinned exact find succeeds with graph lag or an absent version, preserves both graph states, omits release when version is absent and makes no EVS request; caching stays zero/private.
+    tests/test_cross_domain.py::test_exact_find_with_explicit_release_refuses_unverifiable_graph_before_rows: An explicit exact release refuses graph lag with release_mismatch or an absent version with release_not_available before any graph row query.
+    tests/test_cross_domain.py::test_unpinned_exact_graph_uses_its_own_release_and_date_while_evs_is_unavailable: Exact discovery with and without permissible values remains available during an EVS outage and reports the separately crafted graph version/date, never the EVS state; caching stays zero/private.
     tests/test_cross_domain.py::test_expansion_without_ncit_graph_version_is_release_not_available: Expansion refuses an absent hierarchy version without backfilling it.
     tests/test_cross_domain.py::test_a_terminology_other_than_ncit_is_an_invalid_request: Concept-use queries reject unsupported terminologies.
     tests/test_cross_domain.py::test_descendants_beyond_the_tool_s_maximum_are_truncated_with_how_much_was_left_out: An oversized descendant-use result is bounded and reports at least the known omitted amount.
@@ -498,7 +500,8 @@
   tests:
     tests/test_workflow.py::test_one_envelope_names_the_release_asked_for_and_the_registry_unpinned: The answer and registry-dependent items distinguish the selected NCIt release from the unpinned caDSR registry.
     tests/test_workflow.py::test_evs_concept_of_another_ncit_release_fails_closed: EVS concept content from another release produces a release mismatch.
-    tests/test_workflow.py::test_exact_grounding_accepts_graph_lag_or_absent_version: Exact grounding preserves source uses and graph metadata despite hierarchy lag or an absent optional version; EVS reads stay pinned.
+    tests/test_workflow.py::test_exact_grounding_accepts_graph_lag_or_absent_version: Unpinned exact grounding keeps the normal EVS concept pin while its graph uses and graph-owned envelope report their own optional version/date, omitting release when graph version is absent; caching stays zero/private.
+    tests/test_workflow.py::test_exact_grounding_with_explicit_release_refuses_unverifiable_graph_before_rows: An explicit grounding release refuses graph lag or an absent graph version before graph rows, rather than relabeling graph content with its EVS concept release.
     tests/test_workflow.py::test_each_hop_is_what_its_surface_answers_for_the_concept: Concept, data-element uses and permissible values match their sources; without a commons request there is no stored-value section.
     tests/test_workflow.py::test_grounding_merged_graph_versions_makes_only_public_id_associations: Grounding shares the public-ID graph projection while preserving the pinned EVS concept.
     tests/test_workflow.py::test_with_a_commons_the_stored_values_are_the_ones_it_uses_for_the_concept: Adding GDC returns the literal stored values and fields from its mapping source.

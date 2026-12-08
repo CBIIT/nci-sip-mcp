@@ -3,11 +3,12 @@
 A tool answers from any surface that can, and the surfaces answer from
 their own content: the Shared SI graph is the caDSR export of 1 July 2026, the caDSR API is
 live. So a test reads the surface the result's provenance names and checks the answer against
-that surface's recording, never one surface against another. Only descendant expansion
-requires the Shared SI NCIt hierarchy version to match the pinned release.
+that surface's recording, never one surface against another. Explicit releases and descendant
+expansion require the Shared SI NCIt version to match; unpinned exact reads report the graph's
+own optional version and date without discovering an EVS release.
 
 Fixture expectations come from recordings; live discovery checks identities and provenance
-against the current NCIt release rather than assuming historical graph content.
+against each surface's content state rather than assuming historical graph content.
 """
 
 from collections import Counter
@@ -17,15 +18,20 @@ from itertools import combinations
 import pytest
 
 from nci_sip_acceptance.results import (
+    CARRIED,
     EXPORT_LISTING,
     bare_code,
     element_ids,
     error_code,
     export_date,
     is_name,
+    is_timestamp,
+    provenance_of,
     release_of,
     sparql_rows,
     value_ids,
+    wrong_fields,
+    wrong_graph_release,
 )
 from nci_sip_acceptance.spec import TOOLS, defaults
 
@@ -80,9 +86,15 @@ def test_merged_graph_versions_make_only_public_id_associations(tools, pinned):
     [(False, "data-elements-c17357"), (True, "data-elements-c17357-descendants")],
 )
 def test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too(
-    tools, content_pin, target, recorded, expand, recording
+    tools, request, target, recorded, expand, recording
 ):
-    content = _ok(_find(tools, content_pin, expandDescendants=expand))
+    pin = request.getfixturevalue("content_pin") if expand else {}
+    content = _ok(_find(tools, pin, expandDescendants=expand))
+
+    for item in content["dataElements"]:
+        _check_graph_provenance(item)
+        if expand:
+            assert release_of(item) == ("ncit", pin["release"])
 
     # Shared SI answers both exact-code and descendant-expanded queries.
     if target.mode == "fixture":
@@ -96,8 +108,15 @@ def test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_
             element = item.get("dataElement", {})
             assert is_name(element.get("publicId"))
             assert "longName" not in element or is_name(element["longName"])
-            assert release_of(item) == ("ncit", content_pin["release"])
     assert "permissibleValues" not in content
+
+
+def _check_graph_provenance(item):
+    provenance = provenance_of(item)
+    assert provenance.get("source") == "ssis_sparql"
+    assert wrong_fields(provenance, [name for name in CARRIED if name != "release"]) == []
+    assert is_timestamp(provenance.get("retrievedAt"))
+    assert wrong_graph_release(provenance) == []
 
 
 @pytest.mark.tool(FIND)
@@ -176,6 +195,7 @@ def test_expansion_with_another_ncit_graph_release_fails_closed(tools, pinned, r
 
 @pytest.mark.tool(FIND)
 @pytest.mark.requirement("find_data_elements_for_concept-4")
+@pytest.mark.own_server
 @pytest.mark.parametrize(
     "scenario",
     [
@@ -184,9 +204,10 @@ def test_expansion_with_another_ncit_graph_release_fails_closed(tools, pinned, r
     ],
 )
 def test_exact_find_preserves_actual_graph_states_without_hierarchy_alignment(
-    tools, pinned, recorded, scenario
+    tools, recorded, upstream, scenario
 ):
-    content = _ok(_find(tools, pinned))
+    result = _find(tools, {})
+    content = _ok(result)
     assert element_ids(content["dataElements"]) == {
         row["id"] for row in _rows(recorded, "data-elements-c17357")
     }
@@ -199,7 +220,64 @@ def test_exact_find_preserves_actual_graph_states_without_hierarchy_alignment(
     expected = [row | {"date": _iso(row["date"])} for row in graphs]
     for use in content["dataElements"]:
         assert use["provenance"]["graphs"] == expected
-        assert release_of(use) == ("ncit", pinned["release"])
+        _check_graph_provenance(use)
+    assert (result.meta.get("ttlMs"), result.meta.get("cacheScope")) == (0, "private")
+    if upstream is not None:
+        assert {entry["surface"] for entry in upstream.log()} == {"ssis-sparql"}
+
+
+@pytest.mark.tool(FIND)
+@pytest.mark.requirement("find_data_elements_for_concept-4")
+@pytest.mark.own_server
+@pytest.mark.parametrize(
+    ("scenario", "code"),
+    [
+        pytest.param(name, code, marks=pytest.mark.scenario(f"release/{name}"))
+        for name, code in (
+            ("graph-behind", "release_mismatch"),
+            ("graph-version-missing", "release_not_available"),
+        )
+    ],
+)
+def test_exact_find_with_explicit_release_refuses_unverifiable_graph_before_rows(
+    tools, pinned, upstream, scenario, code
+):
+    result = _find(tools, pinned)
+    assert error_code(result) == code, result.content
+    if upstream is not None:
+        assert Counter(entry["surface"] for entry in upstream.log())["ssis-sparql"] == 1
+
+
+@pytest.mark.tool(FIND)
+@pytest.mark.requirement("X-22", "find_data_elements_for_concept-3")
+@pytest.mark.own_server
+@pytest.mark.scenario("release/graph-independent")
+@pytest.mark.parametrize("include_values", [False, True])
+def test_unpinned_exact_graph_uses_its_own_release_and_date_while_evs_is_unavailable(
+    tools, recorded, upstream, include_values
+):
+    result = _find(tools, {}, includePermissibleValues=include_values)
+    content = _ok(result)
+    graphs = sparql_rows(recorded("scenarios/release/graph-independent/graph-identities.json"))
+    expected = [row | {"date": _iso(row["date"])} for row in graphs]
+    uses = [*content["dataElements"], *content.get("permissibleValues", [])]
+    assert uses
+    for item in uses:
+        assert item["provenance"]["graphs"] == expected
+        _check_graph_provenance(item)
+    assert element_ids(content["dataElements"]) == {
+        row["id"] for row in _rows(recorded, "data-elements-c17357")
+    }
+    if include_values:
+        assert value_ids(content["permissibleValues"]) == {
+            (row["id"], row["value"], bare_code(row["concept"]))
+            for row in _rows(recorded, "values-c17357")
+        }
+    else:
+        assert "permissibleValues" not in content
+    assert (result.meta.get("ttlMs"), result.meta.get("cacheScope")) == (0, "private")
+    if upstream is not None:
+        assert {entry["surface"] for entry in upstream.log()} == {"ssis-sparql"}
 
 
 @pytest.mark.tool(FIND)

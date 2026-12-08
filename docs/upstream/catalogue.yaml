@@ -397,15 +397,15 @@ entries:
     title: Name the NCIt release behind concept links
     platform: OP-C09; C-1
     requirements: [find_data_elements_for_concept-3, find_data_elements_for_concept-4]
-    tests: ["tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states", "tests/test_cross_domain.py::test_a_release_other_than_the_ncit_graph_s_fails_closed"]
+    tests: ["tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states"]
     evidence: [acceptance/fixtures/recorded/cadsr/concept-c17357.json, acceptance/fixtures/recorded/ssis-sparql/graph-identities.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5971715792
     observation: caDSR REST's concept links do not name their NCIt release; Shared SI's NCIt graph does. The two surfaces have distinct content states and can return different rows.
     reproduction: Compare concept C17357 on the recorded caDSR REST and Shared SI forms and inspect each identity record; never compare their rows as if they were one snapshot.
     expected: Name the NCIt release or concept-load state in each link response, alongside the registry state, with a verification contract.
-    impact: A descendant-expanded join needs a verifiable NCIt hierarchy release; exact-code references do not depend on hierarchy alignment.
-    workaround: Use Shared SI with both actual graph identities; verify the requested NCIt version only for descendant expansion. Exact-code joins do not use the NCIt hierarchy.
-    acceptance: For descendant expansion, requested and reported NCIt hierarchy releases agree or the call fails closed. Exact-code joins preserve both actual graph/registry states without requiring hierarchy alignment.
+    impact: A descendant-expanded join needs a verifiable NCIt hierarchy release; an explicit release also requires verification for exact-code references, which do not themselves traverse the hierarchy.
+    workaround: Use Shared SI with both actual graph identities; verify every explicit NCIt release against the graph version even for exact reads, and align expansion with EVS. Unpinned exact joins report the graph-supplied version/date without EVS discovery or backfilling.
+    acceptance: Explicit releases and descendant expansion agree with the reported NCIt graph version or fail with release_mismatch (different) or release_not_available (absent). Unpinned exact joins preserve both actual graph/registry states and omit release when the NCIt graph supplies no version.
 
   - id: ssis-facade
     team: ssis
@@ -470,8 +470,8 @@ entries:
     reproduction: Read both graph identity rows from the linked query, requiring both graphs; inspect datatype and version rather than substituting today's date.
     expected: Use xsd:date consistently and publish a stable caDSR export/version identifier alongside the NCIt version.
     impact: Cross-domain provenance is dated but registry reproducibility and automated alignment are weaker than a shared version contract.
-    workaround: Preserve each graph's identity, parse only supported date forms, compare NCIt version for descendant expansion and never manufacture a registry identifier. PV lookup reads caDSR API primary flags and pinned EVS content, with caDSR and EVS provenance and no Shared SI dependency. The [dependency register](ssis-dependencies.md) records the registered queries and their weekly structural check.
-    acceptance: Both graphs return unambiguous identities; missing/duplicate identities fail closed and dates compute the correct interval. Expansion refuses a mismatched NCIt version with release_mismatch or an absent version with release_not_available; exact find and grounding preserve the actual metadata without comparing or backfilling versions.
+    workaround: Preserve each graph's identity, parse only supported date forms, verify explicit NCIt releases even for exact reads, align descendant expansion with EVS and never manufacture a registry identifier. Unpinned exact graph provenance uses only its supplied version/date; grounding keeps its normal EVS concept provenance separate. PV lookup reads caDSR API primary flags and pinned EVS content, with caDSR and EVS provenance and no Shared SI dependency. The [dependency register](ssis-dependencies.md) records the registered queries and their weekly structural check.
+    acceptance: Both graphs return unambiguous identities; missing/duplicate identities fail closed and dates compute the correct interval. Explicit releases and expansion refuse a mismatched NCIt version with release_mismatch or an absent version with release_not_available. Unpinned exact find and graph-owned grounding provenance preserve graph version/date without EVS substitution, omitting release when the version is absent.
 
   - id: ssis-version-status-pairing
     team: ssis

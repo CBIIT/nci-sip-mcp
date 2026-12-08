@@ -81,11 +81,15 @@ def _hop(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, An
 
 
 def _ground_hops(
-    context: Context, selected: ReleaseContext, code: str, commons: str | None
+    context: Context,
+    selected: ReleaseContext,
+    code: str,
+    commons: str | None,
+    requested_release: str | None,
 ) -> dict[str, Any]:
     require("find_data_elements_for_concept")
-    graphs = context.ssis.get_graph_identities()
-    provenance = seam._provenance(context, selected, graphs)
+    graphs, _ = seam._graph_state(context, requested_release, False)
+    provenance = seam._provenance(context, graphs)
     elements = context.ssis.find_data_elements(code, maximum=seam.MAX_RESULTS)
     values = context.ssis.find_permissible_values(code, maximum=seam.MAX_RESULTS)
     hops = {
@@ -162,8 +166,12 @@ def ground_value(
     Text is bounded by its inputSchema maxLength; longer input is refused with invalid_request
     before any upstream or index work, never shortened.
 
-    Returns the concept, dataElements, permissibleValues and, with commons, storedValues; every
-    joined record names both content states. Each hop holds at most 1000 results; a cut reports
+    Returns the concept, dataElements, permissibleValues and, with commons, storedValues.
+    The concept keeps normal EVS release selection. The graph hops and result-level provenance
+    name the graph's NCIt version/date, or omit release when its version is absent; an omitted
+    release never uses the EVS pin for those graph reads. An explicit release must also match
+    the graph: release_mismatch on a difference, release_not_available for an absent version.
+    Both graph identities remain present. Each hop holds at most 1000 results; a cut reports
     a full perHop truncation record and never cuts another hop.
     GDC values come from the exact pinned concept maps plus a separately verified map-set
     identity; their request origins remain present even when the stored-value hop is empty.
@@ -186,7 +194,7 @@ def ground_value(
         pin = None if implicit_selection() else selected.version
         require("get_concept")
         concept = content.get_concept(context, "ncit", code, pin)
-        result = {"concept": concept} | _ground_hops(context, selected, code, commons)
+        result = {"concept": concept} | _ground_hops(context, selected, code, commons, release)
     seam._mixed_cache()
     return result
 

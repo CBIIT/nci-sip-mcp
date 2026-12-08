@@ -385,11 +385,11 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Expected.** Name the NCIt release or concept-load state in each link response, alongside the registry state, with a verification contract.
 
-**Impact.** A descendant-expanded join needs a verifiable NCIt hierarchy release; exact-code references do not depend on hierarchy alignment.
+**Impact.** A descendant-expanded join needs a verifiable NCIt hierarchy release; an explicit release also requires verification for exact-code references, which do not themselves traverse the hierarchy.
 
-**Workaround.** Use Shared SI with both actual graph identities; verify the requested NCIt version only for descendant expansion. Exact-code joins do not use the NCIt hierarchy.
+**Workaround.** Use Shared SI with both actual graph identities; verify every explicit NCIt release against the graph version even for exact reads, and align expansion with EVS. Unpinned exact joins report the graph-supplied version/date without EVS discovery or backfilling.
 
-**Acceptance criteria.** For descendant expansion, requested and reported NCIt hierarchy releases agree or the call fails closed. Exact-code joins preserve both actual graph/registry states without requiring hierarchy alignment.
+**Acceptance criteria.** Explicit releases and descendant expansion agree with the reported NCIt graph version or fail with release_mismatch (different) or release_not_available (absent). Unpinned exact joins preserve both actual graph/registry states and omit release when the NCIt graph supplies no version.
 
 Evidence (linked request/response files retain their original form):
 
@@ -399,4 +399,3 @@ Evidence (linked request/response files retain their original form):
 | Affected test function | Fixture | Live |
 |---|---|---|
 | `acceptance/tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states` | 1 passed | 1 not_live |
-| `acceptance/tests/test_cross_domain.py::test_a_release_other_than_the_ncit_graph_s_fails_closed` | 1 passed | 1 not_live |

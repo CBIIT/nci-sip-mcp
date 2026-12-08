@@ -137,6 +137,8 @@ scenarios:
     The Shared SI Service's NCIt graph names another release; EVS serves the one pinned
   release/concept-behind: EVS serves C4817 of another release; the NCIt graph names the one pinned
   release/graph-version-missing: Both graph identities and dates remain; only the optional NCIt version is omitted
+  release/graph-independent: >-
+    The NCIt graph reports a different version and date while EVS returns 503; graph joins remain available
   search/first-not-named: >-
     The lexical search for "ewing sarcoma" with Disease or Disorder (C2991) put first, an
     invented order
@@ -2079,4 +2081,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:19c48c8e0532db290fb79ef4cdbb3582634a240467320bdbd1289538e82224f1
+crafted: sha256:8054169acafaad412e5fb37ce4de825ff26b1dec0817aca4e14f206ebdef02c2

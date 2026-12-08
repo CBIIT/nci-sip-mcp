@@ -39,15 +39,16 @@ def utc_now_iso() -> str:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ProvenanceEnvelope:
+class ProvenanceEnvelope[Release: dict[str, str] | None = dict[str, str]]:
     """The provenance record of one returned item (A4.4), field for field.
 
     Index items carry neither `source_uri` nor `upstream`. Upstream answers retain their source
     facts when cached; `upstream` describes the item or the resource actually read, even when
     a filter leaves no items, and is absent when the answer supplied no origin (A4.3).
+    Release is required by default; only graph serialization admits an absent release.
     """
 
-    release: dict[str, str]
+    release: Release
     source: str
     served_by: str
     retrieved_at: str
@@ -58,7 +59,6 @@ class ProvenanceEnvelope:
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
-            "release": self.release,
             "source": self.source,
             "servedBy": "fixture"
             if self.served_by == "live" and _fixture_upstream.get()
@@ -66,6 +66,8 @@ class ProvenanceEnvelope:
             "retrievedAt": self.retrieved_at,
             "correlationId": self.correlation_id,
         }
+        if self.release is not None:
+            data["release"] = self.release
         if self.source_uri:
             data["sourceUri"] = self.source_uri
         if self.upstream:
@@ -76,7 +78,7 @@ class ProvenanceEnvelope:
 
 
 def live_provenance(
-    release: dict[str, str],
+    release: dict[str, str] | None,
     source: str,
     *,
     uri: str | None = None,
@@ -88,6 +90,7 @@ def live_provenance(
     The retrieval time and correlation id are the server's own; everything else is carried
     forward from the call or from what upstream supplied, and a missing one stays missing.
     The registry's upstream mode makes servedBy fixture or live; index/cache labels are unchanged.
+    A graph with no published terminology version passes None and omits release entirely.
     """
 
     return ProvenanceEnvelope(
@@ -208,7 +211,7 @@ _ORIGINS = {"live_evs": ("evs_rest", "live"), "active_cache": ("evs_index", "ind
 
 
 def release_ref(terminology: str, identifier: str, date: str | None) -> dict[str, str]:
-    """The terminology form of the provenance record's release; a date EVS gave none is left out."""
+    """The terminology release reference; a date the supplying surface gave none is left out."""
 
     ref = {"terminology": terminology, "identifier": identifier}
     return ref | {"date": date} if date else ref

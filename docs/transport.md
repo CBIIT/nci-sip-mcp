@@ -23,18 +23,25 @@ also loses its sessions. Reinitialize after session loss; the new session can se
 implicit release. There is no distributed session store or transparent session migration.
 
 Use `NCI_SIP_HTTP_SESSIONS=stateless` behind a load balancer without affinity. Either replica
-can answer a call. Omitted releases resolve independently on each call, and every result
-names the effective release. Name a release explicitly when calls must agree across time or
+can answer a call. Omitted EVS releases resolve independently on each call, and EVS results
+name the effective release. Name a release explicitly when calls must agree across time or
 replicas. Implicit results remain uncached/private (0/private); explicitly pinned results keep
 their usual cache policy.
 
 The SDK also supports the 2026-07-28 single-exchange protocol. It has no HTTP session or
 initialize handshake, even when the server setting is stateful. It therefore resolves omitted
-releases per call under X-22. Session affinity cannot create a release pin for that protocol.
+EVS releases per call under X-22. Session affinity cannot create a release pin for that protocol.
 Pass the release named in the first result's provenance explicitly when later calls must use
 the same content. Stdio retains its connection-local implicit pin in both protocol eras.
 Native list/resource cache fields also belong to the 2026 protocol: the SDK removes them for
 older clients. Tool hints in `_meta` remain available on handshake protocols.
+
+Exact Shared SI graph reads without `release` or expansion are the X-22 exception in every
+transport: they neither establish, use as their release nor change an EVS session pin, even
+when a pin is already held. Their provenance reports only the NCIt graph's version/date,
+omitting `release` when its version is absent. An explicit release must match the graph;
+expansion still aligns it with the effective EVS release. `ground_value` keeps normal EVS
+selection for its concept and applies the graph exception separately to its graph hops.
 
 ### Session routing sequence
 

@@ -54,7 +54,9 @@ it from a local index. It is the one stated exception to "the MCP layer must not
 capability the source system lacks", and it is interim:
 
 - **Built from EVS releases.** The index holds one release EVS published, pinned and recorded, so
-  every result names the release it came from. It invents no content.
+  every result names its supplied release. Exact Shared SI graph provenance omits release
+  when the graph supplies no NCIt version (X-22), never substituting EVS's version or date.
+  It invents no content.
 - **Meant for the source system.** Semantic search is intended to move into EVS and be maintained
   there; the server would then call it like any other upstream capability
   ([the upstream request](../docs/upstream/evs.md#evs-semantic)).

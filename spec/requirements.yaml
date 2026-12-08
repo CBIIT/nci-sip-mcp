@@ -72,7 +72,7 @@ X-6:
   statement: structuredContent validates against the tool's declared outputSchema, for successes and errors alike.
   basis: [M3.1]
 X-7:
-  statement: Every item carries release, source surface, retrieval time and servedBy, and, where reached by traversal, depth, relationship, direction and polarity.
+  statement: Every item carries release, source surface, retrieval time and servedBy, and, where reached by traversal, depth, relationship, direction and polarity. Only Shared SI graph provenance without a supplied NCIt version omits release under X-22; no other provenance obligation is weakened.
   basis: [A4.1, A4.2, A4.4, provenance, traversal]
 X-8:
   statement: Fields the upstream supplied appear unchanged in provenance; none is dropped or renamed.
@@ -133,6 +133,18 @@ X-22:
     effective release. Completion audit records whether the release was explicit, session-held
     or freshly-resolved. Implicit NCIt calls carry ttlMs 0 and cacheScope private (M2.2);
     explicit-release calls and resources retain their existing policy. Missing, ambiguous or mismatched release identity fails closed.
+    Exception for exact Shared SI graph reads without an explicit release or expansion:
+    provenance.release reports the graph's supplied NCIt version and date, or is omitted
+    entirely when its version is absent; EVS's selected release and date are never substituted.
+    This path neither resolves an EVS release nor sets, uses as its release or redefines an
+    implicit EVS session pin, including an already-held pin. Both actual graph identities
+    remain required. An explicit release is compared with the NCIt graph version before
+    content rows are read, even without expansion; a difference is release_mismatch, an absent
+    version is release_not_available. Expansion retains its EVS alignment requirement.
+    ground_value applies this rule to its graph hops and result-level graph provenance,
+    while its concept hop keeps normal EVS release selection. Exact unpinned graph cursors
+    bind arguments, graph identities and the retrieved content snapshot without an EVS pin;
+    those calls retain ttlMs 0 and cacheScope private without selecting EVS.
   basis: [A3.1, A3.3, A3.4, A3.6.1, A3.6.2, A6.1, A2.5, M2.2, M2.3]
 X-23:
   statement: An identifier that does not match the form its tool states (patterns), a release among them, is an invalid request before anything else the tool would answer, capability_unavailable included, and no upstream request carries it; an identifier without a stated form reaches the platform as one encoded path segment or parameter value. A release of that form the platform does not serve stays release_not_available (X-2).
@@ -310,7 +322,7 @@ find_data_elements_for_concept-3:
   statement: An answer of the Shared SI Service names both graphs' identities and dates, the NCIt release in release and the registry state in registry.
   basis: [find_data_elements_for_concept, provenance, A1.5, A3.7]
 find_data_elements_for_concept-4:
-  statement: Only with expandDescendants is the effective release checked against the NCIt graph's, release_mismatch on a difference and release_not_available when its optional version is absent. Exact-code answers preserve both actual graph identities and dates without comparing or backfilling the optional version; missing or malformed required identities remain upstream failures. A terminology other than ncit is an invalid request.
+  statement: An explicit release is checked against the NCIt graph version even for exact-code reads, release_mismatch on a difference and release_not_available when its optional version is absent, before graph content rows are read. Without release or expansion, provenance.release reports only the graph's supplied NCIt version/date or is omitted when its version is absent; EVS is not resolved and its session pin is neither used as the graph release nor changed. Expansion retains effective EVS release alignment (X-22). Both actual graph identities and dates remain present; missing or malformed required identities remain upstream failures. A terminology other than ncit is an invalid request.
   basis: [find_data_elements_for_concept, A3.4, A3.7]
 find_data_elements_for_concept-5:
   statement: Distinct associations (publicId for elements; publicId, value, concept for values) are counted before the maximum-plus-one bound. Associations beyond the maximum are left out, with truncation saying how many at least; a sentinel alone does not establish an exact total.
@@ -350,7 +362,7 @@ get_release_alignment-1:
 
 # Workflow tools.
 ground_value-1:
-  statement: One provenance envelope names both content states, the release asked for and the registry, unpinned without registryRelease as X-21 reads it; EVS content of another NCIt release fails closed with the mismatch error. Exact Shared SI hops preserve both graph identities without requiring hierarchy version alignment or inventing an absent version.
+  statement: The concept keeps normal EVS release selection and fails closed on EVS content of another release. Graph hops and result-level graph provenance report only the graph's supplied NCIt version/date or omit release when its version is absent, independently of any implicit EVS pin (X-22). An explicit release also requires the graph version to match before graph rows are read, release_mismatch on a difference and release_not_available when absent. Both actual graph identities remain present, and the registry is unpinned without registryRelease as X-21 reads it.
   basis: [ground_value, provenance, A3.8, A3.4]
 ground_value-2:
   statement: The data elements, the permissible values and, with commons, the stored values are those the surfaces answer for the concept, each hop asked by the concept; without commons there is no storedValues.

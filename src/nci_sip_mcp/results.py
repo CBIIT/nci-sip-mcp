@@ -125,8 +125,7 @@ class RegistryReference(TypedDict):
     date: NotRequired[str]
 
 
-class Provenance(TypedDict):
-    release: ReleaseReference | RegistryReference
+class _ProvenanceFields(TypedDict):
     source: ProvenanceSource
     servedBy: ServedBy
     retrievedAt: str
@@ -136,6 +135,14 @@ class Provenance(TypedDict):
     attribution: NotRequired[str]
     registry: NotRequired[RegistryReference]
     graphs: NotRequired[list[GraphReference]]
+
+
+class Provenance(_ProvenanceFields):
+    release: ReleaseReference | RegistryReference
+
+
+class GraphProvenance(_ProvenanceFields):
+    release: NotRequired[ReleaseReference]
 
 
 class GraphReference(TypedDict):
@@ -366,7 +373,7 @@ class DataElementUse(TypedDict):
     roles: list[GraphConceptUse]
     workflowStatuses: NotRequired[list[str]]
     registrationStatuses: NotRequired[list[str]]
-    provenance: Provenance
+    provenance: GraphProvenance
 
 
 class ValueUse(TypedDict):
@@ -374,7 +381,7 @@ class ValueUse(TypedDict):
     value: str
     conceptCode: str
     conceptTerminology: Literal["ncit"]
-    provenance: Provenance
+    provenance: GraphProvenance
 
 
 class DataElementUses(TypedDict):
@@ -382,7 +389,7 @@ class DataElementUses(TypedDict):
     permissibleValues: NotRequired[list[ValueUse]]
     truncation: Truncation
     nextCursor: NotRequired[str]
-    provenance: NotRequired[Provenance]
+    provenance: NotRequired[GraphProvenance]
 
 
 class PermissibleValueIdentity(TypedDict):
@@ -438,7 +445,7 @@ class GroundedValue(TypedDict):
     dataElements: list[DataElementUse]
     permissibleValues: list[ValueUse]
     storedValues: NotRequired[list[StoredValue]]
-    provenance: Provenance
+    provenance: GraphProvenance
     truncation: Truncation
 
 

@@ -93,40 +93,59 @@ def _selected(context: Context, release: str | None) -> ReleaseContext:
     return selected
 
 
-def _verify_graph_release(graphs: list[GraphIdentity], selected: ReleaseContext) -> None:
+def _verify_graph_release(graphs: list[GraphIdentity], requested: str) -> None:
     ncit = next(row for row in graphs if row["graph"] == NCIT_GRAPH)
     if "version" not in ncit:
         raise PlatformError(
             "release_not_available",
             "Shared SI has no NCIt release identity. Ask the provider to publish it.",
-            requested=selected.version,
+            requested=requested,
             source=NCIT_GRAPH,
         )
-    if ncit["version"] != selected.version:
+    if ncit["version"] != requested:
         version = release_value(ncit["version"])
         if version is None:
             raise PlatformError(
                 "release_mismatch",
                 "Served release data is unavailable. Use resolve_release for the current EVS "
                 "release, not the failed graph's release; ask the provider to check the graph.",
-                requested=selected.version,
+                requested=requested,
                 source=NCIT_GRAPH,
                 withheld=["served"],
             )
         raise PlatformError(
             "release_mismatch",
             "Shared SI has another NCIt release. Use its release or wait for a graph update.",
-            requested=selected.version,
+            requested=requested,
             served=[version],
             source=NCIT_GRAPH,
         )
 
 
-def _provenance(
-    context: Context, selected: ReleaseContext, graphs: list[GraphIdentity]
-) -> dict[str, Any]:
+def _graph_state(
+    context: Context, release: str | None, expand: bool
+) -> tuple[list[GraphIdentity], str | None]:
+    if expand:
+        requested = _selected(context, release).version
+    elif release is not None:
+        requested = select(context, "ncit", release).version
+    else:
+        requested = None
+    graphs = context.ssis.get_graph_identities()
+    if requested is not None:
+        _verify_graph_release(graphs, requested)
+    return graphs, requested
+
+
+def _provenance(context: Context, graphs: list[GraphIdentity]) -> dict[str, Any]:
+    ncit = next(row for row in graphs if row["graph"] == NCIT_GRAPH)
+    release = (
+        release_ref("ncit", ncit["version"], _date(ncit["date"], "ssis"))
+        if "version" in ncit
+        else None
+    )
     base = live_provenance(
-        release_ref("ncit", selected.version, selected.date),
+        release,
         "ssis_sparql",
         uri=context.ssis.sparql_http.url("/sparql"),
         upstream={"graphs": graphs},
@@ -137,8 +156,8 @@ def _provenance(
     }
 
 
-def _mixed_cache() -> None:
-    select_cache_hint(resolution=False, unpinned=True, implicit=implicit_selection())
+def _mixed_cache(*, unkeyed: bool = False) -> None:
+    select_cache_hint(resolution=False, unpinned=True, implicit=unkeyed or implicit_selection())
 
 
 def _identity(row: dict[str, str]) -> dict[str, str]:
@@ -284,7 +303,18 @@ def find_data_elements_for_concept(
         CrossDomainTerminology,
         Described("Terminology of the code; only ncit is served. Default ncit."),
     ] = "ncit",
-    release: NcitRelease = None,
+    release: Annotated[
+        str | None,
+        Described(
+            "NCIt version the Shared SI graph must report, for example 26.06e. "
+            "A different version is release_mismatch; an absent version is release_not_available. "
+            "Without release or expansion, report only the graph's version/date, or omit "
+            "provenance.release when its version is absent; do not select or use an EVS "
+            "session pin. "
+            "With expandDescendants, an omitted release uses normal EVS call/session selection.",
+            pattern=RELEASE_FORM,
+        ),
+    ] = None,
     expandDescendants: Annotated[
         bool,
         Described(
@@ -327,10 +357,13 @@ def find_data_elements_for_concept(
     uses first, then value uses. Exceeding the cap or skipping requested value uses because
     elements fill it is inexact truncation; exactly the cap can be complete. Paging is not a cut.
 
-    With expandDescendants, release_mismatch when the Shared SI NCIt graph holds another
-    release, release_not_available when its version is absent. Exact-code queries preserve
-    both actual graph identities without comparing versions. cursor_expired when content
-    changed since the cursor; upstream_unavailable when graph metadata cannot be read.
+    An explicit release must match the Shared SI NCIt graph, even without expansion:
+    release_mismatch on a difference, release_not_available when its version is absent.
+    Without release or expansion, provenance.release names only the graph's version/date,
+    or is absent when the graph names no version; this path neither selects nor uses an EVS pin.
+    Expansion retains EVS call/session release selection and requires graph alignment.
+    Both actual graph identities remain present. cursor_expired when content changed since
+    the cursor; upstream_unavailable when graph metadata cannot be read.
     Expansion counts distinct closure concepts including the start before any data-element
     join; more than 1,000 is bound_exceeded (closure_concepts), never partial joined content.
     """
@@ -344,22 +377,21 @@ def find_data_elements_for_concept(
         "includePermissibleValues": includePermissibleValues,
         "limit": bounded(limit, MAX_RESULTS, "limit"),
     }
-    cursors.validate_before_selection(cursor, arguments, indexed=True)
+    if expandDescendants:
+        cursors.validate_before_selection(cursor, arguments, indexed=True)
+    else:
+        cursors.decode(cursor, arguments, indexed=True)
     with budgeted(current_budget() or Budget()):
-        selected = _selected(context, release)
-        graphs = context.ssis.get_graph_identities()
-        if expandDescendants:
-            _verify_graph_release(graphs, selected)
-        arguments["release"] = selected.version
+        graphs, arguments["release"] = _graph_state(context, release, expandDescendants)
         cursors.decode(cursor, arguments, indexed=True)
         result = _page(
             arguments,
             cursor,
             graphs,
             _find_rows(context, arguments),
-            _provenance(context, selected, graphs),
+            _provenance(context, graphs),
         )
-    _mixed_cache()
+    _mixed_cache(unkeyed=release is None)
     return result
 
 
@@ -753,7 +785,7 @@ def _alignment_datasets(context: Context) -> list[dict[str, Any]]:
     )
     datasets = [_dataset("ncit", selected.date, "evs", selected.version, provenance)]
     graphs = context.ssis.get_graph_identities()
-    graph_provenance = _provenance(context, selected, graphs)
+    graph_provenance = _provenance(context, graphs)
     for row in graphs:
         name = "ssis_ncit_graph" if row["graph"] == NCIT_GRAPH else "ssis_cadsr_graph"
         version = row.get("version")
