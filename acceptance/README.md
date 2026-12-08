@@ -128,6 +128,20 @@ the caught exception and its immediate context, the raising function) and a coun
 the final failure prints them as a second note. Refusals in child processes or other attached
 instances stay unknown.
 
+Controller-liveness cycle:
+`H5 heartbeat stamp → H6 commit → H1 one-second wait → H2 writer acquisition → H3 identity → H4 freshness → H5`.
+At H4, only a nonnegative heartbeat age of at most six seconds is fresh. A stale or future
+heartbeat terminally closes admission; a later refresh never revives a failed run.
+The six-second window accommodates two seconds of H6 commit contention, one second at H1,
+two seconds of H2 acquisition contention, and one second of handling margin. The previous
+two-second window failed while a healthy controller was still within its permitted SQLite
+writer wait at the declared 256-logical-request/four-participant limits
+([captured cause](https://github.com/CBIIT/nci-sip-mcp/actions/runs/48005037741/job/147269771081)).
+Busy waits are not wall-clock deadlines, so slow storage can still produce a terminal refusal.
+This is the harness's controller-loss detection window, not extra upstream authority:
+request counts, concurrency, bytes, run deadlines and permissions are unchanged. Re-measure
+the window when the pulse, SQLite waits or supported workload changes.
+
 Controlled transport normalizes expected failures without retaining raw exception chains,
 including TLS certificate details. Cleanup failures retain sanitized initiating and cleanup
 exceptions; unexpected exceptions remain visible rather than being normalized.
