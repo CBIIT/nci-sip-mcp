@@ -258,7 +258,7 @@ Platform requirement/operation: **C-6; OP-M01; OP-M02**.
 Specification requirements: `X-5`, `match_value_meanings-1`, `match_data_elements-1`, `harmonize_data_dictionary-1`.
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968476814).
 
-**Observation.** The issue reports Unknown timing out with HTTP 504 at 10.6 seconds on 3 October, while Not Applicable and Other, specify completed near two seconds; those timings are not in the Male fixture. The specification cites a separate 10 September observation of 15.5 seconds for one vmMatch value. Neither observation measures CDE Match capacity. The owner selected separate provisional limits in
+**Observation.** The issue reports Unknown timing out with HTTP 504 at 10.6 seconds on 3 October, while Not Applicable and Other, specify completed near two seconds; those timings are not in the Male fixture. The specification cites a separate 10 September observation of 15.5 seconds for one vmMatch value. Neither observation measures CDE Match capacity. The owner selected separate provisional limits in #672 D8, delivered by #796; #797 waits for response-time improvement before measuring replacements.
 
 **Reproduction.** Under authorized access, measure representative vmMatch and CDE Match total-input workloads separately, recording call counts, latency, deadline headroom and the effect of excluding permissible values on CDE Match results. The linked frozen Phase 5 test covers timeout behavior, not these later limits or a capacity measurement.
 
@@ -268,9 +268,9 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Workaround.** Enforce at most ten sample values per column and, independently, ten permissible values per entity; oversized lists fail invalid_request before upstream work, never truncate silently. These are provisional owner-selected policies, not measured capacity. vmMatch sample batching was already ten; the issue is aggregate work. Keep bounded timeouts and structured errors. The vmMatch timing proves neither CDE Match capacity nor that ten-by-ten completes within the deadline.
 
-**Acceptance criteria.** After the platform improvement, representative measurements record total inputs, per-call latency, deadline headroom and the effect of excluded permissible values, separately for both operations; the owner selects evidence-based limits in
+**Acceptance criteria.** After the platform improvement, representative measurements record total inputs, per-call latency, deadline headroom and the effect of excluded permissible values, separately for both operations; the owner selects evidence-based limits in #797. Timeouts remain explicit failures.
 
-**When this changes.** Replace the two provisional limits with separately measured total-input limits through
+**When this changes.** Replace the two provisional limits with separately measured total-input limits through #797 and its specification decision; retain validation before upstream work. Faster responses alone do not justify an arbitrary increase, and vmMatch measurements will not set the CDE Match limit.
 
 Evidence (linked request/response files retain their original form):
 
@@ -290,7 +290,7 @@ Platform requirement/operation: **C-6; OP-M02**.
 Specification requirements: `match_value_meanings-1`.
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/424).
 
-**Observation.** The retained 7 December capture reports 62 matches for other. The owner's
+**Observation.** The retained 7 December capture reports 62 matches for other. The owner's #424 S2b decision records no scores and no rule ordering in that answer; no ranking contract or stable continuation is established by the capture.
 
 **Reproduction.** Inspect the complete saved response linked from the 7 December report for scores, ordering and continuation metadata; compare with the published vmMatch contract. No new call is needed for this evidence.
 
@@ -321,7 +321,7 @@ Platform requirement/operation: **C-6; OP-M02**.
 Specification requirements: `match_value_meanings-1`.
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/672).
 
-**Observation.** The retained vmMatch responses group matches under name.
+**Observation.** The retained vmMatch responses group matches under name. #672 D1, delivered by #755, requires each returned match to carry the input value that group answers; the frozen Phase 5 table predates that added field.
 
 **Reproduction.** Inspect each group's name against the submitted name values, including reordered groups and repeated inputs. Confirm whether name is guaranteed to equal the submitted input; do not assume response position identifies it.
 
@@ -450,7 +450,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Reproduction.** Compare concept C17357 on the recorded caDSR REST and Shared SI forms and inspect each identity record; never compare their rows as if they were one snapshot.
 
-**Expected.** Name the NCIt release or concept-load state in each link response, alongside the registry state, with a verification contract. For Shared SI joins, publish the NCIt version and date on every relevant graph and align the version with EVS releases (#672 D4,
+**Expected.** Name the NCIt release or concept-load state in each link response, alongside the registry state, with a verification contract. For Shared SI joins, publish the NCIt version and date on every relevant graph and align the version with EVS releases (#672 D4, #794); caDSR freshness remains a separate identity.
 
 **Impact.** A descendant-expanded join needs a verifiable NCIt hierarchy release; an explicit release also requires verification for exact-code references, which do not themselves traverse the hierarchy.
 

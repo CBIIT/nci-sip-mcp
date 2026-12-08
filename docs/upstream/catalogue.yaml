@@ -341,13 +341,27 @@ entries:
     tests: ["tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout"]
     evidence: [acceptance/fixtures/recorded/cadsr/vm-match-male.json, acceptance/request-forms/cadsr.md, spec/tools.yaml]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968476814
-    observation: The issue reports Unknown timing out with HTTP 504 at 10.6 seconds on 3 October, while Not Applicable and Other, specify completed near two seconds; those timings are not in the Male fixture. The specification cites a separate 10 September observation of 15.5 seconds for one vmMatch value. Neither observation measures CDE Match capacity. The owner selected separate provisional limits in #672 D8, delivered by #796; #797 waits for response-time improvement before measuring replacements.
+    observation: >-
+      The issue reports Unknown timing out with HTTP 504 at 10.6 seconds on 3 October,
+      while Not Applicable and Other, specify completed near two seconds; those timings
+      are not in the Male fixture. The specification cites a separate 10 September
+      observation of 15.5 seconds for one vmMatch value. Neither observation measures
+      CDE Match capacity. The owner selected separate provisional limits in #672 D8,
+      delivered by #796; #797 waits for response-time improvement before measuring replacements.
     reproduction: Under authorized access, measure representative vmMatch and CDE Match total-input workloads separately, recording call counts, latency, deadline headroom and the effect of excluding permissible values on CDE Match results. The linked frozen Phase 5 test covers timeout behavior, not these later limits or a capacity measurement.
     expected: Improve vmMatch and CDE Match response times and state supported deadlines or a defined asynchronous/bounded alternative, so representative total-input measurements can establish separate limits (#797).
     impact: Slow calls and unbounded aggregate work can exhaust a workflow deadline; excluding permissible values can affect CDE Match results.
     workaround: Enforce at most ten sample values per column and, independently, ten permissible values per entity; oversized lists fail invalid_request before upstream work, never truncate silently. These are provisional owner-selected policies, not measured capacity. vmMatch sample batching was already ten; the issue is aggregate work. Keep bounded timeouts and structured errors. The vmMatch timing proves neither CDE Match capacity nor that ten-by-ten completes within the deadline.
-    acceptance: After the platform improvement, representative measurements record total inputs, per-call latency, deadline headroom and the effect of excluded permissible values, separately for both operations; the owner selects evidence-based limits in #797. Timeouts remain explicit failures.
-    on_change: Replace the two provisional limits with separately measured total-input limits through #797 and its specification decision; retain validation before upstream work. Faster responses alone do not justify an arbitrary increase, and vmMatch measurements will not set the CDE Match limit.
+    acceptance: >-
+      After the platform improvement, representative measurements record total inputs,
+      per-call latency, deadline headroom and the effect of excluded permissible values,
+      separately for both operations; the owner selects evidence-based limits in #797.
+      Timeouts remain explicit failures.
+    on_change: >-
+      Replace the two provisional limits with separately measured total-input limits through
+      #797 and its specification decision; retain validation before upstream work. Faster
+      responses alone do not justify an arbitrary increase, and vmMatch measurements will
+      not set the CDE Match limit.
 
   - id: cadsr-vmmatch-ranking
     team: cadsr
@@ -357,7 +371,10 @@ entries:
     tests: ["tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule"]
     evidence: [docs/upstream/cadsr-vmmatch-2026-12-07.md, acceptance/fixtures/recorded/cadsr/vm-match-male.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/424
-    observation: The retained 7 December capture reports 62 matches for other. The owner's #424 S2b decision records no scores and no rule ordering in that answer; no ranking contract or stable continuation is established by the capture.
+    observation: >-
+      The retained 7 December capture reports 62 matches for other. The owner's #424 S2b
+      decision records no scores and no rule ordering in that answer; no ranking contract
+      or stable continuation is established by the capture.
     reproduction: Inspect the complete saved response linked from the 7 December report for scores, ordering and continuation metadata; compare with the published vmMatch contract. No new call is needed for this evidence.
     expected: Publish scores or ranking semantics, a supported limit header, or stable paging that identifies continuation within the same result set.
     impact: Without ranking a subset cannot be called best; without stable continuation a second request cannot promise the remainder of the first answer.
@@ -373,7 +390,10 @@ entries:
     tests: ["tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule"]
     evidence: [acceptance/fixtures/recorded/cadsr/vm-match-male.json, docs/upstream/cadsr-vmmatch-2026-12-07.md]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/672
-    observation: The retained vmMatch responses group matches under name. #672 D1, delivered by #755, requires each returned match to carry the input value that group answers; the frozen Phase 5 table predates that added field.
+    observation: >-
+      The retained vmMatch responses group matches under name. #672 D1, delivered by #755,
+      requires each returned match to carry the input value that group answers; the frozen
+      Phase 5 table predates that added field.
     reproduction: Inspect each group's name against the submitted name values, including reordered groups and repeated inputs. Confirm whether name is guaranteed to equal the submitted input; do not assume response position identifies it.
     expected: Echo the input unchanged or provide a request index in each result group, with documented behavior for repeated values and response reordering; confirm the name equality guarantee.
     impact: Name-only grouping cannot distinguish occurrences of identical inputs and depends on names remaining unchanged.
@@ -437,7 +457,11 @@ entries:
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5971715792
     observation: caDSR REST's concept links do not name their NCIt release; Shared SI's NCIt graph does. The two surfaces have distinct content states and can return different rows.
     reproduction: Compare concept C17357 on the recorded caDSR REST and Shared SI forms and inspect each identity record; never compare their rows as if they were one snapshot.
-    expected: Name the NCIt release or concept-load state in each link response, alongside the registry state, with a verification contract. For Shared SI joins, publish the NCIt version and date on every relevant graph and align the version with EVS releases (#672 D4, #794); caDSR freshness remains a separate identity.
+    expected: >-
+      Name the NCIt release or concept-load state in each link response, alongside the
+      registry state, with a verification contract. For Shared SI joins, publish the NCIt
+      version and date on every relevant graph and align the version with EVS releases
+      (#672 D4, #794); caDSR freshness remains a separate identity.
     impact: A descendant-expanded join needs a verifiable NCIt hierarchy release; an explicit release also requires verification for exact-code references, which do not themselves traverse the hierarchy.
     workaround: Use Shared SI with both actual graph identities. An explicit release is compared with the NCIt graph version even for exact reads; expansion additionally requires EVS hierarchy alignment. With neither explicit release nor expansion, report only the graph-supplied version/date and omit release if its version is absent; do not discover, substitute or backfill EVS state, even when the session holds an EVS pin (#794).
     acceptance: Graphs consistently supply their own NCIt version/date aligned with the addressed EVS hierarchy, while retaining independent caDSR identity. Explicit releases and descendant expansion agree with the NCIt graph version or fail with release_mismatch (different) or release_not_available (absent); an unpinned exact join still makes no EVS equality claim.
@@ -504,7 +528,10 @@ entries:
       fields, not raw HTTP bodies or RDF datatypes. Neither interval proves synchronized
       content or current registry reproducibility.
     reproduction: Read both graph identity rows from the linked query, requiring both graphs; inspect datatype and version rather than substituting today's date.
-    expected: Use xsd:date consistently and publish a stable caDSR export/version identifier alongside each graph's own NCIt version/date, with NCIt versions aligned with EVS releases (#672 D4, #794).
+    expected: >-
+      Use xsd:date consistently and publish a stable caDSR export/version identifier
+      alongside each graph's own NCIt version/date, with NCIt versions aligned with EVS
+      releases (#672 D4, #794).
     impact: Cross-domain provenance is dated but registry reproducibility and automated alignment are weaker than a shared version contract.
     workaround: Preserve each graph's identity and parse only supported date forms; never manufacture a registry identifier. Compare an explicit NCIt release even for exact reads, and require EVS hierarchy alignment for expansion. Unpinned exact find and graph-owned grounding provenance use only graph version/date, omitting release when its version is absent; they neither substitute an EVS session pin nor change it (#794). Grounding keeps normal EVS concept provenance separate. PV lookup uses caDSR API primary flags and pinned EVS content with no Shared SI dependency. The [dependency register](ssis-dependencies.md) records the registered queries and weekly structural check.
     acceptance: Both graphs publish unambiguous identities and typed dates, with complete graph-owned NCIt versions aligned with EVS; dates compute the correct interval without asserting caDSR freshness. Missing/duplicate graph identities fail closed. Explicit releases and expansion refuse a mismatched NCIt version with release_mismatch or an absent version with release_not_available; unpinned exact provenance still uses graph fields only.
@@ -535,7 +562,11 @@ entries:
     tests: ["tests/test_cross_domain.py::test_another_commons_value_resolves_through_the_crdc_crosswalk"]
     evidence: [acceptance/fixtures/recorded/cadsr/crdc-list.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/672
-    observation: The recorded CRDC crosswalk binds Infusion Nurse to C15388:C20821. #672 D6, delivered by #795, distinguishes component membership from equivalence to the compound. This CRDC question is routed to CRDC/Shared SI; it is not the caDSR code::value primary-reference question in cadsr-concept-sources.
+    observation: >-
+      The recorded CRDC crosswalk binds Infusion Nurse to C15388:C20821. #672 D6, delivered
+      by #795, distinguishes component membership from equivalence to the compound. This
+      CRDC question is routed to CRDC/Shared SI; it is not the caDSR code::value
+      primary-reference question in cadsr-concept-sources.
     reproduction: Inspect the complete Concept Code on that recorded crosswalk value and query each whole component separately; distinguish single-colon CRDC bindings from other surfaces' separators.
     expected: CRDC/Shared SI publishes the compound's meaning, composition rules and the relationship between each component and the whole, for example documented post-coordination semantics.
     impact: A component hit alone cannot establish that the queried concept is equivalent to the entire compound or its stored value.

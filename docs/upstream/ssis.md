@@ -76,7 +76,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Reproduction.** Read both graph identity rows from the linked query, requiring both graphs; inspect datatype and version rather than substituting today's date.
 
-**Expected.** Use xsd:date consistently and publish a stable caDSR export/version identifier alongside each graph's own NCIt version/date, with NCIt versions aligned with EVS releases (#672 D4,
+**Expected.** Use xsd:date consistently and publish a stable caDSR export/version identifier alongside each graph's own NCIt version/date, with NCIt versions aligned with EVS releases (#672 D4, #794).
 
 **Impact.** Cross-domain provenance is dated but registry reproducibility and automated alignment are weaker than a shared version contract.
 
@@ -136,7 +136,7 @@ Platform requirement/operation: **OP-C08; S-3**.
 Specification requirements: `resolve_stored_value-2`.
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/672).
 
-**Observation.** The recorded CRDC crosswalk binds Infusion Nurse to C15388:C20821.
+**Observation.** The recorded CRDC crosswalk binds Infusion Nurse to C15388:C20821. #672 D6, delivered by #795, distinguishes component membership from equivalence to the compound. This CRDC question is routed to CRDC/Shared SI; it is not the caDSR code::value primary-reference question in cadsr-concept-sources.
 
 **Reproduction.** Inspect the complete Concept Code on that recorded crosswalk value and query each whole component separately; distinguish single-colon CRDC bindings from other surfaces' separators.
 
