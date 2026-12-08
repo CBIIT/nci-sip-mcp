@@ -104,10 +104,12 @@ class SeamProtocolTest(ServerFixture):
         self.assertEqual(data["permissibleValues"][0]["value"], "Tis")
         self.assertNotIn("associationScope", data["dataElements"][0])
 
-    def test_exact_find_preserves_graph_states_without_requiring_hierarchy_alignment(self, _):
+    def test_unpinned_exact_find_reports_only_the_graph_release_without_evs(self, _):
         self.context.ssis = FakeSSIS(self.settings)
+        self.context.ssis.graphs[0]["date"] = "July 03, 2026"
         self.context.ssis.elements = [element(123)]
-        for version in ("26.05d", None):
+        self.context.ssis.values = [{"id": "123", "value": "Male", "concept": NCIT + "C3262"}]
+        for version in ("26.05d", "26.06e", None):
             with self.subTest(version=version):
                 self.context.ssis.graphs[0].pop("version", None)
                 if version is not None:
@@ -116,21 +118,107 @@ class SeamProtocolTest(ServerFixture):
                 async def call(client):
                     return await client.call_tool(
                         "find_data_elements_for_concept",
-                        {"conceptCode": "C3262", "release": "26.06e"},
+                        {"conceptCode": "C3262", "includePermissibleValues": True},
                     )
 
                 result = self.session(call)
                 self.assertFalse(result.is_error, result.content)
-                use = result.structured_content["dataElements"][0]
-                self.assertEqual(use["dataElement"]["publicId"], "123")
-                provenance = use["provenance"]
-                self.assertEqual(provenance["release"]["identifier"], "26.06e")
                 expected = [
-                    self.context.ssis.graphs[0] | {"date": "2026-06-29"},
+                    self.context.ssis.graphs[0] | {"date": "2026-07-03"},
                     self.context.ssis.graphs[1],
                 ]
-                self.assertEqual(provenance["graphs"], expected)
-                self.assertEqual(provenance["upstream"]["graphs"], self.context.ssis.graphs)
+                uses = (
+                    result.structured_content["dataElements"]
+                    + result.structured_content["permissibleValues"]
+                )
+                self.assertEqual(len(uses), 2)
+                for use in uses:
+                    provenance = use["provenance"]
+                    if version is None:
+                        self.assertNotIn("release", provenance)
+                    else:
+                        self.assertEqual(
+                            provenance["release"],
+                            {"terminology": "ncit", "identifier": version, "date": "2026-07-03"},
+                        )
+                    self.assertEqual(provenance["graphs"], expected)
+                    self.assertEqual(provenance["upstream"]["graphs"], self.context.ssis.graphs)
+        self.assertEqual(self.evs.calls, [])
+
+    def test_empty_unpinned_exact_find_omits_an_unpublished_graph_release(self, _):
+        self.context.ssis = FakeSSIS(self.settings)
+        self.context.ssis.graphs[0].pop("version")
+        result = self.session(
+            lambda client: client.call_tool(
+                "find_data_elements_for_concept", {"conceptCode": "C3262"}
+            )
+        )
+        self.assertFalse(result.is_error, result.content)
+        data = result.structured_content
+        self.assertEqual(data["dataElements"], [])
+        self.assertNotIn("release", data["provenance"])
+        self.assertEqual(data["provenance"]["upstream"]["graphs"], self.context.ssis.graphs)
+        self.assertEqual(self.evs.calls, [])
+
+    def test_explicit_graph_release_is_checked_before_exact_graph_rows_are_read(self, _):
+        for tool in ("find_data_elements_for_concept", "ground_value"):
+            for version, error_code in (
+                ("26.06e", None),
+                ("26.05d", "release_mismatch"),
+                (None, "release_not_available"),
+            ):
+                self.context.ssis = FakeSSIS(self.settings)
+                self.context.ssis.elements = [element(123)]
+                self.context.ssis.graphs[0].pop("version")
+                if version is not None:
+                    self.context.ssis.graphs[0]["version"] = version
+                with self.subTest(tool=tool, version=version):
+                    result = self.session(
+                        lambda client, tool=tool: client.call_tool(
+                            tool, {"conceptCode": "C3262", "release": "26.06e"}
+                        )
+                    )
+                    self.assertEqual(result.is_error, error_code is not None, result.content)
+                    if error_code is None:
+                        self.assertEqual(
+                            result.structured_content["dataElements"][0]["dataElement"]["publicId"],
+                            "123",
+                        )
+                    else:
+                        error = result.structured_content["error"]
+                        self.assertEqual(error["code"], error_code)
+                        self.assertEqual(error["details"]["requested"], "26.06e")
+                        self.assertEqual(self.context.ssis.calls, [("identities",)])
+
+    def test_grounding_graph_hops_report_graph_release_separately_from_the_evs_concept(self, _):
+        self.context.ssis = FakeSSIS(self.settings)
+        self.context.ssis.graphs[0]["date"] = "July 03, 2026"
+        self.context.ssis.elements = [element(123)]
+        self.context.ssis.values = [{"id": "123", "value": "Male", "concept": NCIT + "C3262"}]
+        for version in ("26.05d", "26.06e", None):
+            self.context.ssis.graphs[0].pop("version", None)
+            if version is not None:
+                self.context.ssis.graphs[0]["version"] = version
+            with self.subTest(version=version):
+                result = self.session(
+                    lambda client: client.call_tool("ground_value", {"conceptCode": "C3262"})
+                )
+                self.assertFalse(result.is_error, result.content)
+                data = result.structured_content
+                self.assertEqual(data["concept"]["provenance"]["release"]["identifier"], "26.06e")
+                origins = [
+                    data["provenance"],
+                    data["dataElements"][0]["provenance"],
+                    data["permissibleValues"][0]["provenance"],
+                ]
+                for provenance in origins:
+                    if version is None:
+                        self.assertNotIn("release", provenance)
+                    else:
+                        self.assertEqual(
+                            provenance["release"],
+                            {"terminology": "ncit", "identifier": version, "date": "2026-07-03"},
+                        )
 
     def test_all_four_tools_serialize_their_real_records_and_cache_policies(self, _):
         self.context.ssis = FakeSSIS(self.settings)
@@ -248,6 +336,29 @@ class CrossDomainRecordSchemaTest(ServerFixture):
                     parent = parent[key]
                 parent[path[-1]] = value
                 self.assertFalse(validator.is_valid(broken))
+
+    def test_graph_release_is_optional_without_weakening_the_evs_concept_schema(self, _):
+        self.context.ssis.elements = [element(123)]
+        self.context.ssis.values = [{"id": "123", "value": "Male", "concept": NCIT + "C3262"}]
+        validator, data = self.validated("ground_value", {"conceptCode": "C3262"})
+        for path in (
+            ("provenance",),
+            ("dataElements", 0, "provenance"),
+            ("permissibleValues", 0, "provenance"),
+        ):
+            with self.subTest(path=path):
+                omitted = deepcopy(data)
+                parent = omitted
+                for key in path:
+                    parent = parent[key]
+                del parent["release"]
+                self.assertTrue(validator.is_valid(omitted))
+                self.rejects_types(
+                    validator,
+                    data,
+                    [((*path, "release"), None), ((*path, "release"), {"terminology": "ncit"})],
+                )
+        self.rejects_missing(validator, data, [("concept", "provenance", "release")])
 
     def test_value_uses_and_required_provenance_survive_the_public_schema(self, _):
         self.context.ssis.elements = [element(123)]
