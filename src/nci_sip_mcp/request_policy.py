@@ -14,21 +14,21 @@ from .validation import BodyState
 LICENSE_KEY_HEADER = "X-EVSRESTAPI-License-Key"
 
 
-@dataclass(frozen=True, slots=True)  # #772 catalogue touch
+@dataclass(frozen=True, slots=True)
 class Exchange:
     """Framed bytes only; private response fields never appear in representations."""
 
     status: int
-    headers: Mapping[str, str] = field(repr=False)  # #772 catalogue touch
-    body: bytes = field(repr=False)  # #772 catalogue touch
+    headers: Mapping[str, str] = field(repr=False)
+    body: bytes = field(repr=False)
     body_state: BodyState = "complete"
 
     def __post_init__(self) -> None:
         # HTTP fields are case-insensitive; retain the first occurrence, as HTTPMessage.get does.
         headers: dict[str, str] = {}
         for name, value in self.headers.items():
-            headers.setdefault(name.lower(), value)  # #772 catalogue touch
-        object.__setattr__(self, "headers", MappingProxyType(headers))  # #772 catalogue touch
+            headers.setdefault(name.lower(), value)
+        object.__setattr__(self, "headers", MappingProxyType(headers))
 
 
 class TransportStart(Protocol):
@@ -73,16 +73,16 @@ _active: ContextVar[RequestPolicy | None] = ContextVar("request_policy", default
 
 
 def current_request_policy() -> RequestPolicy | None:
-    return _active.get()  # #772 catalogue touch
+    return _active.get()
 
 
 @contextmanager
 def using_request_policy(policy: RequestPolicy) -> Iterator[None]:
     """Clients capture this explicit policy at construction, before the scope is reset."""
-    if policy is None:  # #772 catalogue touch
-        raise ValueError("an explicit request policy is required")  # #772 catalogue touch
+    if policy is None:
+        raise ValueError("an explicit request policy is required")
     token = _active.set(policy)
     try:
         yield
     finally:
-        _active.reset(token)  # #772 catalogue touch
+        _active.reset(token)
