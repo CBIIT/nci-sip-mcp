@@ -64,6 +64,13 @@ class AuditRecordTest(TestCase):
         value = {"numbers": [float("inf"), float("-inf"), float("nan"), 1.5]}
         self.assertEqual(json.loads(compact(value)), {"numbers": ["inf", "-inf", "nan", 1.5]})
 
+    def test_audit_json_keeps_finite_sequences_but_refuses_nonstandard_number_tokens(self):
+        # Given tuples supported by the JSON encoder, serialization keeps finite values
+        # but must fail rather than emit an unquoted Infinity token for other values.
+        self.assertEqual(compact(("Café", 1.5)), '["Café",1.5]')
+        with self.assertRaises(ValueError):
+            compact((float("inf"),))
+
     def test_diagnostic_verbosity_does_not_disable_audit_records(self):
         logger = logging.getLogger("nci_sip_mcp.audit")
         self.addCleanup(logger.setLevel, logger.level)
@@ -143,7 +150,13 @@ class AuditRecordTest(TestCase):
         self.assertEqual(result["release"]["resolved"], [{"identifier": "[redacted]"}])
 
     def test_external_diagnostics_are_structured_without_messages_or_tracebacks(self):
-        with captured() as stream:
+        # An external log retains its creation time and the surrounding call's correlation,
+        # without admitting the logger's arbitrary message or exception text.
+        with (
+            captured() as stream,
+            audited("lookup", {}, {}, (), "external-diagnostic"),
+            patch("logging.time.time_ns", return_value=946684800000000000),
+        ):
             try:
                 raise RuntimeError("exception canary")
             except RuntimeError:
@@ -152,6 +165,8 @@ class AuditRecordTest(TestCase):
         (result,) = records(stream, "diagnostic")
         self.assertEqual(result["messageHash"], hashed("caller query canary")["sha256"])
         self.assertEqual(result["level"], "ERROR")
+        self.assertEqual(result["timestamp"], "2000-01-01T00:00:00+00:00")
+        self.assertEqual(result["correlationId"], "external-diagnostic")
         self.assertNotIn("canary", stream.getvalue())
 
     def test_raw_payload_metadata_is_not_mistaken_for_a_release(self):
@@ -793,7 +808,10 @@ class AuditDiagnosticPrivacyTest(TestCase):
         (result,) = records(stream)
         self.assertEqual(result["errorType"], "CancelledError")
         self.assertEqual(result["status"], "error")
-        self.assertIsNone(result["resultSize"])
+        self.assertEqual(
+            {key: result[key] for key in ("responseCode", "resultSize", "truncation")},
+            {"responseCode": "internal_error", "resultSize": None, "truncation": None},
+        )
 
 
 class IndexActivationAuditTest(ServerFixture):
