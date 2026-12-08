@@ -413,11 +413,22 @@ class CrosswalkSource(TypedDict):
     dataElement: CodeMapIdentity
 
 
-class StoredValue(TypedDict):
+class _StoredValue(TypedDict):
     value: str
     field: str
-    source: MapsetSource | CrosswalkSource
     provenance: Provenance
+
+
+class MapsetStoredValue(_StoredValue):
+    source: MapsetSource
+
+
+class CrosswalkStoredValue(_StoredValue):
+    source: CrosswalkSource
+    conceptCode: str
+
+
+type StoredValue = MapsetStoredValue | CrosswalkStoredValue
 
 
 class StoredValueEvidence(TypedDict):
