@@ -333,6 +333,16 @@ def test_live_optional_metadata_can_be_omitted(live_suite):
     assert result.ret == 0
 
 
+def test_live_graph_label_can_be_omitted_without_losing_the_public_id(live_suite):
+    # Given an ambiguous graph label, the live contract accepts its absence, not a fake label.
+    result, outcomes = run_family(
+        live_suite, "cross-domain", corruption=(0, "dataElements.0.dataElement.longName", MISSING)
+    )
+
+    assert set(outcomes.values()) == {"passed"}
+    assert result.ret == 0
+
+
 def corrupt(content, path, value):
     keys = [int(key) if key.isdigit() else key for key in path.split(".")]
     for key in keys[:-1]:
@@ -405,8 +415,11 @@ CORRUPTIONS = (
         for field in ("terminology", "code", "name")
     ]
     + [
-        ("cross-domain", 0, "dataElements.0.dataElement." + field, MISSING)
-        for field in ("publicId", "longName")
+        ("cross-domain", 0, "dataElements.0.dataElement.publicId", MISSING),
+        *[
+            ("cross-domain", 0, "dataElements.0.dataElement.longName", value)
+            for value in (None, "", 42)
+        ],
     ]
     + [
         ("cross-domain", 0, "dataElements.0.provenance.source", value)

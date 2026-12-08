@@ -838,6 +838,9 @@ data_element_use:
     Representation-term use is not covered by this route, so absence does not establish non-use.
     Shared SI merges all versions of a CDE into one node: graph-derived data_element_use
     and value_use records have public-ID scope, with no version or value-to-version claim.
+    A graph-derived dataElement.longName is present unchanged only when the public ID has
+    exactly one distinct graph label; otherwise it is absent. A unique label makes no
+    current-version claim. For a version's name, call get_data_element with an explicit version.
     Records from the caDSR API and CRDC crosswalk retain their versioned identities.
     workflowStatuses and registrationStatuses are unpaired, possibly mixed sets across
     merged versions, never a current-status selection. For one version's own status pair,
@@ -853,7 +856,7 @@ data_element_use:
       content: "Optional sorted distinct unchanged mdr:registration_status strings; unpaired with workflowStatuses and absent when no assertion"
       of: A1.2
     dataElement:
-      content: "{ publicId, longName } of the data element"
+      content: "{ publicId, longName? } of the data element; graph-derived longName follows the distinct-label rule above"
       of: A1.2
     provenance:
       content: >-

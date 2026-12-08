@@ -57,7 +57,9 @@ scenarios:
     A crafted distinct-closure counter exceeds the fixed policy by one, before any
     data-element join. Contract boundary evidence, not a historical graph-size recording
   cadsr/omitted-citation-fields: Crafted from recorded 2200604 by omitting each cited item's dateModified; explicit-null endDate retained. Original recording bytes unchanged.
-  ssis/missing-order: Crafted omission of order from a newly recorded role tuple; no primary or order is inferred.
+  ssis/missing-order: >-
+    Crafted omission of order from historical role evidence with a synthetic unique-label
+    assumption; no primary or order is inferred.
   cadsr/primary-inversion: >-
     Crafted from issue #367's live observation of CDE 2178439: To a large extent has
     API primary C25332 while the graph calls qualifier C49508 main. Other metadata and
@@ -158,7 +160,11 @@ scenarios:
     Synthetic 1001 distinct public IDs exercise the sentinel independently of incomplete
     historical Disease captures (981 exact and 998 descendant distinct IDs from 1001 rows).
   ssis/merged-versions: >-
-    Crafted public-ID associations from a merged-version CDE node; no version assignment.
+    Crafted public-ID associations from a merged-version CDE node with a synthetic unique
+    label assumption; no version assignment or current-name claim.
+  ssis/label-cardinality: >-
+    Synthetic assertions of one label, conflicting labels and repeated identical labels;
+    counts distinguish distinct labels from rows, without measured uniqueness or a CDE version.
   ssis/query-rejected: >-
     Every SPARQL query is refused by the Shared SI Service's inspection layer: HTTP 403 with an
     HTML body
@@ -2073,4 +2079,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:ceee4e5b88d7399f8361998eff0372e12c267b1ac81747d398ff1cd0a631cca6
+crafted: sha256:19c48c8e0532db290fb79ef4cdbb3582634a240467320bdbd1289538e82224f1

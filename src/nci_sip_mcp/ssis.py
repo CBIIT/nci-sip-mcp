@@ -32,7 +32,8 @@ _GRAPHS = (NCIT_GRAPH, CADSR_GRAPH)
 MAXIMUM = 1000
 STATUS_FIELDS = ("workflowStatuses", "registrationStatuses")
 _TERM_TYPES: Mapping[str, tuple[str, ...]] = dict.fromkeys(STATUS_FIELDS, ("literal",)) | {
-    "count": ("literal", "typed-literal")
+    "count": ("literal", "typed-literal"),
+    "labelCount": ("literal", "typed-literal"),
 }
 _NCIT_NAMESPACE = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
 _ROLE_TUPLE_SIZE = 3
@@ -52,7 +53,7 @@ WHERE {{
   }}
 }}
 LIMIT {len(_GRAPHS) + 1}"""
-_ELEMENTS = """SELECT ?id (MIN(?label) AS ?name)
+_ELEMENTS = """SELECT ?id (MIN(?label) AS ?name) (COUNT(DISTINCT ?label) AS ?labelCount)
   (GROUP_CONCAT(DISTINCT CONCAT(ENCODE_FOR_URI(?useRole),"|",ENCODE_FOR_URI(STR(?concept)),"|",COALESCE(ENCODE_FOR_URI(STR(?order)),""));separator=" ") AS ?roles)
   (GROUP_CONCAT(DISTINCT IF(BOUND(?workflowStatus),CONCAT("v",ENCODE_FOR_URI(STR(?workflowStatus))),"");separator=" ") AS ?workflowStatuses)
   (GROUP_CONCAT(DISTINCT IF(BOUND(?registrationStatus),CONCAT("v",ENCODE_FOR_URI(STR(?registrationStatus))),"");separator=" ") AS ?registrationStatuses)
@@ -75,7 +76,7 @@ WHERE {
 }
 GROUP BY ?id
 ORDER BY ?id
-""".replace("CADSR_GRAPH", CADSR_GRAPH)  # noqa: E501 - exact live-probed SPARQL wire text
+""".replace("CADSR_GRAPH", CADSR_GRAPH)  # noqa: E501 - fixed wire template, contract-crafted count evidence
 _VALUES = """SELECT DISTINCT ?id ?value ?concept
 WHERE {
   CONCEPT_CLAUSE
@@ -118,6 +119,8 @@ def graph_statuses(value: str) -> list[str]:
 
 
 def _canonical_element(row: dict[str, str]) -> dict[str, str]:
+    if re.fullmatch(r"[0-9]+", row["labelCount"]) is None:
+        raise _malformed()
     result = row | {"roles": _canonical_roles(row["roles"])}
     for field in STATUS_FIELDS:
         if field in row:
@@ -286,7 +289,9 @@ class SSISClient:
         query = _ELEMENTS.replace(
             "CONCEPT_CLAUSE", _concept_clause(concept_code, expand_descendants)
         )
-        rows = self._query(query + f"LIMIT {maximum + 1}", ("id", "name", "roles"), maximum + 1)
+        rows = self._query(
+            query + f"LIMIT {maximum + 1}", ("id", "name", "labelCount", "roles"), maximum + 1
+        )
         return [_canonical_element(row) for row in rows]
 
     def find_permissible_values(

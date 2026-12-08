@@ -978,6 +978,8 @@
   "tests/test_graph_roles.py::test_graph_status_sets_preserve_unpaired_public_id_evidence": "passed",
   "tests/test_graph_roles.py::test_grounding_preserves_the_same_complete_role_record": "passed",
   "tests/test_graph_roles.py::test_missing_graph_order_stays_absent": "passed",
+  "tests/test_graph_roles.py::test_only_one_distinct_graph_label_is_returned_unchanged[find_data_elements_for_concept]": "passed",
+  "tests/test_graph_roles.py::test_only_one_distinct_graph_label_is_returned_unchanged[ground_value]": "passed",
   "tests/test_permissions.py::test_a_guessed_tool_is_refused_without_upstream_reads_or_sensitive_logs": "passed",
   "tests/test_permissions.py::test_allowed_workflows_cannot_read_denied_children[expand_cohort-arguments1]": "passed",
   "tests/test_permissions.py::test_allowed_workflows_cannot_read_denied_children[ground_value-arguments0]": "passed",

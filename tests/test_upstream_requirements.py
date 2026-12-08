@@ -241,6 +241,7 @@ class PackageTests(unittest.TestCase):
                 "validates SELECT variables, bindings, term shapes, identifiers and row bounds. "
                 "Valid empty content results and content/count/release "
                 "changes pass; graph identities require both known graphs. "
+                "Element label counts require nonnegative integer literals. "
                 "Closure aggregates require one nonnegative integer literal, not admission "
                 "under the tool's separate join-work bound. "
                 "This is platform conformance, "
@@ -255,9 +256,11 @@ class PackageTests(unittest.TestCase):
             ),
             (
                 "The bounded identity request is crafted from "
-                "recorded evidence, not a new live recording. Element queries have new live "
-                "recordings with complete role tuples; value public-ID projections are crafted "
-                "in memory from historical captures and are not complete current answers. "
+                "recorded evidence, not a new live recording. "
+                "Element projections retain historical "
+                "role/status rows with synthetic one-distinct-label assumptions; the historical "
+                "MIN labels do not establish uniqueness. Element and value public-ID projections "
+                "are crafted in memory, not complete current answers. "
                 "Closure counters are crafted policy-boundary responses, not measured historical "
                 "graph sizes. "
                 "Identifier and remaining-budget "

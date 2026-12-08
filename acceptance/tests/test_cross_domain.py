@@ -93,9 +93,9 @@ def test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_
         assert isinstance(content["dataElements"], list)
         assert _sources(content["dataElements"]) <= {"ssis_sparql"}
         for item in content["dataElements"]:
-            assert all(
-                is_name(item.get("dataElement", {}).get(key)) for key in ("publicId", "longName")
-            )
+            element = item.get("dataElement", {})
+            assert is_name(element.get("publicId"))
+            assert "longName" not in element or is_name(element["longName"])
             assert release_of(item) == ("ncit", content_pin["release"])
     assert "permissibleValues" not in content
 

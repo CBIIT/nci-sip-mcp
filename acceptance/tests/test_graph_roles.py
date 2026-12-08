@@ -139,3 +139,19 @@ def test_graph_status_sets_preserve_unpaired_public_id_evidence(tools, pinned, r
         row["dataElement"]["publicId"]: public_statuses(row)
         for row in grounded.content["dataElements"]
     } == expected_grounding
+
+
+@pytest.mark.tool(FIND, GROUND)
+@pytest.mark.requirement("find_data_elements_for_concept-1", "ground_value-2")
+@pytest.mark.scenario("ssis/label-cardinality")
+@pytest.mark.parametrize("tool", [FIND, GROUND])
+def test_only_one_distinct_graph_label_is_returned_unchanged(tools, pinned, tool):
+    # Given synthetic one-label, ambiguous and duplicate-identical-label assertions,
+    # when either public graph consumer is called, then only unique labels survive.
+    result = tools.call(tool, {"release": pinned["release"], "conceptCode": "C4817"})
+    assert not result.is_error, result.content
+    assert [use["dataElement"] for use in result.content["dataElements"]] == [
+        {"publicId": "99000000", "longName": "  Unique café 🧬  "},
+        {"publicId": "99000001"},
+        {"publicId": "99000002", "longName": "Repeated identical label"},
+    ]

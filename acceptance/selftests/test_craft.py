@@ -160,19 +160,65 @@ def test_injection_fixtures_carry_hostile_prose_in_the_consumed_source_field(
 
 
 def test_public_id_projections_remove_version_duplicates_without_claiming_complete_captures():
-    assert not any(
-        name.startswith("crafted/ssis-public-id/data-elements-") for name in crafted_documents()
-    )
     values = body("crafted/ssis-public-id/values-c20197.json")["results"]["bindings"]
     assert len(values) == 49  # noqa: PLR2004 - independently recounted historical projection
     assert all(set(row) == {"id", "value", "concept"} for row in values)
+
+
+def test_element_label_counts_are_explicit_synthetic_assumptions_not_amended_recordings():
+    recorded = Recorded(FIXTURES)
+    originals = {
+        file
+        for file in recorded.files()
+        if file.startswith("recorded/ssis-sparql/data-elements-statuses-")
+    }
+    elements = {
+        name: document
+        for name, document in crafted_documents().items()
+        if name.startswith("crafted/ssis-public-id/data-elements-labels-")
+    }
+    assert {document["derived_from"] for document in elements.values()} == originals
+    for document in elements.values():
+        source = recorded(document["derived_from"])
+        assert "synthetic assumption of one distinct label" in document["requirement"]
+        assert document["response"]["body"]["head"]["vars"] == [
+            "id",
+            "name",
+            "labelCount",
+            "roles",
+            "workflowStatuses",
+            "registrationStatuses",
+        ]
+        assert document["response"]["body"]["results"]["bindings"] == [
+            row | {"labelCount": {"type": "literal", "value": "1"}}
+            for row in source["response"]["body"]["results"]["bindings"]
+        ]
+        assert document["request"]["form"]["query"] == source["request"]["form"]["query"].replace(
+            "SELECT ?id (MIN(?label) AS ?name)",
+            "SELECT ?id (MIN(?label) AS ?name) (COUNT(DISTINCT ?label) AS ?labelCount)",
+        )
+
+
+def test_synthetic_label_assertions_distinguish_ambiguity_from_repeated_identical_labels():
+    document = scenario("ssis/label-cardinality")["scenarios/ssis/label-cardinality/elements.json"]
+    assert document["assumed_label_assertions"] == {
+        "99000000": ["  Unique café 🧬  "],
+        "99000001": ["Earlier label", "Later label"],
+        "99000002": ["Repeated identical label", "Repeated identical label"],
+    }
+    assert [row["labelCount"] for row in document["response"]["body"]["results"]["bindings"]] == [
+        {"type": "literal", "value": "1"},
+        {"type": "literal", "value": "2"},
+        {"type": "literal", "value": "1"},
+    ]
 
 
 def test_synthetic_distinct_cap_has_one_sentinel_not_duplicate_version_rows():
     for document in scenario("ssis/distinct-cap").values():
         rows = document["response"]["body"]["results"]["bindings"]
         assert [row["id"]["value"] for row in rows] == [str(99000000 + i) for i in range(1001)]
-        assert all(set(row) == {"id", "name", "roles"} for row in rows)
+        assert all(set(row) == {"id", "name", "labelCount", "roles"} for row in rows)
+        assert all(row["labelCount"] == {"type": "literal", "value": "1"} for row in rows)
 
 
 def test_deep_fanout_exceeds_the_node_and_depth_maximums():

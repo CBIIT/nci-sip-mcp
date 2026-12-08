@@ -348,7 +348,7 @@ class ConceptBatch(TypedDict):
 
 class GraphElementIdentity(TypedDict):
     publicId: str
-    longName: str
+    longName: NotRequired[str]
 
 
 class GraphValueIdentity(TypedDict):
