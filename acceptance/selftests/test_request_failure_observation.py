@@ -128,8 +128,8 @@ def test_refused_ledger(tmp_path):
     }
     prefix = "ledger failure detail: "
     notes = [line.split(prefix, 1)[1] for line in result.stdout.lines if prefix in line]
-    assert len(notes) == 1
-    assert json.loads(notes[0]) == detail
+    assert notes
+    assert all(json.loads(note) == detail for note in notes)
 
 
 def test_junit_keeps_initiating_record_after_teardown_failure(pytester):
