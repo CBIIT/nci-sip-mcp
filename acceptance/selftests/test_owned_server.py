@@ -1,5 +1,6 @@
 """The server the harness owns is ready when `start` returns and gone when its scope ends."""
 
+import errno
 import os
 import socket
 import subprocess
@@ -170,3 +171,21 @@ def test_a_failed_start_outside_a_scope_still_reaps_the_child(tmp_path, monkeypa
     with pytest.raises(TimeoutError):
         server.start({})
     assert launched[0][1].poll() is not None
+
+
+def test_the_advertised_endpoint_is_owned_before_the_child_starts(tmp_path):
+    """Given the advertised URL, another process cannot claim its address before start."""
+    with owned(tmp_path) as server, socket.socket() as contender:
+        contender.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        with pytest.raises(OSError) as failure:
+            contender.bind(("127.0.0.1", server.port))
+        assert failure.value.errno == errno.EADDRINUSE
+
+
+def test_final_stop_cannot_start_another_child_on_a_released_endpoint(tmp_path):
+    """Final stop ends ownership; restarting requires a fresh OwnedServer."""
+    with owned(tmp_path) as server:
+        server.start(settings(tmp_path))
+        server.stop()
+        with pytest.raises(RuntimeError, match="stopped"):
+            server.start(settings(tmp_path))
