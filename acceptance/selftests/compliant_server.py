@@ -1407,6 +1407,8 @@ async def main() -> None:
             await server.serve()
         else:
             with config.bind_socket() as listener:
+                # Linux permits another SO_REUSEADDR bind until this socket listens.
+                listener.listen(config.backlog)
                 host, port = listener.getsockname()
                 sys.stdout.write(
                     json.dumps({"event": "compliant_server_bound", "host": host, "port": port})
