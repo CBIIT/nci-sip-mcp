@@ -28,8 +28,16 @@ set -euo pipefail
 CATALOGUE = """\
 set -euo pipefail
 pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --catalogue-only | tee "$RUNNER_TEMP/catalogue.jsonl"
-count="$(jq -r 'select(.outcome == "CATALOGUE" or .outcome == "EMPTY").mutants' "$RUNNER_TEMP/catalogue.jsonl")"
-echo "mutants=$count" >> "$GITHUB_OUTPUT"
+counts="$(jq -er 'select(.outcome == "CATALOGUE" or .outcome == "EMPTY") |
+  [.mutants, (.tests // 0)] |
+  if all(.[]; type == "number" and . >= 0 and . == floor) then @tsv
+  else error("Invalid catalogue counts") end' "$RUNNER_TEMP/catalogue.jsonl")"
+read -r mutants tests <<< "$counts"
+{
+  echo "mutants=$mutants"
+  echo "tests=$tests"
+  echo "work=$((mutants + tests))"
+} >> "$GITHUB_OUTPUT"
 """
 BASELINE = """\
 set -euo pipefail
@@ -87,7 +95,11 @@ CATALOGUE_JOB = {
     "name": "catalogue (main diff)",
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": 15,
-    "outputs": {"mutants": "${{ steps.catalogue.outputs.mutants }}"},
+    "outputs": {
+        "mutants": "${{ steps.catalogue.outputs.mutants }}",
+        "tests": "${{ steps.catalogue.outputs.tests }}",
+        "work": "${{ steps.catalogue.outputs.work }}",
+    },
     "steps": [
         CHECKOUT,
         {"uses": "$/.github/actions/setup"},
@@ -103,7 +115,7 @@ CATALOGUE_JOB = {
 BASELINE_JOB = {
     "name": "baseline ${{ matrix.domain }} (${{ matrix.shard }})",
     "needs": "catalogue",
-    "if": "needs.catalogue.outputs.mutants != '0'",
+    "if": "needs.catalogue.outputs.work != '0'",
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": 30,
     "strategy": {
@@ -153,11 +165,174 @@ BASELINE_JOB = {
 }
 
 
-def mutation_step(name):
+RESOLVE = """\
+set -euo pipefail
+if [[ "$CATALOGUE_RESULT" != success || "$BASELINE_RESULT" != success || "$DOWNLOAD_RESULT" != success ]]; then
+  echo '{"outcome":"INFRA","message":"Catalogue or same-run baseline producers did not complete successfully"}'
+  exit 2
+fi
+pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --coverage-dir "$RUNNER_TEMP/mutation-coverage" --catalogue-only --catalogue-output "$RUNNER_TEMP/catalogue.json" | tee "$RUNNER_TEMP/resolved.jsonl"
+count="$(jq -er 'select(.outcome == "CATALOGUE" or .outcome == "EMPTY").mutants |
+  select(type == "number" and . >= 0 and . == floor)' "$RUNNER_TEMP/resolved.jsonl")"
+echo "mutants=$count" >> "$GITHUB_OUTPUT"
+"""
+REPORT = """\
+set -euo pipefail
+if [[ "$CATALOGUE_DOWNLOAD" != success ]] || ! [[ "$RESOLVED_COUNT" =~ ^(0|[1-9][0-9]*)$ ]] ||
+   [[ "$RESOLVED_COUNT" != 0 && "$RESULTS_DOWNLOAD" != success ]]; then
+  echo '{"outcome":"INFRA","message":"Resolved catalogue or native result downloads did not complete successfully"}' | tee "$RUNNER_TEMP/mutation-test-report.jsonl"
+  exit 2
+fi
+pdm run python -m scripts.validation.mutation_test_report --base "$BASE_SHA" --head "$HEAD_SHA" --catalogue "$RUNNER_TEMP/mutation-catalogue/catalogue.json" --results "$RUNNER_TEMP/mutation-results" | tee "$RUNNER_TEMP/mutation-test-report.jsonl"
+"""
+VERDICT = """\
+set -euo pipefail
+if [[ "$CATALOGUE_RESULT" != success ]] || ! [[ "$CATALOGUE_COUNT" =~ ^(0|[1-9][0-9]*)$ ]] ||
+   [[ "$CATALOGUE_COUNT" == 0 && ("$BASELINE_RESULT" != skipped || "$RESOLVED_RESULT" != skipped || "$MUTATION_RESULT" != skipped || "$REPORT_RESULT" != skipped) ]] ||
+   [[ "$CATALOGUE_COUNT" != 0 && ("$BASELINE_RESULT" != success || "$RESOLVED_RESULT" != success || "$REPORT_RESULT" != success) ]] ||
+   [[ "$CATALOGUE_COUNT" != 0 && ! "$RESOLVED_COUNT" =~ ^(0|[1-9][0-9]*)$ ]] ||
+   [[ "$CATALOGUE_COUNT" != 0 && "$RESOLVED_COUNT" == 0 && "$MUTATION_RESULT" != skipped ]] ||
+   [[ "$CATALOGUE_COUNT" != 0 && "$RESOLVED_COUNT" != 0 && "$MUTATION_RESULT" != success ]]; then
+  echo '{"outcome":"INFRA","message":"Catalogue, baseline, resolver, mutation or test-report evidence is missing or unsuccessful"}' | tee -a "$RUNNER_TEMP/mutation-test-report.jsonl"
+  exit 2
+fi
+if [[ "$CATALOGUE_COUNT" == 0 ]]; then
+  echo '{"outcome":"EMPTY","mutants":0}' | tee -a "$RUNNER_TEMP/mutation-test-report.jsonl"
+else
+  echo 'All required baseline, resolved mutation and test-report producers succeeded.'
+fi
+"""
+REPORT_READY = "${{ always() && needs.catalogue.result == 'success' && needs.baseline.result == 'success' && needs.resolved.result == 'success' }}"
+REASON_INPUT = {
+    "description": "Human-reviewed mutation-test-reasons block for exact-value tests",
+    "required": False,
+    "type": "string",
+}
+RESOLVED_JOB = {
+    "name": "resolve catalogue from same-run coverage",
+    "needs": ["catalogue", "baseline"],
+    "if": "${{ !cancelled() && needs.catalogue.outputs.work != '0' }}",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": 15,
+    "outputs": {"mutants": "${{ steps.catalogue.outputs.mutants }}"},
+    "steps": [
+        CHECKOUT,
+        {"uses": "$/.github/actions/setup"},
+        {
+            "uses": "actions/download-artifact@PIN",
+            "id": "coverage",
+            "if": "needs.baseline.result == 'success'",
+            "with": {
+                "pattern": "mutation-coverage-*",
+                "path": "${{ runner.temp }}/mutation-coverage",
+                "merge-multiple": True,
+            },
+        },
+        {
+            "name": "Resolve changed-test sites without rerunning baselines",
+            "id": "catalogue",
+            "if": "always()",
+            "env": {
+                **SELECTION_ENV,
+                "CATALOGUE_RESULT": "${{ needs.catalogue.result }}",
+                "BASELINE_RESULT": "${{ needs.baseline.result }}",
+                "DOWNLOAD_RESULT": "${{ steps.coverage.outcome }}",
+            },
+            "shell": "bash",
+            "run": RESOLVE,
+        },
+        {
+            "uses": "actions/upload-artifact@PIN",
+            "with": {
+                "name": "mutation-catalogue-${{ inputs.head_sha || github.sha }}",
+                "path": "${{ runner.temp }}/catalogue.json",
+                "if-no-files-found": "error",
+                "retention-days": 30,
+            },
+        },
+    ],
+}
+VERDICT_JOB = {
+    "name": "mutation verdict",
+    "needs": ["catalogue", "baseline", "resolved", "mutation"],
+    "if": "always()",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": 5,
+    "steps": [
+        CHECKOUT,
+        {"uses": "$/.github/actions/setup"},
+        {
+            "uses": "actions/download-artifact@PIN",
+            "id": "catalogue",
+            "if": REPORT_READY,
+            "with": {
+                "name": "mutation-catalogue-${{ inputs.head_sha || github.sha }}",
+                "path": "${{ runner.temp }}/mutation-catalogue",
+            },
+        },
+        {
+            "uses": "actions/download-artifact@PIN",
+            "id": "results",
+            "if": "${{ always() && needs.catalogue.result == 'success' && needs.baseline.result == 'success' && needs.resolved.result == 'success' && needs.resolved.outputs.mutants != '0' }}",
+            "with": {
+                "pattern": "mutation-results-${{ inputs.head_sha || github.sha }}-*",
+                "path": "${{ runner.temp }}/mutation-results",
+                "merge-multiple": False,
+            },
+        },
+        {
+            "name": "Report observed kills for every changed test",
+            "id": "report",
+            "if": REPORT_READY,
+            "env": {
+                **SELECTION_ENV,
+                "CATALOGUE_DOWNLOAD": "${{ steps.catalogue.outcome }}",
+                "RESULTS_DOWNLOAD": "${{ steps.results.outcome }}",
+                "RESOLVED_COUNT": "${{ needs.resolved.outputs.mutants }}",
+                "MUTATION_TEST_REASONS": "${{ github.event.pull_request.body || inputs.test_reasons }}",
+            },
+            "shell": "bash",
+            "run": REPORT,
+        },
+        {
+            "name": "Require complete mutation evidence or an empty catalogue",
+            "if": "always()",
+            "env": {
+                "CATALOGUE_RESULT": "${{ needs.catalogue.result }}",
+                "CATALOGUE_COUNT": "${{ needs.catalogue.outputs.work }}",
+                "BASELINE_RESULT": "${{ needs.baseline.result }}",
+                "RESOLVED_RESULT": "${{ needs.resolved.result }}",
+                "RESOLVED_COUNT": "${{ needs.resolved.outputs.mutants }}",
+                "MUTATION_RESULT": "${{ needs.mutation.result }}",
+                "REPORT_RESULT": "${{ steps.report.outcome }}",
+            },
+            "shell": "bash",
+            "run": VERDICT,
+        },
+        {
+            "name": "Retain aggregate test report even on failure",
+            "if": "always()",
+            "uses": "actions/upload-artifact@PIN",
+            "with": {
+                "name": "mutation-test-report-${{ inputs.head_sha || github.sha }}",
+                "path": "${{ runner.temp }}/mutation-test-report.jsonl",
+                "if-no-files-found": "error",
+                "retention-days": 30,
+            },
+        },
+    ],
+}
+
+
+def monitor_step(job, name):
     steps = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())["jobs"][
-        "mutation"
+        job
     ]["steps"]
     return next(step for step in steps if step.get("name") == name)
+
+
+def mutation_step(name):
+    return monitor_step("mutation", name)
 
 
 class MutationMonitorTest(unittest.TestCase):
@@ -189,7 +364,6 @@ class MutationMonitorTest(unittest.TestCase):
         monitor = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())
         verdict = monitor["jobs"].get("verdict")
         self.assertIsNotNone(verdict, "The reusable monitor needs one final fail-closed verdict")
-        verdict["steps"][0].pop("run")
         self.assertEqual(
             monitor,
             {
@@ -209,6 +383,7 @@ class MutationMonitorTest(unittest.TestCase):
                                 "required": True,
                                 "type": "string",
                             },
+                            "test_reasons": REASON_INPUT,
                         }
                     },
                     "workflow_dispatch": {
@@ -217,7 +392,8 @@ class MutationMonitorTest(unittest.TestCase):
                                 "description": "Ancestor commit for the monitored diff",
                                 "required": True,
                                 "type": "string",
-                            }
+                            },
+                            "test_reasons": REASON_INPUT,
                         }
                     },
                 },
@@ -225,10 +401,11 @@ class MutationMonitorTest(unittest.TestCase):
                 "jobs": {
                     "catalogue": CATALOGUE_JOB,
                     "baseline": BASELINE_JOB,
+                    "resolved": RESOLVED_JOB,
                     "mutation": {
                         "name": "mutation (${{ matrix.shard }})",
-                        "needs": ["catalogue", "baseline"],
-                        "if": "${{ !cancelled() && needs.catalogue.outputs.mutants != '0' }}",
+                        "needs": ["catalogue", "baseline", "resolved"],
+                        "if": "${{ !cancelled() && needs.resolved.result == 'success' && needs.resolved.outputs.mutants != '0' }}",
                         "runs-on": "ubuntu-24.04",
                         "timeout-minutes": 300,
                         "strategy": {
@@ -241,7 +418,7 @@ class MutationMonitorTest(unittest.TestCase):
                             {
                                 "uses": "actions/download-artifact@PIN",
                                 "id": "coverage",
-                                "if": "needs.catalogue.outputs.mutants != '0' && needs.baseline.result == 'success'",
+                                "if": "needs.resolved.result == 'success' && needs.baseline.result == 'success'",
                                 "with": {
                                     "pattern": "mutation-coverage-*",
                                     "path": "${{ runner.temp }}/mutation-coverage",
@@ -254,8 +431,8 @@ class MutationMonitorTest(unittest.TestCase):
                                 "env": {
                                     **SELECTION_ENV,
                                     "SHARD": "${{ matrix.shard }}",
-                                    "CATALOGUE_RESULT": "${{ needs.catalogue.result }}",
-                                    "CATALOGUE_COUNT": "${{ needs.catalogue.outputs.mutants }}",
+                                    "CATALOGUE_RESULT": "${{ needs.resolved.result }}",
+                                    "CATALOGUE_COUNT": "${{ needs.resolved.outputs.mutants }}",
                                     "BASELINE_RESULT": "${{ needs.baseline.result }}",
                                     "DOWNLOAD_RESULT": "${{ steps.coverage.outcome }}",
                                 },
@@ -283,25 +460,7 @@ class MutationMonitorTest(unittest.TestCase):
                             },
                         ],
                     },
-                    "verdict": {
-                        "name": "mutation verdict",
-                        "needs": ["catalogue", "baseline", "mutation"],
-                        "if": "always()",
-                        "runs-on": "ubuntu-24.04",
-                        "timeout-minutes": 5,
-                        "steps": [
-                            {
-                                "name": "Require complete mutation evidence or an empty catalogue",
-                                "env": {
-                                    "CATALOGUE_RESULT": "${{ needs.catalogue.result }}",
-                                    "CATALOGUE_COUNT": "${{ needs.catalogue.outputs.mutants }}",
-                                    "BASELINE_RESULT": "${{ needs.baseline.result }}",
-                                    "MUTATION_RESULT": "${{ needs.mutation.result }}",
-                                },
-                                "shell": "bash",
-                            }
-                        ],
-                    },
+                    "verdict": VERDICT_JOB,
                 },
             },
         )
@@ -339,6 +498,7 @@ class MutationMonitorTest(unittest.TestCase):
                 "with": {
                     "base_sha": "${{ github.event.pull_request.base.sha || inputs.base_sha }}",
                     "head_sha": "${{ github.event.pull_request.head.sha || github.sha }}",
+                    "test_reasons": "${{ inputs.test_reasons }}",
                 },
             },
         )
@@ -478,43 +638,292 @@ class MutationMonitorTest(unittest.TestCase):
         jobs = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())["jobs"]
         verdict = jobs.get("verdict")
         self.assertIsNotNone(verdict, "The reusable monitor needs one final fail-closed verdict")
-        command = verdict["steps"][0]["run"]
+        passing = {
+            ("success", "0", "skipped", "skipped", "", "skipped", "skipped"),
+            ("success", "1", "success", "success", "0", "skipped", "success"),
+            ("success", "1", "success", "success", "1", "success", "success"),
+            ("success", "700", "success", "success", "700", "success", "success"),
+        }
+        cases = self.verdict_cases(passing)
+        # A positive resolved count is not required to equal the preflight work count.
+        passing.update(row for row in cases if self.complete_verdict(row))
+        for row in cases:
+            with self.subTest(producers=row):
+                result = self.verdict_result(row)
+                accepted = row in passing
+                self.assertEqual(result.returncode == 0, accepted, result.stdout + result.stderr)
+                if accepted and row[1] == "0":
+                    self.assertEqual(json.loads(result.stdout), {"outcome": "EMPTY", "mutants": 0})
+
+    @staticmethod
+    def verdict_cases(passing):
         states = ("success", "failure", "cancelled", "skipped", "", "unknown")
         cases = [
             (catalogue, count, *results)
             for catalogue, count, results in product(
                 states,
                 ("0", "1", "700", "", "-1", "1.5", "unknown"),
-                (("skipped", "skipped"), ("success", "success")),
+                (row[2:] for row in passing),
             )
-        ] + list(product(("success",), ("0", "1"), states, states))
-        passing = {
-            ("success", "0", "skipped", "skipped"),
-            ("success", "1", "success", "success"),
-            ("success", "700", "success", "success"),
-        }
-        for catalogue, count, baseline, mutation in cases:
-            with self.subTest(
-                catalogue=catalogue, count=count, baseline=baseline, mutation=mutation
-            ):
-                result = subprocess.run(  # noqa: S603 - execute the exact tracked scalar-result guard
-                    ["/bin/bash", "-c", command],
+        ]
+        cases += [
+            (*row[:index], value, *row[index + 1 :])
+            for row, index, value in product(passing, (2, 3, 5, 6), states)
+        ]
+        cases += [
+            (*row[:4], count, *row[5:])
+            for row, count in product(passing, ("", "-1", "1.5", "01", "unknown"))
+            if row[1] != "0"
+        ]
+        return cases
+
+    @staticmethod
+    def complete_verdict(row):
+        catalogue, work, baseline, resolved, count, mutation, report = row
+        return (
+            catalogue == "success"
+            and work in {"1", "700"}
+            and (baseline, resolved, report) == ("success", "success", "success")
+            and (count, mutation) in {("0", "skipped"), ("1", "success"), ("700", "success")}
+        )
+
+    @staticmethod
+    def verdict_result(row):
+        jobs = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())["jobs"]
+        command = next(
+            step["run"]
+            for step in jobs["verdict"]["steps"]
+            if step.get("name") == "Require complete mutation evidence or an empty catalogue"
+        )
+        names = (
+            "CATALOGUE_RESULT",
+            "CATALOGUE_COUNT",
+            "BASELINE_RESULT",
+            "RESOLVED_RESULT",
+            "RESOLVED_COUNT",
+            "MUTATION_RESULT",
+            "REPORT_RESULT",
+        )
+        with TemporaryDirectory() as directory:
+            return subprocess.run(  # noqa: S603 - exact tracked producer-status guard, isolated output
+                ["/bin/bash", "-c", command],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+                env={"PATH": os.environ["PATH"], "RUNNER_TEMP": directory}
+                | dict(zip(names, row, strict=True)),
+            )
+
+    def test_preflight_counts_changed_tests_as_work_without_running_coverage(self):
+        command = monitor_step(
+            "catalogue", "Catalogue changed Python sites without executing tests"
+        )["run"]
+        cases = (
+            ({"outcome": "EMPTY", "mutants": 0}, "mutants=0\ntests=0\nwork=0\n"),
+            ({"outcome": "CATALOGUE", "mutants": 3}, "mutants=3\ntests=0\nwork=3\n"),
+            (
+                {"outcome": "CATALOGUE", "mutants": 0, "tests": 2, "coverage_required": True},
+                "mutants=0\ntests=2\nwork=2\n",
+            ),
+            (
+                {"outcome": "CATALOGUE", "mutants": 3, "tests": 2, "coverage_required": True},
+                "mutants=3\ntests=2\nwork=5\n",
+            ),
+            ({"outcome": "CATALOGUE", "mutants": -1}, None),
+            ({"outcome": "CATALOGUE", "mutants": 0, "tests": "unknown"}, None),
+        )
+        for row, expected in cases:
+            with self.subTest(row=row), TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = subprocess.run(  # noqa: S603 - exact preflight wrapper and fixed fake CLI
+                    [
+                        "/bin/bash",
+                        "-c",
+                        'pdm() { printf "%s\\n" "$ROW"; printf "%s\\n" "$@" > "$ARGV"; };\n'
+                        + command,
+                    ],
                     capture_output=True,
                     text=True,
-                    check=False,
                     timeout=10,
-                    env={
-                        "PATH": os.environ["PATH"],
-                        "CATALOGUE_RESULT": catalogue,
-                        "CATALOGUE_COUNT": count,
-                        "BASELINE_RESULT": baseline,
-                        "MUTATION_RESULT": mutation,
+                    check=False,
+                    env=os.environ
+                    | {
+                        "RUNNER_TEMP": directory,
+                        "GITHUB_OUTPUT": str(root / "output"),
+                        "ARGV": str(root / "argv"),
+                        "ROW": json.dumps(row),
+                        "BASE_SHA": "base",
+                        "HEAD_SHA": "head",
                     },
                 )
-                accepted = (catalogue, count, baseline, mutation) in passing
-                self.assertEqual(result.returncode == 0, accepted, result.stdout + result.stderr)
-                if accepted and count == "0":
-                    self.assertEqual(json.loads(result.stdout), {"outcome": "EMPTY", "mutants": 0})
+                self.assertEqual(result.returncode == 0, expected is not None, result.stderr)
+                self.assertEqual(
+                    (root / "argv").read_text().splitlines(),
+                    [
+                        "run",
+                        "mutation-gate",
+                        "--base",
+                        "base",
+                        "--head",
+                        "head",
+                        "--catalogue-only",
+                    ],
+                )
+                if expected is not None:
+                    self.assertEqual((root / "output").read_text(), expected)
+                else:
+                    self.assertFalse((root / "output").exists())
+
+    def test_resolver_reuses_coverage_and_freezes_zero_or_nonzero_catalogues(self):
+        for count, exit_code in product((0, 5), (0, 2)):
+            with self.subTest(count=count, exit_code=exit_code), TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = self.resolver_result(root, count, exit_code)
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                self.assertEqual(
+                    (root / "argv").read_text().splitlines(),
+                    [
+                        "run",
+                        "mutation-gate",
+                        "--base",
+                        "base",
+                        "--head",
+                        "head",
+                        "--coverage-dir",
+                        f"{directory}/mutation-coverage",
+                        "--catalogue-only",
+                        "--catalogue-output",
+                        f"{directory}/catalogue.json",
+                    ],
+                )
+                if exit_code:
+                    self.assertFalse((root / "output").exists())
+                else:
+                    self.assertEqual((root / "output").read_text(), f"mutants={count}\n")
+
+    @staticmethod
+    def resolver_result(root, count, exit_code, states=("success", "success", "success")):
+        command = monitor_step(
+            "resolved", "Resolve changed-test sites without rerunning baselines"
+        )["run"]
+        return subprocess.run(  # noqa: S603 - exact resolver guard and fake catalogue-only CLI
+            [
+                "/bin/bash",
+                "-c",
+                'pdm() { printf "%s\\n" "$@" > "$ARGV"; printf \'{"outcome":"CATALOGUE","mutants":%s}\\n\' "$COUNT"; return "$PRODUCER_EXIT"; };\n'
+                + command,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            env=os.environ
+            | {
+                "RUNNER_TEMP": str(root),
+                "GITHUB_OUTPUT": str(root / "output"),
+                "ARGV": str(root / "argv"),
+                "COUNT": str(count),
+                "PRODUCER_EXIT": str(exit_code),
+                "BASE_SHA": "base",
+                "HEAD_SHA": "head",
+                "CATALOGUE_RESULT": states[0],
+                "BASELINE_RESULT": states[1],
+                "DOWNLOAD_RESULT": states[2],
+            },
+        )
+
+    def test_resolver_refuses_invalid_producers_without_a_baseline_fallback(self):
+        for index, state in product(range(3), ("failure", "cancelled", "skipped", "", "unknown")):
+            states = ["success"] * 3
+            states[index] = state
+            with self.subTest(states=states), TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = self.resolver_result(root, 1, 0, states)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["outcome"], "INFRA")
+                self.assertFalse((root / "argv").exists())
+                self.assertFalse((root / "output").exists())
+
+    def test_test_report_preserves_raw_reasons_results_and_failure_status(self):
+        reasons = '<!-- mutation-test-reasons\n{"tests/foo.py::Test::test":"configuration: exact properties; $(false)"}\n-->'
+        for count, exit_code in product(("0", "1"), (0, 1, 2)):
+            with self.subTest(count=count, exit_code=exit_code), TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = self.report_result(root, count, exit_code, reasons)
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                self.assertEqual(
+                    (root / "mutation-test-report.jsonl").read_text(),
+                    '{"outcome":"TEST_REPORT","status":"failed"}\n',
+                )
+                self.assertEqual((root / "reasons").read_text(), reasons)
+                self.assertEqual(
+                    (root / "argv").read_text().splitlines(),
+                    [
+                        "run",
+                        "python",
+                        "-m",
+                        "scripts.validation.mutation_test_report",
+                        "--base",
+                        "base",
+                        "--head",
+                        "head",
+                        "--catalogue",
+                        f"{directory}/mutation-catalogue/catalogue.json",
+                        "--results",
+                        f"{directory}/mutation-results",
+                    ],
+                )
+
+    @staticmethod
+    def report_result(root, count, exit_code, reasons="", downloads=("success", "success")):
+        command = monitor_step("verdict", "Report observed kills for every changed test")["run"]
+        return subprocess.run(  # noqa: S603 - exact report wrapper with fixed result producer
+            [
+                "/bin/bash",
+                "-c",
+                'pdm() { printf "%s\\n" "$@" > "$ARGV"; printf "%s" "$MUTATION_TEST_REASONS" > "$REASONS"; echo \'{"outcome":"TEST_REPORT","status":"failed"}\'; return "$PRODUCER_EXIT"; };\n'
+                + command,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            env=os.environ
+            | {
+                "RUNNER_TEMP": str(root),
+                "ARGV": str(root / "argv"),
+                "REASONS": str(root / "reasons"),
+                "PRODUCER_EXIT": str(exit_code),
+                "MUTATION_TEST_REASONS": reasons,
+                "BASE_SHA": "base",
+                "HEAD_SHA": "head",
+                "RESOLVED_COUNT": count,
+                "CATALOGUE_DOWNLOAD": downloads[0],
+                "RESULTS_DOWNLOAD": downloads[1],
+            },
+        )
+
+    def test_test_report_requires_downloads_except_results_for_zero_mutants(self):
+        for count, downloads in (
+            ("0", ("success", "skipped")),
+            ("0", ("failure", "skipped")),
+            ("1", ("success", "failure")),
+            ("1", ("success", "skipped")),
+            ("1", ("failure", "success")),
+            ("", ("success", "success")),
+            ("unknown", ("success", "success")),
+        ):
+            with self.subTest(count=count, downloads=downloads), TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = self.report_result(root, count, 0, downloads=downloads)
+                expected = count == "0" and downloads[0] == "success"
+                self.assertEqual(result.returncode, 0 if expected else 2, result.stderr)
+                self.assertEqual((root / "argv").exists(), expected)
+                self.assertEqual(
+                    json.loads((root / "mutation-test-report.jsonl").read_text())["outcome"],
+                    "TEST_REPORT" if expected else "INFRA",
+                )
 
     def test_baseline_wrapper_exports_only_after_success_for_each_domain(self):
         monitor = workflow_yaml((ROOT / ".github/workflows/mutation-monitor.yml").read_text())

@@ -554,6 +554,75 @@ class ChangedTestCatalogueTest(unittest.TestCase):
 
             self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 4))
 
+    def test_changed_shared_constants_or_helpers_select_all_surviving_module_tests(self):
+        # Given unchanged tests using a shared expected value, when that constant or helper
+        # changes, then coverage from both surviving tests enters the catalogue.
+        before = (
+            "import example\n"
+            "EXPECTED = True\n\n"
+            "def expected():\n    return EXPECTED\n\n"
+            "def test_answer():\n    assert example.answer() is expected()\n\n"
+            "def test_unrelated():\n    assert example.unrelated(1) is expected()\n"
+        )
+        for original, replacement in (
+            ("EXPECTED = True", "EXPECTED = False"),
+            ("return EXPECTED", "return not EXPECTED"),
+        ):
+            with self.subTest(change=original), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                scope_project(root)
+                path = root / "tests/test_shared.py"
+                path.write_text(before)
+                base = scope_commit(root)
+                path.write_text(before.replace(original, replacement))
+                scope_commit(root)
+                scope_fragments(
+                    root,
+                    {
+                        "unit": {
+                            "src/example.py": {
+                                "2": ["tests/test_shared.py::test_answer|run"],
+                                "6": ["tests/test_shared.py::test_unrelated|run"],
+                            }
+                        }
+                    },
+                )
+
+                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 10))
+
+    def test_isolated_new_helper_and_constant_do_not_select_unchanged_legacy_tests(self):
+        # Given an unchanged legacy test, when a new caller adds an explicit support import,
+        # pure helper and literal value, then only its production sites are selected.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            scope_project(root)
+            path = root / "tests/test_isolated.py"
+            legacy = "def test_legacy():\n    assert example.unrelated(1)\n"
+            path.write_text("import example\n\n" + legacy)
+            base = scope_commit(root)
+            path.write_text(
+                "import example\n"
+                "from math import isfinite\n"
+                "EXPECTED = True\n\n"
+                "def expected(value=EXPECTED):\n    return value\n\n"
+                + legacy
+                + "\ndef test_added():\n    assert isfinite(1) and example.answer() is expected()\n"
+            )
+            scope_commit(root)
+            scope_fragments(
+                root,
+                {
+                    "unit": {
+                        "src/example.py": {
+                            "2": ["tests/test_isolated.py::test_added|run"],
+                            "6": ["tests/test_isolated.py::test_legacy|run"],
+                        }
+                    }
+                },
+            )
+
+            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+
 
 class SharedCoverageTest(unittest.TestCase):
     def test_fragment_counts_match_the_real_ci_matrix_independently(self):
