@@ -99,8 +99,14 @@ def _titles(schema: object) -> list[str]:
     return [text for text in _under(schema, ("title",)) if isinstance(text, str)]
 
 
-def _content_calls(server, profile: str, pinned: dict) -> list[tuple[str, dict]]:
-    """A content call of each group a server of `profile` serves and implements: a concept of
+def _surface_available(target: Target, group: str) -> bool:
+    """Fixture coverage is complete; live calls follow the selected environment's holds."""
+
+    return target.environment is None or target.environment.origins[group] is not None
+
+
+def _content_calls(server, target: Target, pinned: dict) -> list[tuple[str, dict]]:
+    """A content call of each permitted group the target serves and implements: a concept of
     the pinned release from EVS, a data element from caDSR, the unified profile making both.
     A server that implements neither gets the first, which the suite reports NOT IMPLEMENTED."""
 
@@ -110,7 +116,7 @@ def _content_calls(server, profile: str, pinned: dict) -> list[tuple[str, dict]]
             "evs": ("get_concept", {**pinned, "code": "C4817"}),
             "cadsr": ("get_data_element", {"publicId": "2200604"}),
         }.items()
-        if profile in (group, "unified")
+        if target.profile in (group, "unified") and _surface_available(target, group)
     ]
     return [call for call in calls if server.implemented(call[0])] or calls[:1]
 
@@ -270,7 +276,7 @@ def test_each_list_may_be_cached_and_shared(server, method):
 def test_tools_list_is_the_same_after_a_content_call(server, target, pinned):
     before = _listing(server.listing)
 
-    called = [server.call(*call) for call in _content_calls(server, target.profile, pinned)]
+    called = [server.call(*call) for call in _content_calls(server, target, pinned)]
 
     assert [result.content for result in called if result.is_error] == []
     assert _listing(server.list_again()) == before
@@ -281,7 +287,7 @@ def test_tools_list_is_the_same_after_a_content_call(server, target, pinned):
 @pytest.mark.requirement("P-6")
 def test_tools_list_is_the_same_while_the_platform_is_unavailable(server, target, tools, pinned):
     # A server may notice the outage only when a call fails, so one is made first.
-    for call in _content_calls(tools, target.profile, pinned):
+    for call in _content_calls(tools, target, pinned):
         tools.call(*call)
 
     assert _listing(tools.list_again()) == _listing(server.listing)
@@ -294,7 +300,7 @@ def test_tools_list_is_the_same_while_the_platform_is_unavailable(server, target
 def test_a_correlation_identifier_goes_upstream_and_comes_back(tools, target, upstream, pinned):
     meta = {"correlationId": CORRELATION}
 
-    calls = _content_calls(tools, target.profile, pinned)
+    calls = _content_calls(tools, target, pinned)
 
     results = [tools.call(*call, meta) for call in calls]
 
@@ -494,16 +500,27 @@ def _released(items: list) -> set[tuple]:
     return {release_of(item) for item in items} - {(None, None)}
 
 
+@pytest.fixture
+def resource_pin(request, target, key):
+    group = RESOURCES[key]["group"]
+    if not _surface_available(target, group):
+        pytest.skip(
+            f"NOT RUN: {group} surface held by live policy; "
+            "caDSR credential access remains unverified (#383)"
+        )
+    return request.getfixturevalue("content_pin")
+
+
 @pytest.mark.gate
 @pytest.mark.requirement("P-9")
 @pytest.mark.parametrize(("key", "template"), READS)
 def test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer(
-    server, pinned, key, template
+    server, resource_pin, key, template
 ):
-    values = _instance(template, pinned)
+    values = _instance(template, resource_pin)
     tool, arguments = resource_call(key, template, values)
 
-    read = _read(server, pinned, template)
+    read = _read(server, resource_pin, template)
     answer = server.call(tool, arguments)
 
     assert not answer.is_error, answer.content
@@ -522,8 +539,8 @@ def test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer(
 @pytest.mark.gate
 @pytest.mark.requirement("P-9")
 @pytest.mark.parametrize(("key", "template"), READS)
-def test_a_resource_read_carries_a_provenance_record(server, pinned, key, template, target):
-    read = _read(server, pinned, template)
+def test_a_resource_read_carries_a_provenance_record(server, resource_pin, key, template, target):
+    read = _read(server, resource_pin, template)
 
     assert isinstance(read.content, dict), read.content
     provenances = [provenance_of(item) for item in _items(RESOURCES[key]["tool"], read.content)]
@@ -546,8 +563,10 @@ def test_a_resource_read_carries_a_provenance_record(server, pinned, key, templa
 @pytest.mark.gate
 @pytest.mark.requirement("P-9")
 @pytest.mark.parametrize(("key", "template"), READS)
-def test_a_resource_read_carries_the_caching_hint_of_what_it_holds(server, pinned, key, template):
-    read = _read(server, pinned, template)
+def test_a_resource_read_carries_the_caching_hint_of_what_it_holds(
+    server, resource_pin, key, template
+):
+    read = _read(server, resource_pin, template)
 
     # M2.5: the hint is a field of the result. Its class is M2.2's, the tool's own hint aside.
     assert read.carried

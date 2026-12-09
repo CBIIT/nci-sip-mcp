@@ -465,30 +465,3 @@ def test_a_prepare_command_failure_is_reported_for_each_dependent_test(
     assert result.ret == 1
     result.assert_outcomes(errors=3)
     result.stdout.fnmatch_lines([said])
-
-
-@pytest.mark.parametrize("workers", [0, 2])
-def test_a_live_prepare_failure_is_reported_without_aborting_the_run(suite, monkeypatch, workers):
-    synthetic_live(suite)
-    prepare(suite, monkeypatch, "raise SystemExit('live preparation unavailable')")
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_MODE", "live")
-    test = (
-        PROBE.format(marker="@pytest.mark.live_capable")
-        + """
-@pytest.mark.live_capable
-@pytest.mark.gate
-def test_independent():
-    assert 2 + 2 == 4
-"""
-    )
-
-    result = run(suite, test, "-n", str(workers), "--report=report.json")
-
-    report = json.loads((suite.path / "report.json").read_text(encoding="utf-8"))
-    assert {node: test["outcome"] for node, test in report["tests"].items()} == {
-        "tests/test_probe.py::test_probe": "failed",
-        "tests/test_probe.py::test_independent": "passed",
-    }
-    result.assert_outcomes(passed=1, errors=1)
-    assert result.ret == 1
-    result.stdout.fnmatch_lines(["*live preparation unavailable*"])

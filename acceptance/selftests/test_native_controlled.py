@@ -734,7 +734,6 @@ def pytest_sessionfinish(session):
         (NODE, "--deselect=" + NODE),
         (NODE, NODE),
         (NODE, "tests/test_evs.py"),
-        (NODE, "-n", "2"),
         pytest.param((NODE, "--controlled-run-dir="), id="empty-run-directory"),
         pytest.param((NODE, "--setup-only"), id="setup-only"),
         pytest.param((NODE, "--setup-plan"), id="setup-plan"),
@@ -1113,7 +1112,7 @@ def test_native_measurement_preserves_the_parent_source_scope(tmp_path, monkeypa
             pytest.raises(ValueError),
             _measured_native(tree, root, packages, environment, "owner"),
         ):
-            raise AssertionError("unsupported source scope admitted")
+            pass
         assert environment == {} and list(tree.iterdir()) == []
         return
     with _measured_native(tree, root, packages, environment, "owner"):

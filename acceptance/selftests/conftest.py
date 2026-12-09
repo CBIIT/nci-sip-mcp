@@ -99,7 +99,7 @@ def pytest_configure(config):
     def offline_environment(mode, data, fixture_url, **kwargs):
         return original("fixture", data, endpoint, **kwargs)
     patch.setitem(globals(), "server_environment", offline_environment)
-    patch.setattr(_synthetic_client, "selection", lambda mode: None)
+    patch.setattr(_synthetic_client, "selection", lambda mode, **kwargs: None)
     return _synthetic_configure(config)
 """
 

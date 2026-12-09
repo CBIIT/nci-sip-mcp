@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import runpy
 import subprocess
 import sys
 from http import HTTPStatus
@@ -212,50 +211,6 @@ def test_live_child_environment_discards_later_ambient_injection(monkeypatch, tm
         "live", tmp_path, None, environment=target.environment, denied_url="http://127.0.0.1:1"
     )
     assert key not in child
-
-
-@pytest.mark.parametrize("codes", [[], ["C0"], ["C4817; touch marker"], ["$(touch marker)"]])
-def test_preparation_accepts_only_harness_concept_arguments(monkeypatch, codes):
-    monkeypatch.setenv(ENVIRONMENT, "evs-only")
-    target = Target.from_env()
-    assert target.prepare_command(["C4817", "C17049"]) == [
-        *environments.LAUNCHER,
-        "index-sample",
-        "C4817",
-        "C17049",
-    ]
-    with pytest.raises(ValueError, match="validated harness concept list"):
-        target.prepare_command(codes)
-
-
-def test_actual_managed_preparation_and_mcp_keep_the_selected_item_origin(
-    monkeypatch, tmp_path, tmp_path_factory, selected_policy
-):
-    upstream, _path = selected_policy
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_PREPARE", "nci-sip-mcp index-sample")
-    target = Target.from_env()
-    suite = runpy.run_path(str(FIXTURES.parent / "tests/conftest.py"))
-    prepare = suite["prepared"].__wrapped__
-    (tmp_path / "manifest.yaml").write_text(
-        yaml.safe_dump({"record": {"concepts": {"full": ["C4817"]}}})
-    )
-    prepare.__globals__["FIXTURES"] = tmp_path
-    with target.managed() as managed:
-        data = prepare(managed, None, tmp_path_factory)
-        assert data.is_dir()
-        prepared = upstream.log()
-        assert any(row["params"].get("list") == ["C4817"] for row in prepared), prepared
-        with suite["_tools"](managed, None, tmp_path_factory, data) as tools:
-            result = tools.call(
-                "get_concept", {"terminology": "ncit", "release": "26.09d", "code": "C4817"}
-            )
-            assert not result.is_error, result.content
-            uri = result.content["provenance"]["sourceUri"]
-            assert uri == upstream.base_url("evs") + "/api/v1/concept/ncit_26.09d/C4817"
-            assert not uri.startswith(managed.denied_url)
-        received = upstream.log()
-        assert all(row["surface"] == "evs" for row in received)
-        assert all(row["fixture"] is not None for row in received)
 
 
 @pytest.mark.parametrize("variable", ["NCI_SIP_CADSR_BASE_URL", "NCI_SIP_SSIS_SPARQL_URL"])

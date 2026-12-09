@@ -331,6 +331,6 @@ class WorkflowHygieneTest(unittest.TestCase):
             },
         )
         self.assertEqual(
-            live[True], {"workflow_dispatch": None, "schedule": [{"cron": "41 6 * * 1"}]}
+            live[True], {"workflow_dispatch": {}, "schedule": [{"cron": "41 6 * * 1"}]}
         )
         self.assertEqual(live["permissions"], {"contents": "read"})

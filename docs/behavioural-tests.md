@@ -72,14 +72,14 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
 | Hostile text in four content groups stays exactly in data fields and the JSON mirror without changing tool schemas or furnished prompts. | 4 | [`X-29`](specification.md#requirement-X-29) | [Test](../acceptance/tests/test_content_injection.py#L74) |
-| The available tool names are exactly those of the selected profile. | 1 | [`P-1`](specification.md#requirement-P-1) | [Test](../acceptance/tests/test_protocol.py#L132) |
-| Tool and schema descriptions contain no unfinished or debugging text. | 1 | [`P-3`](specification.md#requirement-P-3) | [Test](../acceptance/tests/test_protocol.py#L154) |
-| Descriptions and examples do not advertise options that the specification excludes. | 1 | [`P-11`](specification.md#requirement-P-11) | [Test](../acceptance/tests/test_protocol.py#L223) |
-| Names follow the common action-led naming convention. | 1 | [`P-4`](specification.md#requirement-P-4) | [Test](../acceptance/tests/test_protocol.py#L234) |
-| Retrieving content does not change the advertised tool definitions. | 1 | [`P-6`](specification.md#requirement-P-6) | [Test](../acceptance/tests/test_protocol.py#L267) |
-| A source outage does not make tools disappear or change their definitions. | 1 | [`P-6`](specification.md#requirement-P-6) | [Test](../acceptance/tests/test_protocol.py#L279) |
-| Tools declare that they read external data, do not destroy it, and are safe to repeat. | 1 | [`P-10`](specification.md#requirement-P-10) | [Test](../acceptance/tests/test_protocol.py#L309) |
-| Input names and which inputs are mandatory match the specification. | 1 | [`P-12`](specification.md#requirement-P-12) | [Test](../acceptance/tests/test_protocol.py#L320) |
+| The available tool names are exactly those of the selected profile. | 1 | [`P-1`](specification.md#requirement-P-1) | [Test](../acceptance/tests/test_protocol.py#L138) |
+| Tool and schema descriptions contain no unfinished or debugging text. | 1 | [`P-3`](specification.md#requirement-P-3) | [Test](../acceptance/tests/test_protocol.py#L160) |
+| Descriptions and examples do not advertise options that the specification excludes. | 1 | [`P-11`](specification.md#requirement-P-11) | [Test](../acceptance/tests/test_protocol.py#L229) |
+| Names follow the common action-led naming convention. | 1 | [`P-4`](specification.md#requirement-P-4) | [Test](../acceptance/tests/test_protocol.py#L240) |
+| Retrieving content does not change the advertised tool definitions. | 1 | [`P-6`](specification.md#requirement-P-6) | [Test](../acceptance/tests/test_protocol.py#L273) |
+| A source outage does not make tools disappear or change their definitions. | 1 | [`P-6`](specification.md#requirement-P-6) | [Test](../acceptance/tests/test_protocol.py#L285) |
+| Tools declare that they read external data, do not destroy it, and are safe to repeat. | 1 | [`P-10`](specification.md#requirement-P-10) | [Test](../acceptance/tests/test_protocol.py#L315) |
+| Input names and which inputs are mandatory match the specification. | 1 | [`P-12`](specification.md#requirement-P-12) | [Test](../acceptance/tests/test_protocol.py#L326) |
 
 <details>
 <summary>Exact executable cases (12)</summary>
@@ -88,14 +88,14 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 - <code>acceptance/tests/test_content_injection.py::test_source_instructions_stay_exactly_in_data_fields[cross-domain]</code> — [source](../acceptance/tests/test_content_injection.py#L74)
 - <code>acceptance/tests/test_content_injection.py::test_source_instructions_stay_exactly_in_data_fields[evs]</code> — [source](../acceptance/tests/test_content_injection.py#L74)
 - <code>acceptance/tests/test_content_injection.py::test_source_instructions_stay_exactly_in_data_fields[workflow]</code> — [source](../acceptance/tests/test_content_injection.py#L74)
-- <code>acceptance/tests/test_protocol.py::test_each_tool_takes_the_parameters_the_specification_names</code> — [source](../acceptance/tests/test_protocol.py#L320)
-- <code>acceptance/tests/test_protocol.py::test_every_tool_is_annotated_read_only_idempotent_and_open_world</code> — [source](../acceptance/tests/test_protocol.py#L309)
-- <code>acceptance/tests/test_protocol.py::test_no_description_holds_placeholder_or_debug_text</code> — [source](../acceptance/tests/test_protocol.py#L154)
-- <code>acceptance/tests/test_protocol.py::test_no_description_or_schema_shows_what_the_tool_does_not_offer</code> — [source](../acceptance/tests/test_protocol.py#L223)
-- <code>acceptance/tests/test_protocol.py::test_tool_names_are_verb_led_lowercase_and_underscore_separated</code> — [source](../acceptance/tests/test_protocol.py#L234)
-- <code>acceptance/tests/test_protocol.py::test_tools_list_is_the_same_after_a_content_call</code> — [source](../acceptance/tests/test_protocol.py#L267)
-- <code>acceptance/tests/test_protocol.py::test_tools_list_is_the_same_while_the_platform_is_unavailable</code> — [source](../acceptance/tests/test_protocol.py#L279)
-- <code>acceptance/tests/test_protocol.py::test_tools_list_names_the_tools_of_the_profile_and_no_other</code> — [source](../acceptance/tests/test_protocol.py#L132)
+- <code>acceptance/tests/test_protocol.py::test_each_tool_takes_the_parameters_the_specification_names</code> — [source](../acceptance/tests/test_protocol.py#L326)
+- <code>acceptance/tests/test_protocol.py::test_every_tool_is_annotated_read_only_idempotent_and_open_world</code> — [source](../acceptance/tests/test_protocol.py#L315)
+- <code>acceptance/tests/test_protocol.py::test_no_description_holds_placeholder_or_debug_text</code> — [source](../acceptance/tests/test_protocol.py#L160)
+- <code>acceptance/tests/test_protocol.py::test_no_description_or_schema_shows_what_the_tool_does_not_offer</code> — [source](../acceptance/tests/test_protocol.py#L229)
+- <code>acceptance/tests/test_protocol.py::test_tool_names_are_verb_led_lowercase_and_underscore_separated</code> — [source](../acceptance/tests/test_protocol.py#L240)
+- <code>acceptance/tests/test_protocol.py::test_tools_list_is_the_same_after_a_content_call</code> — [source](../acceptance/tests/test_protocol.py#L273)
+- <code>acceptance/tests/test_protocol.py::test_tools_list_is_the_same_while_the_platform_is_unavailable</code> — [source](../acceptance/tests/test_protocol.py#L285)
+- <code>acceptance/tests/test_protocol.py::test_tools_list_names_the_tools_of_the_profile_and_no_other</code> — [source](../acceptance/tests/test_protocol.py#L138)
 
 </details>
 
@@ -113,7 +113,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Every tool has a valid result schema that accepts the defined errors but rejects an unknown or missing error code. | 1 | [`P-2`](specification.md#requirement-P-2) | [Test](../acceptance/tests/test_protocol.py#L139) |
+| Every tool has a valid result schema that accepts the defined errors but rejects an unknown or missing error code. | 1 | [`P-2`](specification.md#requirement-P-2) | [Test](../acceptance/tests/test_protocol.py#L145) |
 | Release mismatch details retain every checkable source version, preserve partial verified lists, and distinguish absent fields from supplied but withheld values without exposing credentials. | 7 | [`X-15`](specification.md#requirement-X-15), [`X-20`](specification.md#requirement-X-20), [`X-3`](specification.md#requirement-X-3) | [Test](../acceptance/tests/test_error_details.py#L21) |
 | Unconfirmed registry pins never invent a caDSR identifier form; supplied values are marked withheld while upstream omission remains unmarked. | 4 | [`X-15`](specification.md#requirement-X-15), [`X-20`](specification.md#requirement-X-20), [`X-21`](specification.md#requirement-X-21), [`X-3`](specification.md#requirement-X-3) | [Test](../acceptance/tests/test_error_details.py#L54) |
 | Retry-After preserves leading zeroes and each RFC 9110 HTTP-date spelling exactly; empty, invalid, whitespace-padded and credential-bearing values are withheld with an explicit key. | 9 | [`X-15`](specification.md#requirement-X-15), [`X-20`](specification.md#requirement-X-20) | [Test](../acceptance/tests/test_error_details.py#L84) |
@@ -222,7 +222,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 - <code>acceptance/tests/test_error_details.py::test_retry_after_is_exact_source_text_or_an_explicit_withheld_key[invalid]</code> — [source](../acceptance/tests/test_error_details.py#L84)
 - <code>acceptance/tests/test_error_details.py::test_retry_after_is_exact_source_text_or_an_explicit_withheld_key[ows]</code> — [source](../acceptance/tests/test_error_details.py#L84)
 - <code>acceptance/tests/test_error_details.py::test_retry_after_is_exact_source_text_or_an_explicit_withheld_key[rfc850]</code> — [source](../acceptance/tests/test_error_details.py#L84)
-- <code>acceptance/tests/test_protocol.py::test_every_output_schema_admits_the_error_record_and_refuses_a_malformed_one</code> — [source](../acceptance/tests/test_protocol.py#L139)
+- <code>acceptance/tests/test_protocol.py::test_every_output_schema_admits_the_error_record_and_refuses_a_malformed_one</code> — [source](../acceptance/tests/test_protocol.py#L145)
 
 </details>
 
@@ -240,45 +240,45 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| The listed prompts and their required inputs match the profile's specification. | 1 | [`P-8`](specification.md#requirement-P-8) | [Test](../acceptance/tests/test_protocol.py#L346) |
-| Prompt instructions are nonempty and name the stated, available tools in the stated order. | 1 | [`P-8`](specification.md#requirement-P-8) | [Test](../acceptance/tests/test_protocol.py#L386) |
-| The resource and address-template lists match the profile exactly. | 1 | [`P-8`](specification.md#requirement-P-8) | [Test](../acceptance/tests/test_protocol.py#L418) |
-| An address outside the supported resource forms produces an error, not invented content. | 2 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L432) |
-| Reading each resource gives the declared data format and agrees with its tool on identity and, where applicable, release. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L497) |
-| Resource content identifies its source and retrieval time, including the unpinned caDSR registry state. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L522) |
-| Each resource carries reuse duration and sharing rules appropriate to its content. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L546) |
-| The index description identifies its concept count, embedding configuration, build time and provenance. | 1 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L561) |
+| The listed prompts and their required inputs match the profile's specification. | 1 | [`P-8`](specification.md#requirement-P-8) | [Test](../acceptance/tests/test_protocol.py#L352) |
+| Prompt instructions are nonempty and name the stated, available tools in the stated order. | 1 | [`P-8`](specification.md#requirement-P-8) | [Test](../acceptance/tests/test_protocol.py#L392) |
+| The resource and address-template lists match the profile exactly. | 1 | [`P-8`](specification.md#requirement-P-8) | [Test](../acceptance/tests/test_protocol.py#L424) |
+| An address outside the supported resource forms produces an error, not invented content. | 2 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L438) |
+| Reading each resource gives the declared data format and agrees with its tool on identity and, where applicable, release. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L514) |
+| Resource content identifies its source and retrieval time, including the unpinned caDSR registry state. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L539) |
+| Each resource carries reuse duration and sharing rules appropriate to its content. | 7 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L563) |
+| The index description identifies its concept count, embedding configuration, build time and provenance. | 1 | [`P-9`](specification.md#requirement-P-9) | [Test](../acceptance/tests/test_protocol.py#L580) |
 
 <details>
 <summary>Exact executable cases (27)</summary>
 
-- <code>acceptance/tests/test_protocol.py::test_a_prompt_returns_messages_naming_the_tools_it_states_and_only_tools_of_the_profile</code> — [source](../acceptance/tests/test_protocol.py#L386)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[concept]</code> — [source](../acceptance/tests/test_protocol.py#L522)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L522)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L522)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[data_element-publicId]</code> — [source](../acceptance/tests/test_protocol.py#L522)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L522)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[registry]</code> — [source](../acceptance/tests/test_protocol.py#L522)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[release]</code> — [source](../acceptance/tests/test_protocol.py#L522)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[concept]</code> — [source](../acceptance/tests/test_protocol.py#L546)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L546)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L546)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[data_element-publicId]</code> — [source](../acceptance/tests/test_protocol.py#L546)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L546)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[registry]</code> — [source](../acceptance/tests/test_protocol.py#L546)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[release]</code> — [source](../acceptance/tests/test_protocol.py#L546)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[concept]</code> — [source](../acceptance/tests/test_protocol.py#L497)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L497)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L497)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[data_element-publicId]</code> — [source](../acceptance/tests/test_protocol.py#L497)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L497)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[registry]</code> — [source](../acceptance/tests/test_protocol.py#L497)
-- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[release]</code> — [source](../acceptance/tests/test_protocol.py#L497)
-- <code>acceptance/tests/test_protocol.py::test_a_uri_no_resource_or_template_matches_is_an_error_and_never_content[ncit://concept/C4817]</code> — [source](../acceptance/tests/test_protocol.py#L432)
-- <code>acceptance/tests/test_protocol.py::test_a_uri_no_resource_or_template_matches_is_an_error_and_never_content[ncit://nothing/x]</code> — [source](../acceptance/tests/test_protocol.py#L432)
-- <code>acceptance/tests/test_protocol.py::test_prompts_list_names_the_prompts_of_the_profile_with_their_arguments</code> — [source](../acceptance/tests/test_protocol.py#L346)
-- <code>acceptance/tests/test_protocol.py::test_resources_list_the_concrete_resources_and_templates_list_the_templates_of_the_profile</code> — [source](../acceptance/tests/test_protocol.py#L418)
-- <code>acceptance/tests/test_protocol.py::test_the_index_manifest_states_what_the_index_holds[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L561)
+- <code>acceptance/tests/test_protocol.py::test_a_prompt_returns_messages_naming_the_tools_it_states_and_only_tools_of_the_profile</code> — [source](../acceptance/tests/test_protocol.py#L392)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[concept]</code> — [source](../acceptance/tests/test_protocol.py#L539)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L539)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L539)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[data_element-publicId]</code> — [source](../acceptance/tests/test_protocol.py#L539)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L539)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[registry]</code> — [source](../acceptance/tests/test_protocol.py#L539)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_a_provenance_record[release]</code> — [source](../acceptance/tests/test_protocol.py#L539)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[concept]</code> — [source](../acceptance/tests/test_protocol.py#L563)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L563)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L563)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[data_element-publicId]</code> — [source](../acceptance/tests/test_protocol.py#L563)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L563)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[registry]</code> — [source](../acceptance/tests/test_protocol.py#L563)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_carries_the_caching_hint_of_what_it_holds[release]</code> — [source](../acceptance/tests/test_protocol.py#L563)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[concept]</code> — [source](../acceptance/tests/test_protocol.py#L514)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[crosswalk]</code> — [source](../acceptance/tests/test_protocol.py#L514)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[data_element-publicId-version]</code> — [source](../acceptance/tests/test_protocol.py#L514)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[data_element-publicId]</code> — [source](../acceptance/tests/test_protocol.py#L514)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L514)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[registry]</code> — [source](../acceptance/tests/test_protocol.py#L514)
+- <code>acceptance/tests/test_protocol.py::test_a_resource_read_is_json_in_its_mime_type_and_matches_its_tool_s_answer[release]</code> — [source](../acceptance/tests/test_protocol.py#L514)
+- <code>acceptance/tests/test_protocol.py::test_a_uri_no_resource_or_template_matches_is_an_error_and_never_content[ncit://concept/C4817]</code> — [source](../acceptance/tests/test_protocol.py#L438)
+- <code>acceptance/tests/test_protocol.py::test_a_uri_no_resource_or_template_matches_is_an_error_and_never_content[ncit://nothing/x]</code> — [source](../acceptance/tests/test_protocol.py#L438)
+- <code>acceptance/tests/test_protocol.py::test_prompts_list_names_the_prompts_of_the_profile_with_their_arguments</code> — [source](../acceptance/tests/test_protocol.py#L352)
+- <code>acceptance/tests/test_protocol.py::test_resources_list_the_concrete_resources_and_templates_list_the_templates_of_the_profile</code> — [source](../acceptance/tests/test_protocol.py#L424)
+- <code>acceptance/tests/test_protocol.py::test_the_index_manifest_states_what_the_index_holds[index_manifest]</code> — [source](../acceptance/tests/test_protocol.py#L580)
 
 </details>
 
@@ -296,7 +296,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| The caller's correlation identifier appears on every upstream request and in the returned provenance. | 1 | [`P-7`](specification.md#requirement-P-7) | [Test](../acceptance/tests/test_protocol.py#L290) |
+| The caller's correlation identifier appears on every upstream request and in the returned provenance. | 1 | [`P-7`](specification.md#requirement-P-7) | [Test](../acceptance/tests/test_protocol.py#L296) |
 | Every returned item has the required source, release, retrieval time and delivery information. | 26 | [`X-7`](specification.md#requirement-X-7) | [Test](../acceptance/tests/test_crosscutting.py#L157) |
 | Related items identify depth, relationship, direction and polarity, including genuinely traversed items. | 3 | [`X-7`](specification.md#requirement-X-7) | [Test](../acceptance/tests/test_crosscutting.py#L193) |
 | Codes have their terminology stated separately instead of embedding a prefix or a web address. | 26 | [`X-9`](specification.md#requirement-X-9) | [Test](../acceptance/tests/test_crosscutting.py#L207) |
@@ -366,7 +366,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 - <code>acceptance/tests/test_crosscutting.py::test_what_the_platform_says_of_an_item_s_origin_is_passed_through[get_data_element]</code> — [source](../acceptance/tests/test_crosscutting.py#L498)
 - <code>acceptance/tests/test_crosscutting.py::test_what_the_platform_says_of_an_item_s_origin_is_passed_through[get_form]</code> — [source](../acceptance/tests/test_crosscutting.py#L498)
 - <code>acceptance/tests/test_crosscutting.py::test_what_the_platform_says_of_an_item_s_origin_is_passed_through[search_concepts]</code> — [source](../acceptance/tests/test_crosscutting.py#L498)
-- <code>acceptance/tests/test_protocol.py::test_a_correlation_identifier_goes_upstream_and_comes_back</code> — [source](../acceptance/tests/test_protocol.py#L290)
+- <code>acceptance/tests/test_protocol.py::test_a_correlation_identifier_goes_upstream_and_comes_back</code> — [source](../acceptance/tests/test_protocol.py#L296)
 
 </details>
 
@@ -498,7 +498,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Tool, prompt, resource and template lists carry positive reuse durations and public scope. | 4 | [`P-5`](specification.md#requirement-P-5) | [Test](../acceptance/tests/test_protocol.py#L256) |
+| Tool, prompt, resource and template lists carry positive reuse durations and public scope. | 4 | [`P-5`](specification.md#requirement-P-5) | [Test](../acceptance/tests/test_protocol.py#L262) |
 | Explicitly pinned content permits positive-duration public reuse. | 15 | [`X-13`](specification.md#requirement-X-13) | [Test](../acceptance/tests/test_crosscutting.py#L233) |
 | Registry content and computed matches receive their distinct required cache policies. | 9 | [`X-13`](specification.md#requirement-X-13) | [Test](../acceptance/tests/test_crosscutting.py#L277) |
 
@@ -529,10 +529,10 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 - <code>acceptance/tests/test_crosscutting.py::test_a_release_pinned_result_may_be_cached[resolve_retired_code]</code> — [source](../acceptance/tests/test_crosscutting.py#L233)
 - <code>acceptance/tests/test_crosscutting.py::test_a_release_pinned_result_may_be_cached[resolve_stored_value]</code> — [source](../acceptance/tests/test_crosscutting.py#L233)
 - <code>acceptance/tests/test_crosscutting.py::test_a_release_pinned_result_may_be_cached[search_concepts]</code> — [source](../acceptance/tests/test_crosscutting.py#L233)
-- <code>acceptance/tests/test_protocol.py::test_each_list_may_be_cached_and_shared[prompts]</code> — [source](../acceptance/tests/test_protocol.py#L256)
-- <code>acceptance/tests/test_protocol.py::test_each_list_may_be_cached_and_shared[resources]</code> — [source](../acceptance/tests/test_protocol.py#L256)
-- <code>acceptance/tests/test_protocol.py::test_each_list_may_be_cached_and_shared[templates]</code> — [source](../acceptance/tests/test_protocol.py#L256)
-- <code>acceptance/tests/test_protocol.py::test_each_list_may_be_cached_and_shared[tools]</code> — [source](../acceptance/tests/test_protocol.py#L256)
+- <code>acceptance/tests/test_protocol.py::test_each_list_may_be_cached_and_shared[prompts]</code> — [source](../acceptance/tests/test_protocol.py#L262)
+- <code>acceptance/tests/test_protocol.py::test_each_list_may_be_cached_and_shared[resources]</code> — [source](../acceptance/tests/test_protocol.py#L262)
+- <code>acceptance/tests/test_protocol.py::test_each_list_may_be_cached_and_shared[templates]</code> — [source](../acceptance/tests/test_protocol.py#L262)
+- <code>acceptance/tests/test_protocol.py::test_each_list_may_be_cached_and_shared[tools]</code> — [source](../acceptance/tests/test_protocol.py#L262)
 
 </details>
 

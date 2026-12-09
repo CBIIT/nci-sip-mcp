@@ -72,20 +72,51 @@ The compiled request grants include the configured EVS licence header for both t
 EVS REST and EVS FHIR destinations. Matching still requires the declared destination and request
 form; a licence key does not permit another origin or a blocked surface.
 
-Selected-environment stdio benchmarking reuses this managed launcher and refusal lifecycle;
-[Benchmark](../docs/benchmark.md) owns its commands, selector boundary and measurement limits.
+Live stdio benchmarking now refuses its multiple-session route before acquisition;
+[Benchmark](../docs/benchmark.md) owns the fixture commands and historical measurement limits.
 
-### Unbudgeted live execution
+### Refused unguarded live routes
 
-These routes select destinations but do not share the bounded serial run's aggregate
-request ledger. The counts below describe defaults, not traffic permission or a request cap.
-Per-request retries and tool deadlines do not create an aggregate run budget.
+These routes would add participants outside the bounded serial run's shared ledger.
+They now refuse before acquiring a process, listener or requested report, with a message
+naming the route and [#480](https://github.com/CBIIT/nci-sip-mcp/issues/480):
 
-| Route | Default work before retries | Aggregate upstream request budget |
-| --- | --- | --- |
-| Live preparation (`nci-sip-mcp index-sample`) | The current manifest selects 135 codes: one release-discovery request and two batches of at most 100 concepts, or 3 requests per successful preparation. The default allows up to 3 attempts per request. | None. Preparation is outside the controlled serial lane. |
-| Live parallel acceptance | Serial unless `-n` is supplied. The documented `-n 4` run has four worker sessions; with preparation, four private indexes require 12 preparation requests before retries. Further requests depend on selected cases, server caching, discovery and failures; there is no fixed total. | None shared across workers. Live parallel execution remains available; controlled adoption and refusal of unsupported routes belong to [#480](https://github.com/CBIIT/nci-sip-mcp/issues/480). |
-| Live stdio benchmark (`scripts.benchmark --mode live`) | 20 cold calls, one unmeasured priming call and 20 warm calls per case: 41 tool calls per case, 410 across the default 10 cases. Nested work, discovery, caching and retries determine upstream requests, so tool-call counts are not request counts. | None. This is separate from the bounded HTTP benchmark's client-request budget. |
+| Live route | Refusal |
+| --- | --- |
+| Preparation | Any `NCI_SIP_ACCEPTANCE_PREPARE` setting in live mode |
+| Parallel acceptance | More than one worker, or a worker count not resolved to zero or one |
+| Stdio benchmark | `scripts.benchmark --mode live`: every CLI case opens cold sessions and a separate warm session, even with `--repetitions 1` |
+
+Fixture preparation/parallel runs and the Local run workflow's small read-only EVS calls
+are unchanged. Serial live acceptance without preparation remains available; only the explicit
+bounded serial selection below has an aggregate run budget. Per-call retries/deadlines are
+not an aggregate budget. The separate HTTP benchmark's client-request budget is unchanged.
+
+Guard adoption is deferred in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649), triggered by
+re-enabling `acceptance-live.yml` with `-n 4` or a named caller needing parallel live traffic.
+Re-enabling that workflow unchanged would hit these refusals: its change must go serial
+without live preparation or provide the guards. This refusal change enables no workflow or live access.
+
+The weekly **Acceptance (live)** configuration now selects existing EVS/protocol cases in
+`evs-only`, with `-n 0` and no preparation. Tests needing an index report NOT RUN live.
+Its prepared fixture step selects the same files so the reports can be compared; PR CI retains
+the full fixture ratchet.
+caDSR, cross-domain and workflow test files are not selected; their fixture verdicts are not live
+evidence. Protocol resource cases for a held surface remain selected but report skipped,
+with the caDSR credential verification gap (#383) in the reason. The selected environment's
+origin controls the hold, so lifting it restores those cases automatically. The mixed content
+gate calls every permitted surface; the current environment permits EVS and holds caDSR.
+Resource checks use the current live content pin, while fixture checks retain their recorded pin.
+The combined report counts live outcomes separately, and the live log lists skip reasons.
+The separate anonymous Shared SI query-contract step remains. Only the EVS credential
+is passed; caDSR stays held by the managed policy. The job's initial 10-minute guard is checked
+against the recorded branch-dispatch duration before merge. The harness call alone removes
+`Python_ROOT_DIR`, `Python2_ROOT_DIR`, `Python3_ROOT_DIR`, `pythonLocation`, `LD_LIBRARY_PATH`
+and `LD_PRELOAD` injected by runner setup; strict live-input validation is unchanged. A selected-Python
+startup probe first proves the interpreter starts with the LD keys absent; other steps retain their
+runner environment. Re-enabling and branch dispatch
+are owner-approved in [#824](https://github.com/CBIIT/nci-sip-mcp/issues/824); a green final-head
+dispatch is required before the next Monday 01:41 EST schedule and before merge.
 
 ### Bounded serial execution
 
@@ -96,7 +127,7 @@ permission to contact upstream services. Preparation, remote servers, extra or d
 nodes, selection filters, collection/setup modes, fixture inspection, interactive debugging
 and parallel workers are refused.
 Effective collection must still contain exactly that node before any controller or target
-is acquired. Other acceptance commands retain their existing behavior.
+is acquired. Fixture commands and serial live runs without preparation retain their existing behavior.
 
 The controller creates a private exclusive run directory beneath the supplied parent,
 publishes an incomplete native report before acquisition, and validates the furnished
