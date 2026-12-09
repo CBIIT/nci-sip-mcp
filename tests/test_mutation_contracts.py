@@ -190,6 +190,19 @@ def changed_report_fragments(root):
     return output
 
 
+def documentation_only_project(root):
+    changed_report_project(root)
+    base = git(root, "rev-parse", "HEAD")
+    target = root / "tests/test_example.py"
+    target.write_text(
+        target.read_text() + "\ndef test_documentation():\n    from pathlib import Path\n"
+        "    assert (Path(__file__).parents[1] / 'note.txt').read_text() == 'documented value'\n"
+    )
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "test: documentation only")
+    return base, changed_report_fragments(root)
+
+
 class ChangedTestReportContractsTest(unittest.TestCase):
     def test_each_changed_test_gets_only_its_observed_kills_even_when_another_test_fails_first(
         self,
@@ -701,6 +714,189 @@ class ChangedTestReportContractsTest(unittest.TestCase):
             self.assertEqual(result["outcome"], "INFRA", result)
             self.assertEqual({row["phase"] for row in result["failures"]}, {"call", "setup"})
             self.assertNotIn("kill_nodes", result)
+
+    def test_real_changed_cohorts_keep_the_first_kill_and_every_domain_owner(self):
+        # Both changed cohorts pass before mutation. Their real native failures retain the
+        # first domain's owner and both domains' completed call records.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer():\n    return True\n")
+            (root / "acceptance/selftests/test_harness.py").write_text(
+                "import example\ndef test_harness():\n    assert example.answer() is True\n"
+            )
+            unit = "tests/test_example.py::test_value"
+            harness = "selftests/test_harness.py::test_harness"
+            routes = {"unit": [unit], "selftest": [harness]}
+            for domain, nodes in routes.items():
+                clean, _ = runner.run_domain(root, domain, nodes, 20, exhaustive=True)
+                self.assertEqual(clean["outcome"], "SURVIVED", clean)
+            target = root / "src/example.py"
+            target.write_text("def answer():\n    return False\n")
+            result = gate.measure(
+                root, routes, 20, changed={unit, "acceptance/" + harness}, mutated_file=target
+            )
+            self.assertEqual(
+                (result["outcome"], result["node"], result["kind"]), ("KILLED", unit, "assertion")
+            )
+            self.assertEqual(result["test_kills"], {"unit": [unit], "selftest": [harness]})
+            self.assertEqual(
+                [(row["domain"], row["outcome"]) for row in result["domains"]],
+                [("unit", "KILLED"), ("selftest", "KILLED")],
+            )
+            self.assertEqual(
+                {domain: row["kill_nodes"] for domain, row in result["test_results"].items()},
+                {"unit": [unit], "selftest": [harness]},
+            )
+
+    def test_surviving_changed_calls_never_borrow_the_legacy_only_kill(self):
+        # The changed assertion is independent of the exact bool result. The legacy caller
+        # detects mutation, but its kill must not be attributed to the surviving changed call.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer():\n    return True\n")
+            (root / "tests/test_changed.py").write_text(
+                "import example\ndef test_changed():\n"
+                "    assert isinstance(example.answer(), bool)\n"
+            )
+            changed = "tests/test_changed.py::test_changed"
+            legacy = "tests/test_example.py::test_value"
+            clean, _ = runner.run_domain(root, "unit", [changed, legacy], 20, exhaustive=True)
+            self.assertEqual(clean["outcome"], "SURVIVED", clean)
+            target = root / "src/example.py"
+            target.write_text("def answer():\n    return False\n")
+            result = gate.measure(
+                root, {"unit": [changed, legacy]}, 20, changed={changed}, mutated_file=target
+            )
+            self.assertEqual((result["outcome"], result["node"]), ("KILLED", legacy))
+            self.assertEqual(result["test_kills"], {})
+            self.assertEqual(result["test_results"]["unit"]["outcome"], "SURVIVED")
+            self.assertEqual(
+                [(row["domain"], row["outcome"]) for row in result["domains"]],
+                [("unit", "SURVIVED"), ("unit", "KILLED")],
+            )
+
+    def test_zero_mutant_test_only_gate_keeps_preflight_resolution_sharding_and_reports_distinct(
+        self,
+    ):
+        # Only a documentation assertion changed, so no production site is resolved. Each
+        # execution mode still has its own caller-visible catalogue and report contract.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            base, coverage = documentation_only_project(root)
+            node = "tests/test_example.py::test_documentation"
+            frozen = root / "catalogue.json"
+            catalogue = {
+                "outcome": "CATALOGUE",
+                "mutants": 0,
+                "tests": 1,
+                "coverage_required": False,
+            }
+            shard = {"shard": "1/2", "full_mutants": 0, "shard_mutants": 0}
+            failed = {"outcome": "TEST_REPORT", "test": node, "kills": [], "status": "failed"}
+            imported = ("--coverage-dir", str(coverage))
+            cases = (
+                (("--catalogue-only",), 0, [{**catalogue, "coverage_required": True}]),
+                (
+                    (*imported, "--catalogue-only", "--catalogue-output", str(frozen)),
+                    0,
+                    [catalogue],
+                ),
+                (
+                    (*imported, "--shard", "1/2"),
+                    0,
+                    [{"outcome": "CATALOGUE", **shard}, {**catalogue, **shard}],
+                ),
+                (imported, 1, [catalogue, failed]),
+                (
+                    ("--catalogue-only", "--catalogue-output", str(frozen)),
+                    2,
+                    [
+                        {
+                            "outcome": "INFRA",
+                            "type": "ValueError",
+                            "message": (
+                                "Resolve changed-test coverage before freezing its catalogue"
+                            ),
+                        }
+                    ],
+                ),
+            )
+            for arguments, code, expected in cases:
+                with self.subTest(arguments=arguments):
+                    result = cli(root, "--base", base, *arguments)
+                    self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                    self.assertEqual(
+                        [json.loads(line) for line in result.stdout.splitlines()], expected
+                    )
+            record = json.loads(frozen.read_text())
+            self.assertEqual((record["tests"], record["mutants"]), ([node], []))
+            self.assertFalse((root / "tmp/mutation-runs").exists())
+
+    def test_zero_mutant_reason_is_owned_by_the_changed_test_and_needs_no_native_directory(self):
+        # Explicit reasons apply only to this changed documentation test, not an unchanged
+        # caller. The final report needs no native directory when the frozen key list is empty.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            base, coverage = documentation_only_project(root)
+            node = "tests/test_example.py::test_documentation"
+            reason = "documentation-consistency: exact note.txt value"
+            body = "<!-- mutation-test-reasons\n" + json.dumps({node: reason}) + "\n-->"
+            result = pdm_run(
+                "env",
+                f"MUTATION_TEST_REASONS={body}",
+                sys.executable,
+                "-m",
+                "scripts.validation.mutation_gate",
+                "--root",
+                str(root),
+                "--base",
+                base,
+                "--coverage-dir",
+                str(coverage),
+                cwd=Path(gate.__file__).parents[2],
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            expected = {
+                "outcome": "TEST_REPORT",
+                "test": node,
+                "kills": [],
+                "status": "exempt",
+                "reason": reason,
+            }
+            self.assertEqual(json.loads(result.stdout.splitlines()[-1]), expected)
+            frozen = root / "catalogue.json"
+            gate.write_catalogue(root, frozen, {node}, [])
+            with patch.dict(
+                os.environ, {"MUTATION_TEST_REASONS": body, "MUTATION_REPORT_MODE": "required"}
+            ):
+                result = self.report_command(root, base, frozen, root / "absent-native-directory")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout), expected)
+            foreign = body.replace(node, "tests/test_example.py::test_true")
+            result = pdm_run(
+                "env",
+                f"MUTATION_TEST_REASONS={foreign}",
+                sys.executable,
+                "-m",
+                "scripts.validation.mutation_gate",
+                "--root",
+                str(root),
+                "--base",
+                base,
+                "--catalogue-only",
+                cwd=Path(gate.__file__).parents[2],
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertEqual(
+                json.loads(result.stdout),
+                {
+                    "outcome": "INFRA",
+                    "type": "ValueError",
+                    "message": "A mutation-test reason does not name an added or changed test",
+                },
+            )
 
 
 class MutationCliContractsTest(unittest.TestCase):
