@@ -13,12 +13,16 @@ from tempfile import TemporaryDirectory
 
 from nci_sip_mcp.config import BASE_URL_VARIABLES
 
+# Bound a refusal that must exit before serving. Keep at least 3x the slowest
+# measured refusal (PR evidence); re-measure when the interpreter/platform changes.
+FD_REFUSAL_SECONDS = 20
+
 
 @contextmanager
-def listener(family=socket.AF_INET, port=0):
+def listener(family=socket.AF_INET):
     host = "::1" if family == socket.AF_INET6 else "127.0.0.1"
     with socket.socket(family, socket.SOCK_STREAM) as owned:
-        owned.bind((host, port))
+        owned.bind((host, 0))
         owned.listen()
         yield owned
 
@@ -89,7 +93,7 @@ class InheritedListenerTest(unittest.TestCase):
                         pass_fds=(owned.fileno(),),
                         capture_output=True,
                         text=True,
-                        timeout=20,
+                        timeout=FD_REFUSAL_SECONDS,
                         check=False,
                     )
                 self.assertNotEqual(result.returncode, 0)
@@ -98,17 +102,24 @@ class InheritedListenerTest(unittest.TestCase):
 
     def refused(self, owned, descriptor, inherited=(), **overrides):
         with TemporaryDirectory() as directory:
-            result = subprocess.run(
-                [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
-                env=environment(directory, owned)
-                | {"NCI_SIP_HTTP_FD": str(descriptor)}
-                | overrides,
-                pass_fds=inherited,
-                capture_output=True,
-                text=True,
-                timeout=20,
-                check=False,
-            )
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
+                    env=environment(directory, owned)
+                    | {"NCI_SIP_HTTP_FD": str(descriptor)}
+                    | overrides,
+                    pass_fds=inherited,
+                    capture_output=True,
+                    text=True,
+                    timeout=FD_REFUSAL_SECONDS,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                # subprocess.run kills and reaps its child before raising this exception.
+                self.fail(
+                    "The server did not refuse the inherited listener "
+                    f"within {FD_REFUSAL_SECONDS} seconds"
+                )
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         return result.stderr
@@ -139,10 +150,10 @@ class InheritedListenerTest(unittest.TestCase):
             self.assertIn("NCI_SIP_HTTP_FD", self.refused(owned, unix.fileno(), (unix.fileno(),)))
 
     def test_a_datagram_socket_is_refused_before_serving(self):
-        with listener() as owned, socket.socket(type=socket.SOCK_DGRAM) as datagram:
-            datagram.bind(owned.getsockname())
+        with socket.socket(type=socket.SOCK_DGRAM) as datagram:
+            datagram.bind(("127.0.0.1", 0))
             self.assertIn(
-                "NCI_SIP_HTTP_FD", self.refused(owned, datagram.fileno(), (datagram.fileno(),))
+                "NCI_SIP_HTTP_FD", self.refused(datagram, datagram.fileno(), (datagram.fileno(),))
             )
 
     def test_a_bound_socket_that_is_not_listening_is_refused_before_serving(self):
@@ -151,12 +162,12 @@ class InheritedListenerTest(unittest.TestCase):
             self.assertIn("NCI_SIP_HTTP_FD", self.refused(bound, bound.fileno(), (bound.fileno(),)))
 
     def test_a_listener_at_another_host_is_refused_before_serving(self):
-        with (
-            listener() as configured,
-            listener(socket.AF_INET6, configured.getsockname()[1]) as other,
-        ):
+        with listener(socket.AF_INET6) as other:
             self.assertIn(
-                "NCI_SIP_HTTP_FD", self.refused(configured, other.fileno(), (other.fileno(),))
+                "NCI_SIP_HTTP_FD",
+                self.refused(
+                    other, other.fileno(), (other.fileno(),), NCI_SIP_HTTP_HOST="127.0.0.1"
+                ),
             )
 
     def test_a_listener_at_another_port_is_refused_before_serving(self):
