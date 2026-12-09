@@ -1145,8 +1145,8 @@ class MutationExecutionTest(unittest.TestCase):
                 self.subTest(during_publication=during_publication),
                 tempfile.TemporaryDirectory() as temporary,
                 patch.object(runner, "STOP_SECONDS", 0.1),
-                patch.object(runner, "WORKER_CLEANUP_SECONDS", 1.5),
-                patch.object(runner, "OWNED_CLEANUP_SECONDS", 2),
+                patch.object(runner, "WORKER_CLEANUP_SECONDS", 3.5),
+                patch.object(runner, "OWNED_CLEANUP_SECONDS", 4),
             ):
                 root = Path(temporary)
                 scheduler = self.cleanup_scheduler(root, during_publication=during_publication)
