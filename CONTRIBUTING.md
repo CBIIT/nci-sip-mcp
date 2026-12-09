@@ -457,6 +457,8 @@ such notices as `stop_notices`. Exit 4 without that collection evidence
 stays infrastructure failure. Unrelated collection failures, `SystemExit`, setup,
 teardown, internal and baseline failures stay infrastructure errors.
 Evidence collection loads an immutable controller copy, even when testing the probe.
+Mutation snapshots preserve current source files but exclude transient `.pdm-build` directories
+at every depth, so parallel wheel-build cleanup cannot invalidate the copy.
 Baseline Python children inherit their parent's test-phase coverage context. Call contexts
 select their exact owning tests. A span with the empty import/collection context selects all
 call owners in that domain that execute any line of the same file, so consumers of constants
