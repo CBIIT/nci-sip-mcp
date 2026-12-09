@@ -3,6 +3,7 @@ parallel run steals work."""
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -50,12 +51,41 @@ def suite_line(workflow, job, name):
     (line,) = [
         line.strip()
         for line in step(workflow, job, name)["run"].splitlines()
-        if line.strip().startswith("pdm run acceptance ")
+        if "pdm run acceptance " in line
     ]
     return line
 
 
 class AcceptanceGateWorkflowTest(unittest.TestCase):
+    def test_weekly_live_workflow_keeps_the_schedule_and_bounded_serial_job(self):
+        workflow = workflow_yaml((WORKFLOWS / "acceptance-live.yml").read_text())
+        self.assertEqual(
+            workflow.get("on", workflow.get(True)),  # PyYAML 1.1 reads unquoted on as True.
+            {"workflow_dispatch": {}, "schedule": [{"cron": "41 6 * * 1"}]},
+        )
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(
+            workflow["concurrency"],
+            {"group": "acceptance-live-${{ github.ref }}", "cancel-in-progress": True},
+        )
+        job = workflow["jobs"]["acceptance-live"]
+        self.assertEqual(job["runs-on"], "ubuntu-24.04")
+        self.assertEqual(job["timeout-minutes"], 10)
+        self.assertEqual(
+            [entry.get("name", entry.get("uses")) for entry in job["steps"]],
+            [
+                "actions/checkout@PIN",
+                "$/.github/actions/setup",
+                "Record the network location",
+                FIXTURE_STEP,
+                LIVE_STEP,
+                "Compare the live outcomes with the fixture outcomes",
+                "Check every anonymous Shared SI query contract",
+                "Render the combined per-tool report",
+                "actions/upload-artifact@PIN",
+            ],
+        )
+
     def test_ratchet_creates_its_base_directory_and_preserves_the_checker_exit(self):
         command = step("ci.yml", "acceptance", "Compare the outcomes with the expected ones")["run"]
         expected = (WORKFLOWS.parents[1] / "acceptance/expected/fixture.json").read_bytes()
@@ -313,34 +343,33 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
     def test_live_placeholders_are_absent_and_real_values_never_enter_logs(self):
         live = step("acceptance-live.yml", "acceptance-live", LIVE_STEP)
         self.assertEqual(
-            live["env"],
-            {
-                "NCI_SIP_ACCEPTANCE_MODE": "live",
-                "NCI_SIP_ACCEPTANCE_PREPARE": FIXTURE_ENV["NCI_SIP_ACCEPTANCE_PREPARE"],
-                "NCI_SIP_EVS_LICENSE_KEY": "${{ secrets.NCI_SIP_EVS_LICENSE_KEY }}",
-                "NCI_SIP_CADSR_CREDENTIAL": "${{ secrets.NCI_SIP_CADSR_CREDENTIAL }}",
-                "CREDENTIAL_PLACEHOLDER": module.PLACEHOLDER,
-            },
-        )
-        self.assertEqual(
             live,
             {
                 "name": LIVE_STEP,
                 "env": {
                     "NCI_SIP_ACCEPTANCE_MODE": "live",
-                    "NCI_SIP_ACCEPTANCE_PREPARE": FIXTURE_ENV["NCI_SIP_ACCEPTANCE_PREPARE"],
+                    "NCI_SIP_ACCEPTANCE_ENVIRONMENT": "evs-only",
                     "NCI_SIP_EVS_LICENSE_KEY": "${{ secrets.NCI_SIP_EVS_LICENSE_KEY }}",
-                    "NCI_SIP_CADSR_CREDENTIAL": "${{ secrets.NCI_SIP_CADSR_CREDENTIAL }}",
                     "CREDENTIAL_PLACEHOLDER": "NCI_SIP_CONFIGURE_ME",
                 },
-                "run": 'absent=""\n'
-                "for name in NCI_SIP_EVS_LICENSE_KEY NCI_SIP_CADSR_CREDENTIAL; do\n"
+                "run": "unset NCI_SIP_CADSR_CREDENTIAL\n"
+                'env -u LD_LIBRARY_PATH -u LD_PRELOAD "${pythonLocation}/bin/python" '
+                '-c "import sys; assert sys.version_info >= (3, 14); '
+                "print('Python starts without runner LD variables')\"\n"
+                'absent=""\n'
+                "for name in NCI_SIP_EVS_LICENSE_KEY; do\n"
                 '  if [ -z "${!name}" ] || [ "${!name}" = "$CREDENTIAL_PLACEHOLDER" ]; then\n'
                 '    absent="$absent $name"\n    unset "$name"\n  fi\ndone\n'
                 'echo "- Credentials absent from the live run:${absent:- none}" '
                 '| tee -a acceptance/network.md >> "$GITHUB_STEP_SUMMARY"\n'
-                "status=0\npdm run acceptance -n 4 --dist worksteal "
+                'status=0\nstarted="$(date +%s)"\n'
+                "env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR "
+                "-u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD "
+                "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 -rs "
                 "--report=live.json || status=$?\n"
+                "seconds=$(( $(date +%s) - started ))\n"
+                'echo "- Serial EVS/protocol live suite: ${seconds} s, exit status ${status}." '
+                '>> "$GITHUB_STEP_SUMMARY"\n'
                 'if [ "$status" -gt 1 ] || [ ! -s acceptance/live.json ]; then\n'
                 '  echo "::error title=The live run did not finish::'
                 'exit status ${status}, or no report."\n'
@@ -358,6 +387,25 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
         ):
             with self.subTest(supplied=supplied), TemporaryDirectory() as directory:
                 self.assert_live_environment(Path(directory), live, supplied)
+        arguments = shlex.split(suite_line("acceptance-live.yml", "acceptance-live", LIVE_STEP))
+        self.assertEqual(
+            arguments[: arguments.index("pdm")],
+            [
+                "env",
+                "-u",
+                "Python_ROOT_DIR",
+                "-u",
+                "Python2_ROOT_DIR",
+                "-u",
+                "Python3_ROOT_DIR",
+                "-u",
+                "pythonLocation",
+                "-u",
+                "LD_LIBRARY_PATH",
+                "-u",
+                "LD_PRELOAD",
+            ],
+        )
 
     def assert_live_environment(self, root, live, supplied):
         root.joinpath("acceptance").mkdir()
@@ -369,17 +417,29 @@ import json, os, sys
 from pathlib import Path
 if sys.argv[1:3] == ["run", "acceptance"]:
     Path("seen.json").write_text(json.dumps({k:v for k,v in os.environ.items() if k in
-        ("NCI_SIP_EVS_LICENSE_KEY", "NCI_SIP_CADSR_CREDENTIAL")}))
+        ("NCI_SIP_EVS_LICENSE_KEY", "NCI_SIP_CADSR_CREDENTIAL", "Python_ROOT_DIR",
+         "Python2_ROOT_DIR", "Python3_ROOT_DIR", "pythonLocation",
+         "LD_LIBRARY_PATH", "LD_PRELOAD")}))
     Path("acceptance/live.json").write_text("{}")
 """
         )
         executable.chmod(0o700)
+        clock = root / "date"
+        clock.write_text("#!/bin/sh\nprintf '1765263600\\n'\n")
+        clock.chmod(0o700)
         environment = os.environ | {
             "PATH": str(root) + os.pathsep + os.environ["PATH"],
             "GITHUB_STEP_SUMMARY": str(root / "summary"),
             "CREDENTIAL_PLACEHOLDER": live["env"]["CREDENTIAL_PLACEHOLDER"],
             "NCI_SIP_EVS_LICENSE_KEY": supplied[0],
             "NCI_SIP_CADSR_CREDENTIAL": supplied[1],
+            "Python_ROOT_DIR": "runner-context",
+            "Python2_ROOT_DIR": "runner-context",
+            "Python3_ROOT_DIR": "runner-context",
+            "pythonLocation": str(Path(sys.executable).parent.parent),
+            # Empty LD values exercise key removal without executing an injected library.
+            "LD_LIBRARY_PATH": "",
+            "LD_PRELOAD": "",
         }
         result = subprocess.run(  # noqa: S603 - repository step with an owned fake acceptance CLI.
             ["bash", "-c", live["run"]],  # noqa: S607
@@ -391,25 +451,51 @@ if sys.argv[1:3] == ["run", "acceptance"]:
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        names = ("NCI_SIP_EVS_LICENSE_KEY", "NCI_SIP_CADSR_CREDENTIAL")
+        names = ("NCI_SIP_EVS_LICENSE_KEY",)
         expected = {
             name: value
-            for name, value in zip(names, supplied, strict=True)
+            for name, value in zip(names, supplied[:1], strict=True)
             if value not in ("", module.PLACEHOLDER)
         }
         self.assertEqual(json.loads(root.joinpath("seen.json").read_text()), expected)
         summary = root.joinpath("summary").read_text()
         absent = "".join(f" {name}" for name in names if name not in expected) or " none"
-        self.assertEqual(summary, f"- Credentials absent from the live run:{absent}\n")
+        self.assertEqual(
+            summary,
+            f"- Credentials absent from the live run:{absent}\n"
+            "- Serial EVS/protocol live suite: 0 s, exit status 0.\n",
+        )
         self.assertNotIn("PRIVATE-LIVE-", result.stdout + result.stderr + summary)
-        self.assertEqual(root.joinpath("acceptance/network.md").read_text(), summary)
+        self.assertEqual(
+            result.stdout,
+            "Python starts without runner LD variables\n",
+        )
+        self.assertEqual(
+            root.joinpath("acceptance/network.md").read_text(),
+            f"- Credentials absent from the live run:{absent}\n",
+        )
 
     def test_the_weekly_fixture_run_runs_the_same_gates_as_ci(self):
         self.assertEqual(
             fixture_env("ci.yml", "acceptance"),
             FIXTURE_ENV | {"PYTHONPATH": "${{ github.workspace }}"},
         )
-        self.assertEqual(fixture_env("acceptance-live.yml", "acceptance-live"), FIXTURE_ENV)
+        self.assertEqual(
+            step("acceptance-live.yml", "acceptance-live", FIXTURE_STEP),
+            {
+                "name": FIXTURE_STEP,
+                "env": FIXTURE_ENV,
+                "run": "status=0\n"
+                "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 4 "
+                "--dist worksteal --report=fixture.json || status=$?\n"
+                'if [ "$status" -gt 1 ] || [ ! -s acceptance/fixture.json ]; then\n'
+                '  echo "::error title=The fixture run did not finish::'
+                'exit status ${status}, or no report."\n'
+                "  exit 1\nfi\n"
+                "pdm run python -m nci_sip_acceptance.report acceptance/fixture.json "
+                "--check-complete fixture\n",
+            },
+        )
 
     def test_no_secret_reaches_either_fixture_run(self):
         # The job's environment and the fixture step's environment, inputs, condition and
@@ -424,10 +510,18 @@ if sys.argv[1:3] == ["run", "acceptance"]:
                 leaking = [key for key, part in visible.items() if "secrets." in json.dumps(part)]
                 self.assertEqual(leaking, [])
 
-    def test_every_parallel_suite_run_steals_work(self):
+    def test_fixture_parallel_runs_steal_work_and_live_is_serial(self):
         # The default load distribution left one worker with the slow tail (#222).
-        fixture = "pdm run acceptance -n 4 --dist worksteal --report=fixture.json || status=$?"
-        live = "pdm run acceptance -n 4 --dist worksteal --report=live.json || status=$?"
+        fixture = (
+            "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 4 "
+            "--dist worksteal --report=fixture.json || status=$?"
+        )
+        live = (
+            "env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR "
+            "-u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD "
+            "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 -rs "
+            "--report=live.json || status=$?"
+        )
         runs = {
             ("ci.yml", "acceptance", FIXTURE_STEP): (
                 "pdm run acceptance -n auto --dist worksteal --report=fixture.json || status=$?"

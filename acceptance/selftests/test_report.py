@@ -431,6 +431,22 @@ def test_the_command_combines_the_runs_with_per_test_limitations(tmp_path, capsy
     assert "| `get_form` | cadsr | PASS (fixture only) | 0 / 0 / 0 / 0 | C-4 |" in output
 
 
+def test_combined_summary_counts_live_skips_separately_from_fixture_passes(tmp_path, capsys):
+    tests = {
+        "t.py::active": live_test("get_concept", "passed"),
+        "t.py::held": live_test("get_data_element", "skipped"),
+        "t.py::scenario": live_test("get_concept", "not_live"),
+    }
+    fixture = run({}, {node: row | {"outcome": "passed"} for node, row in tests.items()})
+    live = run({}, tests) | {"mode": "live"}
+    for name, value in (("fixture", fixture), ("live", live)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(value))
+
+    assert main([str(tmp_path / "fixture.json"), "--live", str(tmp_path / "live.json")]) == 0
+
+    assert "\nLive test outcomes: not_live: 1, passed: 1, skipped: 1.\n" in capsys.readouterr().out
+
+
 def test_the_command_refuses_reports_of_different_suites(tmp_path):
     live = run({}) | {"mode": "live", "suite": SUITE | {"digest": "cd" * 32}}
     (tmp_path / "fixture.json").write_text(json.dumps(run({})), encoding="utf-8")

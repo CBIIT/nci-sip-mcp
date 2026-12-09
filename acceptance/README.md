@@ -97,6 +97,27 @@ re-enabling `acceptance-live.yml` with `-n 4` or a named caller needing parallel
 Re-enabling that workflow unchanged would hit these refusals: its change must go serial
 without live preparation or provide the guards. This refusal change enables no workflow or live access.
 
+The weekly **Acceptance (live)** configuration now selects existing EVS/protocol cases in
+`evs-only`, with `-n 0` and no preparation. Tests needing an index report NOT RUN live.
+Its prepared fixture step selects the same files so the reports can be compared; PR CI retains
+the full fixture ratchet.
+caDSR, cross-domain and workflow test files are not selected; their fixture verdicts are not live
+evidence. Protocol resource cases for a held surface remain selected but report skipped,
+with the caDSR credential verification gap (#383) in the reason. The selected environment's
+origin controls the hold, so lifting it restores those cases automatically. The mixed content
+gate calls every permitted surface; the current environment permits EVS and holds caDSR.
+Resource checks use the current live content pin, while fixture checks retain their recorded pin.
+The combined report counts live outcomes separately, and the live log lists skip reasons.
+The separate anonymous Shared SI query-contract step remains. Only the EVS credential
+is passed; caDSR stays held by the managed policy. The job's initial 10-minute guard is checked
+against the recorded branch-dispatch duration before merge. The harness call alone removes
+`Python_ROOT_DIR`, `Python2_ROOT_DIR`, `Python3_ROOT_DIR`, `pythonLocation`, `LD_LIBRARY_PATH`
+and `LD_PRELOAD` injected by runner setup; strict live-input validation is unchanged. A selected-Python
+startup probe first proves the interpreter starts with the LD keys absent; other steps retain their
+runner environment. Re-enabling and branch dispatch
+are owner-approved in [#824](https://github.com/CBIIT/nci-sip-mcp/issues/824); a green final-head
+dispatch is required before the next Monday 01:41 EST schedule and before merge.
+
 ### Bounded serial execution
 
 The explicit `--controlled-run-dir=PATH` option supports only

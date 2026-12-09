@@ -838,7 +838,7 @@ Fixture checks never establish live-service assurance.
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
 | `release/local-installer` | local-installer/prepare and local-installer/local-installer use the same reusable verification; actual release tag identity is checked after tagging. |
 | `release/publish` | ci/test covers the `release_notes publish` checks at the CLI boundary and the exact publish-job contract; privileged mutation: publish the assembled draft only after validated main. |
-| `acceptance-live/acceptance-live` | Live drift exemption: measures real services, not fixture behavior; operationally disabled, no PR live run. |
+| `acceptance-live/acceptance-live` | Live drift exemption: measures real services; exact offline workflow tests run in PR CI, and workflow changes require an owner-authorized green branch dispatch before merge. |
 | `scorecard/analysis` | ci/test exact offline workflow contract; publication never runs on a PR event. |
 
 Scorecard fails on deterministic publication rejection (4xx other than 408/429); network,
@@ -849,23 +849,21 @@ immutable container digest.
 
 ## Workflow credentials
 
-Only protected live checks need issued credentials. Anonymous live checks and fixture CI need
-none. A maintainer may run `pdm run github-setup` after authenticating `gh`; it creates missing
+The EVS-only live workflow may use an issued EVS licence key. Anonymous Shared SI checks and
+fixture CI need no credentials. A maintainer may run `pdm run github-setup` after authenticating `gh`;
+it creates missing
 names with `NCI_SIP_CONFIGURE_ME`, never overwrites an existing name, and never reads secret values.
 The live workflow treats the placeholder as absent and lists absent names in its summary.
-Existing names may still contain dummy values: setup cannot inspect them. A caDSR credential
+Existing names may still contain dummy values: setup cannot inspect them. Unreferenced existing
+secrets are not deleted or changed. The caDSR credential is no longer a workflow input; it
 has been issued for staging only; its protected access remains unverified
 ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383)). The 2 December collaborator results
 do not identify that credential ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
-The owner deleted the earlier dummy on 24 October; setup can create a placeholder only when
-the secret name is missing.
+Setup can create a placeholder only when a currently referenced secret name is missing.
 
 | Secret | Purpose | Workflow |
 | --- | --- | --- |
-| `NCI_SIP_CADSR_CREDENTIAL` | Issued caDSR user:password for protected live checks | Acceptance (live) |
 | `NCI_SIP_EVS_LICENSE_KEY` | Issued EVS licence key for restricted live checks | Acceptance (live) |
-
-Maintainer: run gh secret set NCI_SIP_CADSR_CREDENTIAL --repo CBIIT/nci-sip-mcp in your own terminal; it prompts for the value.
 
 Maintainer: run gh secret set NCI_SIP_EVS_LICENSE_KEY --repo CBIIT/nci-sip-mcp in your own terminal; it prompts for the value.
 

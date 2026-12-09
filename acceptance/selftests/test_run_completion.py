@@ -431,6 +431,7 @@ def test_workflow_run_steps_reject_status_one_with_an_incomplete_report(complete
         "GITHUB_STEP_SUMMARY": str(root / "summary.md"),
         "NCI_SIP_EVS_LICENSE_KEY": "",
         "NCI_SIP_CADSR_CREDENTIAL": "",
+        "pythonLocation": str(Path(sys.executable).parent.parent),
     }
 
     result = subprocess.run(  # noqa: S603 - execute the checked-in workflow step with a test stand-in
