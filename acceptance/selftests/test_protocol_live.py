@@ -92,7 +92,7 @@ def test_resource_hold_is_reported_and_lifts_with_the_selected_origin(protocol_l
         assert {call["method"] for call in calls} == {"tools/call", "resources/read"}
     else:
         assert calls == []
-        result.stdout.fnmatch_lines(["SKIPPED [1]*caDSR credential*#383*"])
+        result.stdout.fnmatch_lines(["SKIPPED [[]1]*caDSR credential*#383*"])
         assert len(report["unrun_gates"]) == 1
 
 
