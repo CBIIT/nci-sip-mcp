@@ -75,6 +75,7 @@ jobs:
           CREDENTIAL_PLACEHOLDER: NCI_SIP_CONFIGURE_ME
         run: |
           unset NCI_SIP_CADSR_CREDENTIAL
+          env -u LD_LIBRARY_PATH -u LD_PRELOAD "${pythonLocation}/bin/python" -c "import sys; assert sys.version_info >= (3, 14); print('Python starts without runner LD variables')"
           absent=""
           for name in NCI_SIP_EVS_LICENSE_KEY; do
             if [ -z "${!name}" ] || [ "${!name}" = "$CREDENTIAL_PLACEHOLDER" ]; then
@@ -85,7 +86,7 @@ jobs:
           echo "- Credentials absent from the live run:${absent:- none}" | tee -a acceptance/network.md >> "$GITHUB_STEP_SUMMARY"
           status=0
           started="$(date +%s)"
-          pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 --report=live.json || status=$?
+          env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR -u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 --report=live.json || status=$?
           seconds=$(( $(date +%s) - started ))
           echo "- Serial EVS/protocol live suite: ${seconds} s, exit status ${status}." >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -gt 1 ] || [ ! -s acceptance/live.json ]; then
