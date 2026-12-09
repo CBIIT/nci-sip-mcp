@@ -12,17 +12,23 @@ from mcp.server.stdio import stdio_server
 
 async def serve(replies, requests):
     requests.write_text("")
+    listings = 0
 
     def record(value):
         with requests.open("a") as stream:
             stream.write(json.dumps(value) + "\n")
 
     async def listing(_context, _params):
+        nonlocal listings
+        listings += 1
+        descriptions = {
+            row["tool"]: row.get("description", f"listing {listings}") for row in replies
+        }
         return types.ListToolsResult(
             ttl_ms=60_000,
             tools=[
-                types.Tool(name=name, description=name, input_schema={"type": "object"})
-                for name in sorted({row["tool"] for row in replies})
+                types.Tool(name=name, description=description, input_schema={"type": "object"})
+                for name, description in sorted(descriptions.items())
             ],
         )
 

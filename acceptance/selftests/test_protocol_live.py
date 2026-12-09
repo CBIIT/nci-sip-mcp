@@ -60,7 +60,7 @@ def run_protocol(suite, nodes, rows, *, cadsr=None):
 
 
 def reply(tool, arguments, result, **extra):
-    return {"tool": tool, "arguments": arguments, "result": result, **extra}
+    return {"tool": tool, "description": tool, "arguments": arguments, "result": result, **extra}
 
 
 def discovery():
