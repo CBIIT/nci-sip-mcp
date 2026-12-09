@@ -112,8 +112,9 @@ The other permitted prefix is `documentation-consistency:` followed by the prote
 Malformed, duplicate or unrelated reasons are rejected; there are no automatic exemptions.
 These reasons do not alter the native mutation policy, allowlist or timeout classification.
 Editing a PR reason block does not refresh an existing run: reruns use the original event payload.
-Use a fresh push, or a fresh branch dispatch with the optional `test_reasons` input, to supply
-updated reasons. PR body edits do not trigger a full mutation campaign.
+Use a fresh push to refresh the PR's required checks. A fresh branch dispatch can supply updated
+`test_reasons` as supplementary evidence; it does not replace current-head PR checks.
+PR body edits do not trigger a full mutation campaign.
 
 PRs and all branch/manual dispatches use `MUTATION_REPORT_MODE=required` (the report CLI's default).
 Standalone main pushes and scheduled rechecks use `monitor`: after blank-body squash merge,
@@ -531,6 +532,8 @@ retaining every call-kill owner and domain trace. A completed kill remains `KILL
 optional domain timeout; a later infrastructure failure remains `INFRA` with the earlier trace.
 If no changed test kills the mutant, ordinary production-only routing establishes its native
 outcome. Coverage, collection failures and reviewed equivalences never supply per-test call credit.
+An exhaustive run with both call failures and setup/teardown failures remains `INFRA`, regardless
+of which failure occurred first; its phase traces remain visible without per-test kill credit.
 Long-lived fixture servers retain the setup context present when they start; later RPCs
 cannot inherit changes to the parent's environment. Their setup-only lines therefore use
 the whole-fixture fallback, counted like the other domains, rather than claiming per-RPC ownership.

@@ -974,6 +974,16 @@
   original: "dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d"
   mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
   reason: "Cleanup and KILL callers consume the terminal-group result only through not/and truthiness. False and None both preserve the no-further-signal decision; no exact bool value escapes the private owner boundary."
+# Approved: #415 comment 6546422006; unchanged stderr print, rekeyed after the schedule edit.
+# Fresh native SURVIVED at 8b649c1: tmp/issue-819/review-flush-native-v2/result-0.json.
+- file: "scripts/validation/mutation_gate.py"
+  qualname: "schedule"
+  operator: "boolean:literal"
+  site: "/body/3/value/0/keywords/1/value/0"
+  context: "248f5cd8b61ba424dd65cf78e1e0121ebb366b64c67a76953cdd49379262fcb8"
+  original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
+  mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
+  reason: "Supported standard Python stderr is line-buffered and this EVIDENCE print ends with a newline. The real piped-announcement test owns publication before scheduler completion; explicit flush=False preserves that publication. No custom block-buffered stderr contract or general flush exemption is declared."
 # Approved: #415 comment 6541099432; normal-limit sample at 803ee7a.
 - file: "scripts/validation/mutation_run.py"
   qualname: "_Cancellation"
