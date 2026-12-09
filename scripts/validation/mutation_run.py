@@ -267,6 +267,7 @@ def snapshot(root: Path):
                 ".git",
                 ".venv",
                 ".pdm-build",
+                ".hypothesis",
                 "__pycache__",
                 ".coverage*",
                 ".pytest_cache",

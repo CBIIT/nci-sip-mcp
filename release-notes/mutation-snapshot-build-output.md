@@ -1,9 +1,9 @@
-# Mutation snapshots tolerate parallel wheel builds
+# Mutation snapshots tolerate parallel builds and cache publication
 
 ## Changes for users
 
-Mutation snapshots exclude transient PDM build output, preventing copy failures when a parallel
-wheel build removes its `.pdm-build` directory.
+Mutation snapshots exclude transient PDM build output and Hypothesis caches, preventing copy
+failures when parallel tests remove `.pdm-build` or publish cache files by renaming them.
 
 ## Upgrade
 
