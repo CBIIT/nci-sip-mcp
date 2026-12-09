@@ -40,6 +40,7 @@ import time
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Literal, Self, TextIO
 from urllib.parse import urlsplit
 
@@ -532,25 +533,26 @@ def wait_for_endpoint(url: str, authorization: str | None, seconds: float) -> st
 
 
 STOP_SECONDS = 10
+# A parent-owned listener can accept TCP before the child serves HTTP. Bound each
+# health attempt so an exited child is noticed without consuming the startup budget.
+OWNED_HEALTH_ATTEMPT_SECONDS = 0.2
 
 
-def _free_port() -> int:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
-
-
-def _listening(port: int) -> bool:
+def _owned_health(port: int, seconds: float) -> bool:
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-            return True
-    except OSError:
+        response = httpx2.get(f"http://127.0.0.1:{port}/health", timeout=seconds, trust_env=False)
+    except httpx2.TransportError:
         return False
+    if response.status_code != HTTPStatus.OK:
+        raise RuntimeError(
+            f"The owned server's health endpoint returned HTTP {response.status_code}"
+        )
+    return True
 
 
 class OwnedServer:
     """The server under test as a child process this object owns, serving streamable HTTP on a
-    free local port; it is reaped on leaving the scope, an exception included.
+    continuously owned local listener; it is reaped on leaving the scope, an exception included.
 
     `environment` is the child's base environment, less any `NCI_SIP_*` setting; each
     `start` adds the given settings and the fixed ones that make the server a stateful HTTP
@@ -566,7 +568,8 @@ class OwnedServer:
         require_index: bool,
         ready_seconds: float = 15,
     ) -> None:
-        self.port = _free_port()
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self._listener.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}/mcp"
         self._environment = without_nci_sip_settings(environment)
         self._log, self._data_dir = log, data_dir
@@ -580,16 +583,14 @@ class OwnedServer:
         self.stop()
 
     def start(self, settings: Mapping[str, str]) -> None:
-        """Launch the server with `settings` and return once it accepts connections; if it
+        """Launch the server with `settings` and return once it answers HTTP health; if it
         exits first (its log is named in the error) or the time runs out, reap it and fail.
-        Refused while a server is running, or when something else already listens on the port."""
+        Refused while a server is running or after final stop."""
 
         if self._process is not None:
             raise RuntimeError("The owned server is already running")
-        if _listening(self.port):
-            raise RuntimeError(
-                f"The owned server's port {self.port} is already in use by another process"
-            )
+        if self._listener.fileno() < 0:
+            raise RuntimeError("The owned server has stopped; create a new owner")
 
         environment = (
             self._environment
@@ -597,40 +598,49 @@ class OwnedServer:
             | {
                 "NCI_SIP_DATA_DIR": str(self._data_dir),
                 "NCI_SIP_TRANSPORT": "streamable-http",
+                "NCI_SIP_HTTP_HOST": "127.0.0.1",
                 "NCI_SIP_HTTP_PORT": str(self.port),
+                "NCI_SIP_HTTP_FD": str(self._listener.fileno()),
                 "NCI_SIP_HTTP_SESSIONS": "stateful",
                 "NCI_SIP_HTTP_REQUIRE_INDEX": "1" if self._require_index else "0",
             }
         )
-        with self._log.open("ab") as log:
-            self._process = subprocess.Popen(
-                [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
-                env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=log,
-            )
         try:
+            with self._log.open("ab") as log:
+                self._process = subprocess.Popen(
+                    [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
+                    env=environment,
+                    pass_fds=(self._listener.fileno(),),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=log,
+                )
             self._wait_ready()
         except BaseException:
             self.stop()
             raise
 
     def stop(self) -> None:
+        try:
+            self._stop_child()
+        finally:
+            self._listener.close()
+
+    def _stop_child(self) -> None:
         process, self._process = self._process, None
         if process is not None:
             stop_child(process, seconds=STOP_SECONDS)
 
     def restart(self, settings: Mapping[str, str]) -> None:
-        self.stop()
+        self._stop_child()
         self.start(settings)
 
     def _wait_ready(self) -> None:
         deadline = time.monotonic() + self._ready_seconds
         while self._process is not None and self._process.poll() is None:
-            if _listening(self.port):
-                return
-            if time.monotonic() >= deadline:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 raise TimeoutError(f"The owned server did not become ready; see {self._log}")
-            time.sleep(0.05)
+            if _owned_health(self.port, min(remaining, OWNED_HEALTH_ATTEMPT_SECONDS)):
+                return
         raise RuntimeError(f"The owned server exited before readiness; see {self._log}")

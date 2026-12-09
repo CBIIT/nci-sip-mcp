@@ -4,6 +4,8 @@
 
 Local launchers can retain a listening TCP socket and pass it to the server through the
 project-specific NCI_SIP_HTTP_FD setting, avoiding a released-port window between processes.
+The local HTTP acceptance runner retains its endpoint across restarts and waits for the
+child's HTTP health response before acknowledging startup.
 
 ## Upgrade
 

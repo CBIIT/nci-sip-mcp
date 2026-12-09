@@ -365,6 +365,10 @@ remain `no_fixture` outcomes with the missing requests listed, not ordinary `fai
 
 For this repository's server, `pdm run acceptance-http` supplies the local fixture server
 settings, prepared index and restart hook automatically; see [transport details](../docs/transport.md).
+Its local process owner retains a loopback listener across restarts and passes each child
+the [project-specific descriptor](../QUICKSTART.md#local-listener-handover). Readiness requires
+the child's HTTP health response, not a TCP connection to the parent's listener. Final stop
+reaps the child and closes the listener; a later run creates a new owner.
 Session-release cases marked `mcp_session` use handshake mode so they run in an actual MCP
 session. Other cases negotiate normally: native list/resource cache fields belong to the
 2026 protocol and are intentionally removed by the SDK on older protocols.

@@ -16,17 +16,16 @@ from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx2
+from owned_http import SERVES_HEALTH
 from scripts import acceptance_http
 
 from nci_sip_acceptance.client import OwnedServer
 
 
-def listening(port):
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=1):
-            return True
-    except OSError:
-        return False
+def healthy(port):
+    response = httpx2.get(f"http://127.0.0.1:{port}/health", timeout=5, trust_env=False)
+    return response.json() == {"status": "ok"}
 
 
 def owned_server(directory):
@@ -52,23 +51,21 @@ def answering_hook(directory, server):
             thread.join(timeout=45)
 
 
-LISTENS = (
-    "import os, socket, time; listener = socket.socket(); "
-    "listener.bind(('127.0.0.1', int(os.environ['NCI_SIP_HTTP_PORT']))); "
-    "listener.listen(); time.sleep(300)"
-)
-
-
 class StateHookReadinessTest(unittest.TestCase):
-    """Given a runner whose server is slow to listen or dies, when the suite calls the state
-    hook, then the hook answers only for a server that accepts connections."""
+    """The state hook waits for its child to serve HTTP and reports a child that exits."""
 
     @contextmanager
-    def hooked(self, script):
+    def hooked(self, script, gate=None):
         spawn = subprocess.Popen
+        children = []
 
         def launch(_command, **options):
-            return spawn([sys.executable, "-c", script], **options)
+            if gate is not None:
+                options["env"] |= {"TEST_HEALTH_GATE": str(gate.fileno())}
+                options["pass_fds"] = (*options["pass_fds"], gate.fileno())
+            child = spawn([sys.executable, "-c", script], **options)
+            children.append(child)
+            return child
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -79,21 +76,42 @@ class StateHookReadinessTest(unittest.TestCase):
                     answering_hook(root, server) as socket_path,
                     patch.dict(os.environ, {"NCI_SIP_PROFILE": "fixture-profile"}, clear=True),
                 ):
-                    yield server, root, lambda: acceptance_http.state(socket_path)
+                    yield server, root, lambda: acceptance_http.state(socket_path), children
             finally:
                 server.stop()
 
-    def test_state_hook_acknowledges_only_a_server_that_accepts_connections(self):
-        with self.hooked("import time; time.sleep(1); " + LISTENS) as (server, _root, call):
-            call()
-            self.assertTrue(listening(server.port), "The hook answered before the server listened")
+    def test_state_hook_acknowledges_only_after_the_child_answers_http(self):
+        parent, gate = socket.socketpair()
+        with parent, gate, self.hooked(SERVES_HEALTH, gate) as (_server, _root, call, _children):
+            parent.settimeout(40)
+            errors = []
+
+            def report():
+                try:
+                    call()
+                    gate.sendall(b"A")
+                except (RuntimeError, OSError) as error:
+                    errors.append(error)
+                    gate.sendall(b"E")
+
+            thread = Thread(target=report)
+            thread.start()
+            try:
+                self.assertEqual(parent.recv(1), b"R", "Acknowledged without a health request")
+                parent.sendall(b"G")
+                self.assertEqual(parent.recv(1), b"H")
+                self.assertEqual(parent.recv(1), b"A", str(errors))
+            finally:
+                parent.sendall(b"G")
+                thread.join(timeout=40)
+            self.assertFalse(thread.is_alive())
 
     def test_state_hook_fails_naming_the_log_of_a_server_that_exits_first(self):
         exits = "import sys; print('boom', file=sys.stderr); sys.exit(3)"
-        with self.hooked(exits) as (server, root, call):
+        with self.hooked(exits) as (_server, root, call, children):
             with self.assertRaisesRegex(RuntimeError, str(root / "server.log")):
                 call()
-            self.assertFalse(listening(server.port))
+            self.assertIsNotNone(children[0].poll())
 
 
 class StateHookFailureTest(unittest.TestCase):
@@ -211,19 +229,20 @@ class HTTPControlTest(unittest.TestCase):
             acceptance_http.prepare(Path(directory))
 
     def test_interrupted_runner_reaps_its_server_and_removes_control_directory(self):
-        ports = []
+        children = []
 
         def suite(port, socket_path, **_options):
-            ports.append(port)
             with patch.dict(os.environ, {"NCI_SIP_PROFILE": "fixture-profile"}, clear=True):
                 acceptance_http.state(str(socket_path))
-            self.assertTrue(listening(port))
+            self.assertTrue(healthy(port))
             raise KeyboardInterrupt
 
         spawn = subprocess.Popen
 
         def launch(_command, **options):
-            return spawn([sys.executable, "-c", LISTENS], **options)
+            child = spawn([sys.executable, "-c", SERVES_HEALTH], **options)
+            children.append(child)
+            return child
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -236,7 +255,7 @@ class HTTPControlTest(unittest.TestCase):
             ):
                 acceptance_http.run()
             self.assertEqual(list((root / "tmp").iterdir()), [])
-            self.assertFalse(listening(ports[0]))
+            self.assertIsNotNone(children[0].poll())
 
     def test_state_hook_sends_only_server_settings_and_requires_acknowledgement(self):
         with TemporaryDirectory() as directory:
@@ -286,13 +305,15 @@ class HTTPControlTest(unittest.TestCase):
     def test_restart_replaces_owned_child_and_forces_isolated_http_settings(self):
         spawn = subprocess.Popen
         children = []
+        descriptors = []
         script = (
             "import json, os, sys; "
             "print(json.dumps({k:v for k,v in os.environ.items() if k.startswith('NCI_SIP_')}), "
-            "file=sys.stderr, flush=True); " + LISTENS
+            "file=sys.stderr, flush=True); " + SERVES_HEALTH
         )
 
         def launch(_command, **options):
+            descriptors.append(options["pass_fds"])
             children.append(spawn([sys.executable, "-c", script], **options))
             return children[-1]
 
@@ -306,7 +327,7 @@ class HTTPControlTest(unittest.TestCase):
                 ):
                     server.restart({"NCI_SIP_EVS_BASE_URL": "http://first.invalid"})
                     server.restart({"NCI_SIP_EVS_BASE_URL": "http://second.invalid"})
-                    running = listening(server.port)
+                    running = healthy(server.port)
                 server.stop()
                 statuses = [child.poll() for child in children]
             finally:
@@ -319,7 +340,9 @@ class HTTPControlTest(unittest.TestCase):
             forced = {
                 "NCI_SIP_DATA_DIR": str(root / "index"),
                 "NCI_SIP_TRANSPORT": "streamable-http",
+                "NCI_SIP_HTTP_HOST": "127.0.0.1",
                 "NCI_SIP_HTTP_PORT": str(server.port),
+                "NCI_SIP_HTTP_FD": str(descriptors[0][0]),
                 "NCI_SIP_HTTP_SESSIONS": "stateful",
                 "NCI_SIP_HTTP_REQUIRE_INDEX": "1",
             }
@@ -331,4 +354,5 @@ class HTTPControlTest(unittest.TestCase):
                 ],
             )
             self.assertEqual(statuses, [-15, -15])
+            self.assertEqual(descriptors, [(descriptors[0][0],)] * 2)
             self.assertTrue(running)

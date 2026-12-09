@@ -266,27 +266,6 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_HTTP_ALLOWED_ORIGINS` | `http://127.0.0.1:*,http://localhost:*,http://[::1]:*` | Permitted Origin authorities, exact or wildcard port; requests without Origin are allowed |
 | `NCI_SIP_HTTP_REQUIRE_INDEX` | `0` | Boolean switch, read as `0` or `1` only (anything else is a configuration error). Set to 1 when deployment supplies an index: readiness requires an active build compatible with the configured embedding model. With 0 an absent index permits live tools; an existing active build is still verified |
 
-### Local listener handover
-
-A local launcher on macOS or Linux may bind and listen once, retain that socket across server
-restarts, and pass its descriptor to each child using `pass_fds`. Set `NCI_SIP_HTTP_FD` to the
-inherited descriptor number and set `NCI_SIP_HTTP_HOST` and `NCI_SIP_HTTP_PORT` to its bound
-address. The child serves that listener and closes its copy when serving ends; the launcher
-keeps its copy until final shutdown. The setting applies to HTTP serving only; a CLI transport
-override is applied before checking that restriction. Other CLI commands do not take the socket.
-
-This is a project-specific interface, not the systemd or launchd activation protocol, and it
-does not pass descriptors into Docker containers. The launcher is trusted: the server cannot
-prove where a descriptor came from. Before serving any request, it rejects malformed or negative
-descriptor numbers, closed descriptors, non-sockets, non-TCP or non-IPv4/IPv6 sockets, sockets
-that are not already listening, and listeners whose bound address differs from the configured
-host and port. Hostnames are resolved in the listener's address family; the bound address must
-match a resolved address exactly, including the port. Host, Origin and authentication controls
-still apply. Takeover marks the descriptor non-inheritable so later child programs do not
-inherit it. Unset the variable for normal host/port binding.
-
-### Request identification
-
 `NCI_SIP_INSTALLATION_ID` is not a server setting of the table above: the server captures it
 once at start-up and sends it in the `User-Agent` of every platform request
 (`nci-sip-mcp/<version> (installation=<id>; +https://github.com/CBIIT/nci-sip-mcp)`). Unset, the
@@ -330,6 +309,25 @@ An item read from those endpoints in this call reports `servedBy: fixture` in fi
 and `servedBy: live` otherwise, even when live mode addresses a local stub. The configured
 mode determines the label, not the hostname. NCIt index items and lookup's index fallback
 remain `servedBy: index`; source, URL, upstream origin, release and retrieval time are unchanged.
+
+### Local listener handover
+
+A local launcher on macOS or Linux may bind and listen once, retain that socket across server
+restarts, and pass its descriptor to each child using `pass_fds`. Set `NCI_SIP_HTTP_FD` to the
+inherited descriptor number and set `NCI_SIP_HTTP_HOST` and `NCI_SIP_HTTP_PORT` to its bound
+address. The child serves that listener and closes its copy when serving ends; the launcher
+keeps its copy until final shutdown. The setting applies to HTTP serving only; a CLI transport
+override is applied before checking that restriction. Other CLI commands do not take the socket.
+
+This is a project-specific interface, not the systemd or launchd activation protocol, and it
+does not pass descriptors into Docker containers. The launcher is trusted: the server cannot
+prove where a descriptor came from. Before serving any request, it rejects malformed or negative
+descriptor numbers, closed descriptors, non-sockets, non-TCP or non-IPv4/IPv6 sockets, sockets
+that are not already listening, and listeners whose bound address differs from the configured
+host and port. Hostnames are resolved in the listener's address family; the bound address must
+match a resolved address exactly, including the port. Host, Origin and authentication controls
+still apply. Takeover marks the descriptor non-inheritable so later child programs do not
+inherit it. Unset the variable for normal host/port binding.
 
 ## Limits and reasons
 
