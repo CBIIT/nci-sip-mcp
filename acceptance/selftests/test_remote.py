@@ -54,6 +54,8 @@ LICENCE_REACHES = (
 USAGE_ERROR = 4
 # Far less than the minute a wait that ignored the timeout it was given would take.
 PROMPTLY_SECONDS = 10
+# TCP endpoints use a nonzero unsigned 16-bit port.
+MAX_TCP_PORT = 65535
 ECHO = """
 import os
 import pytest
@@ -70,6 +72,7 @@ def test_echo_token(tools):
 
 
 def free_port() -> int:
+    """Remaining fixture-target/rebind reservations are tracked by #834."""
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         return taken.getsockname()[1]
@@ -94,7 +97,6 @@ def stub(tmp_path_factory, request):
     without listening; other tests start a real fixture listener there."""
 
     directory = tmp_path_factory.mktemp("stub")
-    port = free_port()
     target = (
         unreachable_port()
         if getattr(request, "param", None) == "unreachable"
@@ -103,7 +105,7 @@ def stub(tmp_path_factory, request):
     with target as fixture_port:
         environment = {
             "NCI_SIP_EVS_BASE_URL": f"http://127.0.0.1:{fixture_port}/evs",
-            "COMPLIANT_SERVER_PORT": str(port),
+            "COMPLIANT_SERVER_PORT": "0",
             "COMPLIANT_SERVER_AUTHORIZATION": CREDENTIAL,
             "COMPLIANT_SERVER_AUTH_LOG": str(directory / "credentials.log"),
             "COMPLIANT_SERVER_PROFILE": "evs",
@@ -111,17 +113,29 @@ def stub(tmp_path_factory, request):
             "RESTART_PID_FILE": str(directory / "server.pid"),
             "RESTART_RECORD": str(directory / "restarts.log"),
         }
-        started = Stub(
-            f"http://127.0.0.1:{port}/mcp",
-            fixture_port,
-            environment,
-            directory / "credentials.log",
-            directory / "restarts.log",
-        )
-        subprocess.run(  # noqa: S603
-            [sys.executable, str(RESTART_STUB)], env=os.environ | environment, check=True
-        )
         try:
+            launch = subprocess.run(  # noqa: S603
+                [sys.executable, str(RESTART_STUB)],
+                env=os.environ | environment,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            assert launch.stdout, "The compliant server did not announce its bound endpoint"
+            endpoint = json.loads(launch.stdout)
+            assert endpoint["event"] == "compliant_server_bound"
+            assert endpoint["host"] == "127.0.0.1"
+            port = endpoint["port"]
+            assert isinstance(port, int) and 1 <= port <= MAX_TCP_PORT
+            # A stable restart endpoint and the fixture target remain #834's scope.
+            environment["COMPLIANT_SERVER_PORT"] = str(port)
+            started = Stub(
+                f"http://127.0.0.1:{port}/mcp",
+                fixture_port,
+                environment,
+                directory / "credentials.log",
+                directory / "restarts.log",
+            )
             assert wait_for_endpoint(started.url, CREDENTIAL, 60) is None
             yield started
         finally:

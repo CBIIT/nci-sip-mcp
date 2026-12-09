@@ -148,6 +148,8 @@ page, that many items to a page with a nextCursor: a server that pages passes al
 in place of stdio, as a remote server. It answers 401 unless the Authorization header is
 `COMPLIANT_SERVER_AUTHORIZATION` (where that is set), and appends the header of each request to
 the file `COMPLIANT_SERVER_AUTH_LOG` names.
+Port 0 binds an owned endpoint and prints its address as one JSON line before serving; the
+caller then waits for the MCP handshake. Fixed-port restarts retain their current path (#834).
 
 `COMPLIANT_SERVER_NO_CACHE=1` makes the server ask EVS again for a call it has answered.
 
@@ -1400,7 +1402,18 @@ async def main() -> None:
         config = uvicorn.Config(
             _checked(SERVER.streamable_http_app()), host="127.0.0.1", port=PORT, log_level="warning"
         )
-        await uvicorn.Server(config).serve()
+        server = uvicorn.Server(config)
+        if PORT:
+            await server.serve()
+        else:
+            with config.bind_socket() as listener:
+                host, port = listener.getsockname()
+                sys.stdout.write(
+                    json.dumps({"event": "compliant_server_bound", "host": host, "port": port})
+                    + "\n"
+                )
+                sys.stdout.flush()
+                await server.serve(sockets=[listener])
         return
     async with stdio_server() as (read, write):
         await SERVER.run(read, write, SERVER.create_initialization_options())
