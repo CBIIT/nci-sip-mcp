@@ -11,8 +11,7 @@ Blocked surfaces use an owned refusal endpoint; production defaults never apply.
     NCI_SIP_ACCEPTANCE_SERVER   fixture command; live only "nci-sip-mcp serve"
     NCI_SIP_ACCEPTANCE_PROFILE  fixture: evs, cadsr or unified (default); live: unified only
     NCI_SIP_ACCEPTANCE_PREPARE  fixture shell command; live preparation refuses (#480)
-                               with harness-owned argv; without it the tests
-                               that need its result are NOT RUN
+                               without it the tests that need its result are NOT RUN
 
 A remote server, named by its streamable-HTTP endpoint in place of a command, is tested
 through these settings (the acceptance README, "Remote server"):
