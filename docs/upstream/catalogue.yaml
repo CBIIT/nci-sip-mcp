@@ -272,6 +272,13 @@ entries:
       supersedes the 25 October contract-discovery blocker, not the need for authorized
       compatibility and paired-quality evidence. These are different API fields, not
       proven aliases for the existing MCP parameters.
+      On 9 December 2026, the caDSR lead
+      ([statement relayed by the owner](https://github.com/CBIIT/nci-sip-mcp/issues/840#issuecomment-7564921381))
+      said: "I would not recommend bothering with using the CDE Match Keyword, we left it
+      out there for anyone who might be using so they have time to migrate to CDE SI Engine."
+      This records the legacy status of the CDE Match operation that `match_data_elements`
+      calls. The SI Engine questions remain in
+      [#686](https://github.com/CBIIT/nci-sip-mcp/issues/686).
     reproduction: Compare the two recorded contracts; inspect the Engine's matchRequest definition and recorded access refusals. The frozen Phase 5 fixture test guards current Match 2.0 parameter rejection, not Engine operation availability.
     expected: Explicitly document Match 2.0's excluded controls and the Engine's model identifiers, threshold semantics and runtime bounds; clarify response compatibility and supported access without treating the APIs as interchangeable.
     impact: The current MCP cannot tune Match 2.0 through Engine-only fields; adopting the Engine requires an authorized compatibility evaluation and a separate owner decision.
@@ -332,6 +339,37 @@ entries:
     impact: Consumers otherwise implement incompatible wire forms or expose a sentinel as a real mapping.
     workaround: CDE uses the published single object; VM uses the approved recorded mapping with no alternate-header fallback; NA yields no crosswalk.
     acceptance: Contract examples execute successfully, unsupported forms fail explicitly, and a sentinel cannot be confused with a real code system.
+
+  - id: cadsr-vmmatch-result-semantics
+    team: cadsr
+    title: Clarify whether vmMatch results are NCIt-grounded or NCIt-only
+    platform: OP-M02
+    requirements: [match_value_meanings-1]
+    tests: ["tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule"]
+    evidence: [acceptance/fixtures/recorded/cadsr/vm-match-male.json]
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/840#issuecomment-7564921381
+    observation: >-
+      On 9 December 2026, the caDSR lead, relayed by the owner, said:
+      "Also VM Match is actually a match to NCIt concepts."
+      The saved 3 October 2026 response for Male contains ten matches, with
+      `permissibleValueName` null in all ten. Six have `itemType: Concept`: five NCIt
+      codes (C20197, C46107, C46109, C46112, C227078) with `evsSource: NCI_CONCEPT_CODE`,
+      and SNOMED-CT 248153007 with `evsSource: SNOMED-CT_CODE`. Four have
+      `itemType: ValueMeaning`: three NCIt C20197 items and one `concept: "Male"`
+      with `evsSource` null. These are counts from the saved response, not a new live call.
+    reproduction: Count the ten items in response.body.matchResults[0].matches in the linked recording, retaining each itemType, concept, evsSource and permissibleValueName.
+    expected: >-
+      Does "a match to NCIt concepts" mean that value meanings are grounded in NCIt
+      concepts, or that vmMatch should return only NCIt concepts? If the latter,
+      explain or correct the recorded ValueMeaning items, SNOMED-CT match and uncoded match.
+    impact: An NCIt-only description would conceal the mixed item types and sources in the recorded response.
+    workaround: Keep the statement attributed and the recorded differences visible; do not rename match_value_meanings based on this statement alone.
+    acceptance: caDSR states the intended result types and concept-source semantics and explains the recorded items or confirms them as upstream defects.
+    on_change: >-
+      After caDSR answers, return a more precise description to the owner for any
+      specification or QUICKSTART change. If vmMatch should return only NCIt concepts,
+      report the ValueMeaning items, SNOMED-CT match and uncoded match as upstream defects;
+      they are not a reason to rename `match_value_meanings`.
 
   - id: cadsr-match-latency
     team: cadsr
