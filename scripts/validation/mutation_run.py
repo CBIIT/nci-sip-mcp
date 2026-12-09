@@ -266,6 +266,8 @@ def snapshot(root: Path):
             ignore=shutil.ignore_patterns(
                 ".git",
                 ".venv",
+                ".pdm-build",
+                ".hypothesis",
                 "__pycache__",
                 ".coverage*",
                 ".pytest_cache",
