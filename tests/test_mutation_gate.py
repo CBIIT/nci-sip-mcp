@@ -1138,12 +1138,15 @@ class MutationExecutionTest(unittest.TestCase):
         return driver, mutants
 
     def test_scheduler_exit_allows_worker_to_reap_its_separate_session_runner(self):
-        # Given cleanup gated on leader exit, program must let the worker finish
-        # before sweeping its group, without signaling an unrelated session.
+        # Given a TERM-ignoring nested runner, the worker needs its whole stop
+        # allowance after leader exit, including cancellation during publication.
         for during_publication in (False, True):
             with (
                 self.subTest(during_publication=during_publication),
                 tempfile.TemporaryDirectory() as temporary,
+                patch.object(runner, "STOP_SECONDS", 0.1),
+                patch.object(runner, "WORKER_CLEANUP_SECONDS", 3.5),
+                patch.object(runner, "OWNED_CLEANUP_SECONDS", 4),
             ):
                 root = Path(temporary)
                 scheduler = self.cleanup_scheduler(root, during_publication=during_publication)
@@ -1165,12 +1168,17 @@ class MutationExecutionTest(unittest.TestCase):
                         dict(os.environ),
                         20,
                         root / "scheduler.log",
+                        worker_cleanup=True,
                     )
                     release.join(timeout=10)
                     if during_publication:
                         self.assertTrue((root / "publishing").exists())
                     self.assertEqual(released, [True], (root / "scheduler.log").read_text())
                     self.assertEqual(status, 0)
+                    self.assertTrue(
+                        (root / "cleaned").exists(),
+                        "Worker cleanup was swept early\n" + (root / "scheduler.log").read_text(),
+                    )
                     self.assertTrue(
                         wait_until(
                             lambda root=root: (
@@ -1181,7 +1189,6 @@ class MutationExecutionTest(unittest.TestCase):
                         ),
                         "Nested session child survived scheduler group stop",
                     )
-                    self.assertTrue((root / "cleaned").exists(), "Worker cleanup was swept early")
                     self.assertIsNone(unrelated.poll())
                 finally:
                     (root / "release").touch()
@@ -1214,10 +1221,12 @@ class MutationExecutionTest(unittest.TestCase):
         worker = (
             "import signal, subprocess, sys; from pathlib import Path; "
             "from scripts.processes import exit_on_sigterm, stop, wait_until; "
+            "from scripts import processes; processes.STOP_SECONDS = 0.5; "
             f"root = Path({str(root)!r}); exit_on_sigterm()\n"
             + publication
             + "runner = subprocess.Popen([sys.executable, '-c', "
-            "\"import signal; print('ready', flush=True); signal.pause()\"], "
+            '"import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); '
+            "print('ready', flush=True); signal.pause()\"], "
             "stdout=subprocess.PIPE, text=True, start_new_session=True)\n"
             "try:\n"
             "    runner.stdout.readline()\n"
