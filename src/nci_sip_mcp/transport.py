@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from contextlib import suppress
+from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.request import parse_http_list
 
 from ncit_index.errors import (
@@ -17,10 +18,13 @@ from .audit import emit
 from .config import Settings
 from .context import Context
 from .errors import PlatformError
+from .http_listener import inherited_listener
 from .permissions import AuthorityResolver
 from .server import create_mcp
 
 if TYPE_CHECKING:
+    import socket
+
     from mcp.server.auth.provider import TokenVerifier
     from mcp.server.auth.settings import AuthSettings
     from starlette.applications import Starlette
@@ -37,6 +41,8 @@ SESSION_IDLE_TIMEOUT_SECONDS = 1800
 # Bound process-local session state; the capacity is unmeasured. Re-measure concurrent
 # session counts and per-session memory before changing it.
 MAX_HTTP_SESSIONS = 10_000
+# Both launch paths keep the application's JSON diagnostic configuration.
+UVICORN_LOG_CONFIG = None
 
 
 class HTTPBoundary:
@@ -198,16 +204,38 @@ def create_http_app(
     return app
 
 
+class _HTTPOptions(TypedDict):
+    host: str
+    port: int
+    access_log: bool
+    proxy_headers: bool
+    timeout_graceful_shutdown: int
+
+
+def _run_listener(app: Starlette, listener: socket.socket, options: _HTTPOptions) -> None:
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(app, log_config=UVICORN_LOG_CONFIG, **options))
+    with suppress(KeyboardInterrupt):
+        server.run(sockets=[listener])
+    if not server.started:
+        raise RuntimeError("HTTP server failed to start")
+
+
 def run_http(settings: Settings, context: Context) -> None:
     """One process owns its sessions; a supervisor can start independent replicas."""
     import uvicorn
 
-    uvicorn.run(
-        create_http_app(settings, context=context),
+    options = _HTTPOptions(
         host=settings.http_host,
         port=settings.http_port,
-        log_config=None,
         access_log=False,
         proxy_headers=False,
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
+    with inherited_listener(settings) as listener:
+        app = create_http_app(settings, context=context)
+        if listener is None:
+            uvicorn.run(app, log_config=UVICORN_LOG_CONFIG, **options)
+        else:
+            _run_listener(app, listener, options)

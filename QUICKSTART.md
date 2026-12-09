@@ -257,6 +257,7 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_TRANSPORT` | `stdio` | Serve over stdio or streamable-http; `serve --transport` overrides this setting |
 | `NCI_SIP_HTTP_HOST` | `127.0.0.1` | HTTP bind address; binding all interfaces does not relax the Host allow-list |
 | `NCI_SIP_HTTP_PORT` | `8000` | HTTP port, 1–65535; MCP endpoint is /mcp |
+| `NCI_SIP_HTTP_FD` | unset | Project-specific inherited TCP listener descriptor for a local HTTP launcher; see [listener handover](#local-listener-handover) |
 | `NCI_SIP_HTTP_SESSIONS` | `stateful` | stateful retains handshake-era sessions' implicit releases and needs process affinity; stateless and sessionless 2026-07-28 HTTP resolve per call without affinity |
 | `NCI_SIP_HTTP_AUTH_MODE` | `trusted-local` | The container image presets `required`, refusing HTTP startup without a complete approved integration; cannot serve stdio. Trusted local image use requires an explicit `trusted-local` opt-out and loopback-only publishing; see [container operation](docs/container.md) |
 | `NCI_SIP_HTTP_AUTH_FACTORY` | unset | In required mode, an installed `module:factory` returning SDK authentication and caller policy; see [governed HTTP](docs/governed-http.md) |
@@ -264,6 +265,27 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_HTTP_ALLOWED_HOSTS` | `127.0.0.1:*,localhost:*,[::1]:*` | Comma-separated permitted Host authorities, exact or wildcard port; add the public authority when using a proxy |
 | `NCI_SIP_HTTP_ALLOWED_ORIGINS` | `http://127.0.0.1:*,http://localhost:*,http://[::1]:*` | Permitted Origin authorities, exact or wildcard port; requests without Origin are allowed |
 | `NCI_SIP_HTTP_REQUIRE_INDEX` | `0` | Boolean switch, read as `0` or `1` only (anything else is a configuration error). Set to 1 when deployment supplies an index: readiness requires an active build compatible with the configured embedding model. With 0 an absent index permits live tools; an existing active build is still verified |
+
+### Local listener handover
+
+A local launcher on macOS or Linux may bind and listen once, retain that socket across server
+restarts, and pass its descriptor to each child using `pass_fds`. Set `NCI_SIP_HTTP_FD` to the
+inherited descriptor number and set `NCI_SIP_HTTP_HOST` and `NCI_SIP_HTTP_PORT` to its bound
+address. The child serves that listener and closes its copy when serving ends; the launcher
+keeps its copy until final shutdown. The setting applies to HTTP serving only; a CLI transport
+override is applied before checking that restriction. Other CLI commands do not take the socket.
+
+This is a project-specific interface, not the systemd or launchd activation protocol, and it
+does not pass descriptors into Docker containers. The launcher is trusted: the server cannot
+prove where a descriptor came from. Before serving any request, it rejects malformed or negative
+descriptor numbers, closed descriptors, non-sockets, non-TCP or non-IPv4/IPv6 sockets, sockets
+that are not already listening, and listeners whose bound address differs from the configured
+host and port. Hostnames are resolved in the listener's address family; the bound address must
+match a resolved address exactly, including the port. Host, Origin and authentication controls
+still apply. Takeover marks the descriptor non-inheritable so later child programs do not
+inherit it. Unset the variable for normal host/port binding.
+
+### Request identification
 
 `NCI_SIP_INSTALLATION_ID` is not a server setting of the table above: the server captures it
 once at start-up and sends it in the `User-Agent` of every platform request
