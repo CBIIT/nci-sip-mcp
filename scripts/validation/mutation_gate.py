@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from scripts.operator_files import write_json
 from scripts.processes import exit_on_sigterm
 from scripts.validation.mutation_run import (
     baseline,
+    context_tests,
     environment,
     program,
     run_domain,
@@ -31,10 +33,14 @@ from scripts.validation.mutation_source import (
     candidates,
     default_body_spans,
     digest,
+    eligible,
     scope,
 )
+from scripts.validation.mutation_test_report import parse_reasons, print_reports, write_catalogue
+from scripts.validation.mutation_test_scope import canonical_test, changed_tests
+from scripts.vocabulary import MUTATION_OUTCOMES as OUTCOMES
+from scripts.vocabulary import MUTATION_PASSING
 
-OUTCOMES = ("KILLED", "TIMEOUT", "SURVIVED", "NO_TESTS", "INFRA")
 DOMAINS = ("unit", "selftest", "fixture")
 
 
@@ -64,7 +70,13 @@ def execute_job(path: Path, index: int) -> None:
                 target.write_bytes(
                     original[: mutant.start] + mutant.after.encode() + original[mutant.end :]
                 )
-                result = measure(scratch, item["selected"], jobs["timeout"], mutated_file=target)
+                result = measure(
+                    scratch,
+                    item["selected"],
+                    jobs["timeout"],
+                    mutated_file=target,
+                    changed=set(jobs.get("changed_tests", [])),
+                )
             finally:
                 target.write_bytes(original)
                 if digest(target.read_bytes().hex()) != digest(original.hex()):
@@ -89,7 +101,20 @@ def measurement_confirms_fixture(domain: str, outcome: str) -> bool:
 
 
 def measure(
-    scratch: Path, selected: dict, timeout: float, *, mutated_file: Path | None = None
+    scratch: Path,
+    selected: dict,
+    timeout: float,
+    *,
+    mutated_file: Path | None = None,
+    changed: set[str] | None = None,
+) -> dict:
+    if changed:
+        return measure_changed(scratch, selected, timeout, changed, mutated_file)
+    return measure_selected(scratch, selected, timeout, mutated_file)
+
+
+def measure_selected(
+    scratch: Path, selected: dict, timeout: float, mutated_file: Path | None
 ) -> dict:
     if not selected:
         return {"outcome": "NO_TESTS", "domains": []}
@@ -109,6 +134,58 @@ def measure(
         last_survivor = result
     result = {**result, **last_survivor}
     return {**result, "confirmation": confirmation, "domains": timings}
+
+
+def changed_routes(selected: dict, changed: set[str]) -> dict[str, list[str]]:
+    return {
+        domain: owned
+        for domain, tests in selected.items()
+        if (owned := [node for node in tests if canonical_test(domain, node) in changed])
+    }
+
+
+def measure_changed(
+    scratch: Path,
+    selected: dict,
+    timeout: float,
+    changed: set[str],
+    mutated_file: Path | None,
+) -> dict:
+    timings, kills, first_kill, checks = [], {}, {}, {}
+    for domain, tests in changed_routes(selected, changed).items():
+        result, _ = run_domain(
+            scratch,
+            domain,
+            tests,
+            timeout,
+            mutated_file=mutated_file,
+            exhaustive=True,
+        )
+        timings.append({key: result[key] for key in ("domain", "outcome", "elapsed_seconds")})
+        checks[domain] = result
+        if result["outcome"] == "KILLED":
+            first_kill = first_kill or result
+            kills[domain] = result.get("kill_nodes", [])
+        elif result["outcome"] not in {"SURVIVED", "NO_TESTS"}:
+            return changed_terminal(result, first_kill, timings, kills, checks)
+    if first_kill:
+        return {**first_kill, "domains": timings, "test_kills": kills, "test_results": checks}
+    result = measure(scratch, selected, timeout, mutated_file=mutated_file)
+    return {
+        **result,
+        "domains": timings + result.get("domains", []),
+        "test_kills": {},
+        "test_results": checks,
+    }
+
+
+def changed_terminal(
+    result: dict, first_kill: dict, timings: list, kills: dict, checks: dict
+) -> dict:
+    # A completed native kill remains a kill after an optional later timeout. Infrastructure
+    # never becomes success, and every completed test trace remains in the evidence either way.
+    chosen = first_kill if result["outcome"] == "TIMEOUT" and first_kill else result
+    return {**chosen, "domains": timings, "test_kills": kills, "test_results": checks}
 
 
 def terminal_measurement(result: dict, domain: str, confirmation: str, timings: list[dict]) -> dict:
@@ -132,7 +209,58 @@ def collect(root: Path, selected: dict) -> tuple[list[Mutant], list[dict]]:
     return mutants, diagnostics
 
 
-def manifest_data(root: Path, mutants: list[Mutant], mapping: dict, timeout: float) -> dict:
+def file_has_changed_test(mapping: dict, file: str, changed: set[str]) -> bool:
+    for domain, files in mapping.items():
+        contexts = {context for values in files.get(file, {}).values() for context in values}
+        if any(canonical_test(domain, node) in changed for node in context_tests(contexts)):
+            return True
+    return False
+
+
+def covered_scope(mapping: dict, changed: set[str]) -> dict:
+    return {
+        file: None
+        for files in mapping.values()
+        for file in files
+        if eligible(file) and file_has_changed_test(mapping, file, changed)
+    }
+
+
+def covered_candidates(
+    root: Path, mapping: dict, changed: set[str]
+) -> tuple[list[Mutant], list[dict]]:
+    selected = covered_scope(mapping, changed)
+    mutants, diagnostics = collect(root, selected)
+    defaults = {file: default_body_spans((root / file).read_bytes()) for file in selected}
+    found = []
+    for mutant in mutants:
+        routes = mutant_routes(mapping, mutant, defaults)
+        if changed_routes(routes, changed):
+            found.append(mutant)
+    return found, diagnostics
+
+
+def collect_union(
+    root: Path,
+    selected: dict,
+    mapping: dict | None,
+    changed: set[str],
+) -> tuple[list[Mutant], list[dict]]:
+    mutants, diagnostics = collect(root, selected)
+    if not changed or mapping is None:
+        return mutants, diagnostics
+    covered, rejected = covered_candidates(root, mapping, changed)
+    union = {json.dumps(mutant.key(), sort_keys=True): mutant for mutant in mutants + covered}
+    return [union[key] for key in sorted(union)], diagnostics + rejected
+
+
+def manifest_data(
+    root: Path,
+    mutants: list[Mutant],
+    mapping: dict,
+    timeout: float,
+    changed: set[str] | frozenset[str] = frozenset(),
+) -> dict:
     sources = {
         file: (root / file).read_bytes().decode() for file in sorted({m.file for m in mutants})
     }
@@ -140,21 +268,26 @@ def manifest_data(root: Path, mutants: list[Mutant], mapping: dict, timeout: flo
     return {
         "root": str(root),
         "sources": sources,
-        "mutants": [
-            {
-                **{key: value for key, value in asdict(mutant).items() if key != "before"},
-                "selected": selection(
-                    mapping,
-                    mutant.file,
-                    mutant.line,
-                    mutant.end_line,
-                    fallback=defaults[mutant.file].get((mutant.start, mutant.end)),
-                ),
-            }
-            for mutant in mutants
-        ],
+        "mutants": [manifest_mutant(mutant, mapping, defaults) for mutant in mutants],
         "timeout": timeout,
+        **({"changed_tests": sorted(changed)} if changed else {}),
     }
+
+
+def mutant_routes(mapping: dict, mutant: Mutant, defaults: dict) -> dict:
+    return selection(
+        mapping,
+        mutant.file,
+        mutant.line,
+        mutant.end_line,
+        fallback=defaults[mutant.file].get((mutant.start, mutant.end)),
+    )
+
+
+def manifest_mutant(mutant: Mutant, mapping: dict, defaults: dict) -> dict:
+    record = asdict(mutant)
+    del record["before"]  # Controller workers slice the single shared source instead.
+    return {**record, "selected": mutant_routes(mapping, mutant, defaults)}
 
 
 def schedule(root: Path, mutants: list[Mutant], mapping: dict, args) -> list[dict]:
@@ -162,7 +295,9 @@ def schedule(root: Path, mutants: list[Mutant], mapping: dict, args) -> list[dic
     destination.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="run-", dir=destination)).resolve()
     print(json.dumps({"outcome": "EVIDENCE", "directory": str(work)}), file=sys.stderr, flush=True)
-    data = manifest_data(root, mutants, mapping, args.timeout)
+    data = manifest_data(
+        root, mutants, mapping, args.timeout, getattr(args, "changed_tests", frozenset())
+    )
     try:
         (work / "scheduler.log").touch()
         status = run_scheduler(root, work, data, args.workers)
@@ -324,7 +459,7 @@ def verdict(rows: list[dict], exemptions: list[dict]) -> int:
         matches = exemption_matches(key, exemptions)
         if row["outcome"] == "SURVIVED" and matches:
             row.update(outcome="ALLOWLISTED", reason=matches[0]["reason"])
-        failed |= row["outcome"] not in {"KILLED", "TIMEOUT", "ALLOWLISTED"}
+        failed |= row["outcome"] not in MUTATION_PASSING
         print(json.dumps(row))
     return int(failed)
 
@@ -371,27 +506,36 @@ def shard_catalogue(mutants: list[Mutant], args) -> list[Mutant]:
 
 def report_results(rows: list[dict], exemptions: list[dict], args, started: float) -> int:
     status = verdict(rows, exemptions)
-    if args.shard is not None:
-        costs = execution_costs(rows)
-        counts = Counter(row["outcome"] for row in rows)
-        kinds = Counter(row.get("kind") for row in rows if row["outcome"] == "KILLED")
-        print(
-            json.dumps(
-                {
-                    "outcome": "SUMMARY",
-                    **args.catalogue,
-                    "counts": dict(counts),
-                    "kill_kinds": {kind: kinds[kind] for kind in ("assertion", "error", "import")},
-                    "baseline_domains": args.baseline_domains,
-                    **costs,
-                    "elapsed_seconds": monotonic() - started,
-                },
-            )
+    if args.shard is None and getattr(args, "changed_tests", None):
+        status |= int(
+            print_reports(args.changed_tests, rows, os.environ.get("MUTATION_TEST_REASONS", ""))
         )
-        if "cost_error" in costs:
-            print(json.dumps({"outcome": "INFRA", "message": costs["cost_error"]}))
-            return 2
+    if args.shard is not None and print_summary(rows, args, started):
+        return 2
     return status
+
+
+def print_summary(rows: list[dict], args, started: float) -> bool:
+    costs = execution_costs(rows)
+    counts = Counter(row["outcome"] for row in rows)
+    kinds = Counter(row.get("kind") for row in rows if row["outcome"] == "KILLED")
+    print(
+        json.dumps(
+            {
+                "outcome": "SUMMARY",
+                **args.catalogue,
+                "counts": dict(counts),
+                "kill_kinds": {kind: kinds[kind] for kind in ("assertion", "error", "import")},
+                "baseline_domains": args.baseline_domains,
+                **costs,
+                "elapsed_seconds": monotonic() - started,
+            }
+        )
+    )
+    if "cost_error" in costs:
+        print(json.dumps({"outcome": "INFRA", "message": costs["cost_error"]}))
+        return True
+    return False
 
 
 def execution_costs(rows: list[dict]) -> dict:
@@ -437,6 +581,7 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--shard", type=shard_argument, metavar="K/N")
     parser.add_argument("--coverage-dir", type=Path)
+    parser.add_argument("--catalogue-output", type=Path)
     parser.add_argument(
         "--catalogue-only", action="store_true", help="Count sites without baselines or mutants"
     )
@@ -453,20 +598,11 @@ def main(argv: list[str] | None = None) -> int:
     exit_on_sigterm()
     exemptions = []
     try:
-        mapping = imported_coverage(root, args.coverage_dir)
-        exemptions = allowlist(root, root / args.allowlist)
-        mutants, diagnostics = collect(root, scope(root, args.paths, args.base, args.head))
-        for row in diagnostics:
-            print(json.dumps(row), file=sys.stderr if args.catalogue_only else sys.stdout)
+        mutants, mapping, exemptions = prepare_catalogue(root, args)
         mutants = shard_catalogue(mutants, args)
-        if not mutants:
-            print(json.dumps({"outcome": "EMPTY", "mutants": 0, **args.catalogue}))
-            return 0
-        if args.catalogue_only:
-            print(json.dumps({"outcome": "CATALOGUE", "mutants": len(mutants), **args.catalogue}))
-            return 0
+        if (result := catalogue_response(mutants, mapping, args)) is not None:
+            return result
         random.Random(args.seed).shuffle(mutants)  # noqa: S311 - reproducible scheduling
-        args.baseline_domains = []
         mapping = resolve_coverage(root, mapping, args)
         return report_results(schedule(root, mutants, mapping, args), exemptions, args, started)
     except SchedulerError as error:
@@ -487,6 +623,75 @@ def infra_record(error: Exception) -> dict:
         "type": type(error).__name__,
         **({"filename": filename} if filename is not None else {}),
     }
+
+
+def prepare_catalogue(root: Path, args) -> tuple[list[Mutant], dict | None, list[dict]]:
+    mapping = imported_coverage(root, args.coverage_dir)
+    exemptions = allowlist(root, root / args.allowlist)
+    args.changed_tests = changed_tests(root, args.base, args.head) if not args.paths else set()
+    validate_reason_scope(args.changed_tests)
+    args.baseline_domains = []
+    mapping = test_coverage(root, mapping, args)
+    mutants, diagnostics = collect_union(
+        root,
+        scope(root, args.paths, args.base, args.head),
+        mapping,
+        args.changed_tests,
+    )
+    for row in diagnostics:
+        print(json.dumps(row), file=sys.stderr if args.catalogue_only else sys.stdout)
+    freeze_catalogue(root, mutants, mapping, args)
+    return mutants, mapping, exemptions
+
+
+def validate_reason_scope(changed: set[str]) -> None:
+    reasons = parse_reasons(os.environ.get("MUTATION_TEST_REASONS", ""))
+    if set(reasons) - changed:
+        raise ValueError("A mutation-test reason does not name an added or changed test")
+
+
+def test_coverage(root: Path, mapping: dict | None, args) -> dict | None:
+    if args.changed_tests and not args.catalogue_only:
+        return resolve_coverage(root, mapping, args)
+    return mapping
+
+
+def freeze_catalogue(root: Path, mutants: list[Mutant], mapping: dict | None, args) -> None:
+    if not args.catalogue_output:
+        return
+    if args.changed_tests and mapping is None:
+        raise ValueError("Resolve changed-test coverage before freezing its catalogue")
+    write_catalogue(root, args.catalogue_output, args.changed_tests, mutants)
+
+
+def catalogue_response(mutants: list[Mutant], mapping: dict | None, args) -> int | None:
+    if mutants and not args.catalogue_only:
+        return None
+    print(
+        json.dumps(
+            {
+                "outcome": "CATALOGUE" if mutants or args.changed_tests else "EMPTY",
+                "mutants": len(mutants),
+                **args.catalogue,
+                **test_catalogue_fields(args, mapping),
+            }
+        )
+    )
+    return 0 if mutants else empty_test_response(args)
+
+
+def empty_test_response(args) -> int:
+    if args.changed_tests and not args.catalogue_only and args.shard is None:
+        return int(
+            print_reports(args.changed_tests, [], os.environ.get("MUTATION_TEST_REASONS", ""))
+        )
+    return 0
+
+
+def test_catalogue_fields(args, mapping: dict | None) -> dict:
+    if not args.changed_tests:
+        return {}
+    return {"tests": len(args.changed_tests), "coverage_required": mapping is None}
 
 
 def imported_coverage(root: Path, directory: Path | None) -> dict | None:

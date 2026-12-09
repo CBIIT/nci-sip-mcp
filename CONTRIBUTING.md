@@ -71,16 +71,45 @@ monitor `before` → `sha`; schedules recheck the latest commit; standalone disp
 `base_sha` and use the dispatched commit as head. Only main-push CI permits the parent
 `mutation` job's intentional skip; PR and branch-dispatch CI require success.
 
-A catalogue-only preflight checks allowlist freshness first. An empty catalogue skips every
-baseline and mutant shard; an always-running final verdict validates the successful catalogue,
-zero count and both skipped execution jobs before reporting `EMPTY`. Nonempty catalogues use
-fresh sharded coverage and 32 fail-independent mutant jobs (`--shard 1/32` through `32/32`,
-each with `-n 2 --coverage-dir ...` and the existing 300-minute timeout). The final verdict
-requires catalogue, baseline and mutant success; missing, malformed, failed, cancelled or
-unexpectedly skipped evidence fails closed. The summary and unique per-shard artifacts expose
-survivors, missing tests, infrastructure errors, counts and timings. Wall time depends on the
-catalogue size, selected tests and runner availability; current timing evidence belongs in the
-pull request, not a runtime promise.
+A catalogue-only preflight checks allowlist freshness and counts production mutants and changed
+tests without running coverage. Only zero production mutants **and** zero changed tests skip
+execution. Otherwise the same 13 baseline shards supply complete same-run coverage to a new
+resolved catalogue; coverage is never recomputed by the resolver or mutant jobs. The resolver
+unions production-change sites with sites exercised by changed tests before partitioning, freezes
+the exact tree identity, full-repository test node IDs and stable mutant keys, and exports the
+resolved count. A positive resolved count starts the same 32 fail-independent mutant jobs
+(`--shard 1/32` through `32/32`, each with `-n 2 --coverage-dir ...` and the existing
+300-minute timeout). A tests-only diff with zero resolved mutants still needs a per-test report;
+it is not `EMPTY` assurance.
+
+The always-running final job downloads the frozen catalogue and all native result artifacts into
+separate per-artifact directories: same-named `mutation.jsonl` files must never overwrite one
+another. `pdm run python -m scripts.validation.mutation_test_report --base <base-sha>
+--head <head-sha> --catalogue <catalogue.json> --results <artifact-directory>` recomputes changed
+tests from the trusted Git refs and rejects dropped or fabricated catalogue test identities.
+It also checks the current tree identity, every expected mutant key exactly once and restored
+sources, then emits `TEST_REPORT` for every changed test. It runs even when
+mutant jobs fail, provided the catalogue and coverage producers succeeded, and retains its JSONL
+on failure. Credit comes only from observed assertion kills, not coverage, `ALLOWLISTED` or
+`TIMEOUT`. A zero-kill test fails unless a reviewer explicitly supplies an exact-value configuration
+or documentation-consistency reason. Put one JSON block in the PR body (or optional `test_reasons`
+input for CI/monitor branch dispatch):
+
+```text
+<!-- mutation-test-reasons
+{"tests/foo.py::Class::test":"configuration: exact properties of the published workflow"}
+-->
+```
+
+The other permitted prefix is `documentation-consistency:` followed by the protected contract.
+Malformed, duplicate or unrelated reasons are rejected; there are no automatic exemptions.
+These reasons do not alter the native mutation policy, allowlist or timeout classification.
+The final producer verdict requires preflight, baseline, resolver and report success, plus mutant
+success for positive resolved counts (skipped mutants for zero). True zero work requires skipped
+baseline, resolver, mutants and report before `EMPTY`; missing, malformed, failed, cancelled or
+unexpectedly skipped evidence fails closed. Summaries and unique artifacts expose survivors,
+missing tests, infrastructure errors, counts and timings. Wall time depends on catalogue size,
+selected tests and runner availability; timing evidence belongs in the PR, not a runtime promise.
 
 Do not run a second full catalogue locally. Fix survivors or record reviewed equivalence in the
 allowlist. Resolve `NO_TESTS` at the owning test interface or remove verified dead code; never
@@ -540,10 +569,14 @@ never counts as a kill or verified scratch restoration. Retained runs are never 
 Each mutation shard uploads its JSON lines and any scheduler directory on success or failure as
 `mutation-results-<head-sha>-<zero-based-shard-index>` for 30 days. Use these artifacts to diagnose specific failures; they do
 not contain every runner phase. Its successful baseline fragments are separate one-day
-`mutation-coverage-<domain>-<shard>` artifacts, consumed only within that monitor run. An `EMPTY`
-diff creates no scheduler directory or baseline fragments. `--catalogue-only` prints the candidate
-count on stdout as `CATALOGUE` (or `EMPTY` for no candidates) without any baseline or mutant
-execution; its site diagnostics go to stderr. Ordinary mutation mode keeps its diagnostic stream.
+`mutation-coverage-<domain>-<shard>` artifacts, consumed only within that monitor run. The resolved
+`mutation-catalogue-<head-sha>` and aggregate `mutation-test-report-<head-sha>` artifacts last
+30 days. True `EMPTY` work creates no scheduler directory or baseline fragments.
+`--catalogue-only` prints candidate counts and, when tests changed, their count and
+`coverage_required` on stdout as `CATALOGUE` (or `EMPTY` for no candidates and no changed tests).
+It executes no baseline or mutant; `--coverage-dir` resolves changed-test sites from the supplied
+complete coverage, and `--catalogue-output` freezes that resolved catalogue. Site diagnostics go
+to stderr. Ordinary mutation mode keeps its diagnostic stream.
 
 ## Coverage badges
 
@@ -827,10 +860,11 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
-| `mutation-monitor/catalogue` | ci/mutation calls the same read-only workflow on pull requests and branch dispatches, including catalogue counts and empty-work skips. |
+| `mutation-monitor/catalogue` | ci/mutation calls the same read-only preflight on pull requests and branch dispatches; only zero production mutants and zero changed tests skip execution. |
 | `mutation-monitor/baseline` | ci/mutation runs the same 4 unit, 8 self-test and 1 fixture baseline shards before merge, importing only complete same-run evidence. |
+| `mutation-monitor/resolved` | ci/mutation resolves the same catalogue from all 13 same-run baseline fragments before merge, without recomputing coverage. |
 | `mutation-monitor/mutation` | ci/mutation runs the same 32 fail-independent mutant shards before merge; standalone main and scheduled runs remain monitoring twins. |
-| `mutation-monitor/verdict` | ci/mutation requires the same fail-closed verdict before merge: empty catalogues skip all execution, otherwise every producer must succeed. |
+| `mutation-monitor/verdict` | ci/mutation requires the same per-test report and fail-closed producer verdict before merge; tests-only zero resolved mutants never certify EMPTY. |
 | `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
