@@ -91,7 +91,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
     try:
-        config.stash[TARGET] = Target.from_env()
+        config.stash[TARGET] = Target.from_env(workers=config.getoption("numprocesses", None))
     except ValueError as error:
         raise pytest.UsageError(str(error)) from error
     if config.stash[TARGET].url and config.getoption("numprocesses", None):
@@ -266,11 +266,10 @@ def prepared(
     ) | {INDEX_CODES_VARIABLE: str(codes)}
     if upstream:
         upstream.reset()
-    # Fixture custom commands keep their shell semantics; live uses only harness-owned argv.
-    command = target.prepare_command(index_set(manifest)) if target.environment else target.prepare
-    ran = subprocess.run(  # noqa: S603 - fixture commands are explicit; live argv is validated.
-        command,
-        shell=target.environment is None,
+    # Live preparation refuses at startup; fixture custom commands retain shell semantics.
+    ran = subprocess.run(  # noqa: S602 - fixture commands are explicitly operator-supplied.
+        target.prepare,
+        shell=True,
         env=environment,
         check=False,
         capture_output=True,

@@ -734,7 +734,6 @@ def pytest_sessionfinish(session):
         (NODE, "--deselect=" + NODE),
         (NODE, NODE),
         (NODE, "tests/test_evs.py"),
-        (NODE, "-n", "2"),
         pytest.param((NODE, "--controlled-run-dir="), id="empty-run-directory"),
         pytest.param((NODE, "--setup-only"), id="setup-only"),
         pytest.param((NODE, "--setup-plan"), id="setup-plan"),
