@@ -577,6 +577,12 @@ request log, and `stories.py` renders the domain-readable story of every test fr
 `fixtures/` holds the fixtures ([fixtures/README.md](fixtures/README.md)), `tests/` the suite,
 `selftests/` the tests of the harness itself.
 
+The remote self-tests retain their compliant HTTP listener and no-hook fixture listener in
+the parent fixture. A private local control socket gives the parent each restart's settings;
+it reaps the old child and passes the retained HTTP descriptor to the replacement. Fixture
+children inherit only their fixture descriptor. Final cleanup reaps children and closes the
+parent listeners; no PID discovery, released port reservation or sleep polling is involved.
+
 The endpoint-negative self-tests use `selftests/conftest.py`'s `unreachable_port`: bind without
 listening → run the check while the socket remains open → close on success or failure.
 No-fresh-traffic probes reserve the stub's upstream target and use a separate real fixture

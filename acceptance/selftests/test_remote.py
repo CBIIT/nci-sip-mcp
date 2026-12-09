@@ -25,13 +25,12 @@ from types import SimpleNamespace
 
 import anyio
 import pytest
-from restart_stub import stop
+from restart_stub import running_stub
 
 from conftest import LICENCE_KEY, STAND_IN, unreachable_port
 from nci_sip_acceptance import client, environments
 from nci_sip_acceptance import remote as remote_module
 from nci_sip_acceptance.client import Target, open_remote_session, wait_for_endpoint
-from nci_sip_acceptance.denied_surfaces import DeniedSurfaces
 from nci_sip_acceptance.fixture_server import FixtureServer, FixtureSet
 from nci_sip_acceptance.owned_process import stop_child
 from nci_sip_acceptance.remote import StateHook, announcement, probe
@@ -74,8 +73,27 @@ def test_echo_token(tools):
 """
 
 
+# Only the copied-suite self-test plugin adopts this explicitly passed descriptor.
+INHERITED_FIXTURE = """
+import os
+import socket
+from nci_sip_acceptance import fixture_server
+
+_listener = socket.socket(fileno=int(os.environ["SELFTEST_FIXTURE_FD"]))
+_listener.set_inheritable(False)
+_original_fixture_server = fixture_server.FixtureServer
+
+class InheritedFixtureServer(_original_fixture_server):
+    def __init__(self, fixtures, address=("127.0.0.1", 0)):
+        listener = _listener if address == _listener.getsockname() else None
+        super().__init__(fixtures, address, listener=listener)
+
+fixture_server.FixtureServer = InheritedFixtureServer
+"""
+
+
 def free_port() -> int:
-    """Remaining fixture-target/rebind reservations are tracked by #834."""
+    """Remaining independent probe reservations are tracked by #832."""
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         return taken.getsockname()[1]
@@ -90,6 +108,17 @@ class Stub:
     environment: dict[str, str]
     credentials: Path
     record: Path
+    fixture_listener: socket.socket | None = None
+
+
+@contextmanager
+def fixture_target(unreachable: bool) -> Iterator[tuple[int, socket.socket | None]]:
+    if unreachable:
+        with unreachable_port() as port:
+            yield port, None
+    else:
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            yield listener.getsockname()[1], listener
 
 
 @pytest.fixture
@@ -100,12 +129,10 @@ def stub(tmp_path_factory, request):
     without listening; other tests start a real fixture listener there."""
 
     directory = tmp_path_factory.mktemp("stub")
-    target = (
-        unreachable_port()
-        if getattr(request, "param", None) == "unreachable"
-        else nullcontext(free_port())
-    )
-    with target as fixture_port:
+    with fixture_target(getattr(request, "param", None) == "unreachable") as (
+        fixture_port,
+        fixture_listener,
+    ):
         environment = {
             "NCI_SIP_EVS_BASE_URL": f"http://127.0.0.1:{fixture_port}/evs",
             "COMPLIANT_SERVER_PORT": "0",
@@ -116,21 +143,11 @@ def stub(tmp_path_factory, request):
             "RESTART_PID_FILE": str(directory / "server.pid"),
             "RESTART_RECORD": str(directory / "restarts.log"),
         }
-        try:
-            launch = subprocess.run(  # noqa: S603
-                [sys.executable, str(RESTART_STUB)],
-                env=os.environ | environment,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            assert launch.stdout, "The compliant server did not announce its bound endpoint"
-            endpoint = json.loads(launch.stdout)
+        with running_stub(environment) as endpoint:
             assert endpoint["event"] == "compliant_server_bound"
             assert endpoint["host"] == "127.0.0.1"
             port = endpoint["port"]
             assert isinstance(port, int) and 1 <= port <= MAX_TCP_PORT
-            # A stable restart endpoint and the fixture target remain #834's scope.
             environment["COMPLIANT_SERVER_PORT"] = str(port)
             started = Stub(
                 f"http://127.0.0.1:{port}/mcp",
@@ -138,11 +155,10 @@ def stub(tmp_path_factory, request):
                 environment,
                 directory / "credentials.log",
                 directory / "restarts.log",
+                fixture_listener,
             )
             assert wait_for_endpoint(started.url, CREDENTIAL, 60) is None
             yield started
-        finally:
-            stop(Path(environment["RESTART_PID_FILE"]))
 
 
 @pytest.fixture
@@ -162,6 +178,16 @@ def remote(compliant, monkeypatch, stub):
     for name, value in stub.environment.items():
         monkeypatch.setenv(name, value)
     (compliant.path / "tests" / "test_echo.py").write_text(ECHO, encoding="utf-8")
+    if stub.fixture_listener is not None:
+        plugin = compliant.path / f"{STAND_IN}.py"
+        plugin.write_text(plugin.read_text() + INHERITED_FIXTURE, encoding="utf-8")
+        monkeypatch.setenv("SELFTEST_FIXTURE_FD", str(stub.fixture_listener.fileno()))
+        popen = compliant.popen
+
+        def inherited_popen(*arguments, **options):
+            return popen(*arguments, **options, pass_fds=(stub.fixture_listener.fileno(),))
+
+        monkeypatch.setattr(compliant, "popen", inherited_popen)
 
     def run(*arguments):
         # Our real restart hook gives the stub the child's bound URL; synthetic hooks do not.
@@ -246,18 +272,9 @@ def test_no_hook_fixture_target_is_owned_before_the_harness_child_starts(remote,
     assert outcomes_of(report) == {TOOLS_LIST.partition("::")[2]: "passed"}
 
 
-def test_initial_stub_owns_its_endpoint_when_another_listener_takes_the_reserved_port(
-    request, monkeypatch
-):
-    # Another listener can take any address returned by the released reservation helper.
-    with DeniedSurfaces() as refused:
-        port = int(refused.rpartition(":")[2])
-        monkeypatch.setattr(sys.modules[__name__], "free_port", lambda: port)
-        started = request.getfixturevalue("stub")
-
-        assert started.url != f"{refused}/mcp"
-        with open_remote_session(started.url, CREDENTIAL) as session:
-            assert "get_concept" in {tool.name for tool in session.list_tools().tools}
+def test_initial_stub_answers_authenticated_mcp_on_its_owned_endpoint(stub):
+    with open_remote_session(stub.url, CREDENTIAL) as session:
+        assert "get_concept" in {tool.name for tool in session.list_tools().tools}
 
 
 def test_failed_initial_start_removes_its_process_record(tmp_path):
@@ -269,17 +286,12 @@ def test_failed_initial_start_removes_its_process_record(tmp_path):
     # The child exits during configuration, before it can announce or serve an endpoint.
     environment.pop("NCI_SIP_EVS_BASE_URL", None)
     environment.pop("RESTART_RECORD", None)
-    result = subprocess.run(  # noqa: S603 - own interpreter and test helper
-        [sys.executable, str(RESTART_STUB)],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=15,
-    )
+    with (
+        pytest.raises(RuntimeError, match="exited before announcing its endpoint"),
+        running_stub(environment),
+    ):
+        pytest.fail("The invalid child must not start")
 
-    assert result.returncode != 0
-    assert "exited before announcing its endpoint" in result.stderr
     assert not pid_file.exists()
 
 
@@ -713,7 +725,7 @@ def test_a_remote_process_has_no_standard_error_or_data_directory_to_read():
 
 
 def test_the_fixture_server_listens_where_it_is_told(stub):
-    with FixtureServer(FixtureSet({}, {}), ("127.0.0.1", stub.fixture_port)) as server:
+    with FixtureServer(FixtureSet({}, {}), listener=stub.fixture_listener) as server:
         assert server.url == f"http://127.0.0.1:{stub.fixture_port}"
     with FixtureServer(FixtureSet({}, {}), ("0.0.0.0", 0)) as anywhere:  # noqa: S104
         assert anywhere.url.startswith("http://127.0.0.1:")
@@ -763,7 +775,7 @@ def test_the_operator_is_told_the_urls_the_server_reaches_the_fixture_server_by(
 
 
 def test_a_server_that_asks_the_fixture_server_passes_the_probe_and_leaves_its_log_clean(stub):
-    with FixtureServer(FixtureSet({}, {}), ("127.0.0.1", stub.fixture_port)) as upstream:
+    with FixtureServer(FixtureSet({}, {}), listener=stub.fixture_listener) as upstream:
         probe(stub.url, CREDENTIAL, upstream, PINNED)
 
         assert upstream.log() == []
