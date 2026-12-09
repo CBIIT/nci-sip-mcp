@@ -161,6 +161,16 @@ def test_a_failed_start_outside_a_scope_still_reaps_the_child(tmp_path, monkeypa
     assert launched[0][1].poll() is not None
 
 
+def test_a_health_refusal_is_reported_and_the_child_is_reaped(tmp_path, monkeypatch):
+    """A reachable listener does not make an HTTP refusal a successful startup."""
+    script = SERVES_HEALTH.replace("self.send_response(200)", "self.send_response(503)")
+    launched = stand_in_children(monkeypatch, script)
+    with owned(tmp_path) as server:
+        with pytest.raises(RuntimeError, match="health endpoint returned HTTP 503"):
+            server.start({})
+        assert launched[0][1].poll() is not None
+
+
 def test_the_advertised_endpoint_is_owned_before_the_child_starts(tmp_path):
     """Given the advertised URL, another process cannot claim its address before start."""
     with owned(tmp_path) as server, socket.socket() as contender:
