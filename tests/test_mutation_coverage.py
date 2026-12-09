@@ -1,5 +1,6 @@
 """Shared CI baselines retain local routes and reject unusable inputs at the CLI."""
 
+import ast
 import json
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from scripts.validation.mutation_coverage import SHARDS, export, identity, load
 from scripts.validation.mutation_gate import schedule
 from scripts.validation.mutation_run import baseline, environment, run_domain, selection
 from scripts.validation.mutation_source import candidates
+from scripts.validation.mutation_test_scope import changed_tests
 
 from test_mutation_gate import ROOT, cli, project
 
@@ -196,6 +198,54 @@ def ordinary_coverage_run(root, command, destination=None):
     )
 
 
+class NestedSchedulerCoverageTest(unittest.TestCase):
+    def test_nested_scheduler_records_original_worker_source_under_the_outer_call(self):
+        # Given a baseline test running a nested mutation controller, its original worker
+        # source belongs to that outer call; scratch-mutated subject code belongs to no baseline.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer():\n    return True\n")
+            (root / "tests/test_nested.py").write_text(
+                "from pathlib import Path\nfrom types import SimpleNamespace\n"
+                "from scripts.validation.mutation_gate import schedule\n"
+                "from scripts.validation.mutation_source import candidates\n"
+                "def test_nested():\n"
+                "    root = Path(__file__).parents[1]\n"
+                "    mutants, _ = candidates(\n"
+                "        'src/example.py', (root / 'src/example.py').read_bytes())\n"
+                "    node = 'tests/test_example.py::test_value'\n"
+                "    mapping = {'unit': {'src/example.py': {2: [node + '|run']}}}\n"
+                "    args = SimpleNamespace(timeout=20, workers=1, changed_tests={node})\n"
+                "    rows = schedule(root, mutants[:1], mapping, args)\n"
+                "    assert rows[0]['outcome'] == 'KILLED'\n"
+                "    assert rows[0]['test_kills'] == {'unit': [node]}\n"
+            )
+            config = root / ".coveragerc"
+            config.write_text(
+                "[run]\nbranch = True\npatch = subprocess\n"
+                "context = ${MUTATION_COVERAGE_CONTEXT-}\n"
+                f"data_file = {root / '.coverage'}\n"
+                f"source =\n    {ROOT / 'scripts'}\n    {root / 'src'}\n"
+            )
+            result = produce(root, config, "tests/test_nested.py")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            data = CoverageData(basename=str(root / ".coverage"))
+            data.read()
+            source = ROOT / "scripts/validation/mutation_gate.py"
+            worker_line = next(
+                node.lineno
+                for node in ast.walk(ast.parse(source.read_text()))
+                if isinstance(node, ast.keyword) and node.arg == "changed"
+            )
+            self.assertEqual(
+                data.contexts_by_lineno(str(source)).get(worker_line, []),
+                [
+                    "tests/test_nested.py::test_nested|run",
+                ],
+            )
+            self.assertFalse(any("mutation-" in name for name in data.measured_files()))
+
+
 class OrdinaryCoverageTest(unittest.TestCase):
     def test_ordinary_commands_keep_combined_child_data_in_owned_scratch(self):
         for command, domain in (("test", "unit"), ("acceptance-selftest", "harness")):
@@ -352,6 +402,103 @@ def scope_domain_mapping(changed_domain):
         line = "2" if domain == changed_domain else "6"
         mapping[domain] = {"src/example.py": {line: [f"{node}{suffix}|run" for suffix in suffixes]}}
     return mapping
+
+
+class ChangedTestIdentityTest(unittest.TestCase):
+    def test_definitions_and_shared_setup_select_only_their_owning_test_identities(self):
+        # Changed identities are a Git/AST contract independent of coverage: a class setup
+        # selects that class, while a shared helper selects the surviving module tests.
+        before = (
+            "import unittest\ndef test_global():\n    assert True\n"
+            "class A(unittest.TestCase):\n    def setUp(self):\n        self.expected = 1\n"
+            "    def test_one(self):\n        assert self.expected == 1\n"
+            "class B(unittest.TestCase):\n    def test_two(self):\n        assert True\n"
+            "class Support:\n    value = 1\n"
+        )
+        all_nodes = {"test_global", "A::test_one", "B::test_two"}
+        cases = (
+            ("tests/fixtures/document.yaml", "items:\n  - before\n", "items:\n  - after\n", set()),
+            (
+                "tests/test_identity.py",
+                before,
+                before.replace("assert self.expected == 1", "assert self.expected == 2"),
+                {"A::test_one"},
+            ),
+            (
+                "tests/test_identity.py",
+                before,
+                before.replace("self.expected = 1", "self.expected = 2"),
+                {"A::test_one"},
+            ),
+            ("tests/test_identity.py", before, before.replace("value = 1", "value = 2"), all_nodes),
+        )
+        for file, original, updated, expected in cases:
+            with (
+                self.subTest(file=file, expected=expected),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory).resolve()
+                scope_project(root)
+                target = root / file
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(original)
+                base = scope_commit(root)
+                target.write_text(updated)
+                head = scope_commit(root)
+                self.assertEqual(
+                    changed_tests(root, base, head), {f"{file}::{node}" for node in expected}
+                )
+
+    def test_only_safe_new_bindings_are_isolated_from_surviving_tests(self):
+        # A new helper default or binding may execute or shadow a prior name. Only the
+        # documented literal/known-name/explicit-import additions can be isolated.
+        before = "def test_one():\n    assert len([1]) == 1\ndef test_two():\n    assert True\n"
+        cases = (
+            ("VALUE = 1\n", False),
+            ("VALUE = make_value()\n", True),
+            ("make_value()\n", True),
+            ("def helper(value=True):\n    return value\n", False),
+            ("VALUE = True\ndef helper(value=VALUE):\n    return value\n", False),
+            ("def helper(*, required):\n    return required\n", False),
+            ("def helper(value=UNKNOWN):\n    return value\n", True),
+            ("def helper(value=make_value()):\n    return value\n", True),
+            ("def len(value):\n    return 0\n", True),
+            ("def pytest_runtest_setup(item):\n    item.marked = True\n", True),
+            ("class Helper:\n    value = 1\n", True),
+        )
+        for addition, shared in cases:
+            with self.subTest(addition=addition), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                scope_project(root)
+                target = root / "tests/test_bindings.py"
+                target.write_text(before)
+                base = scope_commit(root)
+                target.write_text(addition + before)
+                head = scope_commit(root)
+                expected = (
+                    {"tests/test_bindings.py::test_one", "tests/test_bindings.py::test_two"}
+                    if shared
+                    else set()
+                )
+                self.assertEqual(changed_tests(root, base, head), expected)
+
+    def test_wildcard_exports_cannot_make_a_shadowing_binding_isolated(self):
+        # A wildcard import can supply the name a new literal replaces. The unchanged
+        # assertion still depends on that module binding and must enter the changed cohort.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            scope_project(root)
+            target = root / "tests/test_wildcard.py"
+            before = "from math import *\ndef test_value():\n    assert tau > 0\n"
+            target.write_text(before)
+            base = scope_commit(root)
+            target.write_text(
+                "from math import *\ntau = -1\ndef test_value():\n    assert tau > 0\n"
+            )
+            head = scope_commit(root)
+            self.assertEqual(
+                changed_tests(root, base, head), {"tests/test_wildcard.py::test_value"}
+            )
 
 
 class ChangedTestCatalogueTest(unittest.TestCase):
