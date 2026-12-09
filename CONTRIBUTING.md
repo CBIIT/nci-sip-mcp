@@ -436,8 +436,10 @@ On pull requests, `scripts/ci_images.py` skips an image job only when every chan
 is a known noninput for that image. Unknown paths, an empty or unavailable diff, and all
 pushes to `main` select both image jobs. The event's full base/head change set includes
 deleted paths and both sides of renames; changes confined to `tests/` can avoid both image
-builds. Acceptance self-tests are packaged in Admin, and public documentation and checked
-source links feed the companion site. The root README also feeds server wheel metadata.
+builds, as can changes confined to the tracked `.github/pull_request_template.md`.
+Other lower-case lookalikes remain unknown inputs. Acceptance self-tests are packaged in Admin,
+and public documentation and checked source links feed the companion site. The root README
+also feeds server wheel metadata.
 Other CI gates are unchanged.
 
 ### Mutation gate

@@ -258,6 +258,16 @@ class ImageSelectionTest(unittest.TestCase):
                 head = self.commit(path)
                 self.assert_selection(base, head, image, companions)
 
+    def test_tracked_pull_request_template_skips_images_but_a_lookalike_does_not(self):
+        for path, selected in (
+            (".github/pull_request_template.md", "false"),
+            (".github/pull_request_template.py", "true"),
+        ):
+            with self.subTest(path=path):
+                base = self.git("rev-parse", "HEAD")
+                head = self.commit(path)
+                self.assert_selection(base, head, selected, selected)
+
     def test_whole_event_range_not_only_last_commit_selects_inputs(self):
         base = self.git("rev-parse", "HEAD")
         self.commit("new_runtime/input.bin")
