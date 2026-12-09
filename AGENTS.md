@@ -182,9 +182,13 @@ updates that file in the same pull request, written with `pdm run acceptance-exp
 a fresh report, and `pdm run acceptance-status` updates the functional-status tables that follow from it; the
 diff of `expected/fixture.json` is what the review reads. A base `passed` outcome that regresses or
 is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`.
-The `Acceptance (live)` workflow runs the
-suite against the live services by hand and every Monday; its outcomes are not ratcheted, but
-the weekly run fails when a test that passes on the fixtures fails live (upstream drift).
+The `Acceptance (live)` workflow is configured for serial EVS/protocol cases in the `evs-only`
+environment, without live preparation, by hand and every Monday. Index-dependent live cases
+are NOT RUN; caDSR, cross-domain and workflow cases are not selected and remain fixture evidence.
+The separate anonymous Shared SI query-contract step still runs. Live outcomes are not ratcheted,
+but the weekly run fails when a selected fixture-passing case fails live (upstream drift).
+Its job timeout is checked against the recorded serial branch-dispatch duration before merge;
+the fixture step and workflow permissions are unchanged.
 The `Local run` workflow (`local-run.yml`) walks the documented setup on `macos-latest` and
 `ubuntu-24.04`: every `run:` line is copied from the document that tells a developer to run it,
 and `tests/test_local_run_workflow.py` lists the few CI-only lines with their reasons. Change a

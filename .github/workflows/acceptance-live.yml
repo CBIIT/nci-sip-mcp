@@ -63,20 +63,20 @@ jobs:
             exit 1
           fi
           pdm run python -m nci_sip_acceptance.report acceptance/fixture.json --check-complete fixture
-      # Credentials reach only this step, then the preparation command and server processes in
-      # live mode. The harness removes inherited NCI_SIP_* settings before adding its own settings.
+      # Only the EVS credential reaches the serial live server; caDSR remains held by policy.
+      # The harness removes inherited NCI_SIP_* settings before adding its own settings.
       # Empty and setup-placeholder values are unset before the suite sees them.
       # The summary names only absent credentials, never their values.
       - name: Run the suite against the live services
         env:
           NCI_SIP_ACCEPTANCE_MODE: live
-          NCI_SIP_ACCEPTANCE_PREPARE: 'nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")'
+          NCI_SIP_ACCEPTANCE_ENVIRONMENT: evs-only
           NCI_SIP_EVS_LICENSE_KEY: ${{ secrets.NCI_SIP_EVS_LICENSE_KEY }}
-          NCI_SIP_CADSR_CREDENTIAL: ${{ secrets.NCI_SIP_CADSR_CREDENTIAL }}
           CREDENTIAL_PLACEHOLDER: NCI_SIP_CONFIGURE_ME
         run: |
+          unset NCI_SIP_CADSR_CREDENTIAL
           absent=""
-          for name in NCI_SIP_EVS_LICENSE_KEY NCI_SIP_CADSR_CREDENTIAL; do
+          for name in NCI_SIP_EVS_LICENSE_KEY; do
             if [ -z "${!name}" ] || [ "${!name}" = "$CREDENTIAL_PLACEHOLDER" ]; then
               absent="$absent $name"
               unset "$name"
@@ -84,7 +84,10 @@ jobs:
           done
           echo "- Credentials absent from the live run:${absent:- none}" | tee -a acceptance/network.md >> "$GITHUB_STEP_SUMMARY"
           status=0
-          pdm run acceptance -n 4 --dist worksteal --report=live.json || status=$?
+          started="$(date +%s)"
+          pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 --report=live.json || status=$?
+          seconds=$(( $(date +%s) - started ))
+          echo "- Serial EVS/protocol live suite: ${seconds} s, exit status ${status}." >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -gt 1 ] || [ ! -s acceptance/live.json ]; then
             echo "::error title=The live run did not finish::exit status ${status}, or no report."
             exit 1

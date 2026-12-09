@@ -97,6 +97,15 @@ re-enabling `acceptance-live.yml` with `-n 4` or a named caller needing parallel
 Re-enabling that workflow unchanged would hit these refusals: its change must go serial
 without live preparation or provide the guards. This refusal change enables no workflow or live access.
 
+The weekly **Acceptance (live)** configuration now selects existing EVS/protocol cases in
+`evs-only`, with `-n 0` and no preparation. Tests needing an index report NOT RUN live.
+caDSR, cross-domain and workflow cases are not selected; their fixture verdicts are not live
+evidence. The separate anonymous Shared SI query-contract step remains. Only the EVS credential
+is passed; caDSR stays held by the managed policy. The job's initial 10-minute guard is checked
+against the recorded branch-dispatch duration before merge. Re-enabling and branch dispatch
+are owner-approved in [#824](https://github.com/CBIIT/nci-sip-mcp/issues/824); a green final-head
+dispatch is required before the next Monday 01:41 EST schedule and before merge.
+
 ### Bounded serial execution
 
 The explicit `--controlled-run-dir=PATH` option supports only
