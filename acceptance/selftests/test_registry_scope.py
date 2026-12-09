@@ -15,7 +15,7 @@ def test_optional_suspends_exactly_the_approved_cases_in_the_complete_suite(
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_MODE", "live" if selection == "live" else "fixture")
     if selection == "live":
         # Collection-only simulation; no launcher or managed-policy claim.
-        monkeypatch.setattr("nci_sip_acceptance.client.selection", lambda mode: None)
+        monkeypatch.setattr("nci_sip_acceptance.client.selection", lambda mode, **kwargs: None)
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE", "optional")
     if selection == "remote":
         monkeypatch.setenv("NCI_SIP_ACCEPTANCE_URL", "http://server.example/mcp")

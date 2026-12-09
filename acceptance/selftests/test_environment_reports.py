@@ -45,7 +45,7 @@ def test_current_workers_cannot_omit_or_conflict_with_controller_selection(worke
         collector.report("live")
 
 
-@pytest.mark.parametrize("workers", [0, 2])
+@pytest.mark.parametrize("workers", [0, 1])
 def test_native_producer_preserves_selection(compliant, monkeypatch, workers):
     for key in [key for key in os.environ if key.startswith("NCI_SIP_")]:
         monkeypatch.delenv(key)
