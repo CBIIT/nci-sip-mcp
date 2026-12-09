@@ -277,6 +277,35 @@ def test_initial_stub_answers_authenticated_mcp_on_its_owned_endpoint(stub):
         assert "get_concept" in {tool.name for tool in session.list_tools().tools}
 
 
+def test_parent_reaps_each_replaced_child_and_the_final_child(tmp_path, monkeypatch):
+    """Given an owned endpoint, restart and final teardown leave no unreaped child."""
+    environment = {
+        "NCI_SIP_EVS_BASE_URL": "http://127.0.0.1:1/evs",
+        "RESTART_PID_FILE": str(tmp_path / "server.pid"),
+    }
+    spawn, children = subprocess.Popen, []
+
+    def launch(*arguments, **options):
+        child = spawn(*arguments, **options)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    restart = runpy.run_path(str(RESTART_STUB))
+    try:
+        with running_stub(environment):
+            for name, value in environment.items():
+                monkeypatch.setenv(name, value)
+            restart["main"]()
+            assert children[0].returncode is not None
+            assert children[0].pid != children[1].pid
+        assert children[1].returncode is not None
+        assert not Path(environment["RESTART_PID_FILE"]).exists()
+    finally:
+        for child in children:
+            stop_child(child, seconds=10)
+
+
 def test_failed_initial_start_removes_its_process_record(tmp_path):
     pid_file = tmp_path / "server.pid"
     environment = os.environ | {
