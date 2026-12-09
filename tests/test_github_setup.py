@@ -24,12 +24,13 @@ if os.environ.get("GH_FAIL"):
     sys.stderr.write("PRIVATE-CREDENTIAL-CANARY")
     sys.exit(7)
 if args[1] == "list":
-    print(json.dumps([{"name": "NCI_SIP_CADSR_CREDENTIAL"}] if args[0] == "secret" else []))
+    name = "NCI_SIP_EVS_LICENSE_KEY" if os.environ.get("GH_EXISTS") else "NCI_SIP_CADSR_CREDENTIAL"
+    print(json.dumps([{"name": name}] if args[0] == "secret" else []))
 """
 
 
 class GitHubSetupTest(unittest.TestCase):
-    def invoke(self, fail=False):
+    def invoke(self, fail=False, existing=False):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             executable = root / "gh"
@@ -42,6 +43,8 @@ class GitHubSetupTest(unittest.TestCase):
             }
             if fail:
                 environment["GH_FAIL"] = "1"
+            if existing:
+                environment["GH_EXISTS"] = "1"
             result = subprocess.run(  # noqa: S603 - real CLI and owned fake executable.
                 [sys.executable, str(SCRIPT)],
                 env=environment,
@@ -54,28 +57,39 @@ class GitHubSetupTest(unittest.TestCase):
             return result, commands
 
     def test_only_missing_names_are_created_with_interactive_replacement_instructions(self):
-        result, commands = self.invoke()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            commands,
-            [
-                [["secret", "list", "--repo", "CBIIT/nci-sip-mcp", "--json", "name"], ""],
-                [["variable", "list", "--repo", "CBIIT/nci-sip-mcp", "--json", "name"], ""],
-                [
-                    ["secret", "set", "NCI_SIP_EVS_LICENSE_KEY", "--repo", "CBIIT/nci-sip-mcp"],
-                    module.PLACEHOLDER,
-                ],
-            ],
-        )
-        self.assertEqual(
-            result.stdout,
-            "Existing secret: NCI_SIP_CADSR_CREDENTIAL (unchanged; value not inspected)\n"
-            "Created secret: NCI_SIP_EVS_LICENSE_KEY (placeholder)\n"
-            "Maintainer: run gh secret set NCI_SIP_CADSR_CREDENTIAL --repo CBIIT/nci-sip-mcp "
+        instruction = (
+            "Maintainer: run gh secret set "
+            "NCI_SIP_EVS_LICENSE_KEY --repo CBIIT/nci-sip-mcp "
             "in your own terminal; it prompts for the value.\n"
-            "Maintainer: run gh secret set NCI_SIP_EVS_LICENSE_KEY --repo CBIIT/nci-sip-mcp "
-            "in your own terminal; it prompts for the value.\n",
         )
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                result, commands = self.invoke(existing=existing)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = [
+                    [["secret", "list", "--repo", "CBIIT/nci-sip-mcp", "--json", "name"], ""],
+                    [["variable", "list", "--repo", "CBIIT/nci-sip-mcp", "--json", "name"], ""],
+                ]
+                if not existing:
+                    expected.append(
+                        [
+                            [
+                                "secret",
+                                "set",
+                                "NCI_SIP_EVS_LICENSE_KEY",
+                                "--repo",
+                                "CBIIT/nci-sip-mcp",
+                            ],
+                            module.PLACEHOLDER,
+                        ]
+                    )
+                self.assertEqual(commands, expected)
+                action = (
+                    "Existing secret: NCI_SIP_EVS_LICENSE_KEY (unchanged; value not inspected)\n"
+                    if existing
+                    else "Created secret: NCI_SIP_EVS_LICENSE_KEY (placeholder)\n"
+                )
+                self.assertEqual(result.stdout, action + instruction)
 
     def test_gh_failure_is_nonzero_without_repeating_its_output(self):
         result, commands = self.invoke(fail=True)
