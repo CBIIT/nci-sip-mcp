@@ -266,7 +266,11 @@ def harmonize_data_dictionary(
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """Match the columns of a data dictionary to caDSR data elements, aligning their sample values,
+    """caDSR has deprecated the CDE Match operation used for data-element matching;
+    no replacement is available. These calls continue while caDSR serves the
+    operation. Withdrawal is reported as upstream_unavailable.
+
+    Match the columns of a data dictionary to caDSR data elements, aligning their sample values,
     in one call.
 
     Its CDE matching calls require a caDSR credential accepted by the configured endpoint; the

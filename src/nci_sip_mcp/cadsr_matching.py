@@ -201,8 +201,12 @@ def match_data_elements(
     ] = None,
     registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
-    """Find the caDSR data elements that best match described entities, such as the columns of a
-    data dictionary; the discovery route while keyword search is unavailable.
+    """caDSR has deprecated the CDE Match operation used for data-element matching;
+    no replacement is available. These calls continue while caDSR serves the
+    operation. Withdrawal is reported as upstream_unavailable.
+
+    Find the caDSR data elements that best match described entities, such as the columns of a
+    data dictionary.
 
     Requires a caDSR credential accepted by the configured endpoint; the credential issued to
     this project is for caDSR staging and must be paired with the staging address and the NIH

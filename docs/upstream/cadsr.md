@@ -168,7 +168,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Impact.** The current MCP cannot tune Match 2.0 through Engine-only fields; adopting the Engine requires an authorized compatibility evaluation and a separate owner decision.
 
-**Workaround.** Continue to reject unsupported Match 2.0 parameters as invalid_request. Keep the discovered Engine contract and dated access evidence separate; no adapter switch, argument translation or alternate-origin retry is implemented here.
+**Workaround.** caDSR has deprecated the CDE Match operation; no replacement is available. match_data_elements and harmonize_data_dictionary continue calling it while caDSR serves it, with withdrawal reported as upstream_unavailable through the existing error path ([approved disposition](https://github.com/CBIIT/nci-sip-mcp/issues/841#issuecomment-7566917276)). Continue to reject unsupported Match 2.0 parameters as invalid_request. Keep the discovered Engine contract and dated access evidence separate; no adapter switch, argument translation or alternate-origin retry is implemented here.
 
 **Acceptance criteria.** Match 2.0 exclusions and Engine controls are unambiguous; supported Engine controls measurably affect declared result semantics under authorized access, unsupported values fail explicitly, and any MCP adoption follows a separate specification decision.
 
@@ -306,7 +306,7 @@ Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/cadsr/vm-match-male.json](../../acceptance/fixtures/recorded/cadsr/vm-match-male.json) — recorded on 2026-10-03; POST cadsr /vmMatch/v1/vmMatch; SHA-256 `739daa720101c52a2d6749e112dd98ec2097a8faa5b97c46d40d74824403502e`.
 - [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `0c7a52b3c34607ea243b79111adf8ebfb2880e1eef95510bb5e19ee45635bd3d`.
-- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `ff423b5a5be33f5c3e709ffb00155185b9b9d4f88f58e317269c74ceaa388602`.
+- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `e1ed38da7ed3c39ada6270794ce25e9160b2455e0151e84700b01dc3fafb183b`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
