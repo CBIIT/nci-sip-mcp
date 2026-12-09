@@ -3,8 +3,8 @@ the operator sets on the server, probes it before the first test, and gets the s
 from the operator's state-change hook.
 
 The server is the compliant server over streamable HTTP (`COMPLIANT_SERVER_TRANSPORT=http`),
-started once for the tests of this module (a hook that restarts it, restart_stub.py, starts it and
-restarts it with a scenario's settings).
+started for each test (a hook that restarts it, restart_stub.py, starts it and restarts it with
+a scenario's settings). A child-bound fixture URL must not outlive the test that owns it.
 """
 
 import errno
@@ -85,7 +85,7 @@ class Stub:
     record: Path
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def stub(tmp_path_factory, request):
     """The compliant server, running over HTTP on a port of its own, which reaches a fixture
     server at `fixture_port`, answers 401 to a request without the credential and keeps the
@@ -146,6 +146,9 @@ def remote(compliant, monkeypatch, stub):
     (compliant.path / "tests" / "test_echo.py").write_text(ECHO, encoding="utf-8")
 
     def run(*arguments):
+        # Our real restart hook gives the stub the child's bound URL; synthetic hooks do not.
+        if os.environ.get("NCI_SIP_ACCEPTANCE_STATE_HOOK") == f"{sys.executable} {RESTART_STUB}":
+            monkeypatch.setenv("NCI_SIP_ACCEPTANCE_FIXTURE_BIND", "127.0.0.1:0")
         report = compliant.path / "report.json"
         result = compliant.runpytest_subprocess(
             *arguments, "-p", "no:cacheprovider", "-p", STAND_IN, f"--report={report}", "-rs"
