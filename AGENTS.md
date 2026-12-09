@@ -188,7 +188,8 @@ are NOT RUN; caDSR, cross-domain and workflow cases are not selected and remain 
 The separate anonymous Shared SI query-contract step still runs. Live outcomes are not ratcheted,
 but the weekly run fails when a selected fixture-passing case fails live (upstream drift).
 Its job timeout is checked against the recorded serial branch-dispatch duration before merge;
-the fixture step and workflow permissions are unchanged.
+the weekly fixture step selects the same cases for comparison. Full fixture coverage remains
+in PR CI, and workflow permissions are unchanged.
 The `Local run` workflow (`local-run.yml`) walks the documented setup on `macos-latest` and
 `ubuntu-24.04`: every `run:` line is copied from the document that tells a developer to run it,
 and `tests/test_local_run_workflow.py` lists the few CI-only lines with their reasons. Change a

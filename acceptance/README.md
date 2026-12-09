@@ -99,6 +99,8 @@ without live preparation or provide the guards. This refusal change enables no w
 
 The weekly **Acceptance (live)** configuration now selects existing EVS/protocol cases in
 `evs-only`, with `-n 0` and no preparation. Tests needing an index report NOT RUN live.
+Its prepared fixture step selects the same files so the reports can be compared; PR CI retains
+the full fixture ratchet.
 caDSR, cross-domain and workflow cases are not selected; their fixture verdicts are not live
 evidence. The separate anonymous Shared SI query-contract step remains. Only the EVS credential
 is passed; caDSR stays held by the managed policy. The job's initial 10-minute guard is checked

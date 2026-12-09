@@ -57,7 +57,7 @@ jobs:
           NCI_SIP_ACCEPTANCE_PREPARE: 'nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")'
         run: |
           status=0
-          pdm run acceptance -n 4 --dist worksteal --report=fixture.json || status=$?
+          pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 4 --dist worksteal --report=fixture.json || status=$?
           if [ "$status" -gt 1 ] || [ ! -s acceptance/fixture.json ]; then
             echo "::error title=The fixture run did not finish::exit status ${status}, or no report."
             exit 1
