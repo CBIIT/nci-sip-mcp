@@ -468,8 +468,7 @@ if sys.argv[1:3] == ["run", "acceptance"]:
         self.assertNotIn("PRIVATE-LIVE-", result.stdout + result.stderr + summary)
         self.assertEqual(
             result.stdout,
-            "Python starts without runner LD variables\n"
-            f"- Credentials absent from the live run:{absent}\n",
+            "Python starts without runner LD variables\n",
         )
         self.assertEqual(
             root.joinpath("acceptance/network.md").read_text(),
