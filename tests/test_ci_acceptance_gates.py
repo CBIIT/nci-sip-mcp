@@ -365,7 +365,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                 'status=0\nstarted="$(date +%s)"\n'
                 "env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR "
                 "-u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD "
-                "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 "
+                "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 -rs "
                 "--report=live.json || status=$?\n"
                 "seconds=$(( $(date +%s) - started ))\n"
                 'echo "- Serial EVS/protocol live suite: ${seconds} s, exit status ${status}." '
@@ -519,7 +519,7 @@ if sys.argv[1:3] == ["run", "acceptance"]:
         live = (
             "env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR "
             "-u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD "
-            "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 "
+            "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 -rs "
             "--report=live.json || status=$?"
         )
         runs = {

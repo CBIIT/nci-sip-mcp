@@ -10,23 +10,24 @@ from mcp.server.lowlevel.server import Server
 from mcp.server.stdio import stdio_server
 
 
-async def serve(replies):
-    listings = 0
+async def serve(replies, requests):
+    requests.write_text("")
+
+    def record(value):
+        with requests.open("a") as stream:
+            stream.write(json.dumps(value) + "\n")
 
     async def listing(_context, _params):
-        nonlocal listings
-        listings += 1
         return types.ListToolsResult(
             ttl_ms=60_000,
             tools=[
-                types.Tool(
-                    name=name, description=f"listing {listings}", input_schema={"type": "object"}
-                )
+                types.Tool(name=name, description=name, input_schema={"type": "object"})
                 for name in sorted({row["tool"] for row in replies})
             ],
         )
 
     async def call(_context, params):
+        record({"method": "tools/call", "name": params.name, "arguments": params.arguments})
         matches = [
             row
             for row in replies
@@ -48,10 +49,27 @@ async def serve(replies):
             is_error=not matches,
         )
 
-    server = Server("changing-content", on_list_tools=listing, on_call_tool=call)
+    async def read(_context, params):
+        uri = str(params.uri)
+        record({"method": "resources/read", "uri": uri})
+        found = next((row["result"] for row in replies if row.get("uri") == uri), {})
+        return types.ReadResourceResult(
+            contents=[
+                types.TextResourceContents(
+                    uri=params.uri, mime_type="application/json", text=json.dumps(found)
+                )
+            ],
+            ttl_ms=60_000,
+            cache_scope="public",
+        )
+
+    server = Server(
+        "changing-content", on_list_tools=listing, on_call_tool=call, on_read_resource=read
+    )
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())
 
 
 if __name__ == "__main__":
-    anyio.run(serve, json.loads(Path(sys.argv[1]).read_text()))
+    source = Path(sys.argv[1])
+    anyio.run(serve, json.loads(source.read_text()), source.with_suffix(".requests"))
