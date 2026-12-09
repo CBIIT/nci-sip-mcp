@@ -1106,6 +1106,34 @@ class MutationSourceContractsTest(unittest.TestCase):
                 except OSError as error:
                     self.fail(f"Snapshot lost source while build output disappeared: {error}")
 
+    def test_snapshot_ignores_cache_files_renamed_after_directory_listing(self):
+        # Hypothesis publishes constants by renaming a temporary file in its cache.
+        # A snapshot must not copy a listed temporary name after that publication.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "flag = True\n")
+            cache = root / ".hypothesis/constants"
+            cache.mkdir(parents=True)
+            pending = cache / ".tmp-constants"
+            pending.write_text("generated = True\n")
+            scan = os.scandir
+
+            @contextmanager
+            def publish_after_listing(path):
+                with scan(path) as entries:
+                    listed = list(entries)
+                if isinstance(path, (str, os.PathLike)) and Path(path) == cache:
+                    pending.replace(cache / "published")
+                yield iter(listed)
+
+            with patch.object(os, "scandir", publish_after_listing):
+                try:
+                    with runner.snapshot(root) as scratch:
+                        self.assertEqual((scratch / "src/example.py").read_text(), "flag = True\n")
+                        self.assertFalse((scratch / ".hypothesis").exists())
+                except OSError as error:
+                    self.fail(f"Snapshot lost source while a cache file was published: {error}")
+
     def test_snapshot_git_failures_keep_cli_output_structured(self):
         real_git = shutil.which("git")
         with tempfile.TemporaryDirectory() as directory:
