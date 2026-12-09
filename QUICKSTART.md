@@ -634,6 +634,11 @@ invalid; `expand_value_set` lists members. Subset on another terminology is inva
 network work. Property alone, the mapset list, REST paged subset members and full concept
 history are not offered; existing FHIR expansion remains available.
 
+In the [7 December 2026 check](https://github.com/CBIIT/nci-sip-mcp/issues/294#issuecomment-7488459307)
+of NCIt 26.11e subset `C157225`, intersecting only the top 200 unfiltered results retained
+0 `kinase inhibition` hits in either semantic or hybrid mode and 10 semantic / 7 hybrid
+`acetylation` hits, not the subset's global top K.
+
 **Visible provenance change:** lexical/typeahead hits and empty pages now name the actual
 search-page URL in `sourceUri`, including text, type, paging, status and filters, rather than
 a concept address. Other tools' URLs are unchanged. Cursors bind the exact selectors; null
