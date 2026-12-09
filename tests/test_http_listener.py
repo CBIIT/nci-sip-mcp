@@ -171,3 +171,44 @@ class InheritedListenerTest(unittest.TestCase):
                 "NCI_SIP_HTTP_FD",
                 self.refused(owned, owned.fileno(), (owned.fileno(),), NCI_SIP_TRANSPORT="stdio"),
             )
+
+
+INHERITANCE_PROBE = """
+import json, os, subprocess, sys
+from unittest.mock import patch
+from nci_sip_mcp.config import Settings
+from nci_sip_mcp.context import Context
+from nci_sip_mcp.transport import run_http
+
+async def observe(server, sockets=None):
+    server.started = True
+    descriptor = int(os.environ['NCI_SIP_HTTP_FD'])
+    grandchild = subprocess.run(
+        [sys.executable, '-c',
+         'import socket, sys; socket.socket(fileno=int(sys.argv[1])).getsockname()',
+         str(descriptor)],
+        close_fds=False, capture_output=True, timeout=10, check=False,
+    )
+    print(json.dumps([os.get_inheritable(descriptor), grandchild.returncode]))
+
+with patch('uvicorn.Server.serve', observe):
+    settings = Settings.from_env()
+    run_http(settings, Context(settings))
+"""
+
+
+class ListenerInheritanceTest(unittest.TestCase):
+    def test_taken_listener_is_not_inherited_by_a_server_descendant(self):
+        """Given exec's inherited FD, takeover clears it before serving or spawning."""
+        with listener() as owned, TemporaryDirectory() as directory:
+            result = subprocess.run(  # noqa: S603 - owned probe with this interpreter
+                [sys.executable, "-c", INHERITANCE_PROBE],
+                env=environment(directory, owned),
+                pass_fds=(owned.fileno(),),
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [False, 1])
