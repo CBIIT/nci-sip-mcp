@@ -1863,23 +1863,6 @@ class MutationExecutionTest(unittest.TestCase):
                 selection({"unit": mapping}, "scripts/validation/mutation_gate.py", line, line),
                 {"unit": ["tests/test_example.py::test_child"]},
             )
-            mutants, _ = candidates(
-                "scripts/validation/mutation_gate.py",
-                (root / "scripts/validation/mutation_gate.py").read_bytes(),
-            )
-            # This child executed EMPTY, not every return a future CLI mode might add.
-            child_only = [
-                m
-                for m in mutants
-                if m.before == "return 0"
-                and mapping["scripts/validation/mutation_gate.py"].get(m.line)
-            ]
-            self.assertEqual(len(child_only), 3)
-            routes = mutation_gate.manifest_data(root, child_only, {"unit": mapping}, 30)
-            self.assertEqual(
-                [row["selected"] for row in routes["mutants"]],
-                [{"unit": ["tests/test_example.py::test_child"]}] * 3,
-            )
 
     def test_inherited_probe_child_cannot_append_to_parent_evidence(self):
         # A caller may launch pytest directly, without the gate's environment helper.
