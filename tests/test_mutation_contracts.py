@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import nullcontext, redirect_stdout, suppress
+from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
 from dataclasses import asdict
 from pathlib import Path
 from time import monotonic, sleep
@@ -1070,6 +1070,41 @@ class MutationSourceContractsTest(unittest.TestCase):
                 self.assertEqual(git(scratch, "rev-parse", "--show-toplevel"), str(scratch))
                 self.assertFalse((root / ".git").exists())
             self.assertFalse(scratch.exists())
+
+    def test_snapshot_ignores_build_output_removed_after_directory_listing(self):
+        # Given a build finishing after the copy lists a directory, its transient output
+        # must not prevent a snapshot of the caller's current source at either project root.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "flag = True\n")
+            parents = (root, root / "acceptance")
+            for parent in parents:
+                output = parent / ".pdm-build"
+                output.mkdir()
+                (output / "generated.py").write_text("generated = True\n")
+            scan = os.scandir
+
+            @contextmanager
+            def build_finishes_after_listing(path):
+                with scan(path) as entries:
+                    listed = list(entries)
+                if path in parents:
+                    shutil.rmtree(path / ".pdm-build")
+                yield iter(listed)
+
+            with patch.object(os, "scandir", build_finishes_after_listing):
+                try:
+                    with runner.snapshot(root) as scratch:
+                        self.assertEqual((scratch / "src/example.py").read_text(), "flag = True\n")
+                        self.assertEqual(
+                            [
+                                (scratch / relative / ".pdm-build").exists()
+                                for relative in (".", "acceptance")
+                            ],
+                            [False, False],
+                        )
+                except OSError as error:
+                    self.fail(f"Snapshot lost source while build output disappeared: {error}")
 
     def test_snapshot_git_failures_keep_cli_output_structured(self):
         real_git = shutil.which("git")
