@@ -44,6 +44,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, fields
 from enum import Enum
 from html import escape
+from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeIs, get_args
 
@@ -842,8 +843,14 @@ def main(arguments: Iterable[str] | None = None) -> int:
     return _render_options(options, fixture)
 
 
+def _live_outcome_counts(counts: Counter[str]) -> str:
+    summary = ", ".join(f"{outcome}: {count}" for outcome, count in sorted(counts.items()))
+    return f"\nLive test outcomes: {summary}.\n"
+
+
 def _render_options(options: argparse.Namespace, fixture: dict[str, Any]) -> int:
     environment = None
+    live_summary = ""
     if options.live:
         live = _live_report(fixture, options.live)
         if "environment" in live:
@@ -855,13 +862,16 @@ def _render_options(options: argparse.Namespace, fixture: dict[str, Any]) -> int
             limitations = yaml.safe_load(options.limitations.read_text(encoding="utf-8")) or {}
         combined = combine(fixture, live, limitations)
         modes = f"fixture ({fixture['transport']}) and live ({live['transport']})"
+        live_summary = _live_outcome_counts(
+            Counter(map(itemgetter("outcome"), live["tests"].values()))
+        )
     else:
         combined = {name: (row["outcome"], []) for name, row in fixture["tools"].items()}
         modes = (
             f"fixture ({fixture['transport']}) only; "
             "the live run is not included, so no outcome here is final"
         )
-    sys.stdout.write(render(fixture, combined, modes, live_environment=environment))
+    sys.stdout.write(render(fixture, combined, modes, live_environment=environment) + live_summary)
     return 0
 
 

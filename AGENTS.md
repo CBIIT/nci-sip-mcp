@@ -184,7 +184,9 @@ diff of `expected/fixture.json` is what the review reads. A base `passed` outcom
 is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`.
 The `Acceptance (live)` workflow is configured for serial EVS/protocol cases in the `evs-only`
 environment, without live preparation, by hand and every Monday. Index-dependent live cases
-are NOT RUN; caDSR, cross-domain and workflow cases are not selected and remain fixture evidence.
+are NOT RUN; caDSR, cross-domain and workflow test files are not selected and remain fixture evidence.
+Protocol resource cases for held surfaces report skipped with the #383 credential gap;
+the mixed gate calls every permitted surface, and resource checks use the live content pin.
 The separate anonymous Shared SI query-contract step still runs. Live outcomes are not ratcheted,
 but the weekly run fails when a selected fixture-passing case fails live (upstream drift).
 Its job timeout is checked against the recorded serial branch-dispatch duration before merge;
