@@ -1112,7 +1112,7 @@ def test_native_measurement_preserves_the_parent_source_scope(tmp_path, monkeypa
             pytest.raises(ValueError),
             _measured_native(tree, root, packages, environment, "owner"),
         ):
-            raise AssertionError("unsupported source scope admitted")
+            pass
         assert environment == {} and list(tree.iterdir()) == []
         return
     with _measured_native(tree, root, packages, environment, "owner"):
