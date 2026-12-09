@@ -6,7 +6,7 @@ name: Acceptance (live)
 # combined per-tool report needs. The weekly run shows upstream drift: it fails when a test that
 # passes on the recorded answers fails against the live service.
 on:
-  workflow_dispatch:
+  workflow_dispatch: {}
   schedule:
     - cron: "41 6 * * 1"
 
