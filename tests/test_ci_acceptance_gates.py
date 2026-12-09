@@ -3,6 +3,7 @@ parallel run steals work."""
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -50,7 +51,7 @@ def suite_line(workflow, job, name):
     (line,) = [
         line.strip()
         for line in step(workflow, job, name)["run"].splitlines()
-        if line.strip().startswith("pdm run acceptance ")
+        if "pdm run acceptance " in line
     ]
     return line
 
@@ -352,6 +353,9 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                     "CREDENTIAL_PLACEHOLDER": "NCI_SIP_CONFIGURE_ME",
                 },
                 "run": "unset NCI_SIP_CADSR_CREDENTIAL\n"
+                'env -u LD_LIBRARY_PATH -u LD_PRELOAD "${pythonLocation}/bin/python" '
+                '-c "import sys; assert sys.version_info >= (3, 14); '
+                "print('Python starts without runner LD variables')\"\n"
                 'absent=""\n'
                 "for name in NCI_SIP_EVS_LICENSE_KEY; do\n"
                 '  if [ -z "${!name}" ] || [ "${!name}" = "$CREDENTIAL_PLACEHOLDER" ]; then\n'
@@ -359,6 +363,8 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                 'echo "- Credentials absent from the live run:${absent:- none}" '
                 '| tee -a acceptance/network.md >> "$GITHUB_STEP_SUMMARY"\n'
                 'status=0\nstarted="$(date +%s)"\n'
+                "env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR "
+                "-u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD "
                 "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 "
                 "--report=live.json || status=$?\n"
                 "seconds=$(( $(date +%s) - started ))\n"
@@ -381,6 +387,25 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
         ):
             with self.subTest(supplied=supplied), TemporaryDirectory() as directory:
                 self.assert_live_environment(Path(directory), live, supplied)
+        arguments = shlex.split(suite_line("acceptance-live.yml", "acceptance-live", LIVE_STEP))
+        self.assertEqual(
+            arguments[: arguments.index("pdm")],
+            [
+                "env",
+                "-u",
+                "Python_ROOT_DIR",
+                "-u",
+                "Python2_ROOT_DIR",
+                "-u",
+                "Python3_ROOT_DIR",
+                "-u",
+                "pythonLocation",
+                "-u",
+                "LD_LIBRARY_PATH",
+                "-u",
+                "LD_PRELOAD",
+            ],
+        )
 
     def assert_live_environment(self, root, live, supplied):
         root.joinpath("acceptance").mkdir()
@@ -392,7 +417,9 @@ import json, os, sys
 from pathlib import Path
 if sys.argv[1:3] == ["run", "acceptance"]:
     Path("seen.json").write_text(json.dumps({k:v for k,v in os.environ.items() if k in
-        ("NCI_SIP_EVS_LICENSE_KEY", "NCI_SIP_CADSR_CREDENTIAL")}))
+        ("NCI_SIP_EVS_LICENSE_KEY", "NCI_SIP_CADSR_CREDENTIAL", "Python_ROOT_DIR",
+         "Python2_ROOT_DIR", "Python3_ROOT_DIR", "pythonLocation",
+         "LD_LIBRARY_PATH", "LD_PRELOAD")}))
     Path("acceptance/live.json").write_text("{}")
 """
         )
@@ -406,6 +433,13 @@ if sys.argv[1:3] == ["run", "acceptance"]:
             "CREDENTIAL_PLACEHOLDER": live["env"]["CREDENTIAL_PLACEHOLDER"],
             "NCI_SIP_EVS_LICENSE_KEY": supplied[0],
             "NCI_SIP_CADSR_CREDENTIAL": supplied[1],
+            "Python_ROOT_DIR": "runner-context",
+            "Python2_ROOT_DIR": "runner-context",
+            "Python3_ROOT_DIR": "runner-context",
+            "pythonLocation": str(Path(sys.executable).parent.parent),
+            # Empty LD values exercise key removal without executing an injected library.
+            "LD_LIBRARY_PATH": "",
+            "LD_PRELOAD": "",
         }
         result = subprocess.run(  # noqa: S603 - repository step with an owned fake acceptance CLI.
             ["bash", "-c", live["run"]],  # noqa: S607
@@ -432,6 +466,11 @@ if sys.argv[1:3] == ["run", "acceptance"]:
             "- Serial EVS/protocol live suite: 0 s, exit status 0.\n",
         )
         self.assertNotIn("PRIVATE-LIVE-", result.stdout + result.stderr + summary)
+        self.assertEqual(
+            result.stdout,
+            "Python starts without runner LD variables\n"
+            f"- Credentials absent from the live run:{absent}\n",
+        )
         self.assertEqual(
             root.joinpath("acceptance/network.md").read_text(),
             f"- Credentials absent from the live run:{absent}\n",
@@ -475,6 +514,8 @@ if sys.argv[1:3] == ["run", "acceptance"]:
         # The default load distribution left one worker with the slow tail (#222).
         fixture = "pdm run acceptance -n 4 --dist worksteal --report=fixture.json || status=$?"
         live = (
+            "env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR "
+            "-u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD "
             "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 "
             "--report=live.json || status=$?"
         )
