@@ -656,6 +656,42 @@ class ChangedTestCatalogueTest(unittest.TestCase):
             )
             self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
 
+    def test_added_pytest_or_unittest_module_hooks_select_all_surviving_tests(self):
+        # These named hooks are executed by the test framework, not isolated support helpers.
+        # Adding one changes the setup of every surviving test in its module.
+        before = (
+            "import example\ndef test_answer():\n    assert example.answer()\n"
+            "def test_other():\n    assert example.unrelated(1)\n"
+        )
+        for hook in (
+            "setup_module",
+            "teardown_module",
+            "setup_function",
+            "teardown_function",
+            "setUpModule",
+            "tearDownModule",
+        ):
+            with self.subTest(hook=hook), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                scope_project(root)
+                target = root / "tests/test_hooks.py"
+                target.write_text(before)
+                base = scope_commit(root)
+                target.write_text(before + f"\ndef {hook}(*args):\n    example.state = True\n")
+                scope_commit(root)
+                scope_fragments(
+                    root,
+                    {
+                        "unit": {
+                            "src/example.py": {
+                                "2": ["tests/test_hooks.py::test_answer|run"],
+                                "6": ["tests/test_hooks.py::test_other|run"],
+                            }
+                        }
+                    },
+                )
+                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 10))
+
 
 class SharedCoverageTest(unittest.TestCase):
     def test_fragment_counts_match_the_real_ci_matrix_independently(self):

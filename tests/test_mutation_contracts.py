@@ -569,6 +569,139 @@ class ChangedTestReportContractsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn("tree identity", json.loads(result.stdout)["message"])
 
+    def test_standalone_report_accepts_real_entry_guard_diagnostics_without_kill_credit(self):
+        # Entry guards are rejected as mutation sites. Their real producer diagnostics must
+        # not corrupt the native results or acquire a changed-test kill owner.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            base = changed_report_project(root)
+            target = root / "src/example.py"
+            target.write_text(target.read_text() + "\nif __name__ == '__main__':\n    pass\n")
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "test: entry guard")
+            coverage = changed_report_fragments(root)
+            executed = cli(root, "--base", base, "--coverage-dir", str(coverage))
+            self.assertEqual(executed.returncode, 0, executed.stdout + executed.stderr)
+            rows = [json.loads(line) for line in executed.stdout.splitlines()]
+            self.assertEqual(
+                {row["operator"] for row in rows if row["outcome"] == "REJECTED"},
+                {
+                    "comparison:0",
+                    "comparison:negate",
+                },
+            )
+            mutants, _ = source.candidates("src/example.py", target.read_bytes())
+            catalogue = root / "catalogue.json"
+            gate.write_catalogue(
+                root,
+                catalogue,
+                {
+                    "tests/test_example.py::test_true",
+                    "tests/test_example.py::test_false",
+                },
+                mutants,
+            )
+            results = root / "results"
+            results.mkdir()
+            (results / "mutation.jsonl").write_text(executed.stdout)
+            result = self.report_command(root, base, catalogue, results)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            reports = [json.loads(line) for line in result.stdout.splitlines()]
+            self.assertEqual(sorted(len(row["kills"]) for row in reports), [2, 3])
+
+    def test_post_merge_monitoring_reports_zero_kills_without_recreating_pr_approval(self):
+        # The PR's reason is not in a blank-body squash commit. Post-merge monitoring still
+        # checks native keys, but reports an unverified zero rather than granting an exemption.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            base = changed_report_project(root, documentation=True)
+            coverage = changed_report_fragments(root)
+            executed = cli(root, "--base", base, "--coverage-dir", str(coverage))
+            self.assertEqual(executed.returncode, 1, executed.stdout + executed.stderr)
+            mutants, _ = source.candidates("src/example.py", (root / "src/example.py").read_bytes())
+            catalogue = root / "catalogue.json"
+            gate.write_catalogue(
+                root,
+                catalogue,
+                {
+                    "tests/test_example.py::test_true",
+                    "tests/test_example.py::test_false",
+                    "tests/test_example.py::test_documentation",
+                },
+                mutants,
+            )
+            results = root / "results"
+            results.mkdir()
+            (results / "mutation.jsonl").write_text(executed.stdout)
+            for mode, exit_code, status in (
+                ("required", 1, "failed"),
+                ("monitor", 0, "unverified"),
+            ):
+                with (
+                    self.subTest(mode=mode),
+                    patch.dict(os.environ, {"MUTATION_REPORT_MODE": mode}),
+                ):
+                    result = self.report_command(root, base, catalogue, results)
+                self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
+                reports = [json.loads(line) for line in result.stdout.splitlines()]
+                self.assertEqual(
+                    next(row for row in reports if row["test"].endswith("::test_documentation")),
+                    {
+                        "outcome": "TEST_REPORT",
+                        "test": "tests/test_example.py::test_documentation",
+                        "kills": [],
+                        "status": status,
+                    },
+                )
+            with patch.dict(os.environ, {"MUTATION_REPORT_MODE": "unknown"}):
+                result = self.report_command(root, base, catalogue, results)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)["outcome"], "INFRA")
+
+    def test_exhaustive_import_failures_across_changed_modules_remain_native_import_kills(self):
+        # The same broken production import reaches both changed modules. Removing -x must
+        # not turn those qualifying import failures into infrastructure or per-test call kills.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer():\n    return True\n")
+            (root / "tests/test_second.py").write_text(
+                "import example\ndef test_second():\n    assert example.answer() is True\n"
+            )
+            nodes = ["tests/test_example.py::test_value", "tests/test_second.py::test_second"]
+            clean, _ = runner.run_domain(root, "unit", nodes, 20, exhaustive=True)
+            self.assertEqual(clean["outcome"], "SURVIVED", clean)
+            target = root / "src/example.py"
+            target.write_text("raise RuntimeError('mutated import')\n")
+            result, _ = runner.run_domain(
+                root, "unit", nodes, 20, exhaustive=True, mutated_file=target
+            )
+            self.assertEqual(result["outcome"], "KILLED", result)
+            self.assertEqual((result["kind"], result["phase"]), ("import", "collection"))
+            self.assertEqual(result.get("kill_nodes", []), [])
+
+    def test_exhaustive_call_failure_beside_setup_error_stays_infrastructure(self):
+        # A call assertion cannot hide another test's setup failure. The mixed result retains
+        # both phases and remains infrastructure rather than false native call-kill credit.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer():\n    return True\n")
+            (root / "tests/test_second.py").write_text(
+                "import example, pytest\n@pytest.fixture\ndef ready():\n"
+                "    assert example.answer() is True\n"
+                "def test_second(ready):\n    assert example.answer() is True\n"
+            )
+            nodes = ["tests/test_example.py::test_value", "tests/test_second.py::test_second"]
+            clean, _ = runner.run_domain(root, "unit", nodes, 20, exhaustive=True)
+            self.assertEqual(clean["outcome"], "SURVIVED", clean)
+            target = root / "src/example.py"
+            target.write_text("def answer():\n    return False\n")
+            result, _ = runner.run_domain(
+                root, "unit", nodes, 20, exhaustive=True, mutated_file=target
+            )
+            self.assertEqual(result["outcome"], "INFRA", result)
+            self.assertEqual({row["phase"] for row in result["failures"]}, {"call", "setup"})
+            self.assertNotIn("kill_nodes", result)
+
 
 class MutationCliContractsTest(unittest.TestCase):
     def test_catalogue_only_counts_sites_without_running_any_baseline_or_mutant(self):

@@ -290,6 +290,7 @@ VERDICT_JOB = {
                 "RESULTS_DOWNLOAD": "${{ steps.results.outcome }}",
                 "RESOLVED_COUNT": "${{ needs.resolved.outputs.mutants }}",
                 "MUTATION_TEST_REASONS": "${{ github.event.pull_request.body || inputs.test_reasons }}",
+                "MUTATION_REPORT_MODE": "${{ (github.event_name == 'push' || github.event_name == 'schedule') && 'monitor' || 'required' }}",
             },
             "shell": "bash",
             "run": REPORT,
@@ -845,18 +846,52 @@ class MutationMonitorTest(unittest.TestCase):
                 self.assertFalse((root / "argv").exists())
                 self.assertFalse((root / "output").exists())
 
+    def test_report_requires_pr_and_dispatch_but_monitors_main_and_schedule(self):
+        environment = monitor_step("verdict", "Report observed kills for every changed test")["env"]
+        self.assertIn("MUTATION_REPORT_MODE", environment)
+        expression = environment["MUTATION_REPORT_MODE"].removeprefix("${{ ").removesuffix(" }}")
+        condition, _, choices = expression.rpartition(" && ")
+        monitored, required = choices.split(" || ")
+        condition = condition.replace("github.event_name", '"$EVENT_NAME"')
+        command = (
+            f'if [[ {condition} ]]; then printf "%s" {monitored}; else printf "%s" {required}; fi'
+        )
+        for event, expected in (
+            ("pull_request", "required"),
+            ("workflow_dispatch", "required"),
+            ("push", "monitor"),
+            ("schedule", "monitor"),
+            ("workflow_call", "required"),
+            ("unknown", "required"),
+        ):
+            with self.subTest(event=event):
+                result = subprocess.run(  # noqa: S603 - tracked expression translated to Bash's equal/logical subset
+                    ["/bin/bash", "-c", command],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                    env={"PATH": os.environ["PATH"], "EVENT_NAME": event},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+
     def test_test_report_preserves_raw_reasons_results_and_failure_status(self):
         reasons = '<!-- mutation-test-reasons\n{"tests/foo.py::Test::test":"configuration: exact properties; $(false)"}\n-->'
-        for count, exit_code in product(("0", "1"), (0, 1, 2)):
-            with self.subTest(count=count, exit_code=exit_code), TemporaryDirectory() as directory:
+        for count, exit_code, mode in product(("0", "1"), (0, 1, 2), ("required", "monitor")):
+            with (
+                self.subTest(count=count, exit_code=exit_code, mode=mode),
+                TemporaryDirectory() as directory,
+            ):
                 root = Path(directory)
-                result = self.report_result(root, count, exit_code, reasons)
+                result = self.report_result(root, count, exit_code, reasons, mode=mode)
                 self.assertEqual(result.returncode, exit_code, result.stderr)
                 self.assertEqual(
                     (root / "mutation-test-report.jsonl").read_text(),
                     '{"outcome":"TEST_REPORT","status":"failed"}\n',
                 )
                 self.assertEqual((root / "reasons").read_text(), reasons)
+                self.assertEqual((root / "mode").read_text(), mode)
                 self.assertEqual(
                     (root / "argv").read_text().splitlines(),
                     [
@@ -876,13 +911,15 @@ class MutationMonitorTest(unittest.TestCase):
                 )
 
     @staticmethod
-    def report_result(root, count, exit_code, reasons="", downloads=("success", "success")):
+    def report_result(
+        root, count, exit_code, reasons="", downloads=("success", "success"), mode="required"
+    ):
         command = monitor_step("verdict", "Report observed kills for every changed test")["run"]
         return subprocess.run(  # noqa: S603 - exact report wrapper with fixed result producer
             [
                 "/bin/bash",
                 "-c",
-                'pdm() { printf "%s\\n" "$@" > "$ARGV"; printf "%s" "$MUTATION_TEST_REASONS" > "$REASONS"; echo \'{"outcome":"TEST_REPORT","status":"failed"}\'; return "$PRODUCER_EXIT"; };\n'
+                'pdm() { printf "%s\\n" "$@" > "$ARGV"; printf "%s" "$MUTATION_TEST_REASONS" > "$REASONS"; printf "%s" "$MUTATION_REPORT_MODE" > "$MODE"; echo \'{"outcome":"TEST_REPORT","status":"failed"}\'; return "$PRODUCER_EXIT"; };\n'
                 + command,
             ],
             capture_output=True,
@@ -894,8 +931,10 @@ class MutationMonitorTest(unittest.TestCase):
                 "RUNNER_TEMP": str(root),
                 "ARGV": str(root / "argv"),
                 "REASONS": str(root / "reasons"),
+                "MODE": str(root / "mode"),
                 "PRODUCER_EXIT": str(exit_code),
                 "MUTATION_TEST_REASONS": reasons,
+                "MUTATION_REPORT_MODE": mode,
                 "BASE_SHA": "base",
                 "HEAD_SHA": "head",
                 "RESOLVED_COUNT": count,
