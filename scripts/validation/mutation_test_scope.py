@@ -17,7 +17,21 @@ from scripts.validation.mutation_source import git, hunks
 TEST_ROOTS = ("tests/", "acceptance/tests/", "acceptance/selftests/")
 DOMAIN_PREFIXES = {"unit": "", "selftest": "acceptance/", "fixture": "acceptance/"}
 BUILTIN_NAMES = frozenset(dir(builtins))
-COLLECTION_NAMES = frozenset({"pytest_plugins", "pytestmark", "__test__", "__getattr__", "__dir__"})
+COLLECTION_NAMES = frozenset(
+    {
+        "pytest_plugins",
+        "pytestmark",
+        "__test__",
+        "__getattr__",
+        "__dir__",
+        "setup_module",
+        "teardown_module",
+        "setup_function",
+        "teardown_function",
+        "setUpModule",
+        "tearDownModule",
+    }
+)
 
 
 def canonical_test(domain: str, node: str) -> str:

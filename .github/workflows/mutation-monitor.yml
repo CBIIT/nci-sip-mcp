@@ -301,6 +301,7 @@ jobs:
           RESULTS_DOWNLOAD: ${{ steps.results.outcome }}
           RESOLVED_COUNT: ${{ needs.resolved.outputs.mutants }}
           MUTATION_TEST_REASONS: ${{ github.event.pull_request.body || inputs.test_reasons }}
+          MUTATION_REPORT_MODE: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && 'monitor' || 'required' }}
         shell: bash
         run: |
           set -euo pipefail

@@ -76,9 +76,9 @@ tests without running coverage. Only zero production mutants **and** zero change
 execution. Otherwise the same 13 baseline shards supply complete same-run coverage to a new
 resolved catalogue; coverage is never recomputed by the resolver or mutant jobs. The resolver
 unions production-change sites with sites exercised by changed tests before partitioning, freezes
-the exact tree identity, full-repository test node IDs and stable mutant keys, and exports the
-resolved count. A positive resolved count starts the same 32 fail-independent mutant jobs
-(`--shard 1/32` through `32/32`, each with `-n 2 --coverage-dir ...` and the existing
+the exact tree identity, repository-relative changed-test identities and stable mutant keys,
+and exports the resolved count. A positive resolved count starts the same 32 fail-independent
+mutant jobs (`--shard 1/32` through `32/32`, each with `-n 2 --coverage-dir ...` and the existing
 300-minute timeout). A tests-only diff with zero resolved mutants still needs a per-test report;
 it is not `EMPTY` assurance.
 
@@ -98,9 +98,9 @@ sources, then emits `TEST_REPORT` for every changed test. It runs even when
 mutant jobs fail, provided the catalogue and coverage producers succeeded, and retains its JSONL
 on failure. Credit comes only from completed native failing calls with matching per-test evidence,
 not legacy first-owner records, coverage, `ALLOWLISTED` or
-`TIMEOUT`. A zero-kill test fails unless a reviewer explicitly supplies an exact-value configuration
-or documentation-consistency reason. Put one JSON block in the PR body (or optional `test_reasons`
-input for CI/monitor branch dispatch):
+`TIMEOUT`. In pre-merge required mode, a zero-kill test fails unless a reviewer explicitly supplies
+an exact-value configuration or documentation-consistency reason. Put one JSON block in the
+PR body (or optional `test_reasons` input for CI/monitor branch dispatch):
 
 ```text
 <!-- mutation-test-reasons
@@ -111,6 +111,19 @@ input for CI/monitor branch dispatch):
 The other permitted prefix is `documentation-consistency:` followed by the protected contract.
 Malformed, duplicate or unrelated reasons are rejected; there are no automatic exemptions.
 These reasons do not alter the native mutation policy, allowlist or timeout classification.
+Editing a PR reason block does not refresh an existing run: reruns use the original event payload.
+Use a fresh push, or a fresh branch dispatch with the optional `test_reasons` input, to supply
+updated reasons. PR body edits do not trigger a full mutation campaign.
+
+PRs and all branch/manual dispatches use `MUTATION_REPORT_MODE=required` (the report CLI's default).
+Standalone main pushes and scheduled rechecks use `monitor`: after blank-body squash merge,
+they do not reapply the unavailable pre-merge PR reason requirement. A changed test with no
+completed native call kills and no reviewed reason then reports `status="unverified"`, not
+`passed` or `exempt`, and does not fail solely for that missing credit. This is a native-only
+post-merge monitor, not approval of the test. Both modes retain native outcome policy, including
+`SURVIVED` and `INFRA` failures, complete key/source/restoration validation, and every producer
+guard. Unknown report modes fail as `INFRA`; no reasons ledger or GitHub fetch is used.
+
 The final producer verdict requires preflight, baseline, resolver and report success, plus mutant
 success for positive resolved counts (skipped mutants for zero). True zero work requires skipped
 baseline, resolver, mutants and report before `EMPTY`; missing, malformed, failed, cancelled or

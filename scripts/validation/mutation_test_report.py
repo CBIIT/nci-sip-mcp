@@ -10,23 +10,29 @@ import subprocess
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from scripts.validation.mutation_coverage import identity
 from scripts.validation.mutation_run import DOMAINS
 from scripts.validation.mutation_source import Mutant
 from scripts.validation.mutation_test_scope import canonical_test, changed_tests
-from scripts.vocabulary import MUTATION_OUTCOMES, MUTATION_PASSING
+from scripts.vocabulary import (
+    MUTATION_METADATA_OUTCOMES,
+    MUTATION_OUTCOMES,
+    MUTATION_PASSING,
+    MUTATION_REPORT_MODES,
+    MutationTestStatus,
+)
 
 KEY_FIELDS = ("file", "qualname", "operator", "site", "context", "original", "mutated")
 REASONS = re.compile(r"<!--\s*mutation-test-reasons\s*\n(.*?)\n\s*-->", re.DOTALL)
 
 
 class TestReport(TypedDict):
-    outcome: str
+    outcome: Literal["TEST_REPORT"]
     test: str
     kills: list[dict[str, str]]
-    status: str
+    status: MutationTestStatus
     reason: NotRequired[str]
 
 
@@ -139,7 +145,11 @@ def native_owners(row: Mapping[str, object], tests: set[str]) -> set[str]:
 
 
 def reports(
-    tests: set[str], rows: Iterable[Mapping[str, object]], reasons: dict[str, str]
+    tests: set[str],
+    rows: Iterable[Mapping[str, object]],
+    reasons: dict[str, str],
+    *,
+    required: bool = True,
 ) -> list[TestReport]:
     if set(reasons) - tests:
         raise ValueError("A mutation-test reason does not name an added or changed test")
@@ -147,23 +157,31 @@ def reports(
     for row in rows:
         for test in native_owners(row, tests) & tests:
             kills[test].append(key_record(row))
-    return [test_report(test, kills[test], reasons.get(test)) for test in sorted(tests)]
+    return [test_report(test, kills[test], reasons.get(test), required) for test in sorted(tests)]
 
 
-def test_report(test: str, kills: list[dict[str, str]], reason: str | None) -> TestReport:
+def test_report(
+    test: str, kills: list[dict[str, str]], reason: str | None, required: bool
+) -> TestReport:
     result: TestReport = {
         "outcome": "TEST_REPORT",
         "test": test,
         "kills": sorted(kills, key=key_text),
-        "status": "passed" if kills else "exempt" if reason else "failed",
+        "status": "passed"
+        if kills
+        else "exempt"
+        if reason
+        else "failed"
+        if required
+        else "unverified",
     }
     if reason is not None and not kills:
         result["reason"] = reason
     return result
 
 
-def print_reports(tests: set[str], rows: list[dict], body: str) -> bool:
-    found = reports(tests, rows, parse_reasons(body))
+def print_reports(tests: set[str], rows: list[dict], body: str, *, required: bool = True) -> bool:
+    found = reports(tests, rows, parse_reasons(body), required=required)
     for row in found:
         print(json.dumps(row))
     return any(row["status"] == "failed" for row in found)
@@ -235,14 +253,7 @@ def append_result(rows: list[dict], value: object) -> None:
     if value.get("outcome") == "INFRA":
         raise ValueError("Native mutation producer reported infrastructure failure")
     if "site" not in value:
-        if value.get("outcome") not in {
-            "CATALOGUE",
-            "EMPTY",
-            "SUMMARY",
-            "NO_OP",
-            "INVALID",
-            "TEST_REPORT",
-        }:
+        if value.get("outcome") not in MUTATION_METADATA_OUTCOMES:
             raise ValueError("Unknown native producer metadata")
         return
     if value.get("outcome") not in (*MUTATION_OUTCOMES, "ALLOWLISTED"):
@@ -262,16 +273,26 @@ def main() -> int:
     parser.add_argument("--results", type=Path, required=True)
     args = parser.parse_args()
     try:
+        required = require_kills()
         root = args.root.resolve()
         tests, expected = read_catalogue(root, args.catalogue)
         if tests != changed_tests(root, args.base, args.head):
             raise ValueError("Resolved catalogue does not identify every changed test")
         rows = result_rows(args.results, expected)
-        failed = print_reports(tests, rows, os.environ.get("MUTATION_TEST_REASONS", ""))
+        failed = print_reports(
+            tests, rows, os.environ.get("MUTATION_TEST_REASONS", ""), required=required
+        )
         return int(failed or any(row["outcome"] not in MUTATION_PASSING for row in rows))
     except (ValueError, OSError, subprocess.SubprocessError, SyntaxError) as error:
         print(json.dumps({"outcome": "INFRA", "message": str(error)}))
         return 2
+
+
+def require_kills() -> bool:
+    mode = os.environ.get("MUTATION_REPORT_MODE", "required")
+    if mode not in MUTATION_REPORT_MODES:
+        raise ValueError("Unknown mutation-report mode")
+    return mode == "required"
 
 
 if __name__ == "__main__":
