@@ -543,6 +543,7 @@ except urllib.error.HTTPError as error:
     return f'{sys.executable} -c "{code}" || true'
 
 
+@pytest.mark.parametrize("stub", ["unreachable"], indirect=True)
 def test_a_server_that_asks_the_fixture_server_while_the_hook_starts_it_passes_the_probe(
     remote, monkeypatch
 ):
@@ -858,6 +859,7 @@ def test_what_the_server_asked_while_it_started_counts_as_reaching_the_fixture_s
     assert separate_fixture.log() == []
 
 
+@pytest.mark.parametrize("stub", ["unreachable"], indirect=True)
 def test_requests_without_a_fixture_while_the_server_started_fail_the_probe(stub):
     with FixtureServer(FixtureSet({}, {}), ("127.0.0.1", free_port())) as upstream:
         startup = reached_directly(upstream)
