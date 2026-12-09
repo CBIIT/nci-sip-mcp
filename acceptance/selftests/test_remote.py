@@ -263,7 +263,10 @@ def test_the_state_hook_gives_scenario_and_own_server_tests_a_server_of_their_ow
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_PREPARED", "1")
     chosen = (UNKNOWN_RELEASE, LICENCE_REACHES, OWN_SERVER, TOOLS_LIST, PREPARED)
 
-    _, report = remote(*chosen)
+    # Another local process can own a port selected before the fixture child starts.
+    with unreachable_port() as occupied:
+        monkeypatch.setenv("NCI_SIP_ACCEPTANCE_FIXTURE_BIND", f"127.0.0.1:{occupied}")
+        _, report = remote(*chosen)
 
     assert {test["outcome"] for test in report["tests"].values()} == {"passed"}
     assert len(report["tests"]) == len(chosen)
