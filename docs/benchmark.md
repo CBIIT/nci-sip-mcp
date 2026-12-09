@@ -11,20 +11,17 @@ a requested future platform contract.
 pdm run python -m scripts.benchmark --repetitions 20 --output tmp/benchmark-fixture.json
 ```
 
-For separately authorized live measurements, select a reviewed environment and an EVS case:
-
-```bash
-NCI_SIP_ACCEPTANCE_ENVIRONMENT=evs-only pdm run python -m scripts.benchmark --mode live --case get_concept --repetitions 1 --output tmp/benchmark-live.json
-```
-
-Live stdio uses the [managed environment policy](../acceptance/README.md#managed-live-environments),
-the furnished isolated launcher and an owned refusal endpoint for disabled surfaces. Unsupported
-selection, runtime/target overrides and preparation fail before children or report creation,
-preserving prior output. This benchmark is index-free. Fixture benchmarking always uses its
+`--mode live` now refuses **multiple live benchmark sessions**, naming
+[#480](https://github.com/CBIIT/nci-sip-mcp/issues/480), before process/listener/report acquisition.
+Each CLI case opens cold sessions and a separate warm session, even at `--repetitions 1`;
+the route has no shared upstream ledger. Prior output is preserved. Guard adoption is deferred
+in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649), triggered by re-enabling the parallel
+live workflow or a named caller needing parallel live traffic. This benchmark is index-free.
+Fixture benchmarking always uses its
 furnished unified stdio server: acceptance-only mode, server, profile, prepare and URL selectors
 do not configure it. Choose execution with the benchmark's own `--mode` argument.
 
-Current live stdio reports record the environment name, all seven origins (null means disabled)
+Historical live stdio reports record the environment name, all seven origins (null means disabled)
 and exact policy-byte hash. Imports validate these fields, bind their canonical fingerprint and
 reject comparisons across different policies. Historical omission stays absent and unknown;
 explicit null or malformed/private/unknown fields are refused without echoing their values.
@@ -36,7 +33,7 @@ smoke test, not the published measurement. Each run exercises the actual MCP std
 with the examples and NCIt pin from `acceptance/tests/calls.yaml` and the fixture manifest.
 The ten scenarios cover EVS lookup and lexical search, caDSR lookup/form/search/matching,
 a Shared SI join, and all three workflows. Credentialed fixture scenarios apply only in
-fixture mode; live mode never receives their synthetic credential or answer.
+fixture mode; live execution is refused rather than receiving synthetic credentials or answers.
 
 - **Cold:** a fresh server process and data directory for each measured call. MCP startup
   and initialization finish before timing begins; this does not measure deployment startup.
@@ -146,10 +143,12 @@ local run records and browser controls.
 Run the required gates and prepared fixture suite as described in
 [CONTRIBUTING](../CONTRIBUTING.md). The HTTP run is `pdm run acceptance-http`; its four
 remote-unprepared skips are a deliberate transport contract and remain visible.
-Run the live-capable suite with:
+Serial live acceptance without preparation remains available; the former live prepare/`-n 4`
+combination now refuses before acquisition with a route/#480 message. For separately authorized
+serial live-capable checks:
 
 ```bash
-NCI_SIP_ACCEPTANCE_MODE=live NCI_SIP_ACCEPTANCE_ENVIRONMENT=evs-only NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample' pdm run acceptance -n 4 --dist worksteal --report=live.json
+NCI_SIP_ACCEPTANCE_MODE=live NCI_SIP_ACCEPTANCE_ENVIRONMENT=evs-only pdm run acceptance -n 0 --report=live.json
 pdm run python -m nci_sip_acceptance.report acceptance/fixture.json --live acceptance/live.json
 ```
 

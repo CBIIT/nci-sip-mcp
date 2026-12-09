@@ -10,7 +10,7 @@ Blocked surfaces use an owned refusal endpoint; production defaults never apply.
     NCI_SIP_ACCEPTANCE_ENVIRONMENT  required live: evs-only (acceptance README)
     NCI_SIP_ACCEPTANCE_SERVER   fixture command; live only "nci-sip-mcp serve"
     NCI_SIP_ACCEPTANCE_PROFILE  fixture: evs, cadsr or unified (default); live: unified only
-    NCI_SIP_ACCEPTANCE_PREPARE  fixture shell command; live only "nci-sip-mcp index-sample"
+    NCI_SIP_ACCEPTANCE_PREPARE  fixture shell command; live preparation refuses (#480)
                                with harness-owned argv; without it the tests
                                that need its result are NOT RUN
 
@@ -149,13 +149,15 @@ class Target:
     handoff: str | None = field(default=None, repr=False)
 
     @classmethod
-    def from_env(cls, *, mode_override: Mode | None = None) -> Target:
+    def from_env(
+        cls, *, mode_override: Mode | None = None, workers: int | str | None = None
+    ) -> Target:
         mode = (
             mode_override if mode_override is not None else os.environ.get(MODE_VARIABLE, "fixture")
         )
         if mode not in ("fixture", "live"):
             raise ValueError(f"{MODE_VARIABLE} must be fixture or live, not {mode!r}")
-        environment = selection(mode)
+        environment = selection(mode, workers=workers)
         if environment is not None:
             validate_live_inputs(environment)
         profile = os.environ.get(PROFILE_VARIABLE, "unified")
@@ -203,14 +205,6 @@ class Target:
             return
         with DeniedSurfaces() as url:
             yield replace(self, denied_url=url)
-
-    def prepare_command(self, codes: list[str]) -> list[str]:
-        # Standalone fixture/remote harnesses do not install the furnished server.
-        from nci_sip_mcp.validation import NCIT_CODE_RE  # noqa: PLC0415 - managed path only.
-
-        if not codes or not all(NCIT_CODE_RE.fullmatch(code) for code in codes):
-            raise ValueError("live preparation requires the validated harness concept list")
-        return [*LAUNCHER, "index-sample", *codes]
 
     @property
     def transport(self) -> Transport:

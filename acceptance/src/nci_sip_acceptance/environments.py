@@ -134,12 +134,18 @@ def _origins(node: Node) -> dict[str, str | None]:
     return {key: _url(value) for key, value in values.items()}
 
 
-def selection(mode: str) -> Environment | None:
+def selection(mode: str, *, workers: int | str | None = None) -> Environment | None:
     name = os.environ.get(VARIABLE)
     if mode == "fixture":
         if name is not None:
             raise ValueError(f"{VARIABLE} applies only to local live mode")
         return None
+    if os.environ.get("NCI_SIP_ACCEPTANCE_PREPARE") is not None:
+        raise ValueError("live preparation (NCI_SIP_ACCEPTANCE_PREPARE) is unsupported; see #480")
+    if workers not in (None, 0, 1):
+        raise ValueError(
+            "live parallel workers (-n > 1 or dynamic counts) are unsupported; see #480"
+        )
     if not name:
         raise ValueError(f"{VARIABLE} is required for live mode")
     return _selected(name)
@@ -177,7 +183,6 @@ def _policy() -> tuple[dict[str, str | None], dict[str, Node], str]:
 def validate_live_inputs(environment: Environment) -> None:
     exact = {
         "NCI_SIP_ACCEPTANCE_SERVER": "nci-sip-mcp serve",
-        "NCI_SIP_ACCEPTANCE_PREPARE": "nci-sip-mcp index-sample",
         "NCI_SIP_ACCEPTANCE_PROFILE": "unified",
     }
     for key, value in os.environ.items():

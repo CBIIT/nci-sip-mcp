@@ -9,7 +9,7 @@ import platform
 import sys
 import time
 import uuid
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -27,8 +27,7 @@ from scripts.benchmark_records import (
 from scripts.benchmark_report import Report
 from scripts.operator_files import write_json
 
-from nci_sip_acceptance.client import Mode, Session, Target, open_session, server_environment
-from nci_sip_acceptance.environments import LAUNCHER
+from nci_sip_acceptance.client import Mode, Session, open_session, server_environment
 from nci_sip_acceptance.fixture_server import FixtureServer, load_fixtures
 from nci_sip_acceptance.report import Absent
 from nci_sip_acceptance.suite import unmatched_requests
@@ -115,11 +114,7 @@ def opened(environment: dict[str, str]):
         directory = Path(temporary)
         log = directory / "audit.jsonl"
         settings = environment | {"NCI_SIP_DATA_DIR": str(directory / "data")}
-        command = (
-            [*LAUNCHER, "serve"]
-            if environment["NCI_SIP_UPSTREAM_MODE"] == "live"
-            else [sys.executable, "-m", "nci_sip_mcp.cli", "serve"]
-        )
+        command = [sys.executable, "-m", "nci_sip_mcp.cli", "serve"]
         with (
             log.open("w") as stream,
             open_session(command, settings, stream, timeout=CLIENT_TIMEOUT_SECONDS) as session,
@@ -138,21 +133,16 @@ def run_case(case: dict[str, Any], environment: dict[str, str], repetitions: int
     return Case(SelectedCase(**case), Phase.measured(cold), Phase.measured(warm)).to_dict("stdio")
 
 
-def environment_for(
-    mode: Mode, upstream: FixtureServer | None, case: dict[str, Any], target: Target | None = None
-):
+def environment_for(mode: Mode, upstream: FixtureServer, case: dict[str, Any]):
     environment = server_environment(
         mode,
         ROOT / "tmp",
-        upstream.url if upstream else None,
-        environment=target.environment if target else None,
-        denied_url=target.denied_url if target else None,
+        upstream.url,
     )
-    if upstream:
-        selected = (case["scenario"],) if case["scenario"] else ()
-        upstream.activate(*selected)
-        upstream.reset()
-        environment |= upstream.fixtures.settings_of(selected)
+    selected = (case["scenario"],) if case["scenario"] else ()
+    upstream.activate(*selected)
+    upstream.reset()
+    environment |= upstream.fixtures.settings_of(selected)
     return environment
 
 
@@ -169,24 +159,16 @@ def source_digest() -> str:
     return digest.hexdigest()
 
 
-def _target(mode: Mode) -> Target:
-    # Acceptance-only target selectors have never configured fixture benchmarking.
-    if mode == "fixture":
-        return Target(mode, [sys.executable, "-m", "nci_sip_mcp.cli", "serve"])
-    target = Target.from_env(mode_override=mode)
-    if target.prepare is not None:
-        raise ValueError("NCI_SIP_ACCEPTANCE_PREPARE is not supported by the index-free benchmark")
-    return target
-
-
 def run(mode: Mode, names: list[str], repetitions: int, output: Path) -> dict[str, Any]:
     if repetitions < 1:
         raise ValueError("At least one measured repetition is required")
-    target = _target(mode)
+    # Each CLI case opens cold sessions plus a separate warm session, even at repetitions=1.
+    if mode == "live":
+        raise ValueError("multiple live benchmark sessions are unsupported; see #480")
     (ROOT / "tmp").mkdir(exist_ok=True)
     report = Report(
         mode=mode,
-        environment=target.environment.to_record() if target.environment else Absent.FIELD,
+        environment=Absent.FIELD,
         transport="stdio",
         createdAt=datetime.now(UTC).isoformat(),
         serverVersion=version("nci-sip-mcp"),
@@ -209,12 +191,11 @@ def run(mode: Mode, names: list[str], repetitions: int, output: Path) -> dict[st
     ).to_dict()
     # An interrupted first case must not leave an older successful report.
     write_json(output, report, form="report")
-    fixture = FixtureServer(load_fixtures(FIXTURES)) if mode == "fixture" else nullcontext(None)
-    with target.managed() as managed, fixture as upstream:
+    with FixtureServer(load_fixtures(FIXTURES)) as upstream:
         for case in cases(names):
-            environment = environment_for(mode, upstream, case, managed)
+            environment = environment_for(mode, upstream, case)
             report["cases"].append(run_case(case, environment, repetitions))
-            if upstream and unmatched_requests(upstream.log()):
+            if unmatched_requests(upstream.log()):
                 raise ValueError("Benchmark requested an unrecorded fixture response")
             write_json(output, report, form="report")
             print(f"{mode}: measured {case['tool']}", flush=True)
