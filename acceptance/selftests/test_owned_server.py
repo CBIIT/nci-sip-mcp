@@ -133,7 +133,7 @@ def test_the_child_is_told_whether_an_index_is_required(tmp_path, monkeypatch, r
     )
     with server:
         server.start({})
-    assert launched[0][0]["NCI_SIP_HTTP_REQUIRE_INDEX"] == ("1" if required else "0")
+    assert launched[0][0].get("NCI_SIP_HTTP_REQUIRE_INDEX") == ("1" if required else "0")
 
 
 def test_an_ambient_server_setting_does_not_reach_the_child(tmp_path, monkeypatch):
