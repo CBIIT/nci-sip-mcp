@@ -961,6 +961,33 @@ class ChangedTestReportContractsTest(unittest.TestCase):
                 },
             )
 
+    def test_exhaustive_calls_override_project_maxfail_without_changing_legacy_execution(self):
+        # Project maxfail may stop ordinary pytest. Exhaustive attribution must still record
+        # every failing changed call; the ordinary -x path keeps its first-owner contract.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer():\n    return True\n")
+            config = root / "pyproject.toml"
+            config.write_text(config.read_text() + 'addopts = "--maxfail=1"\n')
+            (root / "tests/test_second.py").write_text(
+                "import example\ndef test_second():\n    assert example.answer() is True\n"
+            )
+            nodes = ["tests/test_example.py::test_value", "tests/test_second.py::test_second"]
+            clean, _ = runner.run_domain(root, "unit", nodes, 20, exhaustive=True)
+            self.assertEqual(clean["outcome"], "SURVIVED", clean)
+            target = root / "src/example.py"
+            target.write_text("def answer():\n    return False\n")
+            exhaustive, _ = runner.run_domain(
+                root, "unit", nodes, 20, exhaustive=True, mutated_file=target
+            )
+            self.assertEqual((exhaustive["outcome"], exhaustive["phase"]), ("KILLED", "call"))
+            self.assertEqual(exhaustive["kill_nodes"], nodes)
+            legacy, _ = runner.run_domain(root, "unit", nodes, 20, mutated_file=target)
+            self.assertEqual(
+                (legacy["outcome"], legacy["node"], legacy["phase"]), ("KILLED", nodes[0], "call")
+            )
+            self.assertNotIn("kill_nodes", legacy)
+
 
 class MutationCliContractsTest(unittest.TestCase):
     def test_catalogue_only_counts_sites_without_running_any_baseline_or_mutant(self):
