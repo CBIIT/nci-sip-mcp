@@ -33,6 +33,7 @@ from nci_sip_acceptance import remote as remote_module
 from nci_sip_acceptance.client import Target, open_remote_session, wait_for_endpoint
 from nci_sip_acceptance.denied_surfaces import DeniedSurfaces
 from nci_sip_acceptance.fixture_server import FixtureServer, FixtureSet
+from nci_sip_acceptance.owned_process import stop_child
 from nci_sip_acceptance.remote import StateHook, announcement, probe
 from nci_sip_acceptance.tools import Process
 
@@ -192,6 +193,57 @@ def separate_fixture(request: pytest.FixtureRequest, stub: Stub) -> Iterator[Fix
 
 def outcomes_of(report):
     return {nodeid.partition("::")[2]: test["outcome"] for nodeid, test in report["tests"].items()}
+
+
+def competing_bind(port):
+    """Observe actual ownership at a child-launch boundary, without keeping the contender."""
+    with socket.socket() as contender:
+        contender.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            contender.bind(("127.0.0.1", port))
+        except OSError as error:
+            return error.errno
+    return None
+
+
+def test_restart_never_releases_the_advertised_http_listener(stub, monkeypatch):
+    """Given a fixed URL, when its child is replaced, another process cannot claim it."""
+    restart = runpy.run_path(str(RESTART_STUB))
+    spawn = subprocess.Popen
+    children, observed = [], []
+
+    def launch(*arguments, **options):
+        observed.append(competing_bind(int(stub.url.rsplit(":", 1)[1].split("/")[0])))
+        child = spawn(*arguments, **options)
+        children.append(child)
+        return child
+
+    for name, value in stub.environment.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    try:
+        restart["main"]()
+        assert observed == [errno.EADDRINUSE]
+    finally:
+        for child in children:
+            stop_child(child, seconds=10)
+
+
+def test_no_hook_fixture_target_is_owned_before_the_harness_child_starts(remote, stub, monkeypatch):
+    """Given a fixed upstream target, starting the harness leaves no claimable port window."""
+    spawn = subprocess.Popen
+    observed = []
+
+    def launch(*arguments, **options):
+        observed.append(competing_bind(stub.fixture_port))
+        return spawn(*arguments, **options)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    result, report = remote(TOOLS_LIST)
+
+    assert observed == [errno.EADDRINUSE]
+    assert result.ret == 0
+    assert outcomes_of(report) == {TOOLS_LIST.partition("::")[2]: "passed"}
 
 
 def test_initial_stub_owns_its_endpoint_when_another_listener_takes_the_reserved_port(
