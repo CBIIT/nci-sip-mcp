@@ -9,13 +9,37 @@ environment; then it returns at once, the server still starting, as a restart do
 
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from nci_sip_acceptance.owned_process import stop_child
+
 COMPLIANT_SERVER = Path(__file__).parent / "compliant_server.py"
+# Initial binding needs no polling: the child writes one line after owning its socket.
+START_SECONDS = 60
+
+
+def announce(server: subprocess.Popen[bytes], pid_file: Path) -> None:
+    """Forward the initial child's bound endpoint, stopping it if announcement fails."""
+    assert server.stdout is not None
+    try:
+        if not select.select([server.stdout], [], [], START_SECONDS)[0]:
+            raise TimeoutError("The compliant server did not announce its bound endpoint")
+        line = server.stdout.readline()
+        if not line:
+            raise RuntimeError("The compliant server exited before announcing its endpoint")
+        sys.stdout.buffer.write(line)
+        sys.stdout.buffer.flush()
+    except BaseException:
+        stop_child(server, seconds=10)
+        pid_file.unlink(missing_ok=True)
+        raise
+    finally:
+        server.stdout.close()
 
 
 def stop(pid_file: Path) -> None:
@@ -45,15 +69,18 @@ def main() -> None:
         }
         with Path(record).open("a", encoding="utf-8") as log:
             log.write(json.dumps(seen) + "\n")
+    initial = os.environ.get("COMPLIANT_SERVER_PORT") == "0"
     server = subprocess.Popen(  # noqa: S603 - the self-tests' own interpreter and stub
         [sys.executable, str(COMPLIANT_SERVER)],
         env=os.environ | {"COMPLIANT_SERVER_TRANSPORT": "http"},
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE if initial else subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
     pid_file.write_text(str(server.pid), encoding="utf-8")
+    if initial:
+        announce(server, pid_file)
 
 
 if __name__ == "__main__":
