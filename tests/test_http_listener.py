@@ -1,0 +1,173 @@
+"""A local launcher transfers a continuously owned listener through the real CLI."""
+
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from nci_sip_mcp.config import BASE_URL_VARIABLES
+
+
+@contextmanager
+def listener(family=socket.AF_INET, port=0):
+    host = "::1" if family == socket.AF_INET6 else "127.0.0.1"
+    with socket.socket(family, socket.SOCK_STREAM) as owned:
+        owned.bind((host, port))
+        owned.listen()
+        yield owned
+
+
+def environment(directory, owned):
+    host, port = owned.getsockname()[:2]
+    clean = {key: value for key, value in os.environ.items() if not key.startswith("NCI_SIP_")}
+    return (
+        clean
+        | dict.fromkeys(BASE_URL_VARIABLES.values(), "http://127.0.0.1:9")
+        | {
+            "NCI_SIP_UPSTREAM_MODE": "fixture",
+            "NCI_SIP_DATA_DIR": directory,
+            "NCI_SIP_TRANSPORT": "streamable-http",
+            "NCI_SIP_HTTP_HOST": host,
+            "NCI_SIP_HTTP_PORT": str(port),
+            "NCI_SIP_HTTP_FD": str(owned.fileno()),
+        }
+    )
+
+
+class InheritedListenerTest(unittest.TestCase):
+    def test_cli_serves_the_listener_retained_by_its_launcher(self):
+        """Given a retained listener, passing its FD serves HTTP without binding again."""
+        for family in (socket.AF_INET, socket.AF_INET6):
+            with self.subTest(family=family), listener(family) as owned:
+                reply, errors = self.serve_owned(owned)
+                self.assertEqual(reply, (200, {"status": "ok"}), errors)
+
+    def serve_owned(self, owned):
+        with TemporaryDirectory() as directory, Path(directory, "stderr").open("w+") as log:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
+                env=environment(directory, owned),
+                pass_fds=(owned.fileno(),),
+                stdout=subprocess.DEVNULL,
+                stderr=log,
+            )
+            try:
+                host, port = owned.getsockname()[:2]
+                reply = self.health(host, port)
+                log.seek(0)
+                return reply, log.read()
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                process.wait(timeout=25)
+
+    @staticmethod
+    def health(host, port):
+        connection = http.client.HTTPConnection(host, port, timeout=15)
+        try:
+            connection.request("GET", "/health")
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        except OSError:
+            return None
+        finally:
+            connection.close()
+
+    def test_invalid_descriptor_text_is_refused_before_serving(self):
+        for descriptor in ("not-a-descriptor", "-1", "1.5"):
+            with self.subTest(descriptor=descriptor), listener() as owned:
+                with TemporaryDirectory() as directory:
+                    result = subprocess.run(
+                        [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
+                        env=environment(directory, owned) | {"NCI_SIP_HTTP_FD": descriptor},
+                        pass_fds=(owned.fileno(),),
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
+                        check=False,
+                    )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("NCI_SIP_HTTP_FD", result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def refused(self, owned, descriptor, inherited=(), **overrides):
+        with TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
+                env=environment(directory, owned)
+                | {"NCI_SIP_HTTP_FD": str(descriptor)}
+                | overrides,
+                pass_fds=inherited,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        return result.stderr
+
+    def test_a_closed_descriptor_is_refused_before_serving(self):
+        with listener() as owned:
+            # The descriptor is deliberately omitted from pass_fds, so exec closes it.
+            self.assertIn("NCI_SIP_HTTP_FD", self.refused(owned, owned.fileno()))
+
+    def test_a_file_descriptor_is_refused_before_serving(self):
+        with (
+            listener() as owned,
+            TemporaryDirectory() as directory,
+            Path(directory, "ordinary-file").open("w") as ordinary,
+        ):
+            self.assertIn(
+                "NCI_SIP_HTTP_FD", self.refused(owned, ordinary.fileno(), (ordinary.fileno(),))
+            )
+
+    def test_a_unix_listener_is_refused_before_serving(self):
+        with (
+            listener() as owned,
+            socket.socket(socket.AF_UNIX) as unix,
+            TemporaryDirectory() as directory,
+        ):
+            unix.bind(str(Path(directory, "socket")))
+            unix.listen()
+            self.assertIn("NCI_SIP_HTTP_FD", self.refused(owned, unix.fileno(), (unix.fileno(),)))
+
+    def test_a_datagram_socket_is_refused_before_serving(self):
+        with listener() as owned, socket.socket(type=socket.SOCK_DGRAM) as datagram:
+            datagram.bind(owned.getsockname())
+            self.assertIn(
+                "NCI_SIP_HTTP_FD", self.refused(owned, datagram.fileno(), (datagram.fileno(),))
+            )
+
+    def test_a_bound_socket_that_is_not_listening_is_refused_before_serving(self):
+        with socket.socket() as bound:
+            bound.bind(("127.0.0.1", 0))
+            self.assertIn("NCI_SIP_HTTP_FD", self.refused(bound, bound.fileno(), (bound.fileno(),)))
+
+    def test_a_listener_at_another_host_is_refused_before_serving(self):
+        with (
+            listener() as configured,
+            listener(socket.AF_INET6, configured.getsockname()[1]) as other,
+        ):
+            self.assertIn(
+                "NCI_SIP_HTTP_FD", self.refused(configured, other.fileno(), (other.fileno(),))
+            )
+
+    def test_a_listener_at_another_port_is_refused_before_serving(self):
+        with listener() as configured, listener() as other:
+            self.assertIn(
+                "NCI_SIP_HTTP_FD", self.refused(configured, other.fileno(), (other.fileno(),))
+            )
+
+    def test_an_inherited_listener_cannot_be_silently_ignored_by_stdio(self):
+        with listener() as owned:
+            self.assertIn(
+                "NCI_SIP_HTTP_FD",
+                self.refused(owned, owned.fileno(), (owned.fileno(),), NCI_SIP_TRANSPORT="stdio"),
+            )
