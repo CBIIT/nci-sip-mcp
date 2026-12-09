@@ -1168,6 +1168,7 @@ class MutationExecutionTest(unittest.TestCase):
                         dict(os.environ),
                         20,
                         root / "scheduler.log",
+                        worker_cleanup=True,
                     )
                     release.join(timeout=10)
                     if during_publication:
