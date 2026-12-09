@@ -82,6 +82,12 @@ resolved count. A positive resolved count starts the same 32 fail-independent mu
 300-minute timeout). A tests-only diff with zero resolved mutants still needs a per-test report;
 it is not `EMPTY` assurance.
 
+Changed-test identities come from parsed test definitions and shared module/class setup in
+`tests/`, `acceptance/selftests/` and `acceptance/tests/`. Parametrized cases share one function
+identity; deleted tests are excluded. Isolated new explicit imports and simple bindings do not
+mark unchanged tests as changed. This is syntactic selection, not import-side-effect, dependency
+or dynamic namespace analysis; the complete baselines still check ambient compatibility.
+
 The always-running final job downloads the frozen catalogue and all native result artifacts into
 separate per-artifact directories: same-named `mutation.jsonl` files must never overwrite one
 another. `pdm run python -m scripts.validation.mutation_test_report --base <base-sha>
@@ -90,7 +96,8 @@ tests from the trusted Git refs and rejects dropped or fabricated catalogue test
 It also checks the current tree identity, every expected mutant key exactly once and restored
 sources, then emits `TEST_REPORT` for every changed test. It runs even when
 mutant jobs fail, provided the catalogue and coverage producers succeeded, and retains its JSONL
-on failure. Credit comes only from observed assertion kills, not coverage, `ALLOWLISTED` or
+on failure. Credit comes only from completed native failing calls with matching per-test evidence,
+not legacy first-owner records, coverage, `ALLOWLISTED` or
 `TIMEOUT`. A zero-kill test fails unless a reviewer explicitly supplies an exact-value configuration
 or documentation-consistency reason. Put one JSON block in the PR body (or optional `test_reasons`
 input for CI/monitor branch dispatch):
@@ -495,7 +502,8 @@ selection. A default with no body coverage still has no selected owner; this doe
 `NO_TESTS` or change verdict policy.
 Unrecognized contexts fail mapping. Each result names its `fallback_domains`; shard
 summaries count fallback mutants overall and per domain, alongside outcomes and kill kinds.
-Domains run in unit, self-test, then fixture order. A domain result of `NO_TESTS` is skipped so
+For production-only selection, domains run in unit, self-test, then fixture order.
+A domain result of `NO_TESTS` is skipped so
 later selected domains can provide evidence; a kill or infrastructure/timeout result still
 terminates measurement, and survivors are retained while later domains run. The fixture domain
 runs the tests the selection rules above choose; a fixture domain with no baseline context on the
@@ -505,6 +513,11 @@ the fixture domain was not run, or it returned `NO_TESTS`, `TIMEOUT` or `INFRA`.
 `NO_TESTS` means no selected domain established an owner; it fails the gate and cannot be
 allowlisted. Inspect selection and call evidence before
 concluding the code is unreachable.
+When tests changed, their selected calls first run exhaustively (without `-x`) in domain order,
+retaining every call-kill owner and domain trace. A completed kill remains `KILLED` after a later
+optional domain timeout; a later infrastructure failure remains `INFRA` with the earlier trace.
+If no changed test kills the mutant, ordinary production-only routing establishes its native
+outcome. Coverage, collection failures and reviewed equivalences never supply per-test call credit.
 Long-lived fixture servers retain the setup context present when they start; later RPCs
 cannot inherit changes to the parent's environment. Their setup-only lines therefore use
 the whole-fixture fallback, counted like the other domains, rather than claiming per-RPC ownership.

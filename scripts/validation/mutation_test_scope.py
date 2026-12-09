@@ -1,7 +1,8 @@
 """Changed test identities from committed Git hunks, shared across coverage domains.
 
-Isolation is syntactic: new explicit imports and pure bindings are not dependency or
-import-side-effect analysis. Callers must retain baselines for ambient compatibility.
+Isolation is syntactic: new explicit imports and simple bindings are not dependency,
+import-side-effect or dynamic namespace analysis. Callers must retain baselines for ambient
+compatibility.
 """
 
 from __future__ import annotations
@@ -120,17 +121,6 @@ def _bound_names(node: ast.AST) -> set[str]:
     return set()
 
 
-def _dynamic_globals(tree: ast.Module) -> bool:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and node.id in (
-            {"globals", "locals", "vars", "dir", "eval", "exec"} | COLLECTION_NAMES
-        ):
-            return True
-        if isinstance(node, ast.Attribute) and node.attr == "__dict__":
-            return True
-    return False
-
-
 def _literal_value(node: ast.expr) -> bool:
     try:
         ast.literal_eval(node)
@@ -183,7 +173,7 @@ def _ignore_new_binding(node: ast.stmt, previous: set[str], known: set[str]) -> 
 
 def _without_isolated_additions(current: ast.Module, previous: ast.Module) -> ast.Module:
     bindings = set().union(*(_bound_names(node) for node in ast.walk(previous)))
-    if "*" in bindings or _dynamic_globals(previous) or _dynamic_globals(current):
+    if "*" in bindings:
         return current
     known = bindings | BUILTIN_NAMES
     shared = copy(current)

@@ -974,15 +974,6 @@
   original: "dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d"
   mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
   reason: "Cleanup and KILL callers consume the terminal-group result only through not/and truthiness. False and None both preserve the no-further-signal decision; no exact bool value escapes the private owner boundary."
-# Approved: #415 comment 6546422006; exact SURVIVED row at 9e7f909.
-- file: "scripts/validation/mutation_gate.py"
-  qualname: "schedule"
-  operator: "boolean:literal"
-  site: "/body/3/value/0/keywords/1/value/0"
-  context: "e2d74da89ecda1f0958e05eccb670fcb695149fad30e5b4ee78778bd4049ca6a"
-  original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
-  mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
-  reason: "Supported standard Python stderr is line-buffered and this EVIDENCE print ends with a newline. The real piped-announcement test owns publication before scheduler completion; explicit flush=False preserves that publication. No custom block-buffered stderr contract or general flush exemption is declared."
 # Approved: #415 comment 6541099432; normal-limit sample at 803ee7a.
 - file: "scripts/validation/mutation_run.py"
   qualname: "_Cancellation"
@@ -992,16 +983,6 @@
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "The private record carries only requested KeyboardInterrupt identity. Consumers set/read that field and reconcile exception identity; none inspect layout, serialize the record or add fields. slots=True versus False changes allocation, not cancellation, cleanup, status or retained evidence."
-# Original survivor row 9: d076c9764692c9dfb4e0e9691e6bf3244c291c4cf2a43bf0cb1c5dba0b9eb555
-# Approved: #341 comments 6461317582 and 6461467469.
-- file: "scripts/validation/mutation_gate.py"
-  qualname: "main"
-  operator: "return:False"
-  site: "/body/5/body/5/body/1"
-  context: "a829d1f93c4802088623709a1c4ac109e6751483c8f1bd87a900684590b7eda8"
-  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
-  mutated: "f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670"
-  reason: "Explicit coverage is validated before reaching EMPTY; invalid imports return INFRA elsewhere. After a valid import or local empty scope, sys.exit(False) equals sys.exit(0), with identical EMPTY JSON. No production caller inspects the return type."
 # Original survivor row 30: 8a5da13ad6cdfbb56d99cd3815edb4c24e9d41eabc4042cdfe73f664c991aa54
 # Approved: #341 comments 6461317582 and 6461467469.
 - file: "scripts/validation/mutation_source.py"
@@ -1042,34 +1023,6 @@
   original: "feee7f2492ba159f63d0f174c16cdb2fbefd3d93eb7df97fe0ec8f67cfdd9f1a"
   mutated: "aaa3429b0ad9c526bd3e7439a44858ee7f5c54387a52561934eefa83022d7712"
   reason: "In this else block reports are setup or teardown. Setup precedes all call/subtest reports, so no CALLS stash yet exists; teardown is precisely when an existing stash must be flushed. Call reports take the preceding branch. No actual pytest phase gains an extra flush."
-# Original survivor row 74: cec923a3866bf5f51cc85dc6c656ff63923c276ee3d07f403ae3eeda96f47be5
-# Approved: #341 comments 6461317582 and 6461467469.
-- file: "scripts/validation/mutation_gate.py"
-  qualname: "main"
-  operator: "return:None"
-  site: "/body/5/body/5/body/1"
-  context: "a829d1f93c4802088623709a1c4ac109e6751483c8f1bd87a900684590b7eda8"
-  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
-  mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
-  reason: "Explicit coverage is validated before reaching EMPTY; invalid imports return INFRA elsewhere. After a valid import or local empty scope, sys.exit(None) equals sys.exit(0), with identical EMPTY JSON. No production caller relies on an integer here."
-
-- file: "scripts/validation/mutation_gate.py"
-  qualname: "main"
-  operator: "return:False"
-  site: "/body/5/body/6/body/1"
-  context: "a829d1f93c4802088623709a1c4ac109e6751483c8f1bd87a900684590b7eda8"
-  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
-  mutated: "f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670"
-  reason: "Reviewed SURVIVED in proof47784426842; the Advisor requested this equivalence review after #747. This is only the successful catalogue-only return after exact count output. The production consumer is sys.exit(main(...)); sys.exit(False) and sys.exit(0) both exit zero with identical stdout/stderr. No production caller observes the Python return type. Reassess if this function gains such a consumer. This does not exempt count, validation, or failed execution changes."
-
-- file: "scripts/validation/mutation_gate.py"
-  qualname: "main"
-  operator: "return:None"
-  site: "/body/5/body/6/body/1"
-  context: "a829d1f93c4802088623709a1c4ac109e6751483c8f1bd87a900684590b7eda8"
-  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
-  mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
-  reason: "Reviewed SURVIVED in proof47784426842; the Advisor requested this equivalence review after #747. This is only the successful catalogue-only return after exact count output. The production consumer is sys.exit(main(...)); sys.exit(None) and sys.exit(0) both exit zero with identical stdout/stderr. No production caller observes the Python return type. Reassess if this function gains such a consumer. This does not exempt count, validation, or failed execution changes."
 # Original survivor row 77: fca42654b1ac6eba4d1e96de96737a5094b82ecc45b42df6cbdb8bd260f61ae5
 # Approved: #341 comments 6461317582 and 6461467469.
 - file: "scripts/validation/mutation_source.py"
