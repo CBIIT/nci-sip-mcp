@@ -29,6 +29,7 @@ from conftest import LICENCE_KEY, STAND_IN, unreachable_port
 from nci_sip_acceptance import client, environments
 from nci_sip_acceptance import remote as remote_module
 from nci_sip_acceptance.client import Target, open_remote_session, wait_for_endpoint
+from nci_sip_acceptance.denied_surfaces import DeniedSurfaces
 from nci_sip_acceptance.fixture_server import FixtureServer, FixtureSet
 from nci_sip_acceptance.remote import StateHook, announcement, probe
 from nci_sip_acceptance.tools import Process
@@ -175,6 +176,20 @@ def separate_fixture(request: pytest.FixtureRequest, stub: Stub) -> Iterator[Fix
 
 def outcomes_of(report):
     return {nodeid.partition("::")[2]: test["outcome"] for nodeid, test in report["tests"].items()}
+
+
+def test_initial_stub_owns_its_endpoint_when_another_listener_takes_the_reserved_port(
+    request, monkeypatch
+):
+    # Another listener can take any address returned by the released reservation helper.
+    with DeniedSurfaces() as refused:
+        port = int(refused.rpartition(":")[2])
+        monkeypatch.setattr(sys.modules[__name__], "free_port", lambda: port)
+        started = request.getfixturevalue("stub")
+
+        assert started.url != f"{refused}/mcp"
+        with open_remote_session(started.url, CREDENTIAL) as session:
+            assert "get_concept" in {tool.name for tool in session.list_tools().tools}
 
 
 def test_a_remote_server_is_tested_over_streamable_http_with_the_credential_on_every_request(
