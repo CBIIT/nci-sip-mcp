@@ -225,7 +225,7 @@ class MutationArtifactParsersTest(unittest.TestCase):
             "acceptance/tests/test_contract.py::test_value",
         }
         self.assertEqual(
-            report.reports(tests, rows, {}),
+            report.reports(tests, rows, {NODE: "configuration: exact native producer contract"}),
             [
                 {"outcome": "TEST_REPORT", "test": test, "kills": [key], "status": "passed"}
                 for test in sorted(tests)

@@ -416,7 +416,9 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         }
         for evidence in (
             {},
-            {"unit": {"outcome": "SURVIVED", "phase": "call", "kill_nodes": []}},
+            {"unit": {"outcome": "SURVIVED", "phase": "call", "kill_nodes": [node]}},
+            {"unit": {"outcome": "TIMEOUT", "phase": "call", "kill_nodes": [node]}},
+            {"unit": {"outcome": "KILLED", "phase": "setup", "kill_nodes": [node]}},
             {
                 "unit": {
                     "outcome": "KILLED",
@@ -442,6 +444,11 @@ class ChangedTestReportContractsTest(unittest.TestCase):
             valid + "\n<!-- mutation-test-reasons\n{}",
             valid + "\n" + valid,
             '<!-- mutation-test-reasons\n{"x":1,"x":2}\n-->',
+            '<!-- mutation-test-reasons\n{"'
+            + node
+            + '":"configuration: one","'
+            + node
+            + '":"configuration: two"}\n-->',
             "<!-- mutation-test-reasons\n[]\n-->",
             '<!-- mutation-test-reasons\n{"' + node + '": "coverage: executed"}\n-->',
             '<!-- mutation-test-reasons\n{"' + node + '": "configuration: "}\n-->',
@@ -691,6 +698,62 @@ class ChangedTestReportContractsTest(unittest.TestCase):
             self.assertEqual(result["outcome"], "KILLED", result)
             self.assertEqual((result["kind"], result["phase"]), ("import", "collection"))
             self.assertEqual(result.get("kill_nodes", []), [])
+            self.assertEqual(
+                {(row["node"], row["phase"], row["outcome"]) for row in result["failures"]},
+                {
+                    ("tests/test_example.py", "collection", "failed"),
+                    ("tests/test_second.py", "collection", "failed"),
+                },
+            )
+            for secondary in (
+                {**result["failures"][1], "phase": "setup"},
+                {**result["failures"][1], "traceback_paths": [str(root / "tests/test_second.py")]},
+                {**result["failures"][1], "exception": "SystemExit: unrelated exit"},
+            ):
+                rows = [result["failures"][0], secondary]
+                classified = runner.exhaustive_outcome(4, rows, target)
+                self.assertEqual(classified, {"outcome": "INFRA", "status": 4, "failures": rows})
+
+    def test_first_changed_domain_incompletion_preserves_its_trace_without_later_runs(self):
+        # No completed kill precedes this domain's failure. A later domain cannot replace
+        # its native outcome, and the incomplete trace must not grant per-test kill credit.
+        node = "tests/test_example.py::test_value"
+        for outcome in ("TIMEOUT", "INFRA"):
+            first = {
+                "domain": "unit",
+                "outcome": outcome,
+                "elapsed_seconds": 1.0,
+                "log": "first trace",
+            }
+            with (
+                self.subTest(outcome=outcome),
+                patch.object(
+                    gate,
+                    "run_domain",
+                    side_effect=[
+                        (first, Path("unused")),
+                        AssertionError("later domain must not run"),
+                    ],
+                ),
+            ):
+                result = gate.measure(
+                    Path("unused-root"),
+                    {
+                        "unit": [node],
+                        "selftest": ["selftests/test_harness.py::test_harness"],
+                    },
+                    20,
+                    changed={node, "acceptance/selftests/test_harness.py::test_harness"},
+                )
+            self.assertEqual(
+                result,
+                {
+                    **first,
+                    "domains": [{"domain": "unit", "outcome": outcome, "elapsed_seconds": 1.0}],
+                    "test_kills": {},
+                    "test_results": {"unit": first},
+                },
+            )
 
     def test_exhaustive_call_failure_beside_setup_error_stays_infrastructure(self):
         # A call assertion cannot hide another test's setup failure. The mixed result retains
