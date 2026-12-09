@@ -66,7 +66,7 @@ def key_record(row: Mapping[str, object]) -> dict[str, str]:
 
 
 def key_text(row: Mapping[str, object]) -> str:
-    return json.dumps(key_record(row), sort_keys=True)
+    return json.dumps(key_record(row))
 
 
 def unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -78,7 +78,12 @@ def unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def parse_reasons(body: str) -> dict[str, str]:
+def reason_body() -> str | None:
+    return os.environ.get("MUTATION_TEST_REASONS")
+
+
+def parse_reasons(body: str | None) -> dict[str, str]:
+    body = body or ""
     blocks = REASONS.findall(body)
     if len(re.findall(r"<!--\s*mutation-test-reasons\b", body)) != len(blocks):
         raise ValueError("Malformed mutation-test-reasons block")
@@ -89,12 +94,12 @@ def parse_reasons(body: str) -> dict[str, str]:
     value: object = json.loads(blocks[0], object_pairs_hook=unique_pairs)
     if not isinstance(value, dict):
         raise ValueError("Mutation-test reasons must be an object")
-    return {name: valid_reason(name, reason) for name, reason in value.items()}
+    return {name: valid_reason(reason) for name, reason in value.items()}
 
 
-def valid_reason(name: object, reason: object) -> str:
-    if not isinstance(name, str) or "::" not in name or not isinstance(reason, str):
-        raise ValueError("Mutation-test reasons need test identifiers and text")
+def valid_reason(reason: object) -> str:
+    if not isinstance(reason, str):
+        raise ValueError("Mutation-test reasons need text")
     kind, separator, explanation = reason.partition(":")
     if kind not in {"configuration", "documentation-consistency"} or not separator:
         raise ValueError("Only exact-value configuration/documentation reasons qualify")
@@ -103,8 +108,8 @@ def valid_reason(name: object, reason: object) -> str:
     return reason
 
 
-def domain_owners(domain: object, nodes: object) -> set[str]:
-    if not isinstance(domain, str) or domain not in DOMAINS:
+def domain_owners(domain: str, nodes: object) -> set[str]:
+    if domain not in DOMAINS:
         raise ValueError("Kill evidence has an unknown domain")
     return {canonical_test(domain, node) for node in strings(nodes, "Kill nodes")}
 
@@ -180,7 +185,9 @@ def test_report(
     return result
 
 
-def print_reports(tests: set[str], rows: list[dict], body: str, *, required: bool = True) -> bool:
+def print_reports(
+    tests: set[str], rows: list[dict], body: str | None, *, required: bool = True
+) -> bool:
     found = reports(tests, rows, parse_reasons(body), required=required)
     for row in found:
         print(json.dumps(row))
@@ -196,7 +203,6 @@ def write_catalogue(root: Path, path: Path, tests: set[str], mutants: list[Mutan
         "tests": sorted(tests),
         "mutants": [mutant.key() for mutant in mutants],
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record) + "\n")
 
 
@@ -260,7 +266,6 @@ def append_result(rows: list[dict], value: object) -> None:
         raise ValueError("Native result has an unknown outcome")
     if value.get("restored") is not True:
         raise ValueError("Native mutation source was not restored")
-    key_record(value)
     rows.append(value)
 
 
@@ -279,9 +284,7 @@ def main() -> int:
         if tests != changed_tests(root, args.base, args.head):
             raise ValueError("Resolved catalogue does not identify every changed test")
         rows = result_rows(args.results, expected)
-        failed = print_reports(
-            tests, rows, os.environ.get("MUTATION_TEST_REASONS", ""), required=required
-        )
+        failed = print_reports(tests, rows, reason_body(), required=required)
         return int(failed or any(row["outcome"] not in MUTATION_PASSING for row in rows))
     except (ValueError, OSError, subprocess.SubprocessError, SyntaxError) as error:
         print(json.dumps({"outcome": "INFRA", "message": str(error)}))

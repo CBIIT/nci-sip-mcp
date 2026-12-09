@@ -36,7 +36,12 @@ from scripts.validation.mutation_source import (
     eligible,
     scope,
 )
-from scripts.validation.mutation_test_report import parse_reasons, print_reports, write_catalogue
+from scripts.validation.mutation_test_report import (
+    parse_reasons,
+    print_reports,
+    reason_body,
+    write_catalogue,
+)
 from scripts.validation.mutation_test_scope import canonical_test, changed_tests
 from scripts.vocabulary import MUTATION_OUTCOMES as OUTCOMES
 from scripts.vocabulary import MUTATION_PASSING
@@ -210,11 +215,13 @@ def collect(root: Path, selected: dict) -> tuple[list[Mutant], list[dict]]:
 
 
 def file_has_changed_test(mapping: dict, file: str, changed: set[str]) -> bool:
-    for domain, files in mapping.items():
-        contexts = {context for values in files.get(file, {}).values() for context in values}
-        if any(canonical_test(domain, node) in changed for node in context_tests(contexts)):
-            return True
-    return False
+    return any(
+        canonical_test(domain, node) in changed
+        for domain, files in mapping.items()
+        for node in context_tests(
+            {context for values in files.get(file, {}).values() for context in values}
+        )
+    )
 
 
 def covered_scope(mapping: dict, changed: set[str]) -> dict:
@@ -250,7 +257,7 @@ def collect_union(
     if not changed or mapping is None:
         return mutants, diagnostics
     covered, rejected = covered_candidates(root, mapping, changed)
-    union = {json.dumps(mutant.key(), sort_keys=True): mutant for mutant in mutants + covered}
+    union = {tuple(mutant.key().values()): mutant for mutant in mutants + covered}
     return [union[key] for key in sorted(union)], diagnostics + rejected
 
 
@@ -341,10 +348,26 @@ def run_scheduler(root: Path, work: Path, data: dict, workers: int) -> int | Non
         str(workers),
         str(manifest),
     ]
+    env = environment(root, work)
+    # A baseline test may invoke this original controller in a nested Python process.
+    # Keep its outer call context through xdist startup; run_domain still isolates every
+    # scratch-mutated subject from the baseline's coverage configuration and data file.
+    env.update(
+        {
+            key: os.environ[key]
+            for key in (
+                "COVERAGE_PROCESS_START",
+                "COVERAGE_PROCESS_CONFIG",
+                "COVERAGE_FILE",
+                "MUTATION_COVERAGE_CONTEXT",
+            )
+            if key in os.environ
+        }
+    )
     return program(
         command,
         work,
-        environment(root, work),
+        env,
         data["timeout"] * (len(data["mutants"]) + 2) * 3,
         work / "scheduler.log",
         worker_cleanup=True,
@@ -507,9 +530,7 @@ def shard_catalogue(mutants: list[Mutant], args) -> list[Mutant]:
 def report_results(rows: list[dict], exemptions: list[dict], args, started: float) -> int:
     status = verdict(rows, exemptions)
     if args.shard is None and getattr(args, "changed_tests", None):
-        status |= int(
-            print_reports(args.changed_tests, rows, os.environ.get("MUTATION_TEST_REASONS", ""))
-        )
+        status |= int(print_reports(args.changed_tests, rows, reason_body()))
     if args.shard is not None and print_summary(rows, args, started):
         return 2
     return status
@@ -534,8 +555,7 @@ def print_summary(rows: list[dict], args, started: float) -> bool:
     )
     if "cost_error" in costs:
         print(json.dumps({"outcome": "INFRA", "message": costs["cost_error"]}))
-        return True
-    return False
+    return "cost_error" in costs
 
 
 def execution_costs(rows: list[dict]) -> dict:
@@ -645,7 +665,7 @@ def prepare_catalogue(root: Path, args) -> tuple[list[Mutant], dict | None, list
 
 
 def validate_reason_scope(changed: set[str]) -> None:
-    reasons = parse_reasons(os.environ.get("MUTATION_TEST_REASONS", ""))
+    reasons = parse_reasons(reason_body())
     if set(reasons) - changed:
         raise ValueError("A mutation-test reason does not name an added or changed test")
 
@@ -677,15 +697,11 @@ def catalogue_response(mutants: list[Mutant], mapping: dict | None, args) -> int
             }
         )
     )
-    return 0 if mutants else empty_test_response(args)
-
-
-def empty_test_response(args) -> int:
-    if args.changed_tests and not args.catalogue_only and args.shard is None:
-        return int(
-            print_reports(args.changed_tests, [], os.environ.get("MUTATION_TEST_REASONS", ""))
-        )
-    return 0
+    return int(
+        not args.catalogue_only
+        and args.shard is None
+        and print_reports(args.changed_tests, [], reason_body())
+    )
 
 
 def test_catalogue_fields(args, mapping: dict | None) -> dict:

@@ -38,8 +38,7 @@ def canonical_test(domain: str, node: str) -> str:
     """Use repository paths and one function identity for every parametrized case."""
     owner, separator, function = node.rpartition("::")
     normalized = owner + separator + function.split("[", 1)[0] if separator else node
-    prefix = DOMAIN_PREFIXES[domain]
-    return normalized if not prefix or normalized.startswith(prefix) else prefix + normalized
+    return DOMAIN_PREFIXES[domain] + normalized
 
 
 def changed_tests(root: Path, base: str, head: str) -> set[str]:
@@ -60,7 +59,7 @@ def changed_tests(root: Path, base: str, head: str) -> set[str]:
     )
     files: set[str] = set()
     for item in hunks(diff):
-        if item.file.startswith(TEST_ROOTS) and item.file.endswith(".py"):
+        if item.file.endswith(".py"):
             files.add(item.file)
     changed: set[str] = set()
     for file in sorted(files):

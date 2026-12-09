@@ -550,6 +550,10 @@ each source once, span/replacement edits and preselected test routes; it does no
 the baseline coverage map per worker. The probe consumes its launch-only evidence destination
 at configuration; only declared xdist workers receive it, so nested pytest programs cannot
 append to the parent's records.
+When a baseline test invokes a nested mutation controller, scheduler workers retain the outer
+test's coverage startup and context for the original controller source. Scratch-mutated subject
+processes still clear that baseline configuration and data-file environment. Scheduler item names
+must not replace the outer test's baseline ownership.
 
 Persisted mutation keys use the Python 3.14 default structural AST rendering on every supported
 interpreter: present named fields retain `Load` and `Store`; optional `None` and declared empty-list
@@ -604,7 +608,8 @@ not contain every runner phase. Its successful baseline fragments are separate o
 `--catalogue-only` prints candidate counts and, when tests changed, their count and
 `coverage_required` on stdout as `CATALOGUE` (or `EMPTY` for no candidates and no changed tests).
 It executes no baseline or mutant; `--coverage-dir` resolves changed-test sites from the supplied
-complete coverage, and `--catalogue-output` freezes that resolved catalogue. Site diagnostics go
+complete coverage, and `--catalogue-output` freezes that resolved catalogue in an existing parent
+directory. Site diagnostics go
 to stderr. Ordinary mutation mode keeps its diagnostic stream.
 
 ## Coverage badges

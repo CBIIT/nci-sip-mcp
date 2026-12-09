@@ -448,30 +448,27 @@ def classify(
     return evidence_outcome(status, rows, mutated_file)
 
 
-def exhaustive_import_kill(status: int, failed: list[dict], mutated_file: Path | None) -> dict:
-    kill = import_kill(status, failed[:1], mutated_file)
-    if not kill:
-        return {}
-    if not all(import_failure(row, mutated_file) or stop_notice(row) for row in failed[1:]):
-        return {}
-    # Preserve every qualifying primary and stop notice; none is a failing test call.
-    return {**kill, "failures": failed}
+def failed_rows(rows: list[dict]) -> list[dict]:
+    return [row for row in rows if row["outcome"] == "failed"]
 
 
 def exhaustive_outcome(status: int, rows: list[dict], mutated_file: Path | None) -> dict:
-    failed = [row for row in rows if row["outcome"] == "failed"]
+    failed = failed_rows(rows)
     if (status, {row["phase"] for row in failed}) == (1, {"call"}):
         return {
             **call_kill(status, failed[:1]),
             "kill_nodes": sorted({row["node"] for row in failed}),
         }
-    return exhaustive_import_kill(status, failed, mutated_file) or evidence_outcome(
-        status, rows, mutated_file
-    )
+    kill = import_kill(status, failed[:1], mutated_file)
+    if kill and all(import_failure(row, mutated_file) for row in failed[1:]):
+        # This repository's exhaustive command has no -x or configured maxfail notices.
+        # Preserve its qualifying primary failures; none is a failing test call.
+        return {**kill, "failures": failed}
+    return evidence_outcome(status, rows, mutated_file)
 
 
 def evidence_outcome(status: int, rows: list[dict], mutated_file: Path | None = None) -> dict:
-    failed = [row for row in rows if row["outcome"] == "failed"]
+    failed = failed_rows(rows)
     kill = call_kill(status, failed) or import_kill(status, failed, mutated_file)
     if kill:
         return kill
