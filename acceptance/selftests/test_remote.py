@@ -206,6 +206,29 @@ def test_initial_stub_owns_its_endpoint_when_another_listener_takes_the_reserved
             assert "get_concept" in {tool.name for tool in session.list_tools().tools}
 
 
+def test_failed_initial_start_removes_its_process_record(tmp_path):
+    pid_file = tmp_path / "server.pid"
+    environment = os.environ | {
+        "RESTART_PID_FILE": str(pid_file),
+        "COMPLIANT_SERVER_PORT": "0",
+    }
+    # The child exits during configuration, before it can announce or serve an endpoint.
+    environment.pop("NCI_SIP_EVS_BASE_URL", None)
+    environment.pop("RESTART_RECORD", None)
+    result = subprocess.run(  # noqa: S603 - own interpreter and test helper
+        [sys.executable, str(RESTART_STUB)],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+
+    assert result.returncode != 0
+    assert "exited before announcing its endpoint" in result.stderr
+    assert not pid_file.exists()
+
+
 def test_a_remote_server_is_tested_over_streamable_http_with_the_credential_on_every_request(
     remote, stub
 ):
