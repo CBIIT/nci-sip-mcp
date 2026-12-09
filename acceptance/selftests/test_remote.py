@@ -10,6 +10,7 @@ a scenario's settings). A child-bound fixture URL must not outlive the test that
 import errno
 import json
 import os
+import runpy
 import socket
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import anyio
 import pytest
 from restart_stub import stop
 
@@ -227,6 +229,29 @@ def test_failed_initial_start_removes_its_process_record(tmp_path):
     assert result.returncode != 0
     assert "exited before announcing its endpoint" in result.stderr
     assert not pid_file.exists()
+
+
+def test_announced_endpoint_refuses_another_reuse_address_bind(monkeypatch, capsys):
+    monkeypatch.setenv("NCI_SIP_EVS_BASE_URL", "http://127.0.0.1:1/evs")
+    monkeypatch.setenv("COMPLIANT_SERVER_TRANSPORT", "http")
+    monkeypatch.setenv("COMPLIANT_SERVER_PORT", "0")
+    server = runpy.run_path(str(RESTART_STUB.with_name("compliant_server.py")))
+    binding_errors = []
+
+    async def inspect_announced_endpoint(_server, **_options):
+        # Observe the published address before uvicorn can turn a bare bind into a listener.
+        endpoint = json.loads(capsys.readouterr().out)
+        with socket.socket() as contender:
+            contender.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                contender.bind((endpoint["host"], endpoint["port"]))
+            except OSError as error:
+                binding_errors.append(error.errno)
+
+    monkeypatch.setattr("uvicorn.Server.serve", inspect_announced_endpoint)
+    anyio.run(server["main"])
+
+    assert binding_errors == [errno.EADDRINUSE]
 
 
 def test_a_remote_server_is_tested_over_streamable_http_with_the_credential_on_every_request(
