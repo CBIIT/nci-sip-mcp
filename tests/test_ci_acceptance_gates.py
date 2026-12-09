@@ -60,7 +60,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
         workflow = workflow_yaml((WORKFLOWS / "acceptance-live.yml").read_text())
         self.assertEqual(
             workflow.get("on", workflow.get(True)),  # PyYAML 1.1 reads unquoted on as True.
-            {"workflow_dispatch": None, "schedule": [{"cron": "41 6 * * 1"}]},
+            {"workflow_dispatch": {}, "schedule": [{"cron": "41 6 * * 1"}]},
         )
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(
