@@ -486,7 +486,8 @@ if sys.argv[1:3] == ["run", "acceptance"]:
                 "name": FIXTURE_STEP,
                 "env": FIXTURE_ENV,
                 "run": "status=0\n"
-                "pdm run acceptance -n 4 --dist worksteal --report=fixture.json || status=$?\n"
+                "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 4 "
+                "--dist worksteal --report=fixture.json || status=$?\n"
                 'if [ "$status" -gt 1 ] || [ ! -s acceptance/fixture.json ]; then\n'
                 '  echo "::error title=The fixture run did not finish::'
                 'exit status ${status}, or no report."\n'
@@ -511,7 +512,10 @@ if sys.argv[1:3] == ["run", "acceptance"]:
 
     def test_fixture_parallel_runs_steal_work_and_live_is_serial(self):
         # The default load distribution left one worker with the slow tail (#222).
-        fixture = "pdm run acceptance -n 4 --dist worksteal --report=fixture.json || status=$?"
+        fixture = (
+            "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 4 "
+            "--dist worksteal --report=fixture.json || status=$?"
+        )
         live = (
             "env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR "
             "-u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD "
