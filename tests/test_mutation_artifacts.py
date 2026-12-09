@@ -231,6 +231,17 @@ class MutationArtifactParsersTest(unittest.TestCase):
                 for test in sorted(tests)
             ],
         )
+        # An import kill has an explicit empty owner list, not a completed failing call.
+        imported = {
+            **key,
+            "outcome": "KILLED",
+            "test_kills": {"unit": []},
+            "test_results": {"unit": {"outcome": "KILLED", "phase": "collection"}},
+        }
+        self.assertEqual(
+            report.reports({NODE}, [imported], {}),
+            [{"outcome": "TEST_REPORT", "test": NODE, "kills": [], "status": "failed"}],
+        )
 
     def test_reason_json_requires_an_object_with_text_values_and_preserves_valid_reasons(self):
         # Given a complete PR reason block, when its JSON is not a mapping of text reasons,

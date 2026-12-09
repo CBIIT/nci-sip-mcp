@@ -531,6 +531,66 @@ class ChangedTestReportContractsTest(unittest.TestCase):
             )
             self.assertTrue(all(row["status"] == "passed" and row["kills"] for row in reports))
 
+    def test_standalone_report_requires_its_refs_and_artifact_locations(self):
+        # Missing required inputs are usage errors, before any source or artifact access.
+        arguments = {"--base": "HEAD", "--catalogue": "missing.json", "--results": "missing"}
+        for missing in arguments:
+            with self.subTest(missing=missing):
+                result = pdm_run(
+                    "python",
+                    "-m",
+                    "scripts.validation.mutation_test_report",
+                    *(
+                        value
+                        for key, item in arguments.items()
+                        if key != missing
+                        for value in (key, item)
+                    ),
+                    cwd=Path(gate.__file__).resolve().parents[2],
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(
+                    result.stderr.splitlines()[-1].split(": error: ", 1)[-1],
+                    "the following arguments are required: " + missing,
+                )
+
+    def test_standalone_report_does_not_let_test_credit_hide_native_failures(self):
+        # Complete per-test credit cannot excuse another resolved key surviving or finding
+        # no tests. The aggregate consumes both claims independently from its JSONL inputs.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            base = changed_report_project(root)
+            nodes = ["tests/test_example.py::test_false", "tests/test_example.py::test_true"]
+            mutants, _ = source.candidates("src/example.py", (root / "src/example.py").read_bytes())
+            catalogue = root / "catalogue.json"
+            gate.write_catalogue(root, catalogue, set(nodes), mutants[:2])
+            results = root / "results"
+            results.mkdir()
+            killed = {
+                **mutants[0].key(),
+                "outcome": "KILLED",
+                "restored": True,
+                "test_kills": {"unit": nodes},
+                "test_results": {
+                    "unit": {"outcome": "KILLED", "phase": "call", "kill_nodes": nodes}
+                },
+            }
+            for outcome in ("SURVIVED", "NO_TESTS"):
+                with self.subTest(outcome=outcome):
+                    rows = [killed, {**mutants[1].key(), "outcome": outcome, "restored": True}]
+                    (results / "mutation.jsonl").write_text(
+                        "\n".join(json.dumps(row) for row in rows) + "\n"
+                    )
+                    result = self.report_command(root, base, catalogue, results)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    reports = [json.loads(line) for line in result.stdout.splitlines()]
+                    self.assertEqual(
+                        [(row["test"], row["status"], row["kills"]) for row in reports],
+                        [(node, "passed", [mutants[0].key()]) for node in nodes],
+                    )
+
     def test_standalone_report_refuses_missing_duplicate_foreign_and_unrestored_evidence(self):
         # Artifact corruption cannot erase a resolved key or borrow another producer's kill.
         with tempfile.TemporaryDirectory() as directory:
@@ -1004,7 +1064,18 @@ class MutationCliContractsTest(unittest.TestCase):
                 path.write_text(
                     f"from pathlib import Path\nPath({str(marker)!r}).touch()\n" + path.read_text()
                 )
-            result = cli(root, "--paths", "src/example.py", "--catalogue-only")
+            git(root, "init", "-q")
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "test: production catalogue")
+            frozen = root / "catalogue.json"
+            result = cli(
+                root,
+                "--paths",
+                "src/example.py",
+                "--catalogue-only",
+                "--catalogue-output",
+                str(frozen),
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 [json.loads(line) for line in result.stdout.splitlines()],
@@ -1012,6 +1083,16 @@ class MutationCliContractsTest(unittest.TestCase):
             )
             self.assertFalse(marker.exists(), "cataloguing executed a test")
             self.assertFalse((root / "tmp/mutation-runs").exists())
+            catalogue = json.loads(frozen.read_text())
+            self.assertEqual(catalogue["tests"], [])
+            self.assertEqual(
+                {(row["file"], row["qualname"], row["operator"]) for row in catalogue["mutants"]},
+                {
+                    ("src/example.py", "answer", "boolean:literal"),
+                    ("src/example.py", "answer", "return:None"),
+                    ("src/example.py", "answer", "return:False"),
+                },
+            )
 
     def test_seed_controls_actual_job_launch_order_without_changing_results(self):
         with tempfile.TemporaryDirectory() as directory:

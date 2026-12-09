@@ -243,7 +243,19 @@ class NestedSchedulerCoverageTest(unittest.TestCase):
                     "tests/test_nested.py::test_nested|run",
                 ],
             )
-            self.assertFalse(any("mutation-" in name for name in data.measured_files()))
+            # The outer checkout may itself be a mutation scratch. Only paths outside the
+            # configured source roots represent leakage from this controller's subjects.
+            self.assertEqual(
+                {
+                    name
+                    for name in data.measured_files()
+                    if not any(
+                        Path(name).is_relative_to(allowed)
+                        for allowed in (ROOT / "scripts", root / "src")
+                    )
+                },
+                set(),
+            )
 
 
 class OrdinaryCoverageTest(unittest.TestCase):
@@ -452,9 +464,13 @@ class ChangedTestIdentityTest(unittest.TestCase):
     def test_only_safe_new_bindings_are_isolated_from_surviving_tests(self):
         # A new helper default or binding may execute or shadow a prior name. Only the
         # documented literal/known-name/explicit-import additions can be isolated.
-        before = "def test_one():\n    assert len([1]) == 1\ndef test_two():\n    assert True\n"
+        before = (
+            "def test_one(value=True):\n    assert len([value]) == 1\n"
+            "def test_two():\n    assert True\n"
+        )
         cases = (
             ("VALUE = 1\n", False),
+            ("value = False\n", False),  # A module binding cannot shadow the local parameter.
             ("VALUE = make_value()\n", True),
             ("make_value()\n", True),
             ("def helper(value=True):\n    return value\n", False),
@@ -463,6 +479,9 @@ class ChangedTestIdentityTest(unittest.TestCase):
             ("def helper(value=UNKNOWN):\n    return value\n", True),
             ("def helper(value=make_value()):\n    return value\n", True),
             ("def len(value):\n    return 0\n", True),
+            ("import math as len\n", True),
+            ("from math import tau as len\n", True),
+            ("import math as new_math\n", False),
             ("def pytest_runtest_setup(item):\n    item.marked = True\n", True),
             ("class Helper:\n    value = 1\n", True),
         )
@@ -577,6 +596,46 @@ class ChangedTestCatalogueTest(unittest.TestCase):
             )
 
             self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 6))
+
+    def test_test_only_catalogue_diagnostics_exclude_unchanged_test_files(self):
+        # Given coverage from changed and unchanged tests in separate production files,
+        # when the CLI discovers test-only work, then diagnostics stay in the changed scope.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            scope_project(root)
+            (root / "src/untouched.py").write_text("def answer():\n    return True\n")
+            base = scope_commit(root)
+            (root / "tests/test_example.py").write_text(
+                SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
+            )
+            scope_commit(root)
+            scope_fragments(
+                root,
+                {
+                    "unit": {
+                        "src/example.py": {"2": ["tests/test_example.py::test_changed|run"]},
+                        "src/untouched.py": {"2": ["tests/test_example.py::test_untouched|run"]},
+                    }
+                },
+            )
+
+            result = cli(
+                root, "--base", base, "--coverage-dir", str(root / "coverage"), "--catalogue-only"
+            )
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(
+                [json.loads(line) for line in result.stderr.splitlines()],
+                [
+                    {
+                        "file": "src/example.py",
+                        "line": line,
+                        "operator": "return:True",
+                        "outcome": "NO_OP",
+                    }
+                    for line in (2, 10)
+                ],
+            )
 
     def test_test_coverage_selects_only_the_three_production_roots(self):
         # Given coverage of both production and support files, when a test changes, then
