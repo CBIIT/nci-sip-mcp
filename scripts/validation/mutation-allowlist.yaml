@@ -984,6 +984,16 @@
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Supported standard Python stderr is line-buffered and this EVIDENCE print ends with a newline. The real piped-announcement test owns publication before scheduler completion; explicit flush=False preserves that publication. No custom block-buffered stderr contract or general flush exemption is declared."
+# Reviewed native SURVIVED at b36b9a2: tmp/issue-819/routing-and-literal-native-v2/result-2.json.
+# Boolean-only consumers _safe_default and _pure_names preserve the rejection decision.
+- file: "scripts/validation/mutation_test_scope.py"
+  qualname: "_literal_value"
+  operator: "return:None"
+  site: "/body/0/handlers/0/body/0"
+  context: "cdb21b73b2bbfb0bb421e4ea896776c2b780e96e28a466265be1cbd2bfae1eb5"
+  original: "dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d"
+  mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
+  reason: "The only consumers use this rejected-literal result in boolean contexts: _safe_default discards the falsy operand in or, and _pure_names selects an empty set through its conditional. False and None preserve both decisions; no production caller observes the concrete rejection sentinel."
 # Approved: #415 comment 6541099432; normal-limit sample at 803ee7a.
 - file: "scripts/validation/mutation_run.py"
   qualname: "_Cancellation"

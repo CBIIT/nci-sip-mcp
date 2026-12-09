@@ -527,13 +527,16 @@ the fixture domain was not run, or it returned `NO_TESTS`, `TIMEOUT` or `INFRA`.
 `NO_TESTS` means no selected domain established an owner; it fails the gate and cannot be
 allowlisted. Inspect selection and call evidence before
 concluding the code is unreachable.
-When tests changed, their selected calls first run exhaustively (without `-x`) in domain order,
+When tests changed, their selected calls first run exhaustively (without `-x`, with `--maxfail=0`)
+in domain order,
 retaining every call-kill owner and domain trace. A completed kill remains `KILLED` after a later
 optional domain timeout; a later infrastructure failure remains `INFRA` with the earlier trace.
 If no changed test kills the mutant, ordinary production-only routing establishes its native
 outcome. Coverage, collection failures and reviewed equivalences never supply per-test call credit.
 An exhaustive run with both call failures and setup/teardown failures remains `INFRA`, regardless
 of which failure occurred first; its phase traces remain visible without per-test kill credit.
+Qualifying import failures across several changed-test modules remain native import kills with
+every primary failure retained; they grant no per-test call-kill credit.
 Long-lived fixture servers retain the setup context present when they start; later RPCs
 cannot inherit changes to the parent's environment. Their setup-only lines therefore use
 the whole-fixture fallback, counted like the other domains, rather than claiming per-RPC ownership.

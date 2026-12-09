@@ -461,7 +461,7 @@ def exhaustive_outcome(status: int, rows: list[dict], mutated_file: Path | None)
         }
     kill = import_kill(status, failed[:1], mutated_file)
     if kill and all(import_failure(row, mutated_file) for row in failed[1:]):
-        # This repository's exhaustive command has no -x or configured maxfail notices.
+        # Exhaustive execution overrides project maxfail, so it has no stop notices.
         # Preserve its qualifying primary failures; none is a failing test call.
         return {**kill, "failures": failed}
     return evidence_outcome(status, rows, mutated_file)
@@ -552,7 +552,7 @@ def run_domain(
         "_mutation_evidence",
         "-n",
         "4" if baseline else "0",
-        *([] if exhaustive else ["-x"]),
+        *(["--maxfail=0"] if exhaustive else ["-x"]),
         "--rootdir",
         str(scratch / directory),
         # Concurrent children must not clean one shared pytest-current temporary tree.
