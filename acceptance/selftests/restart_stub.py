@@ -23,7 +23,7 @@ COMPLIANT_SERVER = Path(__file__).parent / "compliant_server.py"
 START_SECONDS = 60
 
 
-def announce(server: subprocess.Popen[bytes]) -> None:
+def announce(server: subprocess.Popen[bytes], pid_file: Path) -> None:
     """Forward the initial child's bound endpoint, stopping it if announcement fails."""
     assert server.stdout is not None
     try:
@@ -36,6 +36,7 @@ def announce(server: subprocess.Popen[bytes]) -> None:
         sys.stdout.buffer.flush()
     except BaseException:
         stop_child(server, seconds=10)
+        pid_file.unlink(missing_ok=True)
         raise
     finally:
         server.stdout.close()
@@ -79,7 +80,7 @@ def main() -> None:
     )
     pid_file.write_text(str(server.pid), encoding="utf-8")
     if initial:
-        announce(server)
+        announce(server, pid_file)
 
 
 if __name__ == "__main__":
