@@ -623,6 +623,39 @@ class ChangedTestCatalogueTest(unittest.TestCase):
 
             self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
 
+    def test_isolated_additions_do_not_select_legacy_tests_using_owned_exec_namespaces(self):
+        # Executing an expression in an explicit private mapping does not inspect the test
+        # module's new bindings. Its unchanged caller must not expand the changed-test scope.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            scope_project(root)
+            path = root / "tests/test_namespace.py"
+            legacy = (
+                "def test_legacy():\n    namespace = {}\n"
+                "    exec('value = 1', namespace)\n"
+                "    assert example.unrelated(namespace['value'])\n"
+            )
+            path.write_text("import example\n\n" + legacy)
+            base = scope_commit(root)
+            path.write_text(
+                "import example\nEXPECTED = True\n\n"
+                + legacy
+                + "\ndef test_added():\n    assert example.answer() is EXPECTED\n"
+            )
+            scope_commit(root)
+            scope_fragments(
+                root,
+                {
+                    "unit": {
+                        "src/example.py": {
+                            "2": ["tests/test_namespace.py::test_added|run"],
+                            "6": ["tests/test_namespace.py::test_legacy|run"],
+                        }
+                    }
+                },
+            )
+            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+
 
 class SharedCoverageTest(unittest.TestCase):
     def test_fragment_counts_match_the_real_ci_matrix_independently(self):
