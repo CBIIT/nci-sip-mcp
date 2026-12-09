@@ -176,6 +176,18 @@ class InheritedListenerTest(unittest.TestCase):
                 "NCI_SIP_HTTP_FD", self.refused(configured, other.fileno(), (other.fileno(),))
             )
 
+    def test_a_listener_at_another_address_in_the_same_family_is_refused_before_serving(self):
+        with listener() as owned:
+            self.assertIn(
+                "NCI_SIP_HTTP_FD",
+                self.refused(
+                    owned,
+                    owned.fileno(),
+                    (owned.fileno(),),
+                    NCI_SIP_HTTP_HOST="0.0.0.0",  # noqa: S104 - mismatched setting must be refused
+                ),
+            )
+
     def test_an_inherited_listener_cannot_be_silently_ignored_by_stdio(self):
         with listener() as owned:
             self.assertIn(
