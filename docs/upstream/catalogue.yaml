@@ -282,7 +282,14 @@ entries:
     reproduction: Compare the two recorded contracts; inspect the Engine's matchRequest definition and recorded access refusals. The frozen Phase 5 fixture test guards current Match 2.0 parameter rejection, not Engine operation availability.
     expected: Explicitly document Match 2.0's excluded controls and the Engine's model identifiers, threshold semantics and runtime bounds; clarify response compatibility and supported access without treating the APIs as interchangeable.
     impact: The current MCP cannot tune Match 2.0 through Engine-only fields; adopting the Engine requires an authorized compatibility evaluation and a separate owner decision.
-    workaround: Continue to reject unsupported Match 2.0 parameters as invalid_request. Keep the discovered Engine contract and dated access evidence separate; no adapter switch, argument translation or alternate-origin retry is implemented here.
+    workaround: >-
+      caDSR has deprecated the CDE Match operation; no replacement is available.
+      match_data_elements and harmonize_data_dictionary continue calling it while caDSR
+      serves it, with withdrawal reported as upstream_unavailable through the existing
+      error path ([approved disposition](https://github.com/CBIIT/nci-sip-mcp/issues/841#issuecomment-7566917276)).
+      Continue to reject unsupported Match 2.0 parameters as invalid_request. Keep the
+      discovered Engine contract and dated access evidence separate; no adapter switch,
+      argument translation or alternate-origin retry is implemented here.
     acceptance: Match 2.0 exclusions and Engine controls are unambiguous; supported Engine controls measurably affect declared result semantics under authorized access, unsupported values fail explicitly, and any MCP adoption follows a separate specification decision.
 
   - id: cadsr-access

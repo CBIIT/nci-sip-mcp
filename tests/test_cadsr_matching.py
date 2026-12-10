@@ -141,6 +141,22 @@ class MatchingTest(ServerTestCase):
         self.assertNotIn("matches", result)
         self.assertEqual(len(server.bodies), 2)
 
+    def test_withdrawn_cde_match_is_upstream_unavailable_for_both_tools(self):
+        for operation, arguments in (
+            ("match_data_elements", {"entities": [{"name": "Q"}]}),
+            ("harmonize_data_dictionary", {"columns": [{"name": "Q"}]}),
+        ):
+            for status in (404, 410):
+                with self.subTest(operation=operation, status=status):
+                    server = self.serve(Reply(status, body=b'{"error":"operation withdrawn"}'))
+                    result = self.call(server, operation, **arguments)
+                    self.assertEqual(set(result), {"error"})
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                    self.assertEqual([path for path, _ in server.seen], [CDE_MATCH])
+                    self.assertEqual(
+                        [json.loads(body) for body in server.bodies], [{"entity": "Q"}]
+                    )
+
     def test_malformed_cde_matches_are_errors_not_incomplete_results(self):
         for response in (
             cde_response("other"),

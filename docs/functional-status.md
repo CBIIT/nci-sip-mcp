@@ -23,6 +23,12 @@ not an MCP acceptance run, and access is unverified. The earlier 23 November rec
 ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7114203427)) recorded the same. On 25 November 2026 a collaborator's MCP run (unified stdio client; [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142)) recorded returned staging CDE Match matches for three observations, `MAP-07.match`, `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching operation succeeds. Whether that run held a credential, and which, is unknown, so it does not show that the earlier credential was restored, explain the 401s, or establish lists-of-values, contexts or AI Engine access. The unrelated-input CDE Match case still returns a malformed-match error (#639). This page records evidence and grants no permission; the policy is owned by the
 [access guidance](../QUICKSTART.md#upstream-access-and-ssis-transition).
 
+caDSR has deprecated the CDE Match operation used by `match_data_elements` and
+`harmonize_data_dictionary`; no replacement is available. Both continue calling it while
+caDSR serves it. Withdrawal returns `upstream_unavailable`, without a substitute route.
+The [upstream gap](upstream/cadsr.md#cadsr-match-parameters) remains visible alongside the
+historical observations and fixture results.
+
 ## What the evidence covers
 
 On 2 December 2026 a collaborator's MCP run recorded 198 observation rows across 51 use cases:
@@ -114,7 +120,7 @@ contract-crafted protected answers and unavailable forms. Production traffic rem
 | Form details (OP-C12) | `get_form`; `/NCIFormAPI.v2_0:NciFormApiRad/Form/{id}` | Recorded anonymous form/module/status handling passes against fixtures; no new Form request. |
 | CRDC crosswalk/code maps (OP-C06) | `get_code_map`, `resolve_stored_value`; `/NCIAPI/1.0/api/DataElements/getCRDCList` | Fixture crosswalk/value-level binding behavior passes; no unsupported value is synthesized. |
 | Permissible value by public ID (OP-C10) | `get_permissible_value`; `/NCIAPI/1.0/api/permissibleValues/{id}` | Recorded 404; tested result is unavailability. |
-| Data-element matching (OP-M01) | `match_data_elements`, `harmonize_data_dictionary`; `/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch` | Protected success answers are contract-crafted. Issued protected access remains unverified; this is not the AI Engine. |
+| Data-element matching (OP-M01) | `match_data_elements`, `harmonize_data_dictionary`; `/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch` | caDSR has deprecated this operation; no replacement is available. Calls continue while served; withdrawal returns `upstream_unavailable`. Protected success answers are contract-crafted. Issued protected access remains unverified; this is not the AI Engine. |
 | Value-meaning matching (OP-M02) | `match_value_meanings`; `/vmMatch/v1/vmMatch` | Recorded Male matches plus crafted successful zero-match groups cover mixed results and empty outcomes. The crafted Martian group is the owner's 30 November #638 observation, not a new recording. No new vmMatch request. |
 | LOV/context names and classification schemes (OP-C13, C-11) | `list_contexts`; `/NCILovAPI/1.0/api/getContextNames`; `list_classification_schemes` | Protected LOV access is unverified. Scheme metadata/filtering is not a supported standalone scheme-list operation; fixture refusal is intentional. |
 | Registry release / export state (OP-C08, A3.8.2) | `resolve_registry_release`, `get_release_alignment`; `/NCIAPI/1.0/api/registry/releases` and export metadata | No production registry release is published. Fixture `required` mode retains all five published-pin/discovery/cursor assertions; default `optional` skips them explicitly. Export date is content state, not an invented registry release. Stage registry identity remains unknown. |
