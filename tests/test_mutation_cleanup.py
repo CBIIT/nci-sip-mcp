@@ -203,11 +203,12 @@ class NativeTimeoutCleanupTest(unittest.TestCase):
                     "-n",
                     "0",
                 ],
-                check=True,
+                check=False,
                 capture_output=True,
                 text=True,
                 timeout=30,
             )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(
                 json.loads(result.stdout.splitlines()[-1]), {"code": 2, "restored": True}
             )
