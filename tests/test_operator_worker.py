@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from owned_http import SERVES_HEALTH
 from scripts.benchmark_limits import Limits
 from scripts.operator_worker import _server, clean_environment, fixture_benchmark
 from scripts.processes import wait_until
@@ -130,15 +131,10 @@ class OperatorEnvironmentTest(unittest.TestCase):
     def test_owned_server_does_not_require_an_index_in_the_child(self):
         spawn = subprocess.Popen
         environments = []
-        listens = (
-            "import os, socket, time; listener = socket.socket(); "
-            "listener.bind(('127.0.0.1', int(os.environ['NCI_SIP_HTTP_PORT']))); "
-            "listener.listen(); time.sleep(300)"
-        )
 
         def listening(_command, **options):
             environments.append(options["env"])
-            return spawn([sys.executable, "-c", listens], **options)
+            return spawn([sys.executable, "-c", SERVES_HEALTH], **options)
 
         with (
             TemporaryDirectory() as directory,

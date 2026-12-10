@@ -21,6 +21,7 @@ from threading import Thread
 from typing import ClassVar
 from unittest.mock import call, patch
 
+import httpx2
 import yaml
 from scripts import container_smoke
 
@@ -42,44 +43,42 @@ def image_environment():
     return environment
 
 
-def free_port():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
-
-
-def listening(port):
-    with socket.socket() as connection:
-        connection.settimeout(0.1)
-        return connection.connect_ex(("127.0.0.1", port)) == 0
-
-
 def startup(process, port):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        if process.poll() is not None or listening(port):
+        if process.poll() is not None:
             return
-        time.sleep(0.05)
-    raise TimeoutError("Entry point neither exited nor opened its listener")
+        try:
+            response = httpx2.get(f"http://127.0.0.1:{port}/health", timeout=0.2, trust_env=False)
+        except httpx2.TransportError:
+            continue
+        if response.status_code == HTTPStatus.OK:
+            return
+    raise TimeoutError("Entry point neither exited nor answered HTTP health")
 
 
 @contextmanager
 def entry_point(environment):
-    with TemporaryDirectory() as directory:
+    with TemporaryDirectory() as directory, socket.create_server(("127.0.0.1", 0)) as listener:
         index = LocalIndex(Path(directory))
         index.upsert_concepts(normalized([concept("C1")]), None, HashingEmbeddingProvider())
-        port = free_port()
+        port = listener.getsockname()[1]
         controlled = environment | {
             "PATH": os.environ["PATH"],
+            # Keep the launcher-selected source (including a mutation snapshot) in children.
+            "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
             "NCI_SIP_DATA_DIR": directory,
             "NCI_SIP_EMBEDDING_PROVIDER": "hashing",
             "NCI_SIP_EMBEDDING_MODEL": "hashing",
+            "NCI_SIP_HTTP_HOST": "127.0.0.1",
             "NCI_SIP_HTTP_PORT": str(port),
+            "NCI_SIP_HTTP_FD": str(listener.fileno()),
         }
         with Path(directory, "stderr").open("w+") as stderr:
             process = subprocess.Popen(
                 [sys.executable, "-m", "nci_sip_mcp.container_entry"],
                 env=controlled,
+                pass_fds=(listener.fileno(),),
                 stdout=subprocess.DEVNULL,
                 stderr=stderr,
             )
@@ -93,13 +92,30 @@ def entry_point(environment):
 
 
 class ImageStartupTest(unittest.TestCase):
-    def test_image_without_auth_integration_refuses_before_listening(self):
-        with entry_point(image_environment()) as (process, port, stderr):
+    def test_entry_point_runs_the_source_selected_by_the_test_process(self):
+        with TemporaryDirectory() as directory:
+            package = Path(directory, "nci_sip_mcp")
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "container_entry.py").write_text(
+                'import sys\nprint("selected-entry-point", file=sys.stderr)\n'
+                "raise SystemExit(42)\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.dict(os.environ, {"PYTHONPATH": directory}),
+                entry_point(image_environment()) as (process, _port, stderr),
+            ):
+                self.assertEqual(process.returncode, 42)
+                stderr.seek(0)
+                self.assertEqual(stderr.read(), "selected-entry-point\n")
+
+    def test_image_without_auth_integration_refuses_before_serving(self):
+        with entry_point(image_environment()) as (process, _port, stderr):
             self.assertIsNotNone(
-                process.poll(), "Image defaults opened an unauthenticated listener"
+                process.poll(), "Image defaults started without an authentication integration"
             )
             self.assertNotEqual(process.returncode, 0)
-            self.assertFalse(listening(port))
             stderr.seek(0)
             self.assertIn(
                 "Required HTTP authentication needs an installed integration", stderr.read()

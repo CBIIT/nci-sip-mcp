@@ -496,12 +496,13 @@ def call_kill(status: int, failed: list[dict]) -> dict:
 
 
 def import_kill(status: int, failed: list[dict], mutated_file: Path | None) -> dict:
+    # Whole-module selection reports TESTS_FAILED; precise nodes can report USAGE_ERROR.
     # pytest -x reports its own stop after the import failure as a further collection failure
     # of the session; the probe marks it, and only notices after the failure are set aside.
     # import_failure also refuses a marked first row, so a run led by a notice is never a kill.
     notices = [row for row in failed[1:] if stop_notice(row)]
     if (
-        status not in (ExitCode.INTERRUPTED, ExitCode.USAGE_ERROR)
+        status not in (ExitCode.TESTS_FAILED, ExitCode.INTERRUPTED, ExitCode.USAGE_ERROR)
         or len(failed) != 1 + len(notices)
         or not import_failure(failed[0], mutated_file)
     ):

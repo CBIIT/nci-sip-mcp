@@ -4,6 +4,18 @@
 # #759: six #750 survivors approved by the Advisor under the same trial.
 # #762: first-run equivalents approved by the Advisor under the trial.
 # #768: annotation-only SURVIVED at 086dd8a, run 47966991542; Advisor trial approval.
+# #834: exact survivor in run 48462355845; Advisor approval in comment 7590654745.
+- file: acceptance/src/nci_sip_acceptance/client.py
+  qualname: _owned_health
+  operator: return:None
+  site: /body/0/handlers/0/body/0
+  context: e858fde284c088ca6cdafca87d630b9b244cd5e80adc9e3344c112cb2306f46b
+  original: dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d
+  mutated: e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51
+  reason: >-
+    The sole caller, OwnedServer._wait_ready, uses the result only for truthiness.
+    False and None both mean not ready and retain the same retry and deadline.
+    Reconsider if a caller checks identity, type or serialization, or a second caller appears.
 - file: acceptance/src/nci_sip_acceptance/request_failure.py
   qualname: FailureDetail
   operator: string:key-mode-setting
@@ -2003,11 +2015,12 @@
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Reviewed native SURVIVED in 48147332107 at 6194e52. This private per-attempt carrier is accessed only through its declared fields; supported request and policy interfaces do not inspect its instance dictionary, layout or dynamic attributes. Removing slots changes memory layout, not transport/accounting results. Reconsider reflection/layout consumers, dynamic attributes, serialization of this carrier, or a documented memory bound dependent on slots."
 # Approved: #775 Advisor review, PR #805 comment 7533706358; completed focused native SURVIVED at 1493756. Original outcomes remain separately recorded.
+# #834 approved context refresh: 88-test native SURVIVED at 67452d0; declared-field contract unchanged.
 - file: "src/nci_sip_mcp/config.py"
   qualname: "Settings"
   operator: "boolean:literal"
   site: "/decorator_list/0/keywords/1/value/0"
-  context: "b5e0f904dc8a7d2f5a9f0d65e754fe545c8ae75952fae20a958f2cc95a4c8e21"
+  context: "0af27262b87ac4a04e8479debb1956dbd185cfa19ec8438b2cf156e213aa8c23"
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Tracked owned Settings consumers use named fields, replacement, repr and equality; config_snapshot.capture uses SAFE_FIELDS and getattr, not instance layout. Frozen validation remains intact. configured_auth also passes Settings to an operator-installed factory whose implementation is outside this tracked review, so this is equivalence under the declared-field contract, not arbitrary factory layout behavior. Reconsider any factory layout dependency, reflection, weak references, pickling, dynamic attributes, inheritance or memory-layout contract."
