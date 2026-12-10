@@ -2029,11 +2029,12 @@
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Reviewed native SURVIVED in 48147332107 at 6194e52. This private per-attempt carrier is accessed only through its declared fields; supported request and policy interfaces do not inspect its instance dictionary, layout or dynamic attributes. Removing slots changes memory layout, not transport/accounting results. Reconsider reflection/layout consumers, dynamic attributes, serialization of this carrier, or a documented memory bound dependent on slots."
 # Approved: #775 Advisor review, PR #805 comment 7533706358; completed focused native SURVIVED at 1493756. Original outcomes remain separately recorded.
+# #834 approved context refresh: 88-test native SURVIVED at 67452d0; declared-field contract unchanged.
 - file: "src/nci_sip_mcp/config.py"
   qualname: "Settings"
   operator: "boolean:literal"
   site: "/decorator_list/0/keywords/1/value/0"
-  context: "b5e0f904dc8a7d2f5a9f0d65e754fe545c8ae75952fae20a958f2cc95a4c8e21"
+  context: "0af27262b87ac4a04e8479debb1956dbd185cfa19ec8438b2cf156e213aa8c23"
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Tracked owned Settings consumers use named fields, replacement, repr and equality; config_snapshot.capture uses SAFE_FIELDS and getattr, not instance layout. Frozen validation remains intact. configured_auth also passes Settings to an operator-installed factory whose implementation is outside this tracked review, so this is equivalence under the declared-field contract, not arbitrary factory layout behavior. Reconsider any factory layout dependency, reflection, weak references, pickling, dynamic attributes, inheritance or memory-layout contract."
