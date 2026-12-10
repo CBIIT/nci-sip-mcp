@@ -90,6 +90,24 @@ def entry_point(environment):
 
 
 class ImageStartupTest(unittest.TestCase):
+    def test_entry_point_runs_the_source_selected_by_the_test_process(self):
+        with TemporaryDirectory() as directory:
+            package = Path(directory, "nci_sip_mcp")
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "container_entry.py").write_text(
+                'import sys\nprint("selected-entry-point", file=sys.stderr)\n'
+                "raise SystemExit(42)\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.dict(os.environ, {"PYTHONPATH": directory}),
+                entry_point(image_environment()) as (process, _port, stderr),
+            ):
+                self.assertEqual(process.returncode, 42)
+                stderr.seek(0)
+                self.assertEqual(stderr.read(), "selected-entry-point\n")
+
     def test_image_without_auth_integration_refuses_before_serving(self):
         with entry_point(image_environment()) as (process, _port, stderr):
             self.assertIsNotNone(
