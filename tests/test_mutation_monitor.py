@@ -505,6 +505,51 @@ class MutationMonitorTest(unittest.TestCase):
         )
         self.assertNotIn("mutation-monitor-twin", jobs)
 
+    def test_explicit_branch_dispatch_proves_mutmut_against_same_run_native_coverage(self):
+        jobs = workflow_yaml((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+        self.assertEqual(
+            jobs.get("mutmut-proof"),
+            {
+                "name": "Mutmut proof (${{ matrix.domain }})",
+                "needs": "mutation",
+                "if": "${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.mutmut_proof }}",
+                "runs-on": "ubuntu-24.04",
+                "timeout-minutes": 10,
+                "strategy": {
+                    "fail-fast": False,
+                    "matrix": {"domain": ["unit", "selftest", "fixture"]},
+                },
+                "steps": [
+                    CHECKOUT | {"with": CHECKOUT["with"] | {"ref": "${{ github.sha }}"}},
+                    {"uses": "$/.github/actions/setup"},
+                    {
+                        "uses": "actions/download-artifact@PIN",
+                        "with": {
+                            "pattern": "mutation-coverage-${{ matrix.domain }}-*",
+                            "path": "${{ runner.temp }}/mutmut-coverage",
+                            "merge-multiple": False,
+                        },
+                    },
+                    {
+                        "name": "Run stock Mutmut with the bridged test selection and check raw exits",
+                        "env": {"DOMAIN": "${{ matrix.domain }}"},
+                        "run": 'bash .github/scripts/mutmut-proof.sh "$DOMAIN" '
+                        '"$RUNNER_TEMP/mutmut-coverage" "$RUNNER_TEMP/mutmut-proof"',
+                    },
+                    {
+                        "uses": "actions/upload-artifact@PIN",
+                        "if": "always()",
+                        "with": {
+                            "name": "mutmut-proof-${{ github.sha }}-${{ matrix.domain }}",
+                            "path": "${{ runner.temp }}/mutmut-proof/evidence",
+                            "if-no-files-found": "error",
+                            "retention-days": 30,
+                        },
+                    },
+                ],
+            },
+        )
+
     def test_missing_or_malformed_monitor_output_cannot_report_a_clean_summary(self):
         for content in (None, "{broken"):
             with self.subTest(content=content):
