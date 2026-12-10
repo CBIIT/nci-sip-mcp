@@ -157,6 +157,10 @@ keys before server execution; unrelated self-tests must not acquire collection-t
 of every crafted scenario. This changes neither mutation classification nor timeout policy.
 A gate-level `INFRA` record (exit 2) names the exception `type` and, when it has one, its `filename`;
 the traceback goes to stderr.
+Native pytest treats runner SIGTERM as an interruption and unwinds its fixtures before the
+snapshot is deleted. This lets SDK stdio fixtures reap their separate-session children;
+the runner's existing bounded TERM/KILL cleanup still applies. A cleanup failure remains
+`INFRA`, never a silently accepted timeout.
 
 For a focused local sensitivity run (for example with `--paths`), the command without
 `--coverage-dir` computes clean unit, harness self-test and prepared-fixture baselines itself
