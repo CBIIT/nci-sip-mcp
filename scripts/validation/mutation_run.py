@@ -431,7 +431,13 @@ def program(
         return status
 
 
-def classify(status: int | None, evidence: Path, mutated_file: Path | None = None) -> dict:
+def classify(
+    status: int | None,
+    evidence: Path,
+    mutated_file: Path | None = None,
+    *,
+    exhaustive: bool = False,
+) -> dict:
     if status is None:
         return {"outcome": "TIMEOUT"}
     rows = (
@@ -439,11 +445,32 @@ def classify(status: int | None, evidence: Path, mutated_file: Path | None = Non
         if evidence.exists()
         else []
     )
+    if exhaustive:
+        return exhaustive_outcome(status, rows, mutated_file)
+    return evidence_outcome(status, rows, mutated_file)
+
+
+def failed_rows(rows: list[dict]) -> list[dict]:
+    return [row for row in rows if row["outcome"] == "failed"]
+
+
+def exhaustive_outcome(status: int, rows: list[dict], mutated_file: Path | None) -> dict:
+    failed = failed_rows(rows)
+    if (status, {row["phase"] for row in failed}) == (1, {"call"}):
+        return {
+            **call_kill(status, failed[:1]),
+            "kill_nodes": sorted({row["node"] for row in failed}),
+        }
+    kill = import_kill(status, failed[:1], mutated_file)
+    if kill and all(import_failure(row, mutated_file) for row in failed[1:]):
+        # Exhaustive execution overrides project maxfail, so it has no stop notices.
+        # Preserve its qualifying primary failures; none is a failing test call.
+        return {**kill, "failures": failed}
     return evidence_outcome(status, rows, mutated_file)
 
 
 def evidence_outcome(status: int, rows: list[dict], mutated_file: Path | None = None) -> dict:
-    failed = [row for row in rows if row["outcome"] == "failed"]
+    failed = failed_rows(rows)
     kill = call_kill(status, failed) or import_kill(status, failed, mutated_file)
     if kill:
         return kill
@@ -506,6 +533,7 @@ def run_domain(
     *,
     baseline: bool = False,
     mutated_file: Path | None = None,
+    exhaustive: bool = False,
 ) -> tuple[dict, Path]:
     directory, default = DOMAINS[domain]
     work = Path(tempfile.mkdtemp(prefix=f"evidence-{domain}-", dir=scratch.parent))
@@ -526,7 +554,7 @@ def run_domain(
         "_mutation_evidence",
         "-n",
         "4" if baseline else "0",
-        "-x",
+        *(["--maxfail=0"] if exhaustive else ["-x"]),
         "--rootdir",
         str(scratch / directory),
         # Concurrent children must not clean one shared pytest-current temporary tree.
@@ -542,7 +570,7 @@ def run_domain(
     started = monotonic()
     status = program(args, scratch / directory, env, timeout, log)
     elapsed = monotonic() - started
-    result = classify(status, evidence, mutated_file)
+    result = classify(status, evidence, mutated_file, exhaustive=exhaustive)
     if baseline and result["outcome"] == "KILLED":
         result["outcome"] = "INFRA"
     result.update(domain=domain, log=log.read_text(errors="replace"), elapsed_seconds=elapsed)

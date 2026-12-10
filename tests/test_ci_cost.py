@@ -27,7 +27,14 @@ class CiCostTest(unittest.TestCase):
                             ),
                             "required": True,
                             "type": "string",
-                        }
+                        },
+                        "test_reasons": {
+                            "description": (
+                                "Human-reviewed mutation-test-reasons block for exact-value tests"
+                            ),
+                            "required": False,
+                            "type": "string",
+                        },
                     }
                 },
             },
@@ -97,6 +104,7 @@ class CiCostTest(unittest.TestCase):
                 "mutation-monitor.yml": {
                     "catalogue": "ubuntu-24.04",
                     "baseline": "ubuntu-24.04",
+                    "resolved": "ubuntu-24.04",
                     "mutation": "ubuntu-24.04",
                     "verdict": "ubuntu-24.04",
                 },
