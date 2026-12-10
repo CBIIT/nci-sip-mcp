@@ -3,6 +3,8 @@
 import json
 import os
 import signal
+import subprocess
+import sys
 import tempfile
 import unittest
 from dataclasses import asdict
@@ -159,3 +161,54 @@ class NativeTimeoutCleanupTest(unittest.TestCase):
             self.assertEqual(owner.signals, [signal.SIGTERM])
             self.assertTrue((control / "written").exists())
             self.assertEqual((root / "project/src/example.py").read_text(), SOURCE)
+
+    def test_repeated_term_unwinds_fixture_and_restores_embedded_callers_handler(self):
+        # Given embedded pytest with a caller-owned handler, when TERM starts
+        # teardown and arrives again there, then cleanup completes and ownership returns.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            marker = root / "closed"
+            test = root / "test_cancel.py"
+            test.write_text(
+                "import os, signal\nfrom pathlib import Path\nimport pytest\n"
+                "@pytest.fixture\ndef resource():\n"
+                "    try:\n        yield\n"
+                "    finally:\n"
+                "        os.kill(os.getpid(), signal.SIGTERM)\n"
+                f"        Path({str(marker)!r}).write_text('closed')\n"
+                "def test_cancel(resource):\n"
+                "    os.kill(os.getpid(), signal.SIGTERM)\n"
+                "    assert False, 'Termination must interrupt the test'\n"
+            )
+            script = (
+                "import json, signal, sys\nimport pytest\n"
+                "def previous(signum, frame):\n    return None\n"
+                "signal.signal(signal.SIGTERM, previous)\n"
+                "code = pytest.main(sys.argv[1:])\n"
+                "print(json.dumps({'code': int(code), "
+                "'restored': signal.getsignal(signal.SIGTERM) is previous}))\n"
+            )
+            result = subprocess.run(  # noqa: S603 - fixed interpreter and authored child program
+                [
+                    sys.executable,
+                    "-c",
+                    script,
+                    str(test),
+                    "-p",
+                    "scripts.validation.mutation_probe",
+                    "-q",
+                    "-p",
+                    "no:cacheprovider",
+                    "--no-cov",
+                    "-n",
+                    "0",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(
+                json.loads(result.stdout.splitlines()[-1]), {"code": 2, "restored": True}
+            )
+            self.assertEqual(marker.read_text() if marker.exists() else None, "closed")
