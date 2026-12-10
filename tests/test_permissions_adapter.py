@@ -1,5 +1,6 @@
 """The secured fixture adapter owns the endpoint it publishes to its harness."""
 
+import errno
 import json
 import os
 import stat
@@ -113,8 +114,10 @@ class AdapterEndpointTest(unittest.TestCase):
                     "run",
                     side_effect=AssertionError("served before successful port publication"),
                 ),
-                self.assertRaises(OSError),
+                self.assertRaises(OSError) as refused,
             ):
                 permissions_fixture.main()
+            self.assertEqual(refused.exception.errno, errno.EISDIR)
+            self.assertEqual(refused.exception.filename2, str(endpoint))
             self.assertEqual(list(endpoint.iterdir()), [])
             self.assertEqual(sorted(p.name for p in publication.iterdir()), ["endpoint"])

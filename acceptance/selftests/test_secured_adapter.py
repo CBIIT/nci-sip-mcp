@@ -5,6 +5,7 @@ import runpy
 import shlex
 import sys
 from contextlib import closing
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +21,25 @@ def test_port_bounds_and_leading_zeroes_still_build_only_a_loopback_url(tmp_path
     path.write_text(record, encoding="ascii")
     path.chmod(0o600)
     assert read_endpoint(path) == f"http://127.0.0.1:{port}"
+
+
+def test_the_opened_private_record_is_read_once_even_if_its_name_disappears(tmp_path, monkeypatch):
+    """Unlink after open: permissions and port come from the same retained file."""
+    path = tmp_path / "endpoint"
+    path.write_text("12345", encoding="ascii")
+    path.chmod(0o600)
+    original_open = Path.open
+
+    def unlink_after_open(file, *args, **kwargs):
+        stream = original_open(file, *args, **kwargs)
+        if file == path:
+            file.unlink()
+        return stream
+
+    with monkeypatch.context() as changed:
+        changed.setattr(Path, "open", unlink_after_open)
+        assert read_endpoint(path) == "http://127.0.0.1:12345"
+    assert not path.exists()
 
 
 @pytest.fixture
