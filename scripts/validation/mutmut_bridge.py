@@ -114,7 +114,7 @@ def pool_routes(
     routes = {}
     for file, qualified_name in targets:
         owner, _, name = qualified_name.rpartition(".")
-        key = get_mutant_name(package_source(file, package), make_mutant_key(name, owner or None))
+        key = get_mutant_name(package_source(file, package), make_mutant_key(name, owner))
         bounds = function_bounds((root / file).read_bytes(), qualified_name)
         nodes = covered_nodes(
             mapping.get(file, {}), bounds, pool=coverage_nodes, fixture=domain == "fixture"
