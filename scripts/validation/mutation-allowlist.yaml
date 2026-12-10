@@ -2051,3 +2051,86 @@
   original: "c8111d0bf22e17e7ce11d7d0704816459a4f05a69718d97884a734ea32a4eb62"
   mutated: "ef98c957ea10fa8dfd1811a91aef5da2a2067c4d143ca54bb7bebfaea73c88cb"
   reason: "For the builtin str.partition(\":\") used here, a nonempty password implies a present separator; the retained password check therefore implies the removed colon check. User, password, printability and redactable-length validation remain. Reconsider if credential parsing or the password source changes."
+# #854 / PR #861: exact SURVIVED keys from run 48476741554.
+# Transfers approved in #854 comment 7576033485 and ratified in #649 comment 7590633255.
+- file: src/nci_sip_mcp/bounds.py
+  qualname: Budget
+  operator: boolean:literal
+  site: /body/7/value/0/keywords/1/value/0
+  context: 76f877f5fd31ca7823095edf487609255dc6a93c5172bf4ef67275c0953a7b1c
+  original: bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9
+  mutated: 2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6
+  reason: >-
+    current Budget constructors never pass added_by_kind; its original default remains unchanged.
+    Reconsider constructor arguments or signature introspection consuming this field.
+- file: src/nci_sip_mcp/bounds.py
+  qualname: Budget
+  operator: boolean:literal
+  site: /body/8/value/0/keywords/1/value/0
+  context: 76f877f5fd31ca7823095edf487609255dc6a93c5172bf4ef67275c0953a7b1c
+  original: bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9
+  mutated: 2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6
+  reason: >-
+    current Budget constructors never pass exhausted; its original default remains unchanged.
+    Reconsider constructor arguments or signature introspection consuming this field.
+- file: src/nci_sip_mcp/models.py
+  qualname: TraversalProvenance
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/2/value/0
+  context: d878ba976f64998b4b4ef93fe35114fff0720d34ddf43cd98d6a6c1bf3725378
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    all production TraversalProvenance constructors use keyword arguments for added fields.
+    Reconsider positional construction or constructor-signature introspection.
+- file: src/nci_sip_mcp/models.py
+  qualname: Truncation
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/0/value/0
+  context: bf21ba500d681a5ea0d678fc1514468df0c9a134b539ccef3bb70aafa1513bb4
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    Truncation callers construct/read/serialize named fields; no mutation/hash consumer found.
+    Reconsider assignment/deletion/hash or frozen-dependent consumers.
+- file: src/nci_sip_mcp/models.py
+  qualname: NcitConcept
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/1/value/0
+  context: f2ce78da48257ea5ec4ec96d2742d1851e8daeb865233c560b1fae6cbda2dab1
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    NcitConcept callers construct/read/serialize named fields; no slots/layout/weakref consumer
+    found. Its base remains frozen/slotted. Reconsider any layout, slots, weakref or
+    dynamic-attribute dependency.
+- file: src/nci_sip_mcp/models.py
+  qualname: SearchHit
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/0/value/0
+  context: 7efb2a6aab60bc67dce0302e841acc0cddeb1bfeb589f87bb63166694d1bfd88
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    SearchHit callers construct/read/serialize named fields; no mutation/hash consumer found.
+    Reconsider assignment/deletion/hash or frozen-dependent consumers.
+- file: src/nci_sip_mcp/models.py
+  qualname: TraversalNode
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/0/value/0
+  context: c8ed690c3476a13d54bc5e90b529c8b94208430c88f55923ea51ebd4e7ae66b7
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    TraversalNode callers construct/read/serialize named fields; no mutation/hash consumer found.
+    Reconsider assignment/deletion/hash or frozen-dependent consumers.
+- file: src/nci_sip_mcp/models.py
+  qualname: TraversalEdge
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/1/value/0
+  context: 059b14ac316a9afff24c02506c6aeee50583b2899550c64d923116d310b9ca4c
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    TraversalEdge callers construct/read/serialize named fields; no slots/layout/weakref consumer
+    found. Reconsider any layout, slots, weakref or dynamic-attribute dependency.
