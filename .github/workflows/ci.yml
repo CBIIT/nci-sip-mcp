@@ -11,6 +11,11 @@ on:
         description: Human-reviewed mutation-test-reasons block for exact-value tests
         required: false
         type: string
+      mutmut_proof:
+        description: Run the bounded Mutmut adoption witnesses against this run's native coverage
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -34,6 +39,40 @@ jobs:
       base_sha: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
       head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
       test_reasons: ${{ inputs.test_reasons }}
+
+  mutmut-proof:
+    name: Mutmut proof (${{ matrix.domain }})
+    needs: mutation
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.mutmut_proof }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        domain: [unit, selftest, fixture]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: mutation-coverage-${{ matrix.domain }}-*
+          path: ${{ runner.temp }}/mutmut-coverage
+          merge-multiple: false
+      - name: Run stock Mutmut with the bridged test selection and check raw exits
+        env:
+          DOMAIN: ${{ matrix.domain }}
+        run: bash .github/scripts/mutmut-proof.sh "$DOMAIN" "$RUNNER_TEMP/mutmut-coverage" "$RUNNER_TEMP/mutmut-proof"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: mutmut-proof-${{ github.sha }}-${{ matrix.domain }}
+          path: ${{ runner.temp }}/mutmut-proof/evidence
+          if-no-files-found: error
+          retention-days: 30
 
   changes:
     name: image selection

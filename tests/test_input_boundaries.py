@@ -298,8 +298,7 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
             tool.name: lengths(tool.input_schema, tool.input_schema.get("$defs", {}))
             for tool in listing.tools
         }
-        for name, fields in EXPECTED.items():
-            self.assertEqual({path: schemas[name].get(path) for path in fields}, fields, name)
+        self.assertEqual({name: fields for name, fields in schemas.items() if fields}, EXPECTED)
 
     def test_text_descriptions_keep_guidance_and_state_limits_on_fields_branches_and_items(self):
         listing = self.session(lambda client: client.list_tools())

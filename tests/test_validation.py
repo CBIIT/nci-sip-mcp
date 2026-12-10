@@ -1,8 +1,10 @@
 import sys
 import types
 import unittest
+from typing import get_args
 from unittest.mock import patch
 
+from nci_sip_mcp import validation
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.validation import (
     validate_choice,
@@ -15,6 +17,57 @@ from ncit_index.embeddings import HashingEmbeddingProvider, create_embedding_pro
 
 
 class ValidationTest(unittest.TestCase):
+    def test_graph_lookup_and_indexed_search_use_the_exact_runtime_choice_sets(self):
+        self.assertEqual(
+            validation.GRAPH_CONCEPT_ROLES, {"objectClass", "property", "valueMeaning"}
+        )
+        self.assertEqual(validation.INDEXED_SEARCH_MODES, {"semantic", "hybrid"})
+
+    def test_operator_refusals_list_the_exact_search_modes_and_traversal_choices(self):
+        cases = (
+            (lambda: validate_search("tumor", 1, "invalid"), "Search mode", "bm25, hybrid, vector"),
+            (
+                lambda: validate_traversal(["C1"], "invalid", 1, 10, 10, None),
+                "Traversal direction",
+                "both, in, out",
+            ),
+            (
+                lambda: validate_traversal(["C1"], "out", 1, 10, 10, ["invalid"]),
+                "Edge type",
+                "association, child, descendant, inverse_association, inverse_role, parent, role",
+            ),
+        )
+        for invoke, argument, allowed in cases:
+            with self.subTest(argument=argument):
+                with self.assertRaises(InputValidationError) as raised:
+                    invoke()
+                self.assertEqual(str(raised.exception), f"{argument} must be one of: {allowed}")
+
+    def test_audit_and_transport_boundaries_use_the_exact_closed_record_states(self):
+        self.assertEqual(
+            set(get_args(validation.PolicyReason.__value__)),
+            {
+                "authorization",
+                "logical_limit",
+                "attempt_limit",
+                "concurrency_limit",
+                "deadline",
+                "response_limit",
+                "byte_limit",
+                "accounting",
+                "closed",
+                "transport",
+            },
+        )
+        self.assertEqual(
+            set(get_args(validation.BodyState.__value__)),
+            {"complete", "proven_empty", "unreadable"},
+        )
+        self.assertEqual(
+            set(get_args(validation.ReleaseSelection)),
+            {"explicit", "session-held", "freshly-resolved"},
+        )
+
     def test_a_valid_choice_is_returned_without_changing_its_value(self):
         """Given allowed choices, when validated, then each exact value is returned."""
         choices = ("", "in", "out")

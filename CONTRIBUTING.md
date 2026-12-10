@@ -141,6 +141,18 @@ Focused local tests or mutations can prove the sensitivity of a specific asserti
 replace required PR mutation CI. Unit tests, acceptance self-tests, fixture-ratchet checks and
 hooks remain required.
 
+The Mutmut adoption proof (#908) uses [`mutmut_bridge.py`](scripts/validation/mutmut_bridge.py)
+to pass native coverage to Mutmut 3.10.0. Mutmut can activate a mutant in a test's subprocess,
+but its own stats miss ordinary subprocess hits. The bridge checks same-tree coverage and
+seeds the selected pytest roster in a fresh Mutmut directory. It uses the full selected fixture
+pool where a persistent server's startup context cannot identify the test making the call.
+The stats compatibility test checks the installed writer and reader; review both when upgrading
+the pin. Coverage selects tests. Only running the mutant supplies a verdict.
+See [module contract checks](docs/mutation-contracts.md) for what the function catalogue omits.
+The optional `mutmut_proof=true` input on a CI branch dispatch checks the unit, self-test and
+prepared-fixture witnesses against that dispatch's native coverage fragments. Each matrix job
+retains the selected roster and raw pytest exits, so an internal pytest error cannot pass as a kill.
+
 CI's unit and harness jobs use ordinary worker/subprocess coverage from the tracked configurations;
 the prepared fixture keeps its report and ratchet without mutation-only coverage. These producers
 run no mutation probe, collect no per-test mutation contexts and export no mutation fragments.
