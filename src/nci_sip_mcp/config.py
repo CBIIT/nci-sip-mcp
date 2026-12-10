@@ -251,6 +251,8 @@ def _require_http(settings: Settings) -> None:
     if not re.fullmatch(r"[A-Za-z0-9.:_-]+", settings.http_host):
         raise ValueError("NCI_SIP_HTTP_HOST must be a bind address")
     _require_between("NCI_SIP_HTTP_PORT", settings.http_port, 1, 65535)
+    if settings.http_fd is not None and settings.http_fd < 0:
+        raise ValueError("NCI_SIP_HTTP_FD must be a nonnegative descriptor")
     _require_between("NCI_SIP_HTTP_MAX_REQUEST_BYTES", settings.http_max_request_bytes, 1, 1024**3)
     _require_authorities("NCI_SIP_HTTP_ALLOWED_HOSTS", settings.http_allowed_hosts, origin=False)
     _require_authorities("NCI_SIP_HTTP_ALLOWED_ORIGINS", settings.http_allowed_origins, origin=True)
@@ -259,6 +261,8 @@ def _require_http(settings: Settings) -> None:
 def require_local_stdio_access(settings: Settings) -> None:
     """Refuse to serve trusted-local stdio when HTTP authentication is required."""
 
+    if settings.http_fd is not None:
+        raise ValueError("NCI_SIP_HTTP_FD requires streamable-http transport")
     if settings.http_auth_mode == "required":
         raise ValueError(
             "NCI_SIP_HTTP_AUTH_MODE=required cannot serve over trusted-local stdio; "
@@ -311,6 +315,7 @@ class Settings:
     transport: str = "stdio"
     http_host: str = "127.0.0.1"
     http_port: int = 8000
+    http_fd: int | None = None
     http_sessions: str = "stateful"
     http_max_request_bytes: int = 4 * 1024 * 1024
     http_allowed_hosts: tuple[str, ...] = DEFAULT_HTTP_HOSTS
@@ -384,6 +389,9 @@ class Settings:
             transport=os.getenv("NCI_SIP_TRANSPORT", "stdio"),
             http_host=os.getenv("NCI_SIP_HTTP_HOST", "127.0.0.1"),
             http_port=_env_number("NCI_SIP_HTTP_PORT", "8000", int),
+            http_fd=_env_number("NCI_SIP_HTTP_FD", "0", int)
+            if "NCI_SIP_HTTP_FD" in os.environ
+            else None,
             http_sessions=os.getenv("NCI_SIP_HTTP_SESSIONS", "stateful"),
             http_max_request_bytes=_env_number("NCI_SIP_HTTP_MAX_REQUEST_BYTES", "4194304", int),
             http_allowed_hosts=_env_list("NCI_SIP_HTTP_ALLOWED_HOSTS", DEFAULT_HTTP_HOSTS),
