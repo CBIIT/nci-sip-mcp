@@ -435,8 +435,8 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
             mapping = {
                 "unit": {
                     "src/example.py": {
-                        body_line: ["tests/test_example.py::test_default|run"],
-                        other_line: ["tests/test_example.py::test_unrelated|run"],
+                        body_line: ["tests/test_runtime.py::test_default|run"],
+                        other_line: ["tests/test_runtime.py::test_unrelated|run"],
                     }
                 }
             }
@@ -450,10 +450,10 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
                     and row["after"] == "True"
                 )
                 expected = (
-                    {"unit": ["tests/test_example.py::test_default"]}
+                    {"unit": ["tests/test_runtime.py::test_default"]}
                     if definition.startswith("def outer():")
                     else {
-                        "unit": ["tests/test_example.py"],
+                        "unit": ["tests/test_example.py", "tests/test_runtime.py::test_default"],
                         "fixture": ["tests/test_contract.py"],
                     }
                 )
@@ -480,8 +480,8 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
         mapping = {
             "unit": {
                 "src/example.py": {
-                    2: ["tests/test_example.py::test_definition|run"],
-                    4: ["tests/test_example.py::test_body|run"],
+                    2: ["tests/test_definition.py::test_definition|run"],
+                    4: ["tests/test_body.py::test_body|run"],
                 }
             }
         }
@@ -490,7 +490,10 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
         )
         self.assertEqual(
             target["selected"],
-            {"unit": ["tests/test_example.py"], "fixture": ["tests/test_contract.py"]},
+            {
+                "unit": ["tests/test_definition.py::test_definition", "tests/test_example.py"],
+                "fixture": ["tests/test_contract.py"],
+            },
         )
 
     def test_uncovered_default_without_body_coverage_selects_direct_importers(self):
@@ -499,7 +502,7 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
             "\ndef unrelated():\n    return True\n"
         )
         default_line = 2
-        mapping = {"unit": {"src/example.py": {7: ["tests/test_example.py::test_unrelated|run"]}}}
+        mapping = {"unit": {"src/example.py": {7: ["tests/test_runtime.py::test_unrelated|run"]}}}
         target = next(
             row
             for row in self.routes(source, mapping)
