@@ -407,7 +407,7 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
             mutants, _ = candidates("src/example.py", source.encode())
             return mutation_gate.manifest_data(root, mutants, mapping, 20)["mutants"]
 
-    def test_uncovered_defaults_select_only_the_owning_body_tests(self):
+    def test_uncovered_defaults_add_importers_except_inside_a_function_body(self):
         for definition, default_line, body_line in (
             ("def answer(\n    enabled=False,\n):\n    return enabled\n", 2, 4),
             ("def answer(\n    *,\n    enabled=False,\n):\n    return enabled\n", 3, 5),
@@ -449,9 +449,15 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
                     and row["operator"] == "boolean:literal"
                     and row["after"] == "True"
                 )
-                self.assertEqual(
-                    target["selected"], {"unit": ["tests/test_example.py::test_default"]}
+                expected = (
+                    {"unit": ["tests/test_example.py::test_default"]}
+                    if definition.startswith("def outer():")
+                    else {
+                        "unit": ["tests/test_example.py"],
+                        "fixture": ["tests/test_contract.py"],
+                    }
                 )
+                self.assertEqual(target["selected"], expected)
 
     def test_ordinary_sites_keep_direct_selection_and_uncovered_sites_stay_unselected(self):
         source = (
@@ -469,7 +475,7 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
                 )
                 self.assertEqual(target["selected"], expected)
 
-    def test_covered_default_keeps_its_direct_tests_instead_of_broadening_to_the_body(self):
+    def test_covered_default_adds_importers_to_its_direct_tests(self):
         source = "def answer(\n    enabled=False,\n):\n    return enabled\n"
         mapping = {
             "unit": {
@@ -482,9 +488,12 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
         target = next(
             row for row in self.routes(source, mapping) if row["operator"] == "boolean:literal"
         )
-        self.assertEqual(target["selected"], {"unit": ["tests/test_example.py::test_definition"]})
+        self.assertEqual(
+            target["selected"],
+            {"unit": ["tests/test_example.py"], "fixture": ["tests/test_contract.py"]},
+        )
 
-    def test_uncovered_default_without_body_coverage_does_not_select_an_unrelated_test(self):
+    def test_uncovered_default_without_body_coverage_selects_direct_importers(self):
         source = (
             "def answer(\n    enabled=False,\n):\n    return enabled\n"
             "\ndef unrelated():\n    return True\n"
@@ -496,7 +505,10 @@ class DefaultArgumentSelectionTest(unittest.TestCase):
             for row in self.routes(source, mapping)
             if row["line"] == default_line and row["operator"] == "boolean:literal"
         )
-        self.assertEqual(target["selected"], {})
+        self.assertEqual(
+            target["selected"],
+            {"unit": ["tests/test_example.py"], "fixture": ["tests/test_contract.py"]},
+        )
 
 
 class MutationExecutionTest(unittest.TestCase):
