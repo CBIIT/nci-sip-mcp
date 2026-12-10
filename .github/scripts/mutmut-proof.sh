@@ -3,14 +3,24 @@
 set -euo pipefail
 shopt -s nullglob
 
+if [[ $# != 3 ]]; then
+  printf 'Usage: %s <unit|selftest|fixture> <coverage-directory> <fresh-scratch-directory>\n' "$0" >&2
+  exit 2
+fi
+
 domain=$1
 coverage_directory=$2
 scratch=$3
+if [[ -e "$scratch" ]]; then
+  printf 'Proof requires a fresh scratch directory: %s\n' "$scratch" >&2
+  exit 2
+fi
 root=$PWD
 tooling=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 evidence=$scratch/evidence
 mkdir -p "$evidence"
-git rev-parse HEAD | tee "$evidence/head.txt"
+head=$(git rev-parse HEAD)
+printf '%s\n' "$head" | tee "$evidence/head.txt"
 package=.
 pytest_args=(--rootdir=.)
 
@@ -52,7 +62,7 @@ if [[ ! ${coverage_flags[0]+present} ]]; then
 fi
 
 mkdir -p "$scratch/source"
-git archive HEAD | tar -xf - -C "$scratch/source"
+git archive "$head" | tar -xf - -C "$scratch/source"
 project=$scratch/source/$package
 relative=${source_file#"$package"/}
 if [[ "$package" == acceptance ]]; then
