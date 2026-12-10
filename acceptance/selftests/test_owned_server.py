@@ -7,6 +7,8 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx2
 import pytest
@@ -109,6 +111,46 @@ def test_a_server_not_ready_in_time_is_reaped_and_reported(tmp_path, monkeypatch
         with pytest.raises(TimeoutError, match=f"did not become ready; see {tmp_path}/server.log"):
             server.start(settings(tmp_path))
         assert launched[0][1].poll() is not None
+
+
+def test_health_can_succeed_in_the_last_fraction_of_the_startup_budget(tmp_path, monkeypatch):
+    process = Mock(spec=subprocess.Popen)
+    process.poll.side_effect = [None, 0]
+    monkeypatch.setattr(
+        "nci_sip_acceptance.client.subprocess.Popen", lambda *_args, **_kwargs: process
+    )
+    clock = iter((0.0, 0.875))
+    monkeypatch.setattr("nci_sip_acceptance.client.time", SimpleNamespace(monotonic=clock.__next__))
+    attempts = []
+
+    def healthy(port, timeout):
+        attempts.append((port, timeout))
+        return True
+
+    monkeypatch.setattr("nci_sip_acceptance.client._owned_health", healthy)
+    with owned(tmp_path, ready_seconds=1) as server:
+        try:
+            server.start(settings(tmp_path))
+        except TimeoutError as error:
+            pytest.fail(f"Readiness refused with a positive time budget: {error}")
+        assert attempts == [(server.port, 0.125)]
+
+
+def test_an_ambient_http_proxy_does_not_intercept_local_readiness(tmp_path, monkeypatch):
+    launched = stand_in_children(monkeypatch, SERVES_HEALTH)
+    for key in os.environ.copy():
+        if key.lower().endswith("_proxy"):
+            monkeypatch.delenv(key)
+    with socket.socket() as proxy, owned(tmp_path) as server:
+        # A retained non-listening endpoint refuses proxy connections without a port race.
+        proxy.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{proxy.getsockname()[1]}")
+        try:
+            server.start(settings(tmp_path))
+        except TimeoutError as error:
+            pytest.fail(f"Health did not reach the local child with an ambient proxy: {error}")
+        assert health(server.port) == {"status": "ok"}
+    assert launched[0][1].poll() is not None
 
 
 def test_stop_kills_a_server_that_ignores_termination(tmp_path, monkeypatch):

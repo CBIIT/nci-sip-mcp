@@ -3,19 +3,27 @@
 import http.client
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
+import time
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock, patch
 
-from nci_sip_mcp.config import BASE_URL_VARIABLES
+from nci_sip_mcp import http_listener
+from nci_sip_mcp.config import BASE_URL_VARIABLES, Settings
 
 # Bound a refusal that must exit before serving. Keep at least 3x the slowest
 # measured refusal (PR evidence); re-measure when the interpreter/platform changes.
 FD_REFUSAL_SECONDS = 20
+FD_HEALTH_SECONDS = 15
+# The parent already accepts TCP. A short HTTP attempt lets us notice an exited child.
+FD_HEALTH_ATTEMPT_SECONDS = 0.2
 
 
 @contextmanager
@@ -63,25 +71,36 @@ class InheritedListenerTest(unittest.TestCase):
             )
             try:
                 host, port = owned.getsockname()[:2]
-                reply = self.health(host, port)
+                reply = self.health(process, host, port)
                 log.seek(0)
                 return reply, log.read()
             finally:
                 if process.poll() is None:
-                    process.terminate()
-                process.wait(timeout=25)
+                    # The normal interrupt path lets the child flush subprocess coverage.
+                    process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=25)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    raise
 
     @staticmethod
-    def health(host, port):
-        connection = http.client.HTTPConnection(host, port, timeout=15)
-        try:
-            connection.request("GET", "/health")
-            response = connection.getresponse()
-            return response.status, json.loads(response.read())
-        except OSError:
-            return None
-        finally:
-            connection.close()
+    def health(process, host, port):
+        deadline = time.monotonic() + FD_HEALTH_SECONDS
+        while process.poll() is None and (remaining := deadline - time.monotonic()) > 0:
+            with closing(
+                http.client.HTTPConnection(
+                    host, port, timeout=min(remaining, FD_HEALTH_ATTEMPT_SECONDS)
+                )
+            ) as connection:
+                try:
+                    connection.request("GET", "/health")
+                    response = connection.getresponse()
+                    return response.status, json.loads(response.read())
+                except OSError:
+                    continue
+        return None
 
     def test_invalid_descriptor_text_is_refused_before_serving(self):
         for descriptor in ("not-a-descriptor", "-1", "1.5"):
@@ -147,13 +166,17 @@ class InheritedListenerTest(unittest.TestCase):
         ):
             unix.bind(str(Path(directory, "socket")))
             unix.listen()
-            self.assertIn("NCI_SIP_HTTP_FD", self.refused(owned, unix.fileno(), (unix.fileno(),)))
+            self.assertIn(
+                "NCI_SIP_HTTP_FD must refer to an IPv4 or IPv6 socket",
+                self.refused(owned, unix.fileno(), (unix.fileno(),)),
+            )
 
     def test_a_datagram_socket_is_refused_before_serving(self):
         with socket.socket(type=socket.SOCK_DGRAM) as datagram:
             datagram.bind(("127.0.0.1", 0))
             self.assertIn(
-                "NCI_SIP_HTTP_FD", self.refused(datagram, datagram.fileno(), (datagram.fileno(),))
+                "NCI_SIP_HTTP_FD must refer to a TCP stream socket",
+                self.refused(datagram, datagram.fileno(), (datagram.fileno(),)),
             )
 
     def test_a_bound_socket_that_is_not_listening_is_refused_before_serving(self):
@@ -235,3 +258,60 @@ class ListenerInheritanceTest(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [False, 1])
+
+
+class ListenerValidationTest(unittest.TestCase):
+    def test_darwin_reports_only_the_listen_state_as_listening(self):
+        # Model the Darwin kernel option and one-byte result on Ubuntu too.
+        darwin_socket = SimpleNamespace(
+            IPPROTO_TCP=6, TCP_CONNECTION_INFO=262, SOL_SOCKET=65535, SO_ACCEPTCONN=2
+        )
+        with (
+            patch.object(http_listener, "sys", SimpleNamespace(platform="darwin")),
+            patch.object(http_listener, "socket", darwin_socket),
+        ):
+            for state, expected in ((b"\x00", False), (b"\x01", True), (b"\x04", False)):
+                with self.subTest(state=state):
+                    kernel = Mock()
+                    kernel.getsockopt.return_value = state
+                    self.assertIs(http_listener._is_listening(kernel), expected)
+                    kernel.getsockopt.assert_called_once_with(6, 262, 1)
+
+    def test_handover_requires_both_stream_type_and_tcp_protocol(self):
+        for kind, protocol in (
+            (socket.SOCK_STREAM, socket.IPPROTO_UDP),
+            (socket.SOCK_DGRAM, socket.IPPROTO_TCP),
+        ):
+            with self.subTest(kind=kind, protocol=protocol):
+                kernel = MagicMock(spec=socket.socket)
+                kernel.family, kernel.type, kernel.proto = socket.AF_INET, kind, protocol
+                kernel.getsockname.return_value = ("127.0.0.1", 8000)
+                kernel.getsockopt.side_effect = lambda _level, _name, size=None: (
+                    b"\x01" if size is not None else 1
+                )
+                with (
+                    patch.object(socket, "socket", return_value=kernel),
+                    self.assertRaisesRegex(ValueError, "must refer to a TCP stream socket"),
+                    http_listener.inherited_listener(Settings(http_fd=18)),
+                ):
+                    pass
+                kernel.__exit__.assert_called_once()
+
+    def test_handover_refuses_a_kernel_socket_without_tcp_options(self):
+        kernel = MagicMock(spec=socket.socket)
+        kernel.family, kernel.type, kernel.proto = socket.AF_INET, socket.SOCK_STREAM, 0
+        kernel.getsockname.return_value = ("127.0.0.1", 8000)
+
+        def option(level, name, size=None):
+            if (level, name) == (socket.IPPROTO_TCP, socket.TCP_NODELAY):
+                raise OSError("not a TCP socket")
+            return b"\x01" if size is not None else 1
+
+        kernel.getsockopt.side_effect = option
+        with (
+            patch.object(socket, "socket", return_value=kernel),
+            self.assertRaisesRegex(ValueError, "must match the configured TCP listener"),
+            http_listener.inherited_listener(Settings(http_fd=18)),
+        ):
+            pass
+        kernel.__exit__.assert_called_once()

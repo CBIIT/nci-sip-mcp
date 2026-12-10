@@ -617,7 +617,7 @@ class OwnedServer:
                 # Popen replaces 0/1/2 with standard streams. Keep the original listener
                 # across restarts and pass a short-lived duplicate beyond those slots.
                 environment["NCI_SIP_HTTP_FD"] = str(inherited.fileno())
-                self._process = subprocess.Popen(
+                process = subprocess.Popen(
                     [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
                     env=environment,
                     pass_fds=(inherited.fileno(),),
@@ -625,7 +625,8 @@ class OwnedServer:
                     stdout=subprocess.DEVNULL,
                     stderr=log,
                 )
-            self._wait_ready()
+                self._process = process
+            self._wait_ready(process)
         except BaseException:
             self.stop()
             raise
@@ -645,9 +646,9 @@ class OwnedServer:
         self._stop_child()
         self.start(settings)
 
-    def _wait_ready(self) -> None:
+    def _wait_ready(self, process: subprocess.Popen[bytes]) -> None:
         deadline = time.monotonic() + self._ready_seconds
-        while self._process is not None and self._process.poll() is None:
+        while process.poll() is None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError(f"The owned server did not become ready; see {self._log}")

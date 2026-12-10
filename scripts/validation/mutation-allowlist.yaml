@@ -4,6 +4,18 @@
 # #759: six #750 survivors approved by the Advisor under the same trial.
 # #762: first-run equivalents approved by the Advisor under the trial.
 # #768: annotation-only SURVIVED at 086dd8a, run 47966991542; Advisor trial approval.
+# #834: exact survivor in run 48462355845; Advisor approval in comment 7590654745.
+- file: acceptance/src/nci_sip_acceptance/client.py
+  qualname: _owned_health
+  operator: return:None
+  site: /body/0/handlers/0/body/0
+  context: e858fde284c088ca6cdafca87d630b9b244cd5e80adc9e3344c112cb2306f46b
+  original: dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d
+  mutated: e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51
+  reason: >-
+    The sole caller, OwnedServer._wait_ready, uses the result only for truthiness.
+    False and None both mean not ready and retain the same retry and deadline.
+    Reconsider if a caller checks identity, type or serialization, or a second caller appears.
 - file: acceptance/src/nci_sip_acceptance/request_failure.py
   qualname: FailureDetail
   operator: string:key-mode-setting
