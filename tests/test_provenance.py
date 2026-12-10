@@ -794,19 +794,23 @@ class ExactnessBoundaryTest(ProvenanceTestCase):
         self.assertEqual((below_cap.exact, below_cap.omitted), (True, 107))
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
 class ProvenanceRecordSchemaTest(TestCase):
     def test_provenance_schemas_match_the_exact_fields_of_each_record(self):
-        required = {name for name, field in PROVENANCE.items() if not field.get("optional")}
+        fields = yaml.safe_load((ROOT / "spec/records.yaml").read_text())["provenance"]["fields"]
+        required = {name for name, field in fields.items() if not field.get("optional")}
         cases = (
-            (results.Provenance, set(PROVENANCE), required),
-            (results.GraphProvenance, set(PROVENANCE), required - {"release"}),
+            (results.Provenance, set(fields), required),
+            (results.GraphProvenance, set(fields), required - {"release"}),
             # The traversal root has depth but no relationship, direction, or polarity.
-            (results.TraversalProvenance, set(PROVENANCE) | set(TRAVERSAL), required | {"depth"}),
+            (results.TraversalProvenance, set(fields) | set(TRAVERSAL), required | {"depth"}),
         )
-        for record, fields, present in cases:
+        for record, keys, present in cases:
             with self.subTest(record=record.__name__):
                 schema = TypeAdapter(record).json_schema()
-                self.assertEqual(set(schema["properties"]), fields)
+                self.assertEqual(set(schema["properties"]), keys)
                 self.assertEqual(set(schema["required"]), present)
 
     def test_a_traversal_relationship_requires_its_kind_and_name(self):

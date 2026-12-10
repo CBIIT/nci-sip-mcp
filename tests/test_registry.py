@@ -244,19 +244,21 @@ ITEM_TYPES = {
     "terminology": "TerminologyResult",
     "index_manifest": "IndexManifestResult",
     "error": "ErrorRecord",
-    "api_concept": "APIConcept",
-    "unresolved_pv_concept": "UnresolvedPermissibleValueConcept",
-    "data_element_use": "DataElementUse",
-    "value_use": "ValueUse",
-    "dataset_release": "DatasetRelease",
-    "excluded_code": "ExcludedCode",
 }
 
 
 class ContentRecordSchemaTest(TestCase):
     def test_content_item_keys_and_optionality_match_specification(self):
         records = yaml.safe_load((ROOT / "spec/records.yaml").read_text())
-        for name, type_name in ITEM_TYPES.items():
+        additional_items = {
+            "api_concept": "APIConcept",
+            "unresolved_pv_concept": "UnresolvedPermissibleValueConcept",
+            "data_element_use": "DataElementUse",
+            "value_use": "ValueUse",
+            "dataset_release": "DatasetRelease",
+            "excluded_code": "ExcludedCode",
+        }
+        for name, type_name in (ITEM_TYPES | additional_items).items():
             with self.subTest(record=name):
                 fields = records[name]["fields"]
                 schema = TypeAdapter(getattr(results, type_name)).json_schema()

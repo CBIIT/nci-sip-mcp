@@ -25,7 +25,8 @@ These are the independent checks for the validation and result contracts retaine
 ## Server result records
 
 * [`test_content_item_keys_and_optionality_match_specification`](../tests/test_registry.py)
-  compares the records in its `ITEM_TYPES` table against `spec/records.yaml`.
+  compares the records in `ITEM_TYPES` and the additional items owned by that test against
+  `spec/records.yaml`.
 * [`test_all_cadsr_record_keys_and_optionality_match_specification` and
   `test_nested_record_fields_match_the_specification_declarations`](../tests/test_cadsr_protocol.py)
   cover the caDSR records in `RECORD_TYPES` and the nested records named in those tests.
