@@ -600,17 +600,27 @@ class OwnedServer:
                 "NCI_SIP_TRANSPORT": "streamable-http",
                 "NCI_SIP_HTTP_HOST": "127.0.0.1",
                 "NCI_SIP_HTTP_PORT": str(self.port),
-                "NCI_SIP_HTTP_FD": str(self._listener.fileno()),
                 "NCI_SIP_HTTP_SESSIONS": "stateful",
                 "NCI_SIP_HTTP_REQUIRE_INDEX": "1" if self._require_index else "0",
             }
         )
         try:
-            with self._log.open("ab") as log:
+            # Only local POSIX launches need fcntl; other client modes can still import here.
+            import fcntl  # noqa: PLC0415 - remote and stdio clients need no POSIX module
+
+            with (
+                self._log.open("ab") as log,
+                socket.socket(
+                    fileno=fcntl.fcntl(self._listener, fcntl.F_DUPFD_CLOEXEC, 3)
+                ) as inherited,
+            ):
+                # Popen replaces 0/1/2 with standard streams. Keep the original listener
+                # across restarts and pass a short-lived duplicate beyond those slots.
+                environment["NCI_SIP_HTTP_FD"] = str(inherited.fileno())
                 self._process = subprocess.Popen(
                     [sys.executable, "-m", "nci_sip_mcp.cli", "serve"],
                     env=environment,
-                    pass_fds=(self._listener.fileno(),),
+                    pass_fds=(inherited.fileno(),),
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=log,

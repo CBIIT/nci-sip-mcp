@@ -342,17 +342,20 @@ class HTTPControlTest(unittest.TestCase):
                 "NCI_SIP_TRANSPORT": "streamable-http",
                 "NCI_SIP_HTTP_HOST": "127.0.0.1",
                 "NCI_SIP_HTTP_PORT": str(server.port),
-                "NCI_SIP_HTTP_FD": str(descriptors[0][0]),
                 "NCI_SIP_HTTP_SESSIONS": "stateful",
                 "NCI_SIP_HTTP_REQUIRE_INDEX": "1",
             }
             self.assertEqual(
                 observed,
                 [
-                    forced | {"NCI_SIP_EVS_BASE_URL": f"http://{name}.invalid"}
-                    for name in ("first", "second")
+                    forced
+                    | {
+                        "NCI_SIP_EVS_BASE_URL": f"http://{name}.invalid",
+                        "NCI_SIP_HTTP_FD": str(inherited[0]),
+                    }
+                    for name, inherited in zip(("first", "second"), descriptors, strict=True)
                 ],
             )
             self.assertEqual(statuses, [-15, -15])
-            self.assertEqual(descriptors, [(descriptors[0][0],)] * 2)
+            self.assertEqual([len(inherited) for inherited in descriptors], [1, 1])
             self.assertTrue(running)
