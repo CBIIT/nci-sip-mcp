@@ -927,6 +927,7 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
+| `ci/mutmut-proof` | ci/test checks the exact opt-in job and Mutmut stats format; the bounded proof runs by branch dispatch before merge using that run's native coverage, publishes nothing. |
 | `mutation-monitor/catalogue` | ci/mutation calls the same read-only preflight on pull requests and branch dispatches; only zero production mutants and zero changed tests skip execution. |
 | `mutation-monitor/baseline` | ci/mutation runs the same 4 unit, 8 self-test and 1 fixture baseline shards before merge, importing only complete same-run evidence. |
 | `mutation-monitor/resolved` | ci/mutation resolves the same catalogue from all 13 same-run baseline fragments before merge, without recomputing coverage. |
