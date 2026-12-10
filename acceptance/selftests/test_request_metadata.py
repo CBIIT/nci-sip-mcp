@@ -76,6 +76,19 @@ def metadata_request(owner, origin, path, params, headers, body, user_agent=PROD
         ("/api/v1/version", None, {}, {"unreviewed": True}, PRODUCT_USER_AGENT),
         ("/api/v1/version", None, {}, None, "other/1"),
     ],
+    # Mutation selections cross installations whose SCM-derived versions can differ.
+    ids=[
+        "extra-query",
+        "empty-query",
+        "child-path",
+        "wrong-accept",
+        "extra-header",
+        "empty-correlation",
+        "invalid-correlation",
+        "wrong-host",
+        "body",
+        "wrong-user-agent",
+    ],
 )
 def test_metadata_family_refuses_changed_request_fields(
     tmp_path, path, params, headers, body, user_agent
