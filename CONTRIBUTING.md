@@ -527,8 +527,9 @@ async functions and methods. Directly covered defaults and ordinary sites keep t
 coverage selection. In addition, a site outside function or lambda bodies selects whole test
 modules that directly import its source module, across all three domains. This retains schema,
 constant and decorator consumers whose imports have no call context, including parametrized
-and inherited tests. Imports are resolved syntactically; transitive and dynamic imports are
-not followed. Sites inside function bodies retain their precise coverage selection. A default
+and inherited tests. Absolute imports name production modules; relative imports stay in the
+separate test packages. Transitive and dynamic imports are not followed. Sites inside function
+bodies retain their precise coverage selection. A default
 with neither body coverage nor direct importers still has no selected owner; this does not
 exempt `NO_TESTS` or change verdict policy.
 Unrecognized contexts fail mapping. Each result names its `fallback_domains`; shard

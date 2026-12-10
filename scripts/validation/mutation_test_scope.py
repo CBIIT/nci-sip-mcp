@@ -51,14 +51,12 @@ def module_name(file: str) -> str:
     return relative.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
 
 
-def import_names(node: ast.Import | ast.ImportFrom, package: str) -> set[str]:
+def import_names(node: ast.Import | ast.ImportFrom) -> set[str]:
     if isinstance(node, ast.Import):
         return {alias.name for alias in node.names}
-    base = node.module or ""
-    if node.level:
-        parents = package.split(".")
-        prefix = ".".join(parents[: len(parents) - node.level + 1])
-        base = ".".join(filter(None, (prefix, base)))
+    # ast.parse requires a module on an absolute from-import.
+    assert node.module is not None  # noqa: S101 - module_imports excludes relative imports
+    base = node.module
     return {base, *(f"{base}.{alias.name}" for alias in node.names)}
 
 
@@ -71,7 +69,7 @@ def direct_importers(root: Path, subjects: set[str]) -> dict[str, dict[str, list
         paths.update((root / directory).rglob("*_test.py"))
         for path in sorted(paths):
             file = path.relative_to(root).as_posix()
-            imports = module_imports(path, file)
+            imports = module_imports(path)
             for imported in modules.keys() & imports:
                 result[modules[imported]].setdefault(domain, []).append(
                     file.removeprefix(DOMAIN_PREFIXES[domain])
@@ -79,13 +77,14 @@ def direct_importers(root: Path, subjects: set[str]) -> dict[str, dict[str, list
     return result
 
 
-def module_imports(path: Path, file: str) -> set[str]:
-    package = module_name(file).rpartition(".")[0]
+def module_imports(path: Path) -> set[str]:
+    # Relative imports belong to the separate test packages, not production modules.
     return set().union(
         *(
-            import_names(node, package)
+            import_names(node)
             for node in ast.walk(ast.parse(path.read_bytes()))
-            if isinstance(node, (ast.Import, ast.ImportFrom))
+            if isinstance(node, ast.Import)
+            or (isinstance(node, ast.ImportFrom) and node.level == 0)
         )
     )
 

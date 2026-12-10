@@ -33,6 +33,49 @@ def write_sources(root, files):
 
 
 class DirectImporterSelectionTest(unittest.TestCase):
+    def test_absolute_module_identity_distinguishes_relative_test_helpers(self):
+        cases = (
+            (
+                "src/nci_sip_mcp/results.py",
+                "from nci_sip_mcp import results\n",
+                "from .nci_sip_mcp import results\n",
+                "tests/nci_sip_mcp/results.py",
+            ),
+            (
+                "acceptance/src/nci_sip_acceptance/__init__.py",
+                "import nci_sip_acceptance\n",
+                "from . import nci_sip_acceptance\n",
+                "tests/nci_sip_acceptance/__init__.py",
+            ),
+            (
+                "scripts/example.py",
+                "from scripts.example import FLAG\n",
+                "from .scripts.example import FLAG\n",
+                "tests/scripts/example.py",
+            ),
+        )
+        for subject, absolute, relative, shadow in cases:
+            with self.subTest(subject=subject), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source = "FLAG = True\n"
+                write_sources(
+                    root,
+                    {
+                        subject: source,
+                        shadow: source,
+                        "tests/__init__.py": "",
+                        "tests/reader_test.py": absolute,
+                        "tests/test_relative.py": relative,
+                    },
+                )
+                mutant = next(
+                    item
+                    for item in candidates(subject, source.encode())[0]
+                    if item.operator == "boolean:literal"
+                )
+                record = manifest_data(root, [mutant], {}, 30)["mutants"][0]
+                self.assertEqual(record["selected"], {"unit": ["tests/reader_test.py"]})
+
     def test_recorded_fallback_key_reaches_direct_schema_consumers_in_each_domain(self):
         # Given the recorded alias mutation and only incidental runtime owners,
         # when the runner receives its manifest, then direct readers also run.
