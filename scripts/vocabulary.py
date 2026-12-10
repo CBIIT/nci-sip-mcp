@@ -47,6 +47,19 @@ TerminalJobState = Literal["completed", "failed", "cancelled", "interrupted", "u
 ACTIVE = frozenset(get_args(ActiveJobState))
 TERMINAL = frozenset(get_args(TerminalJobState))
 
+# Native mutation measurements remain separate from the policy's reviewed-equivalent tag.
+MutationOutcome = Literal["KILLED", "TIMEOUT", "SURVIVED", "NO_TESTS", "INFRA"]
+MUTATION_OUTCOMES = tuple(get_args(MutationOutcome))
+MUTATION_PASSING = ("KILLED", "TIMEOUT", "ALLOWLISTED")
+
+MutationMetadataOutcome = Literal[
+    "CATALOGUE", "EMPTY", "SUMMARY", "NO_OP", "INVALID", "REJECTED", "TEST_REPORT"
+]
+MUTATION_METADATA_OUTCOMES = frozenset(get_args(MutationMetadataOutcome))
+MutationReportMode = Literal["required", "monitor"]
+MUTATION_REPORT_MODES = frozenset(get_args(MutationReportMode))
+MutationTestStatus = Literal["passed", "exempt", "failed", "unverified"]
+
 
 class JobOutcome(TypedDict):
     """How a job ended: the fields the worker controller records on its row."""
