@@ -25,6 +25,13 @@ def settings_from(**environment):
 
 
 class SettingsTest(unittest.TestCase):
+    def test_http_listener_descriptor_zero_is_preserved(self):
+        try:
+            settings = settings_from(NCI_SIP_TRANSPORT="streamable-http", NCI_SIP_HTTP_FD="0")
+        except ValueError as error:
+            self.fail(f"Descriptor 0 must be accepted: {error}")
+        self.assertEqual(settings.http_fd, 0)
+
     def test_http_settings_select_sessions_limits_and_public_authorities(self):
         settings = settings_from(
             NCI_SIP_TRANSPORT="streamable-http",

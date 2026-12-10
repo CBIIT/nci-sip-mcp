@@ -1,25 +1,51 @@
 """The server the harness owns is ready when `start` returns and gone when its scope ends."""
 
+import errno
+import json
 import os
 import socket
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
+import httpx2
 import pytest
+from owned_http import SERVES_HEALTH, WAITS_FOR_SIGNAL
+from pdm_launch import pdm_run
 
 from nci_sip_acceptance.client import OwnedServer, server_environment
 
 # The fixture upstream is never contacted: the tests only start and stop the server.
 UPSTREAM = "http://127.0.0.1:9"
 
+# Bound the nested launcher and two server starts; retain at least 3x the measured
+# round-trip time in the PR evidence and remeasure when process startup changes.
+STDIO_HANDOVER_SECONDS = 30
 
-def listening(port: int) -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=1):
-            return True
-    except OSError:
-        return False
+WITH_CLOSED_STDIN = """
+import json, os, sys
+from pathlib import Path
+import httpx2
+from nci_sip_acceptance.client import OwnedServer, server_environment
+
+directory = Path(sys.argv[1])
+environment = server_environment('fixture', directory / 'data', 'http://127.0.0.1:9')
+settings = {key: value for key, value in environment.items() if key.startswith('NCI_SIP_')}
+os.close(0)
+with OwnedServer(environment, directory / 'server.log',
+                 data_dir=directory / 'data', require_index=False) as owner:
+    owner.start(settings)
+    first = httpx2.get(f'http://127.0.0.1:{owner.port}/health', timeout=5, trust_env=False)
+    owner.restart(settings)
+    second = httpx2.get(f'http://127.0.0.1:{owner.port}/health', timeout=5, trust_env=False)
+    print(json.dumps([[first.status_code, first.json()], [second.status_code, second.json()]]))
+"""
+
+
+def health(port: int):
+    return httpx2.get(f"http://127.0.0.1:{port}/health", timeout=5, trust_env=False).json()
 
 
 def owned(directory: Path, **options) -> OwnedServer:
@@ -37,39 +63,94 @@ def settings(directory: Path) -> dict[str, str]:
     return {key: value for key, value in environment.items() if key.startswith("NCI_SIP_")}
 
 
-def test_owned_server_is_reaped_when_the_scope_raises(tmp_path):
+def test_a_closed_stdin_keeps_the_owned_listener_across_restart(tmp_path):
+    """A launcher without stdin still owns a usable listener before and after restart."""
+    # The shared launcher kills and reaps the owned process group if its deadline fails.
+    process = pdm_run(
+        "python", "-c", WITH_CLOSED_STDIN, str(tmp_path), timeout=STDIO_HANDOVER_SECONDS
+    )
+    assert process.returncode == 0, process.stderr
+    assert json.loads(process.stdout) == [[200, {"status": "ok"}], [200, {"status": "ok"}]]
+
+
+def test_owned_server_is_reaped_when_the_scope_raises(tmp_path, monkeypatch):
+    launched = stand_in_children(monkeypatch)
     with pytest.raises(KeyError), owned(tmp_path) as server:
         server.start(settings(tmp_path))
-        assert listening(server.port)
+        assert health(server.port) == {"status": "ok"}
         raise KeyError
-    assert not listening(server.port)
+    assert launched[0][1].poll() is not None
 
 
-def test_restart_serves_again_and_stop_is_final(tmp_path):
+def test_restart_serves_again_and_stop_is_final(tmp_path, monkeypatch):
+    launched = stand_in_children(monkeypatch)
     with owned(tmp_path) as server:
         server.start(settings(tmp_path))
         server.restart(settings(tmp_path))
-        assert listening(server.port)
+        assert health(server.port) == {"status": "ok"}
+        assert launched[0][1].poll() is not None
         server.stop()
-        assert not listening(server.port)
+        assert launched[1][1].poll() is not None
         server.stop()
 
 
-def test_a_server_that_exits_before_readiness_fails_naming_its_log(tmp_path):
+def test_a_server_that_exits_before_readiness_fails_naming_its_log(tmp_path, monkeypatch):
+    launched = stand_in_children(monkeypatch)
     with owned(tmp_path) as server:
         with pytest.raises(
             RuntimeError, match=f"exited before readiness; see {tmp_path}/server.log"
         ):
             server.start(settings(tmp_path) | {"NCI_SIP_LOG_LEVEL": "not-a-level"})
-        assert not listening(server.port)
+        assert launched[0][1].poll() is not None
     assert (tmp_path / "server.log").read_text()
 
 
-def test_a_server_not_ready_in_time_is_reaped_and_reported(tmp_path):
+def test_a_server_not_ready_in_time_is_reaped_and_reported(tmp_path, monkeypatch):
+    launched = stand_in_children(monkeypatch)
     with owned(tmp_path, ready_seconds=0) as server:
         with pytest.raises(TimeoutError, match=f"did not become ready; see {tmp_path}/server.log"):
             server.start(settings(tmp_path))
-        assert not listening(server.port)
+        assert launched[0][1].poll() is not None
+
+
+def test_health_can_succeed_in_the_last_fraction_of_the_startup_budget(tmp_path, monkeypatch):
+    process = Mock(spec=subprocess.Popen)
+    process.poll.side_effect = [None, 0]
+    monkeypatch.setattr(
+        "nci_sip_acceptance.client.subprocess.Popen", lambda *_args, **_kwargs: process
+    )
+    clock = iter((0.0, 0.875))
+    monkeypatch.setattr("nci_sip_acceptance.client.time", SimpleNamespace(monotonic=clock.__next__))
+    attempts = []
+
+    def healthy(port, timeout):
+        attempts.append((port, timeout))
+        return True
+
+    monkeypatch.setattr("nci_sip_acceptance.client._owned_health", healthy)
+    with owned(tmp_path, ready_seconds=1) as server:
+        try:
+            server.start(settings(tmp_path))
+        except TimeoutError as error:
+            pytest.fail(f"Readiness refused with a positive time budget: {error}")
+        assert attempts == [(server.port, 0.125)]
+
+
+def test_an_ambient_http_proxy_does_not_intercept_local_readiness(tmp_path, monkeypatch):
+    launched = stand_in_children(monkeypatch, SERVES_HEALTH)
+    for key in os.environ.copy():
+        if key.lower().endswith("_proxy"):
+            monkeypatch.delenv(key)
+    with socket.socket() as proxy, owned(tmp_path) as server:
+        # A retained non-listening endpoint refuses proxy connections without a port race.
+        proxy.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{proxy.getsockname()[1]}")
+        try:
+            server.start(settings(tmp_path))
+        except TimeoutError as error:
+            pytest.fail(f"Health did not reach the local child with an ambient proxy: {error}")
+        assert health(server.port) == {"status": "ok"}
+    assert launched[0][1].poll() is not None
 
 
 def test_stop_kills_a_server_that_ignores_termination(tmp_path, monkeypatch):
@@ -97,38 +178,23 @@ def test_stop_kills_a_server_that_ignores_termination(tmp_path, monkeypatch):
         os.kill(pid, 0)
 
 
-def test_a_second_start_is_refused_and_the_first_server_stays_owned(tmp_path):
+def test_a_second_start_is_refused_and_the_first_server_stays_owned(tmp_path, monkeypatch):
+    launched = stand_in_children(monkeypatch)
     with owned(tmp_path) as server:
         server.start(settings(tmp_path))
         with pytest.raises(RuntimeError, match="already running"):
             server.start(settings(tmp_path))
-        assert listening(server.port)
-    assert not listening(server.port)
+        assert health(server.port) == {"status": "ok"}
+    assert launched[0][1].poll() is not None
 
 
-def test_a_foreign_listener_on_the_port_is_not_taken_for_the_server(tmp_path):
-    with owned(tmp_path) as server, socket.socket() as foreign:
-        foreign.bind(("127.0.0.1", server.port))
-        foreign.listen()
-        expected = f"^The owned server's port {server.port} is already in use by another process$"
-        with pytest.raises(RuntimeError, match=expected):
-            server.start(settings(tmp_path))
-
-
-LISTENS = (
-    "import os, socket, time; listener = socket.socket(); "
-    "listener.bind(('127.0.0.1', int(os.environ['NCI_SIP_HTTP_PORT']))); "
-    "listener.listen(); time.sleep(300)"
-)
-
-
-def stand_in_children(monkeypatch, script):
-    """Replace the server child by `script`; returns the environments and processes it got."""
+def stand_in_children(monkeypatch, script=None):
+    """Record real children, optionally replacing the CLI by an owned test program."""
     spawn = subprocess.Popen
     launched = []
 
-    def launch(_command, **options):
-        process = spawn([sys.executable, "-c", script], **options)
+    def launch(command, **options):
+        process = spawn([sys.executable, "-c", script] if script else command, **options)
         launched.append((options["env"], process))
         return process
 
@@ -138,17 +204,17 @@ def stand_in_children(monkeypatch, script):
 
 @pytest.mark.parametrize("required", [False, True])
 def test_the_child_is_told_whether_an_index_is_required(tmp_path, monkeypatch, required):
-    launched = stand_in_children(monkeypatch, LISTENS)
+    launched = stand_in_children(monkeypatch, SERVES_HEALTH)
     server = OwnedServer(
         {}, tmp_path / "server.log", data_dir=tmp_path / "data", require_index=required
     )
     with server:
         server.start({})
-    assert launched[0][0]["NCI_SIP_HTTP_REQUIRE_INDEX"] == ("1" if required else "0")
+    assert launched[0][0].get("NCI_SIP_HTTP_REQUIRE_INDEX") == ("1" if required else "0")
 
 
 def test_an_ambient_server_setting_does_not_reach_the_child(tmp_path, monkeypatch):
-    launched = stand_in_children(monkeypatch, LISTENS)
+    launched = stand_in_children(monkeypatch, SERVES_HEALTH)
     ambient = {"PATH": "/bin", "NCI_SIP_LOG_LEVEL": "ambient"}
     with OwnedServer(
         ambient, tmp_path / "server.log", data_dir=tmp_path / "data", require_index=False
@@ -159,7 +225,7 @@ def test_an_ambient_server_setting_does_not_reach_the_child(tmp_path, monkeypatc
 
 
 def test_a_failed_start_outside_a_scope_still_reaps_the_child(tmp_path, monkeypatch):
-    launched = stand_in_children(monkeypatch, "import time; time.sleep(300)")
+    launched = stand_in_children(monkeypatch, WAITS_FOR_SIGNAL)
     server = OwnedServer(
         {},
         tmp_path / "server.log",
@@ -170,3 +236,31 @@ def test_a_failed_start_outside_a_scope_still_reaps_the_child(tmp_path, monkeypa
     with pytest.raises(TimeoutError):
         server.start({})
     assert launched[0][1].poll() is not None
+
+
+def test_a_health_refusal_is_reported_and_the_child_is_reaped(tmp_path, monkeypatch):
+    """A reachable listener does not make an HTTP refusal a successful startup."""
+    script = SERVES_HEALTH.replace("self.send_response(200)", "self.send_response(503)")
+    launched = stand_in_children(monkeypatch, script)
+    with owned(tmp_path) as server:
+        with pytest.raises(RuntimeError, match="health endpoint returned HTTP 503"):
+            server.start({})
+        assert launched[0][1].poll() is not None
+
+
+def test_the_advertised_endpoint_is_owned_before_the_child_starts(tmp_path):
+    """Given the advertised URL, another process cannot claim its address before start."""
+    with owned(tmp_path) as server, socket.socket() as contender:
+        contender.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        with pytest.raises(OSError) as failure:
+            contender.bind(("127.0.0.1", server.port))
+        assert failure.value.errno == errno.EADDRINUSE
+
+
+def test_final_stop_cannot_start_another_child_on_a_released_endpoint(tmp_path):
+    """Final stop ends ownership; restarting requires a fresh OwnedServer."""
+    with owned(tmp_path) as server:
+        server.start(settings(tmp_path))
+        server.stop()
+        with pytest.raises(RuntimeError, match="stopped"):
+            server.start(settings(tmp_path))
