@@ -65,6 +65,8 @@ def entry_point(environment):
         port = listener.getsockname()[1]
         controlled = environment | {
             "PATH": os.environ["PATH"],
+            # Keep the launcher-selected source (including a mutation snapshot) in children.
+            "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
             "NCI_SIP_DATA_DIR": directory,
             "NCI_SIP_EMBEDDING_PROVIDER": "hashing",
             "NCI_SIP_EMBEDDING_MODEL": "hashing",
