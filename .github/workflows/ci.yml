@@ -7,6 +7,10 @@ on:
         description: Full ancestor commit for acceptance regression comparison
         required: true
         type: string
+      test_reasons:
+        description: Human-reviewed mutation-test-reasons block for exact-value tests
+        required: false
+        type: string
   push:
     branches: [main]
   pull_request:
@@ -29,6 +33,7 @@ jobs:
     with:
       base_sha: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
       head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      test_reasons: ${{ inputs.test_reasons }}
 
   changes:
     name: image selection

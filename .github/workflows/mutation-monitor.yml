@@ -11,6 +11,10 @@ on:
         description: Exact commit to catalogue and test
         required: true
         type: string
+      test_reasons:
+        description: Human-reviewed mutation-test-reasons block for exact-value tests
+        required: false
+        type: string
   push:
     branches: [main]
   schedule:
@@ -20,6 +24,10 @@ on:
       base_sha:
         description: Ancestor commit for the monitored diff
         required: true
+        type: string
+      test_reasons:
+        description: Human-reviewed mutation-test-reasons block for exact-value tests
+        required: false
         type: string
 
 permissions:
@@ -33,6 +41,8 @@ jobs:
     timeout-minutes: 15
     outputs:
       mutants: ${{ steps.catalogue.outputs.mutants }}
+      tests: ${{ steps.catalogue.outputs.tests }}
+      work: ${{ steps.catalogue.outputs.work }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -49,13 +59,21 @@ jobs:
         run: |
           set -euo pipefail
           pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --catalogue-only | tee "$RUNNER_TEMP/catalogue.jsonl"
-          count="$(jq -r 'select(.outcome == "CATALOGUE" or .outcome == "EMPTY").mutants' "$RUNNER_TEMP/catalogue.jsonl")"
-          echo "mutants=$count" >> "$GITHUB_OUTPUT"
+          counts="$(jq -er 'select(.outcome == "CATALOGUE" or .outcome == "EMPTY") |
+            [.mutants, (.tests // 0)] |
+            if all(.[]; type == "number" and . >= 0 and . == floor) then @tsv
+            else error("Invalid catalogue counts") end' "$RUNNER_TEMP/catalogue.jsonl")"
+          read -r mutants tests <<< "$counts"
+          {
+            echo "mutants=$mutants"
+            echo "tests=$tests"
+            echo "work=$((mutants + tests))"
+          } >> "$GITHUB_OUTPUT"
 
   baseline:
     name: baseline ${{ matrix.domain }} (${{ matrix.shard }})
     needs: catalogue
-    if: needs.catalogue.outputs.mutants != '0'
+    if: needs.catalogue.outputs.work != '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -124,10 +142,59 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  resolved:
+    name: resolve catalogue from same-run coverage
+    needs: [catalogue, baseline]
+    if: ${{ !cancelled() && needs.catalogue.outputs.work != '0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      mutants: ${{ steps.catalogue.outputs.mutants }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        id: coverage
+        if: needs.baseline.result == 'success'
+        with:
+          pattern: mutation-coverage-*
+          path: ${{ runner.temp }}/mutation-coverage
+          merge-multiple: true
+      - name: Resolve changed-test sites without rerunning baselines
+        id: catalogue
+        if: always()
+        env:
+          BASE_SHA: ${{ inputs.base_sha || github.event.before || 'HEAD^' }}
+          HEAD_SHA: ${{ inputs.head_sha || github.sha }}
+          CATALOGUE_RESULT: ${{ needs.catalogue.result }}
+          BASELINE_RESULT: ${{ needs.baseline.result }}
+          DOWNLOAD_RESULT: ${{ steps.coverage.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CATALOGUE_RESULT" != success || "$BASELINE_RESULT" != success || "$DOWNLOAD_RESULT" != success ]]; then
+            echo '{"outcome":"INFRA","message":"Catalogue or same-run baseline producers did not complete successfully"}'
+            exit 2
+          fi
+          pdm run mutation-gate --base "$BASE_SHA" --head "$HEAD_SHA" --coverage-dir "$RUNNER_TEMP/mutation-coverage" --catalogue-only --catalogue-output "$RUNNER_TEMP/catalogue.json" | tee "$RUNNER_TEMP/resolved.jsonl"
+          count="$(jq -er 'select(.outcome == "CATALOGUE" or .outcome == "EMPTY").mutants |
+            select(type == "number" and . >= 0 and . == floor)' "$RUNNER_TEMP/resolved.jsonl")"
+          echo "mutants=$count" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mutation-catalogue-${{ inputs.head_sha || github.sha }}
+          path: ${{ runner.temp }}/catalogue.json
+          if-no-files-found: error
+          retention-days: 30
+
   mutation:
     name: mutation (${{ matrix.shard }})
-    needs: [catalogue, baseline]
-    if: ${{ !cancelled() && needs.catalogue.outputs.mutants != '0' }}
+    needs: [catalogue, baseline, resolved]
+    if: ${{ !cancelled() && needs.resolved.result == 'success' && needs.resolved.outputs.mutants != '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:
@@ -148,7 +215,7 @@ jobs:
       - uses: $/.github/actions/setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         id: coverage
-        if: needs.catalogue.outputs.mutants != '0' && needs.baseline.result == 'success'
+        if: needs.resolved.result == 'success' && needs.baseline.result == 'success'
         with:
           pattern: mutation-coverage-*
           path: ${{ runner.temp }}/mutation-coverage
@@ -159,8 +226,8 @@ jobs:
           BASE_SHA: ${{ inputs.base_sha || github.event.before || 'HEAD^' }}
           HEAD_SHA: ${{ inputs.head_sha || github.sha }}
           SHARD: ${{ matrix.shard }}
-          CATALOGUE_RESULT: ${{ needs.catalogue.result }}
-          CATALOGUE_COUNT: ${{ needs.catalogue.outputs.mutants }}
+          CATALOGUE_RESULT: ${{ needs.resolved.result }}
+          CATALOGUE_COUNT: ${{ needs.resolved.outputs.mutants }}
           BASELINE_RESULT: ${{ needs.baseline.result }}
           DOWNLOAD_RESULT: ${{ steps.coverage.outcome }}
         shell: bash
@@ -200,28 +267,82 @@ jobs:
 
   verdict:
     name: mutation verdict
-    needs: [catalogue, baseline, mutation]
+    needs: [catalogue, baseline, resolved, mutation]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        id: catalogue
+        if: ${{ always() && needs.catalogue.result == 'success' && needs.baseline.result == 'success' && needs.resolved.result == 'success' }}
+        with:
+          name: mutation-catalogue-${{ inputs.head_sha || github.sha }}
+          path: ${{ runner.temp }}/mutation-catalogue
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        id: results
+        if: ${{ always() && needs.catalogue.result == 'success' && needs.baseline.result == 'success' && needs.resolved.result == 'success' && needs.resolved.outputs.mutants != '0' }}
+        with:
+          pattern: mutation-results-${{ inputs.head_sha || github.sha }}-*
+          path: ${{ runner.temp }}/mutation-results
+          merge-multiple: false
+      - name: Report observed kills for every changed test
+        id: report
+        if: ${{ always() && needs.catalogue.result == 'success' && needs.baseline.result == 'success' && needs.resolved.result == 'success' }}
+        env:
+          BASE_SHA: ${{ inputs.base_sha || github.event.before || 'HEAD^' }}
+          HEAD_SHA: ${{ inputs.head_sha || github.sha }}
+          CATALOGUE_DOWNLOAD: ${{ steps.catalogue.outcome }}
+          RESULTS_DOWNLOAD: ${{ steps.results.outcome }}
+          RESOLVED_COUNT: ${{ needs.resolved.outputs.mutants }}
+          MUTATION_TEST_REASONS: ${{ github.event.pull_request.body || inputs.test_reasons }}
+          MUTATION_REPORT_MODE: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && 'monitor' || 'required' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CATALOGUE_DOWNLOAD" != success ]] || ! [[ "$RESOLVED_COUNT" =~ ^(0|[1-9][0-9]*)$ ]] ||
+             [[ "$RESOLVED_COUNT" != 0 && "$RESULTS_DOWNLOAD" != success ]]; then
+            echo '{"outcome":"INFRA","message":"Resolved catalogue or native result downloads did not complete successfully"}' | tee "$RUNNER_TEMP/mutation-test-report.jsonl"
+            exit 2
+          fi
+          pdm run python -m scripts.validation.mutation_test_report --base "$BASE_SHA" --head "$HEAD_SHA" --catalogue "$RUNNER_TEMP/mutation-catalogue/catalogue.json" --results "$RUNNER_TEMP/mutation-results" | tee "$RUNNER_TEMP/mutation-test-report.jsonl"
       - name: Require complete mutation evidence or an empty catalogue
+        if: always()
         env:
           CATALOGUE_RESULT: ${{ needs.catalogue.result }}
-          CATALOGUE_COUNT: ${{ needs.catalogue.outputs.mutants }}
+          CATALOGUE_COUNT: ${{ needs.catalogue.outputs.work }}
           BASELINE_RESULT: ${{ needs.baseline.result }}
+          RESOLVED_RESULT: ${{ needs.resolved.result }}
+          RESOLVED_COUNT: ${{ needs.resolved.outputs.mutants }}
           MUTATION_RESULT: ${{ needs.mutation.result }}
+          REPORT_RESULT: ${{ steps.report.outcome }}
         shell: bash
         run: |
           set -euo pipefail
           if [[ "$CATALOGUE_RESULT" != success ]] || ! [[ "$CATALOGUE_COUNT" =~ ^(0|[1-9][0-9]*)$ ]] ||
-             [[ "$CATALOGUE_COUNT" == 0 && ("$BASELINE_RESULT" != skipped || "$MUTATION_RESULT" != skipped) ]] ||
-             [[ "$CATALOGUE_COUNT" != 0 && ("$BASELINE_RESULT" != success || "$MUTATION_RESULT" != success) ]]; then
-            echo '{"outcome":"INFRA","message":"Catalogue, baseline or mutation evidence is missing or unsuccessful"}'
+             [[ "$CATALOGUE_COUNT" == 0 && ("$BASELINE_RESULT" != skipped || "$RESOLVED_RESULT" != skipped || "$MUTATION_RESULT" != skipped || "$REPORT_RESULT" != skipped) ]] ||
+             [[ "$CATALOGUE_COUNT" != 0 && ("$BASELINE_RESULT" != success || "$RESOLVED_RESULT" != success || "$REPORT_RESULT" != success) ]] ||
+             [[ "$CATALOGUE_COUNT" != 0 && ! "$RESOLVED_COUNT" =~ ^(0|[1-9][0-9]*)$ ]] ||
+             [[ "$CATALOGUE_COUNT" != 0 && "$RESOLVED_COUNT" == 0 && "$MUTATION_RESULT" != skipped ]] ||
+             [[ "$CATALOGUE_COUNT" != 0 && "$RESOLVED_COUNT" != 0 && "$MUTATION_RESULT" != success ]]; then
+            echo '{"outcome":"INFRA","message":"Catalogue, baseline, resolver, mutation or test-report evidence is missing or unsuccessful"}' | tee -a "$RUNNER_TEMP/mutation-test-report.jsonl"
             exit 2
           fi
           if [[ "$CATALOGUE_COUNT" == 0 ]]; then
-            echo '{"outcome":"EMPTY","mutants":0}'
+            echo '{"outcome":"EMPTY","mutants":0}' | tee -a "$RUNNER_TEMP/mutation-test-report.jsonl"
           else
-            echo 'All baseline and mutation shards succeeded.'
+            echo 'All required baseline, resolved mutation and test-report producers succeeded.'
           fi
+      - name: Retain aggregate test report even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mutation-test-report-${{ inputs.head_sha || github.sha }}
+          path: ${{ runner.temp }}/mutation-test-report.jsonl
+          if-no-files-found: error
+          retention-days: 30
