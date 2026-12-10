@@ -1,6 +1,8 @@
 """The native coverage handoff uses exactly the installed Mutmut stats format."""
 
+import ast
 import json
+import runpy
 import tempfile
 from contextlib import chdir
 from io import StringIO
@@ -10,6 +12,7 @@ from unittest.mock import patch
 
 from mutmut import configuration, stats
 from mutmut.state import reset_state, state
+from scripts.validation import mutmut_bridge
 from scripts.validation.mutmut_bridge import main, pool_routes, write_stats
 
 FIRST = "tests/test_demo.py::test_first"
@@ -74,6 +77,12 @@ class MutmutBridgeTest(TestCase):
                     write_stats({FUNCTION: {FIRST}}, durations)
                 self.assertFalse(Path("mutants/mutmut-stats.json").exists())
 
+    @patch("scripts.validation.mutmut_bridge.version", return_value="3.10.1")
+    def test_stats_refuse_an_unverified_mutmut_version(self, _):
+        with self.assertRaisesRegex(ValueError, "verify its private stats format"):
+            write_stats({FUNCTION: {FIRST}}, {FIRST: 0.25})
+        self.assertFalse(Path("mutants/mutmut-stats.json").exists())
+
     def test_selftest_routes_use_nested_package_node_ids_and_only_selected_calls(self):
         file = Path("acceptance/src/demo.py")
         file.parent.mkdir(parents=True)
@@ -94,18 +103,38 @@ class MutmutBridgeTest(TestCase):
 
     def test_fixture_pool_runs_when_a_shared_server_cannot_name_the_calling_test(self):
         file = Path("src/demo.py")
-        file.write_text("class Tool:\n    async def answer(self):\n        return 17\n")
+        file.write_text(
+            '"""Example tool module."""\nclass Other:\n    pass\n\n'
+            'class Tool:\n    """The selected tool."""\n'
+            "    async def answer(self):\n        return 17\n"
+            "    async def unused(self):\n        return 42\n"
+        )
         pool = {"acceptance/" + FIRST, "acceptance/" + SECOND}
         routes = pool_routes(
             Path.cwd(),
             Path("."),
             "fixture",
-            {str(file): {"3": [OUTSIDE_POOL + "|run"]}},
-            [(str(file), "Tool.answer")],
+            {str(file): {"8": [OUTSIDE_POOL + "|run"]}},
+            [(str(file), "Tool.answer"), (str(file), "Tool.unused")],
             pool,
         )
 
-        self.assertEqual(routes, {"demo.xǁToolǁanswer": pool})
+        self.assertEqual(routes, {"demo.xǁToolǁanswer": pool, "demo.xǁToolǁunused": set()})
+
+    def test_repo_root_selftest_routes_preserve_the_acceptance_prefix(self):
+        file = Path("src/demo.py")
+        file.write_text("def answer():\n    return 17\n")
+        node = "selftests/test_demo.py::test_first"
+        routes = pool_routes(
+            Path.cwd(),
+            Path("."),
+            "selftest",
+            {str(file): {"2": [node + "|run"]}},
+            [(str(file), "answer")],
+            {"acceptance/" + node},
+        )
+
+        self.assertEqual(routes, {FUNCTION: {"acceptance/" + node}})
 
     def test_a_static_unit_context_uses_the_pool_when_no_calling_test_is_known(self):
         file = Path("src/demo.py")
@@ -120,6 +149,48 @@ class MutmutBridgeTest(TestCase):
         )
 
         self.assertEqual(routes, {FUNCTION: {FIRST, SECOND}})
+
+    def test_routing_refuses_targets_outside_the_packages_python_sources(self):
+        invalid_relative = "repository-relative Python source file"
+        for path, error in (
+            (str(Path.cwd() / "src/demo.py"), invalid_relative),
+            ("src/../demo.py", invalid_relative),
+            ("src/demo.txt", invalid_relative),
+            ("scripts/demo.py", "Python source file under src"),
+        ):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                pool_routes(Path.cwd(), Path("."), "unit", {}, [(path, "answer")], {FIRST})
+
+    def test_routing_refuses_ambiguous_or_missing_definitions(self):
+        file = Path("src/demo.py")
+        file.write_text(
+            "def answer():\n    return 1\n\ndef answer():\n    return 2\n"
+            "\nclass Tool:\n    pass\n\nclass Tool:\n    pass\n"
+        )
+        for name, message in (
+            ("answer", "one source definition for answer"),
+            ("missing", "one source definition for missing"),
+            ("Missing.answer", "one top-level class named Missing"),
+            ("Tool.answer", "one top-level class named Tool"),
+        ):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                pool_routes(Path.cwd(), Path("."), "unit", {}, [(str(file), name)], {FIRST})
+
+    def test_function_bounds_refuse_a_parser_without_optional_end_positions(self):
+        source = b"def answer():\n    return 17\n"
+        tree = ast.parse(source)
+        tree.body[0].end_lineno = None
+        with (
+            patch.object(mutmut_bridge.ast, "parse", return_value=tree),
+            self.assertRaisesRegex(ValueError, "Missing source end line for answer"),
+        ):
+            mutmut_bridge.function_bounds(source, "answer")
 
     def bridge_arguments(self):
         """Prepare two selected calls in distinct unit shards and two unrelated shards."""
@@ -165,19 +236,45 @@ class MutmutBridgeTest(TestCase):
             args.extend(("--coverage", str(path)))
         return args
 
-    @patch("scripts.validation.mutmut_bridge.identity", return_value=TREE)
+    @patch("scripts.validation.mutation_coverage.identity", return_value=TREE)
     def test_cli_writes_readable_stats_from_all_coverage_shards(self, _):
+        with Path("pyproject.toml").open("a") as config:
+            config.write('mutants_dir = "scratch/mutants"\n')
         with (
             patch("sys.argv", self.bridge_arguments()),
             patch("sys.stdout", new_callable=StringIO) as output,
         ):
-            main()
+            runpy.run_path(mutmut_bridge.__file__, run_name="__main__")
 
-        self.assertEqual(output.getvalue(), "mutants/mutmut-stats.json\n")
+        self.assertEqual(output.getvalue(), "scratch/mutants/mutmut-stats.json\n")
         reset_state()
         self.assertTrue(stats.load_stats())
         self.assertEqual(state().tests_by_mangled_function_name, {FUNCTION: {FIRST, SECOND}})
         self.assertEqual(state().duration_by_test, {FIRST: 0.25, SECOND: 1.5})
+
+    @patch("scripts.validation.mutmut_bridge.identity", return_value=TREE)
+    def test_cli_refuses_incomplete_duplicate_or_foreign_shards_without_writing_stats(self, _):
+        args = self.bridge_arguments()
+        foreign = json.loads(Path("unit-1.json").read_text())
+        foreign.update(domain="fixture", shard="1/1")
+        Path("fixture-1.json").write_text(json.dumps(foreign))
+        for case, argv, message in (
+            ("incomplete", args[:-2], "Incomplete coverage shards for unit"),
+            (
+                "duplicate",
+                [*args, "--coverage", "unit-1.json"],
+                "Unexpected or duplicate unit coverage fragment",
+            ),
+            (
+                "foreign domain",
+                [*args, "--coverage", "fixture-1.json"],
+                "Unexpected or duplicate unit coverage fragment",
+            ),
+        ):
+            with self.subTest(case=case), patch("sys.argv", argv):
+                with self.assertRaisesRegex(ValueError, message):
+                    main()
+                self.assertFalse(Path("mutants/mutmut-stats.json").exists())
 
     @patch("scripts.validation.mutmut_bridge.identity", return_value=TREE)
     def test_cli_requires_explicit_domain_and_input_arguments(self, _):
