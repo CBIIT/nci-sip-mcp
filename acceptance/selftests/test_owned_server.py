@@ -1,6 +1,7 @@
 """The server the harness owns is ready when `start` returns and gone when its scope ends."""
 
 import errno
+import json
 import os
 import socket
 import subprocess
@@ -10,11 +11,35 @@ from pathlib import Path
 import httpx2
 import pytest
 from owned_http import SERVES_HEALTH, WAITS_FOR_SIGNAL
+from pdm_launch import pdm_run
 
 from nci_sip_acceptance.client import OwnedServer, server_environment
 
 # The fixture upstream is never contacted: the tests only start and stop the server.
 UPSTREAM = "http://127.0.0.1:9"
+
+# Bound the nested launcher and two server starts; retain at least 3x the measured
+# round-trip time in the PR evidence and remeasure when process startup changes.
+STDIO_HANDOVER_SECONDS = 30
+
+WITH_CLOSED_STDIN = """
+import json, os, sys
+from pathlib import Path
+import httpx2
+from nci_sip_acceptance.client import OwnedServer, server_environment
+
+directory = Path(sys.argv[1])
+environment = server_environment('fixture', directory / 'data', 'http://127.0.0.1:9')
+settings = {key: value for key, value in environment.items() if key.startswith('NCI_SIP_')}
+os.close(0)
+with OwnedServer(environment, directory / 'server.log',
+                 data_dir=directory / 'data', require_index=False) as owner:
+    owner.start(settings)
+    first = httpx2.get(f'http://127.0.0.1:{owner.port}/health', timeout=5, trust_env=False)
+    owner.restart(settings)
+    second = httpx2.get(f'http://127.0.0.1:{owner.port}/health', timeout=5, trust_env=False)
+    print(json.dumps([[first.status_code, first.json()], [second.status_code, second.json()]]))
+"""
 
 
 def health(port: int):
@@ -34,6 +59,16 @@ def owned(directory: Path, **options) -> OwnedServer:
 def settings(directory: Path) -> dict[str, str]:
     environment = server_environment("fixture", directory / "data", UPSTREAM)
     return {key: value for key, value in environment.items() if key.startswith("NCI_SIP_")}
+
+
+def test_a_closed_stdin_keeps_the_owned_listener_across_restart(tmp_path):
+    """A launcher without stdin still owns a usable listener before and after restart."""
+    # The shared launcher kills and reaps the owned process group if its deadline fails.
+    process = pdm_run(
+        "python", "-c", WITH_CLOSED_STDIN, str(tmp_path), timeout=STDIO_HANDOVER_SECONDS
+    )
+    assert process.returncode == 0, process.stderr
+    assert json.loads(process.stdout) == [[200, {"status": "ok"}], [200, {"status": "ok"}]]
 
 
 def test_owned_server_is_reaped_when_the_scope_raises(tmp_path, monkeypatch):
