@@ -20,8 +20,7 @@ the cross-domain tools that join them, and it never returns content it did not r
 [what the server must do](docs/specification.md#what-the-server-must-do).
 
 > **Current upstream access limits:** Green fixtures do not establish live access. Larger live
-> tests are announced to the upstream teams first, protected caDSR access with our staging
-> credential is unverified, and Acceptance(live) is disabled. Read the
+> tests are announced to the upstream teams first, and Acceptance(live) is disabled. Read the
 > [dated access and transition guidance](QUICKSTART.md#upstream-access-and-ssis-transition) before setup.
 
 The repository holds four deliverables:
@@ -95,7 +94,7 @@ explains what was tested, against which service and environment, with dated resu
 and evidence. Passing fixtures do not establish current live access or successful retrieval
 for an operation whose correct result is refusal.
 
-Protected caDSR access is unverified and automated Acceptance(live) is disabled. Cross-domain
+The 10 December staging checks verified CDE Match and the v1 context-names endpoint. Cross-domain
 joins depend on Shared SI; replacement gaps remain unresolved. Read the
 [access guidance](QUICKSTART.md#upstream-access-and-ssis-transition) and functional-status
 checkpoints before any live diagnostic.

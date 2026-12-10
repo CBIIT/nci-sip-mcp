@@ -230,7 +230,11 @@ class CaDSRClient:
             if credential
             else {}
         )
-        hint = "check the NIH VPN for caDSR staging" if _is_staging(settings.cadsr_base_url) else ""
+        staging = _is_staging(settings.cadsr_base_url)
+        hint = "check the NIH VPN for caDSR staging" if staging else ""
+        # Staging moved to v1; the production transition date is still unconfirmed (#909).
+        context_route = "v1/context_names" if staging else "getContextNames"
+        self.list_contexts_path = f"/NCILovAPI/1.0/api/{context_route}"
         transport = partial(
             HttpClient,
             label="CADSR",
@@ -279,7 +283,7 @@ class CaDSRClient:
 
     def list_contexts(self, *, registry_release: str | None = None) -> list[str]:
         response = self.http.get_json(
-            "/NCILovAPI/1.0/api/getContextNames", {"registryRelease": registry_release}
+            self.list_contexts_path, {"registryRelease": registry_release}
         )
         _verify_registry_pin(response, registry_release)
         return _items(response, "contextNames", str)

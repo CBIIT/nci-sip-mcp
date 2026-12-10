@@ -55,17 +55,17 @@ three things:
 lists-of-values APIs, which need a credential accepted by the configured endpoint. The credential
 issued to this project is for caDSR staging: pair it only with
 `NCI_SIP_CADSR_BASE_URL=https://cadsrapi-stage.cancer.gov/rad`, the NIH VPN and
-`NCI_SIP_CADSR_CREDENTIAL`, never with production. A production request without a production
-credential is refused with 401, which says nothing about whether the feature exists there. The
-tools stay listed, and the server never falls back from staging to production. **Protected
-access with the staging credential: last recorded 401 on 2026-12-05
-([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7432534180), direct HTTP, not an MCP acceptance run); the cause is not inferred, and
-restored access is not yet verified.** This status changes only from verification results. On 25 November 2026 a collaborator's MCP run (unified stdio client; [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142)) recorded returned staging CDE Match matches for three observations, `MAP-07.match`, `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching operation succeeds. Whether that run held a credential, and which, is unknown, so it does not show that the earlier credential was restored, explain the 401s, or establish lists-of-values, contexts or AI Engine access. The unrelated-input CDE Match case still returns a malformed-match error (#639). The credential stays staging-only; this changes no access permission.
+`NCI_SIP_CADSR_CREDENTIAL`, never with production. The tools stay listed, and the server never
+falls back from staging to production. The
+[10 December 2026 spot checks](docs/functional-status.md#functional-status) verified CDE Match and
+the staging v1 context-names endpoint with the reactivated credential. `list_contexts` uses
+`/NCILovAPI/1.0/api/v1/context_names` on staging and keeps the legacy path for production.
+Production protected access and the date of its path change remain unverified.
 
 On 2 December 2026 a collaborator's MCP run recorded five staging CDE Match, five vmMatch
 and two Form API OK observations; its server version and credential identity are unknown,
 and no lists-of-values call is recorded ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
-Those results do not verify this project's credential or replace the separate 401 observations.
+Those observations are separate from the 10 December checks of this project's credential.
 
 Use [offline fixture validation](CONTRIBUTING.md#complete-fixture-ratchet) for automated runs.
 The [local guide](docs/local-guide.md#server) describes the installer lifecycle; its default
