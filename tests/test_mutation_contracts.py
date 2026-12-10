@@ -3016,32 +3016,42 @@ class MutationEvidenceContractsTest(unittest.TestCase):
         gate.execute_job(path, 0)
         return json.loads((root / "result-0.json").read_text())
 
-    def test_import_failure_across_selected_files_is_an_import_kill_keeping_the_stop_notice(self):
-        # Given owners in two files, pytest -x stops collecting after the first file's import
-        # failure and reports that stop as a second collection failure of the session.
-        with tempfile.TemporaryDirectory() as directory:
-            row = self.two_file_import_run(
-                Path(directory).resolve(),
-                "flag = True\nif not flag:\n    raise TypeError('invalid table')\n"
-                "def answer():\n    return flag\n",
-                "import example\ndef test_value():\n    assert example.answer() is True\n",
-            )
-        self.assertEqual(
-            {name: row.get(name) for name in ("outcome", "kind", "phase", "node")},
-            {
-                "outcome": "KILLED",
-                "kind": "import",
-                "phase": "collection",
-                "node": "tests/test_example.py",
-            },
-            row,
-        )
-        (notice,) = row["stop_notices"]
-        self.assertEqual(
-            {name: notice[name] for name in ("node", "phase", "outcome", "stop_notice")},
-            {"node": "", "phase": "collection", "outcome": "failed", "stop_notice": True},
-        )
-        self.assertEqual(notice["exception"], "_pytest.main.Failed: stopping after 1 failures")
+    def test_import_failure_across_module_and_node_selections_preserves_real_stop_notices(self):
+        # Whole-module selection exits 1 without a second collection notice; an explicit
+        # node exits 4 with pytest's marked stop. Both retain the same real import failure.
+        imports = {
+            "module": "import example\n",
+            "node": "from importlib import import_module\nexample = import_module('example')\n",
+        }
+        for selection, import_text in imports.items():
+            with self.subTest(selection=selection), tempfile.TemporaryDirectory() as directory:
+                row = self.two_file_import_run(
+                    Path(directory).resolve(),
+                    "flag = True\nif not flag:\n    raise TypeError('invalid table')\n"
+                    "def answer():\n    return flag\n",
+                    import_text + "def test_value():\n    assert example.answer() is True\n",
+                )
+                self.assertEqual(
+                    {name: row.get(name) for name in ("outcome", "kind", "phase", "node")},
+                    {
+                        "outcome": "KILLED",
+                        "kind": "import",
+                        "phase": "collection",
+                        "node": "tests/test_example.py",
+                    },
+                    row,
+                )
+                if selection == "module":
+                    self.assertNotIn("stop_notices", row)
+                    continue
+                (notice,) = row["stop_notices"]
+                self.assertEqual(
+                    {name: notice[name] for name in ("node", "phase", "outcome", "stop_notice")},
+                    {"node": "", "phase": "collection", "outcome": "failed", "stop_notice": True},
+                )
+                self.assertEqual(
+                    notice["exception"], "_pytest.main.Failed: stopping after 1 failures"
+                )
 
     def test_an_unrelated_or_lookalike_first_collection_failure_stays_infra(self):
         # Given a mutant that leaves its module importable, the first selected file's own

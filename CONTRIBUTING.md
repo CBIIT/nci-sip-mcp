@@ -504,8 +504,9 @@ A single selected owning call that passed the baseline is `KILLED` when it fails
 with `kind: assertion` or `kind: error`. Multiple unittest subtest reports become one owning
 call record; mixed assertion and error subtest failures are `KILLED` with `kind: error`.
 A collection exception whose traceback reaches the mutated file is a `kind: import`
-kill after a clean baseline, including pytest's exit 4 when precise node selection cannot
-collect that node because of the mutated import. When the owners span several files, pytest
+kill after a clean baseline, including pytest's exit 1 for whole-module selection and exit 4
+when precise node selection cannot collect that node because of the mutated import. When the
+owners span several files, pytest
 `-x` then stops collecting and reports that stop as a further failed collection of the session;
 the probe marks only that exception (`Session.Failed` carrying the session's own stop reason,
 read in `pytest_make_collect_report` before pytest discards `report.call`), and the kill keeps
@@ -523,16 +524,22 @@ and decorators need not repeat imports. With no identifiable call owner, the who
 Only a parameter-default site with no coverage on its own span falls back to the owning
 function's body lines, including positional and keyword-only defaults of named functions,
 async functions and methods. Directly covered defaults and ordinary sites keep their existing
-selection. A default with no body coverage still has no selected owner; this does not exempt
-`NO_TESTS` or change verdict policy.
+coverage selection. In addition, a site outside function or lambda bodies selects whole test
+modules that directly import its source module, across all three domains. This retains schema,
+constant and decorator consumers whose imports have no call context, including parametrized
+and inherited tests. Absolute imports name production modules; relative imports stay in the
+separate test packages. Transitive and dynamic imports are not followed. Sites inside function
+bodies retain their precise coverage selection. A default
+with neither body coverage nor direct importers still has no selected owner; this does not
+exempt `NO_TESTS` or change verdict policy.
 Unrecognized contexts fail mapping. Each result names its `fallback_domains`; shard
 summaries count fallback mutants overall and per domain, alongside outcomes and kill kinds.
 For production-only selection, domains run in unit, self-test, then fixture order.
 A domain result of `NO_TESTS` is skipped so
 later selected domains can provide evidence; a kill or infrastructure/timeout result still
 terminates measurement, and survivors are retained while later domains run. The fixture domain
-runs the tests the selection rules above choose; a fixture domain with no baseline context on the
-mutated lines is not run. A selected fixture run confirms only when it returns `KILLED` or
+runs the tests the selection rules above choose; a fixture domain with neither selected baseline
+contexts nor direct importers is not run. A selected fixture run confirms only when it returns `KILLED` or
 `SURVIVED`. `confirmation: unreached` means no valid fixture confirmation was established: either
 the fixture domain was not run, or it returned `NO_TESTS`, `TIMEOUT` or `INFRA`. An overall
 `NO_TESTS` means no selected domain established an owner; it fails the gate and cannot be
