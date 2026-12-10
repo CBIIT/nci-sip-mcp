@@ -527,7 +527,7 @@ class MutationMonitorTest(unittest.TestCase):
                         "with": {
                             "pattern": "mutation-coverage-${{ matrix.domain }}-*",
                             "path": "${{ runner.temp }}/mutmut-coverage",
-                            "merge-multiple": False,
+                            "merge-multiple": True,
                         },
                     },
                     {
