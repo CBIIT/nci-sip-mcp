@@ -2,13 +2,37 @@
 
 import json
 import os
+import signal
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
+from types import FrameType
 
 import pytest
 
 CALLS = pytest.StashKey[list[dict]]()
+TERMINATION = pytest.StashKey[int | Callable[[int, FrameType | None], object] | None]()
 DESTINATION: str | None = None
+
+
+def pytest_sessionstart(session):
+    session.config.stash[TERMINATION] = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, interrupt_test)
+
+
+def interrupt_test(_signum: int, _frame: FrameType | None) -> None:
+    # This probe is copied independently of the mutated subject: importing its
+    # process helpers would let a self-mutation disable the cleanup mechanism.
+    # Pytest catches KeyboardInterrupt and unwinds fixtures, whose SDK children
+    # can own separate sessions. Repeated TERM must not interrupt that teardown.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
+def pytest_unconfigure(config):
+    if TERMINATION in config.stash:
+        signal.signal(signal.SIGTERM, config.stash[TERMINATION])
+        del config.stash[TERMINATION]
 
 
 @contextmanager
