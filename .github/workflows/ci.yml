@@ -61,7 +61,7 @@ jobs:
         with:
           pattern: mutation-coverage-${{ matrix.domain }}-*
           path: ${{ runner.temp }}/mutmut-coverage
-          merge-multiple: false
+          merge-multiple: true
       - name: Run stock Mutmut with the bridged test selection and check raw exits
         env:
           DOMAIN: ${{ matrix.domain }}

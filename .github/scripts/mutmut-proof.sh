@@ -53,7 +53,7 @@ case "$domain" in
 esac
 
 coverage_flags=()
-for fragment in "$coverage_directory"/mutation-coverage-"$domain"-*/*.json; do
+for fragment in "$coverage_directory"/"$domain"-*.json; do
   coverage_flags+=(--coverage "$fragment")
 done
 if [[ ! ${coverage_flags[0]+present} ]]; then
