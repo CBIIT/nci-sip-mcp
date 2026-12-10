@@ -10,6 +10,16 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import SUITE
+from nci_sip_acceptance.secured_adapter import read_endpoint
+
+
+@pytest.mark.parametrize("record,port", [("1", 1), ("65535", 65535), ("00080", 80)])
+def test_port_bounds_and_leading_zeroes_still_build_only_a_loopback_url(tmp_path, record, port):
+    """Valid boundary records need no listener to validate their independent wire grammar."""
+    path = tmp_path / "endpoint"
+    path.write_text(record, encoding="ascii")
+    path.chmod(0o600)
+    assert read_endpoint(path) == f"http://127.0.0.1:{port}"
 
 
 @pytest.fixture
