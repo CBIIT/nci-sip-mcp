@@ -94,8 +94,10 @@ another. `pdm run python -m scripts.validation.mutation_test_report --base <base
 --head <head-sha> --catalogue <catalogue.json> --results <artifact-directory>` recomputes changed
 tests from the trusted Git refs and rejects dropped or fabricated catalogue test identities.
 It also checks the current tree identity, every expected mutant key exactly once and restored
-sources, then emits `TEST_REPORT` for every changed test. It runs even when
-mutant jobs fail, provided the catalogue and coverage producers succeeded, and retains its JSONL
+sources, then emits `TEST_REPORT` for every changed test. Module-level statement keys retain the
+producer's empty `site` address. Named-owner sites and all other key fields must remain nonempty
+strings. It runs even when mutant jobs fail, provided the catalogue and coverage producers
+succeeded, and retains its JSONL
 on failure. Credit comes only from completed native failing calls with matching per-test evidence,
 not legacy first-owner records, coverage, `ALLOWLISTED` or
 `TIMEOUT`. In pre-merge required mode, a zero-kill test fails unless a reviewer explicitly supplies
