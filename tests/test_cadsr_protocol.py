@@ -98,6 +98,58 @@ class CaDSRProtocolTest(ServerFixture):
         self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
         self.assertNotIn("contexts", result.structured_content)
 
+    def test_list_contexts_defaults_to_a_page_of_100_with_a_continuation(self, _):
+        names = [f"Context {index:03d}" for index in range(101)]
+        payload = json.dumps({"contextNames": names}).encode()
+
+        async def paginate(client):
+            first = await client.call_tool("list_contexts", {})
+            self.assertFalse(first.is_error, first.structured_content)
+            first_page = first.structured_content
+            first_names = [row["name"] for row in first_page["contexts"]]
+            self.assertEqual(len(first_names), 100)
+
+            second = await client.call_tool("list_contexts", {"cursor": first_page["nextCursor"]})
+            self.assertFalse(second.is_error, second.structured_content)
+            second_page = second.structured_content
+            self.assertEqual(first_names + [row["name"] for row in second_page["contexts"]], names)
+            self.assertNotIn("nextCursor", second_page)
+
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            side_effect=lambda *_: FakeResponse(payload, {"Content-Type": "application/json"}),
+        ):
+            self.session(paginate)
+
+    def test_list_contexts_withholds_retry_guidance_that_echoes_its_password(self, _):
+        self.assert_retry_guidance_excludes_password("list_contexts")
+
+    def test_match_value_meanings_withholds_retry_guidance_that_echoes_its_password(self, _):
+        self.assert_retry_guidance_excludes_password("match_value_meanings", values=["White"])
+
+    def assert_retry_guidance_excludes_password(self, tool: str, **arguments: list[str]) -> None:
+        echoed_digits = "87654321"
+        self.settings = replace(self.settings, cadsr_credential=f"fixture:{echoed_digits}")
+        self.context.cadsr = CaDSRClient(self.settings, user_agent="offline-test")
+        # Both values exceed the maximum retry delay, so these errors need no wait.
+        for retry_after, guidance in (
+            (echoed_digits, {"withheld": ["retryAfter"]}),
+            ("87654322", {"retryAfter": "87654322"}),
+        ):
+            with self.subTest(echoed=retry_after == echoed_digits):
+                headers = Message()
+                headers["Retry-After"] = retry_after
+                rejected = HTTPError("", 429, "Too Many Requests", headers, io.BytesIO())
+                with patch("nci_sip_mcp.http_client._open", side_effect=rejected):
+                    result = self.session(lambda client: client.call_tool(tool, arguments))
+
+                self.assertTrue(result.is_error, result.structured_content)
+                error = result.structured_content["error"]
+                self.assertEqual(error["code"], "upstream_unavailable")
+                self.assertEqual(
+                    error["details"], {"surface": "cadsr", "status": 429, "attempts": 1} | guidance
+                )
+
     def test_captured_successful_vm_match_preserves_matches_beside_an_omitted_zero_group(self, _):
         # Given the complete authorized MAP-02 response, the MCP caller receives every
         # actual match; Martian's explicit string-zero omission is not a platform error.
