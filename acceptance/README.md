@@ -622,8 +622,17 @@ alongside the preparation environment. Successors provide their own adapter;
 the suite imports no server code. Without an adapter these cases explicitly report NOT RUN.
 They are fixture-only, not evidence of production identity or revocation behavior.
 
-The adapter receives the normal fixture upstream environment plus `NCI_SIP_TEST_HTTP_PORT`
-and `NCI_SIP_TEST_AUTHORITY_FILE`. The JSON file contains generated `tokens` keyed by fixture
+The adapter receives the normal fixture upstream environment plus
+`NCI_SIP_TEST_HTTP_ENDPOINT_FILE` and `NCI_SIP_TEST_AUTHORITY_FILE`. It binds loopback port 0,
+keeps that socket open, and derives its authentication audience from the actual port. It
+publishes only that numeric port at the endpoint-file path, inside the harness-owned temporary
+directory: write a mode-0600 temporary file, then rename it atomically before serving. The
+harness reads once and accepts only one to five ASCII digits representing 1–65535, with no
+whitespace or URL. It constructs `http://127.0.0.1:<port>` itself and rejects invalid or
+non-private publications before sending a request. Startup or publication refusal must happen
+before the adapter serves any request.
+
+The authority JSON file contains generated `tokens` keyed by fixture
 actor and `policies` containing each actor's `capabilities` (tool names) and Unix-second
 `expires_at`. Missing policy denies. The adapter authenticates tokens, reloads policy on each
 request, binds only loopback, and exposes `/mcp`, `/health` and `/ready`. A request to `/mcp`

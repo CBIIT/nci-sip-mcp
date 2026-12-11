@@ -1,6 +1,7 @@
 """The secured fixture adapter owns the endpoint it publishes to its harness."""
 
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -9,8 +10,10 @@ import unittest
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import httpx2
+from scripts import permissions_fixture
 
 from nci_sip_acceptance.client import server_environment
 
@@ -77,3 +80,41 @@ class AdapterEndpointTest(unittest.TestCase):
             metadata = httpx2.get(metadata_url, timeout=START_SECONDS)
             self.assertEqual(metadata.status_code, 200)
             self.assertEqual(metadata.json()["resource"], base + "/mcp")
+
+    def test_replacement_leaves_an_open_reader_on_the_previous_complete_record(self):
+        """Atomic publication changes the directory entry, never a record already held."""
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "endpoint"
+            path.write_text("12345")
+            with path.open() as previous:
+                permissions_fixture.publish_port(path, 54321)
+                self.assertEqual(previous.read(), "12345")
+            self.assertEqual(path.read_text(), "54321")
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["endpoint"])
+
+    def test_unpublishable_endpoint_refuses_before_serving_and_removes_temporary_file(self):
+        """A directory at the destination cannot become a port record or a served endpoint."""
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            publication = directory / "publication"
+            endpoint = publication / "endpoint"
+            endpoint.mkdir(parents=True)
+            environment = server_environment("fixture", directory / "data", "http://127.0.0.1:9")
+            environment |= {
+                "NCI_SIP_TEST_HTTP_ENDPOINT_FILE": str(endpoint),
+                "NCI_SIP_TEST_AUTHORITY_FILE": str(directory / "authority.json"),
+            }
+            with (
+                patch.dict(os.environ, environment, clear=True),
+                patch.dict(sys.modules, {"permissions_fixture": permissions_fixture}),
+                patch.object(
+                    permissions_fixture.uvicorn.Server,
+                    "run",
+                    side_effect=AssertionError("served before successful port publication"),
+                ),
+                self.assertRaises(OSError),
+            ):
+                permissions_fixture.main()
+            self.assertEqual(list(endpoint.iterdir()), [])
+            self.assertEqual(sorted(p.name for p in publication.iterdir()), ["endpoint"])
