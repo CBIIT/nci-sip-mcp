@@ -2,6 +2,7 @@
 
 import json
 import os
+import select
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,51 @@ from scripts.validation.mutmut_verdict import evidence_path
 
 
 class MutmutRunTest(unittest.TestCase):
+    def test_engine_reports_progress_before_exit_and_retains_the_raw_failure(self):
+        # The fake engine waits for the CI observer to acknowledge progress before it exits.
+        project = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        evidence = project / "evidence"
+        evidence.mkdir()
+        progress = "\r⠋ 1/2  🎉 1\rwaiting\n"
+        failure = "failed engine diagnostic\n"
+        fake_engine = project / "mutmut"
+        fake_engine.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            f"print({progress!r}, end='', flush=True)\n"
+            "sys.stdin.readline()\n"
+            f"print({failure!r}, end='', file=sys.stderr)\n"
+            "raise SystemExit(7)\n"
+        )
+        fake_engine.chmod(0o700)
+        driver = (
+            "import subprocess, sys\n"
+            "from pathlib import Path\n"
+            "from scripts.validation import mutmut_run\n"
+            "mutmut_run.sys.executable = str(Path.cwd() / 'python')\n"
+            "try:\n"
+            "    mutmut_run.execute_engine(Path.cwd(), 'unit', Path('evidence').resolve())\n"
+            "except subprocess.CalledProcessError as error:\n"
+            "    raise SystemExit(error.returncode) from None\n"
+        )
+        tooling = Path(__file__).resolve().parents[1]
+        with subprocess.Popen(  # noqa: S603 - fixed Python probe and temporary working copy
+            [sys.executable, "-c", driver],
+            cwd=project,
+            env=os.environ | {"PYTHONPATH": str(tooling)},
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as child:
+            ready, _, _ = select.select([child.stdout], [], [], 10)
+            observed = child.stdout.readline() if ready else ""
+            _output, errors = child.communicate("continue\n", timeout=10)
+        self.assertIn("Mutmut progress: 1/2", observed, errors)
+        self.assertRegex(observed, r"\d+\.\d+ mutants/s")
+        self.assertEqual(child.returncode, 7, errors)
+        self.assertEqual((evidence / "mutmut.log").read_bytes(), (progress + failure).encode())
+
     def test_prepared_fixture_config_uses_its_project_and_leaves_timeout_to_mutmut(self):
         self.assertEqual(
             tomllib.loads(
