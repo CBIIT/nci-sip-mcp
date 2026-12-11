@@ -3,7 +3,7 @@
 import unittest
 from dataclasses import asdict
 
-from scripts.validation.mutation_source import hunks
+from scripts.validation.mutation_diff import hunks
 
 
 class MutationDiffTest(unittest.TestCase):

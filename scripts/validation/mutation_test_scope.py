@@ -12,7 +12,8 @@ import builtins
 from copy import copy
 from pathlib import Path
 
-from scripts.validation.mutation_source import Mutant, git, hunks, runtime_body_spans
+from scripts.validation.mutation_diff import git, hunks, patch_between
+from scripts.validation.mutation_source import Mutant, runtime_body_spans
 
 TEST_DIRECTORIES = {
     "unit": "tests/",
@@ -122,20 +123,7 @@ def changed_selection(domain: str, selected: list[str], changed: set[str]) -> li
 
 def changed_tests(root: Path, base: str, head: str) -> set[str]:
     """Return surviving tests whose definitions or shared setup changed since merge base."""
-    merge_base = git(root, "merge-base", base, head).strip()
-    diff = git(
-        root,
-        "-c",
-        "core.quotepath=off",
-        "diff",
-        "--no-ext-diff",
-        "--unified=0",
-        "--no-renames",
-        merge_base,
-        head,
-        "--",
-        *TEST_ROOTS,
-    )
+    merge_base, diff = patch_between(root, base, head, TEST_ROOTS)
     files: set[str] = set()
     for item in hunks(diff):
         if item.file.endswith(".py"):

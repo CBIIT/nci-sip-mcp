@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 
 from scripts.validation import mutation_test_report as report
-from scripts.validation.mutation_source import candidates, git
+from scripts.validation.mutation_diff import git
+from scripts.validation.mutation_source import candidates
 
 SOURCE = b"def answer():\n    return True\n"
 # This call produced an empty-site key in PR #846's real frozen catalogue.
