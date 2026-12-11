@@ -128,6 +128,30 @@ class MutmutGateTest(unittest.TestCase):
             ),
         )
 
+    def test_fixture_exit_one_for_unrelated_connection_failure_cannot_be_credited(self):
+        self.evidence(core_domains=("fixture",))
+        leg = self.location("core", "fixture")
+        (leg / "raw" / (FILE + ".meta")).write_text(
+            json.dumps({"exit_code_by_key": {TARGET + "1": 1}})
+        )
+        rows = self.gate()
+        self.assertEqual(
+            rows,
+            (
+                1,
+                [
+                    {
+                        "file": FILE,
+                        "key": TARGET + "1",
+                        "exits": {"fixture": 1},
+                        "outcome": "INFRA",
+                        "blocking": True,
+                    },
+                    {"outcome": "SUMMARY", "counts": {"INFRA": 1}, "blocking": 1},
+                ],
+            ),
+        )
+
     def test_missing_domain_metadata_cannot_pass_even_when_the_other_domains_have_results(self):
         self.evidence()
         leg = self.location("core", "fixture")
