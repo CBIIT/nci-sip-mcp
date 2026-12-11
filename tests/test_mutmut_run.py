@@ -222,7 +222,7 @@ class MutmutRunTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("repo/test_checkout.py::test_cwd PASSED", result.stdout)
 
-    def test_pytest_evidence_distinguishes_completed_assertions_from_fixture_and_child_errors(self):
+    def test_pytest_evidence_distinguishes_excluded_causes_and_failure_phases(self):
         scratch = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         output = scratch / "evidence"
         (scratch / "test_failure.py").write_text(
@@ -237,22 +237,19 @@ class MutmutRunTest(unittest.TestCase):
             "    raise ExceptionGroup('child', [ConnectError('Connection refused')])\n"
             "def test_wrapped():\n"
             "    try:\n        raise ConnectError('Connection refused')\n"
-            "    except ConnectError as error:\n        raise AssertionError('child') from error\n"
+            "    except ConnectError:\n        raise AssertionError('child') from None\n"
             "def test_setup(broken):\n    assert True\n"
             "def test_teardown(cleanup):\n    assert False\n"
         )
         tooling = Path(__file__).resolve().parents[1]
         cases = (
-            ("assertion", [{"phase": "call", "kind": "assertion"}], True),
-            ("connection", [{"phase": "call", "kind": "builtins.ExceptionGroup"}], True),
-            ("wrapped", [{"phase": "call", "kind": "builtins.AssertionError"}], True),
-            ("setup", [{"phase": "setup", "kind": "builtins.AssertionError"}], True),
+            ("assertion", (("call", "exception"),), True),
+            ("connection", (("call", "connection"),), True),
+            ("wrapped", (("call", "connection"),), True),
+            ("setup", (("setup", "exception"),), True),
             (
                 "teardown",
-                [
-                    {"phase": "call", "kind": "assertion"},
-                    {"phase": "teardown", "kind": "builtins.RuntimeError"},
-                ],
+                (("call", "exception"), ("teardown", "exception")),
                 False,
             ),
         )
@@ -283,12 +280,112 @@ class MutmutRunTest(unittest.TestCase):
                     },
                 )
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                report = json.loads(evidence_path(output, key).read_text())
+                self.assertEqual((report["key"], report["status"]), (key, 1))
+                self.assertEqual(report["completed"], [node] if completed else [])
                 self.assertEqual(
-                    json.loads(evidence_path(output, key).read_text()),
-                    {
-                        "key": key,
-                        "status": 1,
-                        "completed": [node] if completed else [],
-                        "failures": [row | {"node": node} for row in failures],
-                    },
+                    [
+                        (row["node"], row["phase"], row.get("category"))
+                        for row in report["failures"]
+                    ],
+                    [(node, phase, category) for phase, category in failures],
                 )
+
+    def test_pytest_records_each_closed_timeout_and_connection_exclusion(self):
+        scratch = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        cases = {
+            "ordinary": ("TypeError()", "exception"),
+            "python_timeout": ("TimeoutError()", "timeout"),
+            "socket_timeout": ("socket.timeout()", "timeout"),
+            "command_timeout": ("TimeoutExpired('owned child', 1)", "timeout"),
+            "http_timeout": ("ReadTimeout('no response')", "timeout"),
+            "platform_timeout": ("UpstreamTimeoutError('no response')", "timeout"),
+            "platform_deadline": ("CallDeadlineError(1, None, (1, 2, 3))", "timeout"),
+            "harness_deadline": ("RequestPolicyError('deadline')", "timeout"),
+            "mcp_deadline": ("MCPError(REQUEST_TIMEOUT, 'no reply')", "timeout"),
+            "child_connect": ("ConnectError('refused')", "connection"),
+            "child_pipe": ("BrokenPipeError()", "connection"),
+            "child_reset": ("ConnectionResetError()", "connection"),
+            "child_closed_stream": ("ClosedResourceError()", "connection"),
+            "child_broken_stream": ("BrokenResourceError()", "connection"),
+            "child_mcp_closed": ("MCPError(CONNECTION_CLOSED, 'child closed')", "connection"),
+            "mixed_group": (
+                (
+                    "ExceptionGroup('mixed', [BrokenPipeError(), "
+                    "ExceptionGroup('inner', [TimeoutError()])])"
+                ),
+                "timeout",
+            ),
+        }
+        (scratch / "test_cases.py").write_text(
+            "import socket\n"
+            "from subprocess import TimeoutExpired\n"
+            "from anyio import BrokenResourceError, ClosedResourceError\n"
+            "from httpx2 import ConnectError, ReadTimeout\n"
+            "from mcp.shared.exceptions import MCPError\n"
+            "from mcp_types import CONNECTION_CLOSED, REQUEST_TIMEOUT\n"
+            "from nci_sip_mcp.bounds import CallDeadlineError\n"
+            "from nci_sip_mcp.errors import RequestPolicyError\n"
+            "from nci_sip_mcp.http_client import UpstreamTimeoutError\n"
+            + "".join(
+                f"def test_{name}():\n    raise {expression}\n"
+                for name, (expression, _) in cases.items()
+            )
+        )
+        report = self.pytest_receipt(scratch, "test_cases.py")
+        self.assertEqual(
+            {(row["node"], row["phase"]): row.get("category") for row in report["failures"]},
+            {
+                (f"test_cases.py::test_{name}", "call"): category
+                for name, (_, category) in cases.items()
+            },
+        )
+
+    def test_pytest_retains_collection_deadline_before_discarding_the_exception(self):
+        scratch = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (scratch / "test_import.py").write_text("raise TimeoutError('collection deadline')\n")
+        report = self.pytest_receipt(scratch, "test_import.py", "-x", status=2)
+        self.assertEqual(report["completed"], [])
+        self.assertEqual(
+            report["failures"],
+            [
+                {
+                    "node": "test_import.py",
+                    "phase": "collection",
+                    "kind": "builtins.TimeoutError",
+                    "category": "timeout",
+                }
+            ],
+        )
+
+    def pytest_receipt(self, scratch, node, *flags, status=1):
+        tooling = Path(__file__).resolve().parents[1]
+        output = scratch / "evidence"
+        key = "demo.x_read__mutmut_1"
+        result = subprocess.run(  # noqa: S603 - fixed pytest command and owned offline case
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:rerunfailures",
+                "-p",
+                "scripts.validation.mutmut_pytest",
+                node,
+                *flags,
+            ],
+            cwd=scratch,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=os.environ
+            | {
+                "PYTHONPATH": str(tooling),
+                "PYTEST_ADDOPTS": "",
+                "MUTANT_UNDER_TEST": key,
+                "NCI_SIP_MUTMUT_TEST_EVIDENCE": str(output),
+            },
+        )
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return json.loads(evidence_path(output, key).read_text())

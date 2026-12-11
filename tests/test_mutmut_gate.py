@@ -89,12 +89,19 @@ class MutmutGateTest(unittest.TestCase):
                             "key": key,
                             "status": 1,
                             "completed": [NODE],
-                            "failures": [{"node": NODE, "phase": "call", "kind": "assertion"}],
+                            "failures": [
+                                {
+                                    "node": NODE,
+                                    "phase": "call",
+                                    "kind": "builtins.AssertionError",
+                                    "category": "exception",
+                                }
+                            ],
                         }
                     )
                 )
 
-    def gate(self):
+    def gate(self, *, report_legs=False):
         result = subprocess.run(  # noqa: S603 - fixed CLI and ephemeral test evidence
             [
                 sys.executable,
@@ -114,11 +121,40 @@ class MutmutGateTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.stderr, "")
-        return result.returncode, [json.loads(line) for line in result.stdout.splitlines()]
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        if not report_legs:
+            for row in rows:
+                row.pop("leg_outcomes", None)
+                row.pop("leg_counts", None)
+        return result.returncode, rows
 
-    def test_domain_kill_resolves_survival_but_cannot_mask_changed_file_timeout(self):
+    def test_a_baseline_backed_call_exception_wins_and_retains_other_leg_failures(self):
         self.evidence()
-        status, rows = self.gate()
+        key = TARGET + "1"
+        unit = self.location("core", "unit")
+        path = evidence_path(unit / "failures", key)
+        report = json.loads(path.read_text())
+        report["failures"][0]["kind"] = "builtins.TypeError"
+        path.write_text(json.dumps(report))
+        selftest = self.location("core", "selftest")
+        (selftest / "raw" / (FILE + ".meta")).write_text(
+            json.dumps(
+                {
+                    "exit_code_by_key": {key: 1, TARGET + "2": 5, OLD: None},
+                }
+            )
+        )
+        self.assertion_evidence(selftest, {key: 1})
+        report["failures"][0].update(kind="builtins.ExceptionGroup", category="connection")
+        evidence_path(selftest / "failures", key).write_text(json.dumps(report))
+        for domain, exits in (
+            ("unit", {key: 1, TARGET + "2": 33, OLD: None}),
+            ("fixture", {key: -24, TARGET + "2": -24, OLD: None}),
+        ):
+            (self.location("core", domain) / "raw" / (FILE + ".meta")).write_text(
+                json.dumps({"exit_code_by_key": exits})
+            )
+        status, rows = self.gate(report_legs=True)
         self.assertEqual(
             (status, rows),
             (
@@ -126,29 +162,37 @@ class MutmutGateTest(unittest.TestCase):
                 [
                     {
                         "file": FILE,
-                        "key": OLD,
-                        "exits": {"unit": 1, "selftest": 0, "fixture": 36},
-                        "outcome": "TIMEOUT",
-                        "blocking": True,
-                    },
-                    {
-                        "file": FILE,
-                        "key": TARGET + "1",
-                        "exits": {"unit": 1, "selftest": 0, "fixture": 33},
+                        "key": key,
+                        "exits": {"unit": 1, "selftest": 1, "fixture": -24},
+                        "leg_outcomes": {
+                            "unit": "KILLED",
+                            "selftest": "INFRA",
+                            "fixture": "TIMEOUT",
+                        },
                         "outcome": "KILLED",
                         "blocking": False,
                     },
                     {
                         "file": FILE,
                         "key": TARGET + "2",
-                        "exits": {"unit": 33, "selftest": 5, "fixture": 33},
-                        "outcome": "NO_TESTS",
+                        "exits": {"unit": 33, "selftest": 5, "fixture": -24},
+                        "leg_outcomes": {
+                            "unit": "NO_TESTS",
+                            "selftest": "NO_TESTS",
+                            "fixture": "TIMEOUT",
+                        },
+                        "outcome": "TIMEOUT",
                         "blocking": True,
                     },
                     {
                         "outcome": "SUMMARY",
-                        "counts": {"TIMEOUT": 1, "KILLED": 1, "NO_TESTS": 1},
-                        "blocking": 2,
+                        "counts": {"TIMEOUT": 1, "KILLED": 1},
+                        "leg_counts": {
+                            "core/unit": {"INFRA": 0, "TIMEOUT": 0},
+                            "core/selftest": {"INFRA": 1, "TIMEOUT": 0},
+                            "core/fixture": {"INFRA": 0, "TIMEOUT": 2},
+                        },
+                        "blocking": 1,
                     },
                 ],
             ),
@@ -164,7 +208,7 @@ class MutmutGateTest(unittest.TestCase):
         self.assertion_evidence(leg, {key: 1})
         evidence = evidence_path(leg / "failures", key)
         report = json.loads(evidence.read_text())
-        report["failures"][0]["kind"] = "builtins.ExceptionGroup"
+        report["failures"][0].update(kind="builtins.ExceptionGroup", category="connection")
         evidence.write_text(json.dumps(report))
         expected = (
             1,
@@ -211,6 +255,41 @@ class MutmutGateTest(unittest.TestCase):
                         ],
                     ),
                 )
+
+    def test_timeout_receipts_win_in_any_phase_and_other_noncall_failures_do_not_kill(self):
+        self.evidence(core_domains=("fixture",))
+        leg = self.location("core", "fixture")
+        key = TARGET + "1"
+        meta = leg / "raw" / (FILE + ".meta")
+        destination = evidence_path(leg / "failures", key)
+        for phase, raw in (("call", 1), ("setup", 1), ("teardown", 1), ("collection", 2)):
+            for category in ("timeout", "exception"):
+                with self.subTest(phase=phase, category=category):
+                    meta.write_text(json.dumps({"exit_code_by_key": {key: raw}}))
+                    destination.write_text(
+                        json.dumps(
+                            {
+                                "key": key,
+                                "status": raw,
+                                "completed": [NODE],
+                                "failures": [
+                                    {
+                                        "node": NODE,
+                                        "phase": phase,
+                                        "kind": "fixture",
+                                        "category": category,
+                                    }
+                                ],
+                            }
+                        )
+                    )
+                    expected = "TIMEOUT" if category == "timeout" else "INFRA"
+                    if phase == "call" and category == "exception":
+                        expected = "KILLED"
+                    status, rows = self.gate()
+                    self.assertEqual(
+                        (status, rows[0]["outcome"]), (int(expected != "KILLED"), expected)
+                    )
 
     def test_assertion_from_a_node_not_routed_to_the_mutant_is_infrastructure(self):
         self.evidence()
