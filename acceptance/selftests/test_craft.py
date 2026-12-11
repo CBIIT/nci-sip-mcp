@@ -583,7 +583,7 @@ def test_a_licensed_descendant_carries_its_level_as_evs_gives_it():
 
 JSON = {"Accept": "application/json"}
 DATA_ELEMENT = "/NCIAPI/1.0/api/DataElement"
-CONTEXTS = "/NCILovAPI/1.0/api/getContextNames"
+CONTEXTS = "/NCILovAPI/1.0/api/v1/context_names"
 CDE_MATCH = "/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch"
 
 
