@@ -10,6 +10,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts.validation import mutmut_run
@@ -137,7 +138,14 @@ class MutmutRunTest(unittest.TestCase):
         output = root / "evidence"
         output.mkdir()
         with (
-            patch.object(mutmut_run, "engine_inputs", return_value=({}, {"tests/t.py::test_x": 1})),
+            patch.object(
+                mutmut_run,
+                "engine_inputs",
+                return_value=(
+                    {"fixture_reader.x_read": {"tests/t.py::test_x"}},
+                    {"tests/t.py::test_x": 1},
+                ),
+            ),
             patch.object(mutmut_run, "execute_engine", self.check_acceptance_import),
         ):
             self.assertTrue(
@@ -191,6 +199,30 @@ class MutmutRunTest(unittest.TestCase):
             self.assertEqual([path.is_dir() for path in paths], [True, True, True, True])
             self.assertEqual(env["NCI_SIP_ACCEPTANCE_MODE"], "fixture")
             self.assertEqual(env["NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE"], "required")
+
+    def test_exact_key_shard_plan_balances_baseline_costs_and_excludes_other_owners(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        source = Path("src/demo.py")
+        meta = root / "mutants/src/demo.py.meta"
+        meta.parent.mkdir(parents=True)
+        slow = "demo.x_slow__mutmut_1"
+        medium = "demo.x_medium__mutmut_1"
+        quick = "demo.x_quick__mutmut_1"
+        skipped = "demo.x_skipped__mutmut_1"
+        keys = (quick, medium, "demo.x_other__mutmut_1", skipped, slow)
+        meta.write_text(json.dumps({"exit_code_by_key": dict.fromkeys(keys)}))
+        routes = {
+            "demo.x_slow": {"one"},
+            "demo.x_medium": {"two", "three"},
+            "demo.x_quick": {"four"},
+            "demo.x_skipped": set(),
+        }
+        durations = {"one": 5.0, "two": 2.0, "three": 1.0, "four": 1.0}
+        with patch("mutmut.__main__.create_file_mutants", return_value=SimpleNamespace(error=None)):
+            self.assertEqual(
+                mutmut_run.shard_keys(root, [source], routes, durations, 2),
+                [[slow], [medium, quick, skipped]],
+            )
 
     def test_pytest_executes_in_the_source_checkout_but_retains_collection_node_paths(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

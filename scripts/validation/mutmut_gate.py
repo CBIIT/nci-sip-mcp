@@ -13,6 +13,7 @@ from scripts.validation.mutation_coverage import SHARDS, identity
 from scripts.validation.mutmut_bridge import MUTMUT_VERSION, function_key
 from scripts.validation.mutmut_run import PACKAGES, files_in_package
 from scripts.validation.mutmut_scope import FileScope, function_scope
+from scripts.validation.mutmut_shards import artifact_name, shard_indices
 from scripts.validation.mutmut_verdict import (
     Outcome,
     blocks,
@@ -93,10 +94,50 @@ def read_domains(directory: Path, manifest: dict, package: str, files: list[File
     expected = {record["file"] for record in files}
     for domain in SHARDS:
         identity_fields = manifest | {"package": package, "domain": domain}
-        found = read_leg(directory / f"mutmut-leg-{package}-{domain}", identity_fields, expected)
+        found = read_shards(directory, identity_fields, package, domain, expected)
         if found is not None:
             published[domain] = found
     return published
+
+
+def read_shards(
+    directory: Path, manifest: dict, package: str, domain: str, files: set[str]
+) -> dict[str, dict[str, Observed]] | None:
+    indices = shard_indices(package, domain)
+    reports = [
+        read_leg(
+            directory / artifact_name(package, domain, shard), manifest | {"shard": shard}, files
+        )
+        for shard in indices
+    ]
+    return merge_shard_reports(reports, files, f"{package}/{domain}")
+
+
+def merge_shard_reports(
+    reports: list[dict[str, dict[str, Observed]] | None], files: set[str], leg: str
+) -> dict[str, dict[str, Observed]] | None:
+    executed = [report for report in reports if report is not None]
+    if not executed:
+        return None
+    if len(executed) != len(reports):
+        raise ValueError(f"Inconsistent execution across mutation shards: {leg}")
+    return {file: union_shards(file, [report[file] for report in executed]) for file in files}
+
+
+def union_shards(file: str, reports: list[dict[str, Observed]]) -> dict[str, Observed]:
+    catalogue = reports[0]
+    if any(shard.keys() != catalogue.keys() for shard in reports):
+        raise ValueError(f"Mutant catalogue differs across shards for {file}")
+    observed: dict[str, Observed] = {}
+    for report in reports:
+        for key, result in report.items():
+            if result[0] is None:
+                continue
+            if key in observed:
+                raise ValueError(f"Duplicate mutation verdict across shards: {key}")
+            observed[key] = result
+    # Keep unmatched catalogue entries so a missing result in a touched function is INFRA.
+    return catalogue | observed
 
 
 def result_for(
@@ -140,10 +181,19 @@ def file_results(package: Path, record: FileScope, raw: RawFiles) -> list[Result
     ]
 
 
-def collect_packages(directory: Path, manifest: dict, selected: list[FileScope]) -> list[Result]:
-    expected = {f"mutmut-leg-{package}-{domain}" for package in PACKAGES for domain in SHARDS}
+def require_shards(directory: Path) -> None:
+    expected = {
+        artifact_name(package, domain, shard)
+        for package in PACKAGES
+        for domain in SHARDS
+        for shard in shard_indices(package, domain)
+    }
     if {path.name for path in directory.iterdir()} != expected:
         raise ValueError("Missing or extra mutation domain reports")
+
+
+def collect_packages(directory: Path, manifest: dict, selected: list[FileScope]) -> list[Result]:
+    require_shards(directory)
     results = []
     for package, project in PACKAGES.items():
         files = files_in_package(selected, project)

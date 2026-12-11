@@ -128,6 +128,8 @@ class MutmutGateTest(unittest.TestCase):
             raw.write_text(json.dumps({"exit_code_by_key": exits}))
 
     def gate(self, *, report_legs=False, results=None):
+        published = self.publish_shards() if results is None else results
+        self.published = published
         result = subprocess.run(  # noqa: S603 - fixed CLI and ephemeral test evidence
             [
                 sys.executable,
@@ -138,7 +140,7 @@ class MutmutGateTest(unittest.TestCase):
                 "--head",
                 self.tree["sha"],
                 "--results",
-                str(self.results if results is None else results),
+                str(published),
             ],
             cwd=self.repo,
             env=os.environ | {"PYTHONPATH": str(ROOT)},
@@ -437,13 +439,14 @@ class MutmutGateTest(unittest.TestCase):
         leg = self.location("core", "fixture")
         (leg / "raw" / (FILE + ".meta")).unlink()
         status, rows = self.gate()
+        missing = self.published / "mutmut-leg-core-fixture-1"
         self.assertEqual(status, 2)
         self.assertEqual(
             rows,
             [
                 {
                     "outcome": "INFRA",
-                    "message": f"Missing or extra mutation source metadata: {leg}",
+                    "message": f"Missing or extra mutation source metadata: {missing}",
                 }
             ],
         )

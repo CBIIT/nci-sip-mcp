@@ -79,11 +79,13 @@ requirement, and [exact-value contract tests](docs/mutation-contracts.md) protec
 definitions that the function catalogue omits. The legacy native allowlist does not exempt Mutmut
 variants; any equivalence needs separate review tied to the exact mutation.
 
-Each executed root/domain leg retains the raw Mutmut metadata and a manifest for its exact
-checkout. A domain without a routed test records that fact rather than launching an unrelated
-test. The final job requires every leg manifest, matches the mutant inventories across executed
-domains, and retains raw exits in `mutmut-verdict-<head-sha>`. A touched owner with no route in
-any domain is `NO_TESTS`. Exit `1` receives kill credit when the matching mutant's pytest
+Each core/fixture leg has six runner shards and each core/unit leg has two; other legs have one.
+Each runner uses two Mutmut workers and the full same-run baseline for its domain. The split assigns
+exact touched-function keys by descending estimated test-call time to the least-loaded shard. The
+final job requires every shard manifest and raw catalogue, checks a complete disjoint result union
+and matching domain inventories, and retains raw exits in `mutmut-verdict-<head-sha>`. A domain
+without a routed test records that fact rather than launching an unrelated test. A touched owner
+with no route in any domain is `NO_TESTS`. Exit `1` receives kill credit when the matching mutant's pytest
 report records a failed call by a test that passed the same leg's clean baseline and completed
 teardown. This applies to any exception except the recorder's closed exclusion list:
 

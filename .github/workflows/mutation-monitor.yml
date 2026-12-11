@@ -136,15 +136,26 @@ jobs:
           retention-days: 1
 
   mutation:
-    name: Mutmut ${{ matrix.package }} (${{ matrix.domain }})
+    name: Mutmut ${{ matrix.package }} (${{ matrix.domain }}, ${{ matrix.shard }})
     needs: [scope, baseline]
     if: needs.scope.outputs.files != '0'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        package: [core, acceptance]
-        domain: [unit, selftest, fixture]
+        include:
+          - {package: core, domain: unit, shard: 1}
+          - {package: core, domain: unit, shard: 2}
+          - {package: core, domain: fixture, shard: 1}
+          - {package: core, domain: fixture, shard: 2}
+          - {package: core, domain: fixture, shard: 3}
+          - {package: core, domain: fixture, shard: 4}
+          - {package: core, domain: fixture, shard: 5}
+          - {package: core, domain: fixture, shard: 6}
+          - {package: core, domain: selftest, shard: 1}
+          - {package: acceptance, domain: unit, shard: 1}
+          - {package: acceptance, domain: selftest, shard: 1}
+          - {package: acceptance, domain: fixture, shard: 1}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -163,16 +174,18 @@ jobs:
           HEAD_SHA: ${{ inputs.head_sha || github.sha }}
           PACKAGE: ${{ matrix.package }}
           DOMAIN: ${{ matrix.domain }}
+          MUTANT_SHARD: ${{ matrix.shard }}
         shell: bash
         run: |
           set -euo pipefail
           pdm run python -m scripts.validation.mutmut_run \
             --base "$BASE_SHA" --head "$HEAD_SHA" --package "$PACKAGE" --domain "$DOMAIN" \
+            --shard "$MUTANT_SHARD" \
             --coverage "$RUNNER_TEMP/mutation-coverage" --output "$RUNNER_TEMP/mutmut-evidence"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
-          name: mutmut-leg-${{ matrix.package }}-${{ matrix.domain }}
+          name: mutmut-leg-${{ matrix.package }}-${{ matrix.domain }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/mutmut-evidence/
           if-no-files-found: error
           retention-days: 30

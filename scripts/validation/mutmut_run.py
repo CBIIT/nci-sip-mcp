@@ -23,13 +23,14 @@ from scripts.validation.mutation_diff import git
 from scripts.validation.mutmut_bridge import (
     MUTMUT_VERSION,
     Domain,
-    function_key,
     load_baseline,
     package_source,
     pool_routes,
     write_stats,
 )
 from scripts.validation.mutmut_scope import FileScope, function_scope
+from scripts.validation.mutmut_shards import balanced_keys, shard_indices
+from scripts.validation.mutmut_verdict import mutant_owner, raw_exits
 
 PACKAGES = {"core": Path("."), "acceptance": Path("acceptance")}
 # Mutmut's terminal redraws start with a braille spinner and the catalogue count.
@@ -181,6 +182,29 @@ def furnish_source(project: Path, repo: Path, package: Path) -> None:
         (project / "mutants/src").symlink_to("repo/acceptance/src", target_is_directory=True)
 
 
+def shard_keys(
+    project: Path,
+    sources: list[Path],
+    routes: dict[str, set[str]],
+    durations: dict[str, float],
+    count: int,
+) -> list[list[str]]:
+    # Stock Mutmut generates this same full-file catalogue before applying its name filter.
+    from mutmut.__main__ import create_file_mutants  # noqa: PLC0415 - engine only; not verdict
+
+    costs = {owner: sum(durations[node] for node in nodes) for owner, nodes in routes.items()}
+    weights = {}
+    with chdir(project):
+        for source in sources:
+            generated = create_file_mutants(source)
+            if generated.error is not None:
+                raise generated.error
+            for key in raw_exits(Path("mutants") / source.with_suffix(".py.meta")):
+                if (owner := mutant_owner(key)) in costs:
+                    weights[key] = costs[owner]
+    return balanced_keys(weights, count)
+
+
 def run_domain(
     root: Path,
     head: str,
@@ -189,6 +213,9 @@ def run_domain(
     coverage: Path,
     files: list[FileScope],
     evidence: Path,
+    *,
+    shard: int = 1,
+    shards: int = 1,
 ) -> bool:
     routes, durations = engine_inputs(root, package, domain, coverage, files)
     if not durations:
@@ -208,16 +235,30 @@ def run_domain(
         write_json(
             evidence / "clean-routes.json", {key: sorted(nodes) for key, nodes in routes.items()}
         )
-        patterns = [
-            escape(function_key(file, package, name)) + "__mutmut_*"
-            for file, name in function_targets(files)
-        ]
-        execute_engine(project, domain, evidence, patterns)
+        run_selection(project, domain, sources, routes, durations, evidence, shard, shards)
         for record, source in zip(files, sources, strict=True):
             result = evidence / "raw" / (record["file"] + ".meta")
             result.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(project / "mutants" / source.with_suffix(".py.meta"), result)
     return True
+
+
+def run_selection(
+    project: Path,
+    domain: Domain,
+    sources: list[Path],
+    routes: dict[str, set[str]],
+    durations: dict[str, float],
+    evidence: Path,
+    shard: int,
+    shards: int,
+) -> None:
+    if shards == 1:
+        patterns = [escape(owner) + "__mutmut_*" for owner in routes]
+    else:
+        patterns = shard_keys(project, sources, routes, durations, shards)[shard - 1]
+    if patterns:
+        execute_engine(project, domain, evidence, patterns)
 
 
 def main() -> None:
@@ -226,9 +267,13 @@ def main() -> None:
     parser.add_argument("--head", required=True)
     parser.add_argument("--package", choices=PACKAGES, required=True)
     parser.add_argument("--domain", choices=SHARDS, required=True)
+    parser.add_argument("--shard", type=int, required=True)
     parser.add_argument("--coverage", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    indices = shard_indices(args.package, args.domain)
+    if args.shard not in indices:
+        parser.error(f"Shard must be between 1 and {len(indices)} for this package and domain")
     root = Path.cwd()
     scope = function_scope(root, args.base, args.head)
     tree = identity(root)
@@ -245,6 +290,8 @@ def main() -> None:
         args.coverage.resolve(),
         files,
         args.output.resolve(),
+        shard=args.shard,
+        shards=len(indices),
     )
     write_json(
         args.output / "manifest.json",
@@ -254,6 +301,7 @@ def main() -> None:
             "version": MUTMUT_VERSION,
             "package": args.package,
             "domain": args.domain,
+            "shard": args.shard,
             "executed": executed,
         },
     )
