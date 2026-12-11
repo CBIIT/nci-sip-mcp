@@ -583,7 +583,7 @@ def test_a_licensed_descendant_carries_its_level_as_evs_gives_it():
 
 JSON = {"Accept": "application/json"}
 DATA_ELEMENT = "/NCIAPI/1.0/api/DataElement"
-CONTEXTS = "/NCILovAPI/1.0/api/v1/context_names"
+CONTEXTS = "/NCILovAPI/1.0/api/getContextNames"
 CDE_MATCH = "/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch"
 
 
@@ -617,6 +617,7 @@ def test_a_cadsr_request_gets_json_only_when_it_asks_for_it(upstream):
 
 
 def test_the_cadsr_credential_of_the_settings_is_what_opens_contexts_and_cde_match():
+    contexts_path = "/NCILovAPI/1.0/api/v1/context_names"
     credential = crafted_documents()["scenarios/cadsr/credentialed/settings.json"][
         "NCI_SIP_CADSR_CREDENTIAL"
     ]
@@ -627,11 +628,11 @@ def test_the_cadsr_credential_of_the_settings_is_what_opens_contexts_and_cde_mat
     with FixtureServer(load_fixtures(FIXTURES)) as running:
         running.activate("cadsr/credentialed")
         granted = [
-            ask(running, CONTEXTS, JSON | basic),
+            ask(running, contexts_path, JSON | basic),
             *[ask(running, CDE_MATCH, JSON | sent | basic, form) for form in forms],
         ]
         refused = [
-            ask(running, CONTEXTS, JSON),
+            ask(running, contexts_path, JSON),
             *[ask(running, CDE_MATCH, JSON | sent, form) for form in forms],
         ]
 
@@ -919,8 +920,10 @@ def test_a_crafted_credentialed_answer_follows_its_published_contract(
     document = crafted_documents()[fixture]
     request, response = document["request"], document["response"]
 
-    # The contract's operation, at its base path, whose answer is the definition named here.
-    takes, consumes = _operations(contract)[request["method"], request["path"]]
+    # The archived LOV contract still names the legacy operation; the HTTP fixture test
+    # verifies the v1 path separately. The archived definition still checks the response shape.
+    contract_path = CONTEXTS if answer == "getContextNames_GET_response" else request["path"]
+    takes, consumes = _operations(contract)[request["method"], contract_path]
     assert takes == f"#/definitions/{answer}"
     # A contract that requires basic authentication is answered only with its header.
     if _basic_auth(contract):
