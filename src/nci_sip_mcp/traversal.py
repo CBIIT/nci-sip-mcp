@@ -27,7 +27,8 @@ from .evs import (
     EVSClient,
     EVSNotFoundError,
     EVSResponseError,
-    concept_path,
+    concept_batch_target,
+    descendants_target,
     object_list,
 )
 from .http_client import UpstreamTooLargeError
@@ -127,12 +128,21 @@ def select_edge_types(
     return [edge_type for edge_type in available if edge_type in requested]
 
 
+@dataclass(frozen=True, slots=True)
+class _ConceptRead:
+    payload: dict[str, Any]
+    source_uri: str
+
+
+type _Relation = tuple[str, str, dict[str, Any], str]
+
+
 def _fetch_batch(
     client: EVSClient, batch: list[str], release: ReleaseContext, include: str
-) -> Iterator[tuple[list[dict[str, Any]], list[str], list[str]]]:
+) -> Iterator[tuple[list[dict[str, Any]], list[str], list[str], str]]:
     """Fetch one batch, halving it while the response is too large.
 
-    Each yielded chunk names its concepts, oversized codes and requested codes.
+    Each chunk names its concepts, oversized codes, requested codes and include flag.
     Oversized concepts come back with their minimal payload only. Yielding each
     successful half preserves it if a later request exhausts the budget.
     """
@@ -142,6 +152,7 @@ def _fetch_batch(
             client.get_concepts_by_codes(batch, release=release, include=include),
             [],
             batch,
+            include,
         )
         return
     except UpstreamTooLargeError as exc:
@@ -154,9 +165,9 @@ def _fetch_batch(
         )
         if len(batch) == 1:
             # Relations are already lost even if the minimal fallback cannot be sent.
-            yield [], list(batch), []
+            yield [], list(batch), [], include
             minimal = client.get_concepts_by_codes(batch, release=release, include="minimal")
-            yield minimal, [], batch
+            yield minimal, [], batch, "minimal"
             return
     middle = len(batch) // 2
     yield from _fetch_batch(client, batch[:middle], release, include)
@@ -169,7 +180,7 @@ def _fetch_concepts(
     release: ReleaseContext,
     include: str,
     batch_size: int,
-) -> Iterator[tuple[dict[str, dict[str, Any]], list[str], list[str]]]:
+) -> Iterator[tuple[dict[str, _ConceptRead], list[str], list[str]]]:
     """Fetch concepts with their relations, pinned to and verified against the release.
 
     Yields each successful chunk by code, missing codes and oversized codes.
@@ -178,10 +189,13 @@ def _fetch_concepts(
 
     try:
         for batch in batched(codes, batch_size, strict=False):
-            for concepts, too_large, requested in _fetch_batch(
+            for concepts, too_large, requested, actual_include in _fetch_batch(
                 client, list(batch), release, include
             ):
-                found = _by_code(concepts)
+                uri = client.uri(
+                    *concept_batch_target(release.pinned_terminology, requested, actual_include)
+                )
+                found = _by_code(concepts, uri)
                 if not found.keys() <= set(requested):
                     raise EVSResponseError("EVS returned a graph concept that was not requested")
                 yield found, [code for code in requested if code not in found], too_large
@@ -220,13 +234,11 @@ def _slim(raw: dict[str, Any]) -> dict[str, Any]:
     return slim
 
 
-def _by_code(concepts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {str(raw.get("code") or ""): _slim(raw) for raw in concepts}
+def _by_code(concepts: list[dict[str, Any]], uri: str) -> dict[str, _ConceptRead]:
+    return {str(raw.get("code") or ""): _ConceptRead(_slim(raw), uri) for raw in concepts}
 
 
-def _rotate(
-    groups: Iterable[list[tuple[str, str, dict[str, Any]]]],
-) -> list[tuple[str, str, dict[str, Any]]]:
+def _rotate(groups: Iterable[list[_Relation]]) -> list[_Relation]:
     return [item for row in zip_longest(*groups) for item in row if item is not None]
 
 
@@ -304,11 +316,11 @@ def _missing_concepts(release: ReleaseContext, missing: list[str], depth: int) -
     return EVSResponseError("EVS relations refer to concepts it does not serve")
 
 
-def _node_payloads(concepts: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _node_payloads(concepts: dict[str, _ConceptRead]) -> dict[str, dict[str, Any]]:
     # Retain status, not the relation lists already processed.
     return {
-        code: {key: raw[key] for key in _NODE_FIELDS if key in raw}
-        for code, raw in concepts.items()
+        code: {key: read.payload[key] for key in _NODE_FIELDS if key in read.payload}
+        for code, read in concepts.items()
     }
 
 
@@ -350,7 +362,7 @@ class _Walk:
     bounds_reached: dict[tuple[str, ...], str] = field(default_factory=dict)
     # Descendants of the start codes by level; level n is emitted with the
     # other edges that reach depth n.
-    descendants: dict[int, list[tuple[str, dict[str, Any]]]] = field(default_factory=dict)
+    descendants: dict[int, list[_Relation]] = field(default_factory=dict)
     # Edge types whose relations come with the concept payload; descendants
     # have their own request.
     payload_types: list[str] = field(init=False)
@@ -394,9 +406,6 @@ class _Walk:
             evidence=item.get("evidence"),
         )
 
-    def _concept_uri(self, code: str) -> str:
-        return self.client.uri(concept_path(self.release.pinned_terminology, code))
-
     def _node(self, code: str, name: str, provenance: TraversalProvenance) -> TraversalNode:
         return TraversalNode(
             code=code,
@@ -414,7 +423,7 @@ class _Walk:
             self.bounds_reached.setdefault((kind,), bound)
 
     def _mark_unread_starts(
-        self, frontier: list[str], concepts: dict[str, dict[str, Any]], depth: int
+        self, frontier: list[str], concepts: dict[str, _ConceptRead], depth: int
     ) -> None:
         # A start code the budget left unread is missing from the nodes whichever edge types
         # were selected, so every kind reports it. Only a depth claim, which was made without
@@ -538,7 +547,7 @@ class _Walk:
         # Always verify the starts, including a depth-zero walk.
         return depth == 0 or bool(kinds and frontier)
 
-    def fetch(self, frontier: list[str], depth: int) -> dict[str, dict[str, Any]]:
+    def fetch(self, frontier: list[str], depth: int) -> dict[str, _ConceptRead]:
         """Read the concepts of the frontier, with the relations to follow from them."""
 
         kinds = self._depth_types(frontier) if depth == self.budget.depth else self.payload_types
@@ -546,7 +555,7 @@ class _Walk:
             return {}
         relations = list(dict.fromkeys(EDGE_KINDS[edge_type].list_key for edge_type in kinds))
         include = ",".join(["minimal", *relations])
-        concepts: dict[str, dict[str, Any]] = {}
+        concepts: dict[str, _ConceptRead] = {}
         try:
             for found, missing, oversized in _fetch_concepts(
                 self.client, frontier, self.release, include, self.batch_size
@@ -566,7 +575,7 @@ class _Walk:
 
     def _checked_chunk(
         self,
-        found: dict[str, dict[str, Any]],
+        found: dict[str, _ConceptRead],
         missing: list[str],
         oversized: list[str],
         depth: int,
@@ -587,10 +596,10 @@ class _Walk:
         if depth == self.budget.depth:
             self._check_depth(found, kinds)
 
-    def _check_depth(self, concepts: dict[str, dict[str, Any]], kinds: list[str]) -> None:
+    def _check_depth(self, concepts: dict[str, _ConceptRead], kinds: list[str]) -> None:
         """Note each kind that has an unseen target one level beyond the last frontier."""
 
-        for _source, kind, item in self._payload_relations(list(concepts), concepts, kinds):
+        for _source, kind, item, _uri in self._payload_relations(list(concepts), concepts, kinds):
             check_deadline()
             target = _target_code(kind, item, terminology=self.release.terminology)
             if (
@@ -603,7 +612,7 @@ class _Walk:
             self.bounds_reached.setdefault((kind,), "depth")
 
     def start(
-        self, start_codes: list[str], concepts: dict[str, dict[str, Any]], depth: int = 0
+        self, start_codes: list[str], concepts: dict[str, _ConceptRead], depth: int = 0
     ) -> None:
         """Emit the start nodes and read their descendants when those are followed."""
 
@@ -612,10 +621,11 @@ class _Walk:
         for code in start_codes:
             if code not in concepts:
                 continue
-            raw = concepts[code]
+            read = concepts[code]
+            raw = read.payload
             # A start code was read in full, so EVS said where it comes from; a node reached
             # through a relation list was named there and nothing more.
-            provenance = self._provenance(0, self._concept_uri(code), upstream=upstream_origin(raw))
+            provenance = self._provenance(0, read.source_uri, upstream=upstream_origin(raw))
             self.nodes[code] = self._node(code, str(raw.get("name") or ""), provenance)
         if self.budget.depth > 0 and "descendant" in self.edge_types:
             self._read_descendants(list(self.nodes))
@@ -640,21 +650,22 @@ class _Walk:
             except RequestBudgetError:
                 self._mark_unread(["descendant"], "requests")
                 break
+            uri = self.client.uri(
+                *descendants_target(self.release.pinned_terminology, code, self.budget.depth)
+            )
             for item in items:
                 check_deadline()
                 level = _level(item, self.budget.depth)
-                self.descendants.setdefault(level, []).append((code, item))
+                self.descendants.setdefault(level, []).append((code, "descendant", item, uri))
 
     def _found(
-        self, frontier: list[str], concepts: dict[str, dict[str, Any]], depth: int
-    ) -> list[tuple[str, str, dict[str, Any]]]:
+        self, frontier: list[str], concepts: dict[str, _ConceptRead], depth: int
+    ) -> list[_Relation]:
         """The relation items that lead from the frontier to depth + 1."""
 
         found = self._payload_relations(frontier, concepts, self.payload_types)
-        found += [(code, "descendant", item) for code, item in self.descendants.get(depth + 1, [])]
-        grouped: dict[str, list[tuple[str, str, dict[str, Any]]]] = {
-            kind: [] for kind in self.edge_types
-        }
+        found.extend(self.descendants.get(depth + 1, ()))
+        grouped: dict[str, list[_Relation]] = {kind: [] for kind in self.edge_types}
         for item in found:
             check_deadline()
             grouped[item[1]].append(item)
@@ -662,13 +673,14 @@ class _Walk:
 
     @staticmethod
     def _payload_relations(
-        frontier: list[str], concepts: dict[str, dict[str, Any]], kinds: list[str]
-    ) -> list[tuple[str, str, dict[str, Any]]]:
+        frontier: list[str], concepts: dict[str, _ConceptRead], kinds: list[str]
+    ) -> list[_Relation]:
         return [
-            (code, edge_type, item)
+            (code, edge_type, item, read.source_uri)
             for code in frontier
+            if (read := concepts.get(code)) is not None
             for edge_type in kinds
-            for item in object_list(concepts.get(code, {}), EDGE_KINDS[edge_type].list_key)
+            for item in object_list(read.payload, EDGE_KINDS[edge_type].list_key)
         ]
 
     def _skips(self, edge: TraversalEdge, key: tuple[str, str, str, str]) -> bool:
@@ -698,9 +710,7 @@ class _Walk:
         self.edges.append(edge)
         if new_node:
             self.budget.added_by_kind[edge.edge_type] += 1
-            held = replace(
-                edge.provenance, source_uri=self._concept_uri(edge.target_code), attribution=None
-            )
+            held = replace(edge.provenance, attribution=None)
             self.nodes[edge.target_code] = self._node(edge.target_code, edge.target_name, held)
         eligible = self.include_negative or edge.provenance.polarity != "negative"
         if eligible and edge.target_code not in self.expandable:
@@ -753,23 +763,15 @@ class _Walk:
             kinds.append("descendant")
         return kinds
 
-    def _edge_uri(self, code: str, edge_type: str) -> str:
-        """The URL that holds the relation: the concept's, or its descendants'."""
-
-        uri = self._concept_uri(code)
-        return f"{uri}/descendants" if edge_type == "descendant" else uri
-
     def follow(
-        self, frontier: list[str], concepts: dict[str, dict[str, Any]], depth: int
+        self, frontier: list[str], concepts: dict[str, _ConceptRead], depth: int
     ) -> list[str]:
         """Emit frontier edges and return newly eligible expansion targets."""
 
         reached: list[str] = []
-        for code, edge_type, item in self._found(frontier, concepts, depth):
+        for code, edge_type, item, uri in self._found(frontier, concepts, depth):
             check_deadline()
-            provenance = self._provenance(
-                depth + 1, self._edge_uri(code, edge_type), edge_type, item
-            )
+            provenance = self._provenance(depth + 1, uri, edge_type, item)
             edge = _edge(
                 code,
                 self.nodes[code].preferred_name,

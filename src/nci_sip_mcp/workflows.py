@@ -418,7 +418,9 @@ def expand_cohort(
     exclusion roles withhold.
 
     Returns codes, excluded (every exclusion assertion, whether or not the code is kept), edges
-    and truncation naming any bound that omitted content. The role and descendant walks each keep
+    and truncation naming any bound that omitted content. The root and each assertion cite
+    the pinned batch that supplied it, distinguishing role reads from hierarchy reads.
+    The role and descendant walks each keep
     the hard traversal edge bound, regardless of maxNodes. Only the root's exclusion roles govern
     the cohort, not those of descendants.
 

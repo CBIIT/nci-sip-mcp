@@ -1013,18 +1013,19 @@ class BoundedFrontierTest(unittest.TestCase):
         [(found, missing, oversized)] = list(
             _fetch_concepts(client, ["C1"], release(), "minimal,children,roles", 50)
         )
+        payloads = {code: read.payload for code, read in found.items()}
 
         self.assertEqual((missing, oversized), ([], []))
         self.assertEqual(
-            set(found["C1"]),
+            set(payloads["C1"]),
             {"code", "name", "active", "terminology", "version", "children", "roles"},
         )
         self.assertEqual(
-            found["C1"]["children"],
+            payloads["C1"]["children"],
             [{"code": "C2", "name": "Concept C2", "licenseText": "licence"}],
         )
         self.assertEqual(
-            found["C1"]["roles"],
+            payloads["C1"]["roles"],
             [
                 {
                     "code": "R1",
@@ -1035,7 +1036,7 @@ class BoundedFrontierTest(unittest.TestCase):
                 }
             ],
         )
-        self.assertLess(len(json.dumps(found)), 1000)
+        self.assertLess(len(json.dumps(payloads)), 1000)
 
 
 class InitialBatchValidationTest(unittest.TestCase):

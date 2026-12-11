@@ -55,6 +55,16 @@ def concept_path(terminology: str, code: str = "") -> str:
     )
 
 
+def concept_batch_target(
+    terminology: str, codes: Iterable[str], include: str
+) -> tuple[str, dict[str, str]]:
+    return concept_path(terminology), {"list": ",".join(codes), "include": include}
+
+
+def descendants_target(terminology: str, code: str, max_level: int) -> tuple[str, dict[str, int]]:
+    return f"{concept_path(terminology, code)}/descendants", {"maxLevel": max_level}
+
+
 def search_request(
     terminology: str,
     query: str | None,
@@ -388,8 +398,7 @@ class EVSClient:
         if not code_list:
             return []
         data = self._get_existing(
-            concept_path(release.pinned_terminology),
-            {"list": ",".join(code_list), "include": include},
+            *concept_batch_target(release.pinned_terminology, code_list, include)
         )
         concepts = _object_list(data, "concept list response")
         verify_content(concepts, release, redact=self.http._redact)
@@ -509,10 +518,7 @@ class EVSClient:
         the pinned path establishes it, and later full concept reads verify it.
         """
 
-        data = self._get_existing(
-            f"{concept_path(release.pinned_terminology, code)}/descendants",
-            {"maxLevel": max_level},
-        )
+        data = self._get_existing(*descendants_target(release.pinned_terminology, code, max_level))
         return _object_list(data, "descendants response")
 
     def get_replacements(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
