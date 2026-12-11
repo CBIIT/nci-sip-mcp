@@ -111,7 +111,9 @@ jobs:
           set -euo pipefail
           pdm run python -m scripts.validation.mutation_coverage configure "$DOMAIN" --output "$RUNNER_TEMP/mutation-config"
           export COVERAGE_PROCESS_START="$RUNNER_TEMP/mutation-config/.coveragerc"
-          arguments=(-p scripts.validation.mutation_probe -n 4 --dist worksteal --cov --cov-config="$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
+          name="${DOMAIN}-${SHARD//\//-}"
+          roster="$RUNNER_TEMP/mutation-fragments/$name.roster"
+          arguments=(-p scripts.validation.mutation_probe -p scripts.validation.mutation_baseline --mutmut-roster "$roster" -n 4 --dist worksteal --cov --cov-config="$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
           case "$DOMAIN" in
             unit)
               data="$PWD/.coverage"
@@ -132,13 +134,18 @@ jobs:
               ;;
             *) exit 2 ;;
           esac
-          name="${DOMAIN}-${SHARD//\//-}"
+          if [[ ! -s "$roster" ]]; then
+            echo 'Missing clean Mutmut baseline roster' >&2
+            exit 2
+          fi
           pdm run python -m scripts.validation.mutation_coverage export "$DOMAIN" --data "$data" --shard "$SHARD" --output "$RUNNER_TEMP/mutation-fragments/$name.json"
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: mutation-coverage-${{ steps.baseline.outputs.name }}
-          path: ${{ runner.temp }}/mutation-fragments/*.json
+          path: |
+            ${{ runner.temp }}/mutation-fragments/*.json
+            ${{ runner.temp }}/mutation-fragments/*.roster
           if-no-files-found: error
           retention-days: 1
 

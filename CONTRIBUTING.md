@@ -148,6 +148,8 @@ seeds the selected pytest roster in a fresh Mutmut directory. It uses the full s
 pool where a persistent server's startup context cannot identify the test making the call.
 The [coverage fragment producer](scripts/validation/mutation_coverage.py) owns the shared
 context parsing and fragment checks used by both the bridge and the native runner.
+Each clean baseline shard uploads its `.roster` timing map alongside its coverage JSON.
+The roster keys are the complete, successful pytest node IDs, including parameter IDs.
 `pdm run python -m scripts.validation.mutmut_scope --base <base> --head <head>` previews
 the cutover's committed function scope in `src` and `acceptance/src`. It checks old and new
 line ranges to retain deletion-only edits in surviving functions. A nested function is part
