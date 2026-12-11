@@ -89,6 +89,8 @@ matching node routed from the clean baseline. Uncaught exceptions (including chi
 errors), fixture or collection failures, missing call evidence, and exit `3` are infrastructure
 failures. A timeout or infrastructure failure blocks even when another domain observes a kill.
 The raw exit and separate failure evidence remain in each leg's artifact; there is no retry.
+Engine steps publish live completed/total counts and the average rate since engine start.
+`mutmut.log` in the leg artifact retains the full engine output, including diagnostics.
 
 An empty production diff skips mutation. An opt-in proof dispatch still collects its baselines
 for the bounded witnesses. Do not run a second full catalogue locally; focused checks do not

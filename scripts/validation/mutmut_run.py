@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import argparse
 import ast
+import io
 import os
+import re
 import shutil
 import subprocess
 import sys
 from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
+from typing import BinaryIO
 
 import tomli_w
 from scripts.operator_files import write_json
@@ -27,6 +31,8 @@ from scripts.validation.mutmut_bridge import (
 from scripts.validation.mutmut_scope import FileScope, definitions, function_scope
 
 PACKAGES = {"core": Path("."), "acceptance": Path("acceptance")}
+# Mutmut's terminal redraws start with a braille spinner and the catalogue count.
+PROGRESS = re.compile(r"^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ([0-9]+)/([0-9]+)  🎉")
 
 
 def files_in_package(files: list[FileScope], package: Path) -> list[FileScope]:
@@ -119,20 +125,50 @@ def engine_inputs(
     )
 
 
+def stream_engine(descriptor: int, log: BinaryIO) -> None:
+    started = monotonic()
+    pending = b""
+    previous = None
+    # Use a pipe read because Mutmut flushes redraws without writing a newline. The
+    # progress marker allows a complete count to be emitted before the next redraw.
+    while chunk := os.read(descriptor, io.DEFAULT_BUFFER_SIZE):
+        log.write(chunk)
+        log.flush()
+        frames = re.split(rb"[\r\n]", pending + chunk)
+        pending = frames[-1]
+        for frame in frames:
+            match = PROGRESS.match(frame.decode("utf-8", errors="replace"))
+            if match is not None and match.groups() != previous:
+                previous = match.groups()
+                done, total = map(int, previous)
+                rate = done / (monotonic() - started)
+                print(f"Mutmut progress: {done}/{total} ({rate:.2f} mutants/s)", flush=True)
+
+
 def execute_engine(project: Path, domain: Domain, evidence: Path) -> None:
     executable = Path(sys.executable).with_name("mutmut")
     environment = engine_environment(project, domain) | {
         "NCI_SIP_MUTMUT_TEST_EVIDENCE": str(evidence / "failures"),
     }
-    with (evidence / "mutmut.log").open("w") as log:
-        subprocess.run(  # noqa: S603 - installed entry point, fixed args, owned working copy
-            [executable, "run", "--max-children", "2"],
+    command = [executable, "run", "--max-children", "2"]
+    with (
+        (evidence / "mutmut.log").open("wb") as log,
+        subprocess.Popen(  # noqa: S603 - installed entry point, fixed args, owned working copy
+            command,
             cwd=project,
             env=environment,
-            stdout=log,
+            stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            check=True,
-        )
+        ) as process,
+    ):
+        assert process.stdout is not None  # noqa: S101 - Popen was created with a stdout pipe.
+        try:
+            stream_engine(process.stdout.fileno(), log)
+        except BaseException:
+            process.kill()
+            raise
+        if status := process.wait():
+            raise subprocess.CalledProcessError(status, command)
 
 
 def furnish_source(project: Path, repo: Path, package: Path) -> None:
