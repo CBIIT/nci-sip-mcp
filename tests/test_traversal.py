@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 from fakes import FakeEVS, concept, release
@@ -851,33 +852,74 @@ class TraversalTest(unittest.TestCase):
             [concept("C1"), concept("C2", children=[child("C4")]), concept("C3"), concept("C4")]
         )
         client.hubs = frozenset({"C3"})
+        read = client.get_concepts_by_codes
+        tick = 0
 
-        result = walk(client, start_codes=["C1", "C2", "C3"], max_depth=1, edge_types=["child"])
+        def receive(codes, release, include):
+            nonlocal tick
+            result = read(codes, release, include)
+            tick += 1
+            return result
+
+        with (
+            patch.object(client, "get_concepts_by_codes", side_effect=receive),
+            patch("nci_sip_mcp.models.datetime") as clock,
+        ):
+            clock.now.side_effect = lambda _: datetime.fromisoformat(f"2026-10-01T00:00:{tick:02}Z")
+            result = walk(client, start_codes=["C1", "C2", "C3"], max_depth=1, edge_types=["child"])
 
         base = "https://evs.test/api/v1/concept/ncit_26.06e"
-        child_read = f"{base}?list=C2&include=minimal%2Cchildren"
+        child_read = (f"{base}?list=C2&include=minimal%2Cchildren", "2026-10-01T00:00:02Z")
         self.assertEqual(
-            {node.code: node.provenance.source_uri for node in result.nodes},
             {
-                "C1": f"{base}?list=C1&include=minimal%2Cchildren",
+                node.code: (node.provenance.source_uri, node.provenance.retrieved_at)
+                for node in result.nodes
+            },
+            {
+                "C1": (f"{base}?list=C1&include=minimal%2Cchildren", "2026-10-01T00:00:01Z"),
                 "C2": child_read,
-                "C3": f"{base}?list=C3&include=minimal",
+                "C3": (f"{base}?list=C3&include=minimal", "2026-10-01T00:00:03Z"),
                 "C4": child_read,
             },
         )
-        self.assertEqual([edge.provenance.source_uri for edge in result.edges], [child_read])
+        self.assertEqual(
+            [(edge.provenance.source_uri, edge.provenance.retrieved_at) for edge in result.edges],
+            [child_read],
+        )
 
     def test_descendant_edge_and_first_arrival_cite_the_level_limited_read(self):
-        result = walk(complete_graph(star()), max_depth=2, edge_types=["descendant"])
+        client = complete_graph(star())
+        read = client.get_descendants
+        timestamp = "2026-10-01T00:00:00Z"
+
+        def receive(code, max_level, release):
+            nonlocal timestamp
+            result = read(code, max_level, release)
+            timestamp = "2026-10-01T00:00:01Z"
+            return result
+
+        with (
+            patch.object(client, "get_descendants", side_effect=receive),
+            patch("nci_sip_mcp.models.datetime") as clock,
+        ):
+            clock.now.side_effect = lambda _: datetime.fromisoformat(timestamp)
+            result = walk(client, max_depth=2, edge_types=["descendant"])
 
         uri = "https://evs.test/api/v1/concept/ncit_26.06e/C1/descendants?maxLevel=2"
+        origin = (uri, "2026-10-01T00:00:01Z")
         self.assertEqual(
-            {edge.target_code: edge.provenance.source_uri for edge in result.edges},
-            {"C11": uri, "C21": uri},
+            {
+                edge.target_code: (edge.provenance.source_uri, edge.provenance.retrieved_at)
+                for edge in result.edges
+            },
+            {"C11": origin, "C21": origin},
         )
         self.assertEqual(
-            {node.code: node.provenance.source_uri for node in result.nodes[1:]},
-            {"C11": uri, "C21": uri},
+            {
+                node.code: (node.provenance.source_uri, node.provenance.retrieved_at)
+                for node in result.nodes[1:]
+            },
+            {"C11": origin, "C21": origin},
         )
 
     def test_outward_walks_fetch_fifty_concepts_per_request(self):
