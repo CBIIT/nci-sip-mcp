@@ -2,13 +2,17 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from scripts.validation import mutmut_run
+from scripts.validation.mutation_diff import git
 from scripts.validation.mutmut_run import engine_config, engine_environment
 from scripts.validation.mutmut_verdict import evidence_path
 
@@ -28,6 +32,8 @@ class MutmutRunTest(unittest.TestCase):
                         "only_mutate": ["src/pkg.py"],
                         "also_copy": ["repo"],
                         "use_git_change_detection": False,
+                        "process_isolation": "forkserver",
+                        "forkserver_warmup": "none",
                         "pytest_add_cli_args_test_selection": [
                             "repo/acceptance/tests/test_case.py::test_case"
                         ],
@@ -45,6 +51,85 @@ class MutmutRunTest(unittest.TestCase):
                 },
             },
         )
+
+    def test_acceptance_leg_imports_the_target_from_its_spec_and_fixture_layout(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        module = "acceptance/src/fixture_reader/__init__.py"
+        for name, content in (
+            ("spec/probe.txt", "spec\n"),
+            ("acceptance/fixtures/probe.txt", "fixture\n"),
+            (
+                module,
+                (
+                    "from pathlib import Path\n"
+                    "HERE = Path(__file__)\n"
+                    "def read():\n"
+                    "    spec = HERE.parents[3] / 'spec/probe.txt'\n"
+                    "    fixture = HERE.parents[2] / 'fixtures/probe.txt'\n"
+                    "    return spec.read_text() + fixture.read_text()\n"
+                ),
+            ),
+        ):
+            file = root / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(content)
+        git(root, "init", "-q")
+        git(root, "add", ".")
+        git(
+            root,
+            "-c",
+            "user.name=Test role",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "fixture",
+        )
+        head = git(root, "rev-parse", "HEAD").strip()
+        output = root / "evidence"
+        output.mkdir()
+        with (
+            patch.object(mutmut_run, "engine_inputs", return_value=({}, {"tests/t.py::test_x": 1})),
+            patch.object(mutmut_run, "execute_engine", self.check_acceptance_import),
+        ):
+            self.assertTrue(
+                mutmut_run.run_domain(
+                    root,
+                    head,
+                    Path("acceptance"),
+                    "unit",
+                    root,
+                    [{"file": module, "functions": ["read"]}],
+                    output,
+                )
+            )
+        self.assertEqual((output / "raw" / (module + ".meta")).read_text(), "{}")
+
+    def check_acceptance_import(self, project, domain, _evidence):
+        env = engine_environment(project, domain)
+        mutants = project / "mutants"
+        # Furnish the staged inputs at the third-party engine boundary, then import as its
+        # Python child does. The target marker distinguishes it from the unchanged peer copy.
+        for source in ("src", "repo"):
+            shutil.copytree(project / source, mutants / source, dirs_exist_ok=True)
+        target = mutants / "src/fixture_reader/__init__.py"
+        with target.open("a") as stream:
+            stream.write("TARGET = 'selected'\n")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from fixture_reader import TARGET, read; print(TARGET); print(read(), end='')",
+            ],
+            cwd=mutants,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "selected\nspec\nfixture\n")
+        target.with_suffix(".py.meta").write_text("{}")
 
     def test_both_target_and_peer_import_directories_exist_before_python_starts(self):
         with tempfile.TemporaryDirectory() as temporary:
