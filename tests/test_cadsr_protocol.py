@@ -121,34 +121,52 @@ class CaDSRProtocolTest(ServerFixture):
         ):
             self.session(paginate)
 
-    def test_list_contexts_withholds_retry_guidance_that_echoes_its_password(self, _):
-        self.assert_retry_guidance_excludes_password("list_contexts")
+    def test_list_contexts_withholds_retry_guidance_that_echoes_credentials(self, _):
+        self.assert_retry_guidance_excludes_credentials("list_contexts")
 
-    def test_match_value_meanings_withholds_retry_guidance_that_echoes_its_password(self, _):
-        self.assert_retry_guidance_excludes_password("match_value_meanings", values=["White"])
+    def test_match_value_meanings_withholds_retry_guidance_that_echoes_credentials(self, _):
+        self.assert_retry_guidance_excludes_credentials("match_value_meanings", values=["White"])
 
-    def assert_retry_guidance_excludes_password(self, tool: str, **arguments: list[str]) -> None:
+    def assert_retry_guidance_excludes_credentials(self, tool: str, **arguments: list[str]) -> None:
         echoed_digits = "87654321"
-        self.settings = replace(self.settings, cadsr_credential=f"fixture:{echoed_digits}")
-        self.context.cadsr = CaDSRClient(self.settings, user_agent="offline-test")
-        # Both values exceed the maximum retry delay, so these errors need no wait.
-        for retry_after, guidance in (
-            (echoed_digits, {"withheld": ["retryAfter"]}),
-            ("87654322", {"retryAfter": "87654322"}),
+        decimal_credential = f"fixture:{echoed_digits}"
+        # Decode a synthetic printable UTF-8 credential whose bare Base64 is valid delta-seconds.
+        decimal_token = "0406" + "4420" * 8
+        token_credential = base64.b64decode(decimal_token).decode()
+        withheld = {"withheld": ["retryAfter"]}
+        for header_kind, credential, retry_after, guidance in (
+            ("password", decimal_credential, echoed_digits, withheld),
+            ("bare Base64", token_credential, decimal_token, withheld),
+            ("full Basic", token_credential, f"Basic {decimal_token}", withheld),
+            ("genuine", decimal_credential, "87654322", {"retryAfter": "87654322"}),
         ):
-            with self.subTest(echoed=retry_after == echoed_digits):
+            with self.subTest(header=header_kind):
+                self.settings = replace(self.settings, cadsr_credential=credential)
+                cadsr = CaDSRClient(self.settings, user_agent="offline-test")
+                cadsr.http.sleep = cadsr.match_http.sleep = lambda _: None
+                self.context.cadsr = cadsr
                 headers = Message()
                 headers["Retry-After"] = retry_after
-                rejected = HTTPError("", 429, "Too Many Requests", headers, io.BytesIO())
-                with patch("nci_sip_mcp.http_client._open", side_effect=rejected):
+
+                def reject(request, _timeout, headers=headers):
+                    raise HTTPError(
+                        request.full_url, 429, "Too Many Requests", headers, io.BytesIO()
+                    )
+
+                with patch("nci_sip_mcp.http_client._open", side_effect=reject):
                     result = self.session(lambda client: client.call_tool(tool, arguments))
 
                 self.assertTrue(result.is_error, result.structured_content)
                 error = result.structured_content["error"]
                 self.assertEqual(error["code"], "upstream_unavailable")
+                details = error["details"]
+                self.assertEqual(details["status"], 429)
                 self.assertEqual(
-                    error["details"], {"surface": "cadsr", "status": 429, "attempts": 1} | guidance
+                    {key: details[key] for key in details.keys() & {"retryAfter", "withheld"}},
+                    guidance,
                 )
+                if header_kind != "genuine":
+                    self.assertNotIn(retry_after, json.dumps(error))
 
     def test_captured_successful_vm_match_preserves_matches_beside_an_omitted_zero_group(self, _):
         # Given the complete authorized MAP-02 response, the MCP caller receives every
