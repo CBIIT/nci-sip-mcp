@@ -28,13 +28,6 @@ class CiCostTest(unittest.TestCase):
                             "required": True,
                             "type": "string",
                         },
-                        "test_reasons": {
-                            "description": (
-                                "Human-reviewed mutation-test-reasons block for exact-value tests"
-                            ),
-                            "required": False,
-                            "type": "string",
-                        },
                         "mutmut_proof": {
                             "description": (
                                 "Run the bounded Mutmut adoption witnesses against "
@@ -112,9 +105,8 @@ class CiCostTest(unittest.TestCase):
                 },
                 "pr-title.yml": {"conventional": "ubuntu-24.04"},
                 "mutation-monitor.yml": {
-                    "catalogue": "ubuntu-24.04",
+                    "scope": "ubuntu-24.04",
                     "baseline": "ubuntu-24.04",
-                    "resolved": "ubuntu-24.04",
                     "mutation": "ubuntu-24.04",
                     "verdict": "ubuntu-24.04",
                 },
