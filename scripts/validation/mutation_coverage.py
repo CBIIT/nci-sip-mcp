@@ -8,10 +8,90 @@ import json
 import subprocess
 from pathlib import Path, PurePosixPath
 
-from scripts.validation.mutation_run import DOMAINS, context_tests, coverage_args, coverage_map
+from coverage import CoverageData
 
+DOMAINS = {
+    "unit": (".", "tests"),
+    "selftest": ("acceptance", "selftests"),
+    "fixture": ("acceptance", "tests"),
+}
 SHARDS = {"unit": 4, "selftest": 8, "fixture": 1}
 VERSION = 1
+
+
+def coverage_args(
+    scratch: Path,
+    work: Path,
+    baseline: bool,
+    env: dict[str, str],
+    *,
+    data_file: Path | None = None,
+) -> list[str]:
+    if not baseline:
+        return ["--no-cov"]
+    config = work / ".coveragerc"
+    env["COVERAGE_PROCESS_START"] = str(config)
+    sources = [str(scratch / name) for name in ("src", "scripts", "acceptance/src")]
+    # Children reread this file and resolve a relative data file against their own working
+    # directory; an absolute one keeps the data of children started elsewhere.
+    destination = f"data_file = {data_file}\n" if data_file else ""
+    config.write_text(
+        "[run]\nbranch = True\ncore = ctrace\npatch = subprocess\n"
+        "context = ${MUTATION_COVERAGE_CONTEXT-}\n"
+        + "source =\n    "
+        + "\n    ".join(sources)
+        + "\n"
+        + destination
+    )
+    return [
+        f"--cov-config={config}",
+        *(f"--cov={source}" for source in sources),
+        "--cov-context=test",
+        "--cov-fail-under=0",
+        "--cov-report=",
+    ]
+
+
+def coverage_map(data_file: Path, scratch: Path) -> dict[str, dict[int, list[str]]]:
+    if not data_file.exists():
+        raise ValueError(f"Missing baseline coverage: {data_file}")
+    data = CoverageData(basename=str(data_file))
+    data.read()
+    result = {}
+    for name in data.measured_files():
+        path = Path(name).resolve()
+        if path.is_relative_to(scratch):
+            result[path.relative_to(scratch).as_posix()] = data.contexts_by_lineno(name)
+    return result
+
+
+def context_tests(contexts: set[str]) -> list[str]:
+    tests = set()
+    for context in contexts:
+        if not context:
+            continue
+        node, _, phase = context.rpartition("|")
+        if "::" not in node or phase not in {"run", "setup", "teardown"}:
+            raise ValueError(f"Unrecognized coverage context: {context!r}")
+        if phase == "run":
+            tests.add(node)
+    # Import/setup/teardown alone have no call owner and retain the whole-domain fallback.
+    return sorted(tests)
+
+
+def line_contexts(
+    lines: dict, start: int, end: int, fallback: tuple[int, int] | None = None
+) -> set[str]:
+    contexts = {
+        context
+        for number, values in lines.items()
+        if start <= int(number) <= end
+        for context in values
+    }
+    # Default expressions can have no traceable line despite calls covering the body.
+    if not contexts and fallback is not None:
+        return line_contexts(lines, *fallback)
+    return contexts
 
 
 def git(root: Path, *arguments: str) -> bytes:

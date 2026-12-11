@@ -12,8 +12,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
-from scripts.validation.mutation_coverage import identity
-from scripts.validation.mutation_run import DOMAINS
+from scripts.validation.mutation_coverage import DOMAINS, identity
 from scripts.validation.mutation_source import Mutant
 from scripts.validation.mutation_test_scope import canonical_test, changed_tests
 from scripts.vocabulary import (

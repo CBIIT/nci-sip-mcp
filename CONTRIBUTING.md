@@ -146,6 +146,12 @@ to pass native coverage to Mutmut 3.10.0. Mutmut can activate a mutant in a test
 but its own stats miss ordinary subprocess hits. The bridge checks same-tree coverage and
 seeds the selected pytest roster in a fresh Mutmut directory. It uses the full selected fixture
 pool where a persistent server's startup context cannot identify the test making the call.
+The [coverage fragment producer](scripts/validation/mutation_coverage.py) owns the shared
+context parsing and fragment checks used by both the bridge and the native runner.
+`pdm run python -m scripts.validation.mutmut_scope --base <base> --head <head>` previews
+the cutover's committed function scope in `src` and `acceptance/src`. It checks old and new
+line ranges to retain deletion-only edits in surviving functions. A nested function is part
+of its outer owner; top-level functions and methods of top-level classes have their own entries.
 The stats compatibility test checks the installed writer and reader; review both when upgrading
 the pin. Coverage selects tests. Only running the mutant supplies a verdict.
 See [module contract checks](docs/mutation-contracts.md) for what the function catalogue omits.

@@ -18,9 +18,9 @@ from time import monotonic
 
 from scripts.operator_files import write_json
 from scripts.processes import exit_on_sigterm
+from scripts.validation.mutation_coverage import context_tests
 from scripts.validation.mutation_run import (
     baseline,
-    context_tests,
     environment,
     program,
     run_domain,
