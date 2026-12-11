@@ -48,6 +48,9 @@ def engine_config(domain: Domain, sources: list[str], nodes: list[str]) -> str:
                     "only_mutate": sources,
                     "also_copy": ["repo"],
                     "use_git_change_detection": False,
+                    # Collection imports must not carry a captured SDK stderr into execution.
+                    "process_isolation": "forkserver",
+                    "forkserver_warmup": "none",
                     "pytest_add_cli_args_test_selection": nodes,
                     "pytest_add_cli_args": [
                         "-n",
@@ -68,7 +71,8 @@ def engine_config(domain: Domain, sources: list[str], nodes: list[str]) -> str:
 def engine_environment(project: Path, domain: Domain) -> dict[str, str]:
     mutants = project / "mutants"
     repo = mutants / "repo"
-    paths = (mutants / "src", repo / "src", repo / "acceptance/src", repo)
+    peer_paths = (repo / "src", repo / "acceptance/src", repo)
+    paths = tuple(dict.fromkeys(((mutants / "src").resolve(), *peer_paths)))
     # Python caches missing PYTHONPATH entries before Mutmut copies in the tree.
     for path in paths:
         path.mkdir(parents=True, exist_ok=True)
@@ -131,6 +135,18 @@ def execute_engine(project: Path, domain: Domain, evidence: Path) -> None:
         )
 
 
+def furnish_source(project: Path, repo: Path, package: Path) -> None:
+    source = repo / package / "src"
+    shutil.copytree(source, project / "src")
+    if package == Path("acceptance"):
+        # Mutmut copies also_copy after source, so don't overlay its acceptance mutations.
+        shutil.rmtree(source)
+        # Keep src/ engine keys but import acceptance at its furnished checkout depth.
+        target = project / "mutants/repo/acceptance/src"
+        target.mkdir(parents=True)
+        (project / "mutants/src").symlink_to("repo/acceptance/src", target_is_directory=True)
+
+
 def run_domain(
     root: Path,
     head: str,
@@ -149,12 +165,12 @@ def run_domain(
         repo = project / "repo"
         git(root, "clone", "--quiet", "--shared", "--no-checkout", str(root), str(repo))
         git(repo, "checkout", "--quiet", "--detach", head)
-        shutil.copytree(repo / package / "src", project / "src")
         (project / "pyproject.toml").write_text(
             engine_config(domain, [path.as_posix() for path in sources], sorted(durations))
         )
         with chdir(project):
             write_stats(routes, durations)
+        furnish_source(project, repo, package)
         write_json(
             evidence / "clean-routes.json", {key: sorted(nodes) for key, nodes in routes.items()}
         )

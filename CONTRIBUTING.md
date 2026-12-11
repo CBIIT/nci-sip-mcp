@@ -99,6 +99,9 @@ to pass native coverage to Mutmut 3.10.0. Mutmut can activate a mutant in a test
 but its own stats miss ordinary subprocess hits. The bridge checks same-tree coverage and
 seeds the selected pytest roster in a fresh Mutmut directory. It uses the full selected fixture
 pool where a persistent server's startup context cannot identify the test making the call.
+Acceptance imports its mutated copy from the same relative checkout location as its committed
+specification and fixtures. Mutmut runs collection, statistics, clean and forced-failure checks
+in isolated processes; the mutant workers do not warm up by importing test modules under capture.
 The [coverage fragment producer](scripts/validation/mutation_coverage.py) owns the shared
 context parsing and fragment checks used by both the bridge and the native runner.
 Each clean baseline shard uploads its `.roster` timing map alongside its coverage JSON.
