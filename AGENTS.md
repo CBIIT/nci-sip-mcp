@@ -12,10 +12,10 @@ production standards and likely to become the production codebase: never as a pr
 as in production, and never by contract terms or documents outside the repository. It is a lean
 wrapper over EVS and caDSR (plus the NCIt index), never a shadow of them; a functional gap in
 an upstream system is reported to its team and stays visible here (see the first standard
-below). The caDSR credential is issued for staging only and its protected access is unverified
-(last recorded 401, #383; a 25 November collaborator MCP run returned staging CDE Match matches for three observations with credential identity unknown, #383 7176019142), so CDE Match and the lists-of-values API are tested against
-fixtures crafted from the published contracts; the data element API, vmMatch and
-Form API 2.0 are anonymous and may be tested live.
+below). The caDSR credential is issued for staging only. On 10 December the reactivated
+credential worked for a CDE Match call and the staging v1 context-names GET ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
+Automated tests use offline fixtures. The data element API, vmMatch and Form API 2.0 offer
+anonymous operations in production; live tests follow the access guidance in QUICKSTART.md.
 On 2 December 2026 a collaborator's MCP run recorded five staging CDE Match, five vmMatch
 and two Form API OK observations; its server version and credential identity are unknown,
 and it records no lists-of-values call ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).

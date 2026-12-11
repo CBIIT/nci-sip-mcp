@@ -665,7 +665,7 @@ def list_contexts(
     release = _pin(context, registryRelease)
     names = context.cadsr.list_contexts(registry_release=registryRelease)
     provenance = _provenance(
-        context, release, "/NCILovAPI/1.0/api/getContextNames", {"registryRelease": registryRelease}
+        context, release, context.cadsr.list_contexts_path, {"registryRelease": registryRelease}
     )
     rows = [{"name": name, "provenance": provenance} for name in names]
     select_cache_hint(resolution=False, unpinned=registryRelease is None)
