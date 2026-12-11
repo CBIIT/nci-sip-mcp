@@ -341,6 +341,10 @@ class BaseImageTest(unittest.TestCase):
 
     def test_published_base_stages_upgrade_install_and_clean_in_one_layer(self):
         root = Path(__file__).resolve().parents[1]
+        server = (root / "Dockerfile").read_text()
+        expat = re.search(r"'\(expat >= (\d+\.\d+\.\d+-\d+\.amzn2023\.\d+\.\d+)\)'", server)
+        self.assertIsNotNone(expat, "Dockerfile must require a minimum Amazon Linux expat version")
+        minimum = expat[1]
         for name, packages in (
             ("Dockerfile", "python3.14 libgomp"),
             ("container/Admin.Dockerfile", "python3.14 libgomp"),
@@ -359,6 +363,7 @@ class BaseImageTest(unittest.TestCase):
                     else [
                         (
                             f"RUN dnf -y upgrade --refresh && dnf -y install {packages} "
+                            f"'(expat >= {minimum})' "
                             "&& dnf clean all"
                         )
                     ]
