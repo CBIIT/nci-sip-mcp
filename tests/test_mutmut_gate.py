@@ -157,10 +157,19 @@ class MutmutGateTest(unittest.TestCase):
         return result.returncode, rows
 
     def test_aggregate_requires_a_complete_disjoint_raw_key_union(self):
-        self.evidence(core_domains=("unit",))
+        self.evidence(core_domains=("unit", "selftest"))
         key = TARGET + "1"
         original = self.location("core", "unit") / "raw" / (FILE + ".meta")
         original.write_text(json.dumps({"exit_code_by_key": {key: 1, OLD: None}}))
+        selftest = self.location("core", "selftest")
+        (selftest / "raw" / (FILE + ".meta")).write_text(
+            json.dumps(
+                {
+                    "exit_code_by_key": {key: 1, OLD: None},
+                }
+            )
+        )
+        self.assertion_evidence(selftest, {key: 1})
         published = self.publish_shards()
         self.assertEqual(self.gate(results=published)[1][0]["outcome"], "KILLED")
 
@@ -177,8 +186,11 @@ class MutmutGateTest(unittest.TestCase):
         for path in (first, second):
             path.write_text(json.dumps({"exit_code_by_key": {key: None, OLD: None}}))
         status, rows = self.gate(results=published)
-        self.assertEqual(status, 1)
-        self.assertEqual((rows[0]["key"], rows[0]["outcome"]), (key, "INFRA"))
+        self.assertEqual(status, 2)
+        self.assertEqual(
+            rows,
+            [{"outcome": "INFRA", "message": f"Missing mutation verdict across shards: {key}"}],
+        )
 
     def test_a_baseline_backed_call_exception_wins_and_retains_other_leg_failures(self):
         self.evidence()
