@@ -1,0 +1,77 @@
+"""The harness accepts only a private numeric publication from its owned adapter."""
+
+import os
+import runpy
+import shlex
+import sys
+from contextlib import closing
+from types import SimpleNamespace
+
+import pytest
+
+from conftest import SUITE
+
+
+@pytest.fixture
+def permission_fixture():
+    return runpy.run_path(str(SUITE / "test_permissions.py"))
+
+
+def published_child(tmp_path, content, mode=0o600):
+    child = tmp_path / "publish.py"
+    child.write_text(
+        "import os, signal\nfrom pathlib import Path\nfrom tempfile import NamedTemporaryFile\n"
+        f"Path({str(tmp_path / 'child.pid')!r}).write_text(str(os.getpid()))\n"
+        "endpoint = Path(os.environ['NCI_SIP_TEST_HTTP_ENDPOINT_FILE'])\n"
+        "with NamedTemporaryFile(mode='w', dir=endpoint.parent, delete=False) as output:\n"
+        f"    output.write({content!r})\n"
+        f"    os.fchmod(output.fileno(), {mode})\n"
+        "    temporary = Path(output.name)\n"
+        "temporary.replace(endpoint)\n"
+        "signal.pause()\n"
+    )
+    return SimpleNamespace(security_server=shlex.join([sys.executable, str(child)]))
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["", "0", "65536", "-1", "+80", "80\n", "80 ", " 80", "1.5", "٨٠", "http://other:80"],
+)
+def test_invalid_port_publication_is_rejected_before_any_http_request(
+    permission_fixture, tmp_path, monkeypatch, content
+):
+    """Given an invalid port record, no URL or HTTP request may be derived from it."""
+    requested = []
+
+    def forbidden_request(*args, **kwargs):
+        requested.append((args, kwargs))
+        raise AssertionError("HTTP requested before validating the adapter port record")
+
+    monkeypatch.setattr(permission_fixture["httpx2"], "get", forbidden_request)
+    target = published_child(tmp_path, content)
+    upstream = SimpleNamespace(url="http://127.0.0.1:9")
+    fixture = permission_fixture["secured_server"].__wrapped__(target, upstream, tmp_path)
+    with closing(fixture), pytest.raises(ValueError, match="invalid secured adapter port record"):
+        next(fixture)
+    assert requested == []
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "child.pid").read_text()), 0)
+
+
+def test_public_port_record_is_rejected_before_any_http_request(
+    permission_fixture, tmp_path, monkeypatch
+):
+    """A non-private publication is a contract failure even when the port is numeric."""
+    requested = []
+
+    def forbidden_request(*args, **kwargs):
+        requested.append((args, kwargs))
+        raise AssertionError("HTTP requested before validating port file permissions")
+
+    monkeypatch.setattr(permission_fixture["httpx2"], "get", forbidden_request)
+    target = published_child(tmp_path, "12345", mode=0o644)
+    upstream = SimpleNamespace(url="http://127.0.0.1:9")
+    fixture = permission_fixture["secured_server"].__wrapped__(target, upstream, tmp_path)
+    with closing(fixture), pytest.raises(ValueError, match="owner-only"):
+        next(fixture)
+    assert requested == []
