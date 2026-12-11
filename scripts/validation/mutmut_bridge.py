@@ -129,7 +129,14 @@ def pool_routes(
     return routes
 
 
-def load_pool(root: Path, domain: Domain, fragments: list[Path]) -> dict[str, LineContexts]:
+def domain_shards(domain: Domain) -> set[str]:
+    total = SHARDS[domain]
+    return {f"{index}/{total}" for index in range(1, total + 1)}
+
+
+def load_pool(
+    root: Path, domain: Domain, fragments: list[Path], *, named_shards: bool = False
+) -> dict[str, LineContexts]:
     expected = identity(root)
     seen = set()
     lines: dict[str, LineContexts] = {}
@@ -137,12 +144,48 @@ def load_pool(root: Path, domain: Domain, fragments: list[Path]) -> dict[str, Li
         fragment = read_fragment(path, expected)
         if fragment["domain"] != domain or fragment["shard"] in seen:
             raise ValueError(f"Unexpected or duplicate {domain} coverage fragment: {path}")
+        if named_shards and path.stem != f"{domain}-{fragment['shard'].replace('/', '-')}":
+            raise ValueError(f"Coverage artifact name does not match its shard: {path}")
         seen.add(fragment["shard"])
         merge(lines, fragment["mapping"])
-    total = SHARDS[domain]
-    if seen != {f"{index}/{total}" for index in range(1, total + 1)}:
+    if seen != domain_shards(domain):
         raise ValueError(f"Incomplete coverage shards for {domain}")
     return lines
+
+
+def read_roster(path: Path) -> dict[str, float]:
+    value = json.loads(path.read_text())
+    if not isinstance(value, dict):
+        raise ValueError(f"Invalid baseline timings: {path}")
+    durations: dict[str, float] = {}
+    for node, elapsed in value.items():
+        context_tests({f"{node}|run"})
+        if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+            raise ValueError(f"Invalid baseline duration for {node}: {path}")
+        durations[node] = elapsed
+    return durations
+
+
+def load_baseline(
+    root: Path, domain: Domain, directory: Path
+) -> tuple[dict[str, LineContexts], dict[str, float]]:
+    expected = {
+        directory / f"{domain}-{shard.replace('/', '-')}.{suffix}"
+        for shard in domain_shards(domain)
+        for suffix in ("json", "roster")
+    }
+    coverage = sorted(directory.glob(f"{domain}-*.json"))
+    rosters = sorted(directory.glob(f"{domain}-*.roster"))
+    if set(coverage) | set(rosters) != expected:
+        raise ValueError(f"Incomplete named baseline shards for {domain}")
+    mapping = load_pool(root, domain, coverage, named_shards=True)
+    durations: dict[str, float] = {}
+    for path in rosters:
+        shard = read_roster(path)
+        if durations.keys() & shard.keys():
+            raise ValueError(f"Duplicate baseline node in {path}")
+        durations.update(shard)
+    return mapping, durations
 
 
 def main() -> None:
@@ -152,17 +195,24 @@ def main() -> None:
     )
     parser.add_argument("--package", choices=(".", "acceptance"), required=True)
     parser.add_argument("--domain", choices=SHARDS, required=True)
-    parser.add_argument("--coverage", action="append", type=Path, required=True)
-    parser.add_argument(
-        "--durations", type=Path, required=True, help="Clean pytest node times, in JSON"
-    )
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--coverage", action="append", type=Path)
+    source.add_argument("--baseline-dir", type=Path)
+    parser.add_argument("--durations", type=Path, help="Clean pytest node times, in JSON")
     parser.add_argument(
         "--function", action="append", nargs=2, metavar=("FILE", "QUALNAME"), required=True
     )
     args = parser.parse_args()
     root = args.root.resolve()
-    durations = json.loads(args.durations.read_text())
-    mapping = load_pool(root, args.domain, args.coverage)
+    if args.baseline_dir is not None:
+        if args.durations is not None:
+            parser.error("--baseline-dir already supplies the baseline durations")
+        mapping, durations = load_baseline(root, args.domain, args.baseline_dir)
+    else:
+        if args.durations is None:
+            parser.error("--coverage requires --durations")
+        durations = read_roster(args.durations)
+        mapping = load_pool(root, args.domain, args.coverage)
     routes = pool_routes(
         root, Path(args.package), args.domain, mapping, args.function, set(durations)
     )

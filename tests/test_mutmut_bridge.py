@@ -236,6 +236,73 @@ class MutmutBridgeTest(TestCase):
             args.extend(("--coverage", str(path)))
         return args
 
+    def sharded_arguments(self):
+        args = self.bridge_arguments()
+        artifact_dir = Path("baseline")
+        artifact_dir.mkdir()
+        nodes = (FIRST, OUTSIDE_POOL, "tests/test_demo.py::test_extra", SECOND)
+        for shard, node in enumerate(nodes, start=1):
+            name = artifact_dir / f"unit-{shard}-4"
+            Path(f"unit-{shard}.json").rename(name.with_suffix(".json"))
+            name.with_suffix(".roster").write_text(json.dumps({node: shard / 4}))
+        durations = args.index("--durations")
+        coverage = args.index("--coverage")
+        return [
+            *args[:durations],
+            *args[durations + 2 : coverage],
+            "--baseline-dir",
+            str(artifact_dir),
+        ]
+
+    @patch("scripts.validation.mutmut_bridge.identity", return_value=TREE)
+    def test_bridge_joins_the_timings_and_coverage_of_every_named_baseline_shard(self, _):
+        with patch("sys.argv", self.sharded_arguments()):
+            main()
+
+        reset_state()
+        self.assertTrue(stats.load_stats())
+        self.assertEqual(state().tests_by_mangled_function_name, {FUNCTION: {FIRST, SECOND}})
+        self.assertEqual(
+            state().duration_by_test,
+            {
+                FIRST: 0.25,
+                OUTSIDE_POOL: 0.5,
+                "tests/test_demo.py::test_extra": 0.75,
+                SECOND: 1.0,
+            },
+        )
+
+    @patch("scripts.validation.mutmut_bridge.identity", return_value=TREE)
+    def test_bridge_refuses_missing_or_overlapping_shard_rosters(self, _):
+        args = self.sharded_arguments()
+        path = Path("baseline/unit-4-4.roster")
+        path.unlink()
+        with (
+            patch("sys.argv", args),
+            self.assertRaisesRegex(ValueError, "Incomplete named baseline shards"),
+        ):
+            main()
+        path.write_text(json.dumps({FIRST: 9.0}))
+        with patch("sys.argv", args), self.assertRaisesRegex(ValueError, "Duplicate baseline node"):
+            main()
+        self.assertFalse(Path("mutants/mutmut-stats.json").exists())
+
+    @patch("scripts.validation.mutmut_bridge.identity", return_value=TREE)
+    def test_bridge_refuses_coverage_paired_with_the_wrong_timing_shard(self, _):
+        args = self.sharded_arguments()
+        first = Path("baseline/unit-1-4.json")
+        last = Path("baseline/unit-4-4.json")
+        first_content, last_content = first.read_bytes(), last.read_bytes()
+        first.write_bytes(last_content)
+        last.write_bytes(first_content)
+
+        with (
+            patch("sys.argv", args),
+            self.assertRaisesRegex(ValueError, "does not match its shard"),
+        ):
+            main()
+        self.assertFalse(Path("mutants/mutmut-stats.json").exists())
+
     @patch("scripts.validation.mutation_coverage.identity", return_value=TREE)
     def test_cli_writes_readable_stats_from_all_coverage_shards(self, _):
         with Path("pyproject.toml").open("a") as config:
@@ -279,13 +346,13 @@ class MutmutBridgeTest(TestCase):
     @patch("scripts.validation.mutmut_bridge.identity", return_value=TREE)
     def test_cli_requires_explicit_domain_and_input_arguments(self, _):
         complete = self.bridge_arguments()
-        for option, values in (
-            ("--root", 1),
-            ("--package", 1),
-            ("--domain", 1),
-            ("--durations", 1),
-            ("--function", 2),
-            ("--coverage", None),
+        for option, values, diagnostic in (
+            ("--root", 1, "the following arguments are required: --root"),
+            ("--package", 1, "the following arguments are required: --package"),
+            ("--domain", 1, "the following arguments are required: --domain"),
+            ("--durations", 1, "--coverage requires --durations"),
+            ("--function", 2, "the following arguments are required: --function"),
+            ("--coverage", None, "one of the arguments --coverage --baseline-dir is required"),
         ):
             start = complete.index(option)
             rest = [] if values is None else complete[start + values + 1 :]
@@ -298,7 +365,5 @@ class MutmutBridgeTest(TestCase):
                 with self.assertRaises(SystemExit) as stopped:
                     main()
                 self.assertEqual(stopped.exception.code, 2)
-                self.assertTrue(
-                    error.getvalue().endswith(f"the following arguments are required: {option}\n")
-                )
+                self.assertTrue(error.getvalue().endswith(f"error: {diagnostic}\n"))
         self.assertFalse(Path("mutants/mutmut-stats.json").exists())
