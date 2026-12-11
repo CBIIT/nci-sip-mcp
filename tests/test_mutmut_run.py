@@ -32,6 +32,7 @@ class MutmutRunTest(unittest.TestCase):
             "import sys\n"
             f"print({progress!r}, end='', flush=True)\n"
             "sys.stdin.readline()\n"
+            "assert sys.argv[1:] == ['run', '--max-children', '2', 'demo.x_read__mutmut_*']\n"
             f"print({failure!r}, end='', file=sys.stderr)\n"
             "raise SystemExit(7)\n"
         )
@@ -42,7 +43,8 @@ class MutmutRunTest(unittest.TestCase):
             "from scripts.validation import mutmut_run\n"
             "mutmut_run.sys.executable = str(Path.cwd() / 'python')\n"
             "try:\n"
-            "    mutmut_run.execute_engine(Path.cwd(), 'unit', Path('evidence').resolve())\n"
+            "    mutmut_run.execute_engine(Path.cwd(), 'unit', Path('evidence').resolve(),\n"
+            "                              ['demo.x_read__mutmut_*'])\n"
             "except subprocess.CalledProcessError as error:\n"
             "    raise SystemExit(error.returncode) from None\n"
         )

@@ -109,11 +109,20 @@ def result_for(
     raise ValueError(f"Missing outcomes for {key}")
 
 
-def matching_keys(file: str, by_domain: dict[str, dict[str, Observed]]) -> list[str]:
+def matching_keys(
+    file: str, by_domain: dict[str, dict[str, Observed]], touched: set[str]
+) -> list[str]:
     keys = next(iter(by_domain.values())).keys()
     if any(exits.keys() != keys for exits in by_domain.values()):
         raise ValueError(f"Mutant catalogue differs across domains for {file}")
-    return sorted(keys)
+    # Mutmut generates the whole file's metadata before applying the function filters.
+    # Only an unexecuted key outside the touched scope can legitimately have no result.
+    return [
+        key
+        for key in sorted(keys)
+        if mutant_owner(key) in touched
+        or any(exits[key][0] is not None for exits in by_domain.values())
+    ]
 
 
 def file_results(package: Path, record: FileScope, raw: RawFiles) -> list[Result]:
@@ -122,7 +131,9 @@ def file_results(package: Path, record: FileScope, raw: RawFiles) -> list[Result
     if not raw:
         return [Result(file, key, {}, "NO_TESTS", True) for key in sorted(touched)]
     by_domain = {domain: files[file] for domain, files in raw.items()}
-    return [result_for(file, key, by_domain, touched) for key in matching_keys(file, by_domain)]
+    return [
+        result_for(file, key, by_domain, touched) for key in matching_keys(file, by_domain, touched)
+    ]
 
 
 def collect_packages(directory: Path, manifest: dict, selected: list[FileScope]) -> list[Result]:
@@ -143,7 +154,7 @@ def collect(directory: Path, root: Path, base: str, head: str) -> list[Result]:
     tree = identity(root)
     if scope["head"] != tree["sha"]:
         raise ValueError("The checkout must match the requested mutation head")
-    if scope["files"]:
+    if any(record["functions"] for record in scope["files"]):
         manifest = {**tree, "base": scope["base"], "version": MUTMUT_VERSION}
         return collect_packages(directory, manifest, scope["files"])
     if directory.exists() and any(directory.iterdir()):

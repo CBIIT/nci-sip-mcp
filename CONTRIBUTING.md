@@ -71,10 +71,10 @@ monitor `before` → `sha`; schedules recheck the latest commit; standalone disp
 `base_sha` and use the dispatched commit as head. Only main-push CI permits the parent
 `mutation` job's intentional skip; PR and branch-dispatch CI require success.
 
-Mutmut 3.10.0 runs functions in changed Python files under `src` and `acceptance/src`, against
+Mutmut 3.10.0 executes variants of touched functions under `src` and `acceptance/src`, against
 the unit, acceptance self-test and prepared-fixture domains. Scripts keep their coverage and
-static checks. `SURVIVED` and `NO_TESTS` block in touched functions; `TIMEOUT` blocks anywhere
-in a changed file. Older survivors go to their module's sweep issue. There is no per-test kill
+static checks. `SURVIVED` and `NO_TESTS` block in touched functions; any observed changed-file
+`TIMEOUT` blocks. Older survivors go to their module's sweep issue. There is no per-test kill
 requirement, and [exact-value contract tests](docs/mutation-contracts.md) protect module-level
 definitions that the function catalogue omits. The legacy native allowlist does not exempt Mutmut
 variants; any equivalence needs separate review tied to the exact mutation.
@@ -92,8 +92,8 @@ The raw exit and separate failure evidence remain in each leg's artifact; there 
 Engine steps publish live completed/total counts and the average rate since engine start.
 `mutmut.log` in the leg artifact retains the full engine output, including diagnostics.
 
-An empty production diff skips mutation. An opt-in proof dispatch still collects its baselines
-for the bounded witnesses. Do not run a second full catalogue locally; focused checks do not
+A diff with no touched production functions skips mutation. An opt-in proof dispatch still collects
+its baselines for the bounded witnesses. Do not run a second full catalogue locally; focused checks do not
 replace required PR mutation CI, unit tests, self-tests, the fixture ratchet or hooks.
 
 The Mutmut adoption proof (#908) uses [`mutmut_bridge.py`](scripts/validation/mutmut_bridge.py)
@@ -114,9 +114,10 @@ bridge's `--baseline-dir` input requires both files for every domain shard in th
 the cutover's committed function scope in `src` and `acceptance/src`. It checks old and new
 line ranges to retain deletion-only edits in surviving functions. A nested function is part
 of its outer owner; top-level functions and methods of top-level classes have their own entries.
-The cutover verdict reads raw Mutmut exits and reports timeouts separately. Timeouts in changed
-files block even outside a touched function. The runner uses Mutmut's baseline-relative timeout
-without an extra fixed per-mutant wall limit, and the verdict does not use Mutmut's score.
+The verdict reads raw Mutmut exits and reports timeouts separately. Whole-file catalogue entries
+outside touched functions are ignored only when they have no raw result. The runner uses Mutmut's
+baseline-relative timeout without an extra fixed per-mutant wall limit; the verdict does not use
+Mutmut's score.
 The stats compatibility test checks the installed writer and reader; review both when upgrading
 the pin. Coverage selects tests. Only running the mutant supplies a verdict.
 See [module contract checks](docs/mutation-contracts.md) for what the function catalogue omits.

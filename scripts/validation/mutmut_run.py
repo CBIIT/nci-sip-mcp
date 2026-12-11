@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
 import io
 import os
 import re
@@ -11,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from contextlib import chdir
+from glob import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -23,12 +23,13 @@ from scripts.validation.mutation_diff import git
 from scripts.validation.mutmut_bridge import (
     MUTMUT_VERSION,
     Domain,
+    function_key,
     load_baseline,
     package_source,
     pool_routes,
     write_stats,
 )
-from scripts.validation.mutmut_scope import FileScope, definitions, function_scope
+from scripts.validation.mutmut_scope import FileScope, function_scope
 
 PACKAGES = {"core": Path("."), "acceptance": Path("acceptance")}
 # Mutmut's terminal redraws start with a braille spinner and the catalogue count.
@@ -37,7 +38,11 @@ PROGRESS = re.compile(r"^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ([0-9]+)/([0-9]+)  �
 
 def files_in_package(files: list[FileScope], package: Path) -> list[FileScope]:
     source = package / "src"
-    return [record for record in files if Path(record["file"]).is_relative_to(source)]
+    return [
+        record
+        for record in files
+        if record["functions"] and Path(record["file"]).is_relative_to(source)
+    ]
 
 
 def test_root(domain: Domain) -> Path:
@@ -99,13 +104,8 @@ def engine_environment(project: Path, domain: Domain) -> dict[str, str]:
     return env
 
 
-def function_targets(root: Path, files: list[FileScope]) -> list[tuple[str, str]]:
-    targets = []
-    for record in files:
-        file = record["file"]
-        tree = ast.parse((root / file).read_bytes(), filename=file)
-        targets.extend((file, name) for name, _ in definitions(tree.body))
-    return targets
+def function_targets(files: list[FileScope]) -> list[tuple[str, str]]:
+    return [(record["file"], name) for record in files for name in record["functions"]]
 
 
 def engine_inputs(
@@ -115,9 +115,7 @@ def engine_inputs(
     bridge_prefix = "acceptance/" if package == Path(".") and domain != "unit" else ""
     prefix = f"{test_root(domain).as_posix()}/"
     renamed = {bridge_prefix + node: prefix + node for node in durations}
-    routes = pool_routes(
-        root, package, domain, mapping, function_targets(root, files), set(renamed)
-    )
+    routes = pool_routes(root, package, domain, mapping, function_targets(files), set(renamed))
     selected: set[str] = set().union(*routes.values())
     return (
         {key: set(map(renamed.__getitem__, tests)) for key, tests in routes.items()},
@@ -145,12 +143,12 @@ def stream_engine(descriptor: int, log: BinaryIO) -> None:
                 print(f"Mutmut progress: {done}/{total} ({rate:.2f} mutants/s)", flush=True)
 
 
-def execute_engine(project: Path, domain: Domain, evidence: Path) -> None:
+def execute_engine(project: Path, domain: Domain, evidence: Path, patterns: list[str]) -> None:
     executable = Path(sys.executable).with_name("mutmut")
     environment = engine_environment(project, domain) | {
         "NCI_SIP_MUTMUT_TEST_EVIDENCE": str(evidence / "failures"),
     }
-    command = [executable, "run", "--max-children", "2"]
+    command = [executable, "run", "--max-children", "2", *patterns]
     with (
         (evidence / "mutmut.log").open("wb") as log,
         subprocess.Popen(  # noqa: S603 - installed entry point, fixed args, owned working copy
@@ -210,7 +208,11 @@ def run_domain(
         write_json(
             evidence / "clean-routes.json", {key: sorted(nodes) for key, nodes in routes.items()}
         )
-        execute_engine(project, domain, evidence)
+        patterns = [
+            escape(function_key(file, package, name)) + "__mutmut_*"
+            for file, name in function_targets(files)
+        ]
+        execute_engine(project, domain, evidence, patterns)
         for record, source in zip(files, sources, strict=True):
             result = evidence / "raw" / (record["file"] + ".meta")
             result.parent.mkdir(parents=True, exist_ok=True)

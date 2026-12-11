@@ -235,6 +235,7 @@ class MutmutGateTest(unittest.TestCase):
         self.evidence(core_domains=("unit",))
         leg = self.location("core", "unit")
         meta = leg / "raw" / (FILE + ".meta")
+        key = TARGET + "1"
         for raw, outcome in (
             (3, "INFRA"),
             (None, "INFRA"),
@@ -245,7 +246,7 @@ class MutmutGateTest(unittest.TestCase):
             (255, "TIMEOUT"),
         ):
             with self.subTest(raw=raw):
-                meta.write_text(json.dumps({"exit_code_by_key": {OLD: raw}}))
+                meta.write_text(json.dumps({"exit_code_by_key": {key: raw}}))
                 self.assertEqual(
                     self.gate(),
                     (
@@ -253,7 +254,7 @@ class MutmutGateTest(unittest.TestCase):
                         [
                             {
                                 "file": FILE,
-                                "key": OLD,
+                                "key": key,
                                 "exits": {"unit": raw},
                                 "outcome": outcome,
                                 "blocking": True,
