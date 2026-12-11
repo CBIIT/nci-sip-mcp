@@ -141,6 +141,18 @@ Focused local tests or mutations can prove the sensitivity of a specific asserti
 replace required PR mutation CI. Unit tests, acceptance self-tests, fixture-ratchet checks and
 hooks remain required.
 
+The Mutmut adoption proof (#908) uses [`mutmut_bridge.py`](scripts/validation/mutmut_bridge.py)
+to pass native coverage to Mutmut 3.10.0. Mutmut can activate a mutant in a test's subprocess,
+but its own stats miss ordinary subprocess hits. The bridge checks same-tree coverage and
+seeds the selected pytest roster in a fresh Mutmut directory. It uses the full selected fixture
+pool where a persistent server's startup context cannot identify the test making the call.
+The stats compatibility test checks the installed writer and reader; review both when upgrading
+the pin. Coverage selects tests. Only running the mutant supplies a verdict.
+See [module contract checks](docs/mutation-contracts.md) for what the function catalogue omits.
+The optional `mutmut_proof=true` input on a CI branch dispatch checks the unit, self-test and
+prepared-fixture witnesses against that dispatch's native coverage fragments. Each matrix job
+retains the selected roster and raw pytest exits, so an internal pytest error cannot pass as a kill.
+
 CI's unit and harness jobs use ordinary worker/subprocess coverage from the tracked configurations;
 the prepared fixture keeps its report and ratchet without mutation-only coverage. These producers
 run no mutation probe, collect no per-test mutation contexts and export no mutation fragments.
@@ -915,6 +927,7 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
+| `ci/mutmut-proof` | ci/test checks the exact opt-in job and Mutmut stats format; the bounded proof runs by branch dispatch before merge using that run's native coverage, publishes nothing. |
 | `mutation-monitor/catalogue` | ci/mutation calls the same read-only preflight on pull requests and branch dispatches; only zero production mutants and zero changed tests skip execution. |
 | `mutation-monitor/baseline` | ci/mutation runs the same 4 unit, 8 self-test and 1 fixture baseline shards before merge, importing only complete same-run evidence. |
 | `mutation-monitor/resolved` | ci/mutation resolves the same catalogue from all 13 same-run baseline fragments before merge, without recomputing coverage. |

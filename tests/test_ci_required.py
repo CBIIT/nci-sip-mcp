@@ -192,8 +192,8 @@ class RequiredWorkflowTest(unittest.TestCase):
         self.assertIn("required", set(jobs), "CI must always report one aggregate required context")
         gate = jobs["required"]
         # Pages deployment and its scheduling twin need the aggregate itself, so neither can be
-        # one of its inputs. The read-only branch policy twin is a dispatch verification,
-        # not a publishing input; its workflow must still pass before clearance.
+        # one of its inputs. The branch policy twin and optional Mutmut proof verify their
+        # changes by dispatch; the ordinary PR and publishing aggregate does not run them.
         self.assertEqual(
             set(gate["needs"]),
             set(jobs)
@@ -202,9 +202,10 @@ class RequiredWorkflowTest(unittest.TestCase):
                 "pages-deploy",
                 "pages-deploy-schedule",
                 "advisory-policy",
+                "mutmut-proof",
             },
         )
-        self.assertEqual(len(gate["needs"]), len(jobs) - 4)
+        self.assertEqual(len(gate["needs"]), len(jobs) - 5)
         self.assertEqual(
             {key: value for key, value in gate.items() if key != "needs"},
             {

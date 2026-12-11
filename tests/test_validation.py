@@ -15,6 +15,26 @@ from ncit_index.embeddings import HashingEmbeddingProvider, create_embedding_pro
 
 
 class ValidationTest(unittest.TestCase):
+    def test_operator_refusals_list_the_exact_search_modes_and_traversal_choices(self):
+        cases = (
+            (lambda: validate_search("tumor", 1, "invalid"), "Search mode", "bm25, hybrid, vector"),
+            (
+                lambda: validate_traversal(["C1"], "invalid", 1, 10, 10, None),
+                "Traversal direction",
+                "both, in, out",
+            ),
+            (
+                lambda: validate_traversal(["C1"], "out", 1, 10, 10, ["invalid"]),
+                "Edge type",
+                "association, child, descendant, inverse_association, inverse_role, parent, role",
+            ),
+        )
+        for invoke, argument, allowed in cases:
+            with self.subTest(argument=argument):
+                with self.assertRaises(InputValidationError) as raised:
+                    invoke()
+                self.assertEqual(str(raised.exception), f"{argument} must be one of: {allowed}")
+
     def test_a_valid_choice_is_returned_without_changing_its_value(self):
         """Given allowed choices, when validated, then each exact value is returned."""
         choices = ("", "in", "out")

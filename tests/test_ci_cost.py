@@ -35,6 +35,15 @@ class CiCostTest(unittest.TestCase):
                             "required": False,
                             "type": "string",
                         },
+                        "mutmut_proof": {
+                            "description": (
+                                "Run the bounded Mutmut adoption witnesses against "
+                                "this run's native coverage"
+                            ),
+                            "required": False,
+                            "type": "boolean",
+                            "default": False,
+                        },
                     }
                 },
             },
@@ -72,6 +81,7 @@ class CiCostTest(unittest.TestCase):
                 "branch-cleanup.yml": {"cleanup": "ubuntu-24.04"},
                 "ci.yml": {
                     "mutation": None,
+                    "mutmut-proof": "ubuntu-24.04",
                     "advisory-policy": "ubuntu-24.04",
                     "required": "ubuntu-24.04",
                     "changes": "ubuntu-24.04",
