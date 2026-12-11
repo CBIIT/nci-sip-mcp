@@ -1,0 +1,184 @@
+"""The aggregate trusts complete raw evidence for the committed scope, not a score."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.validation.mutation_coverage import identity
+from scripts.validation.mutation_diff import git
+from scripts.validation.mutmut_bridge import MUTMUT_VERSION
+
+ROOT = Path(__file__).resolve().parents[1]
+FILE = "src/demo.py"
+TARGET = "demo.x_target__mutmut_"
+OLD = "demo.x_old__mutmut_1"
+
+
+class MutmutGateTest(unittest.TestCase):
+    def setUp(self):
+        scratch = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.repo = scratch / "source"
+        self.repo.mkdir()
+        git(self.repo, "init", "--quiet", "--initial-branch=main")
+        git(self.repo, "config", "user.name", "Test role")
+        git(self.repo, "config", "user.email", "test@example.invalid")
+        path = self.repo / FILE
+        path.parent.mkdir()
+        path.write_text("def target():\n    return 1\n\ndef old():\n    return 3\n")
+        git(self.repo, "add", "--all")
+        git(self.repo, "commit", "--quiet", "-m", "base")
+        self.base = git(self.repo, "rev-parse", "HEAD").strip()
+        path.write_text("def target():\n    return 2\n\ndef old():\n    return 3\n")
+        git(self.repo, "commit", "--quiet", "-am", "head")
+        self.tree = identity(self.repo)
+        self.results = scratch / "results"
+
+    def location(self, package, domain):
+        return self.results / f"mutmut-leg-{package}-{domain}"
+
+    def evidence(self, core_domains=("unit", "selftest", "fixture")):
+        data = {
+            "unit": {TARGET + "1": 1, TARGET + "2": 33, OLD: 1},
+            "selftest": {TARGET + "1": 0, TARGET + "2": 5, OLD: 0},
+            "fixture": {TARGET + "1": 33, TARGET + "2": 33, OLD: 36},
+        }
+        for package in ("core", "acceptance"):
+            for domain, exits in data.items():
+                path = self.location(package, domain)
+                path.mkdir(parents=True)
+                executed = package == "core" and domain in core_domains
+                (path / "manifest.json").write_text(
+                    json.dumps(
+                        {
+                            **self.tree,
+                            "base": self.base,
+                            "version": MUTMUT_VERSION,
+                            "package": package,
+                            "domain": domain,
+                            "executed": executed,
+                        }
+                    )
+                )
+                if executed:
+                    meta = path / "raw" / (FILE + ".meta")
+                    meta.parent.mkdir(parents=True)
+                    meta.write_text(json.dumps({"exit_code_by_key": exits}))
+
+    def gate(self):
+        result = subprocess.run(  # noqa: S603 - fixed CLI and ephemeral test evidence
+            [
+                sys.executable,
+                "-m",
+                "scripts.validation.mutmut_gate",
+                "--base",
+                self.base,
+                "--head",
+                self.tree["sha"],
+                "--results",
+                str(self.results),
+            ],
+            cwd=self.repo,
+            env=os.environ | {"PYTHONPATH": str(ROOT)},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.stderr, "")
+        return result.returncode, [json.loads(line) for line in result.stdout.splitlines()]
+
+    def test_domain_kill_resolves_survival_but_cannot_mask_changed_file_timeout(self):
+        self.evidence()
+        status, rows = self.gate()
+        self.assertEqual(
+            (status, rows),
+            (
+                1,
+                [
+                    {
+                        "file": FILE,
+                        "key": OLD,
+                        "exits": {"unit": 1, "selftest": 0, "fixture": 36},
+                        "outcome": "TIMEOUT",
+                        "blocking": True,
+                    },
+                    {
+                        "file": FILE,
+                        "key": TARGET + "1",
+                        "exits": {"unit": 1, "selftest": 0, "fixture": 33},
+                        "outcome": "KILLED",
+                        "blocking": False,
+                    },
+                    {
+                        "file": FILE,
+                        "key": TARGET + "2",
+                        "exits": {"unit": 33, "selftest": 5, "fixture": 33},
+                        "outcome": "NO_TESTS",
+                        "blocking": True,
+                    },
+                    {
+                        "outcome": "SUMMARY",
+                        "counts": {"TIMEOUT": 1, "KILLED": 1, "NO_TESTS": 1},
+                        "blocking": 2,
+                    },
+                ],
+            ),
+        )
+
+    def test_missing_domain_metadata_cannot_pass_even_when_the_other_domains_have_results(self):
+        self.evidence()
+        leg = self.location("core", "fixture")
+        (leg / "raw" / (FILE + ".meta")).unlink()
+        status, rows = self.gate()
+        self.assertEqual(status, 2)
+        self.assertEqual(
+            rows,
+            [
+                {
+                    "outcome": "INFRA",
+                    "message": f"Missing or extra mutation source metadata: {leg}",
+                }
+            ],
+        )
+
+    def test_mismatched_mutant_inventory_cannot_be_renamed_to_an_observed_kill(self):
+        self.evidence()
+        meta = self.location("core", "fixture") / "raw" / (FILE + ".meta")
+        meta.write_text(
+            json.dumps({"exit_code_by_key": {f"{TARGET}9": 1, f"{TARGET}2": 33, OLD: 36}})
+        )
+        self.assertEqual(
+            self.gate(),
+            (
+                2,
+                [
+                    {
+                        "outcome": "INFRA",
+                        "message": f"Mutant catalogue differs across domains for {FILE}",
+                    }
+                ],
+            ),
+        )
+
+    def test_touched_function_without_a_route_in_any_domain_is_untested(self):
+        self.evidence(core_domains=())
+        status, rows = self.gate()
+        self.assertEqual(
+            (status, rows),
+            (
+                1,
+                [
+                    {
+                        "file": FILE,
+                        "key": "demo.x_target",
+                        "exits": {},
+                        "outcome": "NO_TESTS",
+                        "blocking": True,
+                    },
+                    {"outcome": "SUMMARY", "counts": {"NO_TESTS": 1}, "blocking": 1},
+                ],
+            ),
+        )

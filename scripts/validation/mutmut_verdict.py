@@ -43,16 +43,22 @@ def blocks(outcome: Outcome, *, changed_file: bool, touched_function: bool) -> b
     return touched_function and outcome in ("SURVIVED", "NO_TESTS")
 
 
-def verdict_for(key: str, exit_code: int | None, changed_file: bool, touched: set[str]) -> Verdict:
+def mutant_owner(key: str) -> str:
     function, marker, variant = key.rpartition("__mutmut_")
     if not function or not marker or not variant.isascii() or not variant.isdecimal():
         raise ValueError(f"Invalid mutant key: {key}")
+    return function
+
+
+def verdict_for(key: str, exit_code: int | None, changed_file: bool, touched: set[str]) -> Verdict:
     outcome = outcome_of(exit_code)
     return Verdict(
         key=key,
         exit_code=exit_code,
         outcome=outcome,
-        blocking=blocks(outcome, changed_file=changed_file, touched_function=function in touched),
+        blocking=blocks(
+            outcome, changed_file=changed_file, touched_function=mutant_owner(key) in touched
+        ),
     )
 
 

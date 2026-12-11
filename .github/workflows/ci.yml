@@ -7,10 +7,6 @@ on:
         description: Full ancestor commit for acceptance regression comparison
         required: true
         type: string
-      test_reasons:
-        description: Human-reviewed mutation-test-reasons block for exact-value tests
-        required: false
-        type: string
       mutmut_proof:
         description: Run the bounded Mutmut adoption witnesses against this run's native coverage
         required: false
@@ -38,7 +34,7 @@ jobs:
     with:
       base_sha: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
       head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
-      test_reasons: ${{ inputs.test_reasons }}
+      proof_coverage: ${{ github.event_name == 'workflow_dispatch' && inputs.mutmut_proof }}
 
   mutmut-proof:
     name: Mutmut proof (${{ matrix.domain }})

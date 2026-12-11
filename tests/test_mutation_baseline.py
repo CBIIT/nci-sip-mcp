@@ -9,6 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pytest import ExitCode, TestReport
+from scripts.validation.mutation_baseline import Timings
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -72,3 +75,23 @@ class MutationBaselineTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("test_roster.py::test_failure", result.stdout)
         self.assertFalse(output.exists())
+
+    def test_seeded_duration_matches_mutmut_test_call_timing_basis(self):
+        scratch = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        output = scratch / "timings.roster"
+        listener = Timings(output)
+        node = "tests/test_fixture.py::test_value"
+        for phase, duration in (("setup", 9.0), ("call", 0.25), ("teardown", 8.0)):
+            listener.pytest_runtest_logreport(
+                TestReport(
+                    node,
+                    ("tests/test_fixture.py", 1, "test_value"),
+                    {},
+                    "passed",
+                    None,
+                    phase,
+                    duration=duration,
+                )
+            )
+        listener.pytest_sessionfinish(ExitCode.OK)
+        self.assertEqual(json.loads(output.read_text()), {node: 0.25})

@@ -106,6 +106,11 @@ def package_source(file: str, package: Path) -> Path:
     return path
 
 
+def function_key(file: str, package: Path, qualified_name: str) -> str:
+    owner, _, name = qualified_name.rpartition(".")
+    return get_mutant_name(package_source(file, package), make_mutant_key(name, owner))
+
+
 def pool_routes(
     root: Path,
     package: Path,
@@ -119,8 +124,7 @@ def pool_routes(
     coverage_nodes = {node.removeprefix(test_prefix) for node in pool}
     routes = {}
     for file, qualified_name in targets:
-        owner, _, name = qualified_name.rpartition(".")
-        key = get_mutant_name(package_source(file, package), make_mutant_key(name, owner))
+        key = function_key(file, package, qualified_name)
         bounds = function_bounds((root / file).read_bytes(), qualified_name)
         nodes = covered_nodes(
             mapping.get(file, {}), bounds, pool=coverage_nodes, fixture=domain == "fixture"

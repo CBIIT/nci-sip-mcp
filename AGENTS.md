@@ -91,7 +91,7 @@ pdm run pytest tests/test_handlers.py -k LookupTest
 pdm run lint                              # ruff check + basedpyright, the fast check
 pdm run fmt                               # ruff format
 pdm run pre-commit run --all-files        # every commit-stage hook, as the CI quality job runs them
-pdm run mutation-gate                    # focused sensitivity follow-up; full changed-site catalogue runs once in PR CI
+pdm run python -m scripts.validation.mutmut_scope --base origin/main --head HEAD  # committed function scope
 NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=required NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py' NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")' pdm run acceptance -n 4 --dist worksteal --report=fixture.json  # fixture mode, prepared as in CI
 pdm run acceptance-expected check acceptance/fixture.json    # the report against the expected outcomes
 pdm run acceptance-expected update acceptance/fixture.json   # rewrite the expected outcomes
@@ -244,11 +244,12 @@ No verification runs only after merge: provide a pull-request twin or an explici
    For a workflow change, dispatch it on the issue branch and require a green run before merge.
    Wait for all PR-triggered workflows to pass on the current head; the PR-CI mutation job is
    the gate and evidence. PR and branch-dispatch CI require its successful final verdict;
-   an empty catalogue succeeds only after all baseline and mutant jobs skip. Only main-push
-   CI permits the parent `mutation` job's intentional skip; the same reusable workflow runs
-   independently on main pushes and schedules as a monitoring twin. It reuses 4 unit, 8
-   self-test and 1 fixture baseline shards (four pytest workers each), followed by 32
-   fail-independent mutant shards (two candidate workers each; mutant pytest stays serial).
+   an empty scope skips mutation and skips the baselines unless the bounded dispatch proof needs
+   them. Only main-push CI permits the parent `mutation` job's intentional skip; the same reusable
+   workflow runs independently on main pushes and schedules as a monitoring twin. It reuses 4 unit,
+   8 self-test and 1 fixture baseline shards (four pytest workers each), followed by Mutmut jobs
+   for each of the two source roots and three pytest domains. Review raw exits, never Mutmut's
+   score. A changed-file timeout blocks and grants no kill credit.
    Do not run a second full campaign locally.
 
    The government sponsor approves changes; the NCI SIP MCP project coordinator relays that

@@ -25,7 +25,7 @@ class Timings:
             write_json(
                 self.output,
                 {
-                    node: sum(times.values())
+                    node: times["call"]
                     for node, times in self.phases.items()
                     if times.keys() == PHASES
                 },

@@ -40,7 +40,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run test` | The whole suite on available cores, with the coverage minimum |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
-| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); PR CI requires the full changed-site catalogue, also run by the standalone main mutation monitor |
+| `pdm run python -m scripts.validation.mutmut_scope --base <base> --head <head>` | Preview the mutation gate's changed files and touched functions |
 | `pdm run fmt` | Format with Ruff |
 | `pdm run lock` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
 | `pdm run github-setup` | Create missing workflow credential names with safe placeholders; never overwrite existing names |
@@ -64,82 +64,32 @@ a diagnosis of the underlying TLS failure.
 
 PR and branch-dispatch CI require the `mutation` job, which calls
 `.github/workflows/mutation-monitor.yml` for the explicit base/head diff and checks out that
-head in every producer. The catalogue command derives its existing merge-base scope; an
+head in every producer. The scope command compares the merge base to the head; an
 explicit base takes precedence over the event's `before` value. The same reusable workflow
 runs independently as a monitoring twin on main pushes and the weekly schedule. Main pushes
 monitor `before` → `sha`; schedules recheck the latest commit; standalone dispatches supply
 `base_sha` and use the dispatched commit as head. Only main-push CI permits the parent
 `mutation` job's intentional skip; PR and branch-dispatch CI require success.
 
-A catalogue-only preflight checks allowlist freshness and counts production mutants and changed
-tests without running coverage. Only zero production mutants **and** zero changed tests skip
-execution. Otherwise the same 13 baseline shards supply complete same-run coverage to a new
-resolved catalogue; coverage is never recomputed by the resolver or mutant jobs. The resolver
-unions production-change sites with sites exercised by changed tests before partitioning, freezes
-the exact tree identity, repository-relative changed-test identities and stable mutant keys,
-and exports the resolved count. A positive resolved count starts the same 32 fail-independent
-mutant jobs (`--shard 1/32` through `32/32`, each with `-n 2 --coverage-dir ...` and the existing
-300-minute timeout). A tests-only diff with zero resolved mutants still needs a per-test report;
-it is not `EMPTY` assurance.
+Mutmut 3.10.0 runs functions in changed Python files under `src` and `acceptance/src`, against
+the unit, acceptance self-test and prepared-fixture domains. Scripts keep their coverage and
+static checks. `SURVIVED` and `NO_TESTS` block in touched functions; `TIMEOUT` blocks anywhere
+in a changed file. Older survivors go to their module's sweep issue. There is no per-test kill
+requirement, and [exact-value contract tests](docs/mutation-contracts.md) protect module-level
+definitions that the function catalogue omits. The legacy native allowlist does not exempt Mutmut
+variants; any equivalence needs separate review tied to the exact mutation.
 
-Changed-test identities come from parsed test definitions and shared module/class setup in
-`tests/`, `acceptance/selftests/` and `acceptance/tests/`. Parametrized cases share one function
-identity; deleted tests are excluded. Isolated new explicit imports and simple bindings do not
-mark unchanged tests as changed. This is syntactic selection, not import-side-effect, dependency
-or dynamic namespace analysis; the complete baselines still check ambient compatibility.
+Each executed root/domain leg retains the raw Mutmut metadata and a manifest for its exact
+checkout. A domain without a routed test records that fact rather than launching an unrelated
+test. The final job requires every leg manifest, matches the mutant inventories across executed
+domains, and retains raw exits in `mutmut-verdict-<head-sha>`. A touched owner with no route in
+any domain is `NO_TESTS`. Exit `1` supplies kill evidence; exit `3` is infrastructure failure.
+An infrastructure failure or timeout stays visible and blocking even when another domain
+observes a kill. Missing, foreign, malformed or unexpectedly skipped evidence fails closed.
 
-The always-running final job downloads the frozen catalogue and all native result artifacts into
-separate per-artifact directories: same-named `mutation.jsonl` files must never overwrite one
-another. `pdm run python -m scripts.validation.mutation_test_report --base <base-sha>
---head <head-sha> --catalogue <catalogue.json> --results <artifact-directory>` recomputes changed
-tests from the trusted Git refs and rejects dropped or fabricated catalogue test identities.
-It also checks the current tree identity, every expected mutant key exactly once and restored
-sources, then emits `TEST_REPORT` for every changed test. Module-level statement keys retain the
-producer's empty `site` address. Named-owner sites and all other key fields must remain nonempty
-strings. It runs even when mutant jobs fail, provided the catalogue and coverage producers
-succeeded, and retains its JSONL
-on failure. Credit comes only from completed native failing calls with matching per-test evidence,
-not legacy first-owner records, coverage, `ALLOWLISTED` or
-`TIMEOUT`. In pre-merge required mode, a zero-kill test fails unless a reviewer explicitly supplies
-an exact-value configuration or documentation-consistency reason. Put one JSON block in the
-PR body (or optional `test_reasons` input for CI/monitor branch dispatch):
-
-```text
-<!-- mutation-test-reasons
-{"tests/foo.py::Class::test":"configuration: exact properties of the published workflow"}
--->
-```
-
-The other permitted prefix is `documentation-consistency:` followed by the protected contract.
-Malformed, duplicate or unrelated reasons are rejected; there are no automatic exemptions.
-These reasons do not alter the native mutation policy, allowlist or timeout classification.
-Editing a PR reason block does not refresh an existing run: reruns use the original event payload.
-Use a fresh push to refresh the PR's required checks. A fresh branch dispatch can supply updated
-`test_reasons` as supplementary evidence; it does not replace current-head PR checks.
-PR body edits do not trigger a full mutation campaign.
-
-PRs and all branch/manual dispatches use `MUTATION_REPORT_MODE=required` (the report CLI's default).
-Standalone main pushes and scheduled rechecks use `monitor`: after blank-body squash merge,
-they do not reapply the unavailable pre-merge PR reason requirement. A changed test with no
-completed native call kills and no reviewed reason then reports `status="unverified"`, not
-`passed` or `exempt`, and does not fail solely for that missing credit. This is a native-only
-post-merge monitor, not approval of the test. Both modes retain native outcome policy, including
-`SURVIVED` and `INFRA` failures, complete key/source/restoration validation, and every producer
-guard. Unknown report modes fail as `INFRA`; no reasons ledger or GitHub fetch is used.
-
-The final producer verdict requires preflight, baseline, resolver and report success, plus mutant
-success for positive resolved counts (skipped mutants for zero). True zero work requires skipped
-baseline, resolver, mutants and report before `EMPTY`; missing, malformed, failed, cancelled or
-unexpectedly skipped evidence fails closed. Summaries and unique artifacts expose survivors,
-missing tests, infrastructure errors, counts and timings. Wall time depends on catalogue size,
-selected tests and runner availability; timing evidence belongs in the PR, not a runtime promise.
-
-Do not run a second full catalogue locally. Fix survivors or record reviewed equivalence in the
-allowlist. Resolve `NO_TESTS` at the owning test interface or remove verified dead code; never
-allowlist it.
-Focused local tests or mutations can prove the sensitivity of a specific assertion; they do not
-replace required PR mutation CI. Unit tests, acceptance self-tests, fixture-ratchet checks and
-hooks remain required.
+An empty production diff skips mutation. An opt-in proof dispatch still collects its baselines
+for the bounded witnesses. Do not run a second full catalogue locally; focused checks do not
+replace required PR mutation CI, unit tests, self-tests, the fixture ratchet or hooks.
 
 The Mutmut adoption proof (#908) uses [`mutmut_bridge.py`](scripts/validation/mutmut_bridge.py)
 to pass native coverage to Mutmut 3.10.0. Mutmut can activate a mutant in a test's subprocess,
@@ -149,7 +99,8 @@ pool where a persistent server's startup context cannot identify the test making
 The [coverage fragment producer](scripts/validation/mutation_coverage.py) owns the shared
 context parsing and fragment checks used by both the bridge and the native runner.
 Each clean baseline shard uploads its `.roster` timing map alongside its coverage JSON.
-The roster keys are the complete, successful pytest node IDs, including parameter IDs. The
+The roster keys are the complete, successful pytest node IDs, including parameter IDs; the values
+are baseline test-call durations, matching Mutmut's timing basis. The
 bridge's `--baseline-dir` input requires both files for every domain shard in the same run.
 `pdm run python -m scripts.validation.mutmut_scope --base <base> --head <head>` previews
 the cutover's committed function scope in `src` and `acceptance/src`. It checks old and new
@@ -169,18 +120,25 @@ CI's unit and harness jobs use ordinary worker/subprocess coverage from the trac
 the prepared fixture keeps its report and ratchet without mutation-only coverage. These producers
 run no mutation probe, collect no per-test mutation contexts and export no mutation fragments.
 The reusable mutation workflow computes its own sharded baselines; it does not consume ordinary
-CI coverage. The command still accepts manually produced fragments through `--coverage-dir`
-for diagnostics.
-A missing, incomplete, malformed or mismatched import fails as `INFRA`, even for an empty
-catalogue; it never silently reruns a baseline.
+CI coverage. A missing, incomplete, malformed or mismatched import fails as `INFRA`; the bridge
+does not silently rerun a baseline to replace missing evidence.
 A fixture execution must exit zero to export a baseline, even if its ratchet expects failures.
 Collection/setup/teardown attribution retains the existing conservative selection rules.
 Fixture self-tests generate crafted documents and render register views during the owning
 test call, not at module import. Their direct document-contract checks catch wrong scenario
 keys before server execution; unrelated self-tests must not acquire collection-time ownership
 of every crafted scenario. This changes neither mutation classification nor timeout policy.
-A gate-level `INFRA` record (exit 2) names the exception `type` and, when it has one, its `filename`;
-the traceback goes to stderr.
+### Retained native diagnostics until #907
+
+`pdm run mutation-gate --paths <file>` remains available for diagnostics against historic
+native results. This command and its allowlist are outside the required Mutmut workflow.
+
+After the cutover passes on PR and main, #907 removes `mutation_gate`, `mutation_run`,
+`mutation_source`, `mutation_test_scope`, `mutation_test_report`, and the native allowlist,
+their tests and the local command. Before removing `mutation_probe`, move the baseline's
+child-context hooks and their tests to the retained producer. Keep `mutation_diff`,
+`mutation_baseline`, `mutation_coverage`, the Mutmut bridge and gate, the exact-value contracts
+and the current workflow tests. Keep non-mutation process contracts with their owning tests.
 Native pytest treats runner SIGTERM as an interruption and unwinds its fixtures before the
 snapshot is deleted. This lets SDK stdio fixtures reap their separate-session children;
 the runner's existing bounded TERM/KILL cleanup still applies. A cleanup failure remains
@@ -188,9 +146,9 @@ the runner's existing bounded TERM/KILL cleanup still applies. A cleanup failure
 
 For a focused local sensitivity run (for example with `--paths`), the command without
 `--coverage-dir` computes clean unit, harness self-test and prepared-fixture baselines itself
-on four xdist workers. The monitor reuses the existing unit 4/selftest 8/fixture 1 partitions,
-each on a separate runner with four xdist workers and a 30-minute job guard. Only successful
-shards export the existing same-tree fragments; the consumer downloads only this run's set.
+on four xdist workers. The Mutmut monitor keeps the unit 4/selftest 8/fixture 1 baseline partitions,
+each on a separate runner with four xdist workers and a 30-minute baseline-job guard. Only
+successful shards export their same-tree evidence.
 Failed/missing producer or download evidence refuses before mutation, never recomputing a
 whole-suite fallback. Individual mutant test runs remain serial. Any local baseline failure names its
 domain and fails the run. The shard summary's `baseline_domains` records freshly computed
@@ -524,6 +482,9 @@ Other CI gates are unchanged.
 
 ### Mutation gate
 
+The following describes the retained native diagnostic command and historic artifacts; the
+required CI gate uses the Mutmut verdict described above.
+
 A single selected owning call that passed the baseline is `KILLED` when it fails,
 with `kind: assertion` or `kind: error`. Multiple unittest subtest reports become one owning
 call record; mixed assertion and error subtest failures are `KILLED` with `kind: error`.
@@ -632,8 +593,8 @@ descendants require their actual parents, including workers owning separate-sess
 ordinary runners allow 10 seconds of TERM grace within 20 seconds total; the scheduler's
 `worker_cleanup=True` allows 21 seconds of grace within 31 seconds total so workers can finish
 nested cleanup. Inspection takes at most one second or the remaining cleanup time, whichever
-is smaller; polls and inspections never reset the deadline. `TIMEOUT` counts as killed by
-policy, not assertion-strength evidence; cleanup failures remain diagnostic failures.
+is smaller; polls and inspections never reset the deadline. The legacy native gate treated
+`TIMEOUT` as passing without assertion-strength evidence; cleanup failures remained diagnostic.
 
 Each scheduler run prints its unique `tmp/mutation-runs/run-*` directory under the selected
 root to stderr as soon as it exists. Inspect `mutations.json`, `scheduler.log` and
@@ -644,7 +605,7 @@ Missing results receive explicit `INFRA` rows; corrupt JSON remains byte-for-byt
 original file, with its synthesized row in `result-N.infra.json`. Corruption fails the command
 even after scheduler exit zero; file permission failures remain diagnostic. An incomplete row
 never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
-Each mutation shard uploads its JSON lines and any scheduler directory on success or failure as
+Each former native mutation shard uploaded its JSON lines and any scheduler directory as
 `mutation-results-<head-sha>-<zero-based-shard-index>` for 30 days. Use these artifacts to diagnose specific failures; they do
 not contain every runner phase. Its successful baseline fragments are separate one-day
 `mutation-coverage-<domain>-<shard>` artifacts, consumed only within that monitor run. The resolved
@@ -940,11 +901,10 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
 | `ci/mutmut-proof` | ci/test checks the exact opt-in job and Mutmut stats format; the bounded proof runs by branch dispatch before merge using that run's native coverage, publishes nothing. |
-| `mutation-monitor/catalogue` | ci/mutation calls the same read-only preflight on pull requests and branch dispatches; only zero production mutants and zero changed tests skip execution. |
+| `mutation-monitor/scope` | ci/mutation measures the same committed source scope on pull requests and branch dispatches, without executing tests. |
 | `mutation-monitor/baseline` | ci/mutation runs the same 4 unit, 8 self-test and 1 fixture baseline shards before merge, importing only complete same-run evidence. |
-| `mutation-monitor/resolved` | ci/mutation resolves the same catalogue from all 13 same-run baseline fragments before merge, without recomputing coverage. |
-| `mutation-monitor/mutation` | ci/mutation runs the same 32 fail-independent mutant shards before merge; standalone main and scheduled runs remain monitoring twins. |
-| `mutation-monitor/verdict` | ci/mutation requires the same per-test report and fail-closed producer verdict before merge; tests-only zero resolved mutants never certify EMPTY. |
+| `mutation-monitor/mutation` | ci/mutation runs the same two source roots against all three pytest domains before merge; each leg consumes its own same-run evidence. |
+| `mutation-monitor/verdict` | ci/mutation checks the same source identity, complete raw exit evidence, and function-level verdict before merge. |
 | `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
