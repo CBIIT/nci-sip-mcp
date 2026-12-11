@@ -43,7 +43,9 @@ BASELINE = """\
 set -euo pipefail
 pdm run python -m scripts.validation.mutation_coverage configure "$DOMAIN" --output "$RUNNER_TEMP/mutation-config"
 export COVERAGE_PROCESS_START="$RUNNER_TEMP/mutation-config/.coveragerc"
-arguments=(-p scripts.validation.mutation_probe -n 4 --dist worksteal --cov --cov-config="$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
+name="${DOMAIN}-${SHARD//\\//-}"
+roster="$RUNNER_TEMP/mutation-fragments/$name.roster"
+arguments=(-p scripts.validation.mutation_probe -p scripts.validation.mutation_baseline --mutmut-roster "$roster" -n 4 --dist worksteal --cov --cov-config="$COVERAGE_PROCESS_START" --cov-context=test --cov-fail-under=0 --cov-report= -x)
 case "$DOMAIN" in
   unit)
     data="$PWD/.coverage"
@@ -64,7 +66,10 @@ case "$DOMAIN" in
     ;;
   *) exit 2 ;;
 esac
-name="${DOMAIN}-${SHARD//\\//-}"
+if [[ ! -s "$roster" ]]; then
+  echo 'Missing clean Mutmut baseline roster' >&2
+  exit 2
+fi
 pdm run python -m scripts.validation.mutation_coverage export "$DOMAIN" --data "$data" --shard "$SHARD" --output "$RUNNER_TEMP/mutation-fragments/$name.json"
 echo "name=$name" >> "$GITHUB_OUTPUT"
 """
@@ -156,7 +161,10 @@ BASELINE_JOB = {
             "uses": "actions/upload-artifact@PIN",
             "with": {
                 "name": "mutation-coverage-${{ steps.baseline.outputs.name }}",
-                "path": "${{ runner.temp }}/mutation-fragments/*.json",
+                "path": (
+                    "${{ runner.temp }}/mutation-fragments/*.json\n"
+                    "${{ runner.temp }}/mutation-fragments/*.roster\n"
+                ),
                 "if-no-files-found": "error",
                 "retention-days": 1,
             },
@@ -1022,13 +1030,23 @@ class MutationMonitorTest(unittest.TestCase):
     esac
     return 0
   fi
+  if [[ "$PRODUCER_EXIT" == 0 && "$WRITE_ROSTER" == 1 ]]; then
+    while (( $# )); do
+      if [[ "$1" == --mutmut-roster ]]; then
+        mkdir -p "$(dirname "$2")"
+        printf '{}\\n' > "$2"
+        break
+      fi
+      shift
+    done
+  fi
   return "$PRODUCER_EXIT"
 };
 """
         for domain, shard in (("unit", "1/4"), ("selftest", "1/8"), ("fixture", "1/1")):
-            for exit_code in (0, 3):
+            for exit_code, roster, expected in ((0, 1, 0), (3, 1, 3), (0, 0, 2)):
                 with (
-                    self.subTest(domain=domain, exit_code=exit_code),
+                    self.subTest(domain=domain, exit_code=exit_code, roster=roster),
                     TemporaryDirectory() as directory,
                 ):
                     root = Path(directory)
@@ -1047,10 +1065,11 @@ class MutationMonitorTest(unittest.TestCase):
                             "DOMAIN": domain,
                             "SHARD": shard,
                             "PRODUCER_EXIT": str(exit_code),
+                            "WRITE_ROSTER": str(roster),
                         },
                     )
-                    self.assertEqual(result.returncode, exit_code, result.stderr)
-                    if exit_code:
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    if expected:
                         self.assertFalse((root / "exported").exists())
                         self.assertFalse(output.exists())
                     else:
