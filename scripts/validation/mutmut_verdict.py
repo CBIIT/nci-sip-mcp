@@ -2,29 +2,66 @@
 
 from __future__ import annotations
 
-import argparse
 import json
-from dataclasses import asdict, dataclass
+from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 type Outcome = Literal["KILLED", "SURVIVED", "NO_TESTS", "TIMEOUT", "INFRA"]
+type FailurePhase = Literal["collection", "setup", "call", "teardown"]
 
 # Raw Mutmut 3.10.0 timeout statuses, including the SIGXCPU representations.
 TIMEOUT_CODES = frozenset((-24, 24, 36, 152, 255))
 
 
-@dataclass(frozen=True, slots=True)
-class Verdict:
-    key: str
-    exit_code: int | None
-    outcome: Outcome
-    blocking: bool
+class Failure(TypedDict):
+    node: str
+    phase: FailurePhase
+    kind: str
 
 
-def outcome_of(exit_code: int | None) -> Outcome:
+def evidence_path(directory: Path, key: str) -> Path:
+    return directory / (sha256(key.encode()).hexdigest() + ".json")
+
+
+def is_call_assertion(row: object, clean: set[str], completed: list[object]) -> bool:
+    if not isinstance(row, dict) or row.keys() != {"node", "phase", "kind"}:
+        return False
+    node = row["node"]
+    return (
+        row["phase"] == "call"
+        and row["kind"] == "assertion"
+        and isinstance(node, str)
+        and node in clean
+        and node in completed
+    )
+
+
+def verified_failure(directory: Path, key: str, clean: set[str]) -> bool:
+    path = evidence_path(directory, key)
+    if not path.is_file():
+        return False
+    report = json.loads(path.read_text(), object_pairs_hook=unique_fields)
+    if not isinstance(report, dict) or report.get("key") != key:
+        return False
+    status = report.get("status")
+    if type(status) is not int or status != 1:
+        return False
+    return completed_assertions(report.get("failures"), report.get("completed"), clean)
+
+
+def completed_assertions(failures: object, completed: object, clean: set[str]) -> bool:
+    return (
+        isinstance(failures, list)
+        and bool(failures)
+        and isinstance(completed, list)
+        and all(is_call_assertion(row, clean, completed) for row in failures)
+    )
+
+
+def outcome_of(exit_code: int | None, *, verified: bool = False) -> Outcome:
     if exit_code == 1:
-        return "KILLED"
+        return "KILLED" if verified else "INFRA"
     if exit_code == 0:
         return "SURVIVED"
     if exit_code in (5, 33):
@@ -50,18 +87,6 @@ def mutant_owner(key: str) -> str:
     return function
 
 
-def verdict_for(key: str, exit_code: int | None, changed_file: bool, touched: set[str]) -> Verdict:
-    outcome = outcome_of(exit_code)
-    return Verdict(
-        key=key,
-        exit_code=exit_code,
-        outcome=outcome,
-        blocking=blocks(
-            outcome, changed_file=changed_file, touched_function=mutant_owner(key) in touched
-        ),
-    )
-
-
 def unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
@@ -81,27 +106,3 @@ def raw_exits(meta: Path) -> dict[str, int | None]:
             raise ValueError(f"Invalid raw exit code for {key}")
         result[key] = value
     return result
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("meta", type=Path, help="Raw Mutmut .meta file for one source file")
-    parser.add_argument("--changed-file", action="store_true")
-    parser.add_argument("--touched", action="append", default=[], metavar="FUNCTION_KEY")
-    args = parser.parse_args()
-    if args.touched and not args.changed_file:
-        parser.error("--touched requires --changed-file")
-    touched = set(args.touched)
-    try:
-        exits = raw_exits(args.meta)
-        verdicts = [
-            verdict_for(key, exits[key], args.changed_file, touched) for key in sorted(exits)
-        ]
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
-    print(json.dumps([asdict(row) for row in verdicts]))
-    return int(any(row.blocking for row in verdicts))
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

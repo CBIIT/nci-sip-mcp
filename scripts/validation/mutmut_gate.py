@@ -13,13 +13,22 @@ from scripts.validation.mutation_coverage import SHARDS, identity
 from scripts.validation.mutmut_bridge import MUTMUT_VERSION, function_key
 from scripts.validation.mutmut_run import PACKAGES, files_in_package
 from scripts.validation.mutmut_scope import FileScope, function_scope
-from scripts.validation.mutmut_verdict import Outcome, blocks, mutant_owner, outcome_of, raw_exits
+from scripts.validation.mutmut_verdict import (
+    Outcome,
+    blocks,
+    mutant_owner,
+    outcome_of,
+    raw_exits,
+    unique_fields,
+    verified_failure,
+)
 
 # Every raw exit remains in the report. An infrastructure error or timeout cannot be
 # hidden by a kill in a different domain. Otherwise a single observed kill is sufficient.
 PRECEDENCE: tuple[Outcome, ...] = ("INFRA", "TIMEOUT", "KILLED", "SURVIVED", "NO_TESTS")
 type Exits = dict[str, int | None]
-type RawFiles = dict[str, dict[str, Exits]]
+type Observed = tuple[int | None, Outcome]
+type RawFiles = dict[str, dict[str, dict[str, Observed]]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,18 +48,40 @@ def leg_executed(leg: Path, manifest: dict) -> bool:
     return executed
 
 
-def read_leg(leg: Path, manifest: dict, files: set[str]) -> dict[str, Exits] | None:
+def classify_evidence(leg: Path, paths: dict[str, Path]) -> dict[str, dict[str, Observed]]:
+    routes_path = leg / "clean-routes.json"
+    routes = (
+        json.loads(routes_path.read_text(), object_pairs_hook=unique_fields)
+        if routes_path.is_file()
+        else {}
+    )
+    if not isinstance(routes, dict):
+        raise ValueError(f"Invalid clean mutation routes: {routes_path}")
+    return {
+        name.removesuffix(".meta"): observed_exits(leg, path, routes)
+        for name, path in paths.items()
+    }
+
+
+def observed_exits(leg: Path, meta: Path, routes: dict) -> dict[str, Observed]:
+    results = {}
+    for key, code in raw_exits(meta).items():
+        nodes = routes.get(mutant_owner(key), [])
+        if not isinstance(nodes, list) or any(not isinstance(node, str) for node in nodes):
+            raise ValueError(f"Invalid clean mutation route: {key}")
+        verified = code == 1 and verified_failure(leg / "failures", key, set(nodes))
+        results[key] = (code, outcome_of(code, verified=verified))
+    return results
+
+
+def read_leg(leg: Path, manifest: dict, files: set[str]) -> dict[str, dict[str, Observed]] | None:
     executed = leg_executed(leg, manifest)
     raw = leg / "raw"
     paths = {path.relative_to(raw).as_posix(): path for path in raw.rglob("*.meta")}
     expected = {file + ".meta" for file in files} if executed else set()
     if paths.keys() != expected:
         raise ValueError(f"Missing or extra mutation source metadata: {leg}")
-    return (
-        {name.removesuffix(".meta"): raw_exits(path) for name, path in paths.items()}
-        if executed
-        else None
-    )
+    return classify_evidence(leg, paths) if executed else None
 
 
 def read_domains(directory: Path, manifest: dict, package: str, files: list[FileScope]) -> RawFiles:
@@ -64,9 +95,11 @@ def read_domains(directory: Path, manifest: dict, package: str, files: list[File
     return published
 
 
-def result_for(file: str, key: str, by_domain: dict[str, Exits], touched: set[str]) -> Result:
-    exits = {domain: values[key] for domain, values in by_domain.items()}
-    present = {outcome_of(code) for code in exits.values()}
+def result_for(
+    file: str, key: str, by_domain: dict[str, dict[str, Observed]], touched: set[str]
+) -> Result:
+    exits = {domain: values[key][0] for domain, values in by_domain.items()}
+    present = {values[key][1] for values in by_domain.values()}
     for outcome in PRECEDENCE:
         if outcome in present:
             blocking = blocks(
@@ -76,7 +109,7 @@ def result_for(file: str, key: str, by_domain: dict[str, Exits], touched: set[st
     raise ValueError(f"Missing outcomes for {key}")
 
 
-def matching_keys(file: str, by_domain: dict[str, Exits]) -> list[str]:
+def matching_keys(file: str, by_domain: dict[str, dict[str, Observed]]) -> list[str]:
     keys = next(iter(by_domain.values())).keys()
     if any(exits.keys() != keys for exits in by_domain.values()):
         raise ValueError(f"Mutant catalogue differs across domains for {file}")

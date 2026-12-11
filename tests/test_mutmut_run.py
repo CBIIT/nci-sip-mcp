@@ -1,5 +1,6 @@
 """The runner owns the test paths, prepared fixture environment and engine configuration."""
 
+import json
 import os
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from scripts.validation.mutmut_run import engine_config, engine_environment
+from scripts.validation.mutmut_verdict import evidence_path
 
 
 class MutmutRunTest(unittest.TestCase):
@@ -85,3 +87,74 @@ class MutmutRunTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("repo/test_checkout.py::test_cwd PASSED", result.stdout)
+
+    def test_pytest_evidence_distinguishes_completed_assertions_from_fixture_and_child_errors(self):
+        scratch = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        output = scratch / "evidence"
+        (scratch / "test_failure.py").write_text(
+            "import pytest\n"
+            "from httpx2 import ConnectError\n"
+            "@pytest.fixture\n"
+            "def broken():\n    raise AssertionError('fixture setup')\n"
+            "@pytest.fixture\n"
+            "def cleanup():\n    yield\n    raise RuntimeError('fixture teardown')\n"
+            "def test_assertion():\n    assert False\n"
+            "def test_connection():\n"
+            "    raise ExceptionGroup('child', [ConnectError('Connection refused')])\n"
+            "def test_wrapped():\n"
+            "    try:\n        raise ConnectError('Connection refused')\n"
+            "    except ConnectError as error:\n        raise AssertionError('child') from error\n"
+            "def test_setup(broken):\n    assert True\n"
+            "def test_teardown(cleanup):\n    assert False\n"
+        )
+        tooling = Path(__file__).resolve().parents[1]
+        cases = (
+            ("assertion", [{"phase": "call", "kind": "assertion"}], True),
+            ("connection", [{"phase": "call", "kind": "builtins.ExceptionGroup"}], True),
+            ("wrapped", [{"phase": "call", "kind": "builtins.AssertionError"}], True),
+            ("setup", [{"phase": "setup", "kind": "builtins.AssertionError"}], True),
+            (
+                "teardown",
+                [
+                    {"phase": "call", "kind": "assertion"},
+                    {"phase": "teardown", "kind": "builtins.RuntimeError"},
+                ],
+                False,
+            ),
+        )
+        for index, (name, failures, completed) in enumerate(cases, start=1):
+            with self.subTest(failure=name):
+                key = f"demo.x_read__mutmut_{index}"
+                node = f"test_failure.py::test_{name}"
+                result = subprocess.run(  # noqa: S603 - fixed pytest command and isolated local fixture
+                    [
+                        sys.executable,
+                        "-m",
+                        "pytest",
+                        "-q",
+                        "-p",
+                        "scripts.validation.mutmut_pytest",
+                        node,
+                    ],
+                    cwd=scratch,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=os.environ
+                    | {
+                        "PYTHONPATH": str(tooling),
+                        "PYTEST_ADDOPTS": "",
+                        "MUTANT_UNDER_TEST": key,
+                        "NCI_SIP_MUTMUT_TEST_EVIDENCE": str(output),
+                    },
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(
+                    json.loads(evidence_path(output, key).read_text()),
+                    {
+                        "key": key,
+                        "status": 1,
+                        "completed": [node] if completed else [],
+                        "failures": [row | {"node": node} for row in failures],
+                    },
+                )

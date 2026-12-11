@@ -11,11 +11,13 @@ from pathlib import Path
 from scripts.validation.mutation_coverage import identity
 from scripts.validation.mutation_diff import git
 from scripts.validation.mutmut_bridge import MUTMUT_VERSION
+from scripts.validation.mutmut_verdict import evidence_path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE = "src/demo.py"
 TARGET = "demo.x_target__mutmut_"
 OLD = "demo.x_old__mutmut_1"
+NODE = "repo/tests/test_demo.py::test_target"
 
 
 class MutmutGateTest(unittest.TestCase):
@@ -67,6 +69,30 @@ class MutmutGateTest(unittest.TestCase):
                     meta = path / "raw" / (FILE + ".meta")
                     meta.parent.mkdir(parents=True)
                     meta.write_text(json.dumps({"exit_code_by_key": exits}))
+                    self.assertion_evidence(path, exits)
+
+    def assertion_evidence(self, leg, exits):
+        (leg / "clean-routes.json").write_text(
+            json.dumps(
+                {
+                    "demo.x_target": [NODE],
+                    "demo.x_old": [NODE],
+                }
+            )
+        )
+        (leg / "failures").mkdir(exist_ok=True)
+        for key, code in exits.items():
+            if code == 1:
+                evidence_path(leg / "failures", key).write_text(
+                    json.dumps(
+                        {
+                            "key": key,
+                            "status": 1,
+                            "completed": [NODE],
+                            "failures": [{"node": NODE, "phase": "call", "kind": "assertion"}],
+                        }
+                    )
+                )
 
     def gate(self):
         result = subprocess.run(  # noqa: S603 - fixed CLI and ephemeral test evidence
@@ -134,20 +160,115 @@ class MutmutGateTest(unittest.TestCase):
         (leg / "raw" / (FILE + ".meta")).write_text(
             json.dumps({"exit_code_by_key": {TARGET + "1": 1}})
         )
-        rows = self.gate()
+        key = TARGET + "1"
+        self.assertion_evidence(leg, {key: 1})
+        evidence = evidence_path(leg / "failures", key)
+        report = json.loads(evidence.read_text())
+        report["failures"][0]["kind"] = "builtins.ExceptionGroup"
+        evidence.write_text(json.dumps(report))
+        expected = (
+            1,
+            [
+                {
+                    "file": FILE,
+                    "key": key,
+                    "exits": {"fixture": 1},
+                    "outcome": "INFRA",
+                    "blocking": True,
+                },
+                {"outcome": "SUMMARY", "counts": {"INFRA": 1}, "blocking": 1},
+            ],
+        )
+        self.assertEqual(self.gate(), expected)
+        evidence.unlink()
+        self.assertEqual(self.gate(), expected)
+
+    def test_assertion_from_a_node_not_routed_to_the_mutant_is_infrastructure(self):
+        self.evidence()
+        leg = self.location("core", "unit")
+        (leg / "clean-routes.json").write_text(
+            json.dumps({"demo.x_target": [], "demo.x_old": [NODE]})
+        )
+        status, rows = self.gate()
+        self.assertEqual(status, 1)
         self.assertEqual(
-            rows,
+            rows[1],
+            {
+                "file": FILE,
+                "key": TARGET + "1",
+                "exits": {"unit": 1, "selftest": 0, "fixture": 33},
+                "outcome": "INFRA",
+                "blocking": True,
+            },
+        )
+
+    def test_ambiguous_raw_and_timeout_exits_do_not_count_as_a_kill(self):
+        self.evidence(core_domains=("unit",))
+        leg = self.location("core", "unit")
+        meta = leg / "raw" / (FILE + ".meta")
+        for raw, outcome in (
+            (3, "INFRA"),
+            (None, "INFRA"),
+            (-24, "TIMEOUT"),
+            (24, "TIMEOUT"),
+            (36, "TIMEOUT"),
+            (152, "TIMEOUT"),
+            (255, "TIMEOUT"),
+        ):
+            with self.subTest(raw=raw):
+                meta.write_text(json.dumps({"exit_code_by_key": {OLD: raw}}))
+                self.assertEqual(
+                    self.gate(),
+                    (
+                        1,
+                        [
+                            {
+                                "file": FILE,
+                                "key": OLD,
+                                "exits": {"unit": raw},
+                                "outcome": outcome,
+                                "blocking": True,
+                            },
+                            {"outcome": "SUMMARY", "counts": {outcome: 1}, "blocking": 1},
+                        ],
+                    ),
+                )
+        meta.write_text(json.dumps({"exit_code_by_key": {OLD: True}}))
+        self.assertEqual(
+            self.gate(),
+            (
+                2,
+                [
+                    {"outcome": "INFRA", "message": f"Invalid raw exit code for {OLD}"},
+                ],
+            ),
+        )
+
+    def test_survivors_only_block_in_touched_functions(self):
+        self.evidence(core_domains=("unit",))
+        (self.location("core", "unit") / "raw" / (FILE + ".meta")).write_text(
+            json.dumps({"exit_code_by_key": {OLD: 0, TARGET + "1": 0}})
+        )
+        self.assertEqual(
+            self.gate(),
             (
                 1,
                 [
                     {
                         "file": FILE,
+                        "key": OLD,
+                        "exits": {"unit": 0},
+                        "outcome": "SURVIVED",
+                        "blocking": False,
+                    },
+                    {
+                        "file": FILE,
                         "key": TARGET + "1",
-                        "exits": {"fixture": 1},
-                        "outcome": "INFRA",
+                        "exits": {"unit": 0},
+                        "outcome": "SURVIVED",
                         "blocking": True,
                     },
-                    {"outcome": "SUMMARY", "counts": {"INFRA": 1}, "blocking": 1},
+                    {"outcome": "SUMMARY", "counts": {"SURVIVED": 2}, "blocking": 1},
                 ],
             ),
         )

@@ -117,11 +117,14 @@ def engine_inputs(
 
 def execute_engine(project: Path, domain: Domain, evidence: Path) -> None:
     executable = Path(sys.executable).with_name("mutmut")
+    environment = engine_environment(project, domain) | {
+        "NCI_SIP_MUTMUT_TEST_EVIDENCE": str(evidence / "failures"),
+    }
     with (evidence / "mutmut.log").open("w") as log:
         subprocess.run(  # noqa: S603 - installed entry point, fixed args, owned working copy
             [executable, "run", "--max-children", "2"],
             cwd=project,
-            env=engine_environment(project, domain),
+            env=environment,
             stdout=log,
             stderr=subprocess.STDOUT,
             check=True,
@@ -152,6 +155,9 @@ def run_domain(
         )
         with chdir(project):
             write_stats(routes, durations)
+        write_json(
+            evidence / "clean-routes.json", {key: sorted(nodes) for key, nodes in routes.items()}
+        )
         execute_engine(project, domain, evidence)
         for record, source in zip(files, sources, strict=True):
             result = evidence / "raw" / (record["file"] + ".meta")

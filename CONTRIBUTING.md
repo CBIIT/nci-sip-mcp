@@ -83,9 +83,12 @@ Each executed root/domain leg retains the raw Mutmut metadata and a manifest for
 checkout. A domain without a routed test records that fact rather than launching an unrelated
 test. The final job requires every leg manifest, matches the mutant inventories across executed
 domains, and retains raw exits in `mutmut-verdict-<head-sha>`. A touched owner with no route in
-any domain is `NO_TESTS`. Exit `1` supplies kill evidence; exit `3` is infrastructure failure.
-An infrastructure failure or timeout stays visible and blocking even when another domain
-observes a kill. Missing, foreign, malformed or unexpectedly skipped evidence fails closed.
+any domain is `NO_TESTS`. Exit `1` receives kill credit only when the matching mutant's pytest
+report records a failed test-call assertion, clean completion of that test's teardown, and a
+matching node routed from the clean baseline. Uncaught exceptions (including child transport
+errors), fixture or collection failures, missing call evidence, and exit `3` are infrastructure
+failures. A timeout or infrastructure failure blocks even when another domain observes a kill.
+The raw exit and separate failure evidence remain in each leg's artifact; there is no retry.
 
 An empty production diff skips mutation. An opt-in proof dispatch still collects its baselines
 for the bounded witnesses. Do not run a second full catalogue locally; focused checks do not
