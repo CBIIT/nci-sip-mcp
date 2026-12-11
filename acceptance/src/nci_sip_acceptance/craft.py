@@ -993,22 +993,26 @@ def _ode_match(element: dict[str, Any], score: float) -> dict[str, Any]:
 
 
 def cadsr_credentialed(recorded: Recorded) -> Documents:
-    """With caDSR credentials from configuration, the context list and CDE Match answer to
-    their contracts; without them, the API's refusals (recorded, 401) answer. Invented
-    content, as no credentials are available to record with: the context names are those
-    the recorded data elements carry, the match is 2200604."""
+    """The context list and CDE Match answer to their contracts with fixture credentials;
+    without credentials, they answer 401. The context names come from recorded data
+    elements and the crafted CDE match is 2200604."""
 
     authorized = {"Authorization": CADSR_AUTHORIZATION}
-    # getContextNames_GET_response: apiResponse and contextNames, an array of strings.
+    path = "/NCILovAPI/1.0/api/v1/context_names"
     contexts = {"apiResponse": {"type": "S"}, "contextNames": _contexts(recorded)}
     scenario = "scenarios/cadsr/credentialed"
     return {
         f"{scenario}/settings.json": {"NCI_SIP_CADSR_CREDENTIAL": CADSR_CREDENTIAL},
         f"{scenario}/context-names.json": crafted(
-            "OP-C13, A9.3: the context list to the lists-of-values contract, which refuses "
-            "an anonymous caller (401, recorded/cadsr/context-names-refused.json)",
-            _cadsr_json("/NCILovAPI/1.0/api/getContextNames", headers=authorized),
+            "OP-C13, A9.3: the credentialed v1 context list, with the staging response shape",
+            _cadsr_json(path, headers=authorized),
             response={"status": 200, "body": contexts},
+        ),
+        f"{scenario}/context-names-refused.json": crafted(
+            "OP-C13, A9.3: model access refusal on the v1 path; the recorded anonymous "
+            "401 was on the legacy path (recorded/cadsr/context-names-refused.json)",
+            _cadsr_json(path),
+            response={"status": 401, "body": {"message": "Unauthorized"}},
         ),
         **_cde_match_forms(
             f"{scenario}/cde-match",
