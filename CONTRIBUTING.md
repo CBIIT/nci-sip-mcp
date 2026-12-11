@@ -856,10 +856,12 @@ it creates missing
 names with `NCI_SIP_CONFIGURE_ME`, never overwrites an existing name, and never reads secret values.
 The live workflow treats the placeholder as absent and lists absent names in its summary.
 Existing names may still contain dummy values: setup cannot inspect them. Unreferenced existing
-secrets are not deleted or changed. The caDSR credential is no longer a workflow input; it
-has been issued for staging only; its protected access remains unverified
-([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383)). The 2 December collaborator results
-do not identify that credential ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
+secrets are not deleted or changed. The caDSR credential is issued for staging only and is no
+longer a workflow input. On 10 December 2026, the reactivated credential worked over the NIH VPN
+for MCP CDE Match (three matches) and a direct v1 context-names GET (54 names)
+([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). The 2 December
+collaborator results do not identify that credential
+([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
 Setup can create a placeholder only when a currently referenced secret name is missing.
 
 | Secret | Purpose | Workflow |

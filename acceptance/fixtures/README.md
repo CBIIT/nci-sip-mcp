@@ -129,15 +129,20 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   `cadsr/with-registry-release` crafts one.
 - **Failures inside HTTP 200.** An unknown data element and a refusal of the arguments come
   back as HTTP 200, with `apiResponse` saying so (X-15).
-- **Credentials.** The lists-of-values API and CDE Match refuse an anonymous caller (401,
-  recorded). History: the owner's decision of 3 October 2026 established that
+- **Credentials.** Anonymous requests to the legacy lists-of-values path and CDE Match returned
+  401 in the recordings. History: the owner's decision of 3 October 2026 established that
   `cadsr/credentialed` answers for a server that holds `NCI_SIP_CADSR_CREDENTIAL` with answers
-  crafted from the published contracts, recorded under `recorded/cadsr-contracts/`. Current status: the project now has a staging
-  credential, but protected access remains unverified after the 24 November 401s
-  ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516); direct HTTP, not an MCP acceptance run; earlier 23 November 401s: [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7114203427)), so those
-  fixtures remain crafted pending verification. On 25 November 2026 a collaborator's MCP run (unified stdio client; [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142)) recorded returned staging CDE Match matches for three observations, `MAP-07.match`, `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching operation succeeds. Whether that run held a credential, and which, is unknown, so it does not show that the earlier credential was restored, explain the 401s, or establish lists-of-values, contexts or AI Engine access. The unrelated-input CDE Match case still returns a malformed-match error (#639). The fixtures stay crafted. The data
-  elements and contexts in them are the recorded content's; what no recording can give (CDE
-  Match's scores, its rule, marked "Crafted") is invented. A self-test holds each answer to its
+  crafted from the published contracts, recorded under `recorded/cadsr-contracts/`.
+
+  On 10 December 2026, the reactivated staging-only credential worked over the NIH VPN:
+  MCP `match_data_elements` returned three matches, and a direct
+  `GET /rad/NCILovAPI/1.0/api/v1/context_names` returned 54 names
+  ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
+  The MCP `list_contexts` call still used the legacy route and returned 404.
+
+  The credentialed scenario remains contract-crafted and runs offline. Its data elements and
+  contexts come from recorded content; CDE Match's scores and rule (marked "Crafted") are
+  synthetic. A self-test holds each answer to its
   contract: its operation and base path, its answer's definition with no field the definition
   does not name, its request body, and the basic authentication the contract requires. Their
   content evidence is fixture-only. The current suite does not mark these content tests
@@ -146,11 +151,10 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   single issue-selected recordings follow the owner-approved exception above, while any
   protected recording still needs separate approval and remains outside the recorder's current grants.
 
-On 2 December 2026 a collaborator's MCP run recorded five staging CDE Match, five vmMatch
-and two Form API OK observations; its server version and credential identity are unknown,
-and no lists-of-values call is recorded
-([dated evidence](../../docs/upstream/collaborator-2026-12-02.md)). These observations do not
-replace the crafted protected-operation fixtures or establish this project's credential access.
+The [dated access history](../../docs/functional-status.md#functional-status) records the 23 and
+24 November 401s and the 25 November and 2 December collaborator runs. The collaborator runs
+did not identify the credential and are separate from the project's 10 December spot checks.
+The unrelated-input CDE Match case still returns a malformed-match error (#639).
 
 The Shared SI Service's behaviour is in the ordinary fixtures too:
 

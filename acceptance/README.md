@@ -102,9 +102,11 @@ The weekly **Acceptance (live)** configuration now selects existing EVS/protocol
 Its prepared fixture step selects the same files so the reports can be compared; PR CI retains
 the full fixture ratchet.
 caDSR, cross-domain and workflow test files are not selected; their fixture verdicts are not live
-evidence. Protocol resource cases for a held surface remain selected but report skipped,
-with the caDSR credential verification gap (#383) in the reason. The selected environment's
-origin controls the hold, so lifting it restores those cases automatically. The mixed content
+evidence. Protocol resource cases for a held surface remain selected and report skipped under
+the selected environment's live policy. The caDSR credential is staging-only: over the NIH VPN
+on 10 December 2026, MCP CDE Match and a direct v1 context-names GET succeeded
+([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). That spot check
+did not change the environment's origin controls. The mixed content
 gate calls every permitted surface; the current environment permits EVS and holds caDSR.
 Resource checks use the current live content pin, while fixture checks retain their recorded pin.
 The combined report counts live outcomes separately, and the live log lists skip reasons.
