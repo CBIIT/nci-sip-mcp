@@ -152,6 +152,9 @@ context parsing and fragment checks used by both the bridge and the native runne
 the cutover's committed function scope in `src` and `acceptance/src`. It checks old and new
 line ranges to retain deletion-only edits in surviving functions. A nested function is part
 of its outer owner; top-level functions and methods of top-level classes have their own entries.
+The cutover verdict reads raw Mutmut exits and reports timeouts separately. Timeouts in changed
+files block even outside a touched function. The runner uses Mutmut's baseline-relative timeout
+without an extra fixed per-mutant wall limit, and the verdict does not use Mutmut's score.
 The stats compatibility test checks the installed writer and reader; review both when upgrading
 the pin. Coverage selects tests. Only running the mutant supplies a verdict.
 See [module contract checks](docs/mutation-contracts.md) for what the function catalogue omits.
