@@ -129,7 +129,11 @@ class HierarchyPagingTest(ServerFixture):
         self.assertEqual(
             [node["code"] for page in (first, second) for node in page["nodes"]], children
         )
-        self.assertTrue(first["nodes"][0]["provenance"]["sourceUri"].endswith("/B%2FC%3F"))
+        self.assertEqual(
+            [page["nodes"][0]["provenance"]["sourceUri"] for page in (first, second)],
+            ["https://evs.test/api/v1/concept/other_26.06e?list=A%2FB&include=minimal%2Cchildren"]
+            * 2,
+        )
 
     def test_replay_exhaustion_is_not_a_last_page(self):
         first = self.page()
