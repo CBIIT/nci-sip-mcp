@@ -91,7 +91,7 @@ def read_leg(leg: Path, manifest: dict, files: set[str]) -> dict[str, dict[str, 
 
 def read_domains(directory: Path, manifest: dict, package: str, files: list[FileScope]) -> RawFiles:
     published: RawFiles = {}
-    expected = {record["file"] for record in files}
+    expected = {record["file"]: function_owners(PACKAGES[package], record) for record in files}
     for domain in SHARDS:
         identity_fields = manifest | {"package": package, "domain": domain}
         found = read_shards(directory, identity_fields, package, domain, expected)
@@ -101,27 +101,44 @@ def read_domains(directory: Path, manifest: dict, package: str, files: list[File
 
 
 def read_shards(
-    directory: Path, manifest: dict, package: str, domain: str, files: set[str]
+    directory: Path, manifest: dict, package: str, domain: str, owners: dict[str, set[str]]
 ) -> dict[str, dict[str, Observed]] | None:
     indices = shard_indices(package, domain)
     reports = [
         read_leg(
-            directory / artifact_name(package, domain, shard), manifest | {"shard": shard}, files
+            directory / artifact_name(package, domain, shard),
+            manifest | {"shard": shard},
+            set(owners),
         )
         for shard in indices
     ]
-    return merge_shard_reports(reports, files, f"{package}/{domain}")
+    return merge_shard_reports(reports, owners, f"{package}/{domain}")
 
 
 def merge_shard_reports(
-    reports: list[dict[str, dict[str, Observed]] | None], files: set[str], leg: str
+    reports: list[dict[str, dict[str, Observed]] | None], owners: dict[str, set[str]], leg: str
 ) -> dict[str, dict[str, Observed]] | None:
     executed = [report for report in reports if report is not None]
     if not executed:
         return None
     if len(executed) != len(reports):
         raise ValueError(f"Inconsistent execution across mutation shards: {leg}")
-    return {file: union_shards(file, [report[file] for report in executed]) for file in files}
+    return {
+        file: complete_union(file, [report[file] for report in executed], touched)
+        for file, touched in owners.items()
+    }
+
+
+def complete_union(
+    file: str, reports: list[dict[str, Observed]], touched: set[str]
+) -> dict[str, Observed]:
+    if len(reports) == 1:
+        return reports[0]
+    rows = union_shards(file, reports)
+    for key, (code, _) in rows.items():
+        if code is None and mutant_owner(key) in touched:
+            raise ValueError(f"Missing mutation verdict across shards: {key}")
+    return rows
 
 
 def union_shards(file: str, reports: list[dict[str, Observed]]) -> dict[str, Observed]:
@@ -136,7 +153,7 @@ def union_shards(file: str, reports: list[dict[str, Observed]]) -> dict[str, Obs
             if key in observed:
                 raise ValueError(f"Duplicate mutation verdict across shards: {key}")
             observed[key] = result
-    # Keep unmatched catalogue entries so a missing result in a touched function is INFRA.
+    # Keep the whole catalogue for cross-domain identity checks.
     return catalogue | observed
 
 
@@ -172,13 +189,17 @@ def matching_keys(
 
 def file_results(package: Path, record: FileScope, raw: RawFiles) -> list[Result]:
     file = record["file"]
-    touched = {function_key(file, package, function) for function in record["functions"]}
+    touched = function_owners(package, record)
     if not raw:
         return [Result(file, key, {}, {}, "NO_TESTS", True) for key in sorted(touched)]
     by_domain = {domain: files[file] for domain, files in raw.items()}
     return [
         result_for(file, key, by_domain, touched) for key in matching_keys(file, by_domain, touched)
     ]
+
+
+def function_owners(package: Path, record: FileScope) -> set[str]:
+    return {function_key(record["file"], package, name) for name in record["functions"]}
 
 
 def require_shards(directory: Path) -> None:

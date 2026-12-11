@@ -292,9 +292,11 @@ class MutmutGateTest(unittest.TestCase):
         self.assertEqual(self.gate(), expected)
 
     def test_only_untouched_unexecuted_catalogue_keys_are_omitted(self):
-        self.evidence(core_domains=("unit",))
+        self.evidence(core_domains=("selftest",))
         key = TARGET + "1"
-        meta = self.location("core", "unit") / "raw" / (FILE + ".meta")
+        leg = self.location("core", "selftest")
+        self.assertion_evidence(leg, {key: 1})
+        meta = leg / "raw" / (FILE + ".meta")
         for raw, outcome in ((1, "KILLED"), (None, "INFRA")):
             with self.subTest(raw=raw):
                 meta.write_text(json.dumps({"exit_code_by_key": {OLD: None, key: raw}}))
@@ -307,7 +309,7 @@ class MutmutGateTest(unittest.TestCase):
                             {
                                 "file": FILE,
                                 "key": key,
-                                "exits": {"unit": raw},
+                                "exits": {"selftest": raw},
                                 "outcome": outcome,
                                 "blocking": blocking,
                             },
@@ -375,8 +377,8 @@ class MutmutGateTest(unittest.TestCase):
         )
 
     def test_ambiguous_raw_and_timeout_exits_do_not_count_as_a_kill(self):
-        self.evidence(core_domains=("unit",))
-        leg = self.location("core", "unit")
+        self.evidence(core_domains=("selftest",))
+        leg = self.location("core", "selftest")
         meta = leg / "raw" / (FILE + ".meta")
         key = TARGET + "1"
         for raw, outcome in (
@@ -398,7 +400,7 @@ class MutmutGateTest(unittest.TestCase):
                             {
                                 "file": FILE,
                                 "key": key,
-                                "exits": {"unit": raw},
+                                "exits": {"selftest": raw},
                                 "outcome": outcome,
                                 "blocking": True,
                             },
