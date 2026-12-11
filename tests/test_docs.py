@@ -929,8 +929,11 @@ class DocumentationTest(unittest.TestCase):
             "NIH VPN",
             "run policy",
             "Acceptance(live) stays disabled",
-            "last recorded 401 on 2026-12-05",
-            "cause is not inferred",
+            "the staging v1 context-names endpoint with the reactivated credential.",
+            (
+                "`/NCILovAPI/1.0/api/v1/context_names` on staging "
+                "and keeps the legacy path for production."
+            ),
         ):
             with self.subTest(statement=statement):
                 self.assertIn(statement, text)

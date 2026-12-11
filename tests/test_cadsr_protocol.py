@@ -11,10 +11,13 @@ import re
 import sys
 from contextlib import redirect_stdout
 from copy import deepcopy
+from dataclasses import replace
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import yaml
 from pydantic import TypeAdapter
@@ -30,6 +33,7 @@ from fakes import (
     vm_row,
 )
 from nci_sip_mcp import results
+from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.cli import build_parser, main
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.registry import invoke
@@ -39,6 +43,61 @@ from test_server import ServerFixture
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRProtocolTest(ServerFixture):
+    def test_list_contexts_uses_the_configured_origins_route_in_the_call_and_provenance(self, _):
+        recording = Path(__file__).parent / "fixtures/cadsr/staging-context-names-2026-12-10.json"
+        cases = (
+            ("https://cadsrapi-stage.cancer.gov/rad", "/v1/context_names", recording.read_bytes()),
+            ("https://cadsrapi.cancer.gov/rad", "/getContextNames", b'{"contextNames":["TEST"]}'),
+        )
+        for base_url, route, payload in cases:
+            with self.subTest(origin=base_url):
+                self.settings = replace(self.settings, cadsr_base_url=base_url)
+                self.context.cadsr = CaDSRClient(self.settings, user_agent="offline-test")
+                expected_uri = f"{base_url}/NCILovAPI/1.0/api{route}"
+
+                def replay(request, _timeout, expected_uri=expected_uri, payload=payload):
+                    if request.get_method() == "GET" and request.full_url == expected_uri:
+                        return FakeResponse(payload, {"Content-Type": "application/json"})
+                    raise HTTPError(request.full_url, 404, "Not Found", Message(), io.BytesIO())
+
+                with patch("nci_sip_mcp.http_client._open", side_effect=replay):
+                    result = self.session(lambda client: client.call_tool("list_contexts", {}))
+
+                self.assertFalse(result.is_error, result.structured_content)
+                contexts = result.structured_content["contexts"]
+                self.assertEqual(
+                    [(row["name"], row["provenance"]["sourceUri"]) for row in contexts],
+                    [(name, expected_uri) for name in json.loads(payload)["contextNames"]],
+                )
+
+    def test_list_contexts_resumes_a_cursor_issued_before_the_route_change(self, _):
+        # A v1 cursor issued at 6360405 after Alpha, from the ordered list Alpha, Beta.
+        previous_cursor = (
+            "eyJ2IjoxLCJvZmZzZXQiOjEsImFyZ3VtZW50c0hhc2giOiIyMjgwOGEwYmRhOTZiNDYyN2VjYTdmZWZlODY0Zj"
+            "BlNzYyNWQxMWIzYTViM2NkZDAwOTdmN2IzNTAzMmVlYWYxIiwiZmluZ2VycHJpbnQiOiI2NThlNjg1ZDU3YjVm"
+            "YTA0ZmQ1ZGE4ODJkZWQ2NjFlZGE0MTNjMzMyYjlhMDdkMThjMTZmZTQ4NDZiNzhkNjljIn0="
+        )
+        with patch.object(self.context.cadsr, "list_contexts", return_value=["Alpha", "Beta"]):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "list_contexts", {"limit": 1, "cursor": previous_cursor}
+                )
+            )
+
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual([row["name"] for row in result.structured_content["contexts"]], ["Beta"])
+        self.assertNotIn("nextCursor", result.structured_content)
+
+    def test_list_contexts_reports_an_unavailable_upstream_for_a_top_level_array(self, _):
+        response = FakeResponse(b'["contextNames"]', {"Content-Type": "application/json"})
+        with patch("nci_sip_mcp.http_client._open", return_value=response):
+            result = self.session(lambda client: client.call_tool("list_contexts", {}))
+
+        self.assertTrue(result.is_error, result.structured_content)
+        self.assertIsInstance(result.structured_content, dict, result.content)
+        self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+        self.assertNotIn("contexts", result.structured_content)
+
     def test_captured_successful_vm_match_preserves_matches_beside_an_omitted_zero_group(self, _):
         # Given the complete authorized MAP-02 response, the MCP caller receives every
         # actual match; Martian's explicit string-zero omission is not a platform error.

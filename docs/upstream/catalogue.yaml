@@ -291,13 +291,13 @@ entries:
     platform: C-6; OP-M01; OP-C13
     requirements: [match_data_elements-1, list_contexts-1, harmonize_data_dictionary-1]
     tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says", "tests/test_cadsr.py::test_the_contexts_are_the_registry_s_context_names", "tests/test_workflow.py::test_each_column_is_matched_once_and_the_unmatched_are_listed"]
-    evidence: [acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json, acceptance/fixtures/recorded/cadsr/context-names-refused.json, acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json, docs/evidence/phase-5/benchmark-live.json, docs/upstream/collaborator-2026-12-02.md]
+    evidence: [acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json, acceptance/fixtures/recorded/cadsr/context-names-refused.json, acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json, docs/evidence/phase-5/benchmark-live.json, docs/upstream/collaborator-2026-12-02.md, tests/fixtures/cadsr/staging-context-names-2026-12-10.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966334217
     observation: >-
       Anonymous calls are recorded 401. A credential has been issued for caDSR staging only;
       protected staging attempts were recorded as 401 on 24 November 2026
       (https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516; direct HTTP,
-      not an MCP acceptance run), cause not inferred, and access is unverified.
+      not an MCP acceptance run); the cause was not inferred.
       On 25 November 2026 a collaborator's MCP run (unified stdio client;
       [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142))
       recorded returned staging CDE Match matches for three observations, `MAP-07.match`,
@@ -311,6 +311,12 @@ entries:
       credential identity are unknown, and it records no lists-of-values call.
       The issued credential's separate 5 December direct-HTTP request still returned 401
       ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7432534180)).
+      On 10 December 2026 the reactivated staging credential returned 200 for MCP CDE
+      Match (three matches) and direct GET `/rad/NCILovAPI/1.0/api/v1/context_names`
+      (54 names). Both the legacy `getContextNames` path and `v1/getContextNames`
+      returned 404. [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)
+      records the exact calls. The sanitized recording drives an offline MCP test;
+      the production changeover date is unconfirmed.
       The unrelated-input CDE Match case still returns a malformed-match error (#639).
       Credentialed fixture answers follow published contracts and are crafted. Live matching
       and harmonization measurements returned upstream errors.
@@ -321,8 +327,8 @@ entries:
       authorized operation access or parity with Match 2.0.
     reproduction: Repeat the recorded anonymous requests; after access is provided, re-record with an environment-supplied credential and never write its value to evidence.
     expected: Restore or verify authorized access for this project's staging credential, or provide a documented public tier, with a stable access policy.
-    impact: The issued credential and contexts or lists-of-values access remain unverified. Matching and dictionary harmonization have limited live collaborator evidence from 25 November and 2 December, not proof of every matching input or environment.
-    workaround: Automated fixture answers stay crafted and labelled fixture-only, tested against the published contracts. The 25 November and 2 December observations are labelled separately as limited live collaborator evidence. Preserve live errors, without fabricating a formal acceptance exception.
+    impact: The issued credential worked for the two recorded staging operations on 10 December; this does not establish access to other lists of values, matching inputs or production.
+    workaround: Route staging context requests to `/NCILovAPI/1.0/api/v1/context_names` and keep the legacy path for production until its cutover is confirmed. Offline fixtures and the dated live observations are separate evidence.
     acceptance: Authorized requests return real identities, scores/rules and contexts that pass the same assertions; unauthorized requests fail explicitly and credentials reach only the intended origin.
 
   - id: cadsr-match-wire

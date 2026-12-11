@@ -601,7 +601,7 @@ class StagingHintTest(unittest.TestCase):
         self.assertIn("did not resolve; " + HINT, error["message"])
         self.assertEqual(
             error["message"],
-            "CADSR request failed for /NCILovAPI/1.0/api/getContextNames: transport failure. "
+            "CADSR request failed for /NCILovAPI/1.0/api/v1/context_names: transport failure. "
             "The host name did not resolve; " + HINT + ". Retry later.",
         )
 
