@@ -70,6 +70,34 @@ class CaDSRProtocolTest(ServerFixture):
                     [(name, expected_uri) for name in json.loads(payload)["contextNames"]],
                 )
 
+    def test_list_contexts_resumes_a_cursor_issued_before_the_route_change(self, _):
+        # A v1 cursor issued at 6360405 after Alpha, from the ordered list Alpha, Beta.
+        previous_cursor = (
+            "eyJ2IjoxLCJvZmZzZXQiOjEsImFyZ3VtZW50c0hhc2giOiIyMjgwOGEwYmRhOTZiNDYyN2VjYTdmZWZlODY0Zj"
+            "BlNzYyNWQxMWIzYTViM2NkZDAwOTdmN2IzNTAzMmVlYWYxIiwiZmluZ2VycHJpbnQiOiI2NThlNjg1ZDU3YjVm"
+            "YTA0ZmQ1ZGE4ODJkZWQ2NjFlZGE0MTNjMzMyYjlhMDdkMThjMTZmZTQ4NDZiNzhkNjljIn0="
+        )
+        with patch.object(self.context.cadsr, "list_contexts", return_value=["Alpha", "Beta"]):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "list_contexts", {"limit": 1, "cursor": previous_cursor}
+                )
+            )
+
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual([row["name"] for row in result.structured_content["contexts"]], ["Beta"])
+        self.assertNotIn("nextCursor", result.structured_content)
+
+    def test_list_contexts_reports_an_unavailable_upstream_for_a_top_level_array(self, _):
+        response = FakeResponse(b'["contextNames"]', {"Content-Type": "application/json"})
+        with patch("nci_sip_mcp.http_client._open", return_value=response):
+            result = self.session(lambda client: client.call_tool("list_contexts", {}))
+
+        self.assertTrue(result.is_error, result.structured_content)
+        self.assertIsInstance(result.structured_content, dict, result.content)
+        self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+        self.assertNotIn("contexts", result.structured_content)
+
     def test_captured_successful_vm_match_preserves_matches_beside_an_omitted_zero_group(self, _):
         # Given the complete authorized MAP-02 response, the MCP caller receives every
         # actual match; Martian's explicit string-zero omission is not a platform error.
