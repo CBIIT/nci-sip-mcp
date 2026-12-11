@@ -183,6 +183,35 @@ class MutmutGateTest(unittest.TestCase):
         evidence.unlink()
         self.assertEqual(self.gate(), expected)
 
+    def test_only_untouched_unexecuted_catalogue_keys_are_omitted(self):
+        self.evidence(core_domains=("unit",))
+        key = TARGET + "1"
+        meta = self.location("core", "unit") / "raw" / (FILE + ".meta")
+        for raw, outcome in ((1, "KILLED"), (None, "INFRA")):
+            with self.subTest(raw=raw):
+                meta.write_text(json.dumps({"exit_code_by_key": {OLD: None, key: raw}}))
+                blocking = raw is None
+                self.assertEqual(
+                    self.gate(),
+                    (
+                        int(blocking),
+                        [
+                            {
+                                "file": FILE,
+                                "key": key,
+                                "exits": {"unit": raw},
+                                "outcome": outcome,
+                                "blocking": blocking,
+                            },
+                            {
+                                "outcome": "SUMMARY",
+                                "counts": {outcome: 1},
+                                "blocking": int(blocking),
+                            },
+                        ],
+                    ),
+                )
+
     def test_assertion_from_a_node_not_routed_to_the_mutant_is_infrastructure(self):
         self.evidence()
         leg = self.location("core", "unit")

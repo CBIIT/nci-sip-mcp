@@ -151,7 +151,7 @@ class MutmutRunTest(unittest.TestCase):
             )
         self.assertEqual((output / "raw" / (module + ".meta")).read_text(), "{}")
 
-    def check_acceptance_import(self, project, domain, _evidence):
+    def check_acceptance_import(self, project, domain, _evidence, patterns=()):
         env = engine_environment(project, domain)
         mutants = project / "mutants"
         # Furnish the staged inputs at the third-party engine boundary, then import as its
@@ -175,6 +175,7 @@ class MutmutRunTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "selected\nspec\nfixture\n")
+        self.assertEqual(patterns, ["fixture_reader.x_read__mutmut_*"])
         target.with_suffix(".py.meta").write_text("{}")
 
     def test_both_target_and_peer_import_directories_exist_before_python_starts(self):

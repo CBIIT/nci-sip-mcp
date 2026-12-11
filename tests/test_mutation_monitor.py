@@ -44,7 +44,7 @@ COVERAGE_DOWNLOAD = {
 SCOPE = """\
 set -euo pipefail
 pdm run python -m scripts.validation.mutmut_scope --base "$BASE_SHA" --head "$HEAD_SHA" | tee "$RUNNER_TEMP/mutation-scope.json"
-count="$(jq -er '.files | select(type == "array") | length' "$RUNNER_TEMP/mutation-scope.json")"
+count="$(jq -er '.files | select(type == "array") | map(select(.functions | length > 0)) | length' "$RUNNER_TEMP/mutation-scope.json")"
 echo "files=$count" >> "$GITHUB_OUTPUT"
 """
 BASELINE = """\
