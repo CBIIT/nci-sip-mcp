@@ -249,7 +249,8 @@ No verification runs only after merge: provide a pull-request twin or an explici
    workflow runs independently on main pushes and schedules as a monitoring twin. It reuses 4 unit,
    8 self-test and 1 fixture baseline shards (four pytest workers each), followed by Mutmut jobs
    for each of the two source roots and three pytest domains. Review raw exits, never Mutmut's
-   score. A changed-file timeout blocks and grants no kill credit.
+   score. A timeout grants no kill credit and blocks a touched function unless another leg
+   supplies a valid kill. Retain the timeout and its evidence in the leg's report.
    Do not run a second full campaign locally.
 
    The government sponsor approves changes; the NCI SIP MCP project coordinator relays that

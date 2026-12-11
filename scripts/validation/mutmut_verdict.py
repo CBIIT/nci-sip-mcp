@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, TypeGuard, get_args
 
 type Outcome = Literal["KILLED", "SURVIVED", "NO_TESTS", "TIMEOUT", "INFRA"]
 type FailurePhase = Literal["collection", "setup", "call", "teardown"]
+type FailureCategory = Literal["exception", "timeout", "connection", "unknown"]
+type FailureOutcome = Literal["KILLED", "TIMEOUT", "INFRA"]
 
 # Raw Mutmut 3.10.0 timeout statuses, including the SIGXCPU representations.
 TIMEOUT_CODES = frozenset((-24, 24, 36, 152, 255))
@@ -18,66 +20,84 @@ class Failure(TypedDict):
     node: str
     phase: FailurePhase
     kind: str
+    category: FailureCategory
 
 
 def evidence_path(directory: Path, key: str) -> Path:
     return directory / (sha256(key.encode()).hexdigest() + ".json")
 
 
-def is_call_assertion(row: object, clean: set[str], completed: list[object]) -> bool:
-    if not isinstance(row, dict) or row.keys() != {"node", "phase", "kind"}:
-        return False
-    node = row["node"]
+def is_failure(row: object) -> TypeGuard[Failure]:
     return (
-        row["phase"] == "call"
-        and row["kind"] == "assertion"
-        and isinstance(node, str)
-        and node in clean
-        and node in completed
+        isinstance(row, dict)
+        and row.keys() == {"node", "phase", "kind", "category"}
+        and isinstance(row["node"], str)
+        and isinstance(row["kind"], str)
+        and row["phase"] in get_args(FailurePhase.__value__)
+        and row["category"] in get_args(FailureCategory.__value__)
     )
 
 
-def verified_failure(directory: Path, key: str, clean: set[str]) -> bool:
+def failure_outcome(directory: Path, key: str, clean: set[str], status: int) -> FailureOutcome:
     path = evidence_path(directory, key)
     if not path.is_file():
-        return False
+        return "INFRA"
     report = json.loads(path.read_text(), object_pairs_hook=unique_fields)
     if not isinstance(report, dict) or report.get("key") != key:
-        return False
-    status = report.get("status")
-    if type(status) is not int or status != 1:
-        return False
-    return completed_assertions(report.get("failures"), report.get("completed"), clean)
+        return "INFRA"
+    recorded_status = report.get("status")
+    if type(recorded_status) is not int or recorded_status != status:
+        return "INFRA"
+    completed = report.get("completed")
+    if not isinstance(completed, list):
+        return "INFRA"
+    return classify_failures(report.get("failures"), completed, clean, status)
 
 
-def completed_assertions(failures: object, completed: object, clean: set[str]) -> bool:
+def classify_failures(
+    failures: object, completed: list[object], clean: set[str], status: int
+) -> FailureOutcome:
+    rows = validated_failures(failures)
+    if not rows:
+        return "INFRA"
+    if any(row["category"] == "timeout" for row in rows):
+        return "TIMEOUT"
+    if status == 1 and all(is_clean_call(row, clean, completed) for row in rows):
+        return "KILLED"
+    return "INFRA"
+
+
+def validated_failures(failures: object) -> list[Failure]:
+    if not isinstance(failures, list):
+        return []
+    rows = [row for row in failures if is_failure(row)]
+    return rows if len(rows) == len(failures) else []
+
+
+def is_clean_call(row: Failure, clean: set[str], completed: list[object]) -> bool:
     return (
-        isinstance(failures, list)
-        and bool(failures)
-        and isinstance(completed, list)
-        and all(is_call_assertion(row, clean, completed) for row in failures)
+        row["phase"] == "call"
+        and row["category"] == "exception"
+        and row["node"] in clean
+        and row["node"] in completed
     )
 
 
-def outcome_of(exit_code: int | None, *, verified: bool = False) -> Outcome:
-    if exit_code == 1:
-        return "KILLED" if verified else "INFRA"
+def outcome_of(exit_code: int | None) -> Outcome:
     if exit_code == 0:
         return "SURVIVED"
     if exit_code in (5, 33):
         return "NO_TESTS"
     if exit_code in TIMEOUT_CODES:
         return "TIMEOUT"
-    # Missing output and pytest internal errors never stand in for observed assertion failures.
+    # Missing output and pytest failures without receipts do not establish kills.
     return "INFRA"
 
 
-def blocks(outcome: Outcome, *, changed_file: bool, touched_function: bool) -> bool:
+def blocks(outcome: Outcome, *, touched_function: bool) -> bool:
     if outcome == "INFRA":
         return True
-    if outcome == "TIMEOUT":
-        return changed_file
-    return touched_function and outcome in ("SURVIVED", "NO_TESTS")
+    return touched_function and outcome in ("TIMEOUT", "SURVIVED", "NO_TESTS")
 
 
 def mutant_owner(key: str) -> str:

@@ -16,16 +16,15 @@ from scripts.validation.mutmut_scope import FileScope, function_scope
 from scripts.validation.mutmut_verdict import (
     Outcome,
     blocks,
+    failure_outcome,
     mutant_owner,
     outcome_of,
     raw_exits,
     unique_fields,
-    verified_failure,
 )
 
-# Every raw exit remains in the report. An infrastructure error or timeout cannot be
-# hidden by a kill in a different domain. Otherwise a single observed kill is sufficient.
-PRECEDENCE: tuple[Outcome, ...] = ("INFRA", "TIMEOUT", "KILLED", "SURVIVED", "NO_TESTS")
+# A validated kill rules out a survivor. The report still preserves other domains' failures.
+PRECEDENCE: tuple[Outcome, ...] = ("KILLED", "INFRA", "TIMEOUT", "SURVIVED", "NO_TESTS")
 type Exits = dict[str, int | None]
 type Observed = tuple[int | None, Outcome]
 type RawFiles = dict[str, dict[str, dict[str, Observed]]]
@@ -36,6 +35,7 @@ class Result:
     file: str
     key: str
     exits: Exits
+    leg_outcomes: dict[str, Outcome]
     outcome: Outcome
     blocking: bool
 
@@ -69,8 +69,12 @@ def observed_exits(leg: Path, meta: Path, routes: dict) -> dict[str, Observed]:
         nodes = routes.get(mutant_owner(key), [])
         if not isinstance(nodes, list) or any(not isinstance(node, str) for node in nodes):
             raise ValueError(f"Invalid clean mutation route: {key}")
-        verified = code == 1 and verified_failure(leg / "failures", key, set(nodes))
-        results[key] = (code, outcome_of(code, verified=verified))
+        outcome = (
+            failure_outcome(leg / "failures", key, set(nodes), code)
+            if code in (1, 2, 3, 4) and code is not None
+            else outcome_of(code)
+        )
+        results[key] = (code, outcome)
     return results
 
 
@@ -99,13 +103,13 @@ def result_for(
     file: str, key: str, by_domain: dict[str, dict[str, Observed]], touched: set[str]
 ) -> Result:
     exits = {domain: values[key][0] for domain, values in by_domain.items()}
-    present = {values[key][1] for values in by_domain.values()}
+    leg_outcomes: dict[str, Outcome] = {
+        domain: values[key][1] for domain, values in by_domain.items()
+    }
     for outcome in PRECEDENCE:
-        if outcome in present:
-            blocking = blocks(
-                outcome, changed_file=True, touched_function=mutant_owner(key) in touched
-            )
-            return Result(file, key, exits, outcome, blocking)
+        if outcome in leg_outcomes.values():
+            blocking = blocks(outcome, touched_function=mutant_owner(key) in touched)
+            return Result(file, key, exits, leg_outcomes, outcome, blocking)
     raise ValueError(f"Missing outcomes for {key}")
 
 
@@ -129,7 +133,7 @@ def file_results(package: Path, record: FileScope, raw: RawFiles) -> list[Result
     file = record["file"]
     touched = {function_key(file, package, function) for function in record["functions"]}
     if not raw:
-        return [Result(file, key, {}, "NO_TESTS", True) for key in sorted(touched)]
+        return [Result(file, key, {}, {}, "NO_TESTS", True) for key in sorted(touched)]
     by_domain = {domain: files[file] for domain, files in raw.items()}
     return [
         result_for(file, key, by_domain, touched) for key in matching_keys(file, by_domain, touched)
@@ -162,6 +166,17 @@ def collect(directory: Path, root: Path, base: str, head: str) -> list[Result]:
     return []
 
 
+def leg_counts(results: list[Result]) -> dict[str, dict[str, int]]:
+    counts: dict[str, dict[str, int]] = {}
+    for row in results:
+        package = "acceptance" if row.file.startswith("acceptance/src/") else "core"
+        for domain, outcome in row.leg_outcomes.items():
+            leg = counts.setdefault(f"{package}/{domain}", {"INFRA": 0, "TIMEOUT": 0})
+            if outcome in leg:
+                leg[outcome] += 1
+    return counts
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
@@ -182,6 +197,7 @@ def main() -> int:
                 "outcome": "SUMMARY" if results else "EMPTY",
                 "counts": Counter(row.outcome for row in results),
                 "blocking": blocking,
+                **({"leg_counts": leg_counts(results)} if results else {}),
             }
         )
     )

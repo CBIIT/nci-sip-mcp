@@ -73,8 +73,8 @@ monitor `before` → `sha`; schedules recheck the latest commit; standalone disp
 
 Mutmut 3.10.0 executes variants of touched functions under `src` and `acceptance/src`, against
 the unit, acceptance self-test and prepared-fixture domains. Scripts keep their coverage and
-static checks. `SURVIVED` and `NO_TESTS` block in touched functions; any observed changed-file
-`TIMEOUT` blocks. Older survivors go to their module's sweep issue. There is no per-test kill
+static checks. `SURVIVED`, `NO_TESTS` and a `TIMEOUT` without a kill block in touched functions.
+Older survivors go to their module's sweep issue. There is no per-test kill
 requirement, and [exact-value contract tests](docs/mutation-contracts.md) protect module-level
 definitions that the function catalogue omits. The legacy native allowlist does not exempt Mutmut
 variants; any equivalence needs separate review tied to the exact mutation.
@@ -83,12 +83,21 @@ Each executed root/domain leg retains the raw Mutmut metadata and a manifest for
 checkout. A domain without a routed test records that fact rather than launching an unrelated
 test. The final job requires every leg manifest, matches the mutant inventories across executed
 domains, and retains raw exits in `mutmut-verdict-<head-sha>`. A touched owner with no route in
-any domain is `NO_TESTS`. Exit `1` receives kill credit only when the matching mutant's pytest
-report records a failed test-call assertion, clean completion of that test's teardown, and a
-matching node routed from the clean baseline. Uncaught exceptions (including child transport
-errors), fixture or collection failures, missing call evidence, and exit `3` are infrastructure
-failures. A timeout or infrastructure failure blocks even when another domain observes a kill.
-The raw exit and separate failure evidence remain in each leg's artifact; there is no retry.
+any domain is `NO_TESTS`. Exit `1` receives kill credit when the matching mutant's pytest
+report records a failed call by a test that passed the same leg's clean baseline and completed
+teardown. This applies to any exception except the recorder's closed exclusion list:
+
+- `TIMEOUT`: Python/socket, subprocess, HTTP, MCP and application deadlines or timeouts,
+  including a controlled request refused for `deadline`.
+- `INFRA`: a test-owned child, fixture or control connection that cannot connect or closes
+  (HTTP connect errors, broken pipes, connection resets, AnyIO broken or closed streams, or
+  MCP `CONNECTION_CLOSED`), or a failure in collection, setup or teardown. A missing or invalid
+  receipt or a pytest internal error cannot establish a kill.
+
+Timeout and connection exclusions apply in every phase and through nested groups and exception
+chains. A valid kill in any leg wins across legs; a timeout with no kill blocks a touched
+function. The verdict retains the raw exit and outcome in each leg and reports per-leg
+`INFRA` and `TIMEOUT` counts, even when another leg kills the key. Evidence is not retried.
 Engine steps publish live completed/total counts and the average rate since engine start.
 `mutmut.log` in the leg artifact retains the full engine output, including diagnostics.
 
