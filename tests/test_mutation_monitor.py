@@ -85,6 +85,7 @@ MUTATION = """\
 set -euo pipefail
 pdm run python -m scripts.validation.mutmut_run \\
   --base "$BASE_SHA" --head "$HEAD_SHA" --package "$PACKAGE" --domain "$DOMAIN" \\
+  --shard "$MUTANT_SHARD" \\
   --coverage "$RUNNER_TEMP/mutation-coverage" --output "$RUNNER_TEMP/mutmut-evidence"
 """
 VERDICT = """\
@@ -213,15 +214,28 @@ class MutationMonitorTest(unittest.TestCase):
         self.assertEqual(
             MONITOR["jobs"]["mutation"],
             {
-                "name": "Mutmut ${{ matrix.package }} (${{ matrix.domain }})",
+                "name": "Mutmut ${{ matrix.package }} (${{ matrix.domain }}, ${{ matrix.shard }})",
                 "needs": ["scope", "baseline"],
                 "if": "needs.scope.outputs.files != '0'",
                 "runs-on": "ubuntu-24.04",
                 "strategy": {
                     "fail-fast": False,
                     "matrix": {
-                        "package": ["core", "acceptance"],
-                        "domain": ["unit", "selftest", "fixture"],
+                        "include": [
+                            *(
+                                {"package": "core", "domain": "unit", "shard": i}
+                                for i in range(1, 3)
+                            ),
+                            *(
+                                {"package": "core", "domain": "fixture", "shard": i}
+                                for i in range(1, 7)
+                            ),
+                            {"package": "core", "domain": "selftest", "shard": 1},
+                            *(
+                                {"package": "acceptance", "domain": domain, "shard": 1}
+                                for domain in ("unit", "selftest", "fixture")
+                            ),
+                        ],
                     },
                 },
                 "steps": [
@@ -231,7 +245,11 @@ class MutationMonitorTest(unittest.TestCase):
                     {
                         "name": "Run Mutmut from same-run baseline evidence",
                         "env": REFS
-                        | {"PACKAGE": "${{ matrix.package }}", "DOMAIN": "${{ matrix.domain }}"},
+                        | {
+                            "PACKAGE": "${{ matrix.package }}",
+                            "DOMAIN": "${{ matrix.domain }}",
+                            "MUTANT_SHARD": "${{ matrix.shard }}",
+                        },
                         "shell": "bash",
                         "run": MUTATION,
                     },
@@ -239,7 +257,7 @@ class MutationMonitorTest(unittest.TestCase):
                         "uses": "actions/upload-artifact@PIN",
                         "if": "always()",
                         "with": {
-                            "name": "mutmut-leg-${{ matrix.package }}-${{ matrix.domain }}",
+                            "name": "mutmut-leg-${{ matrix.package }}-${{ matrix.domain }}-${{ matrix.shard }}",
                             "path": "${{ runner.temp }}/mutmut-evidence/",
                             "if-no-files-found": "error",
                             "retention-days": 30,

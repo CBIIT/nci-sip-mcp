@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -101,7 +102,32 @@ class MutmutGateTest(unittest.TestCase):
                     )
                 )
 
-    def gate(self, *, report_legs=False):
+    def publish_shards(self):
+        published = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for package in ("core", "acceptance"):
+            for domain, count in {"unit": 2, "selftest": 1, "fixture": 6}.items():
+                original = self.location(package, domain)
+                slots = count if package == "core" else 1
+                for index in range(1, slots + 1):
+                    shard = published / f"mutmut-leg-{package}-{domain}-{index}"
+                    self.publish_shard(original, shard, index, slots)
+        return published
+
+    def publish_shard(self, original, shard, index, slots):
+        shutil.copytree(original, shard)
+        manifest = shard / "manifest.json"
+        fields = json.loads(manifest.read_text())
+        manifest.write_text(json.dumps(fields | {"shard": index}))
+        raw = shard / "raw" / (FILE + ".meta")
+        if raw.is_file():
+            owned = json.loads(raw.read_text())["exit_code_by_key"]
+            exits = {
+                key: code if offset % slots + 1 == index else None
+                for offset, (key, code) in enumerate(owned.items())
+            }
+            raw.write_text(json.dumps({"exit_code_by_key": exits}))
+
+    def gate(self, *, report_legs=False, results=None):
         result = subprocess.run(  # noqa: S603 - fixed CLI and ephemeral test evidence
             [
                 sys.executable,
@@ -112,7 +138,7 @@ class MutmutGateTest(unittest.TestCase):
                 "--head",
                 self.tree["sha"],
                 "--results",
-                str(self.results),
+                str(self.results if results is None else results),
             ],
             cwd=self.repo,
             env=os.environ | {"PYTHONPATH": str(ROOT)},
@@ -127,6 +153,30 @@ class MutmutGateTest(unittest.TestCase):
                 row.pop("leg_outcomes", None)
                 row.pop("leg_counts", None)
         return result.returncode, rows
+
+    def test_aggregate_requires_a_complete_disjoint_raw_key_union(self):
+        self.evidence(core_domains=("unit",))
+        key = TARGET + "1"
+        original = self.location("core", "unit") / "raw" / (FILE + ".meta")
+        original.write_text(json.dumps({"exit_code_by_key": {key: 1, OLD: None}}))
+        published = self.publish_shards()
+        self.assertEqual(self.gate(results=published)[1][0]["outcome"], "KILLED")
+
+        first = published / "mutmut-leg-core-unit-1" / "raw" / (FILE + ".meta")
+        second = published / "mutmut-leg-core-unit-2" / "raw" / (FILE + ".meta")
+        second.write_text(json.dumps({"exit_code_by_key": {key: 1, OLD: None}}))
+        status, rows = self.gate(results=published)
+        self.assertEqual(status, 2)
+        self.assertEqual(
+            rows,
+            [{"outcome": "INFRA", "message": f"Duplicate mutation verdict across shards: {key}"}],
+        )
+
+        for path in (first, second):
+            path.write_text(json.dumps({"exit_code_by_key": {key: None, OLD: None}}))
+        status, rows = self.gate(results=published)
+        self.assertEqual(status, 1)
+        self.assertEqual((rows[0]["key"], rows[0]["outcome"]), (key, "INFRA"))
 
     def test_a_baseline_backed_call_exception_wins_and_retains_other_leg_failures(self):
         self.evidence()
