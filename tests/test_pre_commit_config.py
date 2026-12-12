@@ -26,8 +26,9 @@ def hooks():
 def install_hooks(repository, environment=None):
     environment = environment or os.environ
     clean = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
+    clean.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     subprocess.run(
-        ["git", "init", "--quiet"],  # noqa: S607 - Git is the developer boundary.
+        ["git", "init", "--quiet", "--template="],  # noqa: S607 - Git is the developer boundary.
         cwd=repository,
         env=clean,
         check=True,
@@ -42,7 +43,7 @@ def install_hooks(repository, environment=None):
     )
 
 
-class RuffHooksTest(unittest.TestCase):
+class CommitHookTest(unittest.TestCase):
     def test_external_hook_revisions_keep_full_version_tags_and_agree_by_repository(self):
         revisions = {}
         for repository in configuration()["repos"]:
@@ -60,67 +61,69 @@ class RuffHooksTest(unittest.TestCase):
             },
         )
 
-    def test_both_ruff_hooks_run_without_the_cache(self):
-        entries = {
-            hook["id"]: hook["entry"]
-            for hook in hooks()
-            if hook["id"] in {"ruff-check", "ruff-format"}
-        }
+    def test_only_the_commit_stage_is_installed_and_run_by_default(self):
+        config = configuration()
+        self.assertEqual(config["default_install_hook_types"], ["pre-commit"])
+        self.assertEqual(config["default_stages"], ["pre-commit"])
+        self.assertEqual(config["exclude"], "^tmp/")
+
+    def test_external_hooks_keep_their_commit_stage_and_arguments(self):
+        external = {}
+        for repository in configuration()["repos"]:
+            if repository["repo"] != "local":
+                external.setdefault(repository["repo"], []).extend(repository["hooks"])
+
+        commit = {"stages": ["pre-commit"]}
         self.assertEqual(
-            entries,
+            external,
             {
-                "ruff-format": "pdm run ruff format --no-cache --force-exclude",
-                "ruff-check": (
-                    "pdm run ruff check --no-cache --fix --exit-non-zero-on-fix --force-exclude"
-                ),
+                "https://github.com/pre-commit/pre-commit-hooks": [
+                    commit
+                    | {
+                        "id": "trailing-whitespace",
+                        "args": ["--markdown-linebreak-ext=md"],
+                        "exclude": r"^docs/site-assets/fonts/.*-OFL\.txt$",
+                    },
+                    commit | {"id": "end-of-file-fixer"},
+                    commit | {"id": "mixed-line-ending", "args": ["--fix=lf"]},
+                    commit | {"id": "check-json"},
+                    commit | {"id": "check-yaml"},
+                    commit | {"id": "check-toml"},
+                    commit | {"id": "check-ast"},
+                    commit | {"id": "check-merge-conflict"},
+                    commit | {"id": "check-case-conflict"},
+                    commit | {"id": "debug-statements"},
+                    commit | {"id": "check-builtin-literals"},
+                    commit | {"id": "check-docstring-first"},
+                    commit | {"id": "check-symlinks"},
+                    commit | {"id": "destroyed-symlinks"},
+                    commit | {"id": "detect-private-key"},
+                    commit
+                    | {
+                        "id": "check-added-large-files",
+                        "args": ["--maxkb=1000"],
+                        "exclude": r"^pdm\.lock$",
+                    },
+                    commit
+                    | {
+                        "id": "name-tests-test",
+                        "args": ["--pytest-test-first"],
+                        "exclude": r"^tests/fakes\.py$",
+                    },
+                ],
+                "https://github.com/gitleaks/gitleaks": [commit | {"id": "gitleaks"}],
+                "https://github.com/zizmorcore/zizmor-pre-commit": [
+                    commit | {"id": "zizmor", "args": ["--offline"]},
+                ],
             },
         )
 
-
-class PrePushTestHookTest(unittest.TestCase):
-    def test_installation_includes_exactly_commit_and_push_hooks(self):
-        self.assertEqual(configuration()["default_install_hook_types"], ["pre-commit", "pre-push"])
-
-    def test_push_runs_the_whole_suite_with_exact_configuration(self):
-        (hook,) = [hook for hook in hooks() if hook["id"] == "full-test-suite"]
-
-        self.assertEqual(
-            hook,
-            {
-                "id": "full-test-suite",
-                "name": "whole test suite before push",
-                "entry": "pdm run test",
-                "language": "system",
-                "stages": ["pre-push"],
-                "pass_filenames": False,
-                "always_run": True,
-                "verbose": True,
-            },
-        )
-
-    def test_only_the_full_suite_hook_runs_before_push(self):
-        effective = {hook["id"]: hook["stages"] for hook in hooks()}
-
-        self.assertEqual(effective.pop("full-test-suite"), ["pre-push"])
-        self.assertEqual(set(map(tuple, effective.values())), {("pre-commit",)})
-
-    def test_commit_stage_configuration_preserves_every_local_gate(self):
-        self.assertEqual(configuration()["default_stages"], ["pre-commit"])
-        self.assertEqual(configuration()["exclude"], "^tmp/")
-        self.assertEqual(
-            next(hook for hook in hooks() if hook["id"] == "zizmor"),
-            {
-                "id": "zizmor",
-                "args": ["--offline"],
-                "stages": ["pre-commit"],
-            },
-        )
+    def test_local_hooks_keep_their_exact_commit_stage_configuration(self):
         local = [
             hook
             for repo in configuration()["repos"]
             if repo["repo"] == "local"
             for hook in repo["hooks"]
-            if hook["id"] != "full-test-suite"
         ]
         common = {"language": "system", "stages": ["pre-commit"]}
         self.assertEqual(
@@ -201,17 +204,13 @@ class PrePushTestHookTest(unittest.TestCase):
             ],
         )
 
-    def test_real_install_creates_exactly_commit_and_push_hooks(self):
+    def test_real_install_creates_only_the_commit_hook(self):
         with TemporaryDirectory() as directory:
             repository = Path(directory)
             install_hooks(repository)
-            installed = sorted(
-                path.name
-                for path in (repository / ".git" / "hooks").iterdir()
-                if not path.name.endswith(".sample")
-            )
+            installed = sorted(path.name for path in (repository / ".git" / "hooks").iterdir())
 
-        self.assertEqual(installed, ["pre-commit", "pre-push"])
+        self.assertEqual(installed, ["pre-commit"])
 
     def test_real_install_cannot_modify_an_inherited_git_directory(self):
         with TemporaryDirectory() as directory:
@@ -232,11 +231,24 @@ class PrePushTestHookTest(unittest.TestCase):
                 (config.read_bytes(), sorted(path.name for path in hooks.iterdir())), before
             )
 
-    def test_ci_runs_only_the_default_commit_stage(self):
-        workflow = yaml.safe_load(CI.read_text())
-        commands = [step["run"] for step in workflow["jobs"]["quality"]["steps"] if "run" in step]
 
-        self.assertEqual(
-            commands,
-            ["pdm run pre-commit run --all-files --show-diff-on-failure"],
-        )
+class PullRequestCheckTest(unittest.TestCase):
+    def test_ci_runs_commit_hooks_and_http_fixtures_in_their_own_jobs(self):
+        workflow = yaml.safe_load(CI.read_text())
+        for job, expected in (
+            ("quality", {"run": "pdm run pre-commit run --all-files --show-diff-on-failure"}),
+            (
+                "acceptance-http",
+                {
+                    "name": "Run every applicable remote fixture case and report required skips",
+                    "run": "pdm run acceptance-http",
+                },
+            ),
+        ):
+            with self.subTest(job=job):
+                configured = workflow["jobs"][job]
+                self.assertIsNone(configured.get("if"))
+                self.assertIsNone(configured.get("continue-on-error"))
+                self.assertEqual(
+                    [step for step in configured["steps"] if "run" in step], [expected]
+                )

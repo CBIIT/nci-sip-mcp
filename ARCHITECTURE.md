@@ -212,6 +212,88 @@ the known `indexFile`, `errorType` and correlation identifier with standard JSON
 not the SQLite message. CLI startup uses the same translation and credential-redaction
 scope; the operator learns the file on stderr, not from the public error record.
 
+All database access uses `LocalIndex._connect()`, which commits or rolls back and then closes.
+Constraint and usage errors propagate as bugs; failures of the database itself become
+`IndexStorageError`. Sample activation checks that no other writer changed the active build;
+on conflict it deletes the new inactive build before raising. Release mix, missing codes and
+duplicates are checked once per batch while preparing fields. Providers return float32 rows,
+stored by `vector_bytes` without converting them to Python floats. CLI operators and
+`evaluation.py` open the public operator API through `indexing.py`, never through `Context.index`;
+`cursor.py` and EVS normalization remain MCP-owned.
+
+## Implementation contracts
+
+### Optional dependencies and SDK state
+
+The core has `dependencies = []`. MCP and sentence-transformers are imported inside
+`create_mcp()` and `SentenceTransformersProvider.__init__`. Because `cli.py` imports `server.py`,
+the latter cannot import MCP at module scope. The package must be installed:
+`__version__` reads installed metadata.
+
+MCP is bounded to `>=2.0,<3`; 2.0 renamed `FastMCP` to `MCPServer`. Review migration notes before
+lifting the bound. Stateful HTTP release pins and principal binding use the private
+`ServerSession._connection` in `server._session_state`; `create_mcp` raises `RuntimeError`
+at startup if it disappears. The real-SDK HTTP session test guards this dependency; seek a
+public accessor when upgrading. `server._serve_schemas` uses private `mcp._tool_manager` and
+`Tool.fn_metadata.output_schema`; a rename raises `AttributeError` at startup, and
+`tests/test_server.py` compares the published schemas.
+
+Synchronous callbacks run through `anyio.to_thread.run_sync`, which copies the caller's
+context. Correlation, audit, permission, session release and cache decisions reach handlers
+through that copy; `registry.invoke` opens deadlines and per-call release selection in the
+worker. Worker assignments do not flow back. Mutable carriers (`caching.cache_call`'s dict,
+the `audit.Audit` record and `release_selection.SessionRelease`) carry results back instead.
+
+### One error path
+
+`errors.ErrorCode` closes the codes in `spec/records.yaml`. `PlatformError` carries the code,
+a next-step message and only the declared detail keys; `errors.serialise` alone builds its
+`{"error": {"code", "message", "details"?, "correlationId"}}` result. The audit boundary opens
+`errors.correlated()` once, using request `_meta.correlationId` or generating it; registry
+invocation shares that scope. `server.py` exposes errors as `CallToolResult(is_error=True)`
+or `ResourceError`.
+
+`invocation._ERROR_CODES` maps expected exceptions through their nearest listed class,
+appending the next step and retaining declared details. Raisers own wording:
+`cadsr_matching` supplies match-timeout guidance; `cadsr_content` adds the OP-C03 hint only
+for `upstream.MaskedSuccessError`. There is no tool-name branch in invocation.
+`invocation.error_record` serializes embedded errors without a `call_failed` warning.
+New expected failures use a specific mapped type or a `PlatformError` where data is needed;
+unmapped exceptions propagate. Empty results are not errors and errors are never empty data.
+
+Every upstream client parses through `HttpClient` and `upstream.parse_upstream_json`.
+Shared `Upstream*` errors reach invocation directly; EVS errors identify only EVS-specific
+failures. EVS 404 means "no such concept" only in `get_concept`; other operations use
+`_get_existing`, converting it to `EVSResponseError` for a wrong base URL. Unknown-release
+`Terminology not found` is `EVSReleaseNotFoundError`, mapped to `release_not_available`.
+
+The sole Form-by-ID exception is `cadsr._form_absence`: after public-ID validation, only
+HTTP 200 with explicit `form: null` and `apiResponse.type: E` means `not_found`.
+`acceptance/fixtures/recorded/cadsr/form-unknown.json` supplies no other discriminator, so a
+genuine failure in exactly that shape is indistinguishable. No message matching or second
+request is permitted; all other shapes, statuses and operations keep common X-15 handling.
+The [caDSR requirements package](docs/upstream/cadsr.md) requests an explicit absence signal.
+
+### Release selection
+
+`resolve_evs_release(evs, terminology, channel)` requests
+`?terminology=…&latest=true&tag=…` and requires exactly one row, with no fallback channel.
+EVS marks latest per channel, so an unfiltered listing can contain two latest NCIt rows.
+`resolve_release` resolves once per call. Stateful handshake HTTP and stdio reuse the first
+implicit NCIt pin; explicit calls never change it, and other terminologies require a release.
+Sessionless 2026-07-28 HTTP resolves per call regardless of `NCI_SIP_HTTP_SESSIONS`, as do
+stateless HTTP and CLI; no process-wide pin exists. A withdrawn session pin fails closed,
+asking for a new session or explicit release, without rediscovery. Audit names explicit,
+session-held or freshly resolved selection.
+
+`release.pinned_terminology` supplies content paths and `evs.verify_content` checks full
+concept identity. Compact descendants attribute the requested release without inventing
+upstream version fields. `registry_state` preserves caDSR's exact distribution row, identifier
+when supplied and minute-precision local timestamp without inventing a timezone. Lookup
+fallback is limited to `UpstreamUnavailableError` and marked `fallback`; another indexed
+release yields `release_mismatch` unless `live_only`. Each index build holds one release and
+activation retains its predecessor for rollback.
+
 ## Primary flows
 
 ### Shared call deadline
@@ -519,6 +601,14 @@ It returns a specification concept record with upstream name, active/status and 
    through. Legacy CLI name filters leave hierarchy edges intact; their invented names
    are removed.
 
+`EDGE_KINDS` defines each relation list, direction, include flag and hierarchy classification;
+`_Walk` owns limits, emitted nodes/edges and their `TraversalProvenance`. Batches are projected
+to the keys the walk needs during extraction, bounding frontier memory by node/edge limits
+rather than upstream payload sizes. Inverse role/association requests use batches of 10;
+response-limit failures halve the batch. All reads share the request budget. The first real
+bound keeps precedence; unread start codes report `requests` for every selected kind instead
+of an unobserved depth bound. The handler calls `select_edge_types` before release discovery.
+
 ## Provenance
 
 `models.py` holds the records that every tool result is built from: `ProvenanceEnvelope`
@@ -793,3 +883,20 @@ readiness and authentication injection.
 `permissions.py` scopes immutable caller authority across registry and nested producer calls.
 `server_permissions.py` filters MCP surfaces and protects invocation; `transport.py` applies
 HTTP no-store to secured responses. See the [security flow and capability map](docs/caller-permissions.md).
+
+## Recorded EVS observations
+
+These are dated measurements, not current service guarantees. The 1–2 October 2026 checks
+used release 26.09d:
+
+- Unknown codes returned HTTP 404 with a JSON message; batch requests silently omitted them
+  and had no stable order. Never pair responses by position.
+- One machine's IPv6 route failed while IPv4 worked, causing urllib to wait about 120 seconds.
+  Diagnose with `curl -4` versus `curl -6` and a scratch IPv4 wrapper before changing code.
+- `/descendants` returned every level unless given `maxLevel` (15,808 concepts for C3262).
+  Items carried `level` but were ordered by name. The level can exceed the shortest path:
+  a depth-2 child walk reached 59 C3262 concepts versus 56 with descendant edges.
+- Responses omitted `Content-Length`; oversized bodies were detectable only by bounded reads.
+- The terminology listing had 33 rows, including old monthly releases with `latest: false`;
+  the current monthly row could carry both monthly and weekly tags.
+- A 100-concept batch with all six relation lists took 1.3 seconds and 625 KB for ordinary codes.

@@ -13,12 +13,12 @@ The [platforms and prerequisites](QUICKSTART.md#platforms-and-prerequisites) com
 
 ```bash
 pdm install                    # .venv from pdm.lock, with the test and lint tools and the server and index extras
-pdm run pre-commit install     # install the commit gates and the full-suite push gate
+pdm run pre-commit install     # install the commit gates
 ```
 
-Run the install command again in a clone whose hooks were installed before the push gate was
-added. A commit runs the file and project gates. A push runs `pdm run test` and therefore takes
-about as long as that command.
+A commit runs the file and project gates. After updating, an existing clone can remove the old
+full-suite hook with `pdm run pre-commit uninstall --hook-type pre-push`. Linked worktrees share
+installed hooks, so wait until they no longer need the old hook before removing it.
 
 The Gitleaks developer hook needs a Go compiler: pre-commit uses Go on `PATH` or downloads
 a toolchain. On managed/VPN macOS, an approved local installation (for example `brew install go`)
@@ -37,7 +37,7 @@ a diagnosis of the underlying TLS failure.
 
 | Command | What it does |
 | --- | --- |
-| `pdm run test` | The whole suite on available cores, with the coverage minimum |
+| `pdm run test` | The whole core-and-scripts suite with the coverage minimum, for a distinct verification context or specific regression |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
 | `pdm run mutation-gate` | Legacy local sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the separate Mutation advisory workflow uses stock Mutmut |
@@ -109,7 +109,6 @@ stale, duplicate or ambiguous entry. It is a recommended diagnostic when a chang
 allowlisted function, the allowlist itself, or the gate's candidate generation. Its `EMPTY`
 comes from an artificial empty diff and checks only allowlist freshness; it is not a monitor result.
 Only the legacy native runner reads this allowlist; stock Mutmut and required CI do not use it.
-The [owner's review rules](AGENTS.md#how-work-is-done) still apply to the retained allowlist.
 The preflight does not show that any mutant is equivalent. For a failing entry: re-key it only when
 the same intended mutation is still equivalent after the source change; remove it, with review, when
 the site is gone or the exemption is obsolete; when behaviour changed, the old reason cannot move to a
@@ -346,6 +345,28 @@ the reader never upgrades or rewrites dated summaries.
 Known bytes remain known after failure; unresolved receipts retain capacity and prevent
 completion. Private descriptors, ledger files and raw synthetic evidence are separate from
 these sanitized summaries. This API activates no production transport or furnished caller.
+
+## Tooling beyond the server
+
+The repository holds the server (`src/`), acceptance suite (`acceptance/`), documentation site,
+and validation companion with benchmark/evaluation tooling. `scripts/` supports their operation
+and CI. This inventory records why each family is retained, not an invitation to build new tools.
+
+| Family | Scripts | Entry point | Depended on by |
+|---|---|---|---|
+| Gates | `validation/check_complexity.py`, `validation/check_test_quality.py`, `dependency_age.py`, `dependency_lock.py` | pre-commit hooks; the `audit` job; `pdm run lock` | every commit, the CI `quality` job; every committed dependency lock; reviewed dependency refreshes |
+| Acceptance in CI | `acceptance_http.py`, `permissions_fixture.py`, `upstream_requirements.py`, `ssis_contracts.py` | `pdm run acceptance-http`; the `acceptance` job's environment; a pre-commit hook; `pdm run python -m scripts.ssis_contracts` | the `acceptance` and `acceptance-http` jobs, weekly `Acceptance (live)` Shared SI contracts, `docs/upstream/` |
+| Server container | `container_lock.py`, `container_smoke.py`, `image_scan.py`, `image_publish.py`, `Dockerfile` | the CI `image` job, the Release workflow | the published image |
+| Release notes | `release_notes.py`, `release_ci.py` | the `release.yml` prepare step; `release-notes-preview.yml`; the manual `recover` command; the `publish release` job | every release body, every draft release and its final publication |
+| Documentation site | `docs_site.py`, `docs_links.py`, `docs_stories.py`, `site_assets.py`, `static_server.py`, `companion_context.py`, `companion_lock.py`, `container/Docs.Dockerfile` | `pdm run docs-build`; the `documentation` and `companions` jobs | the hosted site |
+| Validation companion | `portal*.py`, `operator_*.py`, `evidence_*.py`, `companion_entry.py`, `companion_relay.py`, `companion_smoke.py`, `container/Admin.Dockerfile`, `container/compose.local.yaml` | `pdm run portal`, `pdm run operator-worker`; the `companions` job | `docs/local-validation.md`, `docs/companion-containers.md` |
+| Benchmarks and evaluation | `benchmark*.py`, `http_measurement.py`, `assisted_evaluation.py`, `assisted_scoring.py` | `pdm run benchmark-http`; the companion's workers | `docs/benchmark.md`, `docs/assisted-evaluation.md` |
+| Shared process helpers | `processes.py` | imported by the acceptance, container, companion, operator and benchmark scripts | every script that owns or waits for a process |
+| Shared formats, vocabularies, lock lines and files | `formats.py`, `vocabulary.py`, `requirements_lock.py`, `operator_files.py` | imported by the evidence, portal, docs, operator, benchmark and lock scripts | every script that checks a hash, job id or release tag, every run and job stop reason and state, both requirement locks, and every atomic JSON write |
+| Test wheel builds | `exact_tree_wheel.py` | imported by the identity wheel smoke tests | `tests/test_traffic_identity_cli.py`, `acceptance/selftests/test_traffic_identity_cli.py` (a wheel of the exact working tree, uncommitted edits included) |
+| README badges | `coverage_badges.py` | the CI `coverage-badges` job | the README |
+| Test reports | `junit_summary.py` | CI unit and self-test report steps | per-run summaries and JUnit artifacts |
+| Workflow setup | `github_setup.py` | `pdm run github-setup` | repository maintainers; the live workflow's credential inventory |
 
 ## Test levels
 
@@ -645,10 +666,10 @@ their recorded counts in the same commit.
 
 ## The gates
 
-The commit hook runs every gate except the last three on the files of a commit, and CI runs the
-same hooks on all files. The push hook runs the whole suite before commits leave the checkout.
-The tests also run in CI and with `pdm run test`. A gate that fails is fixed, not skipped
-(`--no-verify` and `SKIP=` are not used).
+The commit hook runs file and project gates, and CI runs the same hooks on all files. Run focused
+tests for the change before pushing and follow the local gates in [AGENTS.md](AGENTS.md#how-work-is-done).
+PR CI is the comprehensive test gate. Give any extra full-suite run a distinct verification context
+or a specific regression reason. Fix a failing gate; never use `--no-verify` or `SKIP=` to skip it.
 
 Quality, test and dependency-audit jobs run independently for faster feedback. Within the
 quality job, pre-commit runs its hooks sequentially. Each gate must pass before merge; scheduling does not weaken
@@ -671,7 +692,7 @@ pytest's original report. Local report files live under ignored `tmp/` directori
 | PDM bootstrap requirements | `container/pdm-bootstrap-requirements.txt` holds the four pinned PDM roots and their closure with wheel hashes, apart from `pdm.lock`; its header gives the refresh recipe, and the five-day age check covers it. Keep PDM, hishel, unearth and virtualenv as a compatible HTTP/cache stack; exercise real install, lock check and export when advancing it (#547) |
 | Pin consistency | Tests read mutable versions, action SHAs and image digests from their owning manifests, validate their full form and compare consumers. Non-pin workflow expectations remain exact independent values. The Trivy image reference lives in `container/trivy-image.txt`; each standalone Dockerfile retains its own Amazon Linux base reference, checked for equality. |
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. |
-| Tests and coverage | The suite passes before each push and in CI; CI fails below the coverage minimum of standard 3 and warns when the aim is missed |
+| Tests and coverage | PR CI runs the full core-and-scripts suite and acceptance self-tests, fails below the coverage minimum of standard 3, and warns when the aim is missed |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
 | Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes findings from execution errors. The documentation-audit job reports verified findings; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job uses the change scope below. Npm findings gate Pages, not server releases |
 | Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown; `pdm run lock` remains the Python lock command. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
@@ -802,9 +823,9 @@ or Dependabot PRs analyzed by default setup; secret merge protection does not co
 secrets and requires scanning to finish
 ([settings receipt and limits](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7289194889)).
 Readback establishes configuration, not an end-to-end blocked-merge experiment. A resolved
-thread is not approval or permission to ignore an open Code Quality remark. The
-[6–13 December delivery trial](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617)
-determines who merges each lane; strict checks still require the branch to be current.
+thread is not approval or permission to ignore an open Code Quality remark.
+[Delivery and clearance](AGENTS.md#how-work-is-done) govern merging; strict checks still
+require the branch to be current.
 
 ### Public documentation site
 
@@ -885,8 +906,8 @@ no environments. Never put a credential in command arguments or shell history.
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
 [AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow, from the issue plan
-through the local gates, CI and review. The owner records clearance in the PR and names the head
-commit; a subsequent push requires fresh clearance after the workflows pass on that head.
+through the local gates, CI and five-area agent review. The owner records clearance in the PR and
+names the head commit; a subsequent push requires fresh clearance after the workflows pass on that head.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
 body. The title must be a
