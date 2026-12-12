@@ -291,6 +291,7 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                 },
                 {
                     "name": "Report project audit verdict",
+                    "id": "project-verdict",
                     "if": "${{ !cancelled() }}",
                     "env": {
                         "AUDIT_EXIT": "${{ steps.project.outputs.exit_code }}",
@@ -300,12 +301,21 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                 },
                 {
                     "name": "Report bootstrap audit verdict",
+                    "id": "bootstrap-verdict",
                     "if": "${{ !cancelled() }}",
                     "env": {
                         "AUDIT_EXIT": "${{ steps.bootstrap.outputs.exit_code }}",
                         "ENFORCE": ENFORCE,
                     },
                     "run": reporter("pip", "bootstrap-audit.json"),
+                },
+                {
+                    "name": "Record clean Python audit for Release",
+                    "if": (
+                        "${{ steps.project-verdict.outputs.advisories == 'none' && "
+                        "steps.bootstrap-verdict.outputs.advisories == 'none' }}"
+                    ),
+                    "run": 'echo "Both Python audit reports are clean."',
                 },
                 {
                     "uses": "actions/upload-artifact@PIN",

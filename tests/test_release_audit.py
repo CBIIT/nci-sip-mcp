@@ -16,6 +16,11 @@ AUDIT_ROUTE = (
 )
 JOBS_ROUTE = "repos/CBIIT/nci-sip-mcp/actions/runs/10/attempts/2/jobs?per_page=100"
 DEFAULT = object()
+CLEAN_STEP = {
+    "name": "Record clean Python audit for Release",
+    "status": "completed",
+    "conclusion": "success",
+}
 
 
 def audit_run(**changes):
@@ -38,6 +43,7 @@ def audit_job(**changes):
         "name": "pip-audit",
         "status": "completed",
         "conclusion": "success",
+        "steps": [CLEAN_STEP],
     } | changes
 
 
@@ -196,6 +202,20 @@ class ReleaseAuditGuardTest(unittest.TestCase):
                 ["api", "--paginate", "--slurp", JOBS_ROUTE],
             ],
         )
+
+    def test_successful_python_job_without_clean_evidence_refuses_release(self):
+        for steps in (
+            [],
+            None,
+            [None],
+            [CLEAN_STEP | {"conclusion": "skipped"}],
+            [CLEAN_STEP | {"status": "in_progress"}],
+            [CLEAN_STEP, CLEAN_STEP],
+        ):
+            with self.subTest(steps=steps):
+                result, _ = guard(jobs=pages("jobs", [audit_job(steps=steps)]))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("Python audit has no successful clean verdict", result.stderr)
 
     def test_unfinished_or_unsuccessful_python_job_refuses_with_the_next_step(self):
         rows = (

@@ -55,10 +55,7 @@ class ImageWorkflowTest(unittest.TestCase):
             [
                 {
                     "name": "Scan every companion and retain SBOMs",
-                    "env": {
-                        "ENFORCE": "${{ github.event_name != 'pull_request' || "
-                        "needs.changes.outputs.dependencies != 'false' }}"
-                    },
+                    "env": {"ENFORCE": "${{ needs.changes.outputs.dependencies != 'false' }}"},
                     "run": "mkdir -p tmp/companion-security\n"
                     'trivy="$(cat container/trivy-image.txt)"\n'
                     "for image in docs admin; do\n"
@@ -122,8 +119,8 @@ class ImageWorkflowTest(unittest.TestCase):
             step["env"],
             {
                 "EVENT_NAME": "${{ github.event_name }}",
-                "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
-                "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+                "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.before }}",
+                "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
             },
         )
         self.assertEqual(jobs["image"]["needs"], ["changes"])
@@ -305,14 +302,30 @@ class ImageSelectionTest(unittest.TestCase):
         self.git("commit", "-m", "test: remove runtime")
         self.assert_selection(base, self.git("rev-parse", "HEAD"), "true", "true")
 
-    def test_empty_or_unavailable_diff_and_main_select_both(self):
+    def test_push_and_schedule_classify_the_producing_range_and_still_build_both_images(self):
         base = self.git("rev-parse", "HEAD")
+        changed = self.commit("container/Admin.Dockerfile")
+        head = self.commit("tests/test_only.py")
+        for event, start, end, dependencies in (
+            ("push", base, head, "true"),
+            ("push", changed, head, "false"),
+            ("schedule", "", changed, "true"),
+            ("schedule", "", head, "false"),
+            ("workflow_dispatch", "", head, "true"),
+        ):
+            with self.subTest(event=event, start=start, end=end):
+                self.assert_selection(start, end, "true", "true", event, dependencies=dependencies)
+
+    def test_empty_or_unavailable_diff_keeps_checks_visible_and_fails_closed(self):
+        root = self.git("rev-parse", "HEAD")
         head = self.commit("tests/test_only.py")
         for event, start, end, dependencies, code in (
             ("pull_request", head, head, "false", 0),
             ("pull_request", "0" * 40, head, "true", 1),
-            ("pull_request", base, "0" * 40, "true", 1),
-            ("push", base, head, "true", 0),
+            ("pull_request", root, "0" * 40, "true", 1),
+            ("push", "0" * 40, head, "true", 1),
+            ("schedule", "", root, "true", 1),
+            ("schedule", "", "HEAD", "true", 1),
         ):
             with self.subTest(event=event, base=start, head=end):
                 self.assert_selection(
