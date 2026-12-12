@@ -19,6 +19,10 @@ def configuration():
     return yaml.safe_load(CONFIG.read_text())
 
 
+def hooks():
+    return [hook for repository in configuration()["repos"] for hook in repository["hooks"]]
+
+
 def install_hooks(repository, environment=None):
     environment = environment or os.environ
     clean = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
