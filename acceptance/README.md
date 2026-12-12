@@ -47,7 +47,8 @@ Local live acceptance requires `NCI_SIP_ACCEPTANCE_ENVIRONMENT=evs-only`, select
 `fixtures/environments.yaml` policy. Historical manifest origins grant no permission. Only EVS
 REST/FHIR are enabled; caDSR (including anonymous/FTP/contracts), SSIS and SPARQL stay blocked.
 A caDSR-enabled map needs #480's reviewed bounded reader and separate access approval. These
-settings grant no upstream access and do not enable the disabled live workflow.
+local settings grant no upstream access. See [the live workflow](#the-live-workflow) for the
+separate hosted schedule.
 
 Managed live execution requires the furnished `.venv`, isolated CLI and unified profile, with
 no proxy and no followed upstream redirects. Its launcher reuses the server's 3xx refusal.
@@ -519,11 +520,11 @@ classification was changed to hide that failure.
 All 991 fixture outcomes remain passing. The stored scheduled-main observation stays separate: its
 19 October **46 / 0 / 920** counts describe an older collection.
 
-`Acceptance (live)` (`.github/workflows/acceptance-live.yml`) remains disabled. Its retained
-schedule/dispatch configuration and credential forwarding are not a current execution plan.
-A reviewed workflow transition and the #480 prerequisites are required before enabling any
-live run. Offline fixture verification and stored historical live evidence remain separate;
-no scheduled refresh or automatic wake-up is implied.
+[`Acceptance (live)`](../.github/workflows/acceptance-live.yml) runs every Monday at 06:41 UTC
+and supports manual dispatch. The live acceptance step runs the selected EVS and protocol cases
+serially in `evs-only`, without index preparation or a caDSR credential. caDSR remains held by
+policy. Anonymous Shared SI query contracts run in a separate step. Offline fixture verification
+and stored historical live evidence remain separate from the current live run.
 
 ### Functional-status evidence (local rendering)
 
