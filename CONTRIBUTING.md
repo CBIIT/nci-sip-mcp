@@ -68,13 +68,17 @@ a diagnosis of the underlying TLS failure.
 the pinned stock Mutmut on touched functions in `src/` with unit tests and `acceptance/src/`
 with acceptance self-tests. Changes inside a surviving function count even when they only
 remove lines. A diff with no touched functions reports `NO_SCOPE`. PRs and main pushes use
-their event's base and head; the weekly run rechecks the latest commit and a manual dispatch
-takes an explicit `base_sha`. The ordinary test, coverage, fixture ratchet and other required
-checks do not depend on either advisory job.
+their event's base and head; a manual dispatch takes an explicit `base_sha`.
+The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
+advisory job.
 
 Each job retains its exact revisions and any scope, stock results, raw exits and log it collected.
 It reports completed observations, no scope, incomplete observation, baseline failure, or runner
-failure. The summary shows recorded failure and interruption reasons and omits unexamined fields.
+failure. After reading the written report and validating its status, the command exits zero for
+these tool outcomes, including survivors, and adds a warning annotation and job summary. Missing,
+unreadable, malformed or unknown-status reports, and workflow or setup failures still fail the job.
+Any evidence collected is retained on either outcome. The summary shows recorded failure and
+interruption reasons and omits unexamined fields.
 Runner failures can also carry incomplete evidence. The report lists any mutant keys with pytest
 internal errors and any stock command timeouts by phase and limit. After a run timeout it still
 attempts to export results, counts only complete stock output rows, and retains the raw files.
