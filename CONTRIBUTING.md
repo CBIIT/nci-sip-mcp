@@ -419,10 +419,10 @@ and public documentation and checked source links feed the companion site. The r
 also feeds server wheel metadata.
 Other CI gates are unchanged.
 
-### Legacy local mutation gate
+### Mutation gate
 
-This describes `pdm run mutation-gate` and its saved reports. For the current workflow and
-artifact contract, see [Mutation advisory](#mutation-advisory).
+This describes the legacy local `pdm run mutation-gate` command and its saved reports. For the
+current workflow and artifact contract, see [Mutation advisory](#mutation-advisory).
 
 A single selected owning call that passed the baseline is `KILLED` when it fails,
 with `kind: assertion` or `kind: error`. Multiple unittest subtest reports become one owning
