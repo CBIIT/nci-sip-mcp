@@ -68,9 +68,9 @@ a diagnosis of the underlying TLS failure.
 the pinned stock Mutmut on touched functions in `src/` with unit tests and `acceptance/src/`
 with acceptance self-tests. Changes inside a surviving function count even when they only
 remove lines. A diff with no touched functions reports `NO_SCOPE`. PRs and main pushes use
-their event's base and head; the weekly run rechecks the latest commit and a manual dispatch
-takes an explicit `base_sha`. The ordinary test, coverage, fixture ratchet and other required
-checks do not depend on either advisory job.
+their event's base and head; a manual dispatch takes an explicit `base_sha`.
+The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
+advisory job.
 
 Each job retains its exact revisions and any scope, stock results, raw exits and log it collected.
 It reports completed observations, no scope, incomplete observation, baseline failure, or runner
