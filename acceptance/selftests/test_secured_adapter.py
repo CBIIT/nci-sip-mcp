@@ -3,6 +3,7 @@
 import os
 import runpy
 import shlex
+import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -12,6 +13,46 @@ import pytest
 
 from conftest import SUITE
 from nci_sip_acceptance.secured_adapter import read_endpoint
+
+# A stuck reader must be reaped even when pytest cannot interrupt its open. This is a
+# cleanup guard, not a startup target; remeasure the isolated reader if the probe grows.
+READER_WATCHDOG_SECONDS = 15
+
+
+def test_a_private_fifo_is_refused_without_waiting_for_a_writer(tmp_path):
+    """Given private regular and FIFO records, reading accepts the port and refuses the FIFO."""
+    regular = tmp_path / "regular"
+    regular.write_text("12345", encoding="ascii")
+    regular.chmod(0o600)
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo, 0o600)
+    fifo.chmod(0o600)
+    probe = (
+        "import sys\nfrom pathlib import Path\n"
+        "from nci_sip_acceptance.secured_adapter import read_endpoint\n"
+        "regular, fifo = map(Path, sys.argv[1:])\n"
+        "print(read_endpoint(regular), flush=True)\n"
+        "print('opening FIFO', flush=True)\n"
+        "try:\n    read_endpoint(fifo)\n"
+        "except ValueError as refused:\n    print(refused)\n"
+    )
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed owned interpreter and fixture paths.
+            [sys.executable, "-c", probe, str(regular), str(fifo)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=READER_WATCHDOG_SECONDS,
+        )
+    except subprocess.TimeoutExpired as blocked:
+        assert blocked.stdout == b"http://127.0.0.1:12345\nopening FIFO\n"
+        pytest.fail("endpoint reader waited for a writer on a nonregular publication")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "http://127.0.0.1:12345",
+        "opening FIFO",
+        "secured adapter port file must be a regular file",
+    ]
 
 
 @pytest.mark.parametrize("record,port", [("1", 1), ("65535", 65535), ("00080", 80)])
