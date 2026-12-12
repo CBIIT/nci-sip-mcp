@@ -293,17 +293,21 @@ def raw_findings(files: list[Path], patterns: list[str]) -> tuple[bool, list[str
 
 def show_report(domain: str, report: dict[str, object]) -> None:
     summary = f"Mutation advisory ({domain}): {report['status']}"
-    details = (
-        f"Incomplete evidence: {report.get('incomplete', False)}\n\n"
-        f"Command timeouts (seconds): {report.get('timeouts', {})}\n\n"
-        f"Pytest internal error keys: {report.get('pytest_internal_errors', [])}\n\n"
-        f"Stock outcome counts: {report.get('stock_counts', {})}\n"
+    fields = (
+        ("reason", "Reason"),
+        ("incomplete", "Incomplete evidence"),
+        ("timeouts", "Command timeouts (seconds)"),
+        ("pytest_internal_errors", "Pytest internal error keys"),
+        ("stock_counts", "Stock outcome counts"),
     )
-    print(summary, details, sep="\n\n")
+    details = "\n\n".join(f"{label}: {report[key]}" for key, label in fields if key in report)
+    if details:
+        summary += f"\n\n{details}"
+    print(summary)
     if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary_path).open("a") as stream:
             stream.write(
-                f"## {summary}\n\n{details}\n"
+                f"## {summary}\n\n"
                 "See the retained advisory artifact for scope, stock results and raw exits.\n"
             )
 

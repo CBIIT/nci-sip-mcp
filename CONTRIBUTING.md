@@ -72,8 +72,9 @@ their event's base and head; the weekly run rechecks the latest commit and a man
 takes an explicit `base_sha`. The ordinary test, coverage, fixture ratchet and other required
 checks do not depend on either advisory job.
 
-Each job retains its exact revisions, scope, stock results, raw exits and log. It reports either
-completed observations, no scope, incomplete observation, baseline failure, or runner failure.
+Each job retains its exact revisions and any scope, stock results, raw exits and log it collected.
+It reports completed observations, no scope, incomplete observation, baseline failure, or runner
+failure. The summary shows recorded failure and interruption reasons and omits unexamined fields.
 Runner failures can also carry incomplete evidence. The report lists any mutant keys with pytest
 internal errors and any stock command timeouts by phase and limit. After a run timeout it still
 attempts to export results, counts only complete stock output rows, and retains the raw files.
