@@ -1,8 +1,6 @@
 """Independent expected audit command text, shared by workflow contract tests."""
 
-ENFORCE = (
-    "${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}"
-)
+ENFORCE = "${{ needs.changes.outputs.dependencies != 'false' }}"
 
 
 def npm_report(severity: str | None = None) -> dict:
@@ -31,5 +29,5 @@ def captured(command: str, filename: str, format_flag: str = "--format=json") ->
 def reporter(kind: str, filename: str) -> str:
     return (
         f'pdm run python -m scripts.advisory_gate {kind} "$RUNNER_TEMP/{filename}" '
-        '--exit-code "$AUDIT_EXIT" --enforce "$ENFORCE"'
+        '--exit-code "$AUDIT_EXIT" --enforce "$ENFORCE" --output-advisories'
     )
