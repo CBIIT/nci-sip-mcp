@@ -171,7 +171,13 @@ class AdvisoryCommandTest(unittest.TestCase):
                 str(evidence),
             ],
             cwd=self.root,
-            env=os.environ | {"PYTHONPATH": str(ROOT)},
+            env=os.environ
+            | {
+                "PYTHONPATH": str(ROOT),
+                # Exercise a canonical scratch path even on macOS, where the system
+                # temporary directory is normally reached through a symlink.
+                "TMPDIR": str(self.root.resolve().parent),
+            },
             text=True,
             capture_output=True,
             timeout=40,
