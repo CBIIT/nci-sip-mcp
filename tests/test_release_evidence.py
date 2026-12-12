@@ -106,5 +106,6 @@ class WorkflowGuardExecutionTest(unittest.TestCase):
         self.assertEqual(self.execute_guard("", 0), (0, "skip=false\n"))
 
     def test_automatic_release_preserves_matching_sha_and_moved_main_behavior(self):
-        self.assertEqual(self.execute_guard("a" * 40, 1), (0, "skip=false\n"))
+        self.assertEqual(self.execute_guard("a" * 40, 1), (1, ""))
+        self.assertEqual(self.execute_guard("a" * 40, 0), (0, "skip=false\n"))
         self.assertEqual(self.execute_guard("b" * 40, 1), (0, "skip=true\n"))

@@ -17,6 +17,44 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ImageWorkflowTest(unittest.TestCase):
+    def test_server_scan_exports_a_clean_verdict_that_main_ci_records_for_release(self):
+        action = yaml.safe_load((ROOT / ".github/actions/image/action.yml").read_text())
+        self.assertEqual(
+            action["outputs"].get("advisories"),
+            {
+                "description": "Validated High/Critical verdict (none or found)",
+                "value": "${{ steps.scan.outputs.advisories }}",
+            },
+        )
+        self.assertEqual(
+            [step for step in action["runs"]["steps"] if step.get("id") == "scan"],
+            [
+                {
+                    "name": "Enforce zero High and Critical",
+                    "id": "scan",
+                    "shell": "bash",
+                    "env": {"ENFORCE": "${{ inputs.enforce }}"},
+                    "run": "pdm run python scripts/image_scan.py tmp/image/scan.json "
+                    '--enforce "$ENFORCE" --output-advisories',
+                }
+            ],
+        )
+        ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        self.assertEqual(
+            [
+                step
+                for step in ci["jobs"]["image"]["steps"]
+                if step.get("name") == "Record clean server image scan for Release"
+            ],
+            [
+                {
+                    "name": "Record clean server image scan for Release",
+                    "if": "steps.server-image.outputs.advisories == 'none'",
+                    "run": 'echo "The server image scan is clean."',
+                }
+            ],
+        )
+
     def test_scanner_consumers_keep_exact_commands_and_read_one_full_image_pin(self):
         pin = (ROOT / "container/trivy-image.txt").read_text()
         self.assertIsNotNone(re.fullmatch(r"docker\.io/aquasec/trivy@sha256:[a-f0-9]{64}\n", pin))
