@@ -7,11 +7,19 @@ import os
 import subprocess
 import sys
 import unittest
+from contextlib import chdir, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.validation.mutation_advisory import Workspace, changed_owners, collect, observation
+from scripts.validation.mutation_advisory import (
+    Workspace,
+    changed_owners,
+    collect,
+    main,
+    observation,
+)
 from scripts.validation.mutation_source import git as run_git
 
 from fakes import workflow_yaml
@@ -282,6 +290,58 @@ class AdvisoryCommandTest(unittest.TestCase):
             (base, head, "NO_SCOPE", {}),
         )
         self.assertEqual({path.name for path in evidence.iterdir()}, {"summary.json"})
+
+    def test_failure_and_interruption_summaries_only_show_known_evidence(self):
+        self.write("src/demo.py", "def value():\n    return True\n")
+        base = self.commit()
+        self.write("src/demo.py", "def value():\n    return False\n")
+        head = self.commit()
+        partial = b'{"exit_code_by_key":'
+        for error, status, details in (
+            (
+                FileNotFoundError("mutmut executable missing"),
+                "RUNNER_FAILED",
+                "Reason: mutmut executable missing",
+            ),
+            (KeyboardInterrupt(), "INCOMPLETE", "Reason: interrupted\n\nIncomplete evidence: True"),
+        ):
+            with self.subTest(status=status):
+                evidence = self.root / status
+                step_summary = self.root / f"{status}.md"
+                argv = [
+                    "mutation_advisory",
+                    "--base",
+                    base,
+                    "--head",
+                    head,
+                    "--domain",
+                    "unit",
+                    "--evidence",
+                    str(evidence),
+                ]
+
+                def stock(_mutmut, project, _env, _log, *_args, error=error):
+                    if isinstance(error, KeyboardInterrupt):
+                        (project.parent / "mutants/src/demo.py.meta").write_bytes(partial)
+                    raise error
+
+                with (
+                    chdir(self.root),
+                    patch.object(sys, "argv", argv),
+                    patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(step_summary)),
+                    patch("scripts.validation.mutation_advisory.exit_on_sigterm"),
+                    patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock),
+                    redirect_stdout(StringIO()) as stdout,
+                ):
+                    self.assertEqual(main(), 1)
+                summary = f"Mutation advisory (unit): {status}\n\n{details}"
+                self.assertEqual(stdout.getvalue().strip(), summary)
+                self.assertEqual(
+                    step_summary.read_text(),
+                    f"## {summary}\n\nSee the retained advisory artifact for scope, stock results and raw exits.\n",
+                )
+                if isinstance(error, KeyboardInterrupt):
+                    self.assertEqual((evidence / "raw/src/demo.py.meta").read_bytes(), partial)
 
     def test_stock_runs_touched_functions_with_their_own_suite(self):
         for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
