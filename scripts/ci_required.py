@@ -22,17 +22,7 @@ def results(value: object) -> dict[str, str]:
     found: dict[str, str] = {}
     for name, row in value.items():
         found[name] = job_result(name, row)
-    if "mutation" not in found:
-        raise ValueError("mutation job is missing")
     return found
-
-
-def skip_allowed(name: str) -> bool:
-    return name in ALLOWED_SKIPS or (
-        name == "mutation"
-        and os.environ.get("GITHUB_EVENT_NAME") == "push"
-        and os.environ.get("GITHUB_REF") == "refs/heads/main"
-    )
 
 
 def main() -> int:
@@ -44,7 +34,7 @@ def main() -> int:
     failed = [
         name
         for name, result in needs.items()
-        if result != "success" and not (result == "skipped" and skip_allowed(name))
+        if result != "success" and not (result == "skipped" and name in ALLOWED_SKIPS)
     ]
     for name in failed:
         print(f"CI job {name}: {needs[name]!r} is not an allowed result", file=sys.stderr)

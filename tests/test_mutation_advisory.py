@@ -1,0 +1,377 @@
+"""Advisory mutation targets and results are observable without affecting required CI."""
+
+# ruff: noqa: E501 - exact workflow commands and event expressions are contracts.
+
+import json
+import os
+import subprocess
+import sys
+import unittest
+from contextlib import chdir, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from scripts.validation.mutation_advisory import (
+    Workspace,
+    changed_owners,
+    collect,
+    main,
+    observation,
+)
+from scripts.validation.mutation_source import git as run_git
+
+from fakes import workflow_yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class AdvisoryWorkflowTest(unittest.TestCase):
+    def test_advisory_has_its_own_read_only_workflow_and_visible_artifacts(self):
+        path = ROOT / ".github/workflows/mutation-monitor.yml"
+        workflow = workflow_yaml(path.read_text())
+        self.assertEqual(workflow["name"], "Mutation advisory")
+        self.assertEqual(
+            workflow[True],
+            {
+                "pull_request": None,
+                "push": {"branches": ["main"]},
+                "schedule": [{"cron": "41 7 * * 1"}],
+                "workflow_dispatch": {
+                    "inputs": {
+                        "base_sha": {
+                            "description": "Full base commit for the advisory diff",
+                            "required": True,
+                            "type": "string",
+                        }
+                    }
+                },
+            },
+        )
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(
+            workflow["jobs"],
+            {
+                "advisory": {
+                    "name": "Stock Mutmut advisory (${{ matrix.domain }})",
+                    "runs-on": "ubuntu-24.04",
+                    "timeout-minutes": 45,
+                    "strategy": {"fail-fast": False, "matrix": {"domain": ["unit", "selftest"]}},
+                    "steps": [
+                        {
+                            "uses": "actions/checkout@PIN",
+                            "with": {
+                                "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+                                "fetch-depth": 0,
+                                "persist-credentials": False,
+                            },
+                        },
+                        {"uses": "$/.github/actions/setup"},
+                        {
+                            "name": "Run stock Mutmut on touched functions",
+                            "env": {
+                                "BASE_SHA": "${{ github.event.pull_request.base.sha || inputs.base_sha || github.event.before || 'HEAD^' }}",
+                                "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                                "DOMAIN": "${{ matrix.domain }}",
+                            },
+                            "run": 'pdm run python -m scripts.validation.mutation_advisory --base "$BASE_SHA" --head "$HEAD_SHA" --domain "$DOMAIN" --evidence "$RUNNER_TEMP/mutation-advisory"',
+                        },
+                        {
+                            "name": "Retain advisory observations and execution evidence",
+                            "if": "always()",
+                            "uses": "actions/upload-artifact@PIN",
+                            "with": {
+                                "name": "mutation-advisory-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.domain }}",
+                                "path": "${{ runner.temp }}/mutation-advisory",
+                                "if-no-files-found": "warn",
+                                "retention-days": 30,
+                            },
+                        },
+                    ],
+                }
+            },
+        )
+
+
+class AdvisoryObservationTest(unittest.TestCase):
+    def test_tool_failures_and_incomplete_evidence_keep_distinct_statuses(self):
+        for run, results, log, rows, expected in (
+            (1, 0, "Failed to run clean test", "", "BASELINE_FAILED"),
+            (1, 1, "failed to collect stats. runner returned 1", "", "BASELINE_FAILED"),
+            (1, 0, "the selected tests do not cover any code", "", "INCOMPLETE"),
+            (1, 0, "Filtered for specific mutants, but nothing matches", "", "INCOMPLETE"),
+            (1, 0, "traceback", "", "RUNNER_FAILED"),
+            (0, 1, "", "record could not be read", "RUNNER_FAILED"),
+            (0, 0, "", "", "INCOMPLETE"),
+            (0, 0, "", "    demo.x_other__mutmut_1: killed", "INCOMPLETE"),
+            (0, 0, "", "    demo.x_value__mutmut_1: timeout", "INCOMPLETE"),
+            (0, 0, "", "    demo.x_value__mutmut_1: not checked", "INCOMPLETE"),
+            (0, 0, "", "    demo.x_value__mutmut_1: survived", "COMPLETE"),
+        ):
+            with self.subTest(expected=expected, log=log, rows=rows):
+                self.assertEqual(
+                    observation(run, results, log, rows, ["demo.x_value__mutmut_*"]), expected
+                )
+
+    def test_deletion_inside_a_surviving_method_retains_its_owner(self):
+        before = "class Box:\n    def width(self):\n        prepared()\n        return 2\n\ndef old():\n    return 1\n"
+        after = "class Box:\n    def width(self):\n        return 2\n"
+        self.assertEqual(changed_owners(before, after), {"Box.width"})
+
+
+class AdvisoryCollectionTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        scratch = Path(directory.name)
+        mirror = scratch / "mutants"
+        (mirror / "src").mkdir(parents=True)
+        self.work = Workspace(scratch, mirror, {})
+        self.evidence = scratch / "evidence"
+        self.evidence.mkdir()
+        self.patterns = ["demo.x_value__mutmut_*"]
+
+    def test_no_tests_does_not_hide_a_pytest_internal_error(self):
+        error_key = "demo.x_value__mutmut_1"
+        no_tests_key = "demo.x_value__mutmut_2"
+        meta = {"exit_code_by_key": {error_key: 3, no_tests_key: 33}}
+        (self.work.mirror / "src/demo.py.meta").write_text(json.dumps(meta))
+
+        def stock(_mutmut, _project, _env, log, command, *_args):
+            log.write_text(
+                f"    {error_key}: killed\n    {no_tests_key}: no tests\n"
+                if command == "results"
+                else ""
+            )
+            return 0
+
+        with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+            report = collect(self.work, self.evidence, self.patterns)
+        self.assertEqual(
+            report,
+            {
+                "status": "RUNNER_FAILED",
+                "incomplete": True,
+                "pytest_internal_errors": [error_key],
+                "timeouts": {},
+                "stock_counts": {"killed": 1, "no tests": 1},
+            },
+        )
+
+    def test_timeout_preserves_reports_without_counting_a_truncated_result(self):
+        meta = {"exit_code_by_key": {"demo.x_value__mutmut_1": 0, "demo.x_value__mutmut_2": 1}}
+        meta_text = json.dumps(meta)
+        (self.work.mirror / "src/demo.py.meta").write_text(meta_text)
+        partial = "    demo.x_value__mutmut_1: survived\n"
+        for phase, seconds in (("run", 2100), ("results", 30)):
+            with self.subTest(phase=phase), TemporaryDirectory(dir=self.evidence) as directory:
+                evidence = Path(directory)
+                result_line = (
+                    "    demo.x_value__mutmut_2: killed\n"
+                    if phase == "run"
+                    else "    demo.x_value__mutmut_2: kil"
+                )
+
+                def stock(
+                    _mutmut,
+                    _project,
+                    _env,
+                    log,
+                    command,
+                    *_args,
+                    result_line=result_line,
+                    phase=phase,
+                    seconds=seconds,
+                ):
+                    log.write_text(
+                        partial + result_line if command == "results" else "Ran some tests\n"
+                    )
+                    if command == phase:
+                        raise subprocess.TimeoutExpired(["mutmut", command], seconds)
+                    return 0
+
+                with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+                    report = collect(self.work, evidence, self.patterns)
+                self.assertEqual(
+                    report,
+                    {
+                        "status": "INCOMPLETE",
+                        "incomplete": True,
+                        "pytest_internal_errors": [],
+                        "timeouts": {phase: seconds},
+                        "stock_counts": {"survived": 1, "killed": 1}
+                        if phase == "run"
+                        else {"survived": 1},
+                    },
+                )
+                self.assertEqual((evidence / "results.txt").read_text(), partial + result_line)
+                self.assertEqual((evidence / "raw/src/demo.py.meta").read_text(), meta_text)
+
+    def test_interruption_preserves_a_partial_metadata_file_byte_for_byte(self):
+        partial = b'{"exit_code_by_key":'
+        (self.work.mirror / "src/demo.py.meta").write_bytes(partial)
+
+        def stock(_mutmut, _project, _env, log, command, *_args):
+            if command == "run":
+                raise subprocess.TimeoutExpired(["mutmut", "run"], 1)
+            log.write_text("")
+            return 1
+
+        with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+            collect(self.work, self.evidence, self.patterns)
+        self.assertEqual((self.evidence / "raw/src/demo.py.meta").read_bytes(), partial)
+
+
+def git(root, *args):
+    return run_git(root, *args).strip()
+
+
+class AdvisoryCommandTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.name", "Advisory fixture")
+        git(self.root, "config", "user.email", "advisory-fixture@example.invalid")
+        self.write("pyproject.toml", "[tool.pytest.ini_options]\n")
+        self.write("acceptance/pyproject.toml", "[tool.pytest.ini_options]\n")
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def commit(self):
+        git(self.root, "add", ".")
+        git(self.root, "-c", "commit.gpgsign=false", "commit", "-qm", "commit fixture")
+        return git(self.root, "rev-parse", "HEAD")
+
+    def advisory(self, domain, base, head, evidence):
+        return subprocess.run(  # noqa: S603 - fixed in-repository test command and generated fixture refs
+            [
+                sys.executable,
+                "-m",
+                "scripts.validation.mutation_advisory",
+                "--base",
+                base,
+                "--head",
+                head,
+                "--domain",
+                domain,
+                "--evidence",
+                str(evidence),
+            ],
+            cwd=self.root,
+            env=os.environ
+            | {
+                "PYTHONPATH": str(ROOT),
+                # Exercise a canonical scratch path even on macOS, where the system
+                # temporary directory is normally reached through a symlink.
+                "TMPDIR": str(self.root.resolve().parent),
+            },
+            text=True,
+            capture_output=True,
+            timeout=40,
+            check=False,
+        )
+
+    def test_documentation_change_reports_no_scope_without_running_mutmut(self):
+        base = self.commit()
+        self.write("README.md", "An adapter\n")
+        head = self.commit()
+        evidence = self.root / "advisory"
+        result = self.advisory("unit", base, head, evidence)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(
+            (report["base"], report["head"], report["status"], report["targets"]),
+            (base, head, "NO_SCOPE", {}),
+        )
+        self.assertEqual({path.name for path in evidence.iterdir()}, {"summary.json"})
+
+    def test_failure_and_interruption_summaries_only_show_known_evidence(self):
+        self.write("src/demo.py", "def value():\n    return True\n")
+        base = self.commit()
+        self.write("src/demo.py", "def value():\n    return False\n")
+        head = self.commit()
+        partial = b'{"exit_code_by_key":'
+        for error, status, details in (
+            (
+                FileNotFoundError("mutmut executable missing"),
+                "RUNNER_FAILED",
+                "Reason: mutmut executable missing",
+            ),
+            (KeyboardInterrupt(), "INCOMPLETE", "Reason: interrupted\n\nIncomplete evidence: True"),
+        ):
+            with self.subTest(status=status):
+                evidence = self.root / status
+                step_summary = self.root / f"{status}.md"
+                argv = [
+                    "mutation_advisory",
+                    "--base",
+                    base,
+                    "--head",
+                    head,
+                    "--domain",
+                    "unit",
+                    "--evidence",
+                    str(evidence),
+                ]
+
+                def stock(_mutmut, project, _env, _log, *_args, error=error):
+                    if isinstance(error, KeyboardInterrupt):
+                        (project.parent / "mutants/src/demo.py.meta").write_bytes(partial)
+                    raise error
+
+                with (
+                    chdir(self.root),
+                    patch.object(sys, "argv", argv),
+                    patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(step_summary)),
+                    patch("scripts.validation.mutation_advisory.exit_on_sigterm"),
+                    patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock),
+                    redirect_stdout(StringIO()) as stdout,
+                ):
+                    self.assertEqual(main(), 1)
+                summary = f"Mutation advisory (unit): {status}\n\n{details}"
+                self.assertEqual(stdout.getvalue().strip(), summary)
+                self.assertEqual(
+                    step_summary.read_text(),
+                    f"## {summary}\n\nSee the retained advisory artifact for scope, stock results and raw exits.\n",
+                )
+                if isinstance(error, KeyboardInterrupt):
+                    self.assertEqual((evidence / "raw/src/demo.py.meta").read_bytes(), partial)
+
+    def test_stock_runs_touched_functions_with_their_own_suite(self):
+        for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
+            self.write(name, "def value():\n    return True\n\ndef other():\n    return True\n")
+        self.write(
+            "tests/test_demo.py",
+            "from core_demo import value\ndef test_value():\n    assert value() is False\n",
+        )
+        self.write(
+            "acceptance/selftests/test_demo.py",
+            "from acceptance_demo import value\ndef test_value():\n    assert value() is False\n",
+        )
+        base = self.commit()
+        for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
+            self.write(name, "def value():\n    return False\n\ndef other():\n    return True\n")
+        head = self.commit()
+        for domain, module in (("unit", "core_demo"), ("selftest", "acceptance_demo")):
+            with self.subTest(domain=domain):
+                evidence = self.root / domain
+                result = self.advisory(domain, base, head, evidence)
+                log = (evidence / "run.log").read_text() if (evidence / "run.log").exists() else ""
+                self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}\n{log}")
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual(report["targets"], {f"src/{module}.py": ["value"]})
+                self.assertEqual(report["status"], "COMPLETE")
+                self.assertEqual(report["stock_counts"], {"killed": 1})
+                self.assertEqual(
+                    {line.strip() for line in (evidence / "results.txt").read_text().splitlines()},
+                    {
+                        f"{module}.x_value__mutmut_1: killed",
+                        f"{module}.x_other__mutmut_1: not checked",
+                    },
+                )
