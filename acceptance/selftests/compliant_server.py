@@ -180,6 +180,7 @@ text EVS's answer gives with the concept asked for, and none of its own.
 import json
 import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -1403,10 +1404,17 @@ async def main() -> None:
             _checked(SERVER.streamable_http_app()), host="127.0.0.1", port=PORT, log_level="warning"
         )
         server = uvicorn.Server(config)
-        if PORT:
+        inherited = os.environ.get("COMPLIANT_SERVER_FD")
+        if PORT and inherited is None:
             await server.serve()
         else:
-            with config.bind_socket() as listener:
+            listener_socket = (
+                socket.socket(fileno=int(inherited))
+                if inherited is not None
+                else config.bind_socket()
+            )
+            with listener_socket as listener:
+                listener.set_inheritable(False)
                 # Linux permits another SO_REUSEADDR bind until this socket listens.
                 listener.listen(config.backlog)
                 host, port = listener.getsockname()
