@@ -1,10 +1,10 @@
 ---
-# The hooks that run on the files of each commit, before each push, and in CI.
+# The hooks that run on the files of each commit and on all files in CI.
 # CONTRIBUTING.md describes the gates.
 #
 # Install after cloning or after the hook types change:  pdm run pre-commit install
 exclude: ^tmp/
-default_install_hook_types: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
 
 repos:
@@ -165,14 +165,3 @@ repos:
         types: [python]
         pass_filenames: false
         stages: [pre-commit]
-
-      # The commit hooks stay fast enough for each commit. The complete suite
-      # guards the branch at the point where commits leave the checkout.
-      - id: full-test-suite
-        name: whole test suite before push
-        entry: pdm run test
-        language: system
-        stages: [pre-push]
-        pass_filenames: false
-        always_run: true
-        verbose: true

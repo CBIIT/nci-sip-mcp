@@ -116,8 +116,7 @@ pdm run quickstart-tools                  # regenerate the tool table of QUICKST
   so the project's environment and configuration apply.
 - The tests are unittest-style and offline. They import shared doubles with `from fakes import
   ...`; `tests/` is on the path through the pytest configuration.
-- Hooks are never skipped (`--no-verify`, `SKIP=`). A failing hook is fixed. The pre-push hook
-  runs `pdm run test`. Besides Ruff and
+- Hooks are never skipped (`--no-verify`, `SKIP=`). A failing hook is fixed. Besides Ruff and
   basedpyright (`src`, `scripts` and `acceptance/src`), the hooks run `scripts/validation/check_complexity.py`
   (every function below 8, nested ones and the tests included), `check_test_quality.py` (no test
   without a behaviour assertion; an assertion in a nested function or class that the test never
@@ -238,9 +237,11 @@ No verification runs only after merge: provide a pull-request twin or an explici
    "no behaviour change" in the plan and commit body and run existing tests before and after.
    Documentation-only changes do not need a red commit.
 
-   Run `pdm run test`, `pdm run acceptance-selftest`, `pdm run pre-commit run --all-files` and
-   the prepared fixture ratchet from [Commands](#commands). If outcomes intentionally move,
-   update the expected file and functional status; record any required base-bound regression.
+   Before pushing, run focused tests for the changed behaviour, `pdm run acceptance-selftest`,
+   `pdm run pre-commit run --all-files` and the prepared fixture ratchet from [Commands](#commands).
+   PR CI is the comprehensive test gate. Run an additional full suite only for a distinct
+   verification context or a specific regression, and record the reason. If outcomes intentionally
+   move, update the expected file and functional status; record any required base-bound regression.
    For a workflow change, dispatch it on the issue branch and require a green run before merge.
    Wait for all required checks to pass on the current head. Stock Mutmut runs separately on
    touched functions, using core unit tests or acceptance self-tests. Review new and incomplete
@@ -315,8 +316,8 @@ No verification runs only after merge: provide a pull-request twin or an explici
 - When a run falls more than 25% behind its projection, find the cause before waiting longer;
   a new estimate is not a cause. Stop the run cooperatively where the cause or the cost requires it,
   never by killing blindly.
-- Run one heavy local execution (full test suite, self-tests, focused mutation run, a push with its
-  pre-push suite) at a time per machine; separate sessions on one machine share that one slot.
+- Run one heavy local execution (full test suite, self-tests, prepared fixture ratchet or focused
+  mutation run) at a time per machine; separate sessions on one machine share that one slot.
 - Name roles, never people, in code, issues and pull requests.
 - Licence and attribution text is passed through from what the upstream API returns; the server
   keeps no licence data of its own. A licence key or credential is never logged or committed.
