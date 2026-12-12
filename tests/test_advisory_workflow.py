@@ -168,8 +168,10 @@ class AdvisoryWorkflowTest(unittest.TestCase):
                         "id": "select",
                         "env": {
                             "EVENT_NAME": "${{ github.event_name }}",
-                            "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
-                            "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+                            "BASE_SHA": (
+                                "${{ github.event.pull_request.base.sha || github.event.before }}"
+                            ),
+                            "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
                         },
                         "run": (
                             'python3 -m scripts.ci_images "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" '
