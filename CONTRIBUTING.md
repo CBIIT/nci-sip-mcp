@@ -13,12 +13,12 @@ The [platforms and prerequisites](QUICKSTART.md#platforms-and-prerequisites) com
 
 ```bash
 pdm install                    # .venv from pdm.lock, with the test and lint tools and the server and index extras
-pdm run pre-commit install     # install the commit gates and the full-suite push gate
+pdm run pre-commit install     # install the commit gates
 ```
 
-Run the install command again in a clone whose hooks were installed before the push gate was
-added. A commit runs the file and project gates. A push runs `pdm run test` and therefore takes
-about as long as that command.
+A commit runs the file and project gates. After updating, an existing clone can remove the old
+full-suite hook with `pdm run pre-commit uninstall --hook-type pre-push`. Linked worktrees share
+installed hooks, so wait until they no longer need the old hook before removing it.
 
 The Gitleaks developer hook needs a Go compiler: pre-commit uses Go on `PATH` or downloads
 a toolchain. On managed/VPN macOS, an approved local installation (for example `brew install go`)
@@ -37,7 +37,7 @@ a diagnosis of the underlying TLS failure.
 
 | Command | What it does |
 | --- | --- |
-| `pdm run test` | The whole suite on available cores, with the coverage minimum |
+| `pdm run test` | The whole core-and-scripts suite with the coverage minimum, for a distinct verification context or specific regression |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
 | `pdm run mutation-gate` | Legacy local sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the separate Mutation advisory workflow uses stock Mutmut |
@@ -641,10 +641,10 @@ their recorded counts in the same commit.
 
 ## The gates
 
-The commit hook runs every gate except the last three on the files of a commit, and CI runs the
-same hooks on all files. The push hook runs the whole suite before commits leave the checkout.
-The tests also run in CI and with `pdm run test`. A gate that fails is fixed, not skipped
-(`--no-verify` and `SKIP=` are not used).
+The commit hook runs file and project gates, and CI runs the same hooks on all files. Run focused
+tests for the change before pushing and follow the local gates in [AGENTS.md](AGENTS.md#how-work-is-done).
+PR CI is the comprehensive test gate. Give any extra full-suite run a distinct verification context
+or a specific regression reason. Fix a failing gate; never use `--no-verify` or `SKIP=` to skip it.
 
 Quality, test and dependency-audit jobs run independently for faster feedback. Within the
 quality job, pre-commit runs its hooks sequentially. Each gate must pass before merge; scheduling does not weaken
@@ -667,7 +667,7 @@ pytest's original report. Local report files live under ignored `tmp/` directori
 | PDM bootstrap requirements | `container/pdm-bootstrap-requirements.txt` holds the four pinned PDM roots and their closure with wheel hashes, apart from `pdm.lock`; its header gives the refresh recipe, and the five-day age check covers it. Keep PDM, hishel, unearth and virtualenv as a compatible HTTP/cache stack; exercise real install, lock check and export when advancing it (#547) |
 | Pin consistency | Tests read mutable versions, action SHAs and image digests from their owning manifests, validate their full form and compare consumers. Non-pin workflow expectations remain exact independent values. The Trivy image reference lives in `container/trivy-image.txt`; each standalone Dockerfile retains its own Amazon Linux base reference, checked for equality. |
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. |
-| Tests and coverage | The suite passes before each push and in CI; CI fails below the coverage minimum of standard 3 and warns when the aim is missed |
+| Tests and coverage | PR CI runs the full core-and-scripts suite and acceptance self-tests, fails below the coverage minimum of standard 3, and warns when the aim is missed |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
 | Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes a finding from an execution error. CI reports verified findings without failing its documentation-audit job; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job enforces findings on main and dependency-changing PRs, and warns on unrelated PRs. Npm findings gate Pages, not server releases |
 | Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their JSON reports and actual exit codes determine findings versus errors; findings enforce on main and dependency-changing PRs, warn on unrelated PRs. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown; `pdm run lock` remains the Python lock command. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
@@ -877,8 +877,8 @@ no environments. Never put a credential in command arguments or shell history.
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
 [AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow, from the issue plan
-through the local gates, CI and review. The owner records clearance in the PR and names the head
-commit; a subsequent push requires fresh clearance after the workflows pass on that head.
+through the local gates, CI and five-area agent review. The owner records clearance in the PR and
+names the head commit; a subsequent push requires fresh clearance after the workflows pass on that head.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
 body. The title must be a
