@@ -247,25 +247,23 @@ class AdvisoryCommandTest(unittest.TestCase):
         git(self.root, "-c", "commit.gpgsign=false", "commit", "-qm", "commit fixture")
         return git(self.root, "rev-parse", "HEAD")
 
+    @staticmethod
+    def advisory_arguments(domain, base, head, evidence):
+        return ["--base", base, "--head", head, "--domain", domain, "--evidence", str(evidence)]
+
     def advisory(self, domain, base, head, evidence):
         return subprocess.run(  # noqa: S603 - fixed in-repository test command and generated fixture refs
             [
                 sys.executable,
                 "-m",
                 "scripts.validation.mutation_advisory",
-                "--base",
-                base,
-                "--head",
-                head,
-                "--domain",
-                domain,
-                "--evidence",
-                str(evidence),
+                *self.advisory_arguments(domain, base, head, evidence),
             ],
             cwd=self.root,
             env=os.environ
             | {
                 "PYTHONPATH": str(ROOT),
+                "GITHUB_STEP_SUMMARY": str(evidence.with_suffix(".md")),
                 # Exercise a canonical scratch path even on macOS, where the system
                 # temporary directory is normally reached through a symlink.
                 "TMPDIR": str(self.root.resolve().parent),
@@ -276,6 +274,19 @@ class AdvisoryCommandTest(unittest.TestCase):
             check=False,
         )
 
+    def invoke_with_fixture(self, base, head, evidence):
+        step_summary = evidence.with_suffix(".md")
+        argv = ["mutation_advisory", *self.advisory_arguments("unit", base, head, evidence)]
+        with (
+            chdir(self.root),
+            patch.object(sys, "argv", argv),
+            patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(step_summary)),
+            patch("scripts.validation.mutation_advisory.exit_on_sigterm"),
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            exit_code = main()
+        return exit_code, stdout.getvalue(), step_summary
+
     def test_documentation_change_reports_no_scope_without_running_mutmut(self):
         base = self.commit()
         self.write("README.md", "An adapter\n")
@@ -283,6 +294,12 @@ class AdvisoryCommandTest(unittest.TestCase):
         evidence = self.root / "advisory"
         result = self.advisory("unit", base, head, evidence)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::warning::Mutation advisory (unit): NO_SCOPE", result.stdout.splitlines())
+        self.assertEqual(
+            evidence.with_suffix(".md").read_text(),
+            "## Mutation advisory (unit): NO_SCOPE\n\n"
+            "See the retained advisory artifact for scope, stock results and raw exits.\n",
+        )
         report = json.loads((evidence / "summary.json").read_text())
         self.assertEqual(
             (report["base"], report["head"], report["status"], report["targets"]),
@@ -296,51 +313,97 @@ class AdvisoryCommandTest(unittest.TestCase):
         self.write("src/demo.py", "def value():\n    return False\n")
         head = self.commit()
         partial = b'{"exit_code_by_key":'
-        for error, status, details in (
+        for error, status, details, expected_exit in (
             (
                 FileNotFoundError("mutmut executable missing"),
                 "RUNNER_FAILED",
                 "Reason: mutmut executable missing",
+                1,
             ),
-            (KeyboardInterrupt(), "INCOMPLETE", "Reason: interrupted\n\nIncomplete evidence: True"),
+            (
+                KeyboardInterrupt(),
+                "INCOMPLETE",
+                "Reason: interrupted\n\nIncomplete evidence: True",
+                0,
+            ),
         ):
             with self.subTest(status=status):
                 evidence = self.root / status
-                step_summary = self.root / f"{status}.md"
-                argv = [
-                    "mutation_advisory",
-                    "--base",
-                    base,
-                    "--head",
-                    head,
-                    "--domain",
-                    "unit",
-                    "--evidence",
-                    str(evidence),
-                ]
 
                 def stock(_mutmut, project, _env, _log, *_args, error=error):
                     if isinstance(error, KeyboardInterrupt):
                         (project.parent / "mutants/src/demo.py.meta").write_bytes(partial)
                     raise error
 
-                with (
-                    chdir(self.root),
-                    patch.object(sys, "argv", argv),
-                    patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(step_summary)),
-                    patch("scripts.validation.mutation_advisory.exit_on_sigterm"),
-                    patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock),
-                    redirect_stdout(StringIO()) as stdout,
-                ):
-                    self.assertEqual(main(), 1)
+                with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+                    exit_code, stdout, step_summary = self.invoke_with_fixture(base, head, evidence)
+                self.assertEqual(exit_code, expected_exit)
                 summary = f"Mutation advisory (unit): {status}\n\n{details}"
-                self.assertEqual(stdout.getvalue().strip(), summary)
+                expected_stdout = [summary]
+                if expected_exit == 0:
+                    expected_stdout.append(f"::warning::Mutation advisory (unit): {status}")
+                self.assertEqual(stdout.strip(), "\n".join(expected_stdout))
                 self.assertEqual(
                     step_summary.read_text(),
                     f"## {summary}\n\nSee the retained advisory artifact for scope, stock results and raw exits.\n",
                 )
                 if isinstance(error, KeyboardInterrupt):
                     self.assertEqual((evidence / "raw/src/demo.py.meta").read_bytes(), partial)
+
+    def test_completed_and_failed_stock_observations_are_warning_only(self):
+        self.write("src/demo.py", "def value():\n    return True\n")
+        base = self.commit()
+        self.write("src/demo.py", "def value():\n    return False\n")
+        head = self.commit()
+        for status, incomplete, counts in (
+            ("COMPLETE", False, {"survived": 1}),
+            ("BASELINE_FAILED", True, {"not checked": 1}),
+            ("RUNNER_FAILED", True, {"not checked": 1}),
+        ):
+            with self.subTest(status=status):
+                evidence = self.root / status
+                collection = {
+                    "status": status,
+                    "incomplete": incomplete,
+                    "stock_counts": counts,
+                    "timeouts": {},
+                    "pytest_internal_errors": [],
+                }
+                with patch("scripts.validation.mutation_advisory.collect", return_value=collection):
+                    exit_code, stdout, step_summary = self.invoke_with_fixture(base, head, evidence)
+                self.assertEqual(exit_code, 0)
+                self.assertIn(f"::warning::Mutation advisory (unit): {status}", stdout.splitlines())
+                self.assertEqual(
+                    step_summary.read_text(),
+                    f"## Mutation advisory (unit): {status}\n\n"
+                    f"Incomplete evidence: {incomplete}\n\nCommand timeouts (seconds): {{}}\n\n"
+                    f"Pytest internal error keys: []\n\nStock outcome counts: {counts}\n\n"
+                    "See the retained advisory artifact for scope, stock results and raw exits.\n",
+                )
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual((report["status"], report["stock_counts"]), (status, counts))
+
+    def test_cannot_succeed_without_a_recognized_written_report(self):
+        head = self.commit()
+        for case, content in (
+            ("missing", None),
+            ("unparsable", '{"status":'),
+            ("unknown-status", '{"status":"UNRECOGNIZED"}'),
+        ):
+            with self.subTest(case=case):
+                evidence = self.root / case
+
+                def write_report(path, _report, content=content):
+                    if content is not None:
+                        path.write_text(content)
+
+                with patch(
+                    "scripts.validation.mutation_advisory.write_json", side_effect=write_report
+                ):
+                    exit_code, stdout, step_summary = self.invoke_with_fixture(head, head, evidence)
+                self.assertEqual(exit_code, 1)
+                self.assertEqual(stdout, "")
+                self.assertFalse(step_summary.exists())
 
     def test_stock_runs_touched_functions_with_their_own_suite(self):
         for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
