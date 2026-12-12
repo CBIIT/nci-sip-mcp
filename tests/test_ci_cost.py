@@ -28,22 +28,6 @@ class CiCostTest(unittest.TestCase):
                             "required": True,
                             "type": "string",
                         },
-                        "test_reasons": {
-                            "description": (
-                                "Human-reviewed mutation-test-reasons block for exact-value tests"
-                            ),
-                            "required": False,
-                            "type": "string",
-                        },
-                        "mutmut_proof": {
-                            "description": (
-                                "Run the bounded Mutmut adoption witnesses against "
-                                "this run's native coverage"
-                            ),
-                            "required": False,
-                            "type": "boolean",
-                            "default": False,
-                        },
                     }
                 },
             },
@@ -80,8 +64,6 @@ class CiCostTest(unittest.TestCase):
                 },
                 "branch-cleanup.yml": {"cleanup": "ubuntu-24.04"},
                 "ci.yml": {
-                    "mutation": None,
-                    "mutmut-proof": "ubuntu-24.04",
                     "advisory-policy": "ubuntu-24.04",
                     "required": "ubuntu-24.04",
                     "changes": "ubuntu-24.04",
@@ -111,13 +93,7 @@ class CiCostTest(unittest.TestCase):
                     "local-installer": "${{ matrix.os }}",
                 },
                 "pr-title.yml": {"conventional": "ubuntu-24.04"},
-                "mutation-monitor.yml": {
-                    "catalogue": "ubuntu-24.04",
-                    "baseline": "ubuntu-24.04",
-                    "resolved": "ubuntu-24.04",
-                    "mutation": "ubuntu-24.04",
-                    "verdict": "ubuntu-24.04",
-                },
+                "mutation-monitor.yml": {"advisory": "ubuntu-24.04"},
                 "scorecard.yml": {"analysis": "ubuntu-24.04"},
                 "release-notes-preview.yml": {"preview": "ubuntu-24.04"},
                 "release.yml": {
