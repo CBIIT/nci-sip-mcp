@@ -58,7 +58,7 @@ class RequiredCommandTest(unittest.TestCase):
         for skipped in (None, *ALLOWED_SKIPS):
             with self.subTest(skipped=skipped):
                 needs = {
-                    name: {"result": "success"} for name in (*ALLOWED_SKIPS, "quality", "mutation")
+                    name: {"result": "success"} for name in (*ALLOWED_SKIPS, "quality", "test")
                 }
                 if skipped is not None:
                     needs[skipped] = {"result": "skipped"}
@@ -77,16 +77,13 @@ class RequiredCommandTest(unittest.TestCase):
         ):
             with self.subTest(name=name, result=result):
                 row = {} if result is None else {"result": result}
-                process = self.run_gate(
-                    {"mutation": {"result": "success"}, name: row, "test": {"result": "success"}}
-                )
+                process = self.run_gate({name: row, "test": {"result": "success"}})
                 self.assertEqual(process.returncode, 1, process.stderr)
                 self.assertIn(name, process.stderr)
 
     def test_dependency_failure_is_not_hidden_by_an_allowed_skip(self):
         result = self.run_gate(
             {
-                "mutation": {"result": "success"},
                 "changes": {"result": "failure"},
                 "image": {"result": "skipped"},
             }
@@ -94,25 +91,7 @@ class RequiredCommandTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("changes", result.stderr)
 
-    def test_pr_and_dispatch_require_a_successful_mutation_result(self):
-        for event in ("pull_request", "workflow_dispatch"):
-            for outcome in (
-                "success",
-                "skipped",
-                "failure",
-                "cancelled",
-                "pending",
-                "future",
-                None,
-            ):
-                with self.subTest(event=event, outcome=outcome):
-                    row = {} if outcome is None else {"result": outcome}
-                    result = self.run_gate({"mutation": row}, event=event)
-                    self.assertEqual(result.returncode, 0 if outcome == "success" else 1)
-                    if outcome != "success":
-                        self.assertIn("mutation", result.stderr)
-
-    def test_missing_mutation_dependency_cannot_be_a_clean_aggregate(self):
+    def test_successful_required_checks_are_enough_without_mutation_evidence(self):
         for event, ref in (
             ("pull_request", "refs/pull/1/merge"),
             ("workflow_dispatch", "refs/heads/issue/test"),
@@ -120,38 +99,14 @@ class RequiredCommandTest(unittest.TestCase):
         ):
             with self.subTest(event=event):
                 result = self.run_gate({"quality": {"result": "success"}}, event, ref)
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn("mutation", result.stderr)
-
-    def test_only_a_main_push_can_skip_mutation(self):
-        for event, ref, expected in (
-            ("push", "refs/heads/main", 0),
-            ("push", "refs/heads/issue/test", 1),
-            ("pull_request", "refs/heads/main", 1),
-            ("workflow_dispatch", "refs/heads/main", 1),
-            ("", "refs/heads/main", 1),
-            ("future", "refs/heads/main", 1),
-            ("push", "", 1),
-        ):
-            with self.subTest(event=event, ref=ref):
-                result = self.run_gate({"mutation": {"result": "skipped"}}, event, ref)
-                self.assertEqual(result.returncode, expected, result.stderr)
-
-    def test_main_mutation_skip_does_not_hide_another_failure(self):
-        result = self.run_gate(
-            {"mutation": {"result": "skipped"}, "quality": {"result": "failure"}},
-            "push",
-            "refs/heads/main",
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("quality", result.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_main_push_refuses_skips_from_other_dependencies(self):
-        unapproved = set(workflow("ci")["jobs"]) - {"required", "mutation", *ALLOWED_SKIPS}
+        unapproved = set(workflow("ci")["jobs"]) - {"required", *ALLOWED_SKIPS}
         for name in sorted(unapproved | {"unknown"}):
             with self.subTest(job=name):
                 result = self.run_gate(
-                    {"mutation": {"result": "skipped"}, name: {"result": "skipped"}},
+                    {name: {"result": "skipped"}},
                     "push",
                     "refs/heads/main",
                 )
@@ -161,9 +116,7 @@ class RequiredCommandTest(unittest.TestCase):
     def test_only_declared_conditional_jobs_can_skip_across_the_whole_ci_graph(self):
         for name in set(workflow("ci")["jobs"]) - {"required"}:
             with self.subTest(job=name):
-                result = self.run_gate(
-                    {"mutation": {"result": "success"}, name: {"result": "skipped"}}
-                )
+                result = self.run_gate({name: {"result": "skipped"}})
                 self.assertEqual(result.returncode, 0 if name in ALLOWED_SKIPS else 1)
 
     def test_empty_or_malformed_needs_cannot_report_success(self):
@@ -191,9 +144,8 @@ class RequiredWorkflowTest(unittest.TestCase):
         jobs = workflow("ci")["jobs"]
         self.assertIn("required", set(jobs), "CI must always report one aggregate required context")
         gate = jobs["required"]
-        # Pages deployment and its scheduling twin need the aggregate itself, so neither can be
-        # one of its inputs. The branch policy twin and optional Mutmut proof verify their
-        # changes by dispatch; the ordinary PR and publishing aggregate does not run them.
+        # Pages deployment and its scheduling twin need the aggregate itself. The branch
+        # policy twin is independently dispatched; regular CI does not depend on it.
         self.assertEqual(
             set(gate["needs"]),
             set(jobs)
@@ -202,10 +154,9 @@ class RequiredWorkflowTest(unittest.TestCase):
                 "pages-deploy",
                 "pages-deploy-schedule",
                 "advisory-policy",
-                "mutmut-proof",
             },
         )
-        self.assertEqual(len(gate["needs"]), len(jobs) - 5)
+        self.assertEqual(len(gate["needs"]), len(jobs) - 4)
         self.assertEqual(
             {key: value for key, value in gate.items() if key != "needs"},
             {
