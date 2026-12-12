@@ -9,8 +9,9 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from scripts.validation.mutation_advisory import changed_owners, observation
+from scripts.validation.mutation_advisory import Workspace, changed_owners, collect, observation
 from scripts.validation.mutation_source import git as run_git
 
 from fakes import workflow_yaml
@@ -109,6 +110,24 @@ class AdvisoryObservationTest(unittest.TestCase):
         before = "class Box:\n    def width(self):\n        prepared()\n        return 2\n\ndef old():\n    return 1\n"
         after = "class Box:\n    def width(self):\n        return 2\n"
         self.assertEqual(changed_owners(before, after), {"Box.width"})
+
+    def test_interruption_preserves_a_partial_metadata_file_as_incomplete_evidence(self):
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            mirror = scratch / "mutants"
+            partial = b'{"exit_code_by_key":'
+            (mirror / "src").mkdir(parents=True)
+            (mirror / "src/demo.py.meta").write_bytes(partial)
+            evidence = scratch / "evidence"
+            with patch(
+                "scripts.validation.mutation_advisory.run_stock",
+                side_effect=subprocess.TimeoutExpired(["mutmut", "run"], 1),
+            ):
+                result = collect(
+                    Workspace(scratch, mirror, {}), evidence, ["demo.x_value__mutmut_*"]
+                )
+            self.assertEqual(result, ("INCOMPLETE", {}))
+            self.assertEqual((evidence / "raw/src/demo.py.meta").read_bytes(), partial)
 
 
 def git(root, *args):
