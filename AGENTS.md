@@ -276,8 +276,13 @@ No verification runs only after merge: provide a pull-request twin or an explici
 4. **Comments.** At most 100 words: decision, reason, next action. Link evidence. Check for
    comments when resuming work.
 
-5. **Issue links.** Use `Closes #N` only when the PR fully meets the issue's done-when.
-   Otherwise use `Part of #N`.
+5. **Issue search and links.** Before opening an issue, search open and closed issues for the same
+   behaviour, module, or upstream request. Update a matching issue and use sub-issues when work
+   needs to be split. In the issue you update or open, link the related issues you checked. Record
+   new mutation and test-quality debt in the
+   [existing register (#940)](https://github.com/CBIIT/nci-sip-mcp/issues/940).
+
+   Use `Closes #N` only when the PR fully meets the issue's done-when. Otherwise use `Part of #N`.
 
 6. **Legacy mutation allowlist.** The local native runner still uses this file; required CI and the
    stock advisory do not. State the count before and after in each PR. The owner must approve any
