@@ -34,8 +34,8 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 -m scripts.ci_images "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   # Run audit jobs after selection failure: skipped required checks can count as successful;
@@ -75,7 +75,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           AUDIT_EXIT: ${{ steps.audit.outputs.exit_code }}
-          ENFORCE: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
+          ENFORCE: ${{ needs.changes.outputs.dependencies != 'false' }}
         run: python3 -m scripts.advisory_gate npm "$RUNNER_TEMP/npm-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE"
 
   # Audit every locked group and platform, not just the runner's installed packages.
@@ -126,17 +126,22 @@ jobs:
           cat "$RUNNER_TEMP/bootstrap-audit.json"
           exit "$audit_exit"
       - name: Report project audit verdict
+        id: project-verdict
         if: ${{ !cancelled() }}
         env:
           AUDIT_EXIT: ${{ steps.project.outputs.exit_code }}
-          ENFORCE: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
-        run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/project-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE"
+          ENFORCE: ${{ needs.changes.outputs.dependencies != 'false' }}
+        run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/project-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE" --output-advisories
       - name: Report bootstrap audit verdict
+        id: bootstrap-verdict
         if: ${{ !cancelled() }}
         env:
           AUDIT_EXIT: ${{ steps.bootstrap.outputs.exit_code }}
-          ENFORCE: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
-        run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/bootstrap-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE"
+          ENFORCE: ${{ needs.changes.outputs.dependencies != 'false' }}
+        run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/bootstrap-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE" --output-advisories
+      - name: Record clean Python audit for Release
+        if: ${{ steps.project-verdict.outputs.advisories == 'none' && steps.bootstrap-verdict.outputs.advisories == 'none' }}
+        run: echo "Both Python audit reports are clean."
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: ${{ !cancelled() }}
         with:

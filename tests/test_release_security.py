@@ -16,6 +16,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SHA = "a" * 40
 PROVENANCE = "actions/attest-build-provenance@PIN"
 SBOM = "actions/attest@PIN"
+CI_ROUTE = (
+    "repos/CBIIT/nci-sip-mcp/actions/workflows/ci.yml/runs"
+    f"?head_sha={SHA}&branch=main&event=push&per_page=100"
+)
+IMAGE_ROUTE = "repos/CBIIT/nci-sip-mcp/actions/runs/2/attempts/3/jobs?per_page=100"
+IMAGE_CLEAN = {
+    "name": "Record clean server image scan for Release",
+    "status": "completed",
+    "conclusion": "success",
+}
 
 
 def release_workflow():
@@ -25,6 +35,7 @@ def release_workflow():
 def ci_run(**changes):
     return {
         "id": 2,
+        "run_attempt": 3,
         "head_sha": SHA,
         "head_branch": "main",
         "event": "push",
@@ -35,7 +46,7 @@ def ci_run(**changes):
 
 
 class ReleaseGuardTest(unittest.TestCase):
-    def guard(self, runs, api_status=0, raw=False):
+    def guard(self, runs, api_status=0, raw=False, scan=IMAGE_CLEAN):
         self.assertTrue(
             (ROOT / "scripts/release_ci.py").is_file(),
             "Manual releases must have a fail-closed CI guard",
@@ -43,13 +54,27 @@ class ReleaseGuardTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             executable = Path(directory) / "gh"
             executable.write_text(
-                f"#!{sys.executable}\nimport os,sys\n"
+                f"#!{sys.executable}\nimport json,os,sys\n"
                 "from pathlib import Path\n"
-                "Path(os.environ['ARGV_FILE']).write_text('\\n'.join(sys.argv[1:]))\n"
-                "print(os.environ['FAKE_RUNS'])\n"
+                "with Path(os.environ['ARGV_FILE']).open('a') as calls:\n"
+                "    calls.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                "responses = json.loads(os.environ['RESPONSES'])\n"
+                "print(json.dumps(responses[sys.argv[-1]]))\n"
                 "sys.exit(int(os.environ['API_STATUS']))\n"
             )
             executable.chmod(0o755)
+            image_job = {
+                "id": 4,
+                "run_id": 2,
+                "name": "container (amd64)",
+                "status": "completed",
+                "conclusion": "success",
+                "steps": [scan] if scan is not None else [],
+            }
+            responses = {
+                CI_ROUTE: runs if raw else {"workflow_runs": runs},
+                IMAGE_ROUTE: [{"total_count": 1, "jobs": [image_job]}],
+            }
             result = subprocess.run(  # noqa: S603 - fixed module and test SHA, no shell
                 [sys.executable, "-m", "scripts.release_ci", SHA],
                 cwd=ROOT,
@@ -57,7 +82,7 @@ class ReleaseGuardTest(unittest.TestCase):
                 | {
                     "PATH": directory + os.pathsep + os.environ["PATH"],
                     "GITHUB_REPOSITORY": "CBIIT/nci-sip-mcp",
-                    "FAKE_RUNS": json.dumps(runs if raw else {"workflow_runs": runs}),
+                    "RESPONSES": json.dumps(responses),
                     "API_STATUS": str(api_status),
                     "ARGV_FILE": str(Path(directory) / "argv"),
                 },
@@ -67,15 +92,24 @@ class ReleaseGuardTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(
-                (Path(directory) / "argv").read_text(),
-                "api\nrepos/CBIIT/nci-sip-mcp/actions/workflows/ci.yml/runs"
-                f"?head_sha={SHA}&branch=main&event=push&per_page=100",
+                json.loads((Path(directory) / "argv").read_text().splitlines()[0]),
+                ["api", CI_ROUTE],
             )
             return result
 
     def test_exact_successful_main_push_ci_allows_release(self):
-        result = self.guard([ci_run(id=1)])
+        result = self.guard([ci_run(id=1), ci_run()])
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_green_ci_with_warning_only_image_findings_cannot_prepare_release(self):
+        result = self.guard([ci_run(id=1), ci_run()], scan=IMAGE_CLEAN | {"conclusion": "skipped"})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("CI has no successful clean server image verdict", result.stderr)
+
+    def test_green_ci_without_a_server_scan_verdict_cannot_prepare_release(self):
+        result = self.guard([ci_run()], scan=None)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("CI has no successful clean server image verdict", result.stderr)
 
     def test_unavailable_or_untrusted_ci_evidence_refuses_release(self):
         cases = [
