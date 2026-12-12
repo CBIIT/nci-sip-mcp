@@ -7,11 +7,10 @@ does not import a server implementation or select a production identity provider
 import json
 import secrets
 import shlex
-import socket
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http import HTTPStatus
 from threading import Barrier
 
@@ -21,9 +20,14 @@ from mcp.shared.exceptions import MCPError
 
 from nci_sip_acceptance.client import (
     ADAPTER_AUTHORITY_VARIABLE,
-    ADAPTER_PORT_VARIABLE,
+    ADAPTER_ENDPOINT_VARIABLE,
     open_remote_session,
     server_environment,
+)
+from nci_sip_acceptance.secured_adapter import (
+    PUBLICATION_CHECK_SECONDS,
+    START_SECONDS,
+    published_endpoint,
 )
 
 
@@ -102,21 +106,15 @@ def test_public_probes_reveal_only_status_and_reject_an_untrusted_host(secured_s
         assert refused.status_code == HTTPStatus.MISDIRECTED_REQUEST
 
 
-def _port():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
-
-
-def _wait_ready(process, endpoint):
-    deadline = time.monotonic() + 15
-    while process.poll() is None and time.monotonic() < deadline:
+def _wait_ready(process, endpoint, deadline):
+    while process.poll() is None and (remaining := deadline - time.monotonic()) > 0:
         try:
-            if httpx2.get(endpoint + "/health", timeout=1).status_code == HTTPStatus.OK:
+            if httpx2.get(endpoint + "/health", timeout=remaining).status_code == HTTPStatus.OK:
                 return
         except httpx2.ConnectError:
             pass  # The owned process has not bound its socket yet; deadline below is fatal.
-        time.sleep(0.05)
+        with suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=PUBLICATION_CHECK_SECONDS)
     raise RuntimeError("Secured fixture adapter did not become ready")
 
 
@@ -148,19 +146,22 @@ def secured_server(target, upstream, tmp_path):
         pytest.skip(
             "Synthetic authority is fixture-only; production identity is separately validated"
         )
-    port = _port()
-    endpoint = f"http://127.0.0.1:{port}"
-    server = SecuredServer(tmp_path / "authority.json", endpoint + "/mcp")
+    publication = tmp_path / "endpoint"
+    server = SecuredServer(tmp_path / "authority.json", None)
     environment = server_environment("fixture", tmp_path / "data", upstream.url) | {
         ADAPTER_AUTHORITY_VARIABLE: str(server.path),
-        ADAPTER_PORT_VARIABLE: str(port),
+        ADAPTER_ENDPOINT_VARIABLE: str(publication),
     }
     server.log = tmp_path / "server.log"
     try:
         with _process(command, environment, server.log) as process:
-            _wait_ready(process, endpoint)
+            deadline = time.monotonic() + START_SECONDS
+            endpoint = published_endpoint(process, publication, deadline)
+            _wait_ready(process, endpoint, deadline)
+            server.endpoint = endpoint + "/mcp"
             yield server
     finally:
+        publication.unlink(missing_ok=True)
         server.path.unlink(missing_ok=True)
         server.log.unlink(missing_ok=True)
 

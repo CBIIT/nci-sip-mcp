@@ -6,8 +6,10 @@ and all NCI content must come from the suite's fixture upstreams.
 
 import json
 import os
+import socket
 from dataclasses import replace
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import time
 
 import uvicorn
@@ -74,16 +76,29 @@ def integration(settings: Settings) -> HTTPAuthIntegration:
     return HTTPAuthIntegration(auth, policy, policy.resolve)
 
 
-def main() -> None:
+def publish_port(path: Path, port: int) -> None:
+    """Expose one complete port record, readable only by the harness's owner."""
+    with NamedTemporaryFile(mode="w", encoding="ascii", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(str(port))
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def serve(listener: socket.socket) -> None:
     settings = replace(
         Settings.from_env(),
         http_host="127.0.0.1",
-        http_port=int(os.environ["NCI_SIP_TEST_HTTP_PORT"]),
+        http_port=listener.getsockname()[1],
         http_auth_mode="required",
         http_auth_factory="permissions_fixture:integration",
     )
     app = create_http_app(settings)
-    uvicorn.run(
+    config = uvicorn.Config(
         app,
         host="127.0.0.1",
         port=settings.http_port,
@@ -91,6 +106,16 @@ def main() -> None:
         access_log=False,
         proxy_headers=False,
     )
+    # Own the endpoint before publishing it, including on Linux with SO_REUSEADDR peers.
+    listener.listen(config.backlog)
+    publish_port(Path(os.environ["NCI_SIP_TEST_HTTP_ENDPOINT_FILE"]), settings.http_port)
+    uvicorn.Server(config).run(sockets=[listener])
+
+
+def main() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        serve(listener)
 
 
 if __name__ == "__main__":
