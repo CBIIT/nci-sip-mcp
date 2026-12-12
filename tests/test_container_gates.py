@@ -341,9 +341,9 @@ class BaseImageTest(unittest.TestCase):
 
     def test_published_base_stages_upgrade_install_and_clean_in_one_layer(self):
         root = Path(__file__).resolve().parents[1]
-        server = (root / "Dockerfile").read_text()
-        expat = re.search(r"'\(expat >= (\d+\.\d+\.\d+-\d+\.amzn2023\.\d+\.\d+)\)'", server)
-        self.assertIsNotNone(expat, "Dockerfile must require a minimum Amazon Linux expat version")
+        pin = (root / "container/expat-minimum.txt").read_text()
+        expat = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.amzn2023\.[0-9]+\.[0-9]+)\n", pin)
+        self.assertIsNotNone(expat, "Expected one full Amazon Linux expat version in the pin file")
         minimum = expat[1]
         for name, packages in (
             ("Dockerfile", "python3.14 libgomp"),

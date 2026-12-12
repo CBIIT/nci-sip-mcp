@@ -138,8 +138,10 @@ the image scan. [Publication recovery](#scan-policy-and-publication) is describe
 The server runtime carries no `pip`; the build stage removes it after installing the wheel,
 and the image check verifies that it cannot be imported. Published image base stages upgrade,
 install their required packages and clean the package cache in one layer. Server, Admin and Docs
-require `expat` `2.11.0-1.amzn2023.0.1` or later. PR and branch-dispatch
-CI retain `image-size-server`, `image-size-docs` and `image-size-admin` artifacts and summaries:
+require `expat` at or above the fixed Amazon Linux version in `container/expat-minimum.txt`.
+The image configuration test checks each Dockerfile's full install command against that pin.
+PR and branch-dispatch CI retain `image-size-server`, `image-size-docs` and `image-size-admin`
+artifacts and summaries:
 the base Dockerfile is rebuilt with the candidate's current context, wheel, locks and build
 arguments, then compared with the candidate image. These isolate Dockerfile changes; they are
 not measurements of historical release images. Smoke and vulnerability checks remain separate.
