@@ -40,7 +40,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run test` | The whole suite on available cores, with the coverage minimum |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
-| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); PR CI requires the full changed-site catalogue, also run by the standalone main mutation monitor |
+| `pdm run mutation-gate` | Legacy local sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the separate Mutation advisory workflow uses stock Mutmut |
 | `pdm run fmt` | Format with Ruff |
 | `pdm run lock` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
 | `pdm run github-setup` | Create missing workflow credential names with safe placeholders; never overwrite existing names |
@@ -74,6 +74,9 @@ checks do not depend on either advisory job.
 
 Each job retains its exact revisions, scope, stock results, raw exits and log. It reports either
 completed observations, no scope, incomplete observation, baseline failure, or runner failure.
+Runner failures can also carry incomplete evidence. The report lists any mutant keys with pytest
+internal errors and any stock command timeouts by phase and limit. After a run timeout it still
+attempts to export results, counts only complete stock output rows, and retains the raw files.
 Stock results are not attribution of completed behavioral assertions: for example, subprocess
 coverage may be missing, and setup and runner failures require inspection. Record genuinely new
 findings or incomplete runs in the owning issue with the run, source revision, exact diff and
@@ -100,6 +103,8 @@ entry still matches exactly one current candidate; exit 2 with an `INFRA` record
 stale, duplicate or ambiguous entry. It is a recommended diagnostic when a change touches an
 allowlisted function, the allowlist itself, or the gate's candidate generation. Its `EMPTY`
 comes from an artificial empty diff and checks only allowlist freshness; it is not a monitor result.
+Only the legacy native runner reads this allowlist; stock Mutmut and required CI do not use it.
+The [owner's review rules](AGENTS.md#how-work-is-done) still apply to the retained allowlist.
 The preflight does not show that any mutant is equivalent. For a failing entry: re-key it only when
 the same intended mutation is still equivalent after the source change; remove it, with review, when
 the site is gone or the exemption is obsolete; when behaviour changed, the old reason cannot move to a
@@ -414,7 +419,10 @@ and public documentation and checked source links feed the companion site. The r
 also feeds server wheel metadata.
 Other CI gates are unchanged.
 
-### Mutation gate
+### Legacy local mutation gate
+
+This describes `pdm run mutation-gate` and its saved reports. For the current workflow and
+artifact contract, see [Mutation advisory](#mutation-advisory).
 
 A single selected owning call that passed the baseline is `KILLED` when it fails,
 with `kind: assertion` or `kind: error`. Multiple unittest subtest reports become one owning
@@ -536,12 +544,7 @@ Missing results receive explicit `INFRA` rows; corrupt JSON remains byte-for-byt
 original file, with its synthesized row in `result-N.infra.json`. Corruption fails the command
 even after scheduler exit zero; file permission failures remain diagnostic. An incomplete row
 never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
-Each mutation shard uploads its JSON lines and any scheduler directory on success or failure as
-`mutation-results-<head-sha>-<zero-based-shard-index>` for 30 days. Use these artifacts to diagnose specific failures; they do
-not contain every runner phase. Its successful baseline fragments are separate one-day
-`mutation-coverage-<domain>-<shard>` artifacts, consumed only within that monitor run. The resolved
-`mutation-catalogue-<head-sha>` and aggregate `mutation-test-report-<head-sha>` artifacts last
-30 days. True `EMPTY` work creates no scheduler directory or baseline fragments.
+True `EMPTY` work creates no scheduler directory or baseline fragments.
 `--catalogue-only` prints candidate counts and, when tests changed, their count and
 `coverage_required` on stdout as `CATALOGUE` (or `EMPTY` for no candidates and no changed tests).
 It executes no baseline or mutant; `--coverage-dir` resolves changed-test sites from the supplied
@@ -558,8 +561,8 @@ Each partition retains JUnit evidence and one-day coverage data. The `unit-cover
 requires all four files, combines them, enforces 95% floors over the core-and-scripts measurement
 and separately over `src/nci_sip_mcp` plus `src/ncit_index`, and reports the above-98% aim over
 the combined measurement; individual partitions do not enforce a partial coverage floor. Local
-`pdm run test` checks the complete core-and-scripts suite. The mutation gate's local unit baseline
-also covers the complete suite, unsharded, on four xdist workers.
+`pdm run test` checks the complete core-and-scripts suite. The legacy local mutation command's
+unit baseline also covers the complete suite, unsharded, on four xdist workers.
 
 CI exports separate JSON coverage reports for the combined unit suite and the combined harness
 self-tests. The harness keeps eight sorted round-robin shards, each using its runner's available
@@ -746,11 +749,10 @@ The owner approves changes to required contexts or repository rulesets separatel
 | `CodeQL` | GitHub default setup (integration 57789) |
 | `pip-audit` | Audit |
 
-`required` waits for its declared test, build, coverage and mutation producers and rejects failure,
-cancellation, missing or unknown results, including an absent `mutation` dependency.
+`required` waits for its declared test, build and coverage producers and rejects failures,
+cancellations and unrecognized results. The separate Mutation advisory workflow is not an input.
 Only `image`, `companions` and `coverage-badges` may skip under their declared conditions on any
-event. `mutation` may skip only for a `push` to `refs/heads/main`, identified by GitHub's
-`GITHUB_EVENT_NAME` and `GITHUB_REF`; PR and branch-dispatch mutation must succeed.
+event.
 Dependencies of conditional jobs are also gate inputs, so a failed producer still fails the gate.
 Branch-dispatched scheduling/policy twins remain separate verification checks, not publishing
 inputs. Local run and Local installer remain unrequired because their PR triggers are

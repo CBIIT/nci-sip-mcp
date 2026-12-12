@@ -18,7 +18,7 @@ from glob import escape
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal
+from typing import Literal, TypedDict
 
 import tomli_w
 from scripts.operator_files import write_json
@@ -28,6 +28,7 @@ from scripts.validation.mutation_source import eligible, git
 PACKAGES = {"unit": Path("."), "selftest": Path("acceptance")}
 SUITES = {"unit": "tests", "selftest": "selftests"}
 RUN_SECONDS = 35 * 60  # leave time for setup and evidence upload in the Actions job
+RESULTS_SECONDS = 30
 PYTEST_INTERNAL_ERROR = 3
 BASELINE_ERRORS = (
     "Failed to run clean test",
@@ -40,6 +41,14 @@ INCOMPLETE_MESSAGES = (
 )
 type Function = ast.FunctionDef | ast.AsyncFunctionDef
 type Status = Literal["NO_SCOPE", "COMPLETE", "INCOMPLETE", "BASELINE_FAILED", "RUNNER_FAILED"]
+
+
+class Collection(TypedDict):
+    status: Status
+    incomplete: bool
+    pytest_internal_errors: list[str]
+    timeouts: dict[str, float]
+    stock_counts: dict[str, int]
 
 
 def definitions(nodes: list[ast.stmt], prefix: str = "") -> Iterator[tuple[str, Function]]:
@@ -124,7 +133,7 @@ def run_stock(mutmut: Path, project: Path, env: dict[str, str], log: Path, *args
         ) as process,
     ):
         try:
-            return process.wait(timeout=RUN_SECONDS if args[0] == "run" else 30)
+            return process.wait(timeout=RUN_SECONDS if args[0] == "run" else RESULTS_SECONDS)
         except KeyboardInterrupt, subprocess.TimeoutExpired:
             stop(process, group=True)
             raise
@@ -204,31 +213,49 @@ def prepare(
     return Workspace(project, mutants, env)
 
 
-def collect(work: Workspace, evidence: Path, patterns: list[str]) -> tuple[Status, dict[str, int]]:
+def stock_phase(work: Workspace, log: Path, *args: str) -> tuple[int, float | None]:
     mutmut = Path(sys.executable).with_name("mutmut")
+    try:
+        return run_stock(mutmut, work.project, work.env, log, *args), None
+    except subprocess.TimeoutExpired as error:
+        return 1, error.timeout
+
+
+def collect(work: Workspace, evidence: Path, patterns: list[str]) -> Collection:
     log, results = evidence / "run.log", evidence / "results.txt"
     try:
-        run_exit = run_stock(
-            mutmut, work.project, work.env, log, "run", "--max-children", "2", *patterns
-        )
-        results_exit = run_stock(
-            mutmut, work.project, work.env, results, "results", "--all", "true"
-        )
-    except subprocess.TimeoutExpired:
-        return "INCOMPLETE", {}
+        run_exit, run_timeout = stock_phase(work, log, "run", "--max-children", "2", *patterns)
+        results_exit, results_timeout = stock_phase(work, results, "results", "--all", "true")
     finally:
         raw_files = retain_raw(work.mirror, evidence)
-    stock = results.read_text(errors="replace")
-    status = observation(
-        run_exit,
-        results_exit,
-        log.read_text(errors="replace"),
-        stock,
-        patterns,
+    timeouts = {
+        phase: seconds
+        for phase, seconds in (("run", run_timeout), ("results", results_timeout))
+        if seconds is not None
+    }
+    # Stock prints one newline-terminated row per observation. Retain the file as-is,
+    # but never count a row whose write was interrupted.
+    stock = results.read_text(errors="replace").rpartition("\n")[0]
+    matched = read_stock_results(stock, patterns)
+    stock_counts = dict(Counter(matched.values()))
+    status: Status = (
+        "INCOMPLETE"
+        if timeouts
+        else observation(run_exit, results_exit, log.read_text(errors="replace"), stock, patterns)
     )
-    if status == "COMPLETE":
-        status = raw_status(raw_files, patterns)
-    return status, dict(Counter(read_stock_results(stock, patterns).values()))
+    raw_incomplete, errors = raw_findings(raw_files, patterns)
+    incomplete = any(
+        (raw_incomplete, status == "INCOMPLETE", evidence_status(matched, patterns) == "INCOMPLETE")
+    )
+    if status == "COMPLETE" and incomplete:
+        status = "INCOMPLETE"
+    return Collection(
+        status="RUNNER_FAILED" if errors else status,
+        incomplete=incomplete,
+        pytest_internal_errors=errors,
+        timeouts=timeouts,
+        stock_counts=stock_counts,
+    )
 
 
 def retain_raw(mirror: Path, evidence: Path) -> list[Path]:
@@ -242,24 +269,43 @@ def retain_raw(mirror: Path, evidence: Path) -> list[Path]:
     return files
 
 
-def stock_internal_error(path: Path, patterns: list[str]) -> bool:
+def stock_internal_errors(path: Path, patterns: list[str]) -> set[str]:
     exits = json.loads(path.read_text())["exit_code_by_key"]
-    return any(
-        raw == PYTEST_INTERNAL_ERROR and any(fnmatchcase(key, pattern) for pattern in patterns)
+    return {
+        key
         for key, raw in exits.items()
-    )
+        if raw == PYTEST_INTERNAL_ERROR and any(fnmatchcase(key, pattern) for pattern in patterns)
+    }
 
 
-def raw_status(files: list[Path], patterns: list[str]) -> Status:
-    if not files:
-        return "INCOMPLETE"
-    try:
-        internal_error = any(stock_internal_error(path, patterns) for path in files)
-    except ValueError, KeyError, TypeError, AttributeError:
-        return "INCOMPLETE"
+def raw_findings(files: list[Path], patterns: list[str]) -> tuple[bool, list[str]]:
+    incomplete = not files
+    errors = set()
     # Stock Mutmut labels pytest's internal error (exit 3) as killed. Keep the
     # stock record while reporting the runner fault to the reviewer.
-    return "RUNNER_FAILED" if internal_error else "COMPLETE"
+    for path in files:
+        try:
+            errors.update(stock_internal_errors(path, patterns))
+        except ValueError, KeyError, TypeError, AttributeError:
+            incomplete = True
+    return incomplete, sorted(errors)
+
+
+def show_report(domain: str, report: dict[str, object]) -> None:
+    summary = f"Mutation advisory ({domain}): {report['status']}"
+    details = (
+        f"Incomplete evidence: {report.get('incomplete', False)}\n\n"
+        f"Command timeouts (seconds): {report.get('timeouts', {})}\n\n"
+        f"Pytest internal error keys: {report.get('pytest_internal_errors', [])}\n\n"
+        f"Stock outcome counts: {report.get('stock_counts', {})}\n"
+    )
+    print(summary, details, sep="\n\n")
+    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary_path).open("a") as stream:
+            stream.write(
+                f"## {summary}\n\n{details}\n"
+                "See the retained advisory artifact for scope, stock results and raw exits.\n"
+            )
 
 
 def main() -> int:
@@ -289,10 +335,9 @@ def main() -> int:
         if patterns:
             with TemporaryDirectory(prefix="mutation-advisory-") as temporary:
                 workspace = prepare(root, head, args.domain, Path(temporary), targets)
-                status, counts = collect(workspace, evidence, patterns)
-                report.update(status=status, stock_counts=counts)
+                report.update(collect(workspace, evidence, patterns))
     except KeyboardInterrupt:
-        report.update(status="INCOMPLETE", reason="interrupted")
+        report.update(status="INCOMPLETE", incomplete=True, reason="interrupted")
     except (
         OSError,
         ValueError,
@@ -303,15 +348,7 @@ def main() -> int:
     ) as error:
         report.update(status="RUNNER_FAILED", reason=str(error))
     write_json(evidence / "summary.json", report)
-    summary = f"Mutation advisory ({args.domain}): {report['status']}"
-    print(summary)
-    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with Path(summary_path).open("a") as stream:
-            stream.write(
-                f"## {summary}\n\n"
-                f"Stock outcome counts: {report.get('stock_counts', {})}\n\n"
-                "See the retained advisory artifact for scope, stock results and raw exits.\n"
-            )
+    show_report(args.domain, report)
     return int(report["status"] not in {"NO_SCOPE", "COMPLETE"})
 
 

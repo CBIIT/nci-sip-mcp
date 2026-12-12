@@ -91,7 +91,7 @@ pdm run pytest tests/test_handlers.py -k LookupTest
 pdm run lint                              # ruff check + basedpyright, the fast check
 pdm run fmt                               # ruff format
 pdm run pre-commit run --all-files        # every commit-stage hook, as the CI quality job runs them
-pdm run mutation-gate                    # focused sensitivity follow-up; full changed-site catalogue runs once in PR CI
+pdm run mutation-gate                    # legacy local sensitivity check; CI uses a separate stock Mutmut advisory
 NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=required NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py' NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")' pdm run acceptance -n 4 --dist worksteal --report=fixture.json  # fixture mode, prepared as in CI
 pdm run acceptance-expected check acceptance/fixture.json    # the report against the expected outcomes
 pdm run acceptance-expected update acceptance/fixture.json   # rewrite the expected outcomes
@@ -279,8 +279,9 @@ No verification runs only after merge: provide a pull-request twin or an explici
 5. **Issue links.** Use `Closes #N` only when the PR fully meets the issue's done-when.
    Otherwise use `Part of #N`.
 
-6. **Mutation allowlist.** State the count before and after in each PR. The owner must approve
-   any increase. Only reviewed equivalent `SURVIVED` results qualify; `NO_TESTS` never does.
+6. **Legacy mutation allowlist.** The local native runner still uses this file; required CI and the
+   stock advisory do not. State the count before and after in each PR. The owner must approve any
+   increase. Only reviewed equivalent `SURVIVED` results qualify; `NO_TESTS` never does.
 
 7. **Request guards.** No new behaviour in `acceptance/src/*/request_*.py` until
    [#671](https://github.com/CBIIT/nci-sip-mcp/issues/671) (NEW-B) merges. Bug fixes are allowed.
