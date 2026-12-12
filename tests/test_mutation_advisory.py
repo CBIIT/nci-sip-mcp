@@ -111,23 +111,108 @@ class AdvisoryObservationTest(unittest.TestCase):
         after = "class Box:\n    def width(self):\n        return 2\n"
         self.assertEqual(changed_owners(before, after), {"Box.width"})
 
-    def test_interruption_preserves_a_partial_metadata_file_as_incomplete_evidence(self):
-        with TemporaryDirectory() as directory:
-            scratch = Path(directory)
-            mirror = scratch / "mutants"
-            partial = b'{"exit_code_by_key":'
-            (mirror / "src").mkdir(parents=True)
-            (mirror / "src/demo.py.meta").write_bytes(partial)
-            evidence = scratch / "evidence"
-            with patch(
-                "scripts.validation.mutation_advisory.run_stock",
-                side_effect=subprocess.TimeoutExpired(["mutmut", "run"], 1),
-            ):
-                result = collect(
-                    Workspace(scratch, mirror, {}), evidence, ["demo.x_value__mutmut_*"]
+
+class AdvisoryCollectionTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        scratch = Path(directory.name)
+        mirror = scratch / "mutants"
+        (mirror / "src").mkdir(parents=True)
+        self.work = Workspace(scratch, mirror, {})
+        self.evidence = scratch / "evidence"
+        self.evidence.mkdir()
+        self.patterns = ["demo.x_value__mutmut_*"]
+
+    def test_no_tests_does_not_hide_a_pytest_internal_error(self):
+        error_key = "demo.x_value__mutmut_1"
+        no_tests_key = "demo.x_value__mutmut_2"
+        meta = {"exit_code_by_key": {error_key: 3, no_tests_key: 33}}
+        (self.work.mirror / "src/demo.py.meta").write_text(json.dumps(meta))
+
+        def stock(_mutmut, _project, _env, log, command, *_args):
+            log.write_text(
+                f"    {error_key}: killed\n    {no_tests_key}: no tests\n"
+                if command == "results"
+                else ""
+            )
+            return 0
+
+        with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+            report = collect(self.work, self.evidence, self.patterns)
+        self.assertEqual(
+            report,
+            {
+                "status": "RUNNER_FAILED",
+                "incomplete": True,
+                "pytest_internal_errors": [error_key],
+                "timeouts": {},
+                "stock_counts": {"killed": 1, "no tests": 1},
+            },
+        )
+
+    def test_timeout_preserves_reports_without_counting_a_truncated_result(self):
+        meta = {"exit_code_by_key": {"demo.x_value__mutmut_1": 0, "demo.x_value__mutmut_2": 1}}
+        meta_text = json.dumps(meta)
+        (self.work.mirror / "src/demo.py.meta").write_text(meta_text)
+        partial = "    demo.x_value__mutmut_1: survived\n"
+        for phase, seconds in (("run", 2100), ("results", 30)):
+            with self.subTest(phase=phase), TemporaryDirectory(dir=self.evidence) as directory:
+                evidence = Path(directory)
+                result_line = (
+                    "    demo.x_value__mutmut_2: killed\n"
+                    if phase == "run"
+                    else "    demo.x_value__mutmut_2: kil"
                 )
-            self.assertEqual(result, ("INCOMPLETE", {}))
-            self.assertEqual((evidence / "raw/src/demo.py.meta").read_bytes(), partial)
+
+                def stock(
+                    _mutmut,
+                    _project,
+                    _env,
+                    log,
+                    command,
+                    *_args,
+                    result_line=result_line,
+                    phase=phase,
+                    seconds=seconds,
+                ):
+                    log.write_text(
+                        partial + result_line if command == "results" else "Ran some tests\n"
+                    )
+                    if command == phase:
+                        raise subprocess.TimeoutExpired(["mutmut", command], seconds)
+                    return 0
+
+                with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+                    report = collect(self.work, evidence, self.patterns)
+                self.assertEqual(
+                    report,
+                    {
+                        "status": "INCOMPLETE",
+                        "incomplete": True,
+                        "pytest_internal_errors": [],
+                        "timeouts": {phase: seconds},
+                        "stock_counts": {"survived": 1, "killed": 1}
+                        if phase == "run"
+                        else {"survived": 1},
+                    },
+                )
+                self.assertEqual((evidence / "results.txt").read_text(), partial + result_line)
+                self.assertEqual((evidence / "raw/src/demo.py.meta").read_text(), meta_text)
+
+    def test_interruption_preserves_a_partial_metadata_file_byte_for_byte(self):
+        partial = b'{"exit_code_by_key":'
+        (self.work.mirror / "src/demo.py.meta").write_bytes(partial)
+
+        def stock(_mutmut, _project, _env, log, command, *_args):
+            if command == "run":
+                raise subprocess.TimeoutExpired(["mutmut", "run"], 1)
+            log.write_text("")
+            return 1
+
+        with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+            collect(self.work, self.evidence, self.patterns)
+        self.assertEqual((self.evidence / "raw/src/demo.py.meta").read_bytes(), partial)
 
 
 def git(root, *args):
