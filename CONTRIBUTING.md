@@ -677,7 +677,7 @@ pytest's original report. Local report files live under ignored `tmp/` directori
 ```text
 A producing change set → dependency flag → CI image and Audit enforcement
 B main Audit's clean Python verdict → newest-run/latest-attempt guard → release preparation
-C built image → existing scan → High/Critical enforcement → image publication eligibility
+C exact-main server scan clean → release preparation → rebuilt Release image scan → publication
 D same-run npm verdict none → fresh-main check → Pages deployment
 L Local run PR setup → Audit owns npm verdict; main/manual/scheduled setup → documented npm audit
 ```
@@ -711,9 +711,11 @@ verdict for both Python reports. It verifies the newest Audit run for the checke
 uses that run's latest attempt; an older success cannot hide a newer failure or warning. Missing,
 unfinished, failed or warning-only evidence refuses preparation: wait for a clean Python audit,
 then run `gh workflow run release.yml`. Automatic, manual and image-retry paths share this guard
-before release tooling, using the existing read permission. At C, the release image scan always
-enforces zero High/Critical. At D, npm remains Pages-only; npm failure of the overall Audit workflow
-does not override a clean Python verdict at B.
+before release tooling, using the existing read permission. At C, automatic and manual Release
+also require the newest exact-main CI run to succeed and its latest attempt to record a clean
+server image verdict before preparation. A warning-only scan with findings cannot start tagging.
+The rebuilt Release image still enforces zero High/Critical before publishing. At D, npm remains
+Pages-only; npm failure of the overall Audit workflow does not override a clean Python verdict at B.
 
 At A, the branch-dispatched `advisory-policy` twin uses real Git change sets and fixed reports
 for finding/clean/error × dependency-changing/unrelated cases. It has read-only authority,

@@ -408,8 +408,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/image
+        id: server-image
         with:
           enforce: ${{ needs.changes.outputs.dependencies != 'false' }}
+      - name: Record clean server image scan for Release
+        if: steps.server-image.outputs.advisories == 'none'
+        run: echo "The server image scan is clean."
       - uses: $/.github/actions/image-size
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         with:

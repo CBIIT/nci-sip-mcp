@@ -9,6 +9,9 @@ outputs:
   image:
     description: Local image name
     value: nci-sip-mcp:verified
+  advisories:
+    description: Validated High/Critical verdict (none or found)
+    value: ${{ steps.scan.outputs.advisories }}
 runs:
   using: composite
   steps:
@@ -42,10 +45,11 @@ runs:
         docker run --rm -v "$PWD/tmp/image:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image --input /evidence/image.tar --scanners vuln --format json --output /evidence/scan.json
         docker run --rm -v "$PWD/tmp/image:/evidence" -v nci-si-trivy-cache:/root/.cache/trivy "$trivy" image --input /evidence/image.tar --format cyclonedx --output /evidence/sbom.cdx.json
     - name: Enforce zero High and Critical
+      id: scan
       shell: bash
       env:
         ENFORCE: ${{ inputs.enforce }}
-      run: pdm run python scripts/image_scan.py tmp/image/scan.json --enforce "$ENFORCE"
+      run: pdm run python scripts/image_scan.py tmp/image/scan.json --enforce "$ENFORCE" --output-advisories
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       if: ${{ always() }}
       with:
