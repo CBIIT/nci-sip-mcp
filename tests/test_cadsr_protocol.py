@@ -43,17 +43,17 @@ from test_server import ServerFixture
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRProtocolTest(ServerFixture):
-    def test_list_contexts_uses_the_configured_origins_route_in_the_call_and_provenance(self, _):
+    def test_list_contexts_uses_v1_for_the_request_and_provenance_on_both_origins(self, _):
         recording = Path(__file__).parent / "fixtures/cadsr/staging-context-names-2026-12-10.json"
         cases = (
-            ("https://cadsrapi-stage.cancer.gov/rad", "/v1/context_names", recording.read_bytes()),
-            ("https://cadsrapi.cancer.gov/rad", "/getContextNames", b'{"contextNames":["TEST"]}'),
+            ("https://cadsrapi-stage.cancer.gov/rad", recording.read_bytes()),
+            ("https://cadsrapi.cancer.gov/rad", b'{"contextNames":["TEST"]}'),
         )
-        for base_url, route, payload in cases:
+        for base_url, payload in cases:
             with self.subTest(origin=base_url):
                 self.settings = replace(self.settings, cadsr_base_url=base_url)
                 self.context.cadsr = CaDSRClient(self.settings, user_agent="offline-test")
-                expected_uri = f"{base_url}/NCILovAPI/1.0/api{route}"
+                expected_uri = f"{base_url}/NCILovAPI/1.0/api/v1/context_names"
 
                 def replay(request, _timeout, expected_uri=expected_uri, payload=payload):
                     if request.get_method() == "GET" and request.full_url == expected_uri:

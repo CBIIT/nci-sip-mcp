@@ -26,6 +26,7 @@ from .validation import (
 
 DATA_API = "/NCIAPI/1.0/api"
 FORM_API = "/NCIFormAPI.v2_0:NciFormApiRad"
+CONTEXT_NAMES = "/NCILovAPI/1.0/api/v1/context_names"
 CDE_MATCH = "/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch"
 VM_MATCH = "/vmMatch/v1/vmMatch"
 EXPORT_FOLDER = "/CDE/XML/"
@@ -230,11 +231,7 @@ class CaDSRClient:
             if credential
             else {}
         )
-        staging = _is_staging(settings.cadsr_base_url)
-        hint = "check the NIH VPN for caDSR staging" if staging else ""
-        # Staging moved to v1; the production transition date is still unconfirmed (#909).
-        context_route = "v1/context_names" if staging else "getContextNames"
-        self.list_contexts_path = f"/NCILovAPI/1.0/api/{context_route}"
+        hint = "check the NIH VPN for caDSR staging" if _is_staging(settings.cadsr_base_url) else ""
         transport = partial(
             HttpClient,
             label="CADSR",
@@ -282,9 +279,7 @@ class CaDSRClient:
         return _items(response, "DataElements")
 
     def list_contexts(self, *, registry_release: str | None = None) -> list[str]:
-        response = self.http.get_json(
-            self.list_contexts_path, {"registryRelease": registry_release}
-        )
+        response = self.http.get_json(CONTEXT_NAMES, {"registryRelease": registry_release})
         _verify_registry_pin(response, registry_release)
         return _items(response, "contextNames", str)
 

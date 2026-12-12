@@ -59,8 +59,9 @@ issued to this project is for caDSR staging: pair it only with
 falls back from staging to production. The
 [10 December 2026 spot checks](docs/functional-status.md#functional-status) verified CDE Match and
 the staging v1 context-names endpoint with the reactivated credential. `list_contexts` uses
-`/NCILovAPI/1.0/api/v1/context_names` on staging and keeps the legacy path for production.
-Production protected access and the date of its path change remain unverified.
+`/NCILovAPI/1.0/api/v1/context_names` on both staging and production. caDSR scheduled the
+production cutover for 15 December 2026 ([#921](https://github.com/CBIIT/nci-sip-mcp/issues/921));
+production protected access remains unverified.
 
 On 2 December 2026 a collaborator's MCP run recorded five staging CDE Match, five vmMatch
 and two Form API OK observations; its server version and credential identity are unknown,

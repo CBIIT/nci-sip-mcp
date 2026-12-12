@@ -930,10 +930,7 @@ class DocumentationTest(unittest.TestCase):
             "run policy",
             "Acceptance(live) stays disabled",
             "the staging v1 context-names endpoint with the reactivated credential.",
-            (
-                "`/NCILovAPI/1.0/api/v1/context_names` on staging "
-                "and keeps the legacy path for production."
-            ),
+            "`/NCILovAPI/1.0/api/v1/context_names` on both staging and production.",
         ):
             with self.subTest(statement=statement):
                 self.assertIn(statement, text)

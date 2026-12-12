@@ -10,6 +10,7 @@ from typing import Annotated, Any, NoReturn, get_args
 from . import cursor as cursors
 from .caching import select_cache_hint
 from .cadsr import (
+    CONTEXT_NAMES,
     DATA_API,
     EXPORT_FOLDER,
     FORM_API,
@@ -664,9 +665,7 @@ def list_contexts(
     position = cursors.decode(cursor, args, fingerprinted=True)
     release = _pin(context, registryRelease)
     names = context.cadsr.list_contexts(registry_release=registryRelease)
-    provenance = _provenance(
-        context, release, context.cadsr.list_contexts_path, {"registryRelease": registryRelease}
-    )
+    provenance = _provenance(context, release, CONTEXT_NAMES, {"registryRelease": registryRelease})
     rows = [{"name": name, "provenance": provenance} for name in names]
     select_cache_hint(resolution=False, unpinned=registryRelease is None)
     return _page(rows, "contexts", position, size, args, provenance, names)
