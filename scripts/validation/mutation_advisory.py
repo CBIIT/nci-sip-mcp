@@ -18,7 +18,7 @@ from glob import escape
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, get_args
 
 import tomli_w
 from scripts.operator_files import write_json
@@ -312,6 +312,21 @@ def show_report(domain: str, report: dict[str, object]) -> None:
             )
 
 
+def report_exit(domain: str, path: Path, *, setup_failed: bool) -> int:
+    try:
+        report: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        print(f"Cannot read mutation advisory report {path}: {error}", file=sys.stderr)
+        return 1
+    if not isinstance(report, dict) or report.get("status") not in get_args(Status.__value__):
+        print(f"Missing or unrecognized mutation advisory status in {path}", file=sys.stderr)
+        return 1
+    show_report(domain, report)
+    if not setup_failed:
+        print(f"::warning::Mutation advisory ({domain}): {report['status']}")
+    return int(setup_failed)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
@@ -324,6 +339,7 @@ def main() -> int:
     evidence.mkdir(parents=True, exist_ok=True)
     exit_on_sigterm()
     report: dict[str, object] = {"base": args.base, "head": args.head, "domain": args.domain}
+    setup_failed = False
     try:
         report["mutmut"] = version("mutmut")
         base = git(
@@ -350,10 +366,12 @@ def main() -> int:
         PackageNotFoundError,
         subprocess.CalledProcessError,
     ) as error:
+        # A Git, package, or evidence error is distinct from a collected tool result.
+        setup_failed = True
         report.update(status="RUNNER_FAILED", reason=str(error))
-    write_json(evidence / "summary.json", report)
-    show_report(args.domain, report)
-    return int(report["status"] not in {"NO_SCOPE", "COMPLETE"})
+    path = evidence / "summary.json"
+    write_json(path, report)
+    return report_exit(args.domain, path, setup_failed=setup_failed)
 
 
 if __name__ == "__main__":
