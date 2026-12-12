@@ -175,13 +175,9 @@ def prepare(
     git(root, "clone", "--quiet", "--shared", "--no-checkout", str(root), str(clone))
     git(clone, "checkout", "--quiet", "--detach", head)
     project = clone / package
-    # Keep an actual checkout layout (and cwd) for each suite; stock Mutmut fills its src tree.
-    shutil.copytree(
-        clone,
-        mirror,
-        symlinks=True,
-        ignore=lambda directory, _: ["src"] if Path(directory) == project else [],
-    )
+    # Copy src before Python starts: it caches misses for PYTHONPATH directories
+    # that do not yet exist. Mutmut rewrites the selected files in this mirror.
+    shutil.copytree(clone, mirror, symlinks=True)
     mutants = mirror / package
     configuration = tomli_w.dumps(
         {
