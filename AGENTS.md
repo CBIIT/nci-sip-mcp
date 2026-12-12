@@ -225,10 +225,10 @@ No verification runs only after merge: provide a pull-request twin or an explici
 
 ## How work is done
 
-> **Trial, 6–13 December 2026:** the [owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617) overrides this section and the clearance, closeout and queue rules for the trial. Its nonblocking mutation exception is superseded by the [7 December owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7484435675): mutation must pass before merge.
+> **Trial, 6–13 December 2026:** the [owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617) overrides this section and the clearance, closeout and queue rules for the trial. The [#906 owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/906#issuecomment-7641626836) makes mutation advisory once the existing debt is captured, while retaining the other required checks and mandatory Tests review.
 
 1. **Delivery.** Issue → `issue/<n>-<slug>` from `main` → red commit, green commit → local
-   gates → Conventional Commit PR into `main` → CI, including mutation → review → exact-head
+   gates → Conventional Commit PR into `main` → required CI → review → exact-head
    clearance → blank-body squash → check `main` and the release → delete the branch.
 
    For a behaviour change, commit a test-only `test(<scope>): … (red)` first. Quote the test
@@ -242,14 +242,10 @@ No verification runs only after merge: provide a pull-request twin or an explici
    the prepared fixture ratchet from [Commands](#commands). If outcomes intentionally move,
    update the expected file and functional status; record any required base-bound regression.
    For a workflow change, dispatch it on the issue branch and require a green run before merge.
-   Wait for all PR-triggered workflows to pass on the current head; the PR-CI mutation job is
-   the gate and evidence. PR and branch-dispatch CI require its successful final verdict;
-   an empty catalogue succeeds only after all baseline and mutant jobs skip. Only main-push
-   CI permits the parent `mutation` job's intentional skip; the same reusable workflow runs
-   independently on main pushes and schedules as a monitoring twin. It reuses 4 unit, 8
-   self-test and 1 fixture baseline shards (four pytest workers each), followed by 32
-   fail-independent mutant shards (two candidate workers each; mutant pytest stays serial).
-   Do not run a second full campaign locally.
+   Wait for all required checks to pass on the current head. Stock Mutmut runs separately on
+   touched functions, using core unit tests or acceptance self-tests. Review new and incomplete
+   results without treating a surviving mutant as a merge blocker or requiring a per-test kill.
+   Keep independent test claims, behavioral red/green for bug fixes, and deterministic assertions.
 
    The government sponsor approves changes; the NCI SIP MCP project coordinator relays that
    approval.

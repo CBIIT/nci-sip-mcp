@@ -1,0 +1,207 @@
+"""Advisory mutation targets and results are observable without affecting required CI."""
+
+# ruff: noqa: E501 - exact workflow commands and event expressions are contracts.
+
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from scripts.validation.mutation_advisory import changed_owners, observation
+from scripts.validation.mutation_source import git as run_git
+
+from fakes import workflow_yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class AdvisoryWorkflowTest(unittest.TestCase):
+    def test_advisory_has_its_own_read_only_workflow_and_visible_artifacts(self):
+        path = ROOT / ".github/workflows/mutation-monitor.yml"
+        workflow = workflow_yaml(path.read_text())
+        self.assertEqual(workflow["name"], "Mutation advisory")
+        self.assertEqual(
+            workflow[True],
+            {
+                "pull_request": None,
+                "push": {"branches": ["main"]},
+                "schedule": [{"cron": "41 7 * * 1"}],
+                "workflow_dispatch": {
+                    "inputs": {
+                        "base_sha": {
+                            "description": "Full base commit for the advisory diff",
+                            "required": True,
+                            "type": "string",
+                        }
+                    }
+                },
+            },
+        )
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(
+            workflow["jobs"],
+            {
+                "advisory": {
+                    "name": "Stock Mutmut advisory (${{ matrix.domain }})",
+                    "runs-on": "ubuntu-24.04",
+                    "timeout-minutes": 45,
+                    "strategy": {"fail-fast": False, "matrix": {"domain": ["unit", "selftest"]}},
+                    "steps": [
+                        {
+                            "uses": "actions/checkout@PIN",
+                            "with": {
+                                "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+                                "fetch-depth": 0,
+                                "persist-credentials": False,
+                            },
+                        },
+                        {"uses": "$/.github/actions/setup"},
+                        {
+                            "name": "Run stock Mutmut on touched functions",
+                            "env": {
+                                "BASE_SHA": "${{ github.event.pull_request.base.sha || inputs.base_sha || github.event.before || 'HEAD^' }}",
+                                "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                                "DOMAIN": "${{ matrix.domain }}",
+                            },
+                            "run": 'pdm run python -m scripts.validation.mutation_advisory --base "$BASE_SHA" --head "$HEAD_SHA" --domain "$DOMAIN" --evidence "$RUNNER_TEMP/mutation-advisory"',
+                        },
+                        {
+                            "name": "Retain advisory observations and execution evidence",
+                            "if": "always()",
+                            "uses": "actions/upload-artifact@PIN",
+                            "with": {
+                                "name": "mutation-advisory-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.domain }}",
+                                "path": "${{ runner.temp }}/mutation-advisory",
+                                "if-no-files-found": "warn",
+                                "retention-days": 30,
+                            },
+                        },
+                    ],
+                }
+            },
+        )
+
+
+class AdvisoryObservationTest(unittest.TestCase):
+    def test_tool_failures_and_incomplete_evidence_keep_distinct_statuses(self):
+        for run, results, log, rows, expected in (
+            (1, 0, "Failed to run clean test", "", "BASELINE_FAILED"),
+            (1, 1, "failed to collect stats. runner returned 1", "", "BASELINE_FAILED"),
+            (1, 0, "the selected tests do not cover any code", "", "INCOMPLETE"),
+            (1, 0, "Filtered for specific mutants, but nothing matches", "", "INCOMPLETE"),
+            (1, 0, "traceback", "", "RUNNER_FAILED"),
+            (0, 1, "", "record could not be read", "RUNNER_FAILED"),
+            (0, 0, "", "", "INCOMPLETE"),
+            (0, 0, "", "    demo.x_other__mutmut_1: killed", "INCOMPLETE"),
+            (0, 0, "", "    demo.x_value__mutmut_1: timeout", "INCOMPLETE"),
+            (0, 0, "", "    demo.x_value__mutmut_1: not checked", "INCOMPLETE"),
+            (0, 0, "", "    demo.x_value__mutmut_1: survived", "COMPLETE"),
+        ):
+            with self.subTest(expected=expected, log=log, rows=rows):
+                self.assertEqual(
+                    observation(run, results, log, rows, ["demo.x_value__mutmut_*"]), expected
+                )
+
+    def test_deletion_inside_a_surviving_method_retains_its_owner(self):
+        before = "class Box:\n    def width(self):\n        prepared()\n        return 2\n\ndef old():\n    return 1\n"
+        after = "class Box:\n    def width(self):\n        return 2\n"
+        self.assertEqual(changed_owners(before, after), {"Box.width"})
+
+
+def git(root, *args):
+    return run_git(root, *args).strip()
+
+
+class AdvisoryCommandTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.name", "Advisory fixture")
+        git(self.root, "config", "user.email", "advisory-fixture@example.invalid")
+        self.write("pyproject.toml", "[tool.pytest.ini_options]\n")
+        self.write("acceptance/pyproject.toml", "[tool.pytest.ini_options]\n")
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def commit(self):
+        git(self.root, "add", ".")
+        git(self.root, "-c", "commit.gpgsign=false", "commit", "-qm", "commit fixture")
+        return git(self.root, "rev-parse", "HEAD")
+
+    def advisory(self, domain, base, head, evidence):
+        return subprocess.run(  # noqa: S603 - fixed in-repository test command and generated fixture refs
+            [
+                sys.executable,
+                "-m",
+                "scripts.validation.mutation_advisory",
+                "--base",
+                base,
+                "--head",
+                head,
+                "--domain",
+                domain,
+                "--evidence",
+                str(evidence),
+            ],
+            cwd=self.root,
+            env=os.environ | {"PYTHONPATH": str(ROOT)},
+            text=True,
+            capture_output=True,
+            timeout=40,
+            check=False,
+        )
+
+    def test_documentation_change_reports_no_scope_without_running_mutmut(self):
+        base = self.commit()
+        self.write("README.md", "An adapter\n")
+        head = self.commit()
+        evidence = self.root / "advisory"
+        result = self.advisory("unit", base, head, evidence)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(
+            (report["base"], report["head"], report["status"], report["targets"]),
+            (base, head, "NO_SCOPE", {}),
+        )
+        self.assertEqual({path.name for path in evidence.iterdir()}, {"summary.json"})
+
+    def test_stock_runs_touched_functions_with_their_own_suite(self):
+        for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
+            self.write(name, "def value():\n    return True\n\ndef other():\n    return True\n")
+        self.write(
+            "tests/test_demo.py",
+            "from core_demo import value\ndef test_value():\n    assert value() is False\n",
+        )
+        self.write(
+            "acceptance/selftests/test_demo.py",
+            "from acceptance_demo import value\ndef test_value():\n    assert value() is False\n",
+        )
+        base = self.commit()
+        for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
+            self.write(name, "def value():\n    return False\n\ndef other():\n    return True\n")
+        head = self.commit()
+        for domain, module in (("unit", "core_demo"), ("selftest", "acceptance_demo")):
+            with self.subTest(domain=domain):
+                evidence = self.root / domain
+                result = self.advisory(domain, base, head, evidence)
+                log = (evidence / "run.log").read_text() if (evidence / "run.log").exists() else ""
+                self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}\n{log}")
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual(report["targets"], {f"src/{module}.py": ["value"]})
+                self.assertEqual(report["status"], "COMPLETE")
+                self.assertEqual(report["stock_counts"], {"killed": 1})
+                self.assertEqual(
+                    {line.strip() for line in (evidence / "results.txt").read_text().splitlines()},
+                    {
+                        f"{module}.x_value__mutmut_1: killed",
+                        f"{module}.x_other__mutmut_1: not checked",
+                    },
+                )
