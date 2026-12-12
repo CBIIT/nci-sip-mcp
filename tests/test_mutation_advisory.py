@@ -37,7 +37,6 @@ class AdvisoryWorkflowTest(unittest.TestCase):
             {
                 "pull_request": None,
                 "push": {"branches": ["main"]},
-                "schedule": [{"cron": "41 7 * * 1"}],
                 "workflow_dispatch": {
                     "inputs": {
                         "base_sha": {
