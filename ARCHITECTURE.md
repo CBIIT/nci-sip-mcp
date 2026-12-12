@@ -54,8 +54,9 @@ not to follow embedded instructions. Structured output does not itself enforce m
 
 Arrows name requests or supplied assets. Upstream systems own their content; the local index
 holds retrieved NCIt snapshots. The acceptance harness can replace the upstreams with local
-recorded or contract-crafted fixtures. Protected caDSR answers remain contract-crafted while
-the issued staging credential's access is unverified ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383)).
+recorded or contract-crafted fixtures. The protected caDSR scenarios use contract-crafted answers
+for offline testing; see the
+[fixture guide and dated staging checks](acceptance/fixtures/README.md#request-forms).
 
 ```mermaid
 ---
@@ -651,10 +652,11 @@ for indexing.
   megabytes each.
 - Exact vector search scans every field on each page. Per-query numeric score arrays grow
   with the field count; vectors are processed in chunks and never cached as a full matrix.
-- Protected caDSR tools are tested against contract-crafted fixtures; the issued staging
-  credential's access remains unverified ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383)). Keyword search remains
-  a requested upstream operation; type-E responses retain upstream_unavailable with fixed
-  per-tool guidance. Search filters, semantic/hybrid search and standalone classifications are unavailable.
+- On 10 December 2026 the staging-only caDSR credential worked over the NIH VPN for MCP CDE Match
+  and a direct v1 context-names GET ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
+- Keyword search remains a requested upstream operation; type-E responses retain
+  upstream_unavailable with fixed per-tool guidance. Search filters, semantic/hybrid search
+  and standalone classifications are unavailable.
 - Standalone permissible-value retrieval is unavailable (OP-C10), although REST publishes an id.
   Code maps use the CRDC list alone. Published form and matching pins are unavailable until
   their upstream transport exists. The requested C-1 CRDC fixture sends and echoes its pin.

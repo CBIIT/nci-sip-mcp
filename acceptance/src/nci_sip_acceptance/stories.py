@@ -201,11 +201,10 @@ def render(stories: list[dict], cases: list[Case]) -> str:
             "This is an inventory, not a passing test report. "
             "[Run reports](../acceptance/README.md#the-report) "
             "say what passed, failed or did not run. Fixture cases include recorded responses and "
-            "contract-crafted scenarios; a caDSR credential has been issued for staging only, "
-            "with its "
-            "protected access still unverified; see the "
-            "[dated access evidence](functional-status.md). A fixture result does "
-            "not establish live access, clinical suitability or production search quality. "
+            "contract-crafted scenarios. On 10 December 2026 the staging-only caDSR credential "
+            "worked over the NIH VPN for MCP CDE Match and a direct v1 context-names GET; see the "
+            "[dated access evidence](functional-status.md). A fixture result does not establish "
+            "live access, clinical suitability or production search quality. "
             "Implementation unit tests and harness self-tests are outside this MCP catalogue."
         ),
         "",

@@ -77,6 +77,17 @@ def test_multiple_parameter_cases_share_a_story_with_exact_evidence():
         assert rendered.count(f"<code>acceptance/{case.key}</code>") == 1
 
 
+def test_inventory_distinguishes_staging_spot_checks_from_fixture_results():
+    rendered = stories.render([STORY], CASES)
+
+    assert (
+        "On 10 December 2026 the staging-only caDSR credential worked over the NIH VPN for "
+        "MCP CDE Match and a direct v1 context-names GET; see the "
+        "[dated access evidence](functional-status.md). A fixture result does not establish "
+        "live access, clinical suitability or production search quality."
+    ) in rendered
+
+
 def test_every_requirement_link_has_one_authoritative_destination():
     keys = tuple(load_requirements())
     rendered = stories.render([STORY], [replace(CASES[0], requirements=keys)])

@@ -506,7 +506,7 @@ def resource_pin(request, target, key):
     if not _surface_available(target, group):
         pytest.skip(
             f"NOT RUN: {group} surface held by live policy; "
-            "caDSR credential access remains unverified (#383)"
+            "10 Dec 2026 caDSR staging spot checks passed over NIH VPN (#383)"
         )
     return request.getfixturevalue("content_pin")
 

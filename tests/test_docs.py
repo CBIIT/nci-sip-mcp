@@ -256,10 +256,7 @@ class FunctionalStatusDocumentationTest(unittest.TestCase):
             "larger tests are announced",
             "request count",
             "no Cartesian products",
-            "Acceptance(live) stays disabled",
-            "24 November",
-            "7139797516",
-            "cause not inferred",
+            "[scheduled live suite](../acceptance/README.md) still holds caDSR cases",
             "QUICKSTART.md#upstream-access-and-ssis-transition",
         ):
             with self.subTest(statement=statement):
@@ -270,6 +267,10 @@ class FunctionalStatusDocumentationTest(unittest.TestCase):
                 self.assertNotIn(stale, text)
         self.assertIn("**Evidence checkpoint: 12 November 2026.**", page)
         self.assertIn("The cause and issuing layer of the 403 are unknown.", page)
+        history = next((p for p in paragraphs if p.startswith("**November staging probes.")), "")
+        self.assertIn("24 November", history)
+        self.assertIn("7139797516", history)
+        self.assertIn("cause not inferred", history)
 
     def test_contact_tables_say_what_the_checkpoint_evidence_records_not_what_never_happened(self):
         services = section(
@@ -283,15 +284,14 @@ class FunctionalStatusDocumentationTest(unittest.TestCase):
         text = " ".join(read("acceptance/fixtures/README.md").split())
         self.assertIn("History: the owner's decision of 3 October 2026 established", text)
         self.assertIn(
-            "Current status: the project now has a staging credential, but protected access "
-            "remains unverified after the 24 November 401s "
-            "([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516); "
-            "direct HTTP, not an MCP acceptance run; earlier 23 November 401s: "
-            "[#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7114203427)), "
-            "so those fixtures remain crafted pending verification.",
+            "On 10 December 2026, the reactivated staging-only credential worked over the NIH "
+            "VPN: MCP `match_data_elements` returned three matches, and a direct "
+            "`GET /rad/NCILovAPI/1.0/api/v1/context_names` returned 54 names "
+            "([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). "
+            "The MCP `list_contexts` call still used the legacy route and returned 404.",
             text,
         )
-        self.assertNotIn("Until NCI issues credentials", text)
+        self.assertIn("The credentialed scenario remains contract-crafted and runs offline.", text)
 
     def test_cadsr_access_entry_asks_for_restored_or_verified_access(self):
         catalogue = yaml.safe_load((ROOT / "docs/upstream/catalogue.yaml").read_text())

@@ -199,13 +199,14 @@ def _entry_tools(entry: dict[str, Any], requirements: dict[str, Any]) -> tuple[s
 
 
 STAGING_CREDENTIAL_CONTEXT: Final[str] = (
-    "credential issued for staging; protected access unverified "
-    "([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383))"
+    "staging-only credential; 10 December 2026 NIH VPN spot checks: MCP CDE Match and "
+    "direct v1 context-names GET succeeded "
+    "([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512))"
 )
 
 
 def skip_contexts() -> dict[str, str]:
-    """Current blocker context, never a reconstruction of a historical skip mechanism.
+    """Current access and gap context, never a reconstruction of a historical skip mechanism.
 
     Access belongs only to the cited requirement's owner. Capability requests additionally
     apply to tools explicitly named in its specification basis.
