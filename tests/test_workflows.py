@@ -300,6 +300,27 @@ class CohortTest(WorkflowFixture):
         self.assert_composition(False, positive, exclusions)
         self.assert_composition(True, members, exclusions)
 
+    def test_cohort_root_children_and_exclusions_cite_their_producing_batches(self):
+        result = self.call("expand_cohort", conceptCode="C1", includeNegative=True)
+        base = "https://evs.test/api/v1/concept/ncit_26.06e"
+        root_batch = f"{base}?list=C1&include=minimal%2Cchildren"
+        role_batch = f"{base}?list=C1&include=minimal%2Croles"
+        self.assertEqual(result["provenance"]["sourceUri"], root_batch)
+        self.assertEqual(
+            {
+                (edge["sourceCode"], edge["targetCode"]): edge["provenance"]["sourceUri"]
+                for edge in self.edges_of(result, "child")
+            },
+            {
+                ("C2", "C1"): root_batch,
+                ("C3", "C1"): root_batch,
+                ("C4", "C2"): f"{base}?list=C2%2CC3&include=minimal%2Cchildren",
+            },
+        )
+        self.assertEqual(
+            [row["provenance"]["sourceUri"] for row in result["excluded"]], [role_batch] * 2
+        )
+
     def test_edges_preserve_hierarchy_and_each_exclusion_after_member_cut(self):
         for negative in (False, True):
             for maximum in (2, 200):

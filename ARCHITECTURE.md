@@ -513,7 +513,9 @@ It returns a specification concept record with upstream name, active/status and 
 8. Neighborhood includes negative targets but expands them only with includeNegative or
    a positive route. Eligibility is separate from visibility, so an earlier negative
    arrival cannot suppress later positive expansion, including after per-kind re-admission.
-   Depth follows the eligible route; node provenance retains its first arrival. Upstream
+   Depth follows the eligible route; node provenance retains its first arrival. Root and
+   relation provenance cite the successful pinned batch or level-limited descendant URL,
+   including its query. A reached node retains that arrival's source URL. Upstream
    relationship codes and names identify edges together, preserving same-named assertions.
    Missing codes remain absent and positive; qualifiers, evidence and licence text pass
    through. Legacy CLI name filters leave hierarchy edges intact; their invented names
