@@ -1,5 +1,5 @@
 # Build a wheel with `pdm build` first. Both stages use AL2023's Python 3.14.
-FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:1c4790c50f55b2e7b1640de5c0f064f76065d52f81182763b54f968853fc34a3 AS base
+FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:9de81335e303741c2ec502a073ab4a4f8c81f0fca8c9e69331c60f93960d9072 AS base
 RUN dnf -y upgrade --refresh && dnf -y install python3.14 libgomp '(expat >= 2.11.0-1.amzn2023.0.1)' && dnf clean all
 
 FROM base AS dependencies
