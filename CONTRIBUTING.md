@@ -109,7 +109,6 @@ stale, duplicate or ambiguous entry. It is a recommended diagnostic when a chang
 allowlisted function, the allowlist itself, or the gate's candidate generation. Its `EMPTY`
 comes from an artificial empty diff and checks only allowlist freshness; it is not a monitor result.
 Only the legacy native runner reads this allowlist; stock Mutmut and required CI do not use it.
-The [owner's review rules](AGENTS.md#how-work-is-done) still apply to the retained allowlist.
 The preflight does not show that any mutant is equivalent. For a failing entry: re-key it only when
 the same intended mutation is still equivalent after the source change; remove it, with review, when
 the site is gone or the exemption is obsolete; when behaviour changed, the old reason cannot move to a
@@ -346,6 +345,28 @@ the reader never upgrades or rewrites dated summaries.
 Known bytes remain known after failure; unresolved receipts retain capacity and prevent
 completion. Private descriptors, ledger files and raw synthetic evidence are separate from
 these sanitized summaries. This API activates no production transport or furnished caller.
+
+## Tooling beyond the server
+
+The repository holds the server (`src/`), acceptance suite (`acceptance/`), documentation site,
+and validation companion with benchmark/evaluation tooling. `scripts/` supports their operation
+and CI. This inventory records why each family is retained, not an invitation to build new tools.
+
+| Family | Scripts | Entry point | Depended on by |
+|---|---|---|---|
+| Gates | `validation/check_complexity.py`, `validation/check_test_quality.py`, `dependency_age.py`, `dependency_lock.py` | pre-commit hooks; the `audit` job; `pdm run lock` | every commit, the CI `quality` job; every committed dependency lock; reviewed dependency refreshes |
+| Acceptance in CI | `acceptance_http.py`, `permissions_fixture.py`, `upstream_requirements.py`, `ssis_contracts.py` | `pdm run acceptance-http`; the `acceptance` job's environment; a pre-commit hook; `pdm run python -m scripts.ssis_contracts` | the `acceptance` and `acceptance-http` jobs, weekly `Acceptance (live)` Shared SI contracts, `docs/upstream/` |
+| Server container | `container_lock.py`, `container_smoke.py`, `image_scan.py`, `image_publish.py`, `Dockerfile` | the CI `image` job, the Release workflow | the published image |
+| Release notes | `release_notes.py`, `release_ci.py` | the `release.yml` prepare step; `release-notes-preview.yml`; the manual `recover` command; the `publish release` job | every release body, every draft release and its final publication |
+| Documentation site | `docs_site.py`, `docs_links.py`, `docs_stories.py`, `site_assets.py`, `static_server.py`, `companion_context.py`, `companion_lock.py`, `container/Docs.Dockerfile` | `pdm run docs-build`; the `documentation` and `companions` jobs | the hosted site |
+| Validation companion | `portal*.py`, `operator_*.py`, `evidence_*.py`, `companion_entry.py`, `companion_relay.py`, `companion_smoke.py`, `container/Admin.Dockerfile`, `container/compose.local.yaml` | `pdm run portal`, `pdm run operator-worker`; the `companions` job | `docs/local-validation.md`, `docs/companion-containers.md` |
+| Benchmarks and evaluation | `benchmark*.py`, `http_measurement.py`, `assisted_evaluation.py`, `assisted_scoring.py` | `pdm run benchmark-http`; the companion's workers | `docs/benchmark.md`, `docs/assisted-evaluation.md` |
+| Shared process helpers | `processes.py` | imported by the acceptance, container, companion, operator and benchmark scripts | every script that owns or waits for a process |
+| Shared formats, vocabularies, lock lines and files | `formats.py`, `vocabulary.py`, `requirements_lock.py`, `operator_files.py` | imported by the evidence, portal, docs, operator, benchmark and lock scripts | every script that checks a hash, job id or release tag, every run and job stop reason and state, both requirement locks, and every atomic JSON write |
+| Test wheel builds | `exact_tree_wheel.py` | imported by the identity wheel smoke tests | `tests/test_traffic_identity_cli.py`, `acceptance/selftests/test_traffic_identity_cli.py` (a wheel of the exact working tree, uncommitted edits included) |
+| README badges | `coverage_badges.py` | the CI `coverage-badges` job | the README |
+| Test reports | `junit_summary.py` | CI unit and self-test report steps | per-run summaries and JUnit artifacts |
+| Workflow setup | `github_setup.py` | `pdm run github-setup` | repository maintainers; the live workflow's credential inventory |
 
 ## Test levels
 
@@ -802,9 +823,9 @@ or Dependabot PRs analyzed by default setup; secret merge protection does not co
 secrets and requires scanning to finish
 ([settings receipt and limits](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7289194889)).
 Readback establishes configuration, not an end-to-end blocked-merge experiment. A resolved
-thread is not approval or permission to ignore an open Code Quality remark. The
-[6–13 December delivery trial](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617)
-determines who merges each lane; strict checks still require the branch to be current.
+thread is not approval or permission to ignore an open Code Quality remark.
+[Delivery and clearance](AGENTS.md#how-work-is-done) govern merging; strict checks still
+require the branch to be current.
 
 ### Public documentation site
 
