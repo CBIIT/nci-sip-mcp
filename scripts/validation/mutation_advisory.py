@@ -221,7 +221,7 @@ def collect(work: Workspace, evidence: Path, patterns: list[str]) -> tuple[Statu
     except subprocess.TimeoutExpired:
         return "INCOMPLETE", {}
     finally:
-        internal_error = retain_raw(work.mirror, evidence, patterns)
+        raw_files = retain_raw(work.mirror, evidence)
     stock = results.read_text(errors="replace")
     status = observation(
         run_exit,
@@ -230,26 +230,40 @@ def collect(work: Workspace, evidence: Path, patterns: list[str]) -> tuple[Statu
         stock,
         patterns,
     )
-    # Stock Mutmut labels pytest's internal error (exit 3) as killed; keep that
-    # stock result while reporting incomplete runner evidence to the reviewer.
-    if internal_error and status == "COMPLETE":
-        status = "RUNNER_FAILED"
+    if status == "COMPLETE":
+        status = raw_status(raw_files, patterns)
     return status, dict(Counter(read_stock_results(stock, patterns).values()))
 
 
-def retain_raw(mirror: Path, evidence: Path, patterns: list[str]) -> bool:
-    internal_error = False
+def retain_raw(mirror: Path, evidence: Path) -> list[Path]:
+    files = []
     for path in (mirror / "src").rglob("*.py.meta"):
         relative = path.relative_to(mirror)
         destination = evidence / "raw" / relative
         destination.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(path, destination)
-        exits = json.loads(path.read_text())["exit_code_by_key"]
-        internal_error |= any(
-            raw == PYTEST_INTERNAL_ERROR and any(fnmatchcase(key, pattern) for pattern in patterns)
-            for key, raw in exits.items()
-        )
-    return internal_error
+        files.append(destination)
+    return files
+
+
+def stock_internal_error(path: Path, patterns: list[str]) -> bool:
+    exits = json.loads(path.read_text())["exit_code_by_key"]
+    return any(
+        raw == PYTEST_INTERNAL_ERROR and any(fnmatchcase(key, pattern) for pattern in patterns)
+        for key, raw in exits.items()
+    )
+
+
+def raw_status(files: list[Path], patterns: list[str]) -> Status:
+    if not files:
+        return "INCOMPLETE"
+    try:
+        internal_error = any(stock_internal_error(path, patterns) for path in files)
+    except ValueError, KeyError, TypeError, AttributeError:
+        return "INCOMPLETE"
+    # Stock Mutmut labels pytest's internal error (exit 3) as killed. Keep the
+    # stock record while reporting the runner fault to the reviewer.
+    return "RUNNER_FAILED" if internal_error else "COMPLETE"
 
 
 def main() -> int:
