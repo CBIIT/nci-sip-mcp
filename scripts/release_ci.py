@@ -8,6 +8,7 @@ import sys
 from dataclasses import dataclass
 
 AUDIT_JOB_NAME = "pip-audit"
+AUDIT_CLEAN_STEP = "Record clean Python audit for Release"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +82,17 @@ def _audit_jobs(rows: list[object], identifier: int) -> list[dict]:
     return jobs
 
 
+def _python_audit_clean(steps: object) -> bool:
+    if not isinstance(steps, list):
+        return False
+    verdicts = [
+        (step.get("status"), step.get("conclusion"))
+        for step in steps
+        if isinstance(step, dict) and step.get("name") == AUDIT_CLEAN_STEP
+    ]
+    return verdicts == [("completed", "success")]
+
+
 def _require_python_job(rows: list[object], identifier: int) -> None:
     jobs = _audit_jobs(rows, identifier)
     matching = [job for job in jobs if job.get("name") == AUDIT_JOB_NAME]
@@ -88,6 +100,8 @@ def _require_python_job(rows: list[object], identifier: int) -> None:
         raise ValueError("Audit has no unique Python audit job")
     if matching[0].get("status") != "completed" or matching[0].get("conclusion") != "success":
         raise ValueError("Python audit has not completed successfully")
+    if not _python_audit_clean(matching[0].get("steps")):
+        raise ValueError("Python audit has no successful clean verdict")
 
 
 def _audit_api(route: str) -> object:
@@ -176,7 +190,7 @@ def main() -> int:
         verify(os.environ["GITHUB_REPOSITORY"], args.sha)
     except ValueError as error:
         next_step = (
-            "Wait for a successful Audit, then run gh workflow run release.yml."
+            "Wait for a clean Python verdict in Audit, then run gh workflow run release.yml."
             if args.audit
             else "Require successful CI for this main SHA."
         )

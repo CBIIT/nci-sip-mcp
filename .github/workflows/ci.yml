@@ -42,8 +42,8 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 -m scripts.ci_images "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   companions:
@@ -92,7 +92,7 @@ jobs:
         run: pdm run python -m scripts.companion_smoke
       - name: Scan every companion and retain SBOMs
         env:
-          ENFORCE: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
+          ENFORCE: ${{ needs.changes.outputs.dependencies != 'false' }}
         run: |
           mkdir -p tmp/companion-security
           trivy="$(cat container/trivy-image.txt)"
@@ -409,7 +409,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/image
         with:
-          enforce: ${{ github.event_name != 'pull_request' || needs.changes.outputs.dependencies != 'false' }}
+          enforce: ${{ needs.changes.outputs.dependencies != 'false' }}
       - uses: $/.github/actions/image-size
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         with:

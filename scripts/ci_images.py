@@ -1,4 +1,4 @@
-"""Select existing image builds and dependency-scoped PR advisory enforcement."""
+"""Select image builds and advisory enforcement from the producing change set."""
 
 import re
 import subprocess
@@ -63,38 +63,45 @@ def _path_output(result: subprocess.CompletedProcess[bytes]) -> list[str] | None
     ]
 
 
-def changed_paths(base: str, head: str) -> list[str] | None:
-    if not all(re.fullmatch(SHA1_HEX, value) for value in (base, head)):
+def changed_paths(base: str, head: str, event: str = "pull_request") -> list[str] | None:
+    revisions = (head,) if event == "schedule" else (base, head)
+    if not all(re.fullmatch(SHA1_HEX, value) for value in revisions):
         return None
+    # Scheduled audits use the parent of the exact checked-out squash commit.
+    start = f"{head}^1" if event == "schedule" else base
+    separator = "..." if event == "pull_request" else ".."
     try:
         result = subprocess.run(  # noqa: S603 - validated SHAs, fixed Git arguments, no shell
-            ["git", "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}", "--"],  # noqa: S607 - checkout provides Git
+            ["git", "diff", "--name-only", "--no-renames", "-z", f"{start}{separator}{head}", "--"],  # noqa: S607 - checkout provides Git
             capture_output=True,
             check=False,
             timeout=30,
         )
     except OSError, subprocess.TimeoutExpired:
-        return None  # An unavailable diff cannot establish a PR's dependency scope.
+        return None  # An unavailable diff cannot establish the dependency scope.
     return _path_output(result)
 
 
-def _image_selected(paths: list[str] | None, patterns: tuple[str, ...]) -> bool:
-    return not paths or any(
-        not any(fnmatchcase(path, pattern) for pattern in patterns) for path in paths
+def _image_selected(event: str, paths: list[str] | None, patterns: tuple[str, ...]) -> bool:
+    return (
+        event != "pull_request"
+        or not paths
+        or any(not any(fnmatchcase(path, pattern) for pattern in patterns) for path in paths)
     )
 
 
 def main() -> int:
     event, base, head = sys.argv[1:]
-    paths = changed_paths(base, head) if event == "pull_request" else None
+    scoped = event in {"pull_request", "push", "schedule"}
+    paths = changed_paths(base, head, event) if scoped else None
     for job, patterns in NONINPUTS.items():
-        selected = _image_selected(paths, patterns)
+        selected = _image_selected(event, paths, patterns)
         print(f"{job}={str(selected).lower()}")
     dependencies = paths is None or any(dependency_path(path) for path in paths)
     print(f"dependencies={str(dependencies).lower()}")
-    if event == "pull_request" and paths is None:
+    if scoped and paths is None:
         print(
-            "::error::PR change evidence is unavailable; rerun with the full base/head history.",
+            "::error::Git change evidence is unavailable; rerun with the full base/head history.",
             file=sys.stderr,
         )
         return 1

@@ -669,24 +669,24 @@ pytest's original report. Local report files live under ignored `tmp/` directori
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. |
 | Tests and coverage | The suite passes before each push and in CI; CI fails below the coverage minimum of standard 3 and warns when the aim is missed |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
-| Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes a finding from an execution error. CI reports verified findings without failing its documentation-audit job; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job enforces findings on main and dependency-changing PRs, and warns on unrelated PRs. Npm findings gate Pages, not server releases |
-| Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their JSON reports and actual exit codes determine findings versus errors; findings enforce on main and dependency-changing PRs, warn on unrelated PRs. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown; `pdm run lock` remains the Python lock command. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
+| Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes findings from execution errors. The documentation-audit job reports verified findings; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job uses the change scope below. Npm findings gate Pages, not server releases |
+| Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown; `pdm run lock` remains the Python lock command. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
 
 ### Advisory findings and publication
 
 ```text
-A PR changed paths → dependency flag → existing selected audits → validated reports → checks
-B main Audit's pip-audit job → newest-run/latest-attempt guard → release preparation
+A producing change set → dependency flag → CI image and Audit enforcement
+B main Audit's clean Python verdict → newest-run/latest-attempt guard → release preparation
 C built image → existing scan → High/Critical enforcement → image publication eligibility
 D same-run npm verdict none → fresh-main check → Pages deployment
 L Local run PR setup → Audit owns npm verdict; main/manual/scheduled setup → documented npm audit
 ```
 
-At A–D, **a finding blocks the publication of the artifact that contains it, and blocks a PR
-only if that PR changes dependency-bearing paths**. At A, unrelated PR findings produce warning
-annotations and job summaries saying publishing is blocked; execution errors still fail. Image
-selection and required-check names stay unchanged. Workflow and Action-definition edits do not
-count as dependency paths.
+At A–D, **a finding blocks publication of the artifact that contains it**. CI image scans and
+Audit enforce findings when the producing change set touches dependency-bearing paths; otherwise
+verified findings produce warning annotations and summaries. The maintainer records new findings
+in the release-blocker issue. Execution errors still fail. Image selection and required-check
+names stay unchanged. Workflow and Action-definition edits do not count as dependency paths.
 
 At A, `scripts/ci_images.py` matches these families, including both endpoints of a rename:
 
@@ -697,21 +697,23 @@ At A, `scripts/ci_images.py` matches these families, including both endpoints of
 | npm | `docs/site-assets/package.json`, `docs/site-assets/package-lock.json` |
 | Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
 
-At A, unavailable or incomplete Git evidence fails the selection check; an empty, valid change
-set is distinct from unavailable evidence. Selection failure still runs both Audit jobs, enforcing
-through the empty selection output rather than skipping a required context.
+At A, the selector uses the PR merge-base diff, the complete main-push before/head diff, or the
+scheduled Audit's first-parent diff for the checked-out main commit. Manual dispatch still enforces.
+Unavailable or incomplete Git evidence fails selection; an empty, valid change set is distinct.
+Selection failure still runs both Audit jobs with enforcement, preserving the required contexts.
 `scripts/advisory_gate.py` validates Python/npm report inventories and producer exit codes.
 `scripts/image_scan.py` retains the zero High/Critical rule,
 including unfixable findings. Missing, skipped or malformed evidence is not a finding or a clean
 audit. Python reports are retained as `python-audit-evidence`; npm JSON is in its producer log.
 
-At B, `scripts/release_ci.py --audit` requires the exact-name Python job of the newest Audit run
-for the checked-out main SHA, using that run's latest attempt. An older success cannot hide a
-newer failure. Missing, unfinished or unsuccessful evidence refuses preparation: wait for a
-successful Audit, then run `gh workflow run release.yml`. Automatic, manual and image-retry paths
-share this guard before release tooling. It uses the preparation job's existing read permission.
-At C, main and release-image scans remain enforcing. At D, npm remains Pages-only; npm failure
-of the overall Audit workflow does not override a successful Python job at B.
+At B, `scripts/release_ci.py --audit` requires a successful Python job and its explicit clean
+verdict for both Python reports. It verifies the newest Audit run for the checked-out main SHA and
+uses that run's latest attempt; an older success cannot hide a newer failure or warning. Missing,
+unfinished, failed or warning-only evidence refuses preparation: wait for a clean Python audit,
+then run `gh workflow run release.yml`. Automatic, manual and image-retry paths share this guard
+before release tooling, using the existing read permission. At C, the release image scan always
+enforces zero High/Critical. At D, npm remains Pages-only; npm failure of the overall Audit workflow
+does not override a clean Python verdict at B.
 
 At A, the branch-dispatched `advisory-policy` twin uses real Git change sets and fixed reports
 for finding/clean/error × dependency-changing/unrelated cases. It has read-only authority,
