@@ -18,7 +18,7 @@ Read the document that owns the detail rather than copying it here:
 | Purpose, audiences and tool-group status | [README.md](README.md) |
 | Setup, settings, tools, resources, errors and live-access policy | [QUICKSTART.md](QUICKSTART.md) |
 | Commands, gates, typing and releases | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Components, implementation contracts, flows and storage | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Components, implementation contracts, flows, storage and recorded EVS observations | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Dated functional evidence and upstream gaps | [Functional status](docs/functional-status.md), [upstream packages](docs/upstream/README.md) |
 | Acceptance requirements, harness and ratchet | [acceptance/README.md](acceptance/README.md) |
 | Delivery order and owner decisions | [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649) |
@@ -133,6 +133,13 @@ delete an obsolete operational script and its tests only after checking those co
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
+The Coordinator session (Rex pane **Project Coordinator**) assigns Slots A and B from #649,
+schedules gates and merges, and routes reviews to Second Opinion. Implementers report to the
+Coordinator session, not to Second Opinion.
+
+**Before starting:** Use a separate worktree from current `main`, record the issue plan, write
+the red test first for behaviour changes, and identify the gates and HANDOFF evidence.
+
 1. **Plan.** Edit the issue body in place, at most 150 words: Goal, observable Done when,
    Out of scope, Estimate (including tests, review and gates), and Blocked on when applicable.
    The body is the plan; history retains older wording. Compare the issue with `spec/`, follow
@@ -140,6 +147,8 @@ The government sponsor approves changes; the NCI SIP MCP project coordinator rel
    conventions and name the constructs in the issue plan. Identify invariant tests and expected
    fixture moves. Require a recorded owner answer before coding changes to `spec/`, security
    invariants, workflow permissions or scope. Settings and rulesets need owner approval.
+   Before building tooling or infrastructure, survey established tools and record the
+   build-or-adopt decision in the issue.
 
    Before opening an issue, search open and closed issues for the same behaviour, module or
    upstream request. Update a matching issue instead of opening a duplicate; use sub-issues
@@ -155,9 +164,14 @@ The government sponsor approves changes; the NCI SIP MCP project coordinator rel
    comprehensive test gate. An extra full suite needs a distinct verification context or
    specific regression and a recorded reason. Server-result changes reach the whole harness
    and fixture ratchet, never just unit tests. Workflow changes need a green branch dispatch
-   before merge. Wait for required checks on the current head. Mutation remains advisory;
-   review new/incomplete findings without requiring a per-test kill or treating survivors as
-   merge blockers. [Advisory details](CONTRIBUTING.md#mutation-advisory) stay separate from CI.
+   before merge. Watch exact-head CI with `gh run watch --exit-status`; require its aggregate
+   and all other required checks to pass. [Mutation stays advisory](CONTRIBUTING.md#mutation-advisory):
+   review new or incomplete findings; advisory results do not gate merges or require a per-test
+   kill. Never allowlist an exception that weakens security or critical-feature testing. Kill
+   such a survivor with a test in the same PR or, at the latest, in a tracked follow-up PR.
+   Until [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist,
+   other additions need consensus between the Coordinator session and Second Opinion, recorded
+   on the issue with the exact key and its reason. The owner decides only if they disagree.
 4. **Review.** Review the diff once across code, silent failures, tests, types, and comments
    and documentation. In the type review, check the diff against the Typing conventions in
    CONTRIBUTING.md. Check red evidence against the [outside-in rules](#outside-in-test-design-and-review).
@@ -165,16 +179,36 @@ The government sponsor approves changes; the NCI SIP MCP project coordinator rel
    full review only if fixes expose a new finding. Use focused checks for specific findings.
    GitHub's Copilot code review adds an advisory review to each ready PR into `main` and each
    new push. It replaces neither this review, CI nor clearance; a Copilot approval is never
-   project clearance. Disposition each Copilot thread (fixed, or why not) before resolving
-   it; record per-PR evidence in [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956).
-5. **Land.** Open a Conventional Commit PR into `main`. Merge only after owner clearance
-   recorded in the PR names the current head; every subsequent push needs fresh clearance.
+   project clearance. After each push and before HANDOFF, read all threads via GraphQL
+   `reviewThreads` and the latest Copilot review at the exact head. Check findings against the
+   change: fix verified findings in the same PR; reply on the thread with evidence otherwise.
+   Resolve only after the fix is pushed or the evidence is posted. Link every thread and its verdict
+   in HANDOFF with `unresolved=0`; record evidence in [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956).
+   The Coordinator session repeats the thread and exact-head review check before asking Second
+   Opinion or merging. Zero unresolved threads is a merge precondition.
+5. **Land.** Open a Conventional Commit PR into `main`. After required CI and review pass,
+   record full consensus between the Coordinator session and Second Opinion as clearance on the
+   PR, naming the exact head. Ask the owner for a clearance decision only if they disagree.
+   A push needs fresh exact-head checks, review and clearance. Keep one PR in the merge window:
+   update only the next unblocked PR to green `main`, once for its window, and verify its landing before
+   updating another. If a required test flakes, fix it first; nothing else merges until that
+   fix lands and `main` is green.
    Use `gh pr merge N --squash --subject "<title>" --body "" --match-head-commit <sha>`.
    Confirm CI, Audit, CodeQL and Release on the landing commit, release outcome and issue
    closure. Only then does the creator remove its branches, worktrees and processes.
 6. **Communicate.** Comments are at most 100 words: decision, reason, next action, evidence
    links. Check comments when resuming. Use `Closes #N` only when all done-when conditions
    are met; otherwise `Part of #N`.
+
+   Send the Coordinator session a direct one-line [slot status](CONTRIBUTING.md#send-a-slot-status)
+   at each state transition and before ending a turn: `SLOT <A|B> <TYPE> #N: state; next step`.
+   Replace `<TYPE>` with `HANDOFF`, `QUESTION`, `DONE`, `IDLE`, `WAITING`, `BLOCKED` or `EMPTY`.
+   `HANDOFF #PR` follows a ready-PR `HANDOFF` comment with exact head, issue link, done-when
+   evidence, gates, thread verdicts and open questions. `QUESTION #N` gives a recommendation
+   and goes on the issue too. `DONE` means closure without a PR; `IDLE`, no next assignment;
+   `WAITING`, a named approval or GO; `BLOCKED`, a missing input; `EMPTY`, no workable issue
+   (omit `#N`). A message in the slot's own pane does not count. The Coordinator session may
+   retry a status request once. GO covers the task through HANDOFF unless a named stop condition occurs.
 7. **Queue.** Order lives only in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649).
    One implementer, one issue in flight. Skip blocked entries; `blocked` names an external
    wait, `decision` an owner answer, `later` deferred work. Record estimates and target weeks;
@@ -232,6 +266,10 @@ these rules are self-contained:
   contracts and demonstrated regressions; remove scaffolding with no distinct claim.
 - Review spies, setup-derived assertions and historical groupings for coupling. Names explain
   behaviour; neither mocking nor a unit-test label proves redundancy.
-- Tests must be deterministic. Use coverage to locate gaps and focused sensitivity checks
-  where needed. Replace a sole behavioural check before deleting it; consolidate in small,
-  verified batches. Fix product defects rather than weakening expectations to get green.
+- Tests must be deterministic. Let child servers bind port 0 and report it; never release a
+  reserved port for a child to bind. Synchronise on events, not `time.sleep`. Patched timing
+  constants keep the production ratio with at least 3× margin. Run each new or changed test
+  that starts a process or thread 50 times under `-n 4` before HANDOFF.
+- Use coverage to locate gaps and focused sensitivity checks where needed. Replace a sole
+  behavioural check before deleting it; consolidate in small, verified batches. Fix product
+  defects rather than weakening expectations to get green.
