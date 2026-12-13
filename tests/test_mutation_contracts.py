@@ -7,6 +7,7 @@ import itertools
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -1142,26 +1143,27 @@ class MutationCliContractsTest(unittest.TestCase):
     def test_sigterm_unwinds_real_gate_and_cleans_owned_children(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            socket.socket(socket.AF_UNIX) as witness,
+            socket.socket(socket.AF_INET) as witness,
             ExitStack() as peers,
         ):
-            workspace = Path(directory).resolve()
-            root = workspace / "project"
+            root = Path(directory).resolve()
             project(root, "def answer():\n    return True\n")
             marker = root / "started.json"
-            rendezvous = str(workspace / "witness.sock")
-            witness.bind(rendezvous)
+            witness.bind(("127.0.0.1", 0))
             witness.listen(1)
             witness.settimeout(15)
+            rendezvous = witness.getsockname()
+            # Only the child from the private fixture may supply a process group for cleanup.
+            proof = secrets.token_hex(16).encode() + b"\n"
             (root / "tests/test_example.py").write_text(
                 "import json, os, signal, socket\nfrom pathlib import Path\ndef test_value():\n"
                 f"    marker = Path({str(marker)!r})\n"
                 "    pending = marker.with_suffix('.tmp')\n"
                 "    payload = json.dumps({'pid': os.getpid(), 'group': os.getpgrp(), "
                 "'scratch': str(Path.cwd().parent)})\n"
-                "    with socket.socket(socket.AF_UNIX) as peer, pending.open('w') as stream:\n"
+                "    with socket.socket(socket.AF_INET) as peer, pending.open('w') as stream:\n"
                 f"        peer.connect({rendezvous!r})\n"
-                "        peer.sendall(payload.encode())\n"
+                f"        peer.sendall({proof!r} + payload.encode())\n"
                 "        peer.shutdown(socket.SHUT_WR)\n"
                 "        assert peer.recv(1) == b'1'\n"
                 "        stream.write(payload)\n"
@@ -1192,6 +1194,9 @@ class MutationCliContractsTest(unittest.TestCase):
                     peer = peers.enter_context(witness.accept()[0])
                     peer.settimeout(15)
                     with peer.makefile("rb") as identity:
+                        self.assertTrue(
+                            identity.readline(len(proof)) == proof, "unexpected readiness peer"
+                        )
                         owned = json.load(identity)
                     self.assertFalse(marker.exists(), "readiness marker visible before write")
                     peer.sendall(b"1")
