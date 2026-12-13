@@ -1156,14 +1156,16 @@ class MutationCliContractsTest(unittest.TestCase):
             (root / "tests/test_example.py").write_text(
                 "import json, os, signal, socket\nfrom pathlib import Path\ndef test_value():\n"
                 f"    marker = Path({str(marker)!r})\n"
+                "    pending = marker.with_suffix('.tmp')\n"
                 "    payload = json.dumps({'pid': os.getpid(), 'group': os.getpgrp(), "
                 "'scratch': str(Path.cwd().parent)})\n"
-                "    with socket.socket(socket.AF_UNIX) as peer, marker.open('w') as stream:\n"
+                "    with socket.socket(socket.AF_UNIX) as peer, pending.open('w') as stream:\n"
                 f"        peer.connect({rendezvous!r})\n"
                 "        peer.sendall(payload.encode())\n"
                 "        peer.shutdown(socket.SHUT_WR)\n"
                 "        assert peer.recv(1) == b'1'\n"
                 "        stream.write(payload)\n"
+                "    pending.replace(marker)\n"
                 "    signal.pause()\n"
             )
             env = dict(os.environ)
