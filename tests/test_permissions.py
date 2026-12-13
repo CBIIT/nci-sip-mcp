@@ -29,11 +29,13 @@ from nci_sip_mcp.permissions import (
     authority_scope,
     permits,
     require,
+    require_operation,
     secured,
 )
-from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.registry import SPECS, invoke
 from nci_sip_mcp.release import RegistryState
 from nci_sip_mcp.server import create_mcp
+from nci_sip_mcp.server_permissions import _prompt_permitted
 from test_evs_client import FakeResponse
 from test_index import normalized
 from test_release_selection import initialize_http
@@ -74,6 +76,36 @@ async def modern_response(client, method, **params):
 
 
 class AuthorityTest(unittest.TestCase):
+    def test_a_granted_nameless_resource_cannot_supply_a_prompt_tool_dependency(self):
+        catalogue = {
+            "valid_dependency": {"tools": ["get_concept"]},
+            "invalid_dependency": {"tools": [None]},
+        }
+        with (
+            authority_scope(authority("get_concept")),
+            patch("nci_sip_mcp.registry._templates", return_value=catalogue),
+        ):
+            self.assertTrue(_prompt_permitted("valid_dependency", list(SPECS)))
+            self.assertFalse(_prompt_permitted("invalid_dependency", list(SPECS)))
+
+    def test_commons_selects_a_code_map_only_for_value_resolution(self):
+        arguments = {"commons": "PDC"}
+        with authority_scope(authority("get_concept", "resolve_stored_value")):
+            self.assertIsNone(require_operation("get_concept", arguments))
+            with self.assertRaises(PlatformError) as raised:
+                require_operation("resolve_stored_value", arguments)
+        self.assertEqual(raised.exception.code, "permission_denied")
+
+    def test_sample_columns_select_value_matching_only_for_dictionary_harmonization(self):
+        arguments = {"columns": [{"sampleValues": ["yes"]}]}
+        with authority_scope(
+            authority("get_concept", "harmonize_data_dictionary", "match_data_elements")
+        ):
+            self.assertIsNone(require_operation("get_concept", arguments))
+            with self.assertRaises(PlatformError) as raised:
+                require_operation("harmonize_data_dictionary", arguments)
+        self.assertEqual(raised.exception.code, "permission_denied")
+
     def test_scope_marks_the_request_secured_only_while_it_lasts(self):
         self.assertTrue(permits("get_concept"))
         for scoped in (None, authority("get_concept")):
@@ -853,7 +885,7 @@ class ProtectedHTTPTest(ServerFixture):
 
     def test_missing_target_parameters_are_permission_refusals_before_validation(self):
         async def resolve():
-            return authority("get_concept")
+            return authority("get_concept", "resolve_release")
 
         async def scenario():
             async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
@@ -870,14 +902,42 @@ class ProtectedHTTPTest(ServerFixture):
                         error = (
                             payload["result"]["structuredContent"]["error"]
                             if method == "tools/call"
-                            else payload["error"]["data"]["error"]
+                            else (payload["error"].get("data") or {}).get("error", {})
                         )
-                        self.assertEqual(error["code"], "permission_denied")
+                        self.assertEqual(error.get("code"), "permission_denied")
                 self.assertEqual(self.evs.calls, [])
                 allowed = http_result(await concept_response(client, headers))
                 self.assertEqual(allowed["structuredContent"]["code"], "C3262")
+                reply = await client.post(
+                    "/mcp",
+                    headers=headers,
+                    json={"jsonrpc": "2.0", "id": 3, "method": "prompts/list"},
+                )
+                self.assertEqual(
+                    [row["name"] for row in http_result(reply)["prompts"]], ["__mutated"]
+                )
 
-        asyncio.run(scenario())
+        # A registered prompt name and a broad URI template must not turn a nonempty
+        # omission fallback into an authorized target ahead of SDK validation.
+        templates = {
+            "__mutated": {
+                "title": "Fixture",
+                "adds": "Fixture",
+                "arguments": [],
+                "tools": ["get_concept"],
+                "template": "",
+            }
+        }
+        specs = tuple(
+            replace(spec, uri="{version}") if spec.operation == "release_resource" else spec
+            for spec in SPECS
+        )
+        with (
+            patch("nci_sip_mcp.server.SPECS", specs),
+            patch("nci_sip_mcp.server_permissions.SPECS", specs),
+            patch("nci_sip_mcp.registry._templates", return_value=templates),
+        ):
+            asyncio.run(scenario())
 
     def test_stateless_requests_do_not_bind_unrelated_callers_to_one_principal(self):
         current = authority("get_concept")

@@ -16,7 +16,7 @@ from starlette.routing import Route
 from fakes import captured, records
 from nci_sip_mcp.audit import compact, hashed
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.http_auth import HTTPAuthIntegration, configured_auth
+from nci_sip_mcp.http_auth import HTTPAuthIntegration, _principal, configured_auth
 from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.transport import create_http_app
 from test_release_selection import initialize_http
@@ -226,6 +226,39 @@ class OAuthDiscoveryTest(GovernedFixture):
 
 
 class RequiredAccessTest(GovernedFixture):
+    def test_principal_represents_missing_required_identity_fields_as_empty_text(self):
+        token = LocalPolicy().token.model_copy(
+            update={"claims": {"tenant": "tenant"}, "subject": None}
+        )
+
+        self.assertEqual(_principal(token), Principal("", "", "tenant", "client"))
+
+    def test_configured_verifier_returns_no_token_for_failed_identity_checks(self):
+        policy = LocalPolicy()
+        now = 1_800_000_000
+        complete = policy.token.model_copy(update={"expires_at": now + 60})
+
+        async def scenario():
+            verifier = configured_auth(self.configured()).token_verifier
+            policy.token = complete
+            self.assertIs(await verifier.verify_token("synthetic"), complete)
+            self.assertIsNone(await verifier.verify_token("unrecognized"))
+            for name, changes in (
+                ("wrong issuer", {"claims": {"iss": "https://other.example"}}),
+                ("missing expiry", {"expires_at": None}),
+                ("expired", {"expires_at": now}),
+            ):
+                with self.subTest(identity=name):
+                    policy.token = complete.model_copy(update=changes)
+                    self.assertIsNone(await verifier.verify_token("synthetic"))
+
+        # HTTP treats all falsy results as refusal. The verifier interface promises None.
+        with (
+            patch("test_http_access.integration", return_value=policy.bundle),
+            patch("nci_sip_mcp.http_auth.time", return_value=now),
+        ):
+            asyncio.run(scenario())
+
     def test_a_configured_resolver_cannot_grant_without_a_verified_transport_identity(self):
         bundle = configured_auth(self.configured())
         self.assertIsNone(asyncio.run(bundle.authority_resolver()))
