@@ -385,7 +385,7 @@ class RawIsKeptBehindTheFlagTest(ProvenanceTestCase):
 
 
 class TruncationTest(ProvenanceTestCase):
-    def assert_record(self, truncation, expected):
+    def assert_truncation_record(self, truncation, expected):
         self.assertEqual(truncation, expected)
         self.assertLessEqual(set(truncation), set(TRUNCATION))
         if truncation["occurred"]:
@@ -394,13 +394,13 @@ class TruncationTest(ProvenanceTestCase):
             self.assertIsInstance(truncation["exact"], bool)
 
     def test_a_walk_no_bound_stopped_holds_occurred_false_and_nothing_else(self):
-        self.assert_record(self.traversal()["truncation"], {"occurred": False})
+        self.assert_truncation_record(self.traversal()["truncation"], {"occurred": False})
 
     def test_the_node_limit_reports_the_concepts_it_dropped(self):
         truncation = self.traversal(edge_types=["child"], max_nodes=2)["truncation"]
 
         # Two of the three nodes fit: the start code and one child; one child was dropped.
-        self.assert_record(
+        self.assert_truncation_record(
             truncation,
             {
                 "occurred": True,
@@ -417,7 +417,7 @@ class TruncationTest(ProvenanceTestCase):
 
         per_kind = truncation.pop("perKind")
         for kind in ("child", "role"):
-            self.assert_record(
+            self.assert_truncation_record(
                 per_kind[kind],
                 {
                     "occurred": True,
@@ -429,7 +429,7 @@ class TruncationTest(ProvenanceTestCase):
                 },
             )
 
-        self.assert_record(
+        self.assert_truncation_record(
             truncation,
             {
                 "occurred": True,
@@ -472,7 +472,7 @@ class TruncationTest(ProvenanceTestCase):
         with self.assertLogs("nci_sip_mcp.traversal", level="WARNING"):
             truncation = self.traversal(edge_types=["child"])["truncation"]
 
-        self.assert_record(
+        self.assert_truncation_record(
             truncation,
             {
                 "occurred": True,
@@ -485,7 +485,7 @@ class TruncationTest(ProvenanceTestCase):
         )
 
     def test_depth_zero_reports_the_known_unseen_children(self):
-        self.assert_record(
+        self.assert_truncation_record(
             self.traversal(max_depth=0, edge_types=["child"])["truncation"],
             {
                 "occurred": True,
@@ -503,7 +503,7 @@ class TruncationTest(ProvenanceTestCase):
         result = invoke(self.context, "search", "tumor", limit=1, mode="vector")
 
         # Every concept of a small index is scored, so the count is exact.
-        self.assert_record(
+        self.assert_truncation_record(
             result["truncation"],
             {
                 "occurred": True,
@@ -514,7 +514,7 @@ class TruncationTest(ProvenanceTestCase):
                 "exact": True,
             },
         )
-        self.assert_record(
+        self.assert_truncation_record(
             invoke(self.context, "search", "tumor", mode="vector")["truncation"],
             {"occurred": False},
         )
