@@ -6,6 +6,8 @@ labels: bug
 
 <!-- The issue body is the plan. Use at most 150 words; link evidence rather than pasting logs. -->
 
+- [ ] I searched open and closed issues for the same behavior, module, or upstream request and linked any related issues I checked.
+
 ## Goal
 
 Name the affected task and the failure. Link the first observation with its command or tool call,

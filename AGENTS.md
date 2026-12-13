@@ -140,6 +140,10 @@ The government sponsor approves changes; the NCI SIP MCP project coordinator rel
    conventions and name the constructs in the issue plan. Identify invariant tests and expected
    fixture moves. Require a recorded owner answer before coding changes to `spec/`, security
    invariants, workflow permissions or scope. Settings and rulesets need owner approval.
+
+   Before opening an issue, search open and closed issues for the same behaviour, module or
+   upstream request. Update a matching issue instead of opening a duplicate; use sub-issues
+   when splitting work. In the issue you update or open, link the related issues you checked.
 2. **Implement.** Start `issue/<n>-<slug>` from `main`. For behaviour changes, commit a
    test-only `test(<scope>): … (red)` first, quoting the exact failing node and assertion from
    `pdm run pytest <node>`. Failure must show the behaviour, not a setup error. In the green
