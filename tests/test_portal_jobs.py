@@ -179,6 +179,33 @@ class PortalJobsTest(unittest.TestCase):
                 self.assertEqual(path.read_text(), raw)
                 self.assertEqual(self.observed, observed)
 
+    def test_startup_refuses_truncated_job_state_without_rewriting_or_dispatching(self):
+        run_id = "1" * 32
+        self.release.set()
+        with closing(self.controller()) as controller:
+            controller.submit(run_id, "benchmark-http-fixture")
+            self.assertTrue(self.started.wait(5), "Control job was not dispatched")
+        # Controller close joins the worker, which saves the terminal outcome before exiting.
+
+        path = self.root / "jobs.json"
+        original = path.read_bytes()
+        truncated = original.rstrip()[:-1]
+        path.write_bytes(truncated)
+        with (
+            self.assertRaisesRegex(
+                OSError, "^Local job state is unavailable; preserve it for inspection$"
+            ),
+            closing(self.controller()),
+        ):
+            pass
+        self.assertEqual(path.read_bytes(), truncated)
+        self.assertEqual(self.observed, [run_id])
+
+        path.write_bytes(original)
+        with closing(self.controller()) as repaired:
+            self.assertEqual(repaired.get(run_id)["state"], "completed")
+        self.assertEqual(self.observed, [run_id])
+
     def test_background_storage_failure_is_unavailable_and_starts_no_worker(self):
         controller = self.controller()
         write = portal_jobs.write_json

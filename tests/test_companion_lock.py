@@ -1,6 +1,12 @@
 """The fixture companion installs only its reviewed Linux runtime, with PDM wheel hashes."""
 
+import os
+import shutil
+import subprocess
+import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from scripts.companion_lock import render
 
@@ -18,6 +24,38 @@ def package(name, *, groups=None, marker=None, version="1.0", hashes=None):
 
 
 class CompanionLockTest(unittest.TestCase):
+    def test_check_refuses_stale_requirements_without_rewriting_them(self):
+        source = Path(__file__).resolve().parents[1]
+        relative_lock = Path("container/companion-requirements.txt")
+        current = (source / relative_lock).read_bytes()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            for name in ("companion_lock.py", "formats.py", "requirements_lock.py"):
+                shutil.copyfile(source / "scripts" / name, root / "scripts" / name)
+            shutil.copyfile(source / "pdm.lock", root / "pdm.lock")
+            lock = root / relative_lock
+            lock.parent.mkdir()
+            for content, exit_code in ((current, 0), (current + b"# stale\n", 1)):
+                with self.subTest(exit_code=exit_code):
+                    lock.write_bytes(content)
+                    result = subprocess.run(
+                        [sys.executable, "-m", "scripts.companion_lock", "check"],
+                        cwd=root,
+                        env=os.environ | {"PYTHONPATH": str(root)},
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    self.assertEqual(result.returncode, exit_code, result.stderr)
+                    if exit_code:
+                        self.assertIn(
+                            "Companion requirements drifted from pdm.lock; regenerate them",
+                            result.stderr,
+                        )
+                    self.assertEqual(lock.read_bytes(), content)
+
     def test_runtime_groups_exclude_embedding_and_build_tools_and_other_platforms(self):
         lock = {
             "package": [

@@ -97,14 +97,53 @@ class CompanionContextTest(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_dirty_checkout_is_rejected_before_context_creation(self):
+        git = shutil.which("git")
+        if git is None:
+            self.fail("Git is required to create the scratch companion checkout")
+        executable = str(Path(git).resolve())
         with TemporaryDirectory() as directory:
-            output = Path(directory) / "context"
-            with (
-                patch("scripts.companion_context.clean_commit", side_effect=ValueError("dirty")),
-                self.assertRaisesRegex(ValueError, "dirty"),
+            workspace = Path(directory)
+            root = workspace / "repo"
+            (root / "container").mkdir(parents=True)
+            for path in ("pdm.lock", "container/companion-requirements.txt"):
+                shutil.copyfile(ROOT / path, root / path)
+            tracked = root / "README.md"
+            tracked.write_text("committed\n", encoding="utf-8")
+            for command in (
+                ("init", "-q"),
+                ("add", "--all"),
+                ("commit", "-qm", "companion context fixture"),
             ):
-                prepare_context(Path.cwd(), output)
-            self.assertFalse(output.exists())
+                subprocess.run(  # noqa: S603 - fixed Git commands in a scratch repository.
+                    [
+                        executable,
+                        "-c",
+                        "user.name=Test role",
+                        "-c",
+                        "user.email=test@example.invalid",
+                        "-c",
+                        "commit.gpgsign=false",
+                        "-c",
+                        "core.hooksPath=/dev/null",
+                        *command,
+                    ],
+                    cwd=root,
+                    check=True,
+                    timeout=10,
+                )
+
+            with patch("scripts.companion_context._populate"):
+                clean_output = workspace / "clean-context"
+                prepare_context(root, clean_output)
+                self.assertTrue(clean_output.is_dir())
+
+                tracked.write_text("uncommitted\n", encoding="utf-8")
+                dirty_output = workspace / "dirty" / "context"
+                with self.assertRaisesRegex(
+                    ValueError, "^Commit all companion source changes before packaging$"
+                ):
+                    prepare_context(root, dirty_output)
+                self.assertFalse(dirty_output.parent.exists())
 
     def test_existing_output_preserves_human_content(self):
         with TemporaryDirectory() as directory:
