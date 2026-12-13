@@ -21,6 +21,7 @@ RELATION = "test_relation_samples_preserve_non_code_rows_without_sorting_or_repl
 MODES = ("healthy", "distinct", "later", "unavailable")
 STDERR_MODES = ("fixed_stderr", "release_stderr", "transport_stderr", "private_stderr")
 UTF8_MODES = (*MODES, "private_stderr")
+RELATION_MODES = (*MODES, *STDERR_MODES, "stale_during_read")
 RELATION_SAMPLE_FETCH = 2  # First fetch is the selected concept; discovery uses the EVS client.
 CREDENTIAL = "recorder-private-credential-7a4609"
 QUERY = "recorder-private-query-f12c85"
@@ -49,19 +50,37 @@ def _private_inputs(monkeypatch, module):
     monkeypatch.setattr(record_selection, "TemporaryDirectory", create_temporary)
 
 
-def _stale_before_contact(monkeypatch):
+def _caller_clock(monkeypatch):
     ident = threading.get_ident()
     now = [1000.0]
+    monkeypatch.setattr(
+        request_budget, "_clock", lambda: now[0] if threading.get_ident() == ident else 1000.0
+    )
+    return now
+
+
+def _stale_before_contact(monkeypatch):
+    now = _caller_clock(monkeypatch)
     fetch = record_selection._fetch
 
     def stale_fetch(*args):
         now[0] = 1000.0 + request_budget.STALE_SECONDS + 0.001
         return fetch(*args)
 
-    monkeypatch.setattr(
-        request_budget, "_clock", lambda: now[0] if threading.get_ident() == ident else 1000.0
-    )
     monkeypatch.setattr(record_selection, "_fetch", stale_fetch)
+
+
+def _stale_during_read(monkeypatch):
+    now = _caller_clock(monkeypatch)
+    read = request_transport._Request._read
+
+    def stale_read(request, response, lease, success_limit):
+        # Sample headers have arrived; let the actual AttemptLease.read guard refuse.
+        if response.getheader("Location") == f"/sample?token={QUERY}":
+            now[0] += request_budget.STALE_SECONDS + 0.001
+        return read(request, response, lease, success_limit)
+
+    monkeypatch.setattr(request_transport._Request, "_read", stale_read)
 
 
 def _body_timeout_after_contact(monkeypatch):
@@ -144,6 +163,9 @@ def _unreadable_capture(monkeypatch):
 def _activate_control(item, mode, monkeypatch):
     module = item.module
     _private_inputs(monkeypatch, module)
+    if mode == "stale_during_read":
+        _stale_during_read(monkeypatch)
+        return
     if mode in STDERR_MODES:
         _stderr_failure(monkeypatch, mode)
         return
@@ -174,5 +196,5 @@ def pytest_runtest_call(item):
 def pytest_generate_tests(metafunc):
     if metafunc.function.__name__ in (UTF8, RELATION):
         metafunc.fixturenames.append("recorder_control")
-        modes = UTF8_MODES if metafunc.function.__name__ == UTF8 else MODES + STDERR_MODES
+        modes = UTF8_MODES if metafunc.function.__name__ == UTF8 else RELATION_MODES
         metafunc.parametrize("recorder_control", modes)

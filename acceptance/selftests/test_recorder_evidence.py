@@ -2,13 +2,15 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from xml.etree import ElementTree
 
 import pytest
+from recorder_evidence import observe_recorder
 from recorder_evidence_controls import (
-    MODES,
     PRIVATE_REPLY_FIXTURE_FAILURE,
     RELATION,
+    RELATION_MODES,
     SENTINELS,
     STDERR_MODES,
     UTF8,
@@ -39,7 +41,12 @@ def _expected(mode, name):
             "first_refusal": "unavailable",
             "cli_reason": "unavailable",
         }
-    reason, site, count = ("accounting", "_fresh", 1) if name == UTF8 else ("transport", "read", 3)
+    count = 1 if name == UTF8 else 3
+    reason, site = (
+        ("accounting", "_fresh")
+        if name == UTF8 or mode == "stale_during_read"
+        else ("transport", "read")
+    )
     first = {"reason": reason, "raised_in": site}
     return {
         "contacts": count,
@@ -74,7 +81,7 @@ def _expected_context(mode):
 
 def _check_case(case):
     name, _, parameters = case.attrib["name"].partition("[")
-    (mode,) = set(parameters.rstrip("]").split("-")) & set(MODES + STDERR_MODES)
+    (mode,) = set(parameters.rstrip("]").split("-")) & set(RELATION_MODES)
     if mode == "healthy":
         assert case.find("failure") is None
         assert "Recorder evidence:" not in ElementTree.tostring(case, encoding="unicode")
@@ -94,10 +101,7 @@ def test_recorder_junit_distinguishes_refusals_without_private_data(pytester):
     _copy_recorder_cases(pytester.path)
     result = pytester.runpytest_subprocess(
         f"test_record_selection.py::{UTF8}",
-        *(
-            f"test_record_selection.py::{RELATION}[{mode}-relation2]"
-            for mode in MODES + STDERR_MODES
-        ),
+        *(f"test_record_selection.py::{RELATION}[{mode}-relation2]" for mode in RELATION_MODES),
         "-p",
         "recorder_evidence_controls",
         "-p",
@@ -113,5 +117,12 @@ def test_recorder_junit_distinguishes_refusals_without_private_data(pytester):
     root = ElementTree.fromstring(text)  # noqa: S314 - local pytest output, not external input.
     assert {_check_case(case) for case in root.iter("testcase")} == {
         (UTF8, mode) for mode in UTF8_MODES
-    } | {(RELATION, mode) for mode in MODES + STDERR_MODES}
-    result.assert_outcomes(passed=2, failed=11)
+    } | {(RELATION, mode) for mode in RELATION_MODES}
+    result.assert_outcomes(passed=2, failed=12)
+
+
+def test_recorder_report_saturates_both_receiver_counts(monkeypatch):
+    report = observe_recorder(monkeypatch)
+    receiver = SimpleNamespace(contacts=256, requests=range(256))
+    record = json.loads(report(receiver, "").removeprefix("Recorder evidence: "))
+    assert (record["contacts"], record["requests"]) == (255, 255)

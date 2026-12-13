@@ -34,15 +34,14 @@ def _reason(error):
 
 
 def _site(event):
-    # Match the owned module and fixed code names only when the traceback is available.
+    # Keep the innermost matching owned frame, not the caller of the refusal site.
+    site = UNAVAILABLE
     frame = event.__traceback__ if event is not None else None
     while frame is not None:
-        if frame.tb_frame.f_globals is vars(request_budget) and (
-            site := SITES.get(frame.tb_frame.f_code.co_qualname)
-        ):
-            return site
+        if frame.tb_frame.f_globals is vars(request_budget):
+            site = SITES.get(frame.tb_frame.f_code.co_qualname, site)
         frame = frame.tb_next
-    return UNAVAILABLE
+    return site
 
 
 def _first(run):
