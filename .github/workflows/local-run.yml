@@ -450,7 +450,7 @@ jobs:
           asyncio.run(check())
           PY
 
-      # AGENTS.md: the fixture run, prepared as in CI. Exit status 1 means some tests did not pass,
+      # CONTRIBUTING.md: the fixture run, prepared as in CI. Exit status 1 means some tests did not pass,
       # which is for the comparison below to judge; any other status, or no report, is no run.
       - name: Run the acceptance suite against the fixtures
         if: matrix.combination == 'server'

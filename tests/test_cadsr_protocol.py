@@ -98,6 +98,76 @@ class CaDSRProtocolTest(ServerFixture):
         self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
         self.assertNotIn("contexts", result.structured_content)
 
+    def test_list_contexts_defaults_to_a_page_of_100_with_a_continuation(self, _):
+        names = [f"Context {index:03d}" for index in range(101)]
+        payload = json.dumps({"contextNames": names}).encode()
+
+        async def paginate(client):
+            first = await client.call_tool("list_contexts", {})
+            self.assertFalse(first.is_error, first.structured_content)
+            first_page = first.structured_content
+            first_names = [row["name"] for row in first_page["contexts"]]
+            self.assertEqual(len(first_names), 100)
+
+            second = await client.call_tool("list_contexts", {"cursor": first_page["nextCursor"]})
+            self.assertFalse(second.is_error, second.structured_content)
+            second_page = second.structured_content
+            self.assertEqual(first_names + [row["name"] for row in second_page["contexts"]], names)
+            self.assertNotIn("nextCursor", second_page)
+
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            side_effect=lambda *_: FakeResponse(payload, {"Content-Type": "application/json"}),
+        ):
+            self.session(paginate)
+
+    def test_list_contexts_withholds_retry_guidance_that_echoes_credentials(self, _):
+        self.assert_retry_guidance_excludes_credentials("list_contexts")
+
+    def test_match_value_meanings_withholds_retry_guidance_that_echoes_credentials(self, _):
+        self.assert_retry_guidance_excludes_credentials("match_value_meanings", values=["White"])
+
+    def assert_retry_guidance_excludes_credentials(self, tool: str, **arguments: list[str]) -> None:
+        echoed_digits = "87654321"
+        decimal_credential = f"fixture:{echoed_digits}"
+        # Decode a synthetic printable UTF-8 credential whose bare Base64 is valid delta-seconds.
+        decimal_token = "0406" + "4420" * 8
+        token_credential = base64.b64decode(decimal_token).decode()
+        withheld = {"withheld": ["retryAfter"]}
+        for header_kind, credential, retry_after, guidance in (
+            ("password", decimal_credential, echoed_digits, withheld),
+            ("bare Base64", token_credential, decimal_token, withheld),
+            ("full Basic", token_credential, f"Basic {decimal_token}", withheld),
+            ("genuine", decimal_credential, "87654322", {"retryAfter": "87654322"}),
+        ):
+            with self.subTest(header=header_kind):
+                self.settings = replace(self.settings, cadsr_credential=credential)
+                cadsr = CaDSRClient(self.settings, user_agent="offline-test")
+                cadsr.http.sleep = cadsr.match_http.sleep = lambda _: None
+                self.context.cadsr = cadsr
+                headers = Message()
+                headers["Retry-After"] = retry_after
+
+                def reject(request, _timeout, headers=headers):
+                    raise HTTPError(
+                        request.full_url, 429, "Too Many Requests", headers, io.BytesIO()
+                    )
+
+                with patch("nci_sip_mcp.http_client._open", side_effect=reject):
+                    result = self.session(lambda client: client.call_tool(tool, arguments))
+
+                self.assertTrue(result.is_error, result.structured_content)
+                error = result.structured_content["error"]
+                self.assertEqual(error["code"], "upstream_unavailable")
+                details = error["details"]
+                self.assertEqual(details["status"], 429)
+                self.assertEqual(
+                    {key: details[key] for key in details.keys() & {"retryAfter", "withheld"}},
+                    guidance,
+                )
+                if header_kind != "genuine":
+                    self.assertNotIn(retry_after, json.dumps(error))
+
     def test_captured_successful_vm_match_preserves_matches_beside_an_omitted_zero_group(self, _):
         # Given the complete authorized MAP-02 response, the MCP caller receives every
         # actual match; Martian's explicit string-zero omission is not a platform error.
