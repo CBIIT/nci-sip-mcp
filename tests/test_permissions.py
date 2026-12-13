@@ -919,6 +919,8 @@ class ProtectedHTTPTest(ServerFixture):
 
         # A registered prompt name and a broad URI template must not turn a nonempty
         # omission fallback into an authorized target ahead of SDK validation.
+        # Keep the fixture name and list expectation equal to "__mutated": the legacy
+        # string:key-mode-setting operator appends it to the empty prompts/get fallback.
         templates = {
             "__mutated": {
                 "title": "Fixture",
