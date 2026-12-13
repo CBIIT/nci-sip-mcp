@@ -1348,21 +1348,14 @@ def test_invalid_utf8_capture_is_refused_without_printing_its_bytes_or_publishin
         root.mkdir()
         policy = inputs(root, receiver.origin)
         before = saved(root)
-        assert (
-            invoke(
-                monkeypatch,
-                root,
-                policy,
-                "--surface",
-                "evs",
-                "--request",
-                "recorded/evs/selected.json",
-            )
-            == REFUSED_EXIT
-        ), report(receiver)
-        assert capsys.readouterr().err == "Recording failed: recording I/O or decoding failed.\n", (
-            report(receiver)
+        status = invoke(
+            monkeypatch, root, policy, "--surface", "evs", "--request", "recorded/evs/selected.json"
         )
+        stderr = capsys.readouterr().err
+        assert status == REFUSED_EXIT, report(receiver, stderr)
+        # Compare exactly, but do not let assert rewriting print unapproved stderr.
+        expected_stderr = stderr == "Recording failed: recording I/O or decoding failed.\n"
+        assert expected_stderr, report(receiver, stderr)
         assert saved(root) == before
         assert [request[1] for request in receiver.requests] == [PIN_QUERY, "/selected"]
 
@@ -2147,8 +2140,7 @@ def test_relation_samples_preserve_non_code_rows_without_sorting_or_replacing_th
             "--request",
             "recorded/evs/concepts/C1.json",
         )
-        capsys.readouterr()
-        assert status == 0, report(receiver)
+        assert status == 0, report(receiver, capsys.readouterr().err)
         assert (
             json.loads((root / "recorded/evs/concepts/C1.json").read_bytes())["response"]["body"]
             == projected
