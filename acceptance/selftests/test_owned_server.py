@@ -75,10 +75,16 @@ def test_a_closed_stdin_keeps_the_owned_listener_across_restart(tmp_path):
 
 def test_owned_server_is_reaped_when_the_scope_raises(tmp_path, monkeypatch):
     launched = stand_in_children(monkeypatch)
-    with pytest.raises(KeyError), owned(tmp_path) as server:
-        server.start(settings(tmp_path))
-        assert health(server.port) == {"status": "ok"}
-        raise KeyError
+    scope_error = KeyError("scope failed")
+    try:
+        with owned(tmp_path) as server:
+            server.start(settings(tmp_path))
+            assert health(server.port) == {"status": "ok"}
+            raise scope_error
+    except KeyError as error:
+        assert error is scope_error
+    else:
+        pytest.fail("the owned server suppressed the scope error")
     assert launched[0][1].poll() is not None
 
 

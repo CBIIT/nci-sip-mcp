@@ -86,6 +86,7 @@ and the fixture or recordings that answered it.
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
@@ -607,10 +608,17 @@ def _ignored_by_path(layers: list[Fixtures]) -> dict[tuple[str, str, str], froze
 class FixtureServer:
     """The fixture upstream, by default on a free local port, served from a background thread.
 
-    `address` is where it listens; `url` is how the harness itself reaches it.
+    `address` is where it listens; an optional retained `listener` supplies the address instead.
+    The caller retains its socket; `url` is how the harness itself reaches the server.
     """
 
-    def __init__(self, fixtures: FixtureSet, address: tuple[str, int] = ("127.0.0.1", 0)) -> None:
+    def __init__(
+        self,
+        fixtures: FixtureSet,
+        address: tuple[str, int] = ("127.0.0.1", 0),
+        *,
+        listener: socket.socket | None = None,
+    ) -> None:
         self.fixtures = fixtures
         self._layers: list[Fixtures] = []
         self._recordings: list[Concepts] = []
@@ -620,7 +628,16 @@ class FixtureServer:
         self._log: list[dict[str, Any]] = []
         self._lock = threading.Lock()
         self.activate()
-        self._http = ThreadingHTTPServer(address, _handler(self))
+        self._http = ThreadingHTTPServer(
+            address, _handler(self), bind_and_activate=listener is None
+        )
+        if listener is not None:
+            # The caller retains ownership; this server closes only its duplicate.
+            self._http.socket.close()
+            self._http.socket = listener.dup()
+            address = self._http.socket.getsockname()
+            self._http.server_address = address
+            self._http.server_port = address[1]
         # A wildcard address is not one to connect to.
         host = address[0] if address[0] != "0.0.0.0" else "127.0.0.1"  # noqa: S104
         self.url = f"http://{host}:{self._http.server_port}"

@@ -851,6 +851,40 @@ class TraversalTest(unittest.TestCase):
         self.assertEqual(warning["event"], "traverse_relations_too_large")
         self.assertEqual(warning["codes"], ["C17"])
 
+    def test_split_start_batch_cites_successful_half_and_minimal_fallback(self):
+        client = HubEVS(
+            [concept("C1"), concept("C2", children=[child("C4")]), concept("C3"), concept("C4")]
+        )
+        client.hubs = frozenset({"C3"})
+
+        result = walk(client, start_codes=["C1", "C2", "C3"], max_depth=1, edge_types=["child"])
+
+        base = "https://evs.test/api/v1/concept/ncit_26.06e"
+        child_read = f"{base}?list=C2&include=minimal%2Cchildren"
+        self.assertEqual(
+            {node.code: node.provenance.source_uri for node in result.nodes},
+            {
+                "C1": f"{base}?list=C1&include=minimal%2Cchildren",
+                "C2": child_read,
+                "C3": f"{base}?list=C3&include=minimal",
+                "C4": child_read,
+            },
+        )
+        self.assertEqual([edge.provenance.source_uri for edge in result.edges], [child_read])
+
+    def test_descendant_edge_and_first_arrival_cite_the_level_limited_read(self):
+        result = walk(complete_graph(star()), max_depth=2, edge_types=["descendant"])
+
+        uri = "https://evs.test/api/v1/concept/ncit_26.06e/C1/descendants?maxLevel=2"
+        self.assertEqual(
+            {edge.target_code: edge.provenance.source_uri for edge in result.edges},
+            {"C11": uri, "C21": uri},
+        )
+        self.assertEqual(
+            {node.code: node.provenance.source_uri for node in result.nodes[1:]},
+            {"C11": uri, "C21": uri},
+        )
+
     def test_outward_walks_fetch_fifty_concepts_per_request(self):
         children = [f"C{number}" for number in range(100, 151)]
         client = FakeEVS(
@@ -979,18 +1013,19 @@ class BoundedFrontierTest(unittest.TestCase):
         [(found, missing, oversized)] = list(
             _fetch_concepts(client, ["C1"], release(), "minimal,children,roles", 50)
         )
+        payloads = {code: read.payload for code, read in found.items()}
 
         self.assertEqual((missing, oversized), ([], []))
         self.assertEqual(
-            set(found["C1"]),
+            set(payloads["C1"]),
             {"code", "name", "active", "terminology", "version", "children", "roles"},
         )
         self.assertEqual(
-            found["C1"]["children"],
+            payloads["C1"]["children"],
             [{"code": "C2", "name": "Concept C2", "licenseText": "licence"}],
         )
         self.assertEqual(
-            found["C1"]["roles"],
+            payloads["C1"]["roles"],
             [
                 {
                     "code": "R1",
@@ -1001,7 +1036,7 @@ class BoundedFrontierTest(unittest.TestCase):
                 }
             ],
         )
-        self.assertLess(len(json.dumps(found)), 1000)
+        self.assertLess(len(json.dumps(payloads)), 1000)
 
 
 class InitialBatchValidationTest(unittest.TestCase):
