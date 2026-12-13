@@ -11,7 +11,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from nci_sip_mcp.config import PRODUCTION_BASE_URLS, Settings
-from nci_sip_mcp.config_snapshot import capture, read_snapshot, serving_snapshot, validate_snapshot
+from nci_sip_mcp.config_snapshot import (
+    _revision,
+    capture,
+    read_snapshot,
+    serving_snapshot,
+    validate_snapshot,
+)
 
 
 def rehashed(snapshot):
@@ -29,6 +35,18 @@ class ConfigurationSnapshotTest(unittest.TestCase):
         snapshot["captured_at"] = "2000-01-01T00:00:00+00:00"
         snapshot["settings"]["timeout_seconds"]["value"] = 17
         self.assertEqual(validate_snapshot(rehashed(snapshot)), snapshot)
+
+    def test_revision_refuses_nonfinite_json_numbers(self):
+        snapshot = capture(Settings(), set())
+        self.assertEqual(_revision(snapshot), rehashed(snapshot)["revision"])
+
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "not JSON compliant"),
+            ):
+                snapshot["settings"]["timeout_seconds"]["value"] = value
+                _revision(snapshot)
 
     def test_capture_time_cannot_be_relabelled_without_invalidating_the_revision(self):
         snapshot = capture(Settings(), set())
