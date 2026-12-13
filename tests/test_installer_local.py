@@ -672,6 +672,22 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertEqual((code, output), (2, ""))
         self.assertIn("complete `run`", error)
 
+    def test_start_refuses_truncated_runtime_configuration_without_rewriting_it(self):
+        self.write_distribution()
+        self.write_completed_state()
+        installer.LocalActions(self.data_dir, transport="stdio", profile="unified").apply(
+            "configure"
+        )
+        configuration = self.data_dir / "runtime" / "server.json"
+        truncated = b'{"NCI_SIP_PROFILE":'
+        configuration.write_bytes(truncated)
+
+        with patch.object(installer, "__version__", "0.21.0"):
+            result = self.run_main("start", "--target", "local", "--data-dir", str(self.data_dir))
+
+        self.assertEqual(result, (2, "", "Installation is stale; complete `run` before `start`.\n"))
+        self.assertEqual(configuration.read_bytes(), truncated)
+
     def test_start_refuses_partial_and_stale_completed_installations(self):
         cases = (
             (("check_prerequisites", "install"), "incomplete"),
