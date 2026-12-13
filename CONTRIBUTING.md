@@ -924,7 +924,7 @@ no environments. Never put a credential in command arguments or shell history.
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
 [AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow: issue plan, local
-gates, exact-head CI and five-area review, then clearance. The Project Coordinator and Second
+gates, exact-head CI and five-area review, then clearance. The Coordinator session and Second
 Opinion record their consensus on the PR for that head; the owner decides if they disagree.
 A subsequent push needs fresh exact-head clearance after checks and review. The merge window
 keeps only the next unblocked PR updating to current `main` before landing.
@@ -952,14 +952,14 @@ the merge dialog.
 
 ### Send a slot status
 
-Find the **Project Coordinator** pane with `rex block ls --json`. Send the
-[slot status](AGENTS.md#how-work-is-done) directly to that pane, then submit it. For example,
-with `coordinator` set to the pane's full block ID:
+The Coordinator session runs in the Rex pane labelled **Project Coordinator**. Find it with
+`rex block ls --json`. Send the [slot status](AGENTS.md#how-work-is-done) directly to that pane,
+then submit it. For example, with `coordinator_pane` set to the pane's full block ID:
 
 ```bash
-rex send -b "$coordinator" 'SLOT A WAITING #123: plan recorded; need owner approval for scope'
+rex send -b "$coordinator_pane" 'SLOT A WAITING #123: plan recorded; need owner approval for scope'
 sleep 2
-rex send-key -b "$coordinator" enter
+rex send-key -b "$coordinator_pane" enter
 ```
 
 ### Release notes

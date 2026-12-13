@@ -133,8 +133,9 @@ delete an obsolete operational script and its tests only after checking those co
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
-The Project Coordinator assigns Slots A and B from #649, schedules gates and merges, and
-routes reviews to Second Opinion. Implementers report to the Coordinator, not to Second Opinion.
+The Coordinator session (Rex pane **Project Coordinator**) assigns Slots A and B from #649,
+schedules gates and merges, and routes reviews to Second Opinion. Implementers report to the
+Coordinator session, not to Second Opinion.
 
 **Before starting:** Use a separate worktree from current `main`, record the issue plan, write
 the red test first for behaviour changes, and identify the gates and HANDOFF evidence.
@@ -169,8 +170,8 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    kill. Never allowlist an exception that weakens security or critical-feature testing. Kill
    such a survivor with a test in the same PR or, at the latest, in a tracked follow-up PR.
    Until [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist,
-   other additions need Coordinator and Second Opinion consensus recorded on the issue with
-   the exact key and its reason. The owner decides only if they disagree.
+   other additions need consensus between the Coordinator session and Second Opinion, recorded
+   on the issue with the exact key and its reason. The owner decides only if they disagree.
 4. **Review.** Review the diff once across code, silent failures, tests, types, and comments
    and documentation. In the type review, check the diff against the Typing conventions in
    CONTRIBUTING.md. Check red evidence against the [outside-in rules](#outside-in-test-design-and-review).
@@ -183,13 +184,13 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    change: fix verified findings in the same PR; reply on the thread with evidence otherwise.
    Resolve only after the fix is pushed or the evidence is posted. Link every thread and its verdict
    in HANDOFF with `unresolved=0`; record evidence in [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956).
-   The Coordinator repeats the thread and exact-head review check before asking Second Opinion
-   or merging. Zero unresolved threads is a merge precondition.
+   The Coordinator session repeats the thread and exact-head review check before asking Second
+   Opinion or merging. Zero unresolved threads is a merge precondition.
 5. **Land.** Open a Conventional Commit PR into `main`. After required CI and review pass,
-   record the Coordinator and Second Opinion's full consensus as clearance on the PR, naming
-   the exact head. Ask the owner for a clearance decision only if they disagree. A push needs
-   fresh exact-head checks, review and clearance. Keep one PR in the merge window: update only
-   the next unblocked PR to green `main`, once for its window, and verify its landing before
+   record full consensus between the Coordinator session and Second Opinion as clearance on the
+   PR, naming the exact head. Ask the owner for a clearance decision only if they disagree.
+   A push needs fresh exact-head checks, review and clearance. Keep one PR in the merge window:
+   update only the next unblocked PR to green `main`, once for its window, and verify its landing before
    updating another. If a required test flakes, fix it first; nothing else merges until that
    fix lands and `main` is green.
    Use `gh pr merge N --squash --subject "<title>" --body "" --match-head-commit <sha>`.
@@ -199,14 +200,15 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    links. Check comments when resuming. Use `Closes #N` only when all done-when conditions
    are met; otherwise `Part of #N`.
 
-   Send the Coordinator a direct one-line [slot status](CONTRIBUTING.md#send-a-slot-status)
-   at each state transition and before ending a turn: `SLOT A|B STATUS #N: state; next step`.
+   Send the Coordinator session a direct one-line [slot status](CONTRIBUTING.md#send-a-slot-status)
+   at each state transition and before ending a turn: `SLOT <A|B> <TYPE> #N: state; next step`.
+   Replace `<TYPE>` with `HANDOFF`, `QUESTION`, `DONE`, `IDLE`, `WAITING`, `BLOCKED` or `EMPTY`.
    `HANDOFF #PR` follows a ready-PR `HANDOFF` comment with exact head, issue link, done-when
    evidence, gates, thread verdicts and open questions. `QUESTION #N` gives a recommendation
    and goes on the issue too. `DONE` means closure without a PR; `IDLE`, no next assignment;
    `WAITING`, a named approval or GO; `BLOCKED`, a missing input; `EMPTY`, no workable issue
-   (omit `#N`). A message in the slot's own pane does not count. The Coordinator may retry a
-   status request once. GO covers the task through HANDOFF unless a named stop condition occurs.
+   (omit `#N`). A message in the slot's own pane does not count. The Coordinator session may
+   retry a status request once. GO covers the task through HANDOFF unless a named stop condition occurs.
 7. **Queue.** Order lives only in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649).
    One implementer, one issue in flight. Skip blocked entries; `blocked` names an external
    wait, `decision` an owner answer, `later` deferred work. Record estimates and target weeks;
