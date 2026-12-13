@@ -738,6 +738,25 @@ class CompoundPermissionTest(WorkflowFixture):
                 self.assertEqual(self.evs.calls, [])
                 self.assertEqual(self.ssis.calls, [])
 
+    def test_match_entities_requires_permission_even_with_no_entities(self):
+        with (
+            correlated(),
+            patch("nci_sip_mcp.permissions.time", return_value=0),
+            patch.object(self.context.cadsr, "match_data_element") as upstream,
+        ):
+            with (
+                authority_scope(authority(expires_at=60)),
+                self.assertRaises(PlatformError) as refused,
+            ):
+                cadsr_matching.match_entities(self.context, [], {}, {"registry": "cadsr"}, 10)
+            self.assertEqual(refused.exception.code, "permission_denied")
+            with authority_scope(authority("match_data_elements", expires_at=60)):
+                groups, _ = cadsr_matching.match_entities(
+                    self.context, [], {}, {"registry": "cadsr"}, 10
+                )
+            self.assertEqual(groups, [])
+            upstream.assert_not_called()
+
     def test_direct_workflow_cannot_bypass_dependency_checks(self):
         with authority_scope(authority("ground_value")), self.assertRaises(PlatformError) as raised:
             workflows.ground_value(self.context, conceptCode="C1")
