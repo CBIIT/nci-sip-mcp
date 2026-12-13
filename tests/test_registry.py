@@ -250,13 +250,50 @@ ITEM_TYPES = {
 class ContentRecordSchemaTest(TestCase):
     def test_content_item_keys_and_optionality_match_specification(self):
         records = yaml.safe_load((ROOT / "spec/records.yaml").read_text())
-        for name, type_name in ITEM_TYPES.items():
+        additional_items = {
+            "api_concept": "APIConcept",
+            "unresolved_pv_concept": "UnresolvedPermissibleValueConcept",
+            "data_element_use": "DataElementUse",
+            "value_use": "ValueUse",
+            "dataset_release": "DatasetRelease",
+            "excluded_code": "ExcludedCode",
+        }
+        for name, type_name in (ITEM_TYPES | additional_items).items():
             with self.subTest(record=name):
                 fields = records[name]["fields"]
                 schema = TypeAdapter(getattr(results, type_name)).json_schema()
                 required = {key for key, field in fields.items() if not field.get("optional")}
+                if name == "data_element_use":
+                    # The specification states the status lists' optionality in prose.
+                    required -= {"workflowStatuses", "registrationStatuses"}
                 self.assertEqual(set(schema["properties"]), set(fields))
                 self.assertEqual(set(schema["required"]), required)
+
+    def test_result_records_without_field_tables_publish_exact_shape(self):
+        records = yaml.safe_load((ROOT / "tests/fixtures/result-record-fields.yaml").read_text())
+        for name, (required, optional) in records.items():
+            with self.subTest(record=name):
+                schema = TypeAdapter(getattr(results, name)).json_schema()
+                if "$ref" in schema:
+                    schema = schema["$defs"][schema["$ref"].rsplit("/", 1)[1]]
+                expected_required = set(required.split())
+                self.assertEqual(
+                    set(schema["properties"]), expected_required | set(optional.split())
+                )
+                self.assertEqual(set(schema["required"]), expected_required)
+
+    def test_stored_values_and_truncation_publish_both_and_only_their_record_variants(self):
+        for name, variants in (
+            ("StoredValue", {"MapsetStoredValue", "CrosswalkStoredValue"}),
+            ("Truncation", {"Untruncated", "Truncated"}),
+        ):
+            with self.subTest(record=name):
+                schema = TypeAdapter(getattr(results, name)).json_schema()
+                if "$ref" in schema:
+                    schema = schema["$defs"][name]
+                self.assertEqual(
+                    {variant["$ref"].rsplit("/", 1)[1] for variant in schema["anyOf"]}, variants
+                )
 
     def test_catalogue_closed_values_match_specification(self):
         fields = yaml.safe_load((ROOT / "spec/records.yaml").read_text())["relationship"]["fields"]
@@ -265,13 +302,15 @@ class ContentRecordSchemaTest(TestCase):
             with self.subTest(key=key):
                 self.assertEqual(set(schema["properties"][key]["enum"]), set(fields[key]["values"]))
 
-    def test_provenance_traversal_and_truncation_closed_values_match_specification(self):
+    def test_result_record_closed_values_match_specification(self):
         records = yaml.safe_load((ROOT / "spec/records.yaml").read_text())
         for record, type_name, field in (
             ("provenance", "Provenance", "source"),
             ("provenance", "Provenance", "servedBy"),
             ("traversal", "TraversalProvenance", "polarity"),
             ("truncation", "Truncated", "bound"),
+            ("dataset_release", "DatasetRelease", "name"),
+            ("unresolved_pv_concept", "UnresolvedPermissibleValueConcept", "unresolvedReason"),
         ):
             with self.subTest(record=record, field=field):
                 schema = TypeAdapter(getattr(results, type_name)).json_schema()
@@ -281,6 +320,15 @@ class ContentRecordSchemaTest(TestCase):
                     set(schema["properties"][field].get("enum", [])),
                     set(records[record]["fields"][field]["values"]),
                 )
+
+    def test_graph_roles_and_stored_value_confidence_have_exact_published_values(self):
+        for record, field, expected in (
+            (results.GraphConceptUse, "role", {"objectClass", "property", "valueMeaning"}),
+            (results.StoredValuesResult, "confidence", {"asserted", "none"}),
+        ):
+            with self.subTest(field=field):
+                schema = TypeAdapter(record).json_schema()
+                self.assertEqual(set(schema["properties"][field]["enum"]), expected)
 
     def test_list_envelopes_preserve_required_counts_and_missing_identifiers(self):
         tools = yaml.safe_load((ROOT / "spec/tools.yaml").read_text())

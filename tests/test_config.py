@@ -25,6 +25,13 @@ def settings_from(**environment):
 
 
 class SettingsTest(unittest.TestCase):
+    def test_http_listener_descriptor_zero_is_preserved(self):
+        try:
+            settings = settings_from(NCI_SIP_TRANSPORT="streamable-http", NCI_SIP_HTTP_FD="0")
+        except ValueError as error:
+            self.fail(f"Descriptor 0 must be accepted: {error}")
+        self.assertEqual(settings.http_fd, 0)
+
     def test_http_settings_select_sessions_limits_and_public_authorities(self):
         settings = settings_from(
             NCI_SIP_TRANSPORT="streamable-http",
@@ -47,8 +54,6 @@ class SettingsTest(unittest.TestCase):
 
     def test_invalid_http_configuration_is_rejected_at_startup(self):
         for variable, value in (
-            ("NCI_SIP_TRANSPORT", "websocket"),
-            ("NCI_SIP_HTTP_SESSIONS", "shared"),
             ("NCI_SIP_HTTP_HOST", "http://example"),
             ("NCI_SIP_HTTP_PORT", "0"),
             ("NCI_SIP_HTTP_PORT", "65536"),
@@ -65,6 +70,19 @@ class SettingsTest(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, variable),
             ):
                 settings_from(**{variable: value})
+
+    def test_startup_lists_the_exact_supported_transport_and_http_modes(self):
+        for variable, choices in (
+            ("NCI_SIP_TRANSPORT", "stdio, streamable-http"),
+            ("NCI_SIP_HTTP_SESSIONS", "stateful, stateless"),
+            ("NCI_SIP_HTTP_AUTH_MODE", "required, trusted-local"),
+        ):
+            with self.subTest(variable=variable):
+                with self.assertRaises(ValueError) as raised:
+                    settings_from(**{variable: "unsupported"})
+                self.assertEqual(
+                    str(raised.exception), f"{variable} must be one of {choices}, not 'unsupported'"
+                )
 
     def test_defaults(self):
         settings = settings_from()

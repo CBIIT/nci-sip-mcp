@@ -1,0 +1,556 @@
+{
+  "runs": {
+    "broad": {
+      "run": 48814957422,
+      "base": "93160532dd8a5bd17f0bf89d900bbd12ddb37625",
+      "head": "5ed4b05332f3e75970b19de0c922f6209b4f4391",
+      "key_count": 775,
+      "raw_exit_count": 2202,
+      "inventory_count": 327,
+      "summary": {
+        "outcome": "SUMMARY",
+        "counts": {
+          "KILLED": 695,
+          "SURVIVED": 64,
+          "TIMEOUT": 16
+        },
+        "blocking": 80,
+        "leg_counts": {
+          "core/unit": {
+            "INFRA": 0,
+            "TIMEOUT": 4
+          },
+          "core/selftest": {
+            "INFRA": 0,
+            "TIMEOUT": 0
+          },
+          "core/fixture": {
+            "INFRA": 244,
+            "TIMEOUT": 0
+          },
+          "acceptance/unit": {
+            "INFRA": 0,
+            "TIMEOUT": 11
+          },
+          "acceptance/selftest": {
+            "INFRA": 0,
+            "TIMEOUT": 12
+          }
+        }
+      },
+      "verdict_artifact": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16565834087",
+      "verdict_jsonl_sha256": "5c40ed749b2f8d41393942f00b685ee0977a2994b0b1150a748fb4b425148154",
+      "verdict_file": "broad-verdict.jsonl",
+      "attempt": 1,
+      "tool": "Mutmut 3.10.0",
+      "artifacts": [
+        {
+          "id": 16539665868,
+          "name": "mutation-coverage-fixture-1-1",
+          "digest": "sha256:2f7ae3f79423f2295848a8e0792dd9325ea29da215afb3eff8aa92558abcf6e5",
+          "expires_at": "2026-12-12T15:40:43Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16539665868"
+        },
+        {
+          "id": 16540075200,
+          "name": "mutation-coverage-selftest-1-8",
+          "digest": "sha256:87b3f5fb038b94081314d802950e89e50756f68f8c4c7f6126188fb4e1686d7a",
+          "expires_at": "2026-12-12T15:38:56Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16540075200"
+        },
+        {
+          "id": 16540065936,
+          "name": "mutation-coverage-selftest-2-8",
+          "digest": "sha256:7fddff287384b19ceae2bef8384fb2b2bc356521a6a133479f8a071260a8513e",
+          "expires_at": "2026-12-12T15:39:19Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16540065936"
+        },
+        {
+          "id": 16540315299,
+          "name": "mutation-coverage-selftest-3-8",
+          "digest": "sha256:1e16f9069ab40b0ec8724a286a2dff384148be4da471c9ca29ec3fef90ba58cf",
+          "expires_at": "2026-12-12T15:37:41Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16540315299"
+        },
+        {
+          "id": 16539130506,
+          "name": "mutation-coverage-selftest-4-8",
+          "digest": "sha256:27f3ec4511fee49d2dbd30db5e5092266dcd9bdc943594e359decafc6415cb9d",
+          "expires_at": "2026-12-12T15:37:28Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16539130506"
+        },
+        {
+          "id": 16538692581,
+          "name": "mutation-coverage-selftest-5-8",
+          "digest": "sha256:27167e2b7824f845e9f7ac519c2f98ddd642e76fde92b228d1595bdde991017b",
+          "expires_at": "2026-12-12T15:38:25Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16538692581"
+        },
+        {
+          "id": 16539535278,
+          "name": "mutation-coverage-selftest-6-8",
+          "digest": "sha256:c66b1c2783f35e9836fbbd92da10db46d7df68bd49383f558d5a2d567c4b0bce",
+          "expires_at": "2026-12-12T15:38:05Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16539535278"
+        },
+        {
+          "id": 16540370229,
+          "name": "mutation-coverage-selftest-7-8",
+          "digest": "sha256:d6e20420fb4808bfd5dae05451ca402d3a1405e8a7abf405224b3835b8ae0dd7",
+          "expires_at": "2026-12-12T15:38:05Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16540370229"
+        },
+        {
+          "id": 16539890044,
+          "name": "mutation-coverage-selftest-8-8",
+          "digest": "sha256:fb8297470303c7ab6583452787a621ea1ca7ac9a6d4b32050a11f3cd4fbfd7e4",
+          "expires_at": "2026-12-12T15:38:02Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16539890044"
+        },
+        {
+          "id": 16538336325,
+          "name": "mutation-coverage-unit-1-4",
+          "digest": "sha256:1d83ec0f106baf1def6cfb3032f8b28aa0f8884379cd2a05b1871ac8b34167f3",
+          "expires_at": "2026-12-12T15:40:57Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16538336325"
+        },
+        {
+          "id": 16540156663,
+          "name": "mutation-coverage-unit-2-4",
+          "digest": "sha256:0fc0d67906d38300a5fa2f9d9b3832ee2ecb8a7ee5e0213105a0561bc28ce515",
+          "expires_at": "2026-12-12T15:39:02Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16540156663"
+        },
+        {
+          "id": 16538136008,
+          "name": "mutation-coverage-unit-3-4",
+          "digest": "sha256:f051be423b4d60a987c1c001de438c4b977a9b3e0985f1ddb35303caaf6afcfd",
+          "expires_at": "2026-12-12T15:38:00Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16538136008"
+        },
+        {
+          "id": 16538946140,
+          "name": "mutation-coverage-unit-4-4",
+          "digest": "sha256:df217fb378f5dc9081f266a6f728a0539b9665f10c3aba752004c221a8532d45",
+          "expires_at": "2026-12-12T15:41:26Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16538946140"
+        },
+        {
+          "id": 16539410991,
+          "name": "mutmut-leg-acceptance-fixture-1",
+          "digest": "sha256:c5e4789e7f5b740681bd5e4ec99854806216e05ab986c8ad1ebc25ef7122943e",
+          "expires_at": "2027-01-10T15:42:10Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16539410991"
+        },
+        {
+          "id": 16541900456,
+          "name": "mutmut-leg-acceptance-selftest-1",
+          "digest": "sha256:fc32fc3cbe4442d35386d89f2d44b9b1103346792f9ff072a877455ad0abefdf",
+          "expires_at": "2027-01-10T16:01:49Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16541900456"
+        },
+        {
+          "id": 16538779876,
+          "name": "mutmut-leg-acceptance-unit-1",
+          "digest": "sha256:1623925f50fc17f5114e807e1c26eab994e69b6026ae80ed605c1c8dd71e1392",
+          "expires_at": "2027-01-10T15:49:24Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16538779876"
+        },
+        {
+          "id": 16565834014,
+          "name": "mutmut-leg-core-fixture-1",
+          "digest": "sha256:465292a4bb4e781f76948491586e53a0412eb3a7bf4d4197fba8fbbfe480105c",
+          "expires_at": "2027-01-10T20:37:30Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16565834014"
+        },
+        {
+          "id": 16557323410,
+          "name": "mutmut-leg-core-fixture-2",
+          "digest": "sha256:bf5792f7d76a7b3e7282fa4e7cfe583d0bb3693dc554762ce5aae0ec91cc3b54",
+          "expires_at": "2027-01-10T18:32:59Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16557323410"
+        },
+        {
+          "id": 16557401706,
+          "name": "mutmut-leg-core-fixture-3",
+          "digest": "sha256:129f139ab6ced5cac986a53a58da98d01bb7b1745a471f559b5e1d0a40d4c07d",
+          "expires_at": "2027-01-10T18:26:03Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16557401706"
+        },
+        {
+          "id": 16565447433,
+          "name": "mutmut-leg-core-fixture-4",
+          "digest": "sha256:75b8a90e6c98fb3c9a3790d2b73cce5c849b5f9a0daed574ec6789276f774cdc",
+          "expires_at": "2027-01-10T20:14:32Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16565447433"
+        },
+        {
+          "id": 16556734633,
+          "name": "mutmut-leg-core-fixture-5",
+          "digest": "sha256:5e9394197cee5ddb186ab6df80551dc906a7844a5a0e7bd0b24e4c0ba8a10f8b",
+          "expires_at": "2027-01-10T18:46:11Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16556734633"
+        },
+        {
+          "id": 16555328692,
+          "name": "mutmut-leg-core-fixture-6",
+          "digest": "sha256:a4be184fe3cba3257272ca5136d6c7676e336751b34149bf3b72671eab6f0078",
+          "expires_at": "2027-01-10T18:28:42Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16555328692"
+        },
+        {
+          "id": 16559046595,
+          "name": "mutmut-leg-core-selftest-1",
+          "digest": "sha256:11f25f3f36f720ec848f4c2a116e160535ebaa27f5a7793c90f6dd933652cb8c",
+          "expires_at": "2027-01-10T18:46:35Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16559046595"
+        },
+        {
+          "id": 16546444279,
+          "name": "mutmut-leg-core-unit-1",
+          "digest": "sha256:2f899349a261c985fc6939b3de9126a481c80ac5c685f9b753ca8fd81905a3d7",
+          "expires_at": "2027-01-10T17:03:29Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16546444279"
+        },
+        {
+          "id": 16548186094,
+          "name": "mutmut-leg-core-unit-2",
+          "digest": "sha256:d2209edb1f39ee8c4e67d1db5436606d00e6e2988d00cbf272fb04445aedd512",
+          "expires_at": "2027-01-10T17:08:45Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16548186094"
+        },
+        {
+          "id": 16566613356,
+          "name": "mutmut-proof-5ed4b05332f3e75970b19de0c922f6209b4f4391-fixture",
+          "digest": "sha256:1c7ceb99be124d5e2bae86206dbcd4c19c77329d0aa4c1b4df20bc9f22f551e0",
+          "expires_at": "2027-01-10T20:39:20Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16566613356"
+        },
+        {
+          "id": 16567588168,
+          "name": "mutmut-proof-5ed4b05332f3e75970b19de0c922f6209b4f4391-selftest",
+          "digest": "sha256:90179d1f0ccb04163ae504f2b3ec8e6b59c6845b0c01746fff3f0759327cc1c4",
+          "expires_at": "2027-01-10T20:38:54Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16567588168"
+        },
+        {
+          "id": 16567910917,
+          "name": "mutmut-proof-5ed4b05332f3e75970b19de0c922f6209b4f4391-unit",
+          "digest": "sha256:6213e4d2829f12bfa29ac9d80b8fe2c320a1709485c9a6ef75c71b58b515746f",
+          "expires_at": "2027-01-10T20:38:47Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16567910917"
+        },
+        {
+          "id": 16565834087,
+          "name": "mutmut-verdict-5ed4b05332f3e75970b19de0c922f6209b4f4391",
+          "digest": "sha256:60da5bd09bde930af9fa1d6ec49bc9cd63bbac62f3c602706e24a838442a285a",
+          "expires_at": "2027-01-10T20:38:01Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48814957422/artifacts/16565834087"
+        }
+      ],
+      "touched_functions": [
+        {
+          "file": "acceptance/src/nci_sip_acceptance/client.py",
+          "functions": [
+            "OwnedServer.__init__",
+            "OwnedServer._stop_child",
+            "OwnedServer._wait_ready",
+            "OwnedServer.restart",
+            "OwnedServer.start",
+            "OwnedServer.stop",
+            "_owned_health"
+          ]
+        },
+        {
+          "file": "src/nci_sip_mcp/cadsr.py",
+          "functions": [
+            "CaDSRClient.__init__",
+            "CaDSRClient.list_contexts"
+          ]
+        },
+        {
+          "file": "src/nci_sip_mcp/cadsr_content.py",
+          "functions": [
+            "list_contexts"
+          ]
+        },
+        {
+          "file": "src/nci_sip_mcp/config.py",
+          "functions": [
+            "Settings.from_env",
+            "_require_http",
+            "require_local_stdio_access"
+          ]
+        },
+        {
+          "file": "src/nci_sip_mcp/http_listener.py",
+          "functions": [
+            "_is_listening",
+            "_require_address",
+            "_require_tcp",
+            "inherited_listener"
+          ]
+        },
+        {
+          "file": "src/nci_sip_mcp/transport.py",
+          "functions": [
+            "_run_listener",
+            "run_http"
+          ]
+        }
+      ]
+    },
+    "narrow": {
+      "run": 48815003432,
+      "base": "627076ce3567f5e5593582558c62b08a6954798f",
+      "head": "5ed4b05332f3e75970b19de0c922f6209b4f4391",
+      "key_count": 178,
+      "raw_exit_count": 534,
+      "inventory_count": 44,
+      "summary": {
+        "outcome": "SUMMARY",
+        "counts": {
+          "KILLED": 170,
+          "SURVIVED": 8
+        },
+        "blocking": 8,
+        "leg_counts": {
+          "core/unit": {
+            "INFRA": 0,
+            "TIMEOUT": 0
+          },
+          "core/selftest": {
+            "INFRA": 0,
+            "TIMEOUT": 0
+          },
+          "core/fixture": {
+            "INFRA": 36,
+            "TIMEOUT": 0
+          }
+        }
+      },
+      "verdict_artifact": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16579660200",
+      "verdict_jsonl_sha256": "31ef0eddfe5bc9fb610938d846a239fd53f837731ceece079bdea354acbdcb03",
+      "verdict_file": "narrow-verdict.jsonl",
+      "attempt": 1,
+      "tool": "Mutmut 3.10.0",
+      "artifacts": [
+        {
+          "id": 16567237927,
+          "name": "mutation-coverage-fixture-1-1",
+          "digest": "sha256:2f122a8e81046f357238d0c2ef3cf37c06ff91504a80bcb71bf77aeea7dcc181",
+          "expires_at": "2026-12-12T20:45:13Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16567237927"
+        },
+        {
+          "id": 16566854179,
+          "name": "mutation-coverage-selftest-1-8",
+          "digest": "sha256:6d1943be8cced42b58f1fe741df175d2388eec059d1fb379e8b7c65e3bf22beb",
+          "expires_at": "2026-12-12T20:44:23Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16566854179"
+        },
+        {
+          "id": 16568117589,
+          "name": "mutation-coverage-selftest-2-8",
+          "digest": "sha256:1afa6589721236f787be55e7159c34a05754af3b56b146dc24df93c850f22666",
+          "expires_at": "2026-12-12T20:44:50Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16568117589"
+        },
+        {
+          "id": 16567078563,
+          "name": "mutation-coverage-selftest-3-8",
+          "digest": "sha256:9770a8d4441880e67e5046f2d9601f484486e62e9e2edaa1975ec5e9e9e350b1",
+          "expires_at": "2026-12-12T20:42:45Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16567078563"
+        },
+        {
+          "id": 16566079426,
+          "name": "mutation-coverage-selftest-4-8",
+          "digest": "sha256:77a5427d6374456e812843b6ee09879a6e4151de4c6d0654fd8be1a7dc0f313f",
+          "expires_at": "2026-12-12T20:43:14Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16566079426"
+        },
+        {
+          "id": 16568037417,
+          "name": "mutation-coverage-selftest-5-8",
+          "digest": "sha256:92e9bd87b286ef651b379b0096eaaf38420f950ae055bbfb8de577f828a050af",
+          "expires_at": "2026-12-12T20:43:32Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16568037417"
+        },
+        {
+          "id": 16567926525,
+          "name": "mutation-coverage-selftest-6-8",
+          "digest": "sha256:9cc1c4181fb9e31c1161924936a1d69c5cc57de36759cac52c81e2d4f7f2cf0c",
+          "expires_at": "2026-12-12T20:43:43Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16567926525"
+        },
+        {
+          "id": 16566608644,
+          "name": "mutation-coverage-selftest-7-8",
+          "digest": "sha256:8f289ad03621386ee46bb4bf008ef5437632ca562c5f982dd935bfe00272d2a4",
+          "expires_at": "2026-12-12T20:42:46Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16566608644"
+        },
+        {
+          "id": 16568211385,
+          "name": "mutation-coverage-selftest-8-8",
+          "digest": "sha256:1e638aab332cc589c7125d23324258b5d56d16722bb9e8b2346a1ef1b10e7a4a",
+          "expires_at": "2026-12-12T20:42:57Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16568211385"
+        },
+        {
+          "id": 16567253112,
+          "name": "mutation-coverage-unit-1-4",
+          "digest": "sha256:329852498a236b0237efa9d6f4f8b06aa9336204688b6289daee4fe36196f773",
+          "expires_at": "2026-12-12T20:47:09Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16567253112"
+        },
+        {
+          "id": 16568027667,
+          "name": "mutation-coverage-unit-2-4",
+          "digest": "sha256:aa17a39f3a9964cfac91659c41b4832d4d1e6a75e8d8f122910d29ec36f36eea",
+          "expires_at": "2026-12-12T20:44:33Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16568027667"
+        },
+        {
+          "id": 16568455371,
+          "name": "mutation-coverage-unit-3-4",
+          "digest": "sha256:bafaf19504cf0a1e586f8d7c6a88d232975d7e523fb92944a05caf2d5f39ab7c",
+          "expires_at": "2026-12-12T20:45:49Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16568455371"
+        },
+        {
+          "id": 16568211801,
+          "name": "mutation-coverage-unit-4-4",
+          "digest": "sha256:681b0e6ff8b59a82d481cf34a49eb41d17fd367c7d596c1342d26070967d1d56",
+          "expires_at": "2026-12-12T20:44:35Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16568211801"
+        },
+        {
+          "id": 16568410675,
+          "name": "mutmut-leg-acceptance-fixture-1",
+          "digest": "sha256:6fb398c1af63cacfbd28930baba3d6294c7122350dc53b60bc412c8f46e43464",
+          "expires_at": "2027-01-10T20:47:39Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16568410675"
+        },
+        {
+          "id": 16567074289,
+          "name": "mutmut-leg-acceptance-selftest-1",
+          "digest": "sha256:d41839a0ae00c466aebf5416f4de4724f676ae3c69736575ddba867d5065e07a",
+          "expires_at": "2027-01-10T20:47:42Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16567074289"
+        },
+        {
+          "id": 16566849236,
+          "name": "mutmut-leg-acceptance-unit-1",
+          "digest": "sha256:ed275dc2d985555caa1fd7409fc7b2558ae01dfb0235d10972eaae9cdd0e95ae",
+          "expires_at": "2027-01-10T20:47:41Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16566849236"
+        },
+        {
+          "id": 16579560094,
+          "name": "mutmut-leg-core-fixture-1",
+          "digest": "sha256:298c2175da1cee9c6b14193e5b3505f4bbc2ba5f10b017feab78941d8813c50c",
+          "expires_at": "2027-01-10T22:41:44Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16579560094"
+        },
+        {
+          "id": 16572493811,
+          "name": "mutmut-leg-core-fixture-2",
+          "digest": "sha256:a66d63d913f81693df3bcd43a529fedf358bd0563b4bc511528f2cb04d86a8dc",
+          "expires_at": "2027-01-10T21:48:05Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16572493811"
+        },
+        {
+          "id": 16574771763,
+          "name": "mutmut-leg-core-fixture-3",
+          "digest": "sha256:a1759a1723b7863bda0bbbae086d7f6c6b09b98ca4f88b17c6d3347fc50297ff",
+          "expires_at": "2027-01-10T22:10:20Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16574771763"
+        },
+        {
+          "id": 16575470479,
+          "name": "mutmut-leg-core-fixture-4",
+          "digest": "sha256:5ac4e5bbc422c00fe32ece56994a8793601e279596d8838bc62a6f99e035847f",
+          "expires_at": "2027-01-10T22:19:49Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16575470479"
+        },
+        {
+          "id": 16572909435,
+          "name": "mutmut-leg-core-fixture-5",
+          "digest": "sha256:7e8187d91b945081ba082635b67e214b38319c0463832b48b3a9d3bc9a70f69d",
+          "expires_at": "2027-01-10T21:54:35Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16572909435"
+        },
+        {
+          "id": 16575280119,
+          "name": "mutmut-leg-core-fixture-6",
+          "digest": "sha256:84f44e854c0c10672576249541d89fb26c998618002cdf4f5e50e58a41fc0f0e",
+          "expires_at": "2027-01-10T22:13:02Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16575280119"
+        },
+        {
+          "id": 16572827388,
+          "name": "mutmut-leg-core-selftest-1",
+          "digest": "sha256:babbbd4114644665f3604f7fa49beab6a29ed21e1c10984cc7d9fbae8b14b60c",
+          "expires_at": "2027-01-10T21:43:59Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16572827388"
+        },
+        {
+          "id": 16568874066,
+          "name": "mutmut-leg-core-unit-1",
+          "digest": "sha256:d7e1bd86bb6e678072db6ce3555af87cf2fa43952a3e3fd81df1d6658e29035c",
+          "expires_at": "2027-01-10T21:04:10Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16568874066"
+        },
+        {
+          "id": 16569471391,
+          "name": "mutmut-leg-core-unit-2",
+          "digest": "sha256:94e7ce9df83a4b06a7b585c1b92f8f2f4214a20357b567ab8714a7dc7be984fc",
+          "expires_at": "2027-01-10T20:59:53Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16569471391"
+        },
+        {
+          "id": 16579660200,
+          "name": "mutmut-verdict-5ed4b05332f3e75970b19de0c922f6209b4f4391",
+          "digest": "sha256:01f3a21dfac9474411acb181600e94a3ad06a2192167f3c2d5bcb4912603822b",
+          "expires_at": "2027-01-10T22:42:25Z",
+          "url": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/48815003432/artifacts/16579660200"
+        }
+      ],
+      "touched_functions": [
+        {
+          "file": "src/nci_sip_mcp/cadsr.py",
+          "functions": [
+            "CaDSRClient.__init__",
+            "CaDSRClient.list_contexts"
+          ]
+        },
+        {
+          "file": "src/nci_sip_mcp/cadsr_content.py",
+          "functions": [
+            "list_contexts"
+          ]
+        }
+      ]
+    }
+  },
+  "issue": 906,
+  "snapshot_source": "63ebc5218fe3be5ac8d95a10d02228451e747ccf",
+  "reconstruction": {
+    "method": "generation only; full generated name sets, source and removed spans and Mutmut function hashes matched all available archived metadata for each of the six files; no target execution",
+    "script_sha256": "da7132c20365475db6c50d12de7b8d142cf78adf51cf5f20300970c98a3ba899",
+    "matched_metadata_files": 65,
+    "tool": "Mutmut 3.10.0",
+    "python": "3.14.10"
+  },
+  "assignments": {
+    "927": 1,
+    "931": 8,
+    "932": 26,
+    "933": 18,
+    "934": 27
+  },
+  "unique_leg_only_issue": 935,
+  "unique_leg_only_keys": 247
+}

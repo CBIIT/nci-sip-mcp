@@ -42,7 +42,12 @@ from scripts.validation.mutation_test_report import (
     reason_body,
     write_catalogue,
 )
-from scripts.validation.mutation_test_scope import canonical_test, changed_tests
+from scripts.validation.mutation_test_scope import (
+    canonical_test,
+    changed_selection,
+    changed_tests,
+    definition_import_routes,
+)
 from scripts.vocabulary import MUTATION_OUTCOMES as OUTCOMES
 from scripts.vocabulary import MUTATION_PASSING
 
@@ -145,7 +150,7 @@ def changed_routes(selected: dict, changed: set[str]) -> dict[str, list[str]]:
     return {
         domain: owned
         for domain, tests in selected.items()
-        if (owned := [node for node in tests if canonical_test(domain, node) in changed])
+        if (owned := changed_selection(domain, tests, changed))
     }
 
 
@@ -239,9 +244,10 @@ def covered_candidates(
     selected = covered_scope(mapping, changed)
     mutants, diagnostics = collect(root, selected)
     defaults = {file: default_body_spans((root / file).read_bytes()) for file in selected}
+    imports = definition_import_routes(root, mutants)
     found = []
     for mutant in mutants:
-        routes = mutant_routes(mapping, mutant, defaults)
+        routes = mutant_routes(mapping, mutant, defaults, imports)
         if changed_routes(routes, changed):
             found.append(mutant)
     return found, diagnostics
@@ -272,29 +278,39 @@ def manifest_data(
         file: (root / file).read_bytes().decode() for file in sorted({m.file for m in mutants})
     }
     defaults = {file: default_body_spans(source.encode()) for file, source in sources.items()}
+    imports = definition_import_routes(root, mutants)
     return {
         "root": str(root),
         "sources": sources,
-        "mutants": [manifest_mutant(mutant, mapping, defaults) for mutant in mutants],
+        "mutants": [manifest_mutant(mutant, mapping, defaults, imports) for mutant in mutants],
         "timeout": timeout,
         **({"changed_tests": sorted(changed)} if changed else {}),
     }
 
 
-def mutant_routes(mapping: dict, mutant: Mutant, defaults: dict) -> dict:
-    return selection(
+def mutant_routes(mapping: dict, mutant: Mutant, defaults: dict, imports: dict) -> dict:
+    routes = selection(
         mapping,
         mutant.file,
         mutant.line,
         mutant.end_line,
         fallback=defaults[mutant.file].get((mutant.start, mutant.end)),
     )
+    for domain, modules in imports.get((mutant.file, mutant.start, mutant.end), {}).items():
+        # An existing empty route means the whole domain, never narrow that fallback.
+        if domain in routes and not routes[domain]:
+            continue
+        owners = routes.get(domain, [])
+        routes[domain] = sorted(
+            set(modules) | {node for node in owners if node.split("::", 1)[0] not in modules}
+        )
+    return routes
 
 
-def manifest_mutant(mutant: Mutant, mapping: dict, defaults: dict) -> dict:
+def manifest_mutant(mutant: Mutant, mapping: dict, defaults: dict, imports: dict) -> dict:
     record = asdict(mutant)
     del record["before"]  # Controller workers slice the single shared source instead.
-    return {**record, "selected": mutant_routes(mapping, mutant, defaults)}
+    return {**record, "selected": mutant_routes(mapping, mutant, defaults, imports)}
 
 
 def schedule(root: Path, mutants: list[Mutant], mapping: dict, args) -> list[dict]:

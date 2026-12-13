@@ -59,7 +59,9 @@ def key_record(row: Mapping[str, object]) -> dict[str, str]:
     result = {}
     for field in KEY_FIELDS:
         value = row.get(field)
-        if not isinstance(value, str) or not value:
+        # source.site_address uses an empty address for a module's direct statement.
+        module_site = field == "site" and row.get("qualname") == "<module>"
+        if not isinstance(value, str) or (not value and not module_site):
             raise ValueError("Mutation key fields must be nonempty strings")
         result[field] = value
     return result

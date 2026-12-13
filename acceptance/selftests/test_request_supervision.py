@@ -609,41 +609,40 @@ def test_new_supervision_operations_recheck_private_identity(tmp_path, operation
 
 def test_paused_real_observer_cannot_bypass_shutdown_budget(tmp_path, monkeypatch):
     owner = supervisor(tmp_path)
-    arrived, release, leaving, finished = (threading.Event() for _ in range(4))
+    arrived, release = threading.Event(), threading.Event()
+    observer = owner._observer
     original_pulse = owner._pulse
-    failures = []
+    original_join = observer.join
+    shutdown_budget = 0.05
+    join_timeouts = []
 
     def paused_pulse():
         original_pulse()
         arrived.set()
-        assert release.wait(3), "The caller did not release its owned observer"
+        release.wait()
 
-    def run():
-        try:
-            with owner:
-                assert arrived.wait(3), "The real observer did not reach its pulse"
-                leaving.set()
-        except (RequestPolicyError, BaseExceptionGroup) as error:
-            failures.append(error)
-        finally:
-            finished.set()
+    def expired_join(timeout=None):
+        # Model expiry with the real observer still parked; final publication can take any time.
+        join_timeouts.append(timeout)
+        original_join(timeout=0)
 
     monkeypatch.setattr(owner, "_pulse", paused_pulse)
-    monkeypatch.setattr("nci_sip_acceptance.request_supervision.JOIN_SECONDS", 0.05)
-    controller = threading.Thread(target=run)
-    controller.start()
+    monkeypatch.setattr(observer, "join", expired_join)
+    monkeypatch.setattr(request_supervision, "JOIN_SECONDS", shutdown_budget)
     try:
-        assert leaving.wait(3)
-        assert finished.wait(0.5), "Observer pause bypassed the bounded shutdown failure"
-        assert owner.run.snapshot().state != "open"
-        assert len(failures) == 1 and type(failures[0]) is RequestPolicyError
-        assert owner.snapshot()["state"] == "failed"
-        assert owner.snapshot()["observationComplete"] is True
+        with pytest.raises(RequestPolicyError) as refused, owner:
+            assert arrived.wait(10), "The real observer did not reach its pulse"
+        assert join_timeouts == [shutdown_budget]
+        assert type(refused.value) is RequestPolicyError and refused.value.reason == "accounting"
+        assert observer.is_alive() and not release.is_set()
+        assert owner.run.snapshot().state == "closed"
+        summary = json.loads((owner.run.directory / "summary.json").read_text())
+        assert summary["state"] == "failed" and summary["observationComplete"] is True
     finally:
         release.set()
-        controller.join(timeout=3)
-        owner._observer.join(timeout=3)
-        assert not controller.is_alive() and not owner._observer.is_alive()
+        if observer.ident is not None:
+            original_join(timeout=10)
+        assert not observer.is_alive()
 
 
 def test_attached_participant_cannot_control_owner_observation(tmp_path):

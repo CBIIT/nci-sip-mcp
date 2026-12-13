@@ -127,8 +127,8 @@ class DeadlineCpuTest(unittest.TestCase):
         def costly(frontier, concepts, kinds):
             found = original(frontier, concepts, kinds)
             return [
-                (code, relation_kinds[index], item)
-                for index, (code, edge, item) in enumerate(found)
+                (code, relation_kinds[index], item, origin)
+                for index, (code, _edge, item, origin) in enumerate(found)
             ]
 
         with patch.object(_Walk, "_payload_relations", side_effect=costly):

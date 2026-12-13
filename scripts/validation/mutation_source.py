@@ -339,6 +339,16 @@ def default_body_spans(source: bytes) -> dict[tuple[int, int], tuple[int, int]]:
     return spans
 
 
+def runtime_body_spans(source: bytes) -> list[tuple[int, int]]:
+    """Function bodies execute later; their headers can supply cached definitions."""
+    spans = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            body = [node.body] if isinstance(node, ast.Lambda) else node.body
+            spans.append((segment(source, body[0])[0], segment(source, body[-1])[1]))
+    return spans
+
+
 def candidates(path: str, source: bytes) -> tuple[list[Mutant], list[dict]]:
     tree = ast.parse(source)
     guards = entry_guards(tree)

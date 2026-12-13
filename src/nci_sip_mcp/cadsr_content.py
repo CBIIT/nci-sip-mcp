@@ -665,10 +665,13 @@ def list_contexts(
     release = _pin(context, registryRelease)
     names = context.cadsr.list_contexts(registry_release=registryRelease)
     provenance = _provenance(
-        context, release, "/NCILovAPI/1.0/api/getContextNames", {"registryRelease": registryRelease}
+        context, release, context.cadsr.list_contexts_path, {"registryRelease": registryRelease}
     )
     rows = [{"name": name, "provenance": provenance} for name in names]
-    select_cache_hint(resolution=False, unpinned=registryRelease is None)
+    # False and None give the same cache metadata because cache_hint tests truthiness.
+    # Recheck if cache_hint distinguishes them or if the co-located kills in #906's
+    # frozen verdict (artifact 16579660200) no longer cover the generated mutations.
+    select_cache_hint(resolution=False, unpinned=registryRelease is None)  # pragma: no mutate
     return _page(rows, "contexts", position, size, args, provenance, names)
 
 

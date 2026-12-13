@@ -12,9 +12,14 @@ import builtins
 from copy import copy
 from pathlib import Path
 
-from scripts.validation.mutation_source import git, hunks
+from scripts.validation.mutation_source import Mutant, git, hunks, runtime_body_spans
 
-TEST_ROOTS = ("tests/", "acceptance/tests/", "acceptance/selftests/")
+TEST_DIRECTORIES = {
+    "unit": "tests/",
+    "selftest": "acceptance/selftests/",
+    "fixture": "acceptance/tests/",
+}
+TEST_ROOTS = tuple(TEST_DIRECTORIES.values())
 DOMAIN_PREFIXES = {"unit": "", "selftest": "acceptance/", "fixture": "acceptance/"}
 BUILTIN_NAMES = frozenset(dir(builtins))
 COLLECTION_NAMES = frozenset(
@@ -39,6 +44,80 @@ def canonical_test(domain: str, node: str) -> str:
     owner, separator, function = node.rpartition("::")
     normalized = owner + separator + function.split("[", 1)[0] if separator else node
     return DOMAIN_PREFIXES[domain] + normalized
+
+
+def module_name(file: str) -> str:
+    relative = file.removeprefix("acceptance/src/").removeprefix("src/")
+    return relative.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+
+
+def import_names(node: ast.Import | ast.ImportFrom) -> set[str]:
+    if isinstance(node, ast.Import):
+        return {alias.name for alias in node.names}
+    # ast.parse requires a module on an absolute from-import.
+    assert node.module is not None  # noqa: S101 - module_imports excludes relative imports
+    base = node.module
+    return {base, *(f"{base}.{alias.name}" for alias in node.names)}
+
+
+def direct_importers(root: Path, subjects: set[str]) -> dict[str, dict[str, list[str]]]:
+    """Select whole direct-importing modules, including inherited/parametrized tests."""
+    modules = {module_name(file): file for file in subjects}
+    result: dict[str, dict[str, list[str]]] = {file: {} for file in subjects}
+    for domain, directory in TEST_DIRECTORIES.items():
+        paths = set((root / directory).rglob("test_*.py"))
+        paths.update((root / directory).rglob("*_test.py"))
+        for path in sorted(paths):
+            file = path.relative_to(root).as_posix()
+            imports = module_imports(path)
+            for imported in modules.keys() & imports:
+                result[modules[imported]].setdefault(domain, []).append(
+                    file.removeprefix(DOMAIN_PREFIXES[domain])
+                )
+    return result
+
+
+def module_imports(path: Path) -> set[str]:
+    # Relative imports belong to the separate test packages, not production modules.
+    return set().union(
+        *(
+            import_names(node)
+            for node in ast.walk(ast.parse(path.read_bytes()))
+            if isinstance(node, ast.Import)
+            or (isinstance(node, ast.ImportFrom) and node.level == 0)
+        )
+    )
+
+
+def definition_import_routes(
+    root: Path, mutants: list[Mutant]
+) -> dict[tuple[str, int, int], dict[str, list[str]]]:
+    sites = definition_sites(root, mutants)
+    importers = direct_importers(root, {file for file, _, _ in sites})
+    return {site: importers[site[0]] for site in sites}
+
+
+def definition_sites(root: Path, mutants: list[Mutant]) -> set[tuple[str, int, int]]:
+    bodies = {
+        file: runtime_body_spans((root / file).read_bytes()) for file in {m.file for m in mutants}
+    }
+    return {
+        (m.file, m.start, m.end)
+        for m in mutants
+        if not any(start <= m.start and m.end <= end for start, end in bodies[m.file])
+    }
+
+
+def changed_selection(domain: str, selected: list[str], changed: set[str]) -> list[str]:
+    """Expand module selectors to changed owners, preserving explicit parameter cases."""
+    owned = {node for node in selected if canonical_test(domain, node) in changed}
+    modules = {canonical_test(domain, node) for node in selected if "::" not in node}
+    owned.update(
+        node.removeprefix(DOMAIN_PREFIXES[domain])
+        for node in changed
+        if node.split("::", 1)[0] in modules
+    )
+    return sorted(owned)
 
 
 def changed_tests(root: Path, base: str, head: str) -> set[str]:

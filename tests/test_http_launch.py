@@ -1,6 +1,10 @@
 """The configured HTTP server does not trust caller-supplied forwarding headers."""
 
 import asyncio
+import os
+import socket
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from unittest.mock import patch
 
 import httpx2
@@ -15,6 +19,74 @@ from test_server import ServerFixture
 
 
 class HTTPLaunchTest(ServerFixture):
+    def test_inherited_launcher_interrupted_before_start_releases_its_copy(self):
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            descriptor = os.dup(listener.fileno())
+            settings = replace(
+                self.settings, http_port=listener.getsockname()[1], http_fd=descriptor
+            )
+            with (
+                patch("uvicorn.Server.run", side_effect=KeyboardInterrupt),
+                self.assertRaisesRegex(RuntimeError, "^HTTP server failed to start$"),
+            ):
+                run_http(settings, self.context)
+            with self.assertRaises(OSError):
+                os.fstat(descriptor)
+            self.assertEqual(listener.getsockname()[1], settings.http_port)
+
+    def test_inherited_launcher_keeps_privacy_and_shutdown_policy(self):
+        configs = []
+
+        def serve(server, **_options):
+            configs.append(server.config)
+            server.started = True
+
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            settings = replace(
+                self.settings,
+                http_port=listener.getsockname()[1],
+                http_fd=os.dup(listener.fileno()),
+            )
+            with patch("uvicorn.Server.run", serve):
+                run_http(settings, self.context)
+            self.assertEqual(
+                (
+                    configs[0].host,
+                    configs[0].port,
+                    configs[0].proxy_headers,
+                    configs[0].access_log,
+                    configs[0].log_config,
+                    configs[0].timeout_graceful_shutdown,
+                ),
+                ("127.0.0.1", listener.getsockname()[1], False, False, None, 20),
+            )
+
+    def test_inherited_launcher_reports_lifespan_failure_and_releases_its_copy(self):
+        def startup():
+            raise RuntimeError("Application startup failed")
+
+        @asynccontextmanager
+        async def fails(_app):
+            startup()
+            yield
+
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            descriptor = os.dup(listener.fileno())
+            settings = replace(
+                self.settings, http_port=listener.getsockname()[1], http_fd=descriptor
+            )
+            with (
+                patch(
+                    "nci_sip_mcp.transport.create_http_app", return_value=Starlette(lifespan=fails)
+                ),
+                self.assertRaises(SystemExit) as failure,
+            ):
+                run_http(settings, self.context)
+            self.assertEqual(failure.exception.code, 3)
+            with self.assertRaises(OSError):
+                os.fstat(descriptor)
+            self.assertEqual(listener.getsockname()[1], settings.http_port)
+
     def test_http_launcher_keeps_explicit_privacy_and_shutdown_policy(self):
         configs = []
 

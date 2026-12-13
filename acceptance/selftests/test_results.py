@@ -8,6 +8,8 @@ from nci_sip_acceptance.record import FIXTURES
 from nci_sip_acceptance.results import (
     CARRIED,
     EXPORT_LISTING,
+    PROVENANCE_FIELDS,
+    UNPINNED_REGISTRY,
     bare_code,
     element_ids,
     error_code,
@@ -29,7 +31,7 @@ from nci_sip_acceptance.results import (
     wrong_graph_release,
     wrong_origin,
 )
-from nci_sip_acceptance.spec import items_of
+from nci_sip_acceptance.spec import RECORDS, items_of
 from nci_sip_acceptance.tools import Result
 
 RECORD = {"code": "invalid_request", "message": "no such include value"}
@@ -257,6 +259,30 @@ def test_a_provenance_record_lacking_a_carried_field_or_holding_one_off_its_set_
     assert wrong_fields({k: v for k, v in PROVENANCE.items() if k != "release"}, CARRIED) == [
         "release"
     ]
+
+
+def test_empty_item_provenance_names_every_required_common_field():
+    assert set(wrong_fields({}, CARRIED)) == {
+        "release",
+        "source",
+        "retrievedAt",
+        "servedBy",
+        "correlationId",
+    }
+
+
+def test_provenance_checks_every_field_defined_in_the_specification():
+    expected = {
+        name: field
+        for record in ("provenance", "traversal")
+        for name, field in RECORDS[record]["fields"].items()
+    }
+    assert expected == PROVENANCE_FIELDS
+
+
+def test_unpinned_registry_names_only_the_registry():
+    # The fixture server and assertions share this record, so compare to X-21 directly.
+    assert UNPINNED_REGISTRY == {"registry": "cadsr"}
 
 
 @pytest.mark.parametrize(

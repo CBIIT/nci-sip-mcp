@@ -515,3 +515,31 @@ class SmokeCleanupTest(unittest.TestCase):
                     json.loads((root / "tmp/container-smoke.log").read_text()),
                     {"event": "diagnostic"},
                 )
+
+    def test_malformed_post_stop_diagnostics_fail_smoke_and_remove_owned_container(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tmp").mkdir()
+            engine = SmokeEngine()
+            logs = SimpleNamespace(stdout='{"event":"diagnostic"}\n', stderr="not JSON\n")
+
+            def docker(*args, **options):
+                if args[0] == "logs":
+                    return logs
+                return engine.docker(*args, **options)
+
+            with (
+                patch.object(container_smoke, "ROOT", root),
+                patch.object(container_smoke, "docker", docker),
+                patch.object(container_smoke, "wait_ready"),
+                patch.object(container_smoke, "wait_healthy"),
+                patch.object(container_smoke, "request", return_value={"status": "ok"}),
+                patch.object(container_smoke, "surface"),
+                self.assertRaises(json.JSONDecodeError),
+            ):
+                container_smoke.serve("image", root)
+            self.assertTrue(engine.removed)
+            self.assertFalse(engine.running)
+            self.assertEqual(
+                (root / "tmp/container-smoke.log").read_text(), logs.stdout + logs.stderr
+            )

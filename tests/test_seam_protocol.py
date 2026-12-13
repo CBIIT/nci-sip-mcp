@@ -518,9 +518,14 @@ class CrossDomainRecordSchemaTest(ServerFixture):
                 (("dataElements", 0, "roles", 0, "displayOrder"), "0"),
             ],
         )
-        without_order = deepcopy(data)
-        del without_order["dataElements"][0]["roles"][0]["displayOrder"]
-        self.assertTrue(validator.is_valid(without_order))
+        row = element(123)
+        row["roles"] = row["roles"].rpartition("|")[0] + "|"
+        self.context.ssis.elements = [row]
+        _, without_order = self.validated("find_data_elements_for_concept", {"conceptCode": "C1"})
+        self.assertEqual(
+            without_order["dataElements"][0]["roles"],
+            [{"role": "objectClass", "conceptCode": "C1"}],
+        )
 
     def test_permissible_value_identity_is_required_in_the_concept_output(self, _):
         with patch.object(

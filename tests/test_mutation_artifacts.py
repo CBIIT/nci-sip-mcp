@@ -9,6 +9,8 @@ from scripts.validation import mutation_test_report as report
 from scripts.validation.mutation_source import candidates, git
 
 SOURCE = b"def answer():\n    return True\n"
+# This call produced an empty-site key in PR #846's real frozen catalogue.
+MODULE_CALL = b"describe_fields(SearchFilters, **_SEARCH_FILTER_TEXTS)\n"
 NODE = "tests/test_example.py::test_value"
 
 
@@ -17,10 +19,10 @@ def mutation_key():
     return mutants[0].key()
 
 
-def frozen_catalogue(root):
+def frozen_catalogue(root, source=SOURCE):
     target = root / "src/example.py"
     target.parent.mkdir()
-    target.write_bytes(SOURCE)
+    target.write_bytes(source)
     git(root, "init", "-q")
     git(root, "add", "src/example.py")
     git(
@@ -35,7 +37,7 @@ def frozen_catalogue(root):
         "-qm",
         "test: frozen source",
     )
-    mutants, _ = candidates("src/example.py", SOURCE)
+    mutants, _ = candidates("src/example.py", source)
     path = root / "catalogue.json"
     report.write_catalogue(root, path, {NODE}, mutants[:1])
     return path, mutants[0].key()
@@ -144,6 +146,37 @@ def invalid_owners(key):
 
 
 class MutationArtifactParsersTest(unittest.TestCase):
+    def test_frozen_catalogue_accepts_module_statement_addresses_from_its_producer(self):
+        # Given real module-call key shapes, the frozen catalogue consumer accepts the
+        # producer's empty module address, including its other module statement: raise.
+        for source, operator in (
+            (MODULE_CALL, "call:remove"),
+            (b"raise RuntimeError('stop')\n", "raise:remove"),
+        ):
+            with self.subTest(operator=operator), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path, key = frozen_catalogue(root, source)
+                self.assertEqual(
+                    (key["qualname"], key["site"], key["operator"]), ("<module>", "", operator)
+                )
+
+                self.assertEqual(report.read_catalogue(root, path), ({NODE}, [key]))
+
+    def test_empty_module_sites_do_not_admit_named_owners_or_other_invalid_key_fields(self):
+        # The empty site is a module address, not permission to accept incomplete keys.
+        mutants, _ = candidates("src/example.py", MODULE_CALL)
+        key = mutants[0].key()
+        cases = [{**key, "site": value} for value in (None, False, 1, [], {})]
+        cases += [{**key, "qualname": name} for name in ("answer", "Type", "Type.method")]
+        cases += [{**key, field: ""} for field in key if field != "site"]
+        for value in cases:
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError) as failed:
+                    report.catalogue_keys([value])
+                self.assertEqual(
+                    str(failed.exception), "Mutation key fields must be nonempty strings"
+                )
+
     def test_frozen_catalogue_requires_exact_schema_version_and_unique_typed_records(self):
         # Given a source-bound catalogue, when its JSON schema or member types are corrupted,
         # then the catalogue parser names the defect rather than accepting another shape.

@@ -7,13 +7,15 @@ import itertools
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout, suppress
 from dataclasses import asdict
 from pathlib import Path
 from time import monotonic, sleep
@@ -132,6 +134,19 @@ def running(pid):
 def terminate_group(pid):
     with suppress(ProcessLookupError):
         os.killpg(pid, signal.SIGKILL)
+
+
+def finish_readiness_controller(controller, owned):
+    # Give the gate a chance to unwind even if we never received the child's identity.
+    try:
+        controller.terminate()
+        controller.wait(timeout=30)
+    finally:
+        if controller.poll() is None:
+            terminate_group(controller.pid)
+        if owned and owned["group"] != os.getpgrp():
+            terminate_group(owned["group"])
+        controller.wait(timeout=15)
 
 
 def malformed_entries(entry):
@@ -1126,14 +1141,33 @@ class MutationCliContractsTest(unittest.TestCase):
             self.assertEqual(results[0], results[1])
 
     def test_sigterm_unwinds_real_gate_and_cleans_owned_children(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            socket.socket(socket.AF_INET) as witness,
+            ExitStack() as peers,
+        ):
             root = Path(directory).resolve()
             project(root, "def answer():\n    return True\n")
             marker = root / "started.json"
+            witness.bind(("127.0.0.1", 0))
+            witness.listen(1)
+            witness.settimeout(15)
+            rendezvous = witness.getsockname()
+            # Only the child from the private fixture may supply a process group for cleanup.
+            proof = secrets.token_hex(16).encode() + b"\n"
             (root / "tests/test_example.py").write_text(
-                "import json, os, signal\nfrom pathlib import Path\ndef test_value():\n"
-                f"    Path({str(marker)!r}).write_text(json.dumps({{'pid': os.getpid(), "
-                "'group': os.getpgrp(), 'scratch': str(Path.cwd().parent)}))\n"
+                "import json, os, signal, socket\nfrom pathlib import Path\ndef test_value():\n"
+                f"    marker = Path({str(marker)!r})\n"
+                "    pending = marker.with_suffix('.tmp')\n"
+                "    payload = json.dumps({'pid': os.getpid(), 'group': os.getpgrp(), "
+                "'scratch': str(Path.cwd().parent)})\n"
+                "    with socket.socket(socket.AF_INET) as peer, pending.open('w') as stream:\n"
+                f"        peer.connect({rendezvous!r})\n"
+                f"        peer.sendall({proof!r} + payload.encode())\n"
+                "        peer.shutdown(socket.SHUT_WR)\n"
+                "        assert peer.recv(1) == b'1'\n"
+                "        stream.write(payload)\n"
+                "    pending.replace(marker)\n"
                 "    signal.pause()\n"
             )
             env = dict(os.environ)
@@ -1156,8 +1190,18 @@ class MutationCliContractsTest(unittest.TestCase):
                 )
                 owned = None
                 try:
+                    # The child has opened its output but cannot write until we release it.
+                    peer = peers.enter_context(witness.accept()[0])
+                    peer.settimeout(15)
+                    with peer.makefile("rb") as identity:
+                        self.assertTrue(
+                            identity.readline(len(proof)) == proof, "unexpected readiness peer"
+                        )
+                        owned = json.load(identity)
+                    self.assertFalse(marker.exists(), "readiness marker visible before write")
+                    peer.sendall(b"1")
                     self.assertTrue(wait_for(marker.exists), (root / "controller.log").read_text())
-                    owned = json.loads(marker.read_text())
+                    self.assertEqual(json.loads(marker.read_text()), owned)
                     self.assertNotEqual(owned["group"], os.getpgrp())
                     self.assertEqual(os.getpgid(owned["pid"]), owned["group"])
                     controller.send_signal(signal.SIGTERM)
@@ -1166,11 +1210,9 @@ class MutationCliContractsTest(unittest.TestCase):
                     self.assertFalse(Path(owned["scratch"]).exists())
                     self.assertNotEqual(controller.returncode, 0)
                 finally:
-                    if controller.poll() is None:
-                        terminate_group(controller.pid)
+                    finish_readiness_controller(controller, owned)
                     if owned:
-                        terminate_group(owned["group"])
-                    controller.wait(timeout=15)
+                        self.assertTrue(wait_for(lambda: not running(owned["pid"])))
 
     def test_scheduler_failure_retains_completed_keys_and_marks_each_missing_job_infra(self):
         # Given one broken controller job, the remaining completed evidence must
@@ -3016,32 +3058,42 @@ class MutationEvidenceContractsTest(unittest.TestCase):
         gate.execute_job(path, 0)
         return json.loads((root / "result-0.json").read_text())
 
-    def test_import_failure_across_selected_files_is_an_import_kill_keeping_the_stop_notice(self):
-        # Given owners in two files, pytest -x stops collecting after the first file's import
-        # failure and reports that stop as a second collection failure of the session.
-        with tempfile.TemporaryDirectory() as directory:
-            row = self.two_file_import_run(
-                Path(directory).resolve(),
-                "flag = True\nif not flag:\n    raise TypeError('invalid table')\n"
-                "def answer():\n    return flag\n",
-                "import example\ndef test_value():\n    assert example.answer() is True\n",
-            )
-        self.assertEqual(
-            {name: row.get(name) for name in ("outcome", "kind", "phase", "node")},
-            {
-                "outcome": "KILLED",
-                "kind": "import",
-                "phase": "collection",
-                "node": "tests/test_example.py",
-            },
-            row,
-        )
-        (notice,) = row["stop_notices"]
-        self.assertEqual(
-            {name: notice[name] for name in ("node", "phase", "outcome", "stop_notice")},
-            {"node": "", "phase": "collection", "outcome": "failed", "stop_notice": True},
-        )
-        self.assertEqual(notice["exception"], "_pytest.main.Failed: stopping after 1 failures")
+    def test_import_failure_across_module_and_node_selections_preserves_real_stop_notices(self):
+        # Whole-module selection exits 1 without a second collection notice; an explicit
+        # node exits 4 with pytest's marked stop. Both retain the same real import failure.
+        imports = {
+            "module": "import example\n",
+            "node": "from importlib import import_module\nexample = import_module('example')\n",
+        }
+        for selection, import_text in imports.items():
+            with self.subTest(selection=selection), tempfile.TemporaryDirectory() as directory:
+                row = self.two_file_import_run(
+                    Path(directory).resolve(),
+                    "flag = True\nif not flag:\n    raise TypeError('invalid table')\n"
+                    "def answer():\n    return flag\n",
+                    import_text + "def test_value():\n    assert example.answer() is True\n",
+                )
+                self.assertEqual(
+                    {name: row.get(name) for name in ("outcome", "kind", "phase", "node")},
+                    {
+                        "outcome": "KILLED",
+                        "kind": "import",
+                        "phase": "collection",
+                        "node": "tests/test_example.py",
+                    },
+                    row,
+                )
+                if selection == "module":
+                    self.assertNotIn("stop_notices", row)
+                    continue
+                (notice,) = row["stop_notices"]
+                self.assertEqual(
+                    {name: notice[name] for name in ("node", "phase", "outcome", "stop_notice")},
+                    {"node": "", "phase": "collection", "outcome": "failed", "stop_notice": True},
+                )
+                self.assertEqual(
+                    notice["exception"], "_pytest.main.Failed: stopping after 1 failures"
+                )
 
     def test_an_unrelated_or_lookalike_first_collection_failure_stays_infra(self):
         # Given a mutant that leaves its module importable, the first selected file's own

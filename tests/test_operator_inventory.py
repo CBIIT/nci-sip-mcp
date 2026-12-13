@@ -6,11 +6,24 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from scripts import operator_inventory
 from scripts.benchmark_report import fingerprint_value
 
 
 class OperatorInventoryTest(unittest.TestCase):
+    def test_collection_failure_preserves_exit_status_without_publishing_snapshots(self):
+        with TemporaryDirectory() as temporary:
+            output = Path(temporary) / "original"
+            argv = ["operator_inventory", "--output", str(output), "--kind", "acceptance"]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.object(operator_inventory, "collect", return_value=2),
+            ):
+                self.assertEqual(operator_inventory.main(), 2)
+            self.assertFalse(output.exists())
+
     def snapshots(self, directory, kind):
         result = subprocess.run(  # noqa: S603 - fixed inventory collector, no server execution
             [

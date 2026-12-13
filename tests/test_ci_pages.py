@@ -163,6 +163,7 @@ class PagesWorkflowTest(unittest.TestCase):
                 "pages-deploy",
                 "pages-deploy-schedule",
                 "advisory-policy",
+                "mutmut-proof",
             },
         )
 

@@ -13,12 +13,12 @@ The [platforms and prerequisites](QUICKSTART.md#platforms-and-prerequisites) com
 
 ```bash
 pdm install                    # .venv from pdm.lock, with the test and lint tools and the server and index extras
-pdm run pre-commit install     # install the commit gates and the full-suite push gate
+pdm run pre-commit install     # install the commit gates
 ```
 
-Run the install command again in a clone whose hooks were installed before the push gate was
-added. A commit runs the file and project gates. A push runs `pdm run test` and therefore takes
-about as long as that command.
+A commit runs the file and project gates. After updating, an existing clone can remove the old
+full-suite hook with `pdm run pre-commit uninstall --hook-type pre-push`. Linked worktrees share
+installed hooks, so wait until they no longer need the old hook before removing it.
 
 The Gitleaks developer hook needs a Go compiler: pre-commit uses Go on `PATH` or downloads
 a toolchain. On managed/VPN macOS, an approved local installation (for example `brew install go`)
@@ -37,10 +37,10 @@ a diagnosis of the underlying TLS failure.
 
 | Command | What it does |
 | --- | --- |
-| `pdm run test` | The whole suite on available cores, with the coverage minimum |
+| `pdm run test` | The whole core-and-scripts suite with the coverage minimum, for a distinct verification context or specific regression |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
-| `pdm run mutation-gate` | Focused sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); PR CI requires the full changed-site catalogue, also run by the standalone main mutation monitor |
+| `pdm run mutation-gate` | Legacy local sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the separate Mutation advisory workflow uses stock Mutmut |
 | `pdm run fmt` | Format with Ruff |
 | `pdm run lock` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
 | `pdm run github-setup` | Create missing workflow credential names with safe placeholders; never overwrite existing names |
@@ -62,113 +62,43 @@ a diagnosis of the underlying TLS failure.
 | `pdm run quickstart-tools` | Regenerate the table of tools in [QUICKSTART.md](QUICKSTART.md) from `spec/tools.yaml`; `--check` verifies it |
 | `pandoc -f gfm docs/specification.md -o specification.docx` | The Word copy of the specification, a build product: never committed or edited |
 
-PR and branch-dispatch CI require the `mutation` job, which calls
-`.github/workflows/mutation-monitor.yml` for the explicit base/head diff and checks out that
-head in every producer. The catalogue command derives its existing merge-base scope; an
-explicit base takes precedence over the event's `before` value. The same reusable workflow
-runs independently as a monitoring twin on main pushes and the weekly schedule. Main pushes
-monitor `before` → `sha`; schedules recheck the latest commit; standalone dispatches supply
-`base_sha` and use the dispatched commit as head. Only main-push CI permits the parent
-`mutation` job's intentional skip; PR and branch-dispatch CI require success.
+### Mutation advisory
 
-A catalogue-only preflight checks allowlist freshness and counts production mutants and changed
-tests without running coverage. Only zero production mutants **and** zero changed tests skip
-execution. Otherwise the same 13 baseline shards supply complete same-run coverage to a new
-resolved catalogue; coverage is never recomputed by the resolver or mutant jobs. The resolver
-unions production-change sites with sites exercised by changed tests before partitioning, freezes
-the exact tree identity, repository-relative changed-test identities and stable mutant keys,
-and exports the resolved count. A positive resolved count starts the same 32 fail-independent
-mutant jobs (`--shard 1/32` through `32/32`, each with `-n 2 --coverage-dir ...` and the existing
-300-minute timeout). A tests-only diff with zero resolved mutants still needs a per-test report;
-it is not `EMPTY` assurance.
+[Mutation advisory](.github/workflows/mutation-monitor.yml) is separate from required CI. It uses
+the pinned stock Mutmut on touched functions in `src/` with unit tests and `acceptance/src/`
+with acceptance self-tests. Changes inside a surviving function count even when they only
+remove lines. A diff with no touched functions reports `NO_SCOPE`. PRs and main pushes use
+their event's base and head; a manual dispatch takes an explicit `base_sha`.
+The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
+advisory job.
 
-Changed-test identities come from parsed test definitions and shared module/class setup in
-`tests/`, `acceptance/selftests/` and `acceptance/tests/`. Parametrized cases share one function
-identity; deleted tests are excluded. Isolated new explicit imports and simple bindings do not
-mark unchanged tests as changed. This is syntactic selection, not import-side-effect, dependency
-or dynamic namespace analysis; the complete baselines still check ambient compatibility.
+Each job retains its exact revisions and any scope, stock results, raw exits and log it collected.
+It reports completed observations, no scope, incomplete observation, baseline failure, or runner
+failure. After reading the written report and validating its status, the command exits zero for
+these tool outcomes, including survivors, and adds a warning annotation and job summary. Missing,
+unreadable, malformed or unknown-status reports, and workflow or setup failures still fail the job.
+Any evidence collected is retained on either outcome. The summary shows recorded failure and
+interruption reasons and omits unexamined fields.
+Runner failures can also carry incomplete evidence. The report lists any mutant keys with pytest
+internal errors and any stock command timeouts by phase and limit. After a run timeout it still
+attempts to export results, counts only complete stock output rows, and retains the raw files.
+Stock results are not attribution of completed behavioral assertions: for example, subprocess
+coverage may be missing, and setup and runner failures require inspection. Record genuinely new
+findings or incomplete runs in the owning issue with the run, source revision, exact diff and
+artifact link. Review before the artifact expires. The [frozen #906 snapshot](docs/evidence/mutation-2026-12-11/README.md)
+records the earlier open debt and the owners of its aggregate and per-leg outcomes.
 
-The always-running final job downloads the frozen catalogue and all native result artifacts into
-separate per-artifact directories: same-named `mutation.jsonl` files must never overwrite one
-another. `pdm run python -m scripts.validation.mutation_test_report --base <base-sha>
---head <head-sha> --catalogue <catalogue.json> --results <artifact-directory>` recomputes changed
-tests from the trusted Git refs and rejects dropped or fabricated catalogue test identities.
-It also checks the current tree identity, every expected mutant key exactly once and restored
-sources, then emits `TEST_REPORT` for every changed test. It runs even when
-mutant jobs fail, provided the catalogue and coverage producers succeeded, and retains its JSONL
-on failure. Credit comes only from completed native failing calls with matching per-test evidence,
-not legacy first-owner records, coverage, `ALLOWLISTED` or
-`TIMEOUT`. In pre-merge required mode, a zero-kill test fails unless a reviewer explicitly supplies
-an exact-value configuration or documentation-consistency reason. Put one JSON block in the
-PR body (or optional `test_reasons` input for CI/monitor branch dispatch):
+Test quality remains mandatory in the existing five-area Tests review. For new or changed tests,
+name the distinct observable behavior or independent contract, a plausible failing regression,
+the existing coverage gap and how the test is deterministic. Bug fixes keep behavioral red/green
+evidence. Fix, consolidate or drop setup echoes, duplicates, flakes and insensitive assertions.
+A survivor can prompt a focused sensitivity check; it does not block by itself. There is no
+per-test kill or waiver requirement.
 
-```text
-<!-- mutation-test-reasons
-{"tests/foo.py::Class::test":"configuration: exact properties of the published workflow"}
--->
-```
-
-The other permitted prefix is `documentation-consistency:` followed by the protected contract.
-Malformed, duplicate or unrelated reasons are rejected; there are no automatic exemptions.
-These reasons do not alter the native mutation policy, allowlist or timeout classification.
-Editing a PR reason block does not refresh an existing run: reruns use the original event payload.
-Use a fresh push to refresh the PR's required checks. A fresh branch dispatch can supply updated
-`test_reasons` as supplementary evidence; it does not replace current-head PR checks.
-PR body edits do not trigger a full mutation campaign.
-
-PRs and all branch/manual dispatches use `MUTATION_REPORT_MODE=required` (the report CLI's default).
-Standalone main pushes and scheduled rechecks use `monitor`: after blank-body squash merge,
-they do not reapply the unavailable pre-merge PR reason requirement. A changed test with no
-completed native call kills and no reviewed reason then reports `status="unverified"`, not
-`passed` or `exempt`, and does not fail solely for that missing credit. This is a native-only
-post-merge monitor, not approval of the test. Both modes retain native outcome policy, including
-`SURVIVED` and `INFRA` failures, complete key/source/restoration validation, and every producer
-guard. Unknown report modes fail as `INFRA`; no reasons ledger or GitHub fetch is used.
-
-The final producer verdict requires preflight, baseline, resolver and report success, plus mutant
-success for positive resolved counts (skipped mutants for zero). True zero work requires skipped
-baseline, resolver, mutants and report before `EMPTY`; missing, malformed, failed, cancelled or
-unexpectedly skipped evidence fails closed. Summaries and unique artifacts expose survivors,
-missing tests, infrastructure errors, counts and timings. Wall time depends on catalogue size,
-selected tests and runner availability; timing evidence belongs in the PR, not a runtime promise.
-
-Do not run a second full catalogue locally. Fix survivors or record reviewed equivalence in the
-allowlist. Resolve `NO_TESTS` at the owning test interface or remove verified dead code; never
-allowlist it.
-Focused local tests or mutations can prove the sensitivity of a specific assertion; they do not
-replace required PR mutation CI. Unit tests, acceptance self-tests, fixture-ratchet checks and
-hooks remain required.
-
-CI's unit and harness jobs use ordinary worker/subprocess coverage from the tracked configurations;
-the prepared fixture keeps its report and ratchet without mutation-only coverage. These producers
-run no mutation probe, collect no per-test mutation contexts and export no mutation fragments.
-The reusable mutation workflow computes its own sharded baselines; it does not consume ordinary
-CI coverage. The command still accepts manually produced fragments through `--coverage-dir`
-for diagnostics.
-A missing, incomplete, malformed or mismatched import fails as `INFRA`, even for an empty
-catalogue; it never silently reruns a baseline.
-A fixture execution must exit zero to export a baseline, even if its ratchet expects failures.
-Collection/setup/teardown attribution retains the existing conservative selection rules.
-Fixture self-tests generate crafted documents and render register views during the owning
-test call, not at module import. Their direct document-contract checks catch wrong scenario
-keys before server execution; unrelated self-tests must not acquire collection-time ownership
-of every crafted scenario. This changes neither mutation classification nor timeout policy.
-A gate-level `INFRA` record (exit 2) names the exception `type` and, when it has one, its `filename`;
-the traceback goes to stderr.
-
-For a focused local sensitivity run (for example with `--paths`), the command without
-`--coverage-dir` computes clean unit, harness self-test and prepared-fixture baselines itself
-on four xdist workers. The monitor reuses the existing unit 4/selftest 8/fixture 1 partitions,
-each on a separate runner with four xdist workers and a 30-minute job guard. Only successful
-shards export the existing same-tree fragments; the consumer downloads only this run's set.
-Failed/missing producer or download evidence refuses before mutation, never recomputing a
-whole-suite fallback. Individual mutant test runs remain serial. Any local baseline failure names its
-domain and fails the run. The shard summary's `baseline_domains` records freshly computed
-domain outcomes and seconds; imported runs leave
-that list empty; the monitor's separate baseline jobs retain counts and timings in their logs.
-Do not use the unselected local command to launch a second full catalogue.
-The baseline's live parallel data files share its `COVERAGE_FILE` prefix, so a test that starts a
-nested coverage-enabled pytest session gives that session its own data file.
+The legacy local `pdm run mutation-gate` and its saved reports remain available pending #907;
+they do not produce an advisory result or a required CI result. See the [module contract
+checks](docs/mutation-contracts.md) for independently verified behavior. Do not start a duplicate
+full campaign locally.
 
 **Allowlist preflight.** `pdm run mutation-gate --base <B> --head <B>` (the same commit twice)
 validates `scripts/validation/mutation-allowlist.yaml` against the working tree with the gate's own
@@ -178,6 +108,7 @@ entry still matches exactly one current candidate; exit 2 with an `INFRA` record
 stale, duplicate or ambiguous entry. It is a recommended diagnostic when a change touches an
 allowlisted function, the allowlist itself, or the gate's candidate generation. Its `EMPTY`
 comes from an artificial empty diff and checks only allowlist freshness; it is not a monitor result.
+Only the legacy native runner reads this allowlist; stock Mutmut and required CI do not use it.
 The preflight does not show that any mutant is equivalent. For a failing entry: re-key it only when
 the same intended mutation is still equivalent after the source change; remove it, with review, when
 the site is gone or the exemption is obsolete; when behaviour changed, the old reason cannot move to a
@@ -415,6 +346,28 @@ Known bytes remain known after failure; unresolved receipts retain capacity and 
 completion. Private descriptors, ledger files and raw synthetic evidence are separate from
 these sanitized summaries. This API activates no production transport or furnished caller.
 
+## Tooling beyond the server
+
+The repository holds the server (`src/`), acceptance suite (`acceptance/`), documentation site,
+and validation companion with benchmark/evaluation tooling. `scripts/` supports their operation
+and CI. This inventory records why each family is retained, not an invitation to build new tools.
+
+| Family | Scripts | Entry point | Depended on by |
+|---|---|---|---|
+| Gates | `validation/check_complexity.py`, `validation/check_test_quality.py`, `dependency_age.py`, `dependency_lock.py` | pre-commit hooks; the `audit` job; `pdm run lock` | every commit, the CI `quality` job; every committed dependency lock; reviewed dependency refreshes |
+| Acceptance in CI | `acceptance_http.py`, `permissions_fixture.py`, `upstream_requirements.py`, `ssis_contracts.py` | `pdm run acceptance-http`; the `acceptance` job's environment; a pre-commit hook; `pdm run python -m scripts.ssis_contracts` | the `acceptance` and `acceptance-http` jobs, weekly `Acceptance (live)` Shared SI contracts, `docs/upstream/` |
+| Server container | `container_lock.py`, `container_smoke.py`, `image_scan.py`, `image_publish.py`, `Dockerfile` | the CI `image` job, the Release workflow | the published image |
+| Release notes | `release_notes.py`, `release_ci.py` | the `release.yml` prepare step; `release-notes-preview.yml`; the manual `recover` command; the `publish release` job | every release body, every draft release and its final publication |
+| Documentation site | `docs_site.py`, `docs_links.py`, `docs_stories.py`, `site_assets.py`, `static_server.py`, `companion_context.py`, `companion_lock.py`, `container/Docs.Dockerfile` | `pdm run docs-build`; the `documentation` and `companions` jobs | the hosted site |
+| Validation companion | `portal*.py`, `operator_*.py`, `evidence_*.py`, `companion_entry.py`, `companion_relay.py`, `companion_smoke.py`, `container/Admin.Dockerfile`, `container/compose.local.yaml` | `pdm run portal`, `pdm run operator-worker`; the `companions` job | `docs/local-validation.md`, `docs/companion-containers.md` |
+| Benchmarks and evaluation | `benchmark*.py`, `http_measurement.py`, `assisted_evaluation.py`, `assisted_scoring.py` | `pdm run benchmark-http`; the companion's workers | `docs/benchmark.md`, `docs/assisted-evaluation.md` |
+| Shared process helpers | `processes.py` | imported by the acceptance, container, companion, operator and benchmark scripts | every script that owns or waits for a process |
+| Shared formats, vocabularies, lock lines and files | `formats.py`, `vocabulary.py`, `requirements_lock.py`, `operator_files.py` | imported by the evidence, portal, docs, operator, benchmark and lock scripts | every script that checks a hash, job id or release tag, every run and job stop reason and state, both requirement locks, and every atomic JSON write |
+| Test wheel builds | `exact_tree_wheel.py` | imported by the identity wheel smoke tests | `tests/test_traffic_identity_cli.py`, `acceptance/selftests/test_traffic_identity_cli.py` (a wheel of the exact working tree, uncommitted edits included) |
+| README badges | `coverage_badges.py` | the CI `coverage-badges` job | the README |
+| Test reports | `junit_summary.py` | CI unit and self-test report steps | per-run summaries and JUnit artifacts |
+| Workflow setup | `github_setup.py` | `pdm run github-setup` | repository maintainers; the live workflow's credential inventory |
+
 ## Test levels
 
 The [behavioural story catalogue](docs/behavioural-tests.md) documents every MCP acceptance
@@ -494,12 +447,16 @@ Other CI gates are unchanged.
 
 ### Mutation gate
 
+This describes the legacy local `pdm run mutation-gate` command and its saved reports. For the
+current workflow and artifact contract, see [Mutation advisory](#mutation-advisory).
+
 A single selected owning call that passed the baseline is `KILLED` when it fails,
 with `kind: assertion` or `kind: error`. Multiple unittest subtest reports become one owning
 call record; mixed assertion and error subtest failures are `KILLED` with `kind: error`.
 A collection exception whose traceback reaches the mutated file is a `kind: import`
-kill after a clean baseline, including pytest's exit 4 when precise node selection cannot
-collect that node because of the mutated import. When the owners span several files, pytest
+kill after a clean baseline, including pytest's exit 1 for whole-module selection and exit 4
+when precise node selection cannot collect that node because of the mutated import. When the
+owners span several files, pytest
 `-x` then stops collecting and reports that stop as a further failed collection of the session;
 the probe marks only that exception (`Session.Failed` carrying the session's own stop reason,
 read in `pytest_make_collect_report` before pytest discards `report.call`), and the kill keeps
@@ -517,16 +474,22 @@ and decorators need not repeat imports. With no identifiable call owner, the who
 Only a parameter-default site with no coverage on its own span falls back to the owning
 function's body lines, including positional and keyword-only defaults of named functions,
 async functions and methods. Directly covered defaults and ordinary sites keep their existing
-selection. A default with no body coverage still has no selected owner; this does not exempt
-`NO_TESTS` or change verdict policy.
+coverage selection. In addition, a site outside function or lambda bodies selects whole test
+modules that directly import its source module, across all three domains. This retains schema,
+constant and decorator consumers whose imports have no call context, including parametrized
+and inherited tests. Absolute imports name production modules; relative imports stay in the
+separate test packages. Transitive and dynamic imports are not followed. Sites inside function
+bodies retain their precise coverage selection. A default
+with neither body coverage nor direct importers still has no selected owner; this does not
+exempt `NO_TESTS` or change verdict policy.
 Unrecognized contexts fail mapping. Each result names its `fallback_domains`; shard
 summaries count fallback mutants overall and per domain, alongside outcomes and kill kinds.
 For production-only selection, domains run in unit, self-test, then fixture order.
 A domain result of `NO_TESTS` is skipped so
 later selected domains can provide evidence; a kill or infrastructure/timeout result still
 terminates measurement, and survivors are retained while later domains run. The fixture domain
-runs the tests the selection rules above choose; a fixture domain with no baseline context on the
-mutated lines is not run. A selected fixture run confirms only when it returns `KILLED` or
+runs the tests the selection rules above choose; a fixture domain with neither selected baseline
+contexts nor direct importers is not run. A selected fixture run confirms only when it returns `KILLED` or
 `SURVIVED`. `confirmation: unreached` means no valid fixture confirmation was established: either
 the fixture domain was not run, or it returned `NO_TESTS`, `TIMEOUT` or `INFRA`. An overall
 `NO_TESTS` means no selected domain established an owner; it fails the gate and cannot be
@@ -607,12 +570,7 @@ Missing results receive explicit `INFRA` rows; corrupt JSON remains byte-for-byt
 original file, with its synthesized row in `result-N.infra.json`. Corruption fails the command
 even after scheduler exit zero; file permission failures remain diagnostic. An incomplete row
 never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
-Each mutation shard uploads its JSON lines and any scheduler directory on success or failure as
-`mutation-results-<head-sha>-<zero-based-shard-index>` for 30 days. Use these artifacts to diagnose specific failures; they do
-not contain every runner phase. Its successful baseline fragments are separate one-day
-`mutation-coverage-<domain>-<shard>` artifacts, consumed only within that monitor run. The resolved
-`mutation-catalogue-<head-sha>` and aggregate `mutation-test-report-<head-sha>` artifacts last
-30 days. True `EMPTY` work creates no scheduler directory or baseline fragments.
+True `EMPTY` work creates no scheduler directory or baseline fragments.
 `--catalogue-only` prints candidate counts and, when tests changed, their count and
 `coverage_required` on stdout as `CATALOGUE` (or `EMPTY` for no candidates and no changed tests).
 It executes no baseline or mutant; `--coverage-dir` resolves changed-test sites from the supplied
@@ -629,8 +587,8 @@ Each partition retains JUnit evidence and one-day coverage data. The `unit-cover
 requires all four files, combines them, enforces 95% floors over the core-and-scripts measurement
 and separately over `src/nci_sip_mcp` plus `src/ncit_index`, and reports the above-98% aim over
 the combined measurement; individual partitions do not enforce a partial coverage floor. Local
-`pdm run test` checks the complete core-and-scripts suite. The mutation gate's local unit baseline
-also covers the complete suite, unsharded, on four xdist workers.
+`pdm run test` checks the complete core-and-scripts suite. The legacy local mutation command's
+unit baseline also covers the complete suite, unsharded, on four xdist workers.
 
 CI exports separate JSON coverage reports for the combined unit suite and the combined harness
 self-tests. The harness keeps eight sorted round-robin shards, each using its runner's available
@@ -708,10 +666,10 @@ their recorded counts in the same commit.
 
 ## The gates
 
-The commit hook runs every gate except the last three on the files of a commit, and CI runs the
-same hooks on all files. The push hook runs the whole suite before commits leave the checkout.
-The tests also run in CI and with `pdm run test`. A gate that fails is fixed, not skipped
-(`--no-verify` and `SKIP=` are not used).
+The commit hook runs file and project gates, and CI runs the same hooks on all files. Run focused
+tests for the change before pushing and follow the local gates in [AGENTS.md](AGENTS.md#how-work-is-done).
+PR CI is the comprehensive test gate. Give any extra full-suite run a distinct verification context
+or a specific regression reason. Fix a failing gate; never use `--no-verify` or `SKIP=` to skip it.
 
 Quality, test and dependency-audit jobs run independently for faster feedback. Within the
 quality job, pre-commit runs its hooks sequentially. Each gate must pass before merge; scheduling does not weaken
@@ -734,26 +692,26 @@ pytest's original report. Local report files live under ignored `tmp/` directori
 | PDM bootstrap requirements | `container/pdm-bootstrap-requirements.txt` holds the four pinned PDM roots and their closure with wheel hashes, apart from `pdm.lock`; its header gives the refresh recipe, and the five-day age check covers it. Keep PDM, hishel, unearth and virtualenv as a compatible HTTP/cache stack; exercise real install, lock check and export when advancing it (#547) |
 | Pin consistency | Tests read mutable versions, action SHAs and image digests from their owning manifests, validate their full form and compare consumers. Non-pin workflow expectations remain exact independent values. The Trivy image reference lives in `container/trivy-image.txt`; each standalone Dockerfile retains its own Amazon Linux base reference, checked for equality. |
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. |
-| Tests and coverage | The suite passes before each push and in CI; CI fails below the coverage minimum of standard 3 and warns when the aim is missed |
+| Tests and coverage | PR CI runs the full core-and-scripts suite and acceptance self-tests, fails below the coverage minimum of standard 3, and warns when the aim is missed |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
-| Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes a finding from an execution error. CI reports verified findings without failing its documentation-audit job; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job enforces findings on main and dependency-changing PRs, and warns on unrelated PRs. Npm findings gate Pages, not server releases |
-| Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their JSON reports and actual exit codes determine findings versus errors; findings enforce on main and dependency-changing PRs, warn on unrelated PRs. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown; `pdm run lock` remains the Python lock command. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
+| Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes findings from execution errors. The documentation-audit job reports verified findings; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job uses the change scope below. Npm findings gate Pages, not server releases |
+| Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown; `pdm run lock` remains the Python lock command. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
 
 ### Advisory findings and publication
 
 ```text
-A PR changed paths → dependency flag → existing selected audits → validated reports → checks
-B main Audit's pip-audit job → newest-run/latest-attempt guard → release preparation
-C built image → existing scan → High/Critical enforcement → image publication eligibility
+A producing change set → dependency flag → CI image and Audit enforcement
+B main Audit's clean Python verdict → newest-run/latest-attempt guard → release preparation
+C exact-main server scan clean → release preparation → rebuilt Release image scan → publication
 D same-run npm verdict none → fresh-main check → Pages deployment
 L Local run PR setup → Audit owns npm verdict; main/manual/scheduled setup → documented npm audit
 ```
 
-At A–D, **a finding blocks the publication of the artifact that contains it, and blocks a PR
-only if that PR changes dependency-bearing paths**. At A, unrelated PR findings produce warning
-annotations and job summaries saying publishing is blocked; execution errors still fail. Image
-selection and required-check names stay unchanged. Workflow and Action-definition edits do not
-count as dependency paths.
+At A–D, **a finding blocks publication of the artifact that contains it**. CI image scans and
+Audit enforce findings when the producing change set touches dependency-bearing paths; otherwise
+verified findings produce warning annotations and summaries. The maintainer records new findings
+in the release-blocker issue. Execution errors still fail. Image selection and required-check
+names stay unchanged. Workflow and Action-definition edits do not count as dependency paths.
 
 At A, `scripts/ci_images.py` matches these families, including both endpoints of a rename:
 
@@ -764,21 +722,25 @@ At A, `scripts/ci_images.py` matches these families, including both endpoints of
 | npm | `docs/site-assets/package.json`, `docs/site-assets/package-lock.json` |
 | Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
 
-At A, unavailable or incomplete Git evidence fails the selection check; an empty, valid change
-set is distinct from unavailable evidence. Selection failure still runs both Audit jobs, enforcing
-through the empty selection output rather than skipping a required context.
+At A, the selector uses the PR merge-base diff, the complete main-push before/head diff, or the
+scheduled Audit's first-parent diff for the checked-out main commit. Manual dispatch still enforces.
+Unavailable or incomplete Git evidence fails selection; an empty, valid change set is distinct.
+Selection failure still runs both Audit jobs with enforcement, preserving the required contexts.
 `scripts/advisory_gate.py` validates Python/npm report inventories and producer exit codes.
 `scripts/image_scan.py` retains the zero High/Critical rule,
 including unfixable findings. Missing, skipped or malformed evidence is not a finding or a clean
 audit. Python reports are retained as `python-audit-evidence`; npm JSON is in its producer log.
 
-At B, `scripts/release_ci.py --audit` requires the exact-name Python job of the newest Audit run
-for the checked-out main SHA, using that run's latest attempt. An older success cannot hide a
-newer failure. Missing, unfinished or unsuccessful evidence refuses preparation: wait for a
-successful Audit, then run `gh workflow run release.yml`. Automatic, manual and image-retry paths
-share this guard before release tooling. It uses the preparation job's existing read permission.
-At C, main and release-image scans remain enforcing. At D, npm remains Pages-only; npm failure
-of the overall Audit workflow does not override a successful Python job at B.
+At B, `scripts/release_ci.py --audit` requires a successful Python job and its explicit clean
+verdict for both Python reports. It verifies the newest Audit run for the checked-out main SHA and
+uses that run's latest attempt; an older success cannot hide a newer failure or warning. Missing,
+unfinished, failed or warning-only evidence refuses preparation: wait for a clean Python audit,
+then run `gh workflow run release.yml`. Automatic, manual and image-retry paths share this guard
+before release tooling, using the existing read permission. At C, automatic and manual Release
+also require the newest exact-main CI run to succeed and its latest attempt to record a clean
+server image verdict before preparation. A warning-only scan with findings cannot start tagging.
+The rebuilt Release image still enforces zero High/Critical before publishing. At D, npm remains
+Pages-only; npm failure of the overall Audit workflow does not override a clean Python verdict at B.
 
 At A, the branch-dispatched `advisory-policy` twin uses real Git change sets and fixed reports
 for finding/clean/error × dependency-changing/unrelated cases. It has read-only authority,
@@ -817,11 +779,10 @@ The owner approves changes to required contexts or repository rulesets separatel
 | `CodeQL` | GitHub default setup (integration 57789) |
 | `pip-audit` | Audit |
 
-`required` waits for its declared test, build, coverage and mutation producers and rejects failure,
-cancellation, missing or unknown results, including an absent `mutation` dependency.
+`required` waits for its declared test, build and coverage producers and rejects failures,
+cancellations and unrecognized results. The separate Mutation advisory workflow is not an input.
 Only `image`, `companions` and `coverage-badges` may skip under their declared conditions on any
-event. `mutation` may skip only for a `push` to `refs/heads/main`, identified by GitHub's
-`GITHUB_EVENT_NAME` and `GITHUB_REF`; PR and branch-dispatch mutation must succeed.
+event.
 Dependencies of conditional jobs are also gate inputs, so a failed producer still fails the gate.
 Branch-dispatched scheduling/policy twins remain separate verification checks, not publishing
 inputs. Local run and Local installer remain unrequired because their PR triggers are
@@ -846,6 +807,22 @@ the owner's accepted single-maintainer limitation, not independent review
 ([decision](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7288842494)); reassess
 before a production transition or when eligible independent staffing becomes available.
 
+A separate default-branch ruleset, `copilot advisory review` (`29408259`), adds GitHub's Copilot code
+review as an advisory layer ([decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7656314889)).
+Read-only readback on 13 December 2026 (`gh api repos/CBIIT/nci-sip-mcp/rulesets/29408259`
+and `gh api repos/CBIIT/nci-sip-mcp/rules/branches/main`) reports one `copilot_code_review` rule
+with `review_on_push: true` and `review_draft_pull_requests: false`. Copilot reviews a PR when
+it opens ready or first leaves draft, and again on each new push, including pushes that bring
+the branch up to date. Each review uses AI credits; its agentic context gathering uses
+GitHub-hosted Actions minutes when available. The rule adds no required check, and the main
+ruleset still requires zero approving reviews. GitHub counts Copilot reviews toward required
+approvals only when Copilot approvals are enabled in repository, organization and enterprise
+settings; those settings have not been read back here, and
+[#956](https://github.com/CBIIT/nci-sip-mcp/issues/956) owns the project decision on counting them. A
+Copilot approval is never project clearance. Its comments are review threads, so the
+thread-resolution rule holds the merge until each is dispositioned and resolved. Per-PR
+evidence goes to #956.
+
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint
 `2026-12-04T19:36:14Z`. The owner decided **keep** on 4 December
@@ -862,9 +839,9 @@ or Dependabot PRs analyzed by default setup; secret merge protection does not co
 secrets and requires scanning to finish
 ([settings receipt and limits](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7289194889)).
 Readback establishes configuration, not an end-to-end blocked-merge experiment. A resolved
-thread is not approval or permission to ignore an open Code Quality remark. The
-[6–13 December delivery trial](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7450043617)
-determines who merges each lane; strict checks still require the branch to be current.
+thread is not approval or permission to ignore an open Code Quality remark.
+[Delivery and clearance](AGENTS.md#how-work-is-done) govern merging; strict checks still
+require the branch to be current.
 
 ### Public documentation site
 
@@ -902,11 +879,6 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
-| `mutation-monitor/catalogue` | ci/mutation calls the same read-only preflight on pull requests and branch dispatches; only zero production mutants and zero changed tests skip execution. |
-| `mutation-monitor/baseline` | ci/mutation runs the same 4 unit, 8 self-test and 1 fixture baseline shards before merge, importing only complete same-run evidence. |
-| `mutation-monitor/resolved` | ci/mutation resolves the same catalogue from all 13 same-run baseline fragments before merge, without recomputing coverage. |
-| `mutation-monitor/mutation` | ci/mutation runs the same 32 fail-independent mutant shards before merge; standalone main and scheduled runs remain monitoring twins. |
-| `mutation-monitor/verdict` | ci/mutation requires the same per-test report and fail-closed producer verdict before merge; tests-only zero resolved mutants never certify EMPTY. |
 | `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
@@ -929,10 +901,12 @@ it creates missing
 names with `NCI_SIP_CONFIGURE_ME`, never overwrites an existing name, and never reads secret values.
 The live workflow treats the placeholder as absent and lists absent names in its summary.
 Existing names may still contain dummy values: setup cannot inspect them. Unreferenced existing
-secrets are not deleted or changed. The caDSR credential is no longer a workflow input; it
-has been issued for staging only; its protected access remains unverified
-([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383)). The 2 December collaborator results
-do not identify that credential ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
+secrets are not deleted or changed. The caDSR credential is issued for staging only and is no
+longer a workflow input. On 10 December 2026, the reactivated credential worked over the NIH VPN
+for MCP CDE Match (three matches) and a direct v1 context-names GET (54 names)
+([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). The 2 December
+collaborator results do not identify that credential
+([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
 Setup can create a placeholder only when a currently referenced secret name is missing.
 
 | Secret | Purpose | Workflow |
@@ -950,8 +924,8 @@ no environments. Never put a credential in command arguments or shell history.
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
 [AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow, from the issue plan
-through the local gates, CI and review. The owner records clearance in the PR and names the head
-commit; a subsequent push requires fresh clearance after the workflows pass on that head.
+through the local gates, CI and five-area agent review. The owner records clearance in the PR and
+names the head commit; a subsequent push requires fresh clearance after the workflows pass on that head.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
 body. The title must be a

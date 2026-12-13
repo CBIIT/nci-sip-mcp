@@ -12,18 +12,15 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.portal_http import create_server
+from scripts.portal_jobs import JobController
 from scripts.portal_store import EvidenceStore
 
 from test_portal_store import run_bundle
 
 
-class PortalHTTPTest(unittest.TestCase):
-    def setUp(self):
-        self.directory = TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = EvidenceStore(Path(self.directory.name) / "results.sqlite")
-        self.store.import_bundle(run_bundle())
-        self.server = create_server(self.store, port=0)
+class PortalHTTPFixture(unittest.TestCase):
+    def start_server(self, server):
+        self.server = server
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.close)
@@ -40,6 +37,15 @@ class PortalHTTPTest(unittest.TestCase):
         response = connection.getresponse()
         body = response.read()
         return response.status, dict(response.getheaders()), body if raw else body.decode()
+
+
+class PortalHTTPTest(PortalHTTPFixture):
+    def setUp(self):
+        self.directory = TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store = EvidenceStore(Path(self.directory.name) / "results.sqlite")
+        self.store.import_bundle(run_bundle())
+        self.start_server(create_server(self.store, port=0))
 
     def test_every_response_carries_the_exact_content_security_policy(self):
         _, headers, _ = self.request("/")
@@ -221,3 +227,33 @@ class PortalHTTPTest(unittest.TestCase):
         self.assertIn("No report was produced", body)
         self.assertIn("2 of 2 cases", body)
         self.assertIn("unknown", body)
+
+
+class PortalJobNavigationHTTPTest(PortalHTTPFixture):
+    def test_job_page_links_recorded_results_only_after_validated_evidence_exists(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        store = EvidenceStore(root / "results.sqlite")
+        jobs = JobController(
+            root / "jobs",
+            execute=lambda *_: {"state": "completed", "exit_code": 0, "reason": None},
+            commit=lambda: "a" * 40,
+        )
+        self.addCleanup(jobs.close)
+        self.start_server(create_server(store, port=0, jobs=jobs))
+
+        run_id = "1" * 32
+        jobs.submit(run_id, "acceptance-http-fixture")
+        path = f"/jobs/{run_id}"
+        href = f'href="/runs/{run_id}"'
+        status, _, page = self.request(path)
+        self.assertEqual(status, 200)
+        self.assertNotIn(href, page)
+        self.assertNotIn("View recorded results", page)
+
+        store.import_bundle(run_bundle(run_id=run_id))
+
+        status, _, page = self.request(path)
+        self.assertEqual(status, 200)
+        self.assertIn(f"{href}>View recorded results</a>", page)

@@ -212,6 +212,28 @@ class ContainerGateTest(unittest.TestCase):
                 if status:
                     self.assertIn(f"{severity} example package", process.stdout)
 
+    def test_scan_command_distinguishes_warning_findings_from_a_clean_verdict(self):
+        fixtures = Path(__file__).parent / "fixtures/advisories"
+        for case in ("found", "none"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "outputs"
+                process = subprocess.run(  # noqa: S603 - fixed scanner and local reports
+                    [
+                        sys.executable,
+                        image_scan.__file__,
+                        str(fixtures / f"image-{case}.json"),
+                        "--enforce",
+                        "false",
+                        "--output-advisories",
+                    ],
+                    env=os.environ | {"GITHUB_OUTPUT": str(output)},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(process.returncode, 0, process.stderr)
+                self.assertEqual(output.read_text(), f"advisories={case}\n")
+
     def test_rendered_lock_pins_the_versions_pdm_locks(self):
         rendered = container_lock.LOCK.read_text()
         self.assertIn(f"\nmcp=={locked_version('mcp')} \\\n", rendered)
@@ -341,6 +363,10 @@ class BaseImageTest(unittest.TestCase):
 
     def test_published_base_stages_upgrade_install_and_clean_in_one_layer(self):
         root = Path(__file__).resolve().parents[1]
+        pin = (root / "container/expat-minimum.txt").read_text()
+        expat = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.amzn2023\.[0-9]+\.[0-9]+)\n", pin)
+        self.assertIsNotNone(expat, "Expected one full Amazon Linux expat version in the pin file")
+        minimum = expat[1]
         for name, packages in (
             ("Dockerfile", "python3.14 libgomp"),
             ("container/Admin.Dockerfile", "python3.14 libgomp"),
@@ -359,6 +385,7 @@ class BaseImageTest(unittest.TestCase):
                     else [
                         (
                             f"RUN dnf -y upgrade --refresh && dnf -y install {packages} "
+                            f"'(expat >= {minimum})' "
                             "&& dnf clean all"
                         )
                     ]

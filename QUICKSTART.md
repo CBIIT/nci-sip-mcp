@@ -61,17 +61,17 @@ See the [upstream gap](docs/upstream/cadsr.md#cadsr-match-parameters).
 lists-of-values APIs, which need a credential accepted by the configured endpoint. The credential
 issued to this project is for caDSR staging: pair it only with
 `NCI_SIP_CADSR_BASE_URL=https://cadsrapi-stage.cancer.gov/rad`, the NIH VPN and
-`NCI_SIP_CADSR_CREDENTIAL`, never with production. A production request without a production
-credential is refused with 401, which says nothing about whether the feature exists there. The
-tools stay listed, and the server never falls back from staging to production. **Protected
-access with the staging credential: last recorded 401 on 2026-12-05
-([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7432534180), direct HTTP, not an MCP acceptance run); the cause is not inferred, and
-restored access is not yet verified.** This status changes only from verification results. On 25 November 2026 a collaborator's MCP run (unified stdio client; [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142)) recorded returned staging CDE Match matches for three observations, `MAP-07.match`, `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching operation succeeds. Whether that run held a credential, and which, is unknown, so it does not show that the earlier credential was restored, explain the 401s, or establish lists-of-values, contexts or AI Engine access. The unrelated-input CDE Match case still returns a malformed-match error (#639). The credential stays staging-only; this changes no access permission.
+`NCI_SIP_CADSR_CREDENTIAL`, never with production. The tools stay listed, and the server never
+falls back from staging to production. The
+[10 December 2026 spot checks](docs/functional-status.md#functional-status) verified CDE Match and
+the staging v1 context-names endpoint with the reactivated credential. `list_contexts` uses
+`/NCILovAPI/1.0/api/v1/context_names` on staging and keeps the legacy path for production.
+Production protected access and the date of its path change remain unverified.
 
 On 2 December 2026 a collaborator's MCP run recorded five staging CDE Match, five vmMatch
 and two Form API OK observations; its server version and credential identity are unknown,
 and no lists-of-values call is recorded ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
-Those results do not verify this project's credential or replace the separate 401 observations.
+Those observations are separate from the 10 December checks of this project's credential.
 
 Use [offline fixture validation](CONTRIBUTING.md#complete-fixture-ratchet) for automated runs.
 The [local guide](docs/local-guide.md#server) describes the installer lifecycle; its default
@@ -263,6 +263,7 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_TRANSPORT` | `stdio` | Serve over stdio or streamable-http; `serve --transport` overrides this setting |
 | `NCI_SIP_HTTP_HOST` | `127.0.0.1` | HTTP bind address; binding all interfaces does not relax the Host allow-list |
 | `NCI_SIP_HTTP_PORT` | `8000` | HTTP port, 1–65535; MCP endpoint is /mcp |
+| `NCI_SIP_HTTP_FD` | unset | Project-specific inherited TCP listener descriptor for a local HTTP launcher; see [listener handover](#local-listener-handover) |
 | `NCI_SIP_HTTP_SESSIONS` | `stateful` | stateful retains handshake-era sessions' implicit releases and needs process affinity; stateless and sessionless 2026-07-28 HTTP resolve per call without affinity |
 | `NCI_SIP_HTTP_AUTH_MODE` | `trusted-local` | The container image presets `required`, refusing HTTP startup without a complete approved integration; cannot serve stdio. Trusted local image use requires an explicit `trusted-local` opt-out and loopback-only publishing; see [container operation](docs/container.md) |
 | `NCI_SIP_HTTP_AUTH_FACTORY` | unset | In required mode, an installed `module:factory` returning SDK authentication and caller policy; see [governed HTTP](docs/governed-http.md) |
@@ -314,6 +315,25 @@ An item read from those endpoints in this call reports `servedBy: fixture` in fi
 and `servedBy: live` otherwise, even when live mode addresses a local stub. The configured
 mode determines the label, not the hostname. NCIt index items and lookup's index fallback
 remain `servedBy: index`; source, URL, upstream origin, release and retrieval time are unchanged.
+
+### Local listener handover
+
+A local launcher on macOS or Linux may bind and listen once, retain that socket across server
+restarts, and pass its descriptor to each child using `pass_fds`. Set `NCI_SIP_HTTP_FD` to the
+inherited descriptor number and set `NCI_SIP_HTTP_HOST` and `NCI_SIP_HTTP_PORT` to its bound
+address. The child serves that listener and closes its copy when serving ends; the launcher
+keeps its copy until final shutdown. The setting applies to HTTP serving only; a CLI transport
+override is applied before checking that restriction. Other CLI commands do not take the socket.
+
+This is a project-specific interface, not the systemd or launchd activation protocol, and it
+does not pass descriptors into Docker containers. The launcher is trusted: the server cannot
+prove where a descriptor came from. Before serving any request, it rejects malformed or negative
+descriptor numbers, closed descriptors, non-sockets, non-TCP or non-IPv4/IPv6 sockets, sockets
+that are not already listening, and listeners whose bound address differs from the configured
+host and port. Hostnames are resolved in the listener's address family; the bound address must
+match a resolved address exactly, including the port. Host, Origin and authentication controls
+still apply. Takeover marks the descriptor non-inheritable so later child programs do not
+inherit it. Unset the variable for normal host/port binding.
 
 ## Limits and reasons
 
