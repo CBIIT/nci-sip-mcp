@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 import yaml
 from http_receiver import PRODUCT_USER_AGENT, WireReceiver
+from recorder_evidence import observe_recorder
 
 from nci_sip_acceptance import environments, record, request_catalogue
 from nci_sip_acceptance.fixture_server import FixtureServer, load_fixtures
@@ -1341,24 +1342,20 @@ def test_empty_or_non_json_typed_capture_keeps_the_actual_body_and_raw_bytes(
 def test_invalid_utf8_capture_is_refused_without_printing_its_bytes_or_publishing(
     tmp_path, monkeypatch, capsys
 ):
+    report = observe_recorder(monkeypatch)
     with WireReceiver([reply(release()), reply(b"\xffprivate-invalid-body")]) as receiver:
         root = tmp_path / "fixtures"
         root.mkdir()
         policy = inputs(root, receiver.origin)
         before = saved(root)
-        assert (
-            invoke(
-                monkeypatch,
-                root,
-                policy,
-                "--surface",
-                "evs",
-                "--request",
-                "recorded/evs/selected.json",
-            )
-            == REFUSED_EXIT
+        status = invoke(
+            monkeypatch, root, policy, "--surface", "evs", "--request", "recorded/evs/selected.json"
         )
-        assert capsys.readouterr().err == "Recording failed: recording I/O or decoding failed.\n"
+        stderr = capsys.readouterr().err
+        assert status == REFUSED_EXIT, report(receiver, stderr)
+        # Compare exactly, but do not let assert rewriting print unapproved stderr.
+        expected_stderr = stderr == "Recording failed: recording I/O or decoding failed.\n"
+        assert expected_stderr, report(receiver, stderr)
         assert saved(root) == before
         assert [request[1] for request in receiver.requests] == [PIN_QUERY, "/selected"]
 
@@ -2123,6 +2120,7 @@ def test_non_ncit_item_versions_and_discovery_listing_versions_are_not_content_p
 def test_relation_samples_preserve_non_code_rows_without_sorting_or_replacing_them(
     tmp_path, monkeypatch, capsys, relation
 ):
+    report = observe_recorder(monkeypatch)
     projected = {"code": "C1", "name": "fresh", "children": relation}
     with WireReceiver([reply(release()), reply(projected), reply(relation)]) as receiver:
         root = tmp_path / "fixtures"
@@ -2133,18 +2131,16 @@ def test_relation_samples_preserve_non_code_rows_without_sorting_or_replacing_th
         section["evs"]["concepts"]["include"]["minimal"] = ["children"]
         section["record"]["samples"] = ["/api/v1/concept/ncit_26.09d/C1/children"]
         manifest.write_text(yaml.safe_dump(section))
-        assert (
-            invoke(
-                monkeypatch,
-                root,
-                policy,
-                "--surface",
-                "evs",
-                "--request",
-                "recorded/evs/concepts/C1.json",
-            )
-            == 0
-        ), capsys.readouterr().err
+        status = invoke(
+            monkeypatch,
+            root,
+            policy,
+            "--surface",
+            "evs",
+            "--request",
+            "recorded/evs/concepts/C1.json",
+        )
+        assert status == 0, report(receiver, capsys.readouterr().err)
         assert (
             json.loads((root / "recorded/evs/concepts/C1.json").read_bytes())["response"]["body"]
             == projected
