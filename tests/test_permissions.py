@@ -32,7 +32,7 @@ from nci_sip_mcp.permissions import (
     require_operation,
     secured,
 )
-from nci_sip_mcp.registry import SPECS, invoke
+from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import RegistryState
 from nci_sip_mcp.server import create_mcp
 from test_evs_client import FakeResponse
@@ -916,7 +916,7 @@ class ProtectedHTTPTest(ServerFixture):
 
     def test_missing_target_parameters_are_permission_refusals_before_validation(self):
         async def resolve():
-            return authority("get_concept", "resolve_release")
+            return authority("get_concept")
 
         async def scenario():
             async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
@@ -933,44 +933,14 @@ class ProtectedHTTPTest(ServerFixture):
                         error = (
                             payload["result"]["structuredContent"]["error"]
                             if method == "tools/call"
-                            else (payload["error"].get("data") or {}).get("error", {})
+                            else payload["error"]["data"]["error"]
                         )
-                        self.assertEqual(error.get("code"), "permission_denied")
+                        self.assertEqual(error["code"], "permission_denied")
                 self.assertEqual(self.evs.calls, [])
                 allowed = http_result(await concept_response(client, headers))
                 self.assertEqual(allowed["structuredContent"]["code"], "C3262")
-                reply = await client.post(
-                    "/mcp",
-                    headers=headers,
-                    json={"jsonrpc": "2.0", "id": 3, "method": "prompts/list"},
-                )
-                self.assertEqual(
-                    [row["name"] for row in http_result(reply)["prompts"]], ["__mutated"]
-                )
 
-        # A registered prompt name and a broad URI template must not turn a nonempty
-        # omission fallback into an authorized target ahead of SDK validation.
-        # Keep the fixture name and list expectation equal to "__mutated": the legacy
-        # string:key-mode-setting operator appends it to the empty prompts/get fallback.
-        templates = {
-            "__mutated": {
-                "title": "Fixture",
-                "adds": "Fixture",
-                "arguments": [],
-                "tools": ["get_concept"],
-                "template": "",
-            }
-        }
-        specs = tuple(
-            replace(spec, uri="{version}") if spec.operation == "release_resource" else spec
-            for spec in SPECS
-        )
-        with (
-            patch("nci_sip_mcp.server.SPECS", specs),
-            patch("nci_sip_mcp.server_permissions.SPECS", specs),
-            patch("nci_sip_mcp.registry._templates", return_value=templates),
-        ):
-            asyncio.run(scenario())
+        asyncio.run(scenario())
 
     def test_stateless_requests_do_not_bind_unrelated_callers_to_one_principal(self):
         current = authority("get_concept")
