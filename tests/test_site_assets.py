@@ -56,6 +56,30 @@ class SiteAssetsTest(unittest.TestCase):
                     str(raised.exception), f"{source}: footer URLs must be https:// strings"
                 )
 
+    def test_footer_distinguishes_invalid_toml_from_missing_footer_fields(self):
+        cases = (
+            ("syntax", "!\n", "not valid TOML (Invalid statement (at line 1, column 1))"),
+            ("table", "[project.extra]\n", "the [project.extra.footer] table is missing"),
+            (
+                "policy label",
+                (
+                    '[project.extra.footer]\ncontact_url = "https://example.test/contact"\n'
+                    'agencies = [{ label = "Agency", url = "https://example.test/agency" }]\n'
+                    'policies = [{ url = "https://example.test/policy" }]\n'
+                ),
+                "every footer link in policies needs a label",
+            ),
+        )
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "zensical.toml"
+            with patch.object(site_assets, "FOOTER_SOURCE", source):
+                for case, config, diagnostic in cases:
+                    with self.subTest(case=case):
+                        source.write_text(config, encoding="utf-8")
+                        with self.assertRaises(ValueError) as raised:
+                            site_assets.load_footer()
+                        self.assertEqual(str(raised.exception), f"{source}: {diagnostic}")
+
     def test_every_shipped_font_and_licence_matches_its_pinned_source_digest(self):
         root = Path("docs/site-assets/fonts")
         sources = json.loads((root / "sources.json").read_text())
