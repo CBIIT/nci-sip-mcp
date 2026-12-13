@@ -293,6 +293,33 @@ class PortalJobsTest(unittest.TestCase):
         )
         self.assertEqual(self.observed, ["1" * 32])
 
+    def test_retention_removes_the_expired_workspace_but_preserves_the_kept_one(self):
+        first, second = "1" * 32, "2" * 32
+
+        def execute(job, directory, _cancelled):
+            directory.mkdir()
+            (directory / "worker.log").write_text(job["run_id"])
+            if job["run_id"] == second:
+                self.started.set()
+                if not self.release.wait(5):
+                    raise TimeoutError("Test did not release the second job")
+            return {"state": "completed", "exit_code": 0, "reason": None}
+
+        controller = self.controller(retention=1)
+        controller.execute = execute
+        try:
+            controller.submit(first, "benchmark-http-fixture")
+            controller.submit(second, "benchmark-http-fixture")
+            self.assertTrue(self.started.wait(5), "Second job was not dispatched")
+            self.assertEqual((self.root / first / "worker.log").read_text(), first)
+        finally:
+            self.release.set()
+            controller.close()
+
+        self.assertEqual([row["run_id"] for row in controller.history()], [second])
+        self.assertFalse((self.root / first).exists())
+        self.assertEqual((self.root / second / "worker.log").read_text(), second)
+
     def wait_for(self, controller, run_id, state):
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:

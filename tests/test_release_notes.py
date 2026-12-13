@@ -1253,6 +1253,24 @@ class PublishTest(unittest.TestCase):
         )
         self.assertEqual([c[1] for c in self.release_calls(project)], ["view"])
 
+    def test_malformed_release_view_is_refused_before_download_or_publish(self):
+        project = Scratch(self, origin=False)
+        project.env["FAKE_GH_VIEW"] = '{"isDraft":'
+
+        result = self.publish(project, commit="a" * 40)
+
+        self.assertEqual(
+            (result.returncode, result.stderr),
+            (
+                1,
+                (
+                    "release notes: could not read a valid release record of v0.2.0 in "
+                    "example/scratch\n"
+                ),
+            ),
+        )
+        self.assertEqual([call["argv"][:2] for call in project.gh_calls()], [["release", "view"]])
+
     def test_missing_publication_arguments_are_usage_errors_without_gh_calls(self):
         project = self.draft()
         full = {
