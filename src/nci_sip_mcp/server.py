@@ -465,10 +465,11 @@ def _check_arguments(model: Any, arguments: Any) -> dict[str, Any]:
         model.model_validate(arguments)
     except ValidationError as exc:
         error = exc.errors(include_input=False)[0]
-        parameter = str(error["loc"][0]) if error["loc"] else "arguments"
-        if error["type"] == "missing" and len(error["loc"]) > 1:
+        location = error["loc"]
+        parameter = str(location[0]) if location else "arguments"
+        if error["type"] == "missing":
             # Name the incomplete object, as callers must supply its required fields.
-            parameter = ".".join(str(part) for part in error["loc"][:-1])
+            parameter = ".".join(str(part) for part in location[:-1]) or parameter
         raise InputValidationError(error["msg"], parameter) from None
     return {}
 

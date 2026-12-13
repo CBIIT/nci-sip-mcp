@@ -114,19 +114,6 @@
     resource-only specs have no name and select operation in both expressions. Tools also receive their explicit
     registry name. Reassess for an alias differing from its handler operation or a new callback-name consumer.
 - file: src/nci_sip_mcp/server.py
-  qualname: _check_arguments
-  operator: integer:+1
-  site: /body/1/handlers/0/body/2/test/0/values/1/comparators/0
-  context: 292b354a76ed4ec91861c6b939ca1178a7659480de08cac2a1215987afefa2ef
-  original: dcce64221460ae02ade35eabf689c8afe44d59a36c7cf9a2a9db244a4284ded2
-  mutated: 20570eacc1f0181a8f780156cad5434571be922811223cc6d233de004d4a5e2b
-  reason: >-
-    Proposed equivalence for #773 Advisor review, source-bound SURVIVED in CI 47981530918. Follow-up 47991689515
-    recorded unit SURVIVED and fixture TIMEOUT, not an assertion kill. The current 29 named unified models have missing-field locations
-    of length one or at least three: entities/columns list items and filters.classificationScheme fields; none
-    has a required nested field at length two. Reassess when a model adds a required field directly inside a
-    top-level object argument.
-- file: src/nci_sip_mcp/server.py
   qualname: _callback
   operator: call:remove
   site: /body/2
@@ -165,7 +152,7 @@
   qualname: _check_arguments
   operator: boolean:literal
   site: /body/1/handlers/0/body/0/value/0/value/0/keywords/0/value/0
-  context: 292b354a76ed4ec91861c6b939ca1178a7659480de08cac2a1215987afefa2ef
+  context: 3e5b7e6f07e2b9865954b2e4c162a8dd4685e878b20525883bd50a15b18b4536
   original: bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9
   mutated: 2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6
   reason: >-
