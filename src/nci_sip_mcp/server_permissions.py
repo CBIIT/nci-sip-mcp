@@ -9,7 +9,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, TextContent
 
 from .audit import compact, emit
-from .caching import cache_hint
+from .caching import private_cache_hint
 from .errors import PlatformError, correlated, current_correlation_id, serialise
 from .permissions import (
     Authority,
@@ -112,9 +112,9 @@ def _filter_result(method: str, result: Any, specs: list[Any]) -> Any:
         key, allowed = filters[method]
         result = {**result, key: list(filter(allowed, result[key]))}
     if method == "tools/call":
-        return {**result, "_meta": {**result.get("_meta", {}), **cache_hint(error=True)}}
+        return {**result, "_meta": {**result.get("_meta", {}), **private_cache_hint()}}
     if method in filters or method in {"resources/read", "server/discover"}:
-        return {**result, **cache_hint(error=True)}
+        return {**result, **private_cache_hint()}
     return result
 
 
@@ -125,6 +125,6 @@ def _refusal(method: str, error: PlatformError) -> Any:
             is_error=True,
             structured_content=result,
             content=[TextContent(type="text", text=compact(result))],
-            _meta=cache_hint(error=True),
+            _meta=private_cache_hint(),
         ).model_dump(by_alias=True, exclude_none=True)
     raise MCPError(-32001, error.message, result)
