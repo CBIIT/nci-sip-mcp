@@ -114,19 +114,6 @@
     resource-only specs have no name and select operation in both expressions. Tools also receive their explicit
     registry name. Reassess for an alias differing from its handler operation or a new callback-name consumer.
 - file: src/nci_sip_mcp/server.py
-  qualname: _check_arguments
-  operator: integer:+1
-  site: /body/1/handlers/0/body/2/test/0/values/1/comparators/0
-  context: 292b354a76ed4ec91861c6b939ca1178a7659480de08cac2a1215987afefa2ef
-  original: dcce64221460ae02ade35eabf689c8afe44d59a36c7cf9a2a9db244a4284ded2
-  mutated: 20570eacc1f0181a8f780156cad5434571be922811223cc6d233de004d4a5e2b
-  reason: >-
-    Proposed equivalence for #773 Advisor review, source-bound SURVIVED in CI 47981530918. Follow-up 47991689515
-    recorded unit SURVIVED and fixture TIMEOUT, not an assertion kill. The current 29 named unified models have missing-field locations
-    of length one or at least three: entities/columns list items and filters.classificationScheme fields; none
-    has a required nested field at length two. Reassess when a model adds a required field directly inside a
-    top-level object argument.
-- file: src/nci_sip_mcp/server.py
   qualname: _callback
   operator: call:remove
   site: /body/2
@@ -165,7 +152,7 @@
   qualname: _check_arguments
   operator: boolean:literal
   site: /body/1/handlers/0/body/0/value/0/value/0/keywords/0/value/0
-  context: 292b354a76ed4ec91861c6b939ca1178a7659480de08cac2a1215987afefa2ef
+  context: 3e5b7e6f07e2b9865954b2e4c162a8dd4685e878b20525883bd50a15b18b4536
   original: bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9
   mutated: 2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6
   reason: >-
@@ -221,42 +208,6 @@
     authority_scope; secured() still makes cache_hint private with TTL zero.
     Reconsider if any path can reach this secured()/TTL decision without an active
     authority_scope or that scope's meaning changes.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _filter_result
-  operator: return:False
-  site: /body/0/body/0
-  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
-  original: 7b1d642d8354b03513d85ddd38bf4e4911c5b147b5b68f50fd12c2072903af3e
-  mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
-  reason: >-
-    Reviewed SURVIVED in 47936569527. The locked MCP SDK discards notification return
-    values and passes requests as dict, so this None-only branch's False has no
-    supported observable consumer. Reconsider on any SDK upgrade, or if another
-    supported middleware consumer observes notification return values.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _filter_result
-  operator: return:None
-  site: /body/0/body/0
-  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
-  original: 7b1d642d8354b03513d85ddd38bf4e4911c5b147b5b68f50fd12c2072903af3e
-  mutated: e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51
-  reason: >-
-    Reviewed SURVIVED in 47936569527. result is None on this guarded branch, so the
-    explicit None is identical. The locked MCP SDK discards notification return
-    values and passes requests as dict. Reconsider on any SDK upgrade or if the
-    branch guard or supported middleware result contract changes.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _filter_result
-  operator: return:True
-  site: /body/0/body/0
-  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
-  original: 7b1d642d8354b03513d85ddd38bf4e4911c5b147b5b68f50fd12c2072903af3e
-  mutated: 4d40361fc85c2c1588359b7bbefb67ffbd5ed15730fe3cec6085464279212055
-  reason: >-
-    Reviewed SURVIVED in 47936569527. The locked MCP SDK discards notification return
-    values and passes requests as dict, so this None-only branch's True has no
-    supported observable consumer. Reconsider on any SDK upgrade, or if another
-    supported middleware consumer observes notification return values.
 - file: src/nci_sip_mcp/server_permissions.py
   qualname: _prompt_permitted
   operator: boolean:drop:0
@@ -588,38 +539,6 @@
   original: "4d9e3bd49f1ca0e5c82918a80328eaa190b6c6419b7b4aa57c05de813ded1b78"
   mutated: "4d40361fc85c2c1588359b7bbefb67ffbd5ed15730fe3cec6085464279212055"
   reason: "CI SURVIVED. The error path return is consumed only by SystemExit: True and 1 have identical exit status, diagnostics and reporting side effects. Reassess if main's return becomes caller data."
-- file: "scripts/ci_images.py"
-  qualname: "main"
-  operator: "return:True"
-  site: "/body/5/body/1"
-  context: "f1dfc23c481184b392d78c987629bfacf207be03d7c23319e94a178f609107d4"
-  original: "4d9e3bd49f1ca0e5c82918a80328eaa190b6c6419b7b4aa57c05de813ded1b78"
-  mutated: "4d40361fc85c2c1588359b7bbefb67ffbd5ed15730fe3cec6085464279212055"
-  reason: "CI SURVIVED. SystemExit consumes the failure return; True and 1 both exit 1 after the same conservative selection outputs and unavailable-evidence diagnostic. Reassess if return identity is consumed."
-- file: "scripts/ci_images.py"
-  qualname: "main"
-  operator: "return:None"
-  site: "/body/6"
-  context: "f1dfc23c481184b392d78c987629bfacf207be03d7c23319e94a178f609107d4"
-  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
-  mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
-  reason: "Observed survival after the Git subprocess coverage fix with ImageSelectionTest. SystemExit maps None and 0 to status 0; selection output and failure paths are unchanged. Reassess if main's return becomes caller data."
-- file: "scripts/ci_images.py"
-  qualname: "main"
-  operator: "return:False"
-  site: "/body/6"
-  context: "f1dfc23c481184b392d78c987629bfacf207be03d7c23319e94a178f609107d4"
-  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
-  mutated: "f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670"
-  reason: "Observed survival after the Git subprocess coverage fix with ImageSelectionTest. SystemExit maps False and 0 to status 0; selection output and failure paths are unchanged. Reassess if main's return becomes caller data."
-- file: "scripts/image_scan.py"
-  qualname: "main"
-  operator: "return:True"
-  site: "/body/4/handlers/0/body/1"
-  context: "865bd42857d13a68d5eb08469bf341b4dd1da6cc3dce92820ff1a48af2a961be"
-  original: "4d9e3bd49f1ca0e5c82918a80328eaa190b6c6419b7b4aa57c05de813ded1b78"
-  mutated: "4d40361fc85c2c1588359b7bbefb67ffbd5ed15730fe3cec6085464279212055"
-  reason: "CI SURVIVED. The invalid-evidence return is consumed only by SystemExit; True and 1 both exit 1 after the identical controlled scan diagnostic. Reassess if main's return becomes caller data."
 - file: "scripts/release_ci.py"
   qualname: "AuditRun"
   operator: "boolean:literal"
@@ -1050,24 +969,6 @@
   original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
   mutated: "f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670"
   reason: "The result goes only to raise SystemExit(main()); after successful operation False exits 0 exactly like 0, with the same output and artifact. Failures return elsewhere."
-# Evidence: tool_18b78263e0011QZt786m82W870 JSONL row 25, SURVIVED (5 tests passed).
-- file: "scripts/ci_required.py"
-  qualname: "main"
-  operator: "string:key-mode-setting"
-  site: "/body/0/body/0/value/0/args/0/args/0/args/1"
-  context: "a332cf420b2010ab6fcf815018228f701d1b78b7149870ced0a1a3a7836fb2e0"
-  original: "773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac"
-  mutated: "e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9"
-  reason: "Source main parses the environment default only when NEEDS_JSON is absent. Both empty text and __mutated raise JSONDecodeError with Expecting value at line 1 column 1 (char 0); the same handler prints the same diagnostic and exits 1. Present environment values are unchanged. Recorded row 25 survived all 5 selected tests."
-# Evidence: tool_18b78263e0011QZt786m82W870 JSONL row 29, SURVIVED (2 tests passed).
-- file: "scripts/ci_required.py"
-  qualname: "main"
-  operator: "return:True"
-  site: "/body/0/handlers/0/body/1"
-  context: "a332cf420b2010ab6fcf815018228f701d1b78b7149870ced0a1a3a7836fb2e0"
-  original: "4d9e3bd49f1ca0e5c82918a80328eaa190b6c6419b7b4aa57c05de813ded1b78"
-  mutated: "4d40361fc85c2c1588359b7bbefb67ffbd5ed15730fe3cec6085464279212055"
-  reason: "Source passes main's result only to sys.exit; True and 1 produce the same failure status after the identical Invalid CI needs diagnostic. No production caller inspects its return type. Recorded row 29 survived both selected CLI tests."
 # Evidence: tool_18b78263e0011QZt786m82W870 JSONL row 51, SURVIVED (1 test passed).
 - file: "scripts/image_publish.py"
   qualname: "run"
@@ -1077,54 +978,6 @@
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Source main consumes run's output only with json.loads for Docker RepoDigests and gh release body; json.loads accepts the tools' JSON as bytes or text. All other command outputs are discarded, and check_output still raises on nonzero status. Removing text decoding changes no published content or CLI result. Recorded row 51 survived the real-child publication failure test."
-# Evidence: tool_18b78263e0011QZt786m82W870 JSONL row 92, SURVIVED (6 tests passed).
-- file: "scripts/release_ci.py"
-  qualname: "CIRun"
-  operator: "boolean:literal"
-  site: "/decorator_list/0/keywords/0/value/0"
-  context: "5555812e1f662ff2fc9fa260979c540625b66cc16214927af12fb43358b50714"
-  original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
-  mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
-  reason: "Source matching_run constructs CIRun and require_success only reads identifier and successful; no production consumer mutates, deletes or hashes these records. Removing frozen protection therefore preserves run selection and every release refusal or success. Recorded row 92 survived all 6 selected release-security tests."
-# Evidence: tool_18b78263e0011QZt786m82W870 JSONL row 93, SURVIVED (6 tests passed).
-- file: "scripts/release_ci.py"
-  qualname: "CIRun"
-  operator: "boolean:literal"
-  site: "/decorator_list/0/keywords/1/value/0"
-  context: "5555812e1f662ff2fc9fa260979c540625b66cc16214927af12fb43358b50714"
-  original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
-  mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
-  reason: "Source CIRun consumers construct records and read their two fields; none uses __dict__, dynamic attributes, weak references or layout introspection. Removing slots changes storage layout only, preserving the release CLI contract. Recorded row 93 survived all 6 selected release-security tests."
-# Evidence: tool_18b78263e0011QZt786m82W870 JSONL row 136, SURVIVED (5 tests passed).
-# Re-keyed after #715 added the audit mode; the approved sys.exit return equivalence is unchanged.
-- file: "scripts/release_ci.py"
-  qualname: "main"
-  operator: "return:True"
-  site: "/body/4/handlers/0/body/2"
-  context: "2be9705a8ed555f378399064fef8a443b6935611dcbbea35e006a668fe7a2b7b"
-  original: "4d9e3bd49f1ca0e5c82918a80328eaa190b6c6419b7b4aa57c05de813ded1b78"
-  mutated: "4d40361fc85c2c1588359b7bbefb67ffbd5ed15730fe3cec6085464279212055"
-  reason: "Source sends main's return only to sys.exit; True and 1 both exit 1 after the identical controlled Release refused diagnostic. API execution and validation are unchanged. Recorded row 136 survived all 5 selected release-security tests."
-# Evidence: tool_18b78263e0011QZt786m82W870 JSONL row 137, SURVIVED (1 test passed).
-# Re-keyed after #715 added the audit mode; the approved sys.exit return equivalence is unchanged.
-- file: "scripts/release_ci.py"
-  qualname: "main"
-  operator: "return:False"
-  site: "/body/5"
-  context: "2be9705a8ed555f378399064fef8a443b6935611dcbbea35e006a668fe7a2b7b"
-  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
-  mutated: "f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670"
-  reason: "Source sends the successful main return only to sys.exit; False and 0 both exit 0 with identical output after the same CI validation. Recorded row 137 survived the selected successful-main-push CLI test."
-# Evidence: tool_18b78263e0011QZt786m82W870 JSONL row 138, SURVIVED (1 test passed).
-# Re-keyed after #715 added the audit mode; the approved sys.exit return equivalence is unchanged.
-- file: "scripts/release_ci.py"
-  qualname: "main"
-  operator: "return:None"
-  site: "/body/5"
-  context: "2be9705a8ed555f378399064fef8a443b6935611dcbbea35e006a668fe7a2b7b"
-  original: "b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48"
-  mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
-  reason: "Source sends the successful main return only to sys.exit; None and 0 both exit 0 with identical output after the same CI validation. Recorded row 138 survived the selected successful-main-push CLI test."
 # Approved: #430 comment 6563710618; re-approval of the #341 equivalent after the #430 rewrite. Observed SURVIVED at ba60194 under its earlier context d756fec984fa00ac8c69926e82acf888091a325c8de8133a5bd445f0618246b4 (site values/2; tmp/mutation-runs/run-d7n67fxh); the key below is that site after ebe0746 added the unmarked-primary conjunct.
 - file: "scripts/validation/mutation_run.py"
   qualname: "import_failure"
