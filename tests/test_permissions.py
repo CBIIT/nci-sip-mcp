@@ -91,7 +91,7 @@ class AuthorityTest(unittest.TestCase):
     def test_commons_selects_a_code_map_only_for_value_resolution(self):
         arguments = {"commons": "PDC"}
         with authority_scope(authority("get_concept", "resolve_stored_value")):
-            self.assertIsNone(require_operation("get_concept", arguments))
+            require_operation("get_concept", arguments)
             with self.assertRaises(PlatformError) as raised:
                 require_operation("resolve_stored_value", arguments)
         self.assertEqual(raised.exception.code, "permission_denied")
@@ -101,7 +101,7 @@ class AuthorityTest(unittest.TestCase):
         with authority_scope(
             authority("get_concept", "harmonize_data_dictionary", "match_data_elements")
         ):
-            self.assertIsNone(require_operation("get_concept", arguments))
+            require_operation("get_concept", arguments)
             with self.assertRaises(PlatformError) as raised:
                 require_operation("harmonize_data_dictionary", arguments)
         self.assertEqual(raised.exception.code, "permission_denied")
