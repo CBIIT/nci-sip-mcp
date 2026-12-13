@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
 
 from . import __version__
 from .audit import audited, compact, hashed, result_text, secrets
-from .caching import LONG_TTL_MS, cache_call, cache_hint
+from .caching import LONG_TTL_MS, cache_call, private_cache_hint
 from .config import Settings, configure_logging
 from .context import Context
 from .errors import InputValidationError, is_error_record, safe_correlation, validate_correlation
@@ -480,7 +480,7 @@ async def _cache_results(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -
         return await call_next(ctx)
     with cache_call() as decision:
         result = await call_next(ctx)
-        hint = cache_hint(error=True) if result.get("isError", False) else decision
+        hint = private_cache_hint() if result.get("isError", False) else decision
         if not hint:
             raise RuntimeError("A registered tool or resource must declare its cache policy.")
         if ctx.method == "tools/call":

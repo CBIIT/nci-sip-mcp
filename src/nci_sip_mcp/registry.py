@@ -93,7 +93,7 @@ class ToolSpec:
     handler: Callable[Concatenate[Context, ...], dict[str, Any]]
     group: str
     output: Any
-    # None means the handler supplies the whole policy, without a registry default.
+    # None leaves the cache policy to the handler when the adapter serves hints.
     resolution: bool | None = None
     name: str | None = None
     title: str | None = None
@@ -328,7 +328,6 @@ SPECS = (
         cadsr_content.crosswalk_resource,
         "cadsr",
         CodeMapResource | ErrorResult,
-        False,
         uri="cadsr://crosswalk/crdc",
     ),
     ToolSpec(
@@ -352,7 +351,6 @@ SPECS = (
         cadsr_matching.match_value_meanings,
         "cadsr",
         ValueMeaningMatches | ErrorResult,
-        False,
         name="match_value_meanings",
         title="Value meaning candidates",
         command="match-value-meanings",
@@ -367,7 +365,6 @@ SPECS = (
         cadsr_content.get_data_element,
         "cadsr",
         DataElement | ErrorResult,
-        False,
         name="get_data_element",
         title="Data element details",
         command="get-data-element",
@@ -401,7 +398,6 @@ SPECS = (
         cadsr_content.list_contexts,
         "cadsr",
         ContextsResult | ErrorResult,
-        False,
         name="list_contexts",
         title="Registry contexts",
         command="list-contexts",
@@ -411,7 +407,6 @@ SPECS = (
         cadsr_content.list_classification_schemes,
         "cadsr",
         ClassificationSchemesResult | ErrorResult,
-        False,
         name="list_classification_schemes",
         title="Classification schemes",
         command="list-classification-schemes",
@@ -421,7 +416,6 @@ SPECS = (
         cadsr_content.resolve_registry_release,
         "cadsr",
         RegistryReleaseResult | ErrorResult,
-        True,
         name="resolve_registry_release",
         title="Registry content state",
         command="resolve-registry-release",
@@ -430,7 +424,6 @@ SPECS = (
         cadsr_content.data_element_resource,
         "cadsr",
         DataElement | ErrorResult,
-        False,
         uri="cadsr://data-element/{publicId}",
         audit={"publicId": "plain"},
     ),
@@ -438,7 +431,6 @@ SPECS = (
         cadsr_content.data_element_version_resource,
         "cadsr",
         DataElement | ErrorResult,
-        False,
         uri="cadsr://data-element/{publicId}/{version}",
         audit={"publicId": "plain", "version": "plain"},
     ),
@@ -446,7 +438,6 @@ SPECS = (
         cadsr_content.registry_resource,
         "cadsr",
         RegistryReleaseResult | ErrorResult,
-        False,
         uri="cadsr://registry/release",
     ),
     ToolSpec(
@@ -604,7 +595,6 @@ SPECS = (
         handlers.search,
         "evs",
         SearchResult | ErrorResult,
-        False,
         command="search",
         audit={"query": "hash", "limit": "plain", "mode": "plain", "include_raw": "plain"},
     ),
@@ -612,7 +602,6 @@ SPECS = (
         handlers.lookup,
         "evs",
         ConceptResult | ErrorResult,
-        False,
         command="lookup",
         audit={"code": "plain", "live_only": "plain", "include_raw": "plain"},
     ),
@@ -620,7 +609,6 @@ SPECS = (
         handlers.traverse,
         "evs",
         TraversalResult | ErrorResult,
-        False,
         command="traverse",
         audit={
             "start_codes": "plain",
@@ -640,14 +628,12 @@ SPECS = (
         handlers.release_info,
         "evs",
         ReleaseResult | ErrorResult,
-        True,
         command="release-info",
     ),
     ToolSpec(
         handlers.index_codes,
         "evs",
         dict[str, Any],
-        False,
         command="index-sample",
         deadline=False,
         audit={"codes": "plain"},
@@ -656,21 +642,15 @@ SPECS = (
         handlers.evaluate,
         "evs",
         dict[str, Any],
-        False,
         command="evaluate",
         audit={"build_id": "plain"},
     ),
-    ToolSpec(
-        handlers.index_build, "evs", dict[str, Any], False, command="index-build", deadline=False
-    ),
-    ToolSpec(
-        handlers.index_builds, "evs", dict[str, Any], False, command="index-builds", deadline=False
-    ),
+    ToolSpec(handlers.index_build, "evs", dict[str, Any], command="index-build", deadline=False),
+    ToolSpec(handlers.index_builds, "evs", dict[str, Any], command="index-builds", deadline=False),
     ToolSpec(
         handlers.index_rebuild,
         "evs",
         dict[str, Any],
-        False,
         command="index-rebuild",
         deadline=False,
         audit={"build_id": "plain"},
@@ -679,7 +659,6 @@ SPECS = (
         handlers.index_activate,
         "evs",
         dict[str, Any],
-        False,
         command="index-activate",
         deadline=False,
         audit={"build_id": "plain"},
