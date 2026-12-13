@@ -1106,6 +1106,23 @@ def test_finite_monotonic_origins_are_supported(tmp_path, monkeypatch, clock):
             run.close()
 
 
+def heartbeat_behind_writer(run, clock, monkeypatch):
+    connect = sqlite3.connect
+    expected_wait = 2.0
+
+    def exhaust_busy_wait(*args, timeout, **kwargs):
+        # Model only elapsed wait. A real SQLite writer still makes BEGIN return BUSY.
+        assert timeout == expected_wait
+        clock[0] += timeout
+        return connect(*args, timeout=0, **kwargs)
+
+    with closing(connect(run.directory / "ledger.sqlite")) as blocker, blocker:
+        blocker.execute("BEGIN IMMEDIATE")
+        with monkeypatch.context() as patch:
+            patch.setattr(sqlite3, "connect", exhaust_busy_wait)
+            run.heartbeat()
+
+
 @pytest.mark.parametrize(
     ("now", "admitted"),
     [(1001.0, True), (1003.5, True), (1007.0, True), (1007.001, False), (1000.5, False)],
@@ -1128,6 +1145,12 @@ def test_supervision_freshness_at_the_ledger_boundary(tmp_path, monkeypatch, now
         run.open()
         clock[0] = 1001.0
         run.heartbeat()
+        if not admitted and now > clock[0]:
+            clock[0] = now - 2.0
+            with pytest.raises(RequestPolicyError) as stale:
+                heartbeat_behind_writer(run, clock, monkeypatch)
+            assert stale.value.reason == "accounting"
+            assert run.failure_detail()["category"] == "other"
         clock[0] = now
         if admitted:
             with run.logical(grant):
@@ -1155,7 +1178,7 @@ def test_supervision_freshness_at_the_ledger_boundary(tmp_path, monkeypatch, now
 
 
 def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monkeypatch):
-    """After a pulse plus allowed lock delay, a controller refresh still permits caller entry."""
+    """One busy pulse does not close admission or prevent the next pulse from landing."""
     clock = [1000.0]
     monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     with retirement_run(tmp_path, opened=False) as (run, grant):
@@ -1171,7 +1194,10 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
         )
         errors = []
         with capture_outward_error(errors):
-            clock[0] = 1003.0
+            clock[0] = 1001.0
+            heartbeat_behind_writer(run, clock, monkeypatch)
+            assert run.snapshot().failure is None
+            caller.check_wait(0)
             run.heartbeat()
             # Beyond the original heartbeat's window: a missing UPDATE cannot pass this entry.
             clock[0] = 1006.1
