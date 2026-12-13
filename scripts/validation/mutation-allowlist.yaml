@@ -399,8 +399,8 @@
 - file: src/nci_sip_mcp/http_client.py
   qualname: _declared_length
   operator: return:False
-  site: /body/1/body/0
-  context: 346d9ec90c39db6f01472f1beccb7279c093315ab8813414b12c1c19a9f28ebf
+  site: /body/2/body/0
+  context: 8551e14affcdea4fea6cbead01e3c5445b3cb9330537301d98684893e95320cd
   original: b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48
   mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
   reason: >-
@@ -411,8 +411,8 @@
 - file: src/nci_sip_mcp/http_client.py
   qualname: _declared_length
   operator: return:False
-  site: /body/2/handlers/0/body/0
-  context: 346d9ec90c39db6f01472f1beccb7279c093315ab8813414b12c1c19a9f28ebf
+  site: /body/3/handlers/0/body/0
+  context: 8551e14affcdea4fea6cbead01e3c5445b3cb9330537301d98684893e95320cd
   original: b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48
   mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
   reason: >-
@@ -1836,14 +1836,6 @@
   original: "8767627bc4ccd947341252ca667a5dc6a781189eed8b9b9b384d528163fb9028"
   mutated: "ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a"
   reason: "Reviewed native SURVIVED in 48147332107 at 6194e52. All supported internal constructions pass message positionally: BaseException.__new__ already retains that argument, while _Transient.message explicitly preserves public wording. Reconsider keyword-only message construction, different base allocation/initialization semantics, changed exception arguments, or exposure of this private type to new callers."
-- file: "src/nci_sip_mcp/http_client.py"
-  qualname: "_declared_length"
-  operator: "string:key-mode-setting"
-  site: "/body/1/test/0/left/0/func/0/value/0/args/1"
-  context: "346d9ec90c39db6f01472f1beccb7279c093315ab8813414b12c1c19a9f28ebf"
-  original: "773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac"
-  mutated: "e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9"
-  reason: "Reviewed native SURVIVED in 48147332107 at 6194e52. The absent Transfer-Encoding fallback is used only after lowercasing for equality to chunked; both the original empty string and __mutated do not match, so Content-Length handling is unchanged. Reconsider reuse or exposure of the fallback, an altered sentinel, or a different comparison."
 - file: "src/nci_sip_mcp/http_client.py"
   qualname: "_Attempt"
   operator: "boolean:literal"

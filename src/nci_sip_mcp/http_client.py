@@ -323,7 +323,8 @@ def _declared_length(response: Any) -> int:
     """The Content-Length of a response, or 0 when none applies."""
 
     # http.client ignores Content-Length for a chunked body, and so does this.
-    if response.headers.get("Transfer-Encoding", "").lower() == "chunked":
+    encoding = response.headers.get("Transfer-Encoding")
+    if encoding is not None and encoding.lower() == "chunked":
         return 0
     try:
         return int(response.headers.get("Content-Length") or 0)
