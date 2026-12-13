@@ -820,8 +820,8 @@ approvals only when Copilot approvals are enabled in repository, organization an
 settings; those settings have not been read back here, and
 [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956) owns the project decision on counting them. A
 Copilot approval is never project clearance. Its comments are review threads, so the
-thread-resolution rule holds the merge until each is dispositioned and resolved. Per-PR
-evidence goes to #956.
+thread-resolution rule holds the merge until each is dispositioned and resolved. Follow the
+[Copilot review and HANDOFF rules](AGENTS.md#how-work-is-done) for each pushed head.
 
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint
@@ -923,9 +923,11 @@ no environments. Never put a credential in command arguments or shell history.
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
-[AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow, from the issue plan
-through the local gates, CI and five-area agent review. The owner records clearance in the PR and
-names the head commit; a subsequent push requires fresh clearance after the workflows pass on that head.
+[AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow: issue plan, local
+gates, exact-head CI and five-area review, then clearance. The Coordinator session and Second
+Opinion record their consensus on the PR for that head; the owner decides if they disagree.
+A subsequent push needs fresh exact-head clearance after checks and review. The merge window
+keeps only the next unblocked PR updating to current `main` before landing.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
 body. The title must be a
@@ -947,6 +949,18 @@ the last tag, including bodies. A blank-body squash commit adds only the PR titl
 A scope is optional, in lower case: `fix(index): …`. Make the PR title reflect the client
 impact and mark a breaking change with `!`. Do not edit the selected title or add a body in
 the merge dialog.
+
+### Send a slot status
+
+The Coordinator session runs in the Rex pane labelled **Project Coordinator**. Find it with
+`rex block ls --json`. Send the [slot status](AGENTS.md#how-work-is-done) directly to that pane,
+then submit it. For example, with `coordinator_pane` set to the pane's full block ID:
+
+```bash
+rex send -b "$coordinator_pane" 'SLOT A WAITING #123: plan recorded; need owner approval for scope'
+sleep 2
+rex send-key -b "$coordinator_pane" enter
+```
 
 ### Release notes
 
