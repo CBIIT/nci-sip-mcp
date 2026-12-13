@@ -807,6 +807,18 @@ the owner's accepted single-maintainer limitation, not independent review
 ([decision](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7288842494)); reassess
 before a production transition or when eligible independent staffing becomes available.
 
+A separate default-branch ruleset, `copilot advisory review` (`29408259`), adds GitHub's Copilot code
+review as an advisory layer ([decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7656314889)).
+Read-only readback on 13 December 2026 (`gh api repos/CBIIT/nci-sip-mcp/rulesets/29408259`
+and `gh api repos/CBIIT/nci-sip-mcp/rules/branches/main`) reports one `copilot_code_review` rule
+with `review_on_push: true` and `review_draft_pull_requests: false`. Copilot reviews a PR when
+it opens ready or first leaves draft, and again on each new push, including pushes that bring
+the branch up to date; each review uses AI credits and Actions minutes. By default its reviews
+count toward no approval, and the rule adds no required check. Its comments are review
+threads, so the thread-resolution rule holds the merge until each is dispositioned and
+resolved. Per-PR evidence goes to [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956),
+which also owns any decision to count a Copilot approval.
+
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint
 `2026-12-04T19:36:14Z`. The owner decided **keep** on 4 December
