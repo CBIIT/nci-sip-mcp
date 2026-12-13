@@ -377,7 +377,6 @@ class SecretsTest(unittest.TestCase):
         for variable, value in (
             ("NCI_SIP_CADSR_CREDENTIAL", "nopasswordsecret"),
             ("NCI_SIP_CADSR_CREDENTIAL", ":secret-only"),
-            ("NCI_SIP_CADSR_CREDENTIAL", "user-only-secret:"),
             ("NCI_SIP_CADSR_CREDENTIAL", "  "),
             ("NCI_SIP_EVS_LICENSE_KEY", "two part-secret"),
             ("NCI_SIP_EVS_LICENSE_KEY", "keyä-secret"),
@@ -388,6 +387,13 @@ class SecretsTest(unittest.TestCase):
                     settings_from(**{variable: value})
                 self.assertIn(variable, str(raised.exception))
                 self.assertNotIn("secret", str(raised.exception))
+
+    def test_an_explicitly_empty_password_is_rejected_as_invalid_credential_form(self):
+        with self.assertRaises(ValueError) as raised:
+            settings_from(NCI_SIP_CADSR_CREDENTIAL="user-only-secret:")
+        self.assertEqual(
+            str(raised.exception), "NCI_SIP_CADSR_CREDENTIAL must have the form user:password"
+        )
 
     def test_a_secret_too_short_to_redact_safely_is_rejected(self):
         # A short secret becomes a global substring replacement in every log record.

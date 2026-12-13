@@ -2022,15 +2022,6 @@
   original: "dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d"
   mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
   reason: "The parse/IDNA-failure result of this private predicate is consumed only through truth testing by _upstream_base_url, _resolve_base_urls and _require_authorities; None and False reject the same URL with the same configuration error. Reconsider if a supported consumer compares or serializes the literal boolean or exposes this private return as API."
-# Approved: #775 Advisor review, PR #805 comment 7533706358; completed focused native SURVIVED at 1493756. Its original TIMEOUT is retained.
-- file: "src/nci_sip_mcp/config.py"
-  qualname: "_require_credential"
-  operator: "boolean:drop:0"
-  site: "/body/2/test/0/operand/0"
-  context: "9f8a74b3342b63a0aa626ddff1a1622c677a5e4da93f3932746365039cb9a9a6"
-  original: "c8111d0bf22e17e7ce11d7d0704816459a4f05a69718d97884a734ea32a4eb62"
-  mutated: "ef98c957ea10fa8dfd1811a91aef5da2a2067c4d143ca54bb7bebfaea73c88cb"
-  reason: "For the builtin str.partition(\":\") used here, a nonempty password implies a present separator; the retained password check therefore implies the removed colon check. User, password, printability and redactable-length validation remain. Reconsider if credential parsing or the password source changes."
 # #854 / PR #861: exact SURVIVED keys from run 48476741554.
 # Transfers approved in #854 comment 7576033485 and ratified in #649 comment 7590633255.
 - file: src/nci_sip_mcp/bounds.py
