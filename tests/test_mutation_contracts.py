@@ -9,11 +9,12 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout, suppress
 from dataclasses import asdict
 from pathlib import Path
 from time import monotonic, sleep
@@ -132,6 +133,19 @@ def running(pid):
 def terminate_group(pid):
     with suppress(ProcessLookupError):
         os.killpg(pid, signal.SIGKILL)
+
+
+def finish_readiness_controller(controller, owned):
+    # Give the gate a chance to unwind even if we never received the child's identity.
+    try:
+        controller.terminate()
+        controller.wait(timeout=30)
+    finally:
+        if controller.poll() is None:
+            terminate_group(controller.pid)
+        if owned and owned["group"] != os.getpgrp():
+            terminate_group(owned["group"])
+        controller.wait(timeout=15)
 
 
 def malformed_entries(entry):
@@ -1126,14 +1140,30 @@ class MutationCliContractsTest(unittest.TestCase):
             self.assertEqual(results[0], results[1])
 
     def test_sigterm_unwinds_real_gate_and_cleans_owned_children(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            socket.socket(socket.AF_UNIX) as witness,
+            ExitStack() as peers,
+        ):
+            workspace = Path(directory).resolve()
+            root = workspace / "project"
             project(root, "def answer():\n    return True\n")
             marker = root / "started.json"
+            rendezvous = str(workspace / "witness.sock")
+            witness.bind(rendezvous)
+            witness.listen(1)
+            witness.settimeout(15)
             (root / "tests/test_example.py").write_text(
-                "import json, os, signal\nfrom pathlib import Path\ndef test_value():\n"
-                f"    Path({str(marker)!r}).write_text(json.dumps({{'pid': os.getpid(), "
-                "'group': os.getpgrp(), 'scratch': str(Path.cwd().parent)}))\n"
+                "import json, os, signal, socket\nfrom pathlib import Path\ndef test_value():\n"
+                f"    marker = Path({str(marker)!r})\n"
+                "    payload = json.dumps({'pid': os.getpid(), 'group': os.getpgrp(), "
+                "'scratch': str(Path.cwd().parent)})\n"
+                "    with socket.socket(socket.AF_UNIX) as peer, marker.open('w') as stream:\n"
+                f"        peer.connect({rendezvous!r})\n"
+                "        peer.sendall(payload.encode())\n"
+                "        peer.shutdown(socket.SHUT_WR)\n"
+                "        assert peer.recv(1) == b'1'\n"
+                "        stream.write(payload)\n"
                 "    signal.pause()\n"
             )
             env = dict(os.environ)
@@ -1156,8 +1186,15 @@ class MutationCliContractsTest(unittest.TestCase):
                 )
                 owned = None
                 try:
+                    # The child has opened its output but cannot write until we release it.
+                    peer = peers.enter_context(witness.accept()[0])
+                    peer.settimeout(15)
+                    with peer.makefile("rb") as identity:
+                        owned = json.load(identity)
+                    self.assertFalse(marker.exists(), "readiness marker visible before write")
+                    peer.sendall(b"1")
                     self.assertTrue(wait_for(marker.exists), (root / "controller.log").read_text())
-                    owned = json.loads(marker.read_text())
+                    self.assertEqual(json.loads(marker.read_text()), owned)
                     self.assertNotEqual(owned["group"], os.getpgrp())
                     self.assertEqual(os.getpgid(owned["pid"]), owned["group"])
                     controller.send_signal(signal.SIGTERM)
@@ -1166,11 +1203,9 @@ class MutationCliContractsTest(unittest.TestCase):
                     self.assertFalse(Path(owned["scratch"]).exists())
                     self.assertNotEqual(controller.returncode, 0)
                 finally:
-                    if controller.poll() is None:
-                        terminate_group(controller.pid)
+                    finish_readiness_controller(controller, owned)
                     if owned:
-                        terminate_group(owned["group"])
-                    controller.wait(timeout=15)
+                        self.assertTrue(wait_for(lambda: not running(owned["pid"])))
 
     def test_scheduler_failure_retains_completed_keys_and_marks_each_missing_job_infra(self):
         # Given one broken controller job, the remaining completed evidence must
