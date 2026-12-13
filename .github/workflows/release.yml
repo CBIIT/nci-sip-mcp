@@ -58,7 +58,7 @@ jobs:
       image_sha: ${{ steps.image.outputs.sha }}
     permissions:
       contents: write  # push the tag and create the draft GitHub release
-      actions: read  # require exact-main CI and newest-attempt Python audit evidence
+      actions: read  # require exact-main CI and clean server image and Python audit evidence
     steps:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -80,15 +80,13 @@ jobs:
               echo "::error::Dispatch Release again on the validated main commit; attestation source must match the image."
               exit 1
             fi
-            python3 -m scripts.release_ci "$head"
-            echo "Manual run: releasing the tip of main ($head)."
-            echo "skip=false" >> "$GITHUB_OUTPUT"
           elif [ "$head" != "$VALIDATED_SHA" ]; then
             echo "main has moved past $VALIDATED_SHA; the CI run of the newer commit releases it."
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          python3 -m scripts.release_ci "$head"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
 
       - name: Require the exact-main Python audit
         id: audit

@@ -16,22 +16,30 @@ new native live-suite run or UAT. The cause and issuing layer of the 403 are unk
 **Current access policy (not part of the 12 November checkpoint).** No caDSR service is
 prohibited; small spot tests are permitted and larger tests are announced to the upstream teams
 first, with a request count before any larger automated run. SSIS queries stay bounded, with no
-Cartesian products. Acceptance(live) stays disabled until a reviewed run plan exists. The
-**24 November recheck** ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516))
-again recorded 401 for protected staging attempts (cause not inferred); it used direct HTTP,
-not an MCP acceptance run. The earlier 23 November recheck
-([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7114203427)) recorded the same. On 25 November 2026 a collaborator's MCP run (unified stdio client; [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142)) recorded returned staging CDE Match matches for three observations, `MAP-07.match`, `MAP-07.dictionary` and `BASE-04.program-b`; that is not proof that every matching operation succeeds. Whether that run held a credential, and which, is unknown, so it does not show that the earlier credential was restored, explain the 401s, or establish lists-of-values, contexts or AI Engine access. The unrelated-input CDE Match case still returns a malformed-match error (#639). This page records evidence and grants no permission; the policy is owned by the
+Cartesian products. The [scheduled live suite](../acceptance/README.md) still holds caDSR
+cases. This page records evidence and grants no permission; see the
 [access guidance](../QUICKSTART.md#upstream-access-and-ssis-transition).
 
 **10 December 2026 — protected staging recheck ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).**
-With the reactivated credential and NIH VPN, MCP `match_data_elements` returned three
-matches. The legacy `list_contexts` route returned 404, as did `/v1/getContextNames`.
+With the reactivated staging-only credential and NIH VPN, MCP `match_data_elements` returned
+three matches. MCP `list_contexts` used the legacy route and returned 404; a direct request to
+`/v1/getContextNames` also returned 404.
 Direct `GET /rad/NCILovAPI/1.0/api/v1/context_names` returned 200 and 54 names.
 [The sanitized response](../tests/fixtures/cadsr/staging-context-names-2026-12-10.json)
 is replayed through MCP offline. These are spot checks, not a live acceptance run;
 the production transition date is unconfirmed.
 
 ## What the evidence covers
+
+**November staging probes.** Direct HTTP rechecks on
+[23 November](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7114203427) and
+[24 November](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516) returned 401
+for protected staging attempts (cause not inferred). On
+[25 November 2026](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7176019142), a
+collaborator's unified stdio MCP run returned staging CDE Match results for `MAP-07.match`,
+`MAP-07.dictionary` and `BASE-04.program-b`. The credential identity is unknown; those
+observations do not explain the earlier 401s or establish lists-of-values or AI Engine access.
+The unrelated-input CDE Match case still returns a malformed-match error (#639).
 
 On 2 December 2026 a collaborator's MCP run recorded 198 observation rows across 51 use cases:
 139 OK, 14 PAGED, 18 PARTIAL, 3 EMPTY, 16 GAP, 4 GAP_CONFIRMED and 4 ERROR
@@ -111,7 +119,8 @@ questions; successful local handling does not fill them.
 ### caDSR metadata, matching and registry state
 
 [caDSR request forms](../acceptance/request-forms/cadsr.md) distinguish original recordings,
-contract-crafted protected answers and unavailable forms. Production traffic remains held.
+contract-crafted protected answers and unavailable forms. The 10 December spot checks were on
+staging; they give no evidence of protected production access.
 
 | Capability / operation | MCP interface and exact relative path | What is established / missing |
 |---|---|---|
@@ -184,8 +193,9 @@ reported stage contract and access failure; it does not silently replace that as
 ## Generated fixture expectations and historical scheduled live outcomes
 
 These tables are generated offline by `pdm run acceptance-status`. Fixture expectations describe
-the current test contract, while the live table is the original stored scheduled-main report;
-it is not a fresh probe. A PASS includes correct failure behavior where a capability is absent.
+the current test contract. The live table shows the stored scheduled-main outcomes. Where an
+outcome has a recorded `not_live` reason, the table can add current context; unrecorded reasons
+stay unrecorded. A PASS includes correct failure behavior where a capability is absent.
 
 <!-- acceptance-status:begin -->
 Fixture-mode outcome of each tool, from the expected outcomes of the 1069 tests of the acceptance suite ([acceptance/expected/fixture.json](../acceptance/expected/fixture.json)); [acceptance/README.md](../acceptance/README.md#the-report) defines the outcomes. This table is generated by `pdm run acceptance-status`.

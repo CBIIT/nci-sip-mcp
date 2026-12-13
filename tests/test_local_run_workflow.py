@@ -106,7 +106,7 @@ DOCUMENTS = {
     "Install released server and optional index environments": "docs/local-guide.md",
     "Verify the local server lifecycle": "docs/local-guide.md",
     "Build and evaluate a small local index": "docs/local-guide.md",
-    "Run the acceptance suite against the fixtures": "AGENTS.md",
+    "Run the acceptance suite against the fixtures": "CONTRIBUTING.md",
     "Compare the outcomes with the expected ones": "acceptance/README.md",
     "Install Node.js (macOS)": "QUICKSTART.md",
     "Install nvm and Node.js (Linux)": "QUICKSTART.md",

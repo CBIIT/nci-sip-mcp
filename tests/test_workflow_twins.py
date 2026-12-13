@@ -134,7 +134,13 @@ class WorkflowTwinsTest(unittest.TestCase):
                 for step in definitions["ci"]["jobs"]["image"]["steps"]
                 if step.get("uses") == "$/.github/actions/image"
             ],
-            [{"uses": "$/.github/actions/image", "with": {"enforce": ENFORCE}}],
+            [
+                {
+                    "uses": "$/.github/actions/image",
+                    "id": "server-image",
+                    "with": {"enforce": ENFORCE},
+                }
+            ],
         )
         self.assertEqual(
             release["local-installer"]["uses"], "$/.github/workflows/local-installer.yml"

@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    - cron: '41 7 * * 1'
   workflow_dispatch:
     inputs:
       base_sha:
