@@ -813,11 +813,15 @@ Read-only readback on 13 December 2026 (`gh api repos/CBIIT/nci-sip-mcp/rulesets
 and `gh api repos/CBIIT/nci-sip-mcp/rules/branches/main`) reports one `copilot_code_review` rule
 with `review_on_push: true` and `review_draft_pull_requests: false`. Copilot reviews a PR when
 it opens ready or first leaves draft, and again on each new push, including pushes that bring
-the branch up to date; each review uses AI credits and Actions minutes. By default its reviews
-count toward no approval, and the rule adds no required check. Its comments are review
-threads, so the thread-resolution rule holds the merge until each is dispositioned and
-resolved. Per-PR evidence goes to [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956),
-which also owns any decision to count a Copilot approval.
+the branch up to date. Each review uses AI credits; its agentic context gathering uses
+GitHub-hosted Actions minutes when available. The rule adds no required check, and the main
+ruleset still requires zero approving reviews. GitHub counts Copilot reviews toward required
+approvals only when Copilot approvals are enabled in repository, organization and enterprise
+settings; those settings have not been read back here, and
+[#956](https://github.com/CBIIT/nci-sip-mcp/issues/956) owns the project decision on counting them. A
+Copilot approval is never project clearance. Its comments are review threads, so the
+thread-resolution rule holds the merge until each is dispositioned and resolved. Per-PR
+evidence goes to #956.
 
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint
