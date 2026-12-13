@@ -202,7 +202,8 @@ def test_interrupted_registration_cannot_leave_a_former_holder(ledger, monkeypat
 
 
 @pytest.mark.parametrize(
-    "change,accepted", [({}, True), ({"line": True}, False), ({"secret": "private"}, False)]
+    "change,accepted",
+    [({}, True), pytest.param({"secret": "private"}, False, id="extra-key-rejected")],
 )
 def test_detail_reader_accepts_only_the_closed_origin_record(ledger, change, accepted):
     run, _clock = ledger

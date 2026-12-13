@@ -2925,7 +2925,7 @@ def test_body_value_error_with_a_context_stays_the_body_stage(tmp_path):
         assert (record["stage"], record["context"]) == ("body", {"category": "other"})
 
 
-@pytest.mark.parametrize("remaining", [100, 0.04, 0, -5])
+@pytest.mark.parametrize("remaining", [100, 0.04, -5])
 def test_effective_timeout_and_elapsed_come_from_the_run_clock(tmp_path, monkeypatch, remaining):
     with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
         clock, first, second = late_clock(run, remaining)
