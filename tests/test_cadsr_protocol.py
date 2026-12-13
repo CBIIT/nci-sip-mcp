@@ -978,15 +978,18 @@ class CaDSRAdapterBoundaryTest(ServerFixture):
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(output.getvalue()), self.state.to_dict())
 
-    def test_real_mcp_names_missing_top_level_and_malformed_nested_arguments(self):
+    def test_real_mcp_names_invalid_arguments_without_echoing_submitted_values(self):
+        submitted_value = "example-private-input"
+
         async def interact(client):
             results = []
             for operation, arguments in (
                 ("get_concept", {"terminology": "ncit"}),
                 ("match_data_elements", {"entities": [{}]}),
-                ("match_data_elements", {"entities": [{"name": 5}]}),
+                ("match_data_elements", {"entities": [{"name": {"text": submitted_value}}]}),
             ):
                 result = await client.call_tool(operation, arguments)
+                self.assertNotIn(submitted_value, result.model_dump_json())
                 results.append(result.structured_content["error"])
             return results
 
