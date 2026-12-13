@@ -35,7 +35,6 @@ from nci_sip_mcp.permissions import (
 from nci_sip_mcp.registry import SPECS, invoke
 from nci_sip_mcp.release import RegistryState
 from nci_sip_mcp.server import create_mcp
-from nci_sip_mcp.server_permissions import _prompt_permitted
 from test_evs_client import FakeResponse
 from test_index import normalized
 from test_release_selection import initialize_http
@@ -76,18 +75,6 @@ async def modern_response(client, method, **params):
 
 
 class AuthorityTest(unittest.TestCase):
-    def test_a_granted_nameless_resource_cannot_supply_a_prompt_tool_dependency(self):
-        catalogue = {
-            "valid_dependency": {"tools": ["get_concept"]},
-            "invalid_dependency": {"tools": [None]},
-        }
-        with (
-            authority_scope(authority("get_concept")),
-            patch("nci_sip_mcp.registry._templates", return_value=catalogue),
-        ):
-            self.assertTrue(_prompt_permitted("valid_dependency", list(SPECS)))
-            self.assertFalse(_prompt_permitted("invalid_dependency", list(SPECS)))
-
     def test_commons_selects_a_code_map_only_for_value_resolution(self):
         arguments = {"commons": "PDC"}
         with authority_scope(authority("get_concept", "resolve_stored_value")):
@@ -269,6 +256,31 @@ class RegistryPermissionTest(ServerFixture):
 
 
 class SurfacePermissionTest(ServerFixture):
+    def test_prompt_with_a_nameless_dependency_is_denied_before_prompt_lookup(self):
+        prompt = {
+            "title": "Fixture",
+            "adds": "Fixture",
+            "arguments": [],
+            "tools": ["get_concept"],
+            "template": "Concept prompt",
+        }
+        catalogue = {
+            "valid_dependency": prompt,
+            "invalid_dependency": {**prompt, "tools": [None]},
+        }
+
+        async def inspect(client):
+            with self.assertRaises(MCPError) as raised:
+                await client.get_prompt("invalid_dependency")
+            self.assertEqual(
+                (raised.exception.data or {}).get("error", {}).get("code"), "permission_denied"
+            )
+            allowed = await client.get_prompt("valid_dependency")
+            self.assertEqual(allowed.messages[0].content.text, "Concept prompt")
+
+        with patch("nci_sip_mcp.registry._templates", return_value=catalogue):
+            self.secured_session(["get_concept"], inspect)
+
     def test_denied_tool_shares_its_generated_correlation_with_the_completion_record(self):
         async def inspect(client):
             return await client.call_tool("get_concept", {"code": "C3262"})
