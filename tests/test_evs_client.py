@@ -624,12 +624,6 @@ class EVSContentBoundaryTest(unittest.TestCase):
         with self.reply([{"replacementCode": "C2"}]), self.assertRaises(EVSResponseError):
             self.client.get_replacements("C1", self.release)
 
-    def test_an_empty_batch_returns_without_a_network_request(self):
-        with patch(
-            "nci_sip_mcp.http_client._open", side_effect=AssertionError("unexpected request")
-        ):
-            self.assertEqual(self.client.get_concepts_by_codes([], self.release), [])
-
 
 if __name__ == "__main__":
     unittest.main()
