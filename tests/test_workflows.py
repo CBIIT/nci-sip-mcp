@@ -21,7 +21,7 @@ from fakes import (
     vm_response,
     vm_row,
 )
-from nci_sip_mcp.bounds import Budget, current_budget
+from nci_sip_mcp.bounds import Budget, budgeted, current_budget
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
@@ -579,6 +579,16 @@ class HarmonizationTest(ServerTestCase):
         self.assertEqual(records[0]["outboundRequests"], 2)
         self.assertEqual(records[0]["correlationId"], "chain")
 
+    def test_matching_respects_the_callers_existing_request_budget(self):
+        server = self.serve(reply(cde_response("First")), reply(cde_response("Second")))
+        with budgeted(Budget(requests=1)):
+            result = self.call(server, columns=[{"name": "First"}, {"name": "Second"}])
+        self.assertEqual(result["error"]["code"], "bound_exceeded")
+        self.assertEqual(
+            result["error"]["details"], {"bound": "requests", "limit": 1, "reached": 1}
+        )
+        self.assertEqual([json.loads(body) for body in server.bodies], [{"entity": "First"}])
+
     def test_missing_matches_is_not_an_unmatched_column(self):
         server = self.serve(reply({"matchResults": {"entity": "Q"}}))
         result = self.call(server, columns=[{"name": "Q"}])
@@ -586,16 +596,21 @@ class HarmonizationTest(ServerTestCase):
         self.assertNotIn("unmatched", result)
 
     def test_columns_and_filters_are_validated_before_requests(self):
-        for arguments in (
-            {"columns": [{"name": "Q", "unknown": "x"}]},
-            {"columns": [{"name": "Q"}], "filters": {"context": "bad\nheader"}},
-            {"columns": []},
-            {"columns": [{"name": "Q"}] * 11},
+        for arguments, parameter in (
+            ({"columns": [{"name": "Q", "unknown": "x"}]}, "columns"),
+            (
+                {"columns": [{"name": "Q"}], "filters": {"context": "bad\nheader"}},
+                "filters.context",
+            ),
+            ({"columns": []}, "columns"),
+            ({"columns": [{"name": "Q"}] * 11}, "columns"),
+            ({"columns": [[]]}, "columns"),
         ):
             with self.subTest(arguments=arguments):
                 server = self.serve()
                 result = self.call(server, **arguments)
                 self.assertEqual(result["error"]["code"], "invalid_request")
+                self.assertEqual(result["error"]["details"]["parameter"], parameter)
                 self.assertEqual(server.seen, [])
 
 

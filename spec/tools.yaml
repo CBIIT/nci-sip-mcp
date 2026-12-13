@@ -312,7 +312,11 @@ match_data_elements:
         matching. Current latency justifies caution, not intended capacity. Remeasure
         representative total inputs after response times improve (#797).
   computed: true
-  summary: >-
+  summary: |-
+    caDSR has deprecated the CDE Match operation used for data-element matching;
+    no replacement is available. These calls continue while caDSR serves the
+    operation. Withdrawal is reported as upstream_unavailable.
+
     registrationStatus is a free-string match header (Standard, Superceded or Superseded),
     passed unchanged. Data elements matched to described entities are scored and rule-attributed, at most
     matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this
@@ -579,7 +583,11 @@ harmonize_data_dictionary:
         15.5 seconds, which justifies caution, not intended capacity or proof that ten
         values, or ten columns of ten, finish within the deadline. Remeasure representative
         total inputs after response times improve (#797).
-  summary: >-
+  summary: |-
+    caDSR has deprecated the CDE Match operation used for data-element matching;
+    no replacement is available. These calls continue while caDSR serves the
+    operation. Withdrawal is reported as upstream_unavailable.
+
     A data dictionary's columns matched to data elements, one match call per column (its name
     as the entity, its description as entityUserTip), and each column's sample values aligned to
     value meanings (vmMatch); unmatched names the columns without a match; every match names

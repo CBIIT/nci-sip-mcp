@@ -20,6 +20,12 @@ Cartesian products. The [scheduled live suite](../acceptance/README.md) still ho
 cases. This page records evidence and grants no permission; see the
 [access guidance](../QUICKSTART.md#upstream-access-and-ssis-transition).
 
+caDSR has deprecated the CDE Match operation used by `match_data_elements` and
+`harmonize_data_dictionary`; no replacement is available. Both continue calling it while
+caDSR serves it. Withdrawal returns `upstream_unavailable`, without a substitute route.
+The [upstream gap](upstream/cadsr.md#cadsr-match-parameters) remains visible alongside the
+historical observations and fixture results.
+
 **10 December 2026 — protected staging recheck ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).**
 With the reactivated staging-only credential and NIH VPN, MCP `match_data_elements` returned
 three matches. MCP `list_contexts` used the legacy route and returned 404; a direct request to
@@ -27,7 +33,7 @@ three matches. MCP `list_contexts` used the legacy route and returned 404; a dir
 Direct `GET /rad/NCILovAPI/1.0/api/v1/context_names` returned 200 and 54 names.
 [The sanitized response](../tests/fixtures/cadsr/staging-context-names-2026-12-10.json)
 is replayed through MCP offline. These are spot checks, not a live acceptance run;
-the production transition date is unconfirmed.
+  the production transition date is unconfirmed.
 
 ## What the evidence covers
 
@@ -131,7 +137,7 @@ staging; they give no evidence of protected production access.
 | Form details (OP-C12) | `get_form`; `/NCIFormAPI.v2_0:NciFormApiRad/Form/{id}` | Recorded anonymous form/module/status handling passes against fixtures; no new Form request. |
 | CRDC crosswalk/code maps (OP-C06) | `get_code_map`, `resolve_stored_value`; `/NCIAPI/1.0/api/DataElements/getCRDCList` | Fixture crosswalk/value-level binding behavior passes; no unsupported value is synthesized. |
 | Permissible value by public ID (OP-C10) | `get_permissible_value`; `/NCIAPI/1.0/api/permissibleValues/{id}` | Recorded 404; tested result is unavailability. |
-| Data-element matching (OP-M01) | `match_data_elements`, `harmonize_data_dictionary`; `/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch` | Contract-crafted fixture answers and a 10 December successful staging MCP spot check. No AI Engine or production access is established. |
+| Data-element matching (OP-M01) | `match_data_elements`, `harmonize_data_dictionary`; `/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch` | caDSR has deprecated this operation; no replacement is available. Calls continue while served; withdrawal returns `upstream_unavailable`. Contract-crafted fixture answers and a 10 December successful staging MCP spot check. No AI Engine or production access is established. |
 | Value-meaning matching (OP-M02) | `match_value_meanings`; `/vmMatch/v1/vmMatch` | Recorded Male matches plus crafted successful zero-match groups cover mixed results and empty outcomes. The crafted Martian group is the owner's 30 November #638 observation, not a new recording. No new vmMatch request. |
 | LOV/context names and classification schemes (OP-C13, C-11) | `list_contexts`; staging `/NCILovAPI/1.0/api/v1/context_names`, production `/NCILovAPI/1.0/api/getContextNames`; `list_classification_schemes` | Direct staging v1 GET: 200 with 54 names on 10 December. Scheme metadata/filtering is not a supported standalone scheme-list operation; fixture refusal is intentional. |
 | Registry release / export state (OP-C08, A3.8.2) | `resolve_registry_release`, `get_release_alignment`; `/NCIAPI/1.0/api/registry/releases` and export metadata | No production registry release is published. Fixture `required` mode retains all five published-pin/discovery/cursor assertions; default `optional` skips them explicitly. Export date is content state, not an invented registry release. Stage registry identity remains unknown. |

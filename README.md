@@ -94,6 +94,10 @@ explains what was tested, against which service and environment, with dated resu
 and evidence. Passing fixtures do not establish current live access or successful retrieval
 for an operation whose correct result is refusal.
 
+caDSR has deprecated the CDE Match operation used by `match_data_elements` and
+`harmonize_data_dictionary`; no replacement is available. Calls continue while served;
+withdrawal returns `upstream_unavailable` ([upstream gap](docs/upstream/cadsr.md#cadsr-match-parameters)).
+
 The 10 December staging checks verified CDE Match and the v1 context-names endpoint. Cross-domain
 joins depend on Shared SI; replacement gaps remain unresolved. Read the
 [access guidance](QUICKSTART.md#upstream-access-and-ssis-transition) and functional-status

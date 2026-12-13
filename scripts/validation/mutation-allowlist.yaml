@@ -2114,3 +2114,78 @@
   reason: >-
     TraversalEdge callers construct/read/serialize named fields; no slots/layout/weakref consumer
     found. Reconsider any layout, slots, weakref or dynamic-attribute dependency.
+# #841 / PR #846: exact SURVIVED keys from run 48450218272, approved in #841 comment
+# 7573689738. The eight keys transferred to #854 are already listed above.
+- file: src/nci_sip_mcp/cadsr_matching.py
+  qualname: match_entities
+  operator: call:remove
+  site: /body/1
+  context: ae941c28d6b52426c645a57f24e206e6b8d88db7d96070c06c2ff19a487ccb96
+  original: 5a5ecd60567bcc54a9f13404a61b674fc920993104f9b35bca10877bd165678b
+  mutated: ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a
+  reason: >-
+    both production callers validate nonempty input; unchanged inner require runs before the first
+    unique request. Earlier provenance construction is local metadata only. Reconsider empty-input
+    callers, a preceding side effect, or changed inner enforcement. No production guard removal proposed.
+- file: src/nci_sip_mcp/models.py
+  qualname: TraversalProvenance
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/1/value/0
+  context: d878ba976f64998b4b4ef93fe35114fff0720d34ddf43cd98d6a6c1bf3725378
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    TraversalProvenance callers construct/read/serialize named fields; no slots/layout/weakref
+    consumer found. Reconsider any layout, slots, weakref or dynamic-attribute dependency.
+- file: src/nci_sip_mcp/models.py
+  qualname: IndexManifest
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/1/value/0
+  context: 6d780a9fdeae592a44beec3f6cc2c51889646b33cdf0363d9af97e4032b4e391
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    IndexManifest callers construct/read/serialize named fields; no slots/layout/weakref consumer
+    found. Its base remains frozen/slotted. Reconsider any layout, slots, weakref or dynamic-attribute
+    dependency.
+- file: src/nci_sip_mcp/models.py
+  qualname: SearchHit
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/1/value/0
+  context: 7efb2a6aab60bc67dce0302e841acc0cddeb1bfeb589f87bb63166694d1bfd88
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    SearchHit callers construct/read/serialize named fields; no slots/layout/weakref consumer
+    found. Reconsider any layout, slots, weakref or dynamic-attribute dependency.
+- file: src/nci_sip_mcp/models.py
+  qualname: TraversalNode
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/1/value/0
+  context: c8ed690c3476a13d54bc5e90b529c8b94208430c88f55923ea51ebd4e7ae66b7
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    TraversalNode callers construct/read/serialize named fields; no slots/layout/weakref consumer
+    found. Reconsider any layout, slots, weakref or dynamic-attribute dependency.
+- file: src/nci_sip_mcp/models.py
+  qualname: TraversalResult
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/1/value/0
+  context: 28ec1e50023d3c29cfbad1e5d9c078dd37ca38e2d5b654146f4dfd44271a5c72
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    TraversalResult callers construct/read/serialize named fields; no slots/layout/weakref consumer
+    found. Reconsider any layout, slots, weakref or dynamic-attribute dependency.
+- file: src/nci_sip_mcp/registry.py
+  qualname: ToolSpec
+  operator: boolean:literal
+  site: /decorator_list/0/keywords/0/value/0
+  context: 752ec9b961f026e690169c78d98912c5a4f91ef9d4b496aac46c0fc3d0ed7464
+  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
+  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
+  reason: >-
+    adapters read the declarations and key maps by operation/name strings; post-init already uses
+    object.__setattr__, and no subsequent mutation/hash consumer exists. Reconsider
+    assignment/deletion/hash or frozen-dependent consumers.

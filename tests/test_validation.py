@@ -202,6 +202,12 @@ class EmbeddingConfigurationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             HashingEmbeddingProvider(0)
 
+    def test_one_dimension_provider_embeds_unit_and_zero_vectors(self):
+        nonblank, blank = HashingEmbeddingProvider(1).embed(["tumor", ""])
+        self.assertEqual(len(nonblank), 1)
+        self.assertEqual(abs(nonblank[0]), 1.0)
+        self.assertEqual(blank, [0.0])
+
     def test_blank_text_embeds_to_the_zero_vector(self):
         self.assertEqual(HashingEmbeddingProvider(4).embed(["  ", ""]), [[0.0] * 4] * 2)
 
