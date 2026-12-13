@@ -1145,12 +1145,6 @@ def test_supervision_freshness_at_the_ledger_boundary(tmp_path, monkeypatch, now
         run.open()
         clock[0] = 1001.0
         run.heartbeat()
-        if not admitted and now > clock[0]:
-            clock[0] = now - 2.0
-            with pytest.raises(RequestPolicyError) as stale:
-                heartbeat_behind_writer(run, clock, monkeypatch)
-            assert stale.value.reason == "accounting"
-            assert run.failure_detail()["category"] == "other"
         clock[0] = now
         if admitted:
             with run.logical(grant):
@@ -1212,6 +1206,15 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
             snapshot.active,
             snapshot.failure,
         ) == (1, 1, 1, 0, None)
+        # A later missed pulse crosses the cutoff of the last committed pulse at 1003.
+        clock[0] = 1007.001
+        with pytest.raises(RequestPolicyError) as stale:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert stale.value.reason == "accounting"
+        assert run.failure_detail()["category"] == "other"
+        with pytest.raises(RequestPolicyError) as closed:
+            caller.check_wait(0)
+        assert closed.value.reason == "closed"
 
 
 @pytest.mark.parametrize("invalid", [False, True])

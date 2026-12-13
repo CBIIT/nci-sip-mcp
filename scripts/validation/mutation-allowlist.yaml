@@ -1142,7 +1142,7 @@
   qualname: "ControlledRun._connection"
   operator: "boolean:literal"
   site: "/body/5/body/2/value/0/keywords/0/value/0"
-  context: "98489dfe2df9eabcfd250d032e9e03707dfd160a9ad6606c1dfc9a6ed6a10286"
+  context: "db1f80bf757f4d29faefc14380321670400c3cf9a12afcd986ea934ec140d5dd"
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Conditional host equivalence: when SQLite is compiled with USE_URI, URI parsing already applies even with uri=False; native positive/missing-mode=rw controls are identical. Keep uri=True for portability: on a build where this flag matters, existing successful-run and missing-state controls kill this mutation. This is not a universal URI equivalence."
