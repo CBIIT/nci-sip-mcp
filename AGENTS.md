@@ -159,6 +159,10 @@ The government sponsor approves changes; the NCI SIP MCP project coordinator rel
    CONTRIBUTING.md. Check red evidence against the [outside-in rules](#outside-in-test-design-and-review).
    Post one PR table: area, finding, resolution. Fix real findings in one round; repeat the
    full review only if fixes expose a new finding. Use focused checks for specific findings.
+   GitHub's Copilot code review adds an advisory review to each ready PR into `main` and each
+   new push. It replaces neither this review, CI nor clearance; a Copilot approval is never
+   project clearance. Disposition each Copilot thread (fixed, or why not) before resolving
+   it; record per-PR evidence in [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956).
 5. **Land.** Open a Conventional Commit PR into `main`. Merge only after owner clearance
    recorded in the PR names the current head; every subsequent push needs fresh clearance.
    Use `gh pr merge N --squash --subject "<title>" --body "" --match-head-commit <sha>`.
