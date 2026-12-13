@@ -96,6 +96,8 @@ class CompanionContextTest(unittest.TestCase):
             self.assertFalse(output.exists())
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    # Keep workstation Git settings out of both fixture creation and the real status check.
+    @patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
     def test_dirty_checkout_is_rejected_before_context_creation(self):
         git = shutil.which("git")
         if git is None:
