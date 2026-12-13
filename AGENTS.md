@@ -165,10 +165,12 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    and fixture ratchet, never just unit tests. Workflow changes need a green branch dispatch
    before merge. Watch exact-head CI with `gh run watch --exit-status`; require its aggregate
    and all other required checks to pass. [Mutation stays advisory](CONTRIBUTING.md#mutation-advisory):
-   review new or incomplete findings, but survivors and per-test kills do not gate merges. Until
-   [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist, additions
-   need Coordinator and Second Opinion consensus recorded on the issue with the exact key
-   and its reason. The owner decides only if they disagree.
+   review new or incomplete findings; advisory results do not gate merges or require a per-test
+   kill. Never allowlist an exception that weakens security or critical-feature testing. Kill
+   such a survivor with a test in the same PR or, at the latest, in a tracked follow-up PR.
+   Until [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist,
+   other additions need Coordinator and Second Opinion consensus recorded on the issue with
+   the exact key and its reason. The owner decides only if they disagree.
 4. **Review.** Review the diff once across code, silent failures, tests, types, and comments
    and documentation. In the type review, check the diff against the Typing conventions in
    CONTRIBUTING.md. Check red evidence against the [outside-in rules](#outside-in-test-design-and-review).
