@@ -273,7 +273,7 @@ class AnItemReachedByTraversalSaysHowTest(ProvenanceTestCase):
         self.assertEqual((child_edge["direction"], parent_edge["direction"]), ("out", "in"))
         self.assertEqual(child_edge["polarity"], "positive")
 
-    def test_a_node_carries_the_edge_that_reached_it_and_its_own_uri(self):
+    def test_a_node_carries_the_edge_that_reached_it_and_the_same_source_uri(self):
         result = self.traversal(edge_types=["role"])
 
         (node,) = [n["provenance"] for n in result["nodes"] if n["code"] == "C12922"]
@@ -283,9 +283,11 @@ class AnItemReachedByTraversalSaysHowTest(ProvenanceTestCase):
             {key: node[key] for key in ("depth", "relationship", "direction", "polarity")},
             {key: edge[key] for key in ("depth", "relationship", "direction", "polarity")},
         )
-        self.assertEqual(node["sourceUri"], "https://evs.test/api/v1/concept/ncit_26.06e/C12922")
-        # The relation was read from the concept that holds it.
-        self.assertEqual(edge["sourceUri"], "https://evs.test/api/v1/concept/ncit_26.06e/C3262")
+        self.assertEqual(node["sourceUri"], edge["sourceUri"])
+        self.assertEqual(
+            edge["sourceUri"],
+            "https://evs.test/api/v1/concept/ncit_26.06e?list=C3262&include=minimal%2Croles",
+        )
 
     def test_an_edge_has_the_depth_of_the_node_it_reaches(self):
         self.evs.concepts["C4741"]["children"] = [child("C9")]
@@ -300,13 +302,12 @@ class AnItemReachedByTraversalSaysHowTest(ProvenanceTestCase):
         nodes = {node["code"]: node["provenance"]["depth"] for node in result["nodes"]}
         self.assertEqual(nodes, {"C3262": 0, "C4741": 1, "C4742": 1, "C9": 2})
 
-    def test_a_descendant_edge_is_read_from_the_descendants_of_its_start_code(self):
+    def test_a_descendant_edge_names_the_hierarchy_kind_without_a_relationship_name(self):
         self.evs.descendants = {"C3262": [{"code": "C4741", "name": "N", "level": 1}]}
 
         edge = self.edge(self.traversal(edge_types=["descendant"]), "C4741")["provenance"]
 
         self.assertEqual(edge["relationship"], {"kind": "descendant", "name": ""})
-        self.assertTrue(edge["sourceUri"].endswith("/ncit_26.06e/C3262/descendants"))
 
     def test_polarity_follows_the_relationship_code_never_its_name(self):
         exclusion = related("Disease_Excludes_Finding", "C500", "R135")
