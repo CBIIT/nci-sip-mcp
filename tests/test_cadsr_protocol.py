@@ -698,6 +698,29 @@ def old_cursor(operation):
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRListCursorTest(ServerFixture):
+    def test_search_resumes_a_prior_v1_cursor_with_unicode_and_fractional_version(self, _):
+        # Issued at 7d67777b for the query café after item 101 (version 0.5).
+        previous_cursor = (
+            "eyJ2IjoxLCJvZmZzZXQiOjEsImFyZ3VtZW50c0hhc2giOiIwZTg5MmFlOTg3MTcyZGRhNmNkNzIwMmNmNTcw"
+            "ODBiZTZhOTM5NGQ0OTUxMDJhOGViYWU3ODI5OGMzYzQ4NDc4IiwiZmluZ2VycHJpbnQiOiI2NzBiMjNlZWRk"
+            "MDliYjliN2NkOWExZGFjZmE0NmE2Y2RjNGZiMWVlMmU1OWRmZDNkNmU1YjY0MjQzYzZkNzA0In0="
+        )
+        rows = [data_element("101", version="0.5"), data_element("102")]
+        with patch.object(
+            self.context.cadsr, "search_data_elements", return_value={"DataElements": rows}
+        ):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "search_data_elements", {"query": "café", "limit": 1, "cursor": previous_cursor}
+                )
+            )
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(
+            [row["dataElement"]["publicId"] for row in result.structured_content["results"]],
+            ["102"],
+        )
+        self.assertNotIn("nextCursor", result.structured_content)
+
     def two_pages(self, operation, method, arguments, before, after):
         async def calls(client):
             first = await client.call_tool(
