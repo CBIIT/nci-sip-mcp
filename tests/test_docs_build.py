@@ -150,6 +150,33 @@ custom_dir = "overrides"
                 self.assertNotIn(b"PRIVATE-STORY-CANARY", path.read_bytes())
                 self.assertNotIn(b"PRIVATE-RESULT-CANARY", path.read_bytes())
 
+    def test_build_stages_the_catalogue_overview_with_its_generated_story(self):
+        catalogue = Path("docs/behavioural-tests.md")
+        shutil.copyfile(ROOT / catalogue, self.root / catalogue)
+        config = self.config().replace("docs/story.md", catalogue.as_posix())
+        (self.root / "docs/site-assets/zensical.toml").write_text(config)
+        staged = {}
+
+        def generate(command, **_options):
+            workspace = Path(command[command.index("-f") + 1]).parent
+            content = workspace / "content"
+            staged["overview"] = (content / catalogue).read_text()
+            staged["story"] = (content / "docs/story-concept-detail.md").read_text()
+            site = workspace / "site"
+            site.mkdir()
+            (site / "404.html").write_text("Not found")
+            (site / "index.html").write_text("<h1>Public overview</h1>")
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch("scripts.docs_site.subprocess.run", side_effect=generate):
+            self.build()
+
+        self.assertIn('id="concept-detail"><a href="story-concept-detail.html"', staged["overview"])
+        self.assertNotIn("<code>", staged["overview"])
+        self.assertIn("[All behavioral stories](behavioural-tests.md)", staged["story"])
+        self.assertIn("**Given:**", staged["story"])
+        self.assertEqual((self.output / "index.html").read_text(), "<h1>Public overview</h1>")
+
     def test_generator_success_without_404_publishes_nothing_and_cleans_staging(self):
         shim = self.root / "generator-shim/zensical"
         shim.mkdir(parents=True)

@@ -1210,9 +1210,19 @@ class LocalInstallerTest(unittest.TestCase):
         response = MagicMock(status=200)
         response.__enter__.return_value = response
         (self.data_dir / "runtime/server.log").write_text("before\n")
+        record = self.data_dir / "runtime/server-process.json"
+        start = (
+            "start",
+            "--target",
+            "local",
+            "--transport",
+            "http",
+            "--data-dir",
+            str(self.data_dir),
+        )
         with (
             patch.object(installer, "__version__", "0.21.0"),
-            patch.object(installer, "_owned_process", side_effect=[None, 4321]),
+            patch.object(installer, "_owned_process", side_effect=[None, 4321, 4321]),
             patch.object(installer, "_port_available", return_value=True),
             patch.object(installer, "_process_identity", return_value="identity"),
             patch.object(installer.subprocess, "Popen", return_value=process) as popen,
@@ -1220,15 +1230,12 @@ class LocalInstallerTest(unittest.TestCase):
             patch.object(installer.os, "kill", side_effect=[None, ProcessLookupError]) as kill,
             patch.dict(installer.os.environ, {"PATH": "/bin", "HOME": "/home/test"}, clear=True),
         ):
-            started = self.run_main(
-                "start",
-                "--target",
-                "local",
-                "--transport",
-                "http",
-                "--data-dir",
-                str(self.data_dir),
-            )
+            started = self.run_main(*start)
+            ownership = record.read_bytes()
+            code, output, error = self.run_main(*start)
+            self.assertEqual((code, json.loads(output), error), (0, {"status": "running"}, ""))
+            self.assertEqual(record.read_bytes(), ownership)
+            self.assertEqual(popen.call_count, 1)
             stopped = self.run_main(
                 "stop", "--target", "local", "--transport", "http", "--data-dir", str(self.data_dir)
             )
@@ -1242,7 +1249,7 @@ class LocalInstallerTest(unittest.TestCase):
         )
         kill.assert_any_call(4321, installer.signal.SIGTERM)
         self.assertEqual(json.loads(stopped[1]), {"status": "stopped"})
-        self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
+        self.assertFalse(record.exists())
         self.assertEqual((self.data_dir / "runtime/server.log").read_text(), "before\n")
 
     def test_second_http_start_appends_to_the_existing_log(self):

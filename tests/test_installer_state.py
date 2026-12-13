@@ -59,6 +59,24 @@ class InstallerStateTest(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), original)
         self.assertEqual(list(self.data_dir.glob(".installer-state.*.tmp")), [])
 
+    def test_temporary_file_creation_failure_preserves_state_and_reports_repair(self):
+        API.write_state(self.data_dir, self.state)
+        original = self.path.read_bytes()
+        updated = API.InstallationState(2, "local", ("server",), ())
+
+        with (
+            patch.object(API.tempfile, "mkstemp", side_effect=PermissionError("PRIVATE-CANARY")),
+            self.assertRaises(API.InstallerStateError) as raised,
+        ):
+            API.write_state(self.data_dir, updated)
+        self.assertEqual(
+            str(raised.exception), f"Cannot write state in {self.data_dir}; fix access and retry."
+        )
+        self.assertEqual(self.path.read_bytes(), original)
+
+        API.write_state(self.data_dir, updated)
+        self.assertEqual(API.read_state(self.data_dir, "local", ("server",)), updated)
+
     def test_state_write_validates_before_replacing_previous_state(self):
         original = b'{"old":"state"}\n'
         self.path.write_bytes(original)
@@ -76,6 +94,12 @@ class InstallerStateTest(unittest.TestCase):
     def test_malformed_or_unsupported_state_fails_closed_without_rewriting(self):
         cases = (
             (b"{", "malformed"),
+            (b"[]", "malformed"),
+            (self.encoded(outcomes={}), "malformed"),
+            (
+                self.encoded(outcomes=[{"step": "check_prerequisites", "status": "unknown"}]),
+                "malformed",
+            ),
             (
                 b'{"version":1,"target":"local","components":["server"],"outcomes":[]}',
                 "unsupported version",
