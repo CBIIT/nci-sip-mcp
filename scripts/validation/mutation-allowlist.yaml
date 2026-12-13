@@ -2116,17 +2116,6 @@
     found. Reconsider any layout, slots, weakref or dynamic-attribute dependency.
 # #841 / PR #846: exact SURVIVED keys from run 48450218272, approved in #841 comment
 # 7573689738. The eight keys transferred to #854 are already listed above.
-- file: src/nci_sip_mcp/cadsr_matching.py
-  qualname: match_entities
-  operator: call:remove
-  site: /body/1
-  context: ae941c28d6b52426c645a57f24e206e6b8d88db7d96070c06c2ff19a487ccb96
-  original: 5a5ecd60567bcc54a9f13404a61b674fc920993104f9b35bca10877bd165678b
-  mutated: ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a
-  reason: >-
-    both production callers validate nonempty input; unchanged inner require runs before the first
-    unique request. Earlier provenance construction is local metadata only. Reconsider empty-input
-    callers, a preceding side effect, or changed inner enforcement. No production guard removal proposed.
 - file: src/nci_sip_mcp/models.py
   qualname: TraversalProvenance
   operator: boolean:literal
