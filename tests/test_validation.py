@@ -201,6 +201,8 @@ class EmbeddingConfigurationTest(unittest.TestCase):
     def test_hashing_needs_at_least_one_dimension(self):
         with self.assertRaises(ValueError):
             HashingEmbeddingProvider(0)
+
+    def test_one_dimension_provider_embeds_unit_and_zero_vectors(self):
         nonblank, blank = HashingEmbeddingProvider(1).embed(["tumor", ""])
         self.assertEqual(len(nonblank), 1)
         self.assertEqual(abs(nonblank[0]), 1.0)
