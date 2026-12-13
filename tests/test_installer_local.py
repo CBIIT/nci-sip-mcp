@@ -1216,6 +1216,38 @@ class LocalInstallerTest(unittest.TestCase):
         process.terminate.assert_called_once_with()
         self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
 
+    def test_http_start_refuses_an_exited_child_even_with_a_ready_response(self):
+        self.write_distribution()
+        self.write_completed_state(transport="http")
+        installer.LocalActions(self.data_dir, transport="http", profile="unified").apply(
+            "configure"
+        )
+        process = MagicMock(pid=4321)
+        process.poll.return_value = 1
+        ready = MagicMock(status=200)
+        ready.__enter__.return_value = ready
+        inspector = subprocess.CompletedProcess(["ps"], 0, stdout="owned identity")
+        with (
+            patch.object(installer, "_port_available", return_value=True),
+            patch.object(installer.subprocess, "Popen", return_value=process),
+            patch.object(installer.subprocess, "run", return_value=inspector),
+            patch.object(installer, "urlopen", return_value=ready),
+        ):
+            code, output, error = self.run_main(
+                "start",
+                "--target",
+                "local",
+                "--transport",
+                "http",
+                "--data-dir",
+                str(self.data_dir),
+            )
+
+        self.assertEqual((code, output), (2, ""))
+        log_path = self.data_dir / "runtime" / "server.log"
+        self.assertEqual(error, f"The HTTP server did not become ready; inspect {log_path}.\n")
+        self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
+
     def test_http_start_and_stop_manage_only_the_recorded_process(self):
         self.write_distribution()
         self.write_completed_state(transport="http")

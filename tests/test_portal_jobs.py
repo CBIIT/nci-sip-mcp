@@ -18,6 +18,23 @@ from test_portal_store import run_bundle
 
 
 class PortalJobsTest(unittest.TestCase):
+    def test_linked_workspace_is_refused_without_writing_to_its_target(self):
+        target = self.root / "other-workspace"
+        target.mkdir()
+        sentinel = target / "keep.txt"
+        sentinel.write_bytes(b"not owned by this controller")
+        linked = self.root / "linked.jobs"
+        linked.symlink_to(target, target_is_directory=True)
+
+        with (
+            self.assertRaisesRegex(ValueError, "^Job workspace cannot be a symlink$"),
+            closing(JobController(linked, execute=self.execute, commit=lambda: "a" * 40)),
+        ):
+            pass
+
+        self.assertEqual(list(target.iterdir()), [sentinel])
+        self.assertEqual(sentinel.read_bytes(), b"not owned by this controller")
+
     def test_contradictory_execution_records_are_preserved_and_never_replayed(self):
         controller = self.controller()
         self.release.set()

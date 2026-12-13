@@ -14,6 +14,25 @@ from scripts.site_assets import FONT_FILES
 
 
 class SiteAssetsTest(unittest.TestCase):
+    def test_footer_requires_policy_links_and_names_the_configuration_file(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "zensical.toml"
+            source.write_text(
+                '[project.extra.footer]\ncontact_url = "https://example.test/contact"\n'
+                'agencies = [{ label = "Agency", url = "https://example.test/agency" }]\n'
+                "policies = []\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.object(site_assets, "FOOTER_SOURCE", source),
+                self.assertRaises(ValueError) as raised,
+            ):
+                site_assets.load_footer()
+            self.assertEqual(
+                str(raised.exception),
+                f"{source}: [project.extra.footer] needs a non-empty list policies",
+            )
+
     def test_footer_refuses_a_non_https_url_and_names_the_configuration_file(self):
         contact = "https://example.test/contact"
         config = (
