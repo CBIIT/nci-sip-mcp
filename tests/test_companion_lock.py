@@ -24,18 +24,41 @@ def package(name, *, groups=None, marker=None, version="1.0", hashes=None):
 
 
 class CompanionLockTest(unittest.TestCase):
-    def test_check_refuses_stale_requirements_without_rewriting_them(self):
+    @staticmethod
+    def lock_fixture(root):
         source = Path(__file__).resolve().parents[1]
         relative_lock = Path("container/companion-requirements.txt")
-        current = (source / relative_lock).read_bytes()
+        (root / "scripts").mkdir()
+        for name in ("companion_lock.py", "formats.py", "requirements_lock.py"):
+            shutil.copyfile(source / "scripts" / name, root / "scripts" / name)
+        shutil.copyfile(source / "pdm.lock", root / "pdm.lock")
+        lock = root / relative_lock
+        lock.parent.mkdir()
+        return lock, (source / relative_lock).read_bytes()
+
+    def test_write_replaces_stale_requirements_with_the_reviewed_lock(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "scripts").mkdir()
-            for name in ("companion_lock.py", "formats.py", "requirements_lock.py"):
-                shutil.copyfile(source / "scripts" / name, root / "scripts" / name)
-            shutil.copyfile(source / "pdm.lock", root / "pdm.lock")
-            lock = root / relative_lock
-            lock.parent.mkdir()
+            lock, current = self.lock_fixture(root)
+            lock.write_bytes(current + b"# stale\n")
+
+            result = subprocess.run(
+                [sys.executable, "-m", "scripts.companion_lock", "write"],
+                cwd=root,
+                env=os.environ | {"PYTHONPATH": str(root)},
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(lock.read_bytes(), current)
+
+    def test_check_refuses_stale_requirements_without_rewriting_them(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            lock, current = self.lock_fixture(root)
             for content, exit_code in ((current, 0), (current + b"# stale\n", 1)):
                 with self.subTest(exit_code=exit_code):
                     lock.write_bytes(content)
