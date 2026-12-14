@@ -418,6 +418,7 @@ class StdioOwner:
                 self.errors.append(RequestPolicyError("accounting"))
 
     def finish(self, deadline: CleanupDeadline) -> None:
+        # The SDK can exit even if the controller is interrupted before transport stop.
         self._client_stop.set()
         self._stop.set()
         calls = self._calls.seal()

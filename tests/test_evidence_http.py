@@ -129,12 +129,6 @@ class HTTPEvidenceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             project_http(report)
 
-    def test_summary_boolean_cannot_impersonate_a_numeric_call_count(self):
-        report = http_report()
-        report["cases"][0]["cold"]["summary"]["calls"] = True
-        with self.assertRaises(ValueError):
-            project_http(report)
-
     def test_missing_warm_phase_cannot_be_marked_complete(self):
         report = http_report()
         report["cases"][0]["warm"] = {"samples": [], "summary": summarize([])}

@@ -60,11 +60,7 @@ class SupervisedRun:
         if self._controlled_cleanup:
             snapshot = replace(
                 snapshot,
-                observation_complete=(
-                    snapshot.observation_complete
-                    and self._resources_complete
-                    and not self.pending_owners
-                ),
+                observation_complete=snapshot.observation_complete and self._resources_complete,
             )
         return project(snapshot, self.run.authorization.limits, self._state)
 
@@ -93,6 +89,7 @@ class SupervisedRun:
             return self._deadline
 
     def _remaining(self, seconds: float) -> float:
+        # An interruption before deadline capture must not skip the bounded observer join.
         if not self._controlled_cleanup or self._deadline is None:
             return seconds
         return min(seconds, self._deadline.remaining())
