@@ -117,6 +117,7 @@ class ReadPortTest(ServerFixture):
     def test_cli_search_reports_both_sides_of_the_page_bound(self):
         invoke(self.context, "index_codes", ["C3262", "C4741"])
         limited = invoke(self.context, "search", query="tumor", limit=1)
+        self.assertEqual(len(limited["hits"]), 1)
         self.assertEqual(
             limited["truncation"],
             {
