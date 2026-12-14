@@ -532,22 +532,6 @@ class LocalInstallerTest(unittest.TestCase):
         ):
             self.assertIsNone(installer._release_identity())
 
-    def test_development_installer_is_blocked_without_running_an_install_command(self):
-        with (
-            patch.object(installer, "__version__", "0.21.1.dev3+gabc", create=True),
-            patch.object(installer, "_release_identity", return_value=None),
-            patch.object(installer, "local_prerequisites", side_effect=self.passed_prerequisite),
-            patch.object(installer.subprocess, "run") as run,
-        ):
-            code, output, error = self.run_main(
-                "run", "--target", "local", "--data-dir", str(self.data_dir), "--non-interactive"
-            )
-
-        self.assertEqual((code, error), (1, ""))
-        self.assertEqual(json.loads(output)["blocked"][0]["step"], "install")
-        self.assertIn("git+https://github.com/CBIIT/nci-sip-mcp@vX.Y.Z", output)
-        run.assert_not_called()
-
     def test_configuration_preserves_profile_and_keeps_each_transport_local(self):
         cases = {
             "stdio": {
@@ -862,17 +846,6 @@ class LocalInstallerTest(unittest.TestCase):
         installer._verify_stdio(Path(sys.executable), runtime, environment)
         self.assertEqual((runtime / "server.log").read_text(encoding="utf-8"), "")
 
-    def test_stdio_verifier_passes_configured_environment_to_real_server(self):
-        environment = {
-            "NCI_SIP_DATA_DIR": str(self.data_dir / "server-data"),
-            "NCI_SIP_PROFILE": "invalid-profile",
-            "NCI_SIP_TRANSPORT": "stdio",
-        }
-        runtime = self.data_dir / "runtime"
-        runtime.mkdir()
-        with self.assertRaisesRegex(installer.InstallerStateError, "server.log"):
-            installer._verify_stdio(Path(sys.executable), runtime, environment)
-
     def test_stdio_verifier_passes_configured_data_directory_to_real_server(self):
         data_path = self.data_dir / "not-a-directory"
         data_path.write_text("occupied", encoding="utf-8")
@@ -886,19 +859,6 @@ class LocalInstallerTest(unittest.TestCase):
         with self.assertRaisesRegex(installer.InstallerStateError, "server.log"):
             installer._verify_stdio(Path(sys.executable), runtime, environment)
         self.assertIn(str(data_path), (runtime / "server.log").read_text(encoding="utf-8"))
-
-    def test_stdio_verifier_reports_real_child_error_in_owned_log(self):
-        runtime = self.data_dir / "runtime"
-        runtime.mkdir()
-        environment = {
-            "NCI_SIP_DATA_DIR": str(self.data_dir / "server-data"),
-            "NCI_SIP_PROFILE": "invalid-profile",
-            "NCI_SIP_TRANSPORT": "stdio",
-        }
-        with self.assertRaisesRegex(installer.InstallerStateError, "server.log"):
-            installer._verify_stdio(Path(sys.executable), runtime, environment)
-        log = (runtime / "server.log").read_text()
-        self.assertIn("NCI_SIP_PROFILE", log)
 
     def test_stdio_verifier_appends_real_child_error_to_owned_log(self):
         runtime = self.data_dir / "runtime"

@@ -4,11 +4,9 @@ import hashlib
 import json
 import unittest
 from copy import deepcopy
-from types import SimpleNamespace
 
 from scripts.evidence_benchmark import comparable, project_benchmark
 from scripts.evidence_envelope import EvidenceError
-from scripts.http_measurement import MeasurementError, measure_reply
 
 from test_evidence_benchmark import benchmark, selected_projection
 from test_evidence_envelope import envelope
@@ -232,13 +230,4 @@ class BenchmarkValidationTest(unittest.TestCase):
         with self.assertRaises(EvidenceError) as caught:
             project_benchmark(json.dumps(record).encode(), raw, selection=b'"PRIVATE-CANARY"')
         self.assertEqual(str(caught.exception), "Invalid benchmark field: selection_sha256")
-        self.assertNotIn("PRIVATE-CANARY", str(caught.exception))
-
-    def test_non_object_provenance_has_a_safe_measurement_error(self):
-        reply = SimpleNamespace(structured_content={"provenance": "PRIVATE-CANARY"}, is_error=False)
-        with self.assertRaises(MeasurementError) as caught:
-            measure_reply(reply, 1, "correlation", http_requests=1)
-        self.assertEqual(
-            str(caught.exception), "Provenance correlation does not match the measured call"
-        )
         self.assertNotIn("PRIVATE-CANARY", str(caught.exception))

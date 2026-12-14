@@ -327,7 +327,9 @@ class MainTest(unittest.TestCase):
             with self.subTest(variable):
                 code, result, _ = self.run_cli("release-info", context="real", **{variable: value})
                 self.assertEqual((code, result["error"]["code"]), (1, "invalid_request"))
-                self.assertIn(variable, result["error"]["message"])
+                message = result["error"]["message"]
+                self.assertIn(variable, message)
+                self.assertTrue(message.endswith("Fix the environment variable and rerun."))
                 self.assertEqual(result["error"]["details"]["parameter"], variable)
                 self.assertTrue(result["error"]["correlationId"])
 
@@ -527,21 +529,6 @@ class ProcessTest(unittest.TestCase):
 
 
 class CommandValidationTest(ServerFixture):
-    def test_invalid_environment_error_has_an_actionable_next_step(self):
-        output = io.StringIO()
-        with (
-            patch.dict(os.environ, {"NCI_SIP_TIMEOUT_SECONDS": "0"}, clear=True),
-            patch.object(sys, "argv", ["nci-sip-mcp", "release-info"]),
-            redirect_stdout(output),
-        ):
-            status = cli.main()
-        result = json.loads(output.getvalue())
-        self.assertEqual(status, 1)
-        self.assertEqual(result["error"]["details"]["parameter"], "NCI_SIP_TIMEOUT_SECONDS")
-        self.assertTrue(
-            result["error"]["message"].endswith("Fix the environment variable and rerun.")
-        )
-
     def test_cli_requires_a_subcommand(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
             cli.build_parser().parse_args([])

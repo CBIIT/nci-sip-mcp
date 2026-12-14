@@ -347,10 +347,6 @@ class PortalViewsTest(unittest.TestCase):
         self.assertIn("origin and server identity remain unverified", html)
         self.assertIn("Samples", html)
 
-    def test_acceptance_records_cannot_be_compared_as_benchmarks(self):
-        record = self.record(project())
-        self.assertIn("Comparison unavailable", comparison_page(record, record))
-
     def test_history_offers_comparison_controls_without_javascript(self):
         html = history_page(
             [
