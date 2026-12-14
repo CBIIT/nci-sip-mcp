@@ -69,14 +69,14 @@ class AdapterEndpointTest(unittest.TestCase):
             self.assertLessEqual(port, 65535)
             self.assertEqual(stat.S_IMODE(endpoint.stat().st_mode), 0o600)
             base = f"http://127.0.0.1:{port}"
-            refused = httpx2.post(base + "/mcp", json={}, timeout=START_SECONDS)
+            refused = httpx2.post(base + "/mcp", json={}, timeout=START_SECONDS, trust_env=False)
             self.assertEqual(refused.status_code, 401)
             self.assertEqual(refused.headers["cache-control"], "no-store")
             metadata_url = base + "/.well-known/oauth-protected-resource/mcp"
             self.assertIn(
                 f'resource_metadata="{metadata_url}"', refused.headers["www-authenticate"]
             )
-            metadata = httpx2.get(metadata_url, timeout=START_SECONDS)
+            metadata = httpx2.get(metadata_url, timeout=START_SECONDS, trust_env=False)
             self.assertEqual(metadata.status_code, 200)
             self.assertEqual(metadata.json()["resource"], base + "/mcp")
 
