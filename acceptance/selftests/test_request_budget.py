@@ -1238,6 +1238,81 @@ def test_busy_heartbeat_latches_deadline_when_its_wait_expires(tmp_path, monkeyp
         assert run.snapshot().failure == "deadline"
 
 
+def open_heartbeat_ledger(run):
+    run.enable_supervision()
+    publish(
+        run.directory / "summary.json",
+        project(run.snapshot(), run.authorization.limits, "incomplete"),
+    )
+    run.open()
+
+
+def model_busy_wait(expected_wait):
+    connect = sqlite3.connect
+
+    def immediate(*args, timeout, **kwargs):
+        assert timeout == expected_wait
+        return connect(*args, timeout=0, **kwargs)
+
+    return immediate
+
+
+def test_blocked_heartbeat_commit_cannot_extend_freshness(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as reader, reader:
+            reader.execute("BEGIN")
+            reader.execute("SELECT heartbeat FROM supervision").fetchall()
+            clock[0] = 1004.0
+            # A reader allows BEGIN IMMEDIATE but blocks the update's commit.
+            with monkeypatch.context() as patch:
+                patch.setattr(sqlite3, "connect", model_busy_wait(2.0))
+                run.heartbeat()
+        assert run.snapshot().failure is None
+        clock[0] = 1006.0
+        with pytest.raises(RequestPolicyError) as stale:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert stale.value.reason == "accounting"
+        assert run.snapshot().failure == "accounting"
+
+
+@pytest.mark.parametrize(
+    ("reads", "wait", "reason"),
+    [
+        ((OSError(), 1008.0), 0.0, "accounting"),
+        ((1008.0, OSError()), 2.0, "accounting"),
+        ((1008.0, 1010.0), 2.0, "deadline"),
+    ],
+    ids=["clock-before-wait", "clock-after-wait", "fresh-at-deadline"],
+)
+def test_busy_heartbeat_terminal_refusal_is_shared(tmp_path, monkeypatch, reads, wait, reason):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False, seconds=10.0) as (run, _grant):
+        open_heartbeat_ledger(run)
+        run.authorize_participant("sibling")
+        sibling = request_budget_module.ControlledRun.attach(
+            run.descriptor, run.authorization, participant="sibling"
+        )
+        clock[0] = 1005.0
+        run.heartbeat()
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
+            blocker.execute("BEGIN IMMEDIATE")
+            with monkeypatch.context() as patch, pytest.raises(RequestPolicyError) as refused:
+                patch.setattr(
+                    request_budget_module, "time", SimpleNamespace(monotonic=scripted_clock(*reads))
+                )
+                patch.setattr(sqlite3, "connect", model_busy_wait(wait))
+                run.heartbeat()
+            assert refused.value.reason == reason
+            assert run.snapshot().failure == reason
+            with pytest.raises(RequestPolicyError) as closed:
+                sibling.check_wait(0)
+            assert closed.value.reason == "closed"
+
+
 @pytest.mark.parametrize("invalid", [False, True])
 def test_rejected_snapshot_closes_other_participant_admission(tmp_path, invalid):
     with retirement_run(tmp_path) as (run, grant):
