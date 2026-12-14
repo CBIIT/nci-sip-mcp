@@ -83,29 +83,18 @@ class FullBuildTest(ServerFixture):
 
     def test_shifted_page_duplicate_and_missing_concept_reject_before_database_write(self):
         first = [concept(f"C{number}") for number in range(1, 1001)]
-        with self.assertRaisesRegex(EVSResponseError, "duplicate"):
-            self.build_pages(
-                [
-                    {"total": 1001, "concepts": first},
-                    {"total": 1001, "concepts": [first[-1]]},
-                ]
-            )
-        self.assertEqual(
-            [m.to_dict() for m in self.local_index.list_builds()], [self.active.to_dict()]
-        )
-
-    def test_changing_total_rejects_build(self):
-        first = [concept(f"C{number}") for number in range(1, 1001)]
-        with self.assertRaisesRegex(EVSResponseError, "total changed"):
-            self.build_pages(
-                [
-                    {"total": 1001, "concepts": first},
-                    {"total": 1002, "concepts": [concept("C1001")]},
-                ]
-            )
-        self.assertEqual(
-            [m.to_dict() for m in self.local_index.list_builds()], [self.active.to_dict()]
-        )
+        for total, row, reason in (
+            (1001, first[-1], "duplicate"),
+            (1002, concept("C1001"), "total changed"),
+        ):
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(EVSResponseError, reason):
+                    self.build_pages(
+                        [{"total": 1001, "concepts": first}, {"total": total, "concepts": [row]}]
+                    )
+                self.assertEqual(
+                    [m.to_dict() for m in self.local_index.list_builds()], [self.active.to_dict()]
+                )
 
     def test_invalid_totals_and_page_shapes_leave_active_untouched(self):
         pages = [
