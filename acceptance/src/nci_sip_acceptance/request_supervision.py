@@ -88,6 +88,12 @@ class SupervisedRun:
                     raise
             return self._deadline
 
+    def _remaining(self, seconds: float) -> float:
+        # An interruption before deadline capture must not skip the bounded observer join.
+        if not self._controlled_cleanup or self._deadline is None:
+            return seconds
+        return min(seconds, self._deadline.remaining())
+
     def _publish(self) -> None:
         publish(self.run.directory / "summary.json", self.snapshot())
 
@@ -140,12 +146,7 @@ class SupervisedRun:
 
     def _join(self) -> None:
         if self._observer.ident is not None:
-            timeout = JOIN_SECONDS
-            if self._controlled_cleanup:
-                deadline = self._deadline
-                assert deadline is not None  # noqa: S101 - cleanup captures it even on clock failure.
-                timeout = min(timeout, deadline.remaining())
-            self._observer.join(timeout=timeout)
+            self._observer.join(timeout=self._remaining(JOIN_SECONDS))
             if self._observer.is_alive():
                 raise RequestPolicyError("accounting")
 
