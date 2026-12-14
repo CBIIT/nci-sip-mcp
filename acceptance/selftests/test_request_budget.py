@@ -1206,6 +1206,10 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
             snapshot.active,
             snapshot.failure,
         ) == (1, 1, 1, 0, None)
+        # A miss at 1007 is stale against the initial stamp, but fresh against 1003.
+        clock[0] = 1005.0
+        heartbeat_behind_writer(run, clock, monkeypatch)
+        assert run.snapshot().failure is None
         # A later missed pulse crosses the cutoff of the last committed pulse at 1003.
         clock[0] = 1007.001
         with pytest.raises(RequestPolicyError) as stale:
@@ -1215,6 +1219,23 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
         with pytest.raises(RequestPolicyError) as closed:
             caller.check_wait(0)
         assert closed.value.reason == "closed"
+
+
+def test_busy_heartbeat_latches_deadline_when_its_wait_expires(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False, seconds=10.0) as (run, _grant):
+        run.enable_supervision()
+        publish(
+            run.directory / "summary.json",
+            project(run.snapshot(), run.authorization.limits, "incomplete"),
+        )
+        run.open()
+        clock[0] = 1008.0
+        with pytest.raises(RequestPolicyError) as expired:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert expired.value.reason == "deadline"
+        assert run.snapshot().failure == "deadline"
 
 
 @pytest.mark.parametrize("invalid", [False, True])
