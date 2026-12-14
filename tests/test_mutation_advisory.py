@@ -26,6 +26,30 @@ from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
+STATS_CHILD_FIXTURE = """\
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from {module} import value
+
+
+def test_value():
+    if os.environ.get("MUTANT_UNDER_TEST") == "stats":
+        receipt = Path(os.environ["GITHUB_STEP_SUMMARY"]).with_suffix(".stats-child")
+        subprocess.run(
+            [sys.executable, "-I", "-c",
+             "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+             "import {module} as demo; "
+             "assert Path(demo.__file__).resolve() == Path(sys.argv[1]) / '{module}.py'; "
+             "assert demo.value() is False; Path(sys.argv[2]).write_text('{module}')",
+             str(Path.cwd().resolve() / "src"), str(receipt)],
+            check=True,
+        )
+    assert value() is False
+"""
+
 
 def expected_deselections():
     recheck = "Re-run the full self-test enumeration without -x after any Mutmut version change."
@@ -479,11 +503,11 @@ class AdvisoryCommandTest(unittest.TestCase):
             self.write(name, "def value():\n    return True\n\ndef other():\n    return True\n")
         self.write(
             "tests/test_demo.py",
-            "from core_demo import value\ndef test_value():\n    assert value() is False\n",
+            STATS_CHILD_FIXTURE.format(module="core_demo"),
         )
         self.write(
             "acceptance/selftests/test_demo.py",
-            "from acceptance_demo import value\ndef test_value():\n    assert value() is False\n",
+            STATS_CHILD_FIXTURE.format(module="acceptance_demo"),
         )
         base = self.commit()
         for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
@@ -497,7 +521,8 @@ class AdvisoryCommandTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}\n{log}")
                 report = json.loads((evidence / "summary.json").read_text())
                 self.assertEqual(report["targets"], {f"src/{module}.py": ["value"]})
-                self.assertEqual(report["status"], "COMPLETE")
+                self.assertEqual(report["status"], "COMPLETE", log)
+                self.assertEqual(evidence.with_suffix(".stats-child").read_text(), module)
                 self.assertEqual(report["stock_counts"], {"killed": 1})
                 self.assertEqual(
                     {line.strip() for line in (evidence / "results.txt").read_text().splitlines()},
