@@ -4,15 +4,18 @@ Not a deployment entry point or production verifier. Each run owns fresh random 
 and all NCI content must come from the suite's fixture upstreams.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import socket
 import sys
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic_ns, time
+from typing import TYPE_CHECKING
 
 import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -24,6 +27,9 @@ from nci_sip_mcp.config import Settings
 from nci_sip_mcp.http_auth import HTTPAuthIntegration
 from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.transport import create_http_app
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class FixturePolicy:
@@ -98,6 +104,16 @@ def _startup_stage(stage: str, **fields: int) -> None:
     sys.stderr.flush()
 
 
+@contextmanager
+def _startup_syscall(stage: str) -> Iterator[None]:
+    try:
+        yield
+    except OSError as error:
+        if error.errno is not None:
+            _startup_stage(stage, errno=error.errno)
+        raise SystemExit(STARTUP_FAILURE) from None
+
+
 def serve(listener: socket.socket) -> None:
     settings = replace(
         Settings.from_env(),
@@ -121,14 +137,11 @@ def serve(listener: socket.socket) -> None:
     if config.workers > 1:
         raise SystemExit(STARTUP_FAILURE)
     # Own the endpoint before publishing it, including on Linux with SO_REUSEADDR peers.
-    try:
+    with _startup_syscall("listen-error"):
         listener.listen(config.backlog)
-    except OSError as error:
-        if error.errno is not None:
-            _startup_stage("listen-error", errno=error.errno)
-        raise SystemExit(STARTUP_FAILURE) from None
     _startup_stage("listening")
-    publish_port(Path(os.environ["NCI_SIP_TEST_HTTP_ENDPOINT_FILE"]), settings.http_port)
+    with _startup_syscall("publish-error"):
+        publish_port(Path(os.environ["NCI_SIP_TEST_HTTP_ENDPOINT_FILE"]), settings.http_port)
     server = uvicorn.Server(config)
     # Keep uvicorn.run's graceful SIGINT exit when supplying the retained socket.
     with suppress(KeyboardInterrupt):
@@ -140,12 +153,8 @@ def serve(listener: socket.socket) -> None:
 def main() -> None:
     _startup_stage("adapter-entered")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        try:
+        with _startup_syscall("bind-error"):
             listener.bind(("127.0.0.1", 0))
-        except OSError as error:
-            if error.errno is not None:
-                _startup_stage("bind-error", errno=error.errno)
-            raise SystemExit(STARTUP_FAILURE) from None
         serve(listener)
 
 

@@ -671,6 +671,6 @@ if it exited before teardown. The same deadline bounds publication, each complet
 and retry waits. Expiry during a probe is a terminal `ReadTimeout`; a response arriving at or
 after the deadline is not readiness. Connection errors can be retried while time remains; other
 transport exceptions retain their original type. The furnished adapter also records completed
-startup stages and the operating-system error number when bind or listen fails. The note does
-not copy the child log, command line or authority contents. A custom adapter need not emit the
-furnished adapter's stage records.
+startup stages and the operating-system error number when bind, listen or publication fails.
+The note does not copy the child log, command line or authority contents. A custom adapter need
+not emit the furnished adapter's stage records.
