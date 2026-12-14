@@ -426,6 +426,7 @@ class AdvisoryCommandTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         report = json.loads((evidence / "summary.json").read_text())
         self.assertEqual(report["timeouts"], {"run": seconds, "results": 30})
+        self.assertEqual(report["stock_run_limit_seconds"], seconds)
 
     def test_documentation_change_reports_no_scope_without_running_mutmut(self):
         base = self.commit()
