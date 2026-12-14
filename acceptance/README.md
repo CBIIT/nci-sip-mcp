@@ -647,11 +647,11 @@ The adapter receives the normal fixture upstream environment plus
 keeps that socket open, and derives its authentication audience from the actual port. It
 publishes only that numeric port at the endpoint-file path, inside the harness-owned temporary
 directory: after application lifespan startup, write a mode-0600 temporary file and rename it
-atomically before serving. The
-harness reads once from an owner-only regular file, without following a symlink at the endpoint
-path. It accepts only one to five ASCII digits representing 1–65535, with no whitespace or URL,
-and constructs `http://127.0.0.1:<port>` itself. It rejects invalid publications before sending a
-request. Startup or publication refusal must happen before the adapter serves any request.
+atomically before serving. The harness reads once from an owner-only regular file, without
+following a symlink at the endpoint path. It accepts only one to five ASCII digits representing
+1–65535, with no whitespace or URL, and constructs `http://127.0.0.1:<port>` itself. It rejects
+invalid publications before sending a request. Startup or publication refusal must happen before
+the adapter serves any request.
 
 The authority JSON file contains generated `tokens` keyed by fixture
 actor and `policies` containing each actor's `capabilities` (tool names) and Unix-second

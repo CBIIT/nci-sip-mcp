@@ -135,7 +135,7 @@ async def _health_status(endpoint: str, deadline: float) -> int | str:
     budget = asyncio.timeout_at(started + remaining)
     try:
         if remaining > 0:
-            async with budget, httpx2.AsyncClient() as client:
+            async with budget, httpx2.AsyncClient(trust_env=False) as client:
                 status = (await client.get(endpoint + "/health", timeout=remaining)).status_code
             # A completed operation can return before the event loop delivers cancellation.
             if time.monotonic() < deadline:
