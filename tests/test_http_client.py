@@ -351,6 +351,26 @@ class ClassificationTest(ServerTestCase):
         self.assertEqual(error.details, {"bound": "BOUND", "limit": 1000, "reached": 2000})
         self.assertEqual(len(server.seen), 1)
 
+    def test_actual_bytes_enforce_the_body_bound_when_content_length_does_not_apply(self):
+        client = EVSClient(
+            "https://example.invalid", user_agent=product_user_agent(), max_response_bytes=16
+        ).http
+        for headers in (
+            {"Transfer-Encoding": "chunked", "Content-Length": "2000"},
+            {"Content-Length": "invalid"},
+        ):
+            with self.subTest(headers=headers):
+                with patch("nci_sip_mcp.http_client._open", return_value=FakeResponse(OK, headers)):
+                    self.assertEqual(client.get_json("/x"), {"ok": True})
+                with patch(
+                    "nci_sip_mcp.http_client._open", return_value=FakeResponse(b"x" * 32, headers)
+                ):
+                    error = self.failure(client, UpstreamTooLargeError)
+                self.assertEqual(
+                    error.details,
+                    {"bound": "NCI_SIP_EVS_MAX_RESPONSE_BYTES", "limit": 16, "reached": 17},
+                )
+
 
 class RequestLogTest(ServerTestCase):
     def test_diagnostics_measure_the_completed_attempt_duration(self):
@@ -1097,6 +1117,14 @@ def same_failure(error):
     return error
 
 
+class TransportEntryTest(unittest.TestCase):
+    def test_failure_without_an_entry_receipt_refuses_transport(self):
+        with self.assertRaises(RequestPolicyError) as refused:
+            http_client._require_transport_entry(http_client._Attempt(1))
+        self.assertEqual(refused.exception.reason, "transport")
+        http_client._require_transport_entry(http_client._Attempt(1, entered=True))
+
+
 class BufferedPolicyTest(ServerTestCase):
     def guarded(self, server, **policy_options):
         policy = BufferedPolicy(server.url + "/x", **policy_options)
@@ -1248,7 +1276,7 @@ class BufferedPolicyTest(ServerTestCase):
         policy = ScriptedPolicy(
             server.url + "/x",
             [
-                Exchange(503, {}, b'{"message":"temporary"}'),
+                Exchange(503, {"Retry-After": "0"}, b'{"message":"temporary"}'),
                 ssl.SSLCertVerificationError(marker),
                 ssl.SSLCertVerificationError(marker),
             ],
@@ -1258,7 +1286,7 @@ class BufferedPolicyTest(ServerTestCase):
             client.get_json("/x")
         self.assertEqual(
             caught.exception.details,
-            {"surface": "evs", "attempts": 2, "status": 503},
+            {"surface": "evs", "attempts": 2, "status": 503, "retryAfter": "0"},
         )
         self.assertEqual(len(policy.entries), 2)
         self.assertNotIn(marker, str(caught.exception) + repr(caught.exception.details))

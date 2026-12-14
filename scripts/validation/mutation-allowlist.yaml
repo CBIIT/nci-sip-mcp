@@ -92,17 +92,6 @@
     same SessionRelease object. Reassess for another accessor, key collision, persisted/migrated state or hot reload
     retaining dictionaries.
 - file: src/nci_sip_mcp/server.py
-  qualname: _register_prompts
-  operator: boolean:drop:0
-  site: /body/2/value/0/generators/0/ifs/0
-  context: e244accbba9abcb83a2d222bd4a6517787f00495f25b2d0a075adb95ba392e03
-  original: b22805515cd25d7e130342077009569d60d0530b76eca955b078031d5bf01f3d
-  mutated: 85df1cff4740359cf16fd7c5062f8a39a1a841bf644a837e3445aa1154f0e648
-  reason: >-
-    Proposed equivalence for #773 Advisor review. The name guard removal only adds None to available tools;
-    servable_prompts uses subset checks against packaged string tool identifiers, so prompt inclusion/rendering
-    stays unchanged. Reassess for null/non-string prompt identifiers or cardinality/truthiness-based filtering.
-- file: src/nci_sip_mcp/server.py
   qualname: _callback
   operator: boolean:drop:0
   site: /body/4/value/0
@@ -160,81 +149,6 @@
     first Pydantic error; optional input stays transient, never returned, logged or used. Reassess if diagnostics,
     serialization or another consumer uses the complete errors dictionary or its input member.
 - file: src/nci_sip_mcp/server_permissions.py
-  qualname: _check_target
-  operator: string:key-mode-setting
-  site: /body/1/value/0/values/1/body/0/args/0/args/1
-  context: be9dbca44c48ee661689f44d06eb5bd9c150a43b29c172069bdf614ea81c296e
-  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
-  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
-  reason: >-
-    Reviewed SURVIVED in 47936569527. For a missing URI, both the empty string and
-    __mutated fail every registered URI/template and yield the same generic refusal.
-    This depends on no registered URI matching either fallback. Reconsider whenever
-    registered URIs/templates or fallback matching semantics change.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _check_target
-  operator: string:key-mode-setting
-  site: /body/1/value/0/values/2/body/0/args/0/args/1
-  context: be9dbca44c48ee661689f44d06eb5bd9c150a43b29c172069bdf614ea81c296e
-  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
-  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
-  reason: >-
-    Reviewed SURVIVED in 47936569527. For a missing prompt name, neither the empty
-    string nor __mutated names a packaged prompt; both yield the same generic refusal.
-    This depends on no registered prompt equalling either fallback. Reconsider
-    whenever registered prompt names or fallback matching semantics change.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _filter_result
-  operator: boolean:literal
-  site: /body/3/body/0/value/0/values/1/values/1/keywords/0/value/0
-  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
-  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
-  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
-  reason: >-
-    Reviewed SURVIVED in 47936569527. error=False cannot change the tool hint because
-    every supported call path runs inside an active authority_scope; secured() still
-    makes cache_hint private with TTL zero. Reconsider if any path can reach this
-    secured()/TTL decision without an active authority_scope or that scope's meaning changes.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _filter_result
-  operator: boolean:literal
-  site: /body/4/body/0/value/0/values/1/keywords/0/value/0
-  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
-  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
-  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
-  reason: >-
-    Reviewed SURVIVED in 47936569527. error=False cannot change catalogue/resource/
-    discovery hints because every supported call path runs inside an active
-    authority_scope; secured() still makes cache_hint private with TTL zero.
-    Reconsider if any path can reach this secured()/TTL decision without an active
-    authority_scope or that scope's meaning changes.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _prompt_permitted
-  operator: boolean:drop:0
-  site: /body/0/value/0/generators/0/ifs/0
-  context: 2e4a578cdc852a927714c1b1a3e18e978460bfaa290069fffb9b14648659def1
-  original: a613fcd0fb7dc6a7b30585b3accb7f9d97dfc3c1a13a00cf1141fca7f275d0f0
-  mutated: 85bc7a2d1230f3e30a6f7b352ba9975c8f4de7dc6bf861d619a8c798974e868e
-  reason: >-
-    Reviewed SURVIVED in 47936569527. Dropping the name guard can only add None,
-    never a packaged dependency name, to available; servable_prompts compares only
-    packaged string tool names and permissions have no granting side effect.
-    Reconsider if nameless specifications, packaged dependency names or prompt
-    eligibility semantics change so the added None can satisfy a dependency.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _refusal
-  operator: boolean:literal
-  site: /body/1/body/0/value/0/func/0/value/0/keywords/3/value/0/keywords/0/value/0
-  context: 91bd1a0aa456c8271c5bd499f3869c5402139986b0f34027ac0873d328f8d428
-  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
-  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
-  reason: >-
-    Reviewed SURVIVED in 47936569527. error=False cannot change the refusal hint
-    because every supported call path runs inside an active authority_scope, even
-    for absent or invalid authority; secured() still gives private TTL zero.
-    Reconsider if any path can reach this secured()/TTL decision without an active
-    authority_scope or that scope's meaning changes.
-- file: src/nci_sip_mcp/server_permissions.py
   qualname: _session_owner
   operator: string:key-mode-setting
   site: /body/1/value/0/args/0
@@ -247,33 +161,6 @@
     Renaming it consistently preserves first-owner binding and full-principal checks.
     Reconsider if the key gains another writer or reader, becomes a public constant,
     or session state is shared, persisted or reused across code versions/processes.
-# #763: two producer-projection equivalents under the trial.
-- file: src/nci_sip_mcp/permissions.py
-  qualname: _selected_dependencies
-  operator: boolean:drop:0
-  site: /body/2/test/0
-  context: c93bcc6903b3c073b5e62efca050b75c48fa4d7b6f89e3d7a5d3afd3e608837e
-  original: 8e7d946df79fd4b0b903cf6e63cabe3d07db2c246f5f3546efa2b04de2ea0184
-  mutated: f3cbe9ed46915221091b338d0a4bb9815cfc4bce12b76786ff9dc8f22e9e595b
-  reason: >-
-    CI SURVIVED in 47932852784 through fixtures. Every require_operation caller builds
-    an operation-specific dict; only ground_value and resolve_stored_value supply commons.
-    Other callers omit it, so the remaining not-in predicate is false through the None
-    default. This does not depend on validation order. Reassess if another producer supplies
-    commons, raw arguments reach selection, or arbitrary operation/dict pairs become supported.
-- file: src/nci_sip_mcp/permissions.py
-  qualname: _selected_dependencies
-  operator: boolean:drop:0
-  site: /body/3/test/0
-  context: c93bcc6903b3c073b5e62efca050b75c48fa4d7b6f89e3d7a5d3afd3e608837e
-  original: 720dd20a45cb789184607edeb3a5c08affd30a21d98c6588159f925222a241cb
-  mutated: d382ae0972aafaf1c35a55e9a2173d9fed60b2e61da2568134cd6ec08eb43ded
-  reason: >-
-    CI SURVIVED in 47932852784 through fixtures. Every require_operation caller builds
-    an operation-specific dict; only harmonize_data_dictionary supplies columns. Other
-    callers omit it, so the remaining any expression is false over its empty-list default.
-    This does not depend on validation order. Reassess if another producer supplies columns,
-    raw arguments reach selection, or arbitrary operation/dict pairs become supported.
 - file: src/nci_sip_mcp/http_auth.py
   qualname: HTTPAuthIntegration
   operator: boolean:literal
@@ -386,8 +273,8 @@
 - file: src/nci_sip_mcp/http_client.py
   qualname: _declared_length
   operator: return:False
-  site: /body/1/body/0
-  context: 346d9ec90c39db6f01472f1beccb7279c093315ab8813414b12c1c19a9f28ebf
+  site: /body/2/body/0
+  context: 8551e14affcdea4fea6cbead01e3c5445b3cb9330537301d98684893e95320cd
   original: b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48
   mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
   reason: >-
@@ -398,8 +285,8 @@
 - file: src/nci_sip_mcp/http_client.py
   qualname: _declared_length
   operator: return:False
-  site: /body/2/handlers/0/body/0
-  context: 346d9ec90c39db6f01472f1beccb7279c093315ab8813414b12c1c19a9f28ebf
+  site: /body/3/handlers/0/body/0
+  context: 8551e14affcdea4fea6cbead01e3c5445b3cb9330537301d98684893e95320cd
   original: b2bbc444950f9b0b0b967dc529eb889a7cf0d4003be033124fc090f4e1571b48
   mutated: f5536f3bcd07de6521df23e5ac1e0ad1b443ac79485b5f4ed71373fd170b3670
   reason: >-
@@ -531,30 +418,6 @@
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "CI SURVIVED. Supported Position consumers read declared fields, not layout, dynamic attributes or weak references. Removing slots changes no MCP continuation behavior; reassess if layout becomes a supported contract."
-- file: "src/nci_sip_mcp/cursor.py"
-  qualname: "list_fingerprint"
-  operator: "boolean:drop:1"
-  site: "/body/2/body/0/orelse/2/value/0"
-  context: "9d26c2ab60f912f7d799790ae319cd25b6456280aa23cff21b29a7d13ab34e54"
-  original: "fdcd64a066a851d194f9ddb67c85a82d4646b3f4e982d5ef1a14c4fd4b2eac63"
-  mutated: "07d8509af4559031c7c1ea988713b9146b8a411e91ff332af479f0f3b69a6fe2"
-  reason: "CI SURVIVED. ITEM_VERSION_FORM requires a nonempty digit whole part. Omitting the fallback maps normalized zero to empty text and zero fractions to leading-dot text bijectively; numeric identity equality/order and current opaque-token matching are unchanged. Reassess if normalized digest bytes become a compatibility contract."
-- file: "src/nci_sip_mcp/cursor.py"
-  qualname: "_digest"
-  operator: "boolean:literal"
-  site: "/body/0/value/0/func/0/value/0/keywords/0/value/0"
-  context: "faeef5f4652d39ccfd511697a02c18a6cfcf9c25f6548b2c97dd712f65a3fe21"
-  original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
-  mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
-  reason: "CI SURVIVED. Current handler-built argument maps have fixed insertion order and executable filters are empty; ordered identity arrays contain no maps. Sorting changes opaque bytes, not current MCP argument/list equality. Reassess for executable nested filters or prescribed digest-byte compatibility."
-- file: "src/nci_sip_mcp/cursor.py"
-  qualname: "_digest"
-  operator: "boolean:literal"
-  site: "/body/0/value/0/func/0/value/0/keywords/2/value/0"
-  context: "faeef5f4652d39ccfd511697a02c18a6cfcf9c25f6548b2c97dd712f65a3fe21"
-  original: "bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9"
-  mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
-  reason: "CI SURVIVED. Both JSON encodings preserve distinct Unicode argument/identity values; fingerprints remain fixed-length opaque digests issued and checked by the same implementation. MCP content and accepted selector capacity are unchanged. Reassess if digest-byte compatibility is prescribed."
 - file: "scripts/advisory_gate.py"
   qualname: "main"
   operator: "return:True"
@@ -1166,7 +1029,7 @@
   qualname: "ControlledRun._connection"
   operator: "boolean:literal"
   site: "/body/5/body/2/value/0/keywords/0/value/0"
-  context: "98489dfe2df9eabcfd250d032e9e03707dfd160a9ad6606c1dfc9a6ed6a10286"
+  context: "db1f80bf757f4d29faefc14380321670400c3cf9a12afcd986ea934ec140d5dd"
   original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Conditional host equivalence: when SQLite is compiled with USE_URI, URI parsing already applies even with uri=False; native positive/missing-mode=rw controls are identical. Keep uri=True for portability: on a build where this flag matters, existing successful-run and missing-state controls kill this mutation. This is not a universal URI equivalence."
@@ -1808,14 +1671,6 @@
   reason: "Reviewed native SURVIVED in 48134677431 at 718d0a3. The only consumer, _object_releases, tests the private helper result for truthiness: both None and False mean no release and yield nothing, while valid release dictionaries are unchanged. Reconsider if a consumer distinguishes identity or type, returns the helper value, or exposes it through validation or serialization."
 # Approved: #782 Advisor decision 7530567953; native SURVIVED in run 48147332107.
 - file: "src/nci_sip_mcp/http_client.py"
-  qualname: "_require_transport_entry"
-  operator: "boolean:drop:0"
-  site: "/body/0/test/0"
-  context: "b2b4ea2241102b95dd17252d539ddd5bfbff2dc266d6f3e508978d67f332b4e1"
-  original: "f6d2459f68bada976c97c69a3b9cf1bd07ae892a254a7922f71125f4f9f32e73"
-  mutated: "adc7a594e85e62d25822d631d5bef4b66a9ce70edfa196d0940f4e6da9e3dc24"
-  reason: "Reviewed native SURVIVED in 48147332107 at 6194e52. Direct transport sets attempt.entered before opening or reading; pre-entry core limit refusals are not HTTPException/OSError and bypass this guard. Controlled errors still require entered accounting. Reconsider any direct transport exception path before _enter, an altered entry order, or a new caller with controlled=None and an unentered attempt."
-- file: "src/nci_sip_mcp/http_client.py"
   qualname: "_Transient.__init__"
   operator: "call:remove"
   site: "/body/0"
@@ -1823,14 +1678,6 @@
   original: "8767627bc4ccd947341252ca667a5dc6a781189eed8b9b9b384d528163fb9028"
   mutated: "ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a"
   reason: "Reviewed native SURVIVED in 48147332107 at 6194e52. All supported internal constructions pass message positionally: BaseException.__new__ already retains that argument, while _Transient.message explicitly preserves public wording. Reconsider keyword-only message construction, different base allocation/initialization semantics, changed exception arguments, or exposure of this private type to new callers."
-- file: "src/nci_sip_mcp/http_client.py"
-  qualname: "_declared_length"
-  operator: "string:key-mode-setting"
-  site: "/body/1/test/0/left/0/func/0/value/0/args/1"
-  context: "346d9ec90c39db6f01472f1beccb7279c093315ab8813414b12c1c19a9f28ebf"
-  original: "773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac"
-  mutated: "e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9"
-  reason: "Reviewed native SURVIVED in 48147332107 at 6194e52. The absent Transfer-Encoding fallback is used only after lowercasing for equality to chunked; both the original empty string and __mutated do not match, so Content-Length handling is unchanged. Reconsider reuse or exposure of the fallback, an altered sentinel, or a different comparison."
 - file: "src/nci_sip_mcp/http_client.py"
   qualname: "_Attempt"
   operator: "boolean:literal"
@@ -1867,15 +1714,6 @@
   original: "dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d"
   mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
   reason: "The parse/IDNA-failure result of this private predicate is consumed only through truth testing by _upstream_base_url, _resolve_base_urls and _require_authorities; None and False reject the same URL with the same configuration error. Reconsider if a supported consumer compares or serializes the literal boolean or exposes this private return as API."
-# Approved: #775 Advisor review, PR #805 comment 7533706358; completed focused native SURVIVED at 1493756. Its original TIMEOUT is retained.
-- file: "src/nci_sip_mcp/config.py"
-  qualname: "_require_credential"
-  operator: "boolean:drop:0"
-  site: "/body/2/test/0/operand/0"
-  context: "9f8a74b3342b63a0aa626ddff1a1622c677a5e4da93f3932746365039cb9a9a6"
-  original: "c8111d0bf22e17e7ce11d7d0704816459a4f05a69718d97884a734ea32a4eb62"
-  mutated: "ef98c957ea10fa8dfd1811a91aef5da2a2067c4d143ca54bb7bebfaea73c88cb"
-  reason: "For the builtin str.partition(\":\") used here, a nonempty password implies a present separator; the retained password check therefore implies the removed colon check. User, password, printability and redactable-length validation remain. Reconsider if credential parsing or the password source changes."
 # #854 / PR #861: exact SURVIVED keys from run 48476741554.
 # Transfers approved in #854 comment 7576033485 and ratified in #649 comment 7590633255.
 - file: src/nci_sip_mcp/bounds.py
