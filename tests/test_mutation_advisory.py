@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 import unittest
 from contextlib import chdir, redirect_stdout
 from io import StringIO
@@ -425,7 +426,9 @@ class AdvisoryCommandTest(unittest.TestCase):
 
                 def stock(_mutmut, project, _env, _log, *_args, error=error):
                     if isinstance(error, KeyboardInterrupt):
-                        (project.parent / "mutants/src/demo.py.meta").write_bytes(partial)
+                        config = tomllib.loads((project / "pyproject.toml").read_text())
+                        mirror = project / config["tool"]["mutmut"]["mutants_dir"]
+                        (mirror / "src/demo.py.meta").write_bytes(partial)
                     raise error
 
                 with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
