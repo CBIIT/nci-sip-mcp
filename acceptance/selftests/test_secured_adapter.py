@@ -164,3 +164,37 @@ def test_invalid_record_type_or_mode_is_reported_before_http(
     assert evidence["first_probe"] is evidence["last_probe"] is None
     assert requested == []
     assert not (tmp_path / "authority.json").exists()
+
+
+def test_readiness_can_finish_later_than_one_second_within_the_startup_budget(
+    permission_fixture, tmp_path, monkeypatch
+):
+    """A published port can become ready after the old probe cap without a fresh budget."""
+    secured_server = permission_fixture["secured_server"].__wrapped__
+    http = permission_fixture["httpx2"]
+    time = permission_fixture["time"]
+    started = time.monotonic()
+    clock = iter((started, started + 10.0))
+    response_delay = 2.0
+    remaining_budget = 5.0
+    monkeypatch.setitem(
+        secured_server.__globals__,
+        "time",
+        SimpleNamespace(
+            time=time.time,
+            monotonic=lambda: next(clock),
+            monotonic_ns=time.monotonic_ns,
+        ),
+    )
+
+    def health(endpoint, *, timeout):
+        assert endpoint == "http://127.0.0.1:12345/health"
+        if timeout < response_delay:
+            raise http.ReadTimeout("health becomes ready after two seconds")
+        assert timeout == remaining_budget
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(http, "get", health)
+    upstream = SimpleNamespace(url="http://127.0.0.1:9")
+    with closing(secured_server(published_child(tmp_path, "12345"), upstream, tmp_path)) as fixture:
+        assert next(fixture).endpoint == "http://127.0.0.1:12345/mcp"
