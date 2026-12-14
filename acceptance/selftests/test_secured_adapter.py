@@ -141,7 +141,7 @@ def published_child(tmp_path, content, mode=0o600):
 
 @pytest.mark.parametrize(
     "content",
-    ["", "0", "65536", "-1", "+80", "80\n", "80 ", " 80", "1.5", "٨٠", "http://other:80"],
+    ["", "0", "65536", "000080", "-1", "+80", "80\n", "80 ", " 80", "1.5", "٨٠", "http://other:80"],
 )
 def test_invalid_port_publication_is_rejected_before_any_http_request(
     permission_fixture, tmp_path, monkeypatch, content
