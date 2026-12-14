@@ -111,6 +111,34 @@ def test_an_adapter_listen_error_is_reported_with_its_stage_and_errno(compliant,
     assert stages[-1]["errno"] == errno.EACCES
 
 
+def test_an_adapter_publish_error_is_reported_with_its_stage_and_errno(compliant, monkeypatch):
+    control = (
+        "import errno, os, runpy, sys\nfrom pathlib import Path\n"
+        "replace = Path.replace\n"
+        "def refused(path, destination):\n"
+        "    if destination == Path(os.environ['NCI_SIP_TEST_HTTP_ENDPOINT_FILE']):\n"
+        "        raise OSError(errno.ENOSPC, 'PRIVATE-STARTUP-CANARY')\n"
+        "    return replace(path, destination)\n"
+        "Path.replace = refused\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    evidence = _setup_failure(compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER))
+    assert evidence["reason"] == "process-exited"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
+    stages = evidence["adapter_stages"]
+    assert [entry["stage"] for entry in stages] == [
+        "adapter-entered",
+        "settings-loaded",
+        "application-created",
+        "listening",
+        "publish-error",
+    ]
+    assert stages[-1]["errno"] == errno.ENOSPC
+
+
 def test_failed_lifespan_exits_without_publishing_a_port(compliant, monkeypatch):
     witness = compliant.path / "lifespan-saw-publication"
     control = (
