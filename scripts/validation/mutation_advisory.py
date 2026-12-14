@@ -280,7 +280,7 @@ def prepare(
     root: Path, head: str, domain: str, scratch: Path, targets: dict[str, list[str]]
 ) -> Workspace:
     package = PACKAGES[domain]
-    clone, mirror = scratch / "clean", scratch / "mutants"
+    clone, mirror = scratch / "clean", scratch / "snapshot" / "mutants"
     git(root, "clone", "--quiet", "--shared", "--no-checkout", str(root), str(clone))
     git(clone, "checkout", "--quiet", "--detach", head)
     project = clone / package
@@ -300,7 +300,9 @@ def prepare(
             "tool": {
                 "mutmut": {
                     "source_paths": ["src"],
-                    "mutants_dir": str(mutants),
+                    # Stock copies this config; the fresh stats child must not
+                    # resolve mutants_dir to its own cwd when it reads the copy.
+                    "mutants_dir": os.path.relpath(mutants, project),
                     "also_copy": [],
                     "only_mutate": [escape(file) for file in targets],
                     "use_git_change_detection": False,

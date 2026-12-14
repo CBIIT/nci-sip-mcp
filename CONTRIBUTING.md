@@ -72,6 +72,12 @@ their event's base and head; a manual dispatch takes an explicit `base_sha`.
 The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
 advisory job.
 
+The advisory puts its generated snapshot one level deeper than the clean checkout. The
+`mutants_dir` value is relative to the clean checkout's test project. Mutmut copies that value
+to the snapshot; a fresh stats subprocess reading it there must not resolve it to its own
+working directory. The stock runner still starts from the clean project and runs the selected
+tests from the generated snapshot.
+
 Each job retains its exact revisions and any scope, stock results, raw exits and log it collected.
 It reports completed observations, no scope, incomplete observation, baseline failure, or runner
 failure. After reading the written report and validating its status, the command exits zero for
