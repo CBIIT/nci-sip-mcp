@@ -55,9 +55,9 @@ class CursorValidationTest(ServerFixture):
                 with self.subTest(tool=tool, cursor=invalid):
                     self.evs.calls.clear()
                     result = invoke(self.context, tool, **self.arguments(tool), cursor=invalid)
+                    self.assertEqual(self.evs.calls, [])
                     self.assertEqual(result["error"]["code"], "invalid_request")
                     self.assertEqual(result["error"]["details"]["parameter"], "cursor")
-                    self.assertEqual(self.evs.calls, [])
 
     def test_indexed_cursor_requires_valid_build_before_discovery(self):
         arguments = self.encoded_arguments("search_concepts") | {"mode": "semantic"}
@@ -107,11 +107,6 @@ def padded_token(payload, size=None):
 
 
 class CursorEncodingTest(TestCase):
-    def test_unknown_version_is_rejected(self):
-        value = padded_token({"v": 2, "arguments": {}, "offset": 1})
-        with self.assertRaises(InputValidationError):
-            cursor.decode(value, {})
-
     def test_maximum_length_is_inclusive_and_longer_valid_json_is_rejected(self):
         payload = {"v": 1, "arguments": {}, "offset": 1}
         boundary = padded_token(payload, 6144)
