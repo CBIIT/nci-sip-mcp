@@ -634,6 +634,12 @@ class ControlledRun:
 
     def _check_missed_pulse(self) -> None:
         try:
+            failure = self._failure()
+        except OSError as error:
+            self._deny("accounting", cause=error)
+        if failure is not None:
+            raise RequestPolicyError("closed")
+        try:
             now = _clock()
         except RequestPolicyError as error:
             self._deny("accounting", cause=error)
