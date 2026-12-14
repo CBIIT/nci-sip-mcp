@@ -145,6 +145,15 @@ class AcceptanceRecordTest(unittest.TestCase):
                 self.assertEqual(report_module.NativeReport.from_dict(native).to_dict(), native)
                 self.assertEqual(path.read_bytes(), original)
 
+    def test_native_tool_rows_distinguish_omitted_and_null_aliases(self):
+        for alias in ({}, {"implemented_as": None}):
+            with self.subTest(alias=alias):
+                native = report()
+                expected = native["tools"]["lookup"] | alias
+                native["tools"]["lookup"] = expected.copy()
+                wire = report_module.NativeReport.from_dict(native).to_dict()
+                self.assertEqual(wire["tools"]["lookup"], expected)
+
     def test_nested_records_require_each_declared_field(self):
         for group in ("suite", "tests", "tools"):
             base = report()
