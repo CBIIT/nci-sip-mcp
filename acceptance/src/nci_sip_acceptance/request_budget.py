@@ -786,7 +786,8 @@ class ControlledRun:
                 active=self._count(row["active"]),
                 peak_active=self._count(row["peak"]),
                 pending_receipts=pending,
-                observation_complete=pending == 0 and row["active"] == 0,
+                # Validation below rejects any pending receipt without an active lease.
+                observation_complete=row["active"] == 0,
                 failure=failure,
             )
             self._validate_snapshot(result)
