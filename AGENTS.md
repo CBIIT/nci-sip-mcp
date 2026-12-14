@@ -134,8 +134,8 @@ delete an obsolete operational script and its tests only after checking those co
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
 The Coordinator session (Rex pane **Project Coordinator**) assigns Slots A and B from #649,
-schedules gates and merges, and routes reviews to Second Opinion. Implementers report to the
-Coordinator session, not to Second Opinion.
+schedules gates and merges, and routes reviews to the Project Advisor. Implementers report to
+the Coordinator session, not to the Project Advisor.
 
 **Before starting:** Use a separate worktree from current `main`, record the issue plan, write
 the red test first for behaviour changes, and identify the gates and HANDOFF evidence.
@@ -170,7 +170,7 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    kill. Never allowlist an exception that weakens security or critical-feature testing. Kill
    such a survivor with a test in the same PR or, at the latest, in a tracked follow-up PR.
    Until [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist,
-   other additions need consensus between the Coordinator session and Second Opinion, recorded
+   other additions need consensus between the Coordinator session and the Project Advisor, recorded
    on the issue with the exact key and its reason. The owner decides only if they disagree.
 4. **Review.** Review the diff once across code, silent failures, tests, types, and comments
    and documentation. In the type review, check the diff against the Typing conventions in
@@ -184,11 +184,11 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    change: fix verified findings in the same PR; reply on the thread with evidence otherwise.
    Resolve only after the fix is pushed or the evidence is posted. Link every thread and its verdict
    in HANDOFF with `unresolved=0`; record evidence in [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956).
-   The Coordinator session repeats the thread and exact-head review check before asking Second
-   Opinion or merging. Zero unresolved threads is a merge precondition.
+   The Coordinator session repeats the thread and exact-head review check before asking the
+   Project Advisor or merging. Zero unresolved threads is a merge precondition.
 5. **Land.** Open a Conventional Commit PR into `main`. After required CI and review pass,
-   record full consensus between the Coordinator session and Second Opinion as clearance on the
-   PR, naming the exact head. Ask the owner for a clearance decision only if they disagree.
+   record full consensus between the Coordinator session and the Project Advisor as clearance on
+   the PR, naming the exact head. Ask the owner for a clearance decision only if they disagree.
    A push needs fresh exact-head checks, review and clearance. Keep one PR in the merge window:
    update only the next unblocked PR to green `main`, once for its window, and verify its landing before
    updating another. If a required test flakes, fix it first; nothing else merges until that
@@ -215,9 +215,6 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    waiting work has no delivery date. Edit slips in place with a one-line reason. The four-line
    weekly scorecard records user-visible capabilities shipped, successful live MCP calls and
    sources, open issues/net change, and review findings closed.
-
-No new behaviour in `acceptance/src/*/request_*.py` until
-[#671](https://github.com/CBIIT/nci-sip-mcp/issues/671) (NEW-B) merges; bug fixes are allowed.
 
 ### Acceptance and releases
 

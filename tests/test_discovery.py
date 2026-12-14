@@ -47,7 +47,11 @@ class DiscoveryTest(ServerFixture):
                 )
                 self.assertNotEqual(first.structured_content, second.structured_content)
                 self.assertIn("next", str(second.structured_content))
-                self.assertEqual((second.meta["ttlMs"], second.meta["cacheScope"]), (0, "public"))
+                for result in (first, second):
+                    self.assertFalse(result.is_error, result.structured_content)
+                    self.assertEqual(
+                        (result.meta["ttlMs"], result.meta["cacheScope"]), (0, "public")
+                    )
                 self.evs.rows = None
 
     def test_invalid_discovery_inputs_fail_before_any_network_request(self):
