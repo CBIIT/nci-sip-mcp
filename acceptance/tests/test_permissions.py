@@ -131,7 +131,7 @@ def _adapter_stages(log):
 def _health_status(endpoint, seconds):
     try:
         return httpx2.get(endpoint + "/health", timeout=seconds).status_code
-    except (httpx2.ConnectError, httpx2.ConnectTimeout) as error:
+    except httpx2.TransportError as error:
         return type(error).__name__
 
 
