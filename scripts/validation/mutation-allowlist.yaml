@@ -639,14 +639,6 @@
   mutated: "ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a"
   reason: "Individually omitting cleanup's client-stop retains outside finish's signals, controlled-session inner stop, and structured task cancellation on spontaneous failure. The first initiating event remains latched. This functional decision requires the cooperating paths and does not approve their combined deletion, removal of the distinct inner stop, or an invented cancellation source."
 # Approved: #479 comment 6876550791; exact S2-R78; source-based functional equivalence, not an observed kill.
-- file: "acceptance/src/nci_sip_acceptance/request_stdio.py"
-  qualname: "StdioOwner.finish"
-  operator: "call:remove"
-  site: "/body/0"
-  context: "1409e00cc0e87f582c33b82b54a5966a05afa179d2c922f3edb31ff6f6610a3c"
-  original: "904c1fe117e0280a2cd0be0db0b5a54cc2f273ac58f779a7395a69f3f6fadee8"
-  mutated: "ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a"
-  reason: "Individually omitting finish's client-stop retains finish's main stop signal, which enters cleanup and sets client-stop; controlled-session inner exit and spontaneous failure cancellation also remain. This is functional equivalence of one site only, not combined signal deletion or approval of removing the distinct inner-session stop. Reassess when orchestration changes."
 # Approved: #479 comment 6876550791; exact S2-R86; source-based functional equivalence, not an observed kill.
 - file: "acceptance/src/nci_sip_acceptance/request_stdio.py"
   qualname: "StdioOwner._main"
