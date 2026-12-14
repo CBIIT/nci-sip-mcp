@@ -1313,6 +1313,39 @@ def test_busy_heartbeat_terminal_refusal_is_shared(tmp_path, monkeypatch, reads,
             assert closed.value.reason == "closed"
 
 
+@pytest.mark.parametrize(
+    ("unreadable", "reason", "first_reason"),
+    [(False, "closed", "transport"), (True, "accounting", "accounting")],
+    ids=["already-failed", "marker-read-error"],
+)
+def test_busy_heartbeat_checks_the_failure_marker(
+    tmp_path, monkeypatch, unreadable, reason, first_reason
+):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    read_text = Path.read_text
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        marker = run.directory / "failed"
+
+        def read_with_fault(path, *args, **kwargs):
+            if path == marker:
+                raise OSError("owned marker read failure")
+            return read_text(path, *args, **kwargs)
+
+        if not unreadable:
+            with pytest.raises(RequestPolicyError) as original:
+                run.refuse("transport")
+            assert original.value.reason == "transport"
+        clock[0] = 1001.0
+        with monkeypatch.context() as patch, pytest.raises(RequestPolicyError) as refused:
+            if unreadable:
+                patch.setattr(Path, "read_text", read_with_fault)
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert refused.value.reason == reason
+        assert run.snapshot().failure == first_reason
+
+
 @pytest.mark.parametrize("invalid", [False, True])
 def test_rejected_snapshot_closes_other_participant_admission(tmp_path, invalid):
     with retirement_run(tmp_path) as (run, grant):
