@@ -6,6 +6,7 @@ import importlib
 import importlib.util
 import inspect
 import json
+import select
 import signal
 import sqlite3
 import subprocess
@@ -533,23 +534,111 @@ def test_closed_constructor_cannot_overwrite_completed_summary(tmp_path):
     assert path.read_bytes() == original
 
 
+def finish_controller(controller: subprocess.Popen[bytes]) -> None:
+    started = time.monotonic()
+    cleanup_window = 5
+    deadline = started + cleanup_window
+    try:
+        controller.communicate(b"x", timeout=4)
+    except subprocess.TimeoutExpired:
+        # Ask the child's faulthandler for both stacks before the original deadline.
+        controller.send_signal(signal.SIGUSR1)
+        try:
+            controller.communicate(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as expired:
+            # Popen.__exit__ would close both pipes and then wait without a deadline.
+            controller.kill()
+            controller.wait(timeout=5)
+            trace = (expired.stderr or b"").decode(errors="replace")
+            expired.add_note(
+                f"{started:.6f} parent started communicate(b'x'); "
+                f"{cleanup_window} s cleanup window expired\n{trace}"
+            )
+            raise
+    sys.stderr.write(f"{time.monotonic():.6f} parent reaped controller: {controller.returncode}\n")
+
+
+def test_controller_timeout_retains_shutdown_trace_and_reaps_child():
+    script = """
+import faulthandler, signal, sys, threading
+faulthandler.register(signal.SIGUSR1)
+print('ready', flush=True)
+received = sys.stdin.buffer.read(1)
+assert received == b'x'
+print('shutdown entered after stdin read', file=sys.stderr, flush=True)
+threading.Event().wait()
+"""
+    with subprocess.Popen(  # noqa: S603 - synthetic owned child, no external commands.
+        [sys.executable, "-I", "-c", script],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as controller:
+        try:
+            assert controller.stdout is not None
+            ready, _, _ = select.select([controller.stdout], [], [], 5)
+            assert ready and controller.stdout.readline() == b"ready\n"
+            with pytest.raises(subprocess.TimeoutExpired) as failure:
+                finish_controller(controller)
+            assert controller.returncode == -signal.SIGKILL
+            notes = "\n".join(getattr(failure.value, "__notes__", ()))
+            assert "shutdown entered after stdin read" in notes
+            assert 'File "<string>"' in notes and "in wait" in notes
+        finally:
+            if controller.poll() is None:
+                controller.kill()
+                controller.wait(timeout=5)
+
+
 @pytest.mark.parametrize("owner_state", ["paused", "lost"])
 def test_actual_controller_loss_refuses_attached_participant(tmp_path, owner_state):
     descriptor = tmp_path / "controller.json"
     roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
     script = """
-import sys,json
+import atexit,faulthandler,sys,json,signal,time
 from pathlib import Path
 sys.path[:0] = sys.argv[1:3]
 from nci_sip_acceptance.request_authorization import Authorization,Limits,RequestGrant
+from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_acceptance.request_supervision import SupervisedRun
+from nci_sip_mcp.errors import RequestPolicyError
+
+def stage(name):
+    print(f'{time.monotonic():.6f} child {name}', file=sys.stderr, flush=True)
+
+def trace(cls, name):
+    original = getattr(cls, name, None)
+    if original is None:
+        stage(name + ':untraced')
+        return
+
+    def traced(self, *args, **kwargs):
+        stage(name + ':begin')
+        try:
+            result = original(self, *args, **kwargs)
+        except RequestPolicyError as refusal:
+            stage(f'{name}:refused {refusal.reason}')
+            raise
+        stage(name + ':end')
+        return result
+    setattr(cls, name, traced)
+
+faulthandler.register(signal.SIGUSR1)
+atexit.register(stage, 'interpreter exit started')
+for name in ('heartbeat', '_check_missed_pulse', 'close'):
+    trace(ControlledRun, name)
+for name in ('_cleanup', '_join', '_finalize', '_publish'):
+    trace(SupervisedRun, name)
+
 auth=Authorization((RequestGrant('GET','http://127.0.0.1:9/probe',()),),Limits(),'a'*64)
 with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
     owner.run.authorize_participant('participant')
     temporary=Path(sys.argv[3]+'.tmp')
     temporary.write_text(json.dumps(owner.run.descriptor.to_record()))
+    stage('stdin:waiting')
     temporary.replace(sys.argv[3])
-    sys.stdin.buffer.read(1)
+    received = sys.stdin.buffer.read(1)
+    stage(f'stdin:read {received!r}; shutdown:begin')
 """
     with subprocess.Popen(  # noqa: S603 - explicit owned controller with injected source roots.
         [sys.executable, "-I", "-c", script, *roots, str(descriptor), str(tmp_path / "runs")],
@@ -567,6 +656,7 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
             participant="participant",
         )
         if owner_state == "paused":
+            sys.stderr.write(f"{time.monotonic():.6f} parent SIGSTOP\n")
             controller.send_signal(signal.SIGSTOP)
         else:
             controller.terminate()
@@ -577,10 +667,15 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
                 run.check_wait(0)
             assert caught.value.reason == "accounting"
             assert run.snapshot().logical == 0
+            sys.stderr.write(
+                f"{time.monotonic():.6f} attached refusal: {caught.value.reason}; "
+                f"immediate refusals: {run.immediate_refusals()}\n"
+            )
         finally:
             if owner_state == "paused":
+                sys.stderr.write(f"{time.monotonic():.6f} parent SIGCONT\n")
                 controller.send_signal(signal.SIGCONT)
-            controller.communicate(b"x", timeout=5)
+            finish_controller(controller)
         assert controller.returncode != 0
     expected = "failed" if owner_state == "paused" else "incomplete"
     assert json.loads((run.directory / "summary.json").read_text())["state"] == expected

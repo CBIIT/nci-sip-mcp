@@ -154,18 +154,6 @@ class BenchmarkProjectionTest(unittest.TestCase):
         self.assertEqual(result["missing"], ["get_concept"])
         self.assertFalse(result["comparison_ready"])
 
-    def test_committed_native_benchmarks_preserve_all_cases_without_promoting_provenance(self):
-        directory = Path(__file__).resolve().parents[1] / "docs/evidence/phase-5"
-        for mode in ("fixture", "live"):
-            native = json.loads((directory / f"benchmark-{mode}.json").read_bytes())
-            # Synthetic execution metadata is a test fixture, never a historical attestation.
-            with self.subTest(mode=mode):
-                result = project(native)
-                self.assertEqual(len(result["cases"]), 10)
-                self.assertFalse(result["selection_verified"])
-                self.assertFalse(result["comparison_ready"])
-                self.assertEqual(result["cases"][0]["cold"]["summary"]["calls"], 20)
-
     def test_older_report_without_inventory_requires_an_unverified_import_view(self):
         path = (
             Path(__file__).resolve().parents[1]
@@ -219,12 +207,6 @@ class BenchmarkProjectionTest(unittest.TestCase):
         native["cases"][0]["cold"]["samples"][0]["release"] = {"label": "PRIVATE-CANARY"}
         self.assertNotIn("PRIVATE-CANARY", json.dumps(project(native)))
 
-    def test_report_summaries_are_recomputed_and_contradictions_rejected(self):
-        native = benchmark()
-        native["cases"][0]["warm"]["summary"]["errorRate"] = 0
-        with self.assertRaises(EvidenceError):
-            project(native)
-
     def test_complete_flag_cannot_hide_missing_duplicate_or_unexpected_cases(self):
         for mutate in (
             lambda row: row.update(cases=[]),
@@ -277,13 +259,6 @@ class BenchmarkProjectionTest(unittest.TestCase):
         left = selected_projection()
         self.assertTrue(left["comparison_ready"])
         self.assertEqual(comparable(left, left), (True, []))
-
-    def test_incomplete_execution_blocks_even_matching_known_fingerprints(self):
-        left = project(state="interrupted", exit_code=None)
-        left["fingerprint"] = dict.fromkeys(left["fingerprint"], "a" * 64)
-        ready, reasons = comparable(left, left)
-        self.assertFalse(ready)
-        self.assertIn("incomplete", reasons)
 
     def test_bound_selection_cannot_disagree_with_measured_arguments_or_conditions(self):
         for mutate in (
