@@ -525,10 +525,10 @@
   mutated: "ccdee505c02b1e17fd63a7256de3a0f103df85be974e9fe12a88d81c6916ed1a"
   reason: >-
     Retained defense under #984 (comment 7685505423): transport cleanup signals the SDK
-    client even when the public session has not exited. Normal session exit still signals
-    client stop; spontaneous task failure still cancels the I/O group. The outside finish
-    signals transport stop, not client stop. Removing both client-stop signals leaves the
-    transport thread live in test_sdk_exit_error_during_owner_cleanup_preserves_original_event.
+    client even when the public session has not exited. Outside finish and normal session exit
+    also signal client stop; spontaneous task failure still cancels the I/O group. Removing all
+    three client-stop signals leaves the transport thread live in
+    test_sdk_exit_error_during_owner_cleanup_preserves_original_event.
     That is a layer check, not an exact kill. Reassess if readiness or cancellation ordering changes.
 # Approved: #479 comment 6876550791; exact S2-R86; source-based functional equivalence, not an observed kill.
 - file: "acceptance/src/nci_sip_acceptance/request_stdio.py"
