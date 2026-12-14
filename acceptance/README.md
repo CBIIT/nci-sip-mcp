@@ -649,8 +649,8 @@ publishes only that numeric port at the endpoint-file path, inside the harness-o
 directory: write a mode-0600 temporary file, then rename it atomically before serving. The
 harness reads once from an owner-only regular file and accepts only one to five ASCII digits
 representing 1–65535, with no whitespace or URL. It constructs `http://127.0.0.1:<port>` itself
-and rejects invalid publications before sending a request. Startup or publication refusal must happen
-before the adapter serves any request.
+and rejects invalid publications before sending a request. Startup or publication refusal must
+happen before the adapter serves any request.
 
 The authority JSON file contains generated `tokens` keyed by fixture
 actor and `policies` containing each actor's `capabilities` (tool names) and Unix-second
@@ -663,10 +663,11 @@ request whose `Host` is not the adapter's own is answered 421 (X-28). The harnes
 process; test tokens are never production credentials and must not appear in logs. This is a
 test-adapter contract, not a proposed production policy format or identity-provider choice.
 
-If secured fixture setup fails while waiting for `/health`, the error includes a startup note:
-the assigned port, monotonic timestamps, first and last probe observations, and the child exit
-status before teardown, deadline expiry, or a probe transport error. Only connection errors
-are retried; other transport exceptions retain their original type. The furnished adapter also
-records completed startup stages and the operating-system error number when its bind fails. The note
-does not copy the child log, command line or authority contents. A custom adapter need not emit
-the furnished adapter's stage records.
+If secured fixture setup fails before readiness, the error includes a startup note with monotonic
+timestamps and a reason: `publication-error`, `process-exited`, `deadline`, or `probe-error`.
+The assigned port is `null` until the harness validates the port record. The first and last probe
+observations are `null` until the harness makes a probe. The note records the child's exit code
+if it exited before teardown. Only connection errors are retried; other transport exceptions
+retain their original type. The furnished adapter also records completed startup stages and the
+operating-system error number when its bind fails. The note does not copy the child log, command
+line or authority contents. A custom adapter need not emit the furnished adapter's stage records.

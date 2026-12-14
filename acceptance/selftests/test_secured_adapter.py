@@ -1,5 +1,6 @@
 """The harness accepts only a private numeric publication from its owned adapter."""
 
+import json
 import os
 import runpy
 import shlex
@@ -89,16 +90,24 @@ def permission_fixture():
 
 def published_child(tmp_path, content, mode=0o600):
     child = tmp_path / "publish.py"
+    publication = (
+        "endpoint.mkdir()\n"
+        if content is None
+        else (
+            "with NamedTemporaryFile(mode='w', dir=endpoint.parent, delete=False) as output:\n"
+            f"    output.write({content!r})\n"
+            f"    os.fchmod(output.fileno(), {mode})\n"
+            "    temporary = Path(output.name)\n"
+            "temporary.replace(endpoint)\n"
+        )
+    )
     child.write_text(
         "import os, signal\nfrom pathlib import Path\nfrom tempfile import NamedTemporaryFile\n"
         f"Path({str(tmp_path / 'child.pid')!r}).write_text(str(os.getpid()))\n"
         "endpoint = Path(os.environ['NCI_SIP_TEST_HTTP_ENDPOINT_FILE'])\n"
-        "with NamedTemporaryFile(mode='w', dir=endpoint.parent, delete=False) as output:\n"
-        f"    output.write({content!r})\n"
-        f"    os.fchmod(output.fileno(), {mode})\n"
-        "    temporary = Path(output.name)\n"
-        "temporary.replace(endpoint)\n"
-        "signal.pause()\n"
+        + publication
+        + "signal.pause()\n",
+        encoding="utf-8",
     )
     return SimpleNamespace(security_server=shlex.join([sys.executable, str(child)]))
 
@@ -128,20 +137,30 @@ def test_invalid_port_publication_is_rejected_before_any_http_request(
         os.kill(int((tmp_path / "child.pid").read_text()), 0)
 
 
-def test_public_port_record_is_rejected_before_any_http_request(
-    permission_fixture, tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    ("content", "message"), [("12345", "owner-only"), (None, "must be a regular file")]
+)
+def test_invalid_record_type_or_mode_is_reported_before_http(
+    permission_fixture, tmp_path, monkeypatch, content, message
 ):
-    """A non-private publication is a contract failure even when the port is numeric."""
+    """Wrong record type or access mode fails before any probe and does not retain authority."""
     requested = []
 
     def forbidden_request(*args, **kwargs):
         requested.append((args, kwargs))
-        raise AssertionError("HTTP requested before validating port file permissions")
+        raise AssertionError("HTTP requested before validating port file type and permissions")
 
     monkeypatch.setattr(permission_fixture["httpx2"], "get", forbidden_request)
-    target = published_child(tmp_path, "12345", mode=0o644)
+    target = published_child(tmp_path, content, mode=0o644)
     upstream = SimpleNamespace(url="http://127.0.0.1:9")
     fixture = permission_fixture["secured_server"].__wrapped__(target, upstream, tmp_path)
-    with closing(fixture), pytest.raises(ValueError, match="owner-only"):
+    with closing(fixture), pytest.raises(ValueError, match=message) as refused:
         next(fixture)
+    (note,) = refused.value.__notes__
+    assert note.startswith("Secured fixture startup: ")
+    evidence = json.loads(note.removeprefix("Secured fixture startup: "))
+    assert evidence["reason"] == "publication-error"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
     assert requested == []
+    assert not (tmp_path / "authority.json").exists()

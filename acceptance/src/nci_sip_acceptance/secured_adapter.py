@@ -43,7 +43,7 @@ def read_endpoint(path: Path) -> str:
     return f"http://127.0.0.1:{port}"
 
 
-def published_endpoint(process: subprocess.Popen, path: Path, deadline: float) -> str:
+def published_endpoint(process: subprocess.Popen[bytes], path: Path, deadline: float) -> str:
     """Wait for atomic publication or process exit; never retry a malformed record."""
     while not path.exists():
         remaining = deadline - time.monotonic()

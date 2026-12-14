@@ -228,7 +228,7 @@ def secured_server(target, upstream, tmp_path):
             server.endpoint = endpoint + "/mcp"
             yield server
     finally:
-        publication.unlink(missing_ok=True)
+        # tmp_path owns the nonsecret record. Removing an invalid record here could mask refusal.
         server.path.unlink(missing_ok=True)
         server.log.unlink(missing_ok=True)
 

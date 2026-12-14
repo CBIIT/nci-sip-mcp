@@ -17,11 +17,9 @@ import httpx2
 from scripts import permissions_fixture
 
 from nci_sip_acceptance.client import server_environment
+from nci_sip_acceptance.secured_adapter import PUBLICATION_CHECK_SECONDS, START_SECONDS
 
 ROOT = Path(__file__).resolve().parents[1]
-# A cold interpreter and HTTP initialization need room under four-worker contention.
-# Re-measure startup in the required repetition sample before reducing this deadline.
-START_SECONDS = 15
 
 
 @contextmanager
@@ -48,7 +46,7 @@ def adapter(directory):
                     break
                 # Wait for publication or child exit, bounded by the startup budget.
                 with suppress(subprocess.TimeoutExpired):
-                    child.wait(timeout=min(0.05, remaining))
+                    child.wait(timeout=min(PUBLICATION_CHECK_SECONDS, remaining))
             yield endpoint
         finally:
             child.terminate()
