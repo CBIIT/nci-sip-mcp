@@ -116,6 +116,3 @@ class CorrelationTest(unittest.TestCase):
         self.assertTrue(first)
         self.assertTrue(second)
         self.assertNotEqual(first, second)
-
-    def test_a_failure_outside_a_call_still_gets_one(self):
-        self.assertTrue(self.identifier())

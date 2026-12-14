@@ -52,6 +52,13 @@ class HTTPMeasurementTest(unittest.TestCase):
             with self.subTest(reply=reply), self.assertRaises(MeasurementError):
                 measure_reply(reply, 1, "request", http_requests=1)
 
+        reply = self.reply({"provenance": "PRIVATE-CANARY"})
+        with self.assertRaises(MeasurementError) as caught:
+            measure_reply(reply, 1, "request", http_requests=1)
+        self.assertEqual(
+            str(caught.exception), "Provenance correlation does not match the measured call"
+        )
+
     def test_summary_includes_errors_and_missing_samples_stay_unknown(self):
         good = measure_reply(self.reply({}), 10, "request", http_requests=1)
         bad = good | {"elapsedMs": 100, "error": True, "responseCode": "timeout"}
