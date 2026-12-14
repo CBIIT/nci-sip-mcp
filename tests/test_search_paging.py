@@ -193,6 +193,8 @@ class LiveSearchTest(SearchFixture):
             page = self.search(limit=1)
             last = self.search(limit=1, cursor=page["nextCursor"])
         self.assertEqual([p["results"][0]["concept"]["code"] for p in (page, last)], ["C2", "C1"])
+        self.assertNotIn("provenance", page)
+        self.assertNotIn("provenance", last)
         self.assertEqual(page["results"][0]["matchedOn"], first["highlight"])
         self.assertTrue(
             {"synonyms", "definitions", "properties", "semanticType"}.isdisjoint(
@@ -224,12 +226,19 @@ class LiveSearchTest(SearchFixture):
 
     def test_empty_matches_have_live_provenance(self):
         with self.replies([{"total": 0}]):
-            result = self.search()
+            result = self.search(query="One", limit=1)
         self.assertEqual(result["results"], [])
         self.assertEqual(result["totalKnown"], 0)
-        self.assertEqual(result["provenance"]["release"]["identifier"], "26.06e")
-        self.assertEqual(result["provenance"]["servedBy"], "live")
-        self.assertNotIn("upstream", result["provenance"])
+        self.assertNotIn("nextCursor", result)
+        provenance = result["provenance"]
+        self.assertEqual(provenance["release"]["identifier"], "26.06e")
+        self.assertEqual(provenance["servedBy"], "live")
+        self.assertNotIn("upstream", provenance)
+        self.assertEqual(
+            provenance["sourceUri"],
+            "https://evs.invalid/api/v1/concept/ncit_26.06e/search?term=One&type=contains"
+            "&include=minimal%2Chighlights&fromRecord=0&pageSize=1",
+        )
 
     def test_explicit_defaults_continue_a_cursor_issued_with_defaults_omitted(self):
         rows = [concept(f"C{i}", active=True) for i in range(1, 12)]
