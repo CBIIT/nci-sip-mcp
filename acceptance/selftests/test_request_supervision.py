@@ -1071,21 +1071,10 @@ def test_new_terminal_lookup_errors_are_normalized(tmp_path, monkeypatch, error_
     assert actual_snapshot().state == "closed"
 
 
-def final_errors_after_refused_heartbeat(owner, monkeypatch):
-    locked = threading.Event()
-    pulsed = threading.Event()
-    heartbeat = owner.run.heartbeat
-
-    def observed():
-        # Pulse only a heartbeat run under the held lock; the bounded waits are hang protection.
-        held = locked.wait(10)
-        try:
-            heartbeat()
-        finally:
-            if held:
-                pulsed.set()
-
-    monkeypatch.setattr(owner.run, "heartbeat", observed)
+def final_errors_after_refused_write(owner, monkeypatch):
+    # Keep the real observer parked until stop, so the failing write owns the first reason.
+    wait_for_stop = owner._stop.wait
+    monkeypatch.setattr(owner._stop, "wait", lambda _interval: wait_for_stop())
     failure = None
     try:
         with (
@@ -1093,20 +1082,19 @@ def final_errors_after_refused_heartbeat(owner, monkeypatch):
             closing(sqlite3.connect(owner.run.directory / "ledger.sqlite")) as blocker,
             blocker,
         ):
-            try:
-                blocker.execute("BEGIN EXCLUSIVE")
-                locked.set()
-                assert pulsed.wait(10), "The observer never pulsed under the held lock"
-            finally:
-                locked.set()
+            blocker.execute("BEGIN IMMEDIATE")
+            with monkeypatch.context() as patch:
+                # The actual storage conflict proves the note; no elapsed wait is needed here.
+                patch.setattr(request_budget, "BUSY_SECONDS", 0.0)
+                owner.run.authorize_participant("busy-writer")
     except (RequestPolicyError, MemoryError, BaseExceptionGroup) as error:
         failure = error
     assert failure is not None
     return failure.exceptions if isinstance(failure, BaseExceptionGroup) else (failure,)
 
 
-def test_heartbeat_refusal_reaches_the_final_failure_note(tmp_path, monkeypatch):
-    errors = final_errors_after_refused_heartbeat(supervisor(tmp_path), monkeypatch)
+def test_busy_admission_reaches_the_final_failure_note(tmp_path, monkeypatch):
+    errors = final_errors_after_refused_write(supervisor(tmp_path), monkeypatch)
     notes = [note for error in errors for note in getattr(error, "__notes__", ())]
     prefix = "immediate ledger refusals: "
     refusals = [note for note in notes if note.startswith(prefix)]
@@ -1131,7 +1119,7 @@ def test_note_serialisation_failure_never_replaces_the_refusal(tmp_path, monkeyp
         return real_json.dumps(value, *args, **kwargs)
 
     monkeypatch.setattr(request_supervision, "json", SimpleNamespace(dumps=dumps))
-    errors = final_errors_after_refused_heartbeat(supervisor(tmp_path), monkeypatch)
+    errors = final_errors_after_refused_write(supervisor(tmp_path), monkeypatch)
     refusals = [error for error in errors if isinstance(error, RequestPolicyError)]
     assert [error.reason for error in refusals] == ["accounting"]
     assert not any(isinstance(error, MemoryError) for error in errors)
@@ -1149,7 +1137,7 @@ def test_unreadable_refusal_ledger_never_replaces_the_refusal_and_is_reported(
         raise MemoryError("snapshot copy")
 
     monkeypatch.setattr(owner.run, "immediate_refusals", unreadable)
-    errors = final_errors_after_refused_heartbeat(owner, monkeypatch)
+    errors = final_errors_after_refused_write(owner, monkeypatch)
     refusals = [error for error in errors if isinstance(error, RequestPolicyError)]
     assert [error.reason for error in refusals] == ["accounting"]
     notes = [note for error in refusals for note in error.__notes__]
@@ -1186,7 +1174,7 @@ def test_failing_note_sink_never_replaces_the_refusal(tmp_path, monkeypatch, sna
         add_note(self, note)
 
     monkeypatch.setattr(RequestPolicyError, "add_note", sink)
-    errors = final_errors_after_refused_heartbeat(owner, monkeypatch)
+    errors = final_errors_after_refused_write(owner, monkeypatch)
     assert [type(error) for error in errors] == [RequestPolicyError]
     assert errors[0].reason == "accounting"
 
@@ -1198,7 +1186,7 @@ def test_dropped_only_loss_reaches_the_final_failure_note(tmp_path, monkeypatch)
 
     owner = supervisor(tmp_path)
     monkeypatch.setattr(owner.run, "_refusals", FullList())
-    errors = final_errors_after_refused_heartbeat(owner, monkeypatch)
+    errors = final_errors_after_refused_write(owner, monkeypatch)
     notes = [note for error in errors for note in getattr(error, "__notes__", ())]
     assert "immediate ledger refusals: [] dropped=1" in notes
 

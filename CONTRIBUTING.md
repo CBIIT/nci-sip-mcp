@@ -924,8 +924,8 @@ no environments. Never put a credential in command arguments or shell history.
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
 [AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow: issue plan, local
-gates, exact-head CI and five-area review, then clearance. The Coordinator session and Second
-Opinion record their consensus on the PR for that head; the owner decides if they disagree.
+gates, exact-head CI and five-area review, then clearance. The Coordinator session and the
+Project Advisor record their consensus on the PR for that head; the owner decides if they disagree.
 A subsequent push needs fresh exact-head clearance after checks and review. The merge window
 keeps only the next unblocked PR updating to current `main` before landing.
 

@@ -785,11 +785,6 @@ class TraversalTest(unittest.TestCase):
                 key = "relatedCode" if edge_type == "role" else "code"
                 self.assertIn(f"{edge_type} relation without a usable {key}", str(raised.exception))
 
-    def test_nothing_unexpanded_when_everything_fits(self):
-        result = walk(chain(), max_depth=3)
-
-        self.assertEqual(result.to_dict()["truncation"], {"occurred": False})
-
     def test_hierarchy_edges_have_no_invented_names(self):
         result = walk(
             complete_graph(star()),

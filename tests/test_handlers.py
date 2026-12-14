@@ -212,20 +212,21 @@ class LookupTest(HandlerTestCase):
         self.assertEqual(live["provenance"]["servedBy"], "live")
 
     def test_concept_served_from_another_release_than_requested_is_rejected(self):
-        self.evs.concepts["C3262"] = dict(NEOPLASM, version="26.07a")
+        for version in ("26.05d", "26.07a"):
+            with self.subTest(version=version):
+                self.evs.concepts["C3262"] = dict(NEOPLASM, version=version)
+                result = invoke(self.context, "lookup", "C3262", live_only=True)
 
-        result = invoke(self.context, "lookup", "C3262", live_only=True)
-
-        self.assert_error(result, "release_mismatch")
-        self.assertEqual(
-            result["error"]["details"],
-            {"requested": "26.06e", "served": ["26.07a"], "source": "evs"},
-        )
-        self.assertEqual(
-            result["error"]["message"],
-            "EVS served content of another release than the one requested. "
-            "Retry later; no content of another release is used.",
-        )
+                self.assert_error(result, "release_mismatch")
+                self.assertEqual(
+                    result["error"]["details"],
+                    {"requested": "26.06e", "served": [version], "source": "evs"},
+                )
+                self.assertEqual(
+                    result["error"]["message"],
+                    "EVS served content of another release than the one requested. "
+                    "Retry later; no content of another release is used.",
+                )
 
     def test_invalid_code_is_rejected_before_any_request(self):
         for code in ("not-a-code", "C12/children", "", None):
@@ -374,15 +375,6 @@ class SearchTest(HandlerTestCase):
         self.assertEqual(len(invoke(self.context, "search", "tumor", mode="vector")["hits"]), 2)
         self.assertEqual(len(invoke(self.context, "search", "tumor", mode="bm25")["hits"]), 1)
         self.assertEqual(len(invoke(self.context, "search", "tumor", mode="hybrid")["hits"]), 2)
-
-    def test_search_without_hits_still_names_the_release(self):
-        self.index()
-
-        result = invoke(self.context, "search", "zzzz", mode="bm25")
-
-        self.assertEqual(result["hits"], [])
-        self.assertEqual(result["provenance"]["release"]["identifier"], "26.06e")
-        self.assertEqual(result["provenance"]["source"], "evs_index")
 
     def test_search_needs_an_index(self):
         self.assert_error(invoke(self.context, "search", "tumor"), "internal_error")

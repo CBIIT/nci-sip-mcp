@@ -151,8 +151,12 @@ After ledger creation, read and write connections configure SQLite's lock wait t
 smaller of 2 seconds and the time left on the participant's run clock at connection open
 (zero if expired). A first attachment opens with its provisional start time, then verifies
 and adopts the shared start time before checking admission. The SQLite busy timeout is not
-a transaction or wall-clock deadline. If SQLite still reports a lock error, the ledger fails
-closed. A refusal latches the `failed` marker holding exactly its reason;
+a transaction or wall-clock deadline. SQLite lock errors fail closed except when the
+controller's heartbeat gets `SQLITE_BUSY`. That heartbeat is a missed pulse: it does not
+refresh the timestamp or mark a still-fresh ledger failed. A missed pulse past the freshness
+window fails closed, including when the writer is still unavailable. A latched failure stops
+the observer even on BUSY; a failure-marker read error is an accounting refusal. A refusal
+latches the `failed` marker holding exactly its reason;
 a sibling `failed.detail` records a closed
 category (`sqlite` or `other`) and, for SQLite, a validated error code and name. It is never read
 on a fail-closed path, and the supervisor's final failure prints it as a note.

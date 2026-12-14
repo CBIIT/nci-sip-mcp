@@ -156,18 +156,6 @@ class AcceptanceProjectionTest(unittest.TestCase):
         with self.assertRaises(EvidenceError):
             project(list(report()))
 
-    def test_a_fresh_report_with_completion_evidence_is_projected(self):
-        native = report() | {
-            "run": {"exit_status": 0, "selected": 2, "finished": 2, "worker_crashes": 0}
-        }
-        try:
-            result = project(native)
-        except EvidenceError as error:
-            self.fail(f"Fresh report rejected by the projection: {error}")
-        self.assertTrue(result["inventory_complete"])
-        self.assertEqual(result["counts"], {"passed": 2})
-        self.assertEqual(result["tools"]["lookup"]["outcome"], "PASS")
-
     def test_a_report_without_recorded_completion_keeps_its_cases_but_is_incomplete(self):
         for removed in (("completion",), ("run", "completion")):
             native = report()

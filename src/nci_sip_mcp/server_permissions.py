@@ -83,14 +83,19 @@ def _matches(template: str, uri: str) -> bool:
 
 def _check_target(ctx: Any, specs: list[Any]) -> None:
     params = ctx.params or {}
+
+    def permits_target(key: str, permitted: Callable[[str, list[Any]], bool]) -> bool:
+        target = params.get(key)
+        return target is not None and permitted(target, specs)
+
     checks = {
         "tools/call": lambda: any(
             spec.name == params.get("name") and permits(spec.operation)
             for spec in specs
             if spec.name
         ),
-        "resources/read": lambda: _resource_permitted(params.get("uri", ""), specs),
-        "prompts/get": lambda: _prompt_permitted(params.get("name", ""), specs),
+        "resources/read": lambda: permits_target("uri", _resource_permitted),
+        "prompts/get": lambda: permits_target("name", _prompt_permitted),
     }
     if ctx.method in checks and not checks[ctx.method]():
         deny()
