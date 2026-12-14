@@ -348,12 +348,19 @@ class StorageTest(IndexTestCase):
     def test_unusable_database_is_a_storage_error_naming_the_file(self):
         index = self.build()
         index.db_path.write_bytes(b"not a database" * 100)
+        blocked = self.path / "blocked" / "nci_si.sqlite3"
+        blocked.mkdir(parents=True)
 
-        for call in (index.get_active_manifest, lambda: LocalIndex(self.path)):
-            with self.assertRaises(IndexStorageError) as raised:
-                call()
-            self.assertIn(str(index.db_path), str(raised.exception))
-            self.assertEqual(getattr(raised.exception, "index_file", None), index.db_path)
+        for label, path, call in (
+            ("read corrupt file", index.db_path, index.get_active_manifest),
+            ("open corrupt file", index.db_path, lambda: LocalIndex(self.path)),
+            ("open obstructed path", blocked, lambda: LocalIndex(blocked.parent)),
+        ):
+            with self.subTest(case=label):
+                with self.assertRaises(IndexStorageError) as raised:
+                    call()
+                self.assertIn(str(path), str(raised.exception))
+                self.assertEqual(raised.exception.index_file, path)
 
     def test_storage_failures_are_recognised_by_primary_code_whatever_the_sub_case(self):
         index = self.build()
@@ -387,17 +394,6 @@ class StorageTest(IndexTestCase):
 
         self.assertNotIsInstance(raised.exception, IndexStorageError)
         self.assertIn("no such column: nope", str(raised.exception))
-
-    def test_database_that_cannot_be_opened_is_a_storage_error_naming_the_file(self):
-        (self.path / "nci_si.sqlite3").mkdir()
-
-        with self.assertRaises(IndexStorageError) as raised:
-            LocalIndex(self.path)
-
-        self.assertIn(str(self.path / "nci_si.sqlite3"), str(raised.exception))
-        self.assertEqual(
-            getattr(raised.exception, "index_file", None), self.path / "nci_si.sqlite3"
-        )
 
     def test_search_reads_one_snapshot_while_the_release_is_replaced(self):
         index = self.build()
@@ -651,20 +647,18 @@ class SearchTest(IndexTestCase):
 
     def test_search_rejects_a_runtime_from_another_embedding_space(self):
         index = self.build()
-        providers = {
-            "provider": RenamedProvider(name="other"),
-            "model": RenamedProvider(model="hashing-v2"),
-            "dimensions": RenamedProvider(dimensions=64),
-        }
-        for label, provider in providers.items():
-            with self.subTest(label), self.assertRaises(IndexCompatibilityError):
-                index.search("tumor", provider, mode="vector")
-
-    def test_bm25_search_also_refuses_another_embedding_space(self):
-        index = self.build()
-
-        with self.assertRaises(IndexCompatibilityError):
-            index.search("tumor", RenamedProvider(model="hashing-v2"), mode="bm25")
+        other_model = RenamedProvider(model="hashing-v2")
+        for mode, difference, provider in (
+            ("vector", "provider", RenamedProvider(name="other")),
+            ("vector", "model", other_model),
+            ("vector", "dimensions", RenamedProvider(dimensions=64)),
+            ("bm25", "model", other_model),
+        ):
+            with (
+                self.subTest(mode=mode, difference=difference),
+                self.assertRaises(IndexCompatibilityError),
+            ):
+                index.search("tumor", provider, mode=mode)
 
     def test_query_vector_count_is_checked(self):
         class TwoVectors(RenamedProvider):
