@@ -321,10 +321,11 @@ def _query(query: str) -> dict[str, str]:
 
 
 def _batch_matches(family: ConceptRequestFamily, query: dict[str, str]) -> bool:
-    codes = query.get("list", "").split(",")
+    if set(query) != {"list", "include"}:
+        return False
+    codes = query["list"].split(",")
     return (
-        set(query) == {"list", "include"}
-        and len(codes) <= MAX_BATCH
+        len(codes) <= MAX_BATCH
         and all(code in family.codes for code in codes)
         and query["include"] in family.includes
     )

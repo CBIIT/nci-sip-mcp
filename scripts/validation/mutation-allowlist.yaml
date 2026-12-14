@@ -1273,14 +1273,6 @@
   mutated: "52e3d58c36928e47088bb82766d817c2ba6c46a0f62c9cd5d7806c5886313716"
   reason: "Approved #478 comment6811510028; full native SURVIVED at 24ec9dd/result60. Composed non-Scalar mapping-key values are lists and cannot equal fixture. Unchanged selected-item mapping validation still refuses malformed selected rows; no custom Node input is supported. Retain the key-kind defense."
 # Approved: #478 comment 6811510028; full native24ec result126 SURVIVED.
-- file: "acceptance/src/nci_sip_acceptance/request_authorization.py"
-  qualname: "_batch_matches"
-  operator: "string:key-mode-setting"
-  site: "/body/0/value/0/func/0/value/0/args/1"
-  context: "712af5b5291af3a67d6615c7f6c215f56dce3a4f2400e1e8e87335288afbba62"
-  original: "773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac"
-  mutated: "e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9"
-  reason: "Approved #478 comment6811510028; full native SURVIVED at 24ec9dd/result126. Absent list still fails exact query-key validation, independent of the fallback string; present list values are unchanged. No new request is admitted."
 # Approved: #478 comment 6811510028; full native24ec result196 SURVIVED.
 - file: "acceptance/src/nci_sip_acceptance/request_catalogue.py"
   qualname: "_values"
