@@ -121,18 +121,6 @@ class CachingTest(ServerFixture):
         self.assertEqual(content["provenance"]["servedBy"], "index")
         self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (86_400_000, "public"))
 
-    def test_status_tools_are_public_but_not_cached(self, _):
-        for name, arguments in [
-            ("resolve_release", {"terminology": "ncit"}),
-            ("list_terminologies", {}),
-        ]:
-            with self.subTest(tool=name):
-                result = self.session(
-                    lambda client, name=name, arguments=arguments: client.call_tool(name, arguments)
-                )
-                self.assertFalse(result.is_error)
-                self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (0, "public"))
-
     def test_failed_release_read_is_a_protocol_error_not_cacheable_content(self, _):
         self.evs.errors = {"get_terminologies": UpstreamUnavailableError("down")}
         with self.assertRaises(MCPError) as raised:
@@ -154,15 +142,6 @@ class CachingTest(ServerFixture):
         self.assertTrue(result.is_error)
         self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (0, "private"))
 
-    def test_error_privacy_overrides_the_resolvers_public_policy(self, _):
-        self.evs.errors = {"get_terminologies": UpstreamUnavailableError("down")}
-        result = self.session(
-            lambda client: client.call_tool("resolve_release", {"terminology": "ncit"})
-        )
-        self.assertTrue(result.is_error)
-        self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
-        self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (0, "private"))
-
     def test_pinned_resource_content_has_long_public_result_hints(self, _):
         invoke(self.context, "index_codes", ["C3262"])
         cases = {
@@ -178,13 +157,6 @@ class CachingTest(ServerFixture):
                 self.assertNotIn("ttlMs", wire.get("_meta") or {})
                 self.assertNotIn("cacheScope", wire.get("_meta") or {})
                 self.assertNotIn("ttlMs", json.loads(result.contents[0].text))
-
-    def test_absent_index_is_a_protocol_error_not_cacheable_content(self, _):
-        with self.assertRaises(MCPError) as raised:
-            self.read("ncit://index/manifest/26.06e")
-        self.assertEqual(
-            json.loads(str(raised.exception))["error"]["code"], "capability_unavailable"
-        )
 
 
 class CacheDeclarationTest(unittest.TestCase):

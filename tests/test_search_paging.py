@@ -373,14 +373,6 @@ class FilteredSearchTest(SearchFixture):
         } | arguments
         return self.session(lambda client: client.call_tool("search_concepts", params))
 
-    def test_empty_property_catalog_is_an_upstream_error_without_search(self):
-        with self.replies([[]]) as opened:
-            result = self.filtered()
-        self.assertTrue(result.is_error, result.structured_content)
-        self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("results", result.structured_content)
-        self.assertEqual(opened.call_count, 1)
-
     def test_blank_or_nontext_catalog_identity_is_an_upstream_error_not_a_caller_error(self):
         for field, value, property_name in (
             ("code", "", "FDA_UNII_Code"),
@@ -421,24 +413,6 @@ class FilteredSearchTest(SearchFixture):
         self.assertEqual(error["details"]["parameter"], "propertyValue")
         self.assertIn("Encoded request target", error["details"]["reason"])
         self.assertEqual(opened.call_count, 0)
-
-    def test_subset_only_indexed_filters_have_both_next_steps_without_io(self):
-        words = "Resend with mode lexical or typeahead to filter by words."
-        meaning = (
-            "To search by meaning within a subset, run the search without filters and keep the "
-            "results that get_concept_subsets or expand_value_set places in the subset."
-        )
-        for mode in ("semantic", "hybrid"):
-            with self.subTest(mode=mode), self.replies([]) as opened:
-                result = self.filtered(
-                    query="kinase", property=None, propertyValue=None, subset="C157225", mode=mode
-                )
-            self.assertTrue(result.is_error, result.structured_content)
-            error = result.structured_content["error"]
-            self.assertEqual(error["code"], "invalid_request")
-            self.assertIn(words, error["message"])
-            self.assertIn(meaning, error["message"])
-            self.assertEqual(opened.call_count, 0)
 
     def test_blank_query_with_complete_property_pair_is_invalid_before_catalog(self):
         for query in ("", " ", "\t\n"):
@@ -561,6 +535,7 @@ class FilteredSearchTest(SearchFixture):
         for mode in ("semantic", "hybrid"):
             for selector in (
                 {"subset": "C157225"},
+                {"subset": "C157225", "property": None, "propertyValue": None},
                 {"property": "FDA_UNII_Code", "propertyValue": "x"},
             ):
                 with self.subTest(mode=mode, selector=selector), self.replies([]) as opened:
@@ -627,6 +602,7 @@ class FilteredSearchTest(SearchFixture):
 
     def test_catalog_failure_or_malformed_rows_never_become_empty_search_success(self):
         for body in (
+            [],
             {"apiResponse": {"type": "E", "message": "unavailable"}},
             {},
             [{"code": "P319", "name": None}],

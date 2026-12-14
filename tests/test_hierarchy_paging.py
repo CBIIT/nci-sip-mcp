@@ -37,6 +37,7 @@ class HierarchyPagingTest(ServerFixture):
     def test_historical_pages_continue_without_discovery_and_end_without_cursor(self):
         self.evs.release = release("new")
         first = self.page()
+        self.assertIn("nextCursor", first)
         second = self.page(cursor=first["nextCursor"])
         self.assertEqual(
             [[node["code"] for node in page["nodes"]] for page in (first, second)],

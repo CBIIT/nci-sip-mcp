@@ -5,10 +5,12 @@ and all NCI content must come from the suite's fixture upstreams.
 """
 
 import json
+import logging
 import os
+import sys
 from dataclasses import replace
 from pathlib import Path
-from time import time
+from time import monotonic_ns, time
 
 import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -74,7 +76,28 @@ def integration(settings: Settings) -> HTTPAuthIntegration:
     return HTTPAuthIntegration(auth, policy, policy.resolve)
 
 
+def _startup_stage(stage: str, **fields: int) -> None:
+    record = {"secured_fixture_startup": stage, "ns": monotonic_ns(), **fields}
+    sys.stderr.write(json.dumps(record) + "\n")
+    sys.stderr.flush()
+
+
+class _StartupTrace(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        # Observe pinned Uvicorn's startup records without changing its launch or signal handling.
+        if record.funcName == "_log_started_message":
+            _startup_stage("listening")
+        elif (
+            record.funcName == "startup"
+            and isinstance(record.msg, OSError)
+            and record.msg.errno is not None
+        ):
+            # Only the kernel error number belongs in the harness failure.
+            _startup_stage("bind-error", errno=record.msg.errno)
+
+
 def main() -> None:
+    _startup_stage("adapter-entered")
     settings = replace(
         Settings.from_env(),
         http_host="127.0.0.1",
@@ -82,15 +105,24 @@ def main() -> None:
         http_auth_mode="required",
         http_auth_factory="permissions_fixture:integration",
     )
+    _startup_stage("settings-loaded")
     app = create_http_app(settings)
-    uvicorn.run(
-        app,
-        host="127.0.0.1",
-        port=settings.http_port,
-        log_config=None,
-        access_log=False,
-        proxy_headers=False,
-    )
+    _startup_stage("application-created")
+    logger = logging.getLogger("uvicorn.error")
+    trace = _StartupTrace()
+    logger.addHandler(trace)
+    try:
+        uvicorn.run(
+            app,
+            host="127.0.0.1",
+            port=settings.http_port,
+            log_config=None,
+            access_log=False,
+            proxy_headers=False,
+        )
+    finally:
+        logger.removeHandler(trace)
+        trace.close()
 
 
 if __name__ == "__main__":
