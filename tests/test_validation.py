@@ -46,39 +46,6 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(validate_ncit_code(" c3262 "), "C3262")
         self.assertEqual(validate_ncit_codes(["c40704", " C3262 ", "C40704"]), ["C40704", "C3262"])
 
-    def test_a_rejected_argument_is_named_with_the_reason(self):
-        ok = {"max_depth": 1, "max_nodes": 10, "max_edges": 10, "edge_types": None}
-
-        def traversal(start_codes=("C1",), direction="out", **changes):
-            return lambda: validate_traversal(start_codes, direction, **{**ok, **changes})
-
-        rejections = {
-            "code": lambda: validate_ncit_code("oops"),
-            "codes": lambda: validate_ncit_codes([]),
-            "query": lambda: validate_search(" ", 10, "bm25"),
-            "limit": lambda: validate_search("x", 0, "bm25"),
-            "mode": lambda: validate_search("x", 10, "fuzzy"),
-            "start_codes": traversal(["oops"]),
-            "direction": traversal(direction="sideways"),
-            "max_depth": traversal(max_depth=-1),
-            "max_nodes": traversal(max_nodes=0),
-            "max_edges": traversal(max_edges=0),
-            "edge_types": traversal(edge_types=["bogus"]),
-            "relationship_names": traversal(relationship_names=[" "]),
-        }
-        for parameter, call in rejections.items():
-            with self.subTest(parameter), self.assertRaises(InputValidationError) as raised:
-                call()
-            self.assertEqual(
-                raised.exception.details, {"parameter": parameter, "reason": str(raised.exception)}
-            )
-
-    def test_more_start_codes_than_the_node_limit_names_the_start_codes(self):
-        with self.assertRaises(InputValidationError) as raised:
-            validate_traversal(["C1", "C2"], "out", 1, 1, 10, None)
-
-        self.assertEqual(raised.exception.details["parameter"], "start_codes")
-
     def test_code_must_be_c_followed_by_digits_only(self):
         arabic_digits = "C١٢"  # noqa: RUF001 - digits that are not ASCII must be rejected
         for code in (
@@ -89,31 +56,48 @@ class ValidationTest(unittest.TestCase):
             "C12?x=1",
             "C1\n2",
             "C12 3",
+            "oops",
             arabic_digits,
             None,
         ):
-            with self.subTest(code=code), self.assertRaises(InputValidationError):
-                validate_ncit_code(code)
-        with self.assertRaises(InputValidationError):
+            with self.subTest(code=code):
+                with self.assertRaises(InputValidationError) as raised:
+                    validate_ncit_code(code)
+                self.assertEqual(
+                    raised.exception.details, {"parameter": "code", "reason": str(raised.exception)}
+                )
+        with self.assertRaises(InputValidationError) as raised:
             validate_ncit_codes([])
+        self.assertEqual(
+            raised.exception.details,
+            {"parameter": "codes", "reason": "At least one NCIt code is required"},
+        )
 
     def test_search_arguments_are_normalized(self):
         self.assertEqual(validate_search(" tumor ", 1, "BM25"), ("tumor", 1, "bm25"))
         self.assertEqual(validate_search("tumor", 100, "hybrid"), ("tumor", 100, "hybrid"))
 
     def test_search_rejects_blank_query_bad_limit_and_unknown_mode(self):
-        for arguments in (
-            (" ", 10, "hybrid"),
-            ("tumor", 0, "hybrid"),
-            ("tumor", 101, "hybrid"),
-            ("tumor", -1, "hybrid"),
-            ("tumor", True, "hybrid"),
-            ("tumor", "10", "hybrid"),
-            ("tumor", 10, "fuzzy"),
-            ("tumor", 10, ""),
+        for parameter, arguments in (
+            ("query", (" ", 10, "hybrid")),
+            ("query", (" ", 10, "bm25")),
+            ("limit", ("tumor", 0, "hybrid")),
+            ("limit", ("x", 0, "bm25")),
+            ("limit", ("tumor", 101, "hybrid")),
+            ("limit", ("tumor", -1, "hybrid")),
+            ("limit", ("tumor", True, "hybrid")),
+            ("limit", ("tumor", "10", "hybrid")),
+            ("mode", ("tumor", 10, "fuzzy")),
+            ("mode", ("x", 10, "fuzzy")),
+            ("mode", ("tumor", 10, "")),
         ):
-            with self.subTest(arguments=arguments), self.assertRaises(InputValidationError):
-                validate_search(*arguments)
+            with self.subTest(arguments=arguments):
+                with self.assertRaises(InputValidationError) as raised:
+                    validate_search(*arguments)
+                self.assertEqual(
+                    raised.exception.details,
+                    {"parameter": parameter, "reason": str(raised.exception)},
+                )
 
     def test_traversal_arguments_are_normalized(self):
         self.assertEqual(
@@ -150,11 +134,17 @@ class ValidationTest(unittest.TestCase):
             ("max_nodes", True),
             ("max_edges", 0),
             ("edge_types", ["unknown"]),
+            ("edge_types", ["bogus"]),
+            ("relationship_names", [" "]),
             ("relationship_names", ["Has_Finding", " "]),
             ("relationship_names", [None]),
         ):
-            with self.subTest(field=field, value=value), self.assertRaises(InputValidationError):
-                validate_traversal(**dict(valid, **{field: value}))
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(InputValidationError) as raised:
+                    validate_traversal(**dict(valid, **{field: value}))
+                self.assertEqual(
+                    raised.exception.details, {"parameter": field, "reason": str(raised.exception)}
+                )
 
     def test_start_codes_must_fit_the_effective_node_limit(self):
         def traversal(count, max_nodes):
@@ -164,11 +154,15 @@ class ValidationTest(unittest.TestCase):
 
         self.assertEqual(len(traversal(2, 2)[0]), 2)
         self.assertEqual(len(traversal(1000, 5000)[0]), 1000)
-        with self.assertRaisesRegex(
-            InputValidationError,
-            r"^3 start codes exceed the node limit of 2 \(max_nodes, at most 1000\)$",
-        ):
-            traversal(3, 2)
+        for count, limit in ((2, 1), (3, 2)):
+            with self.subTest(count=count, limit=limit):
+                with self.assertRaisesRegex(
+                    InputValidationError,
+                    rf"^{count} start codes exceed the node limit of {limit} "
+                    r"\(max_nodes, at most 1000\)$",
+                ) as raised:
+                    traversal(count, limit)
+                self.assertEqual(raised.exception.details["parameter"], "start_codes")
         # Codes are counted after duplicates are removed.
         with self.assertRaisesRegex(InputValidationError, "^3 start codes"):
             validate_traversal(["C1", "c1", "C2", "C3"], "out", 1, 2, 10, None)
