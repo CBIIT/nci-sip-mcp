@@ -24,10 +24,17 @@ MAX_PORT = 65535
 
 def read_endpoint(path: Path) -> str:
     """Read once, validate without accepting a child-supplied host, and build loopback."""
-    with path.open("rb") as stream:
-        if stat.S_IMODE(os.fstat(stream.fileno()).st_mode) & 0o077:
+    # A FIFO without a writer would block on open before we could reject its type.
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        mode = os.fstat(descriptor).st_mode
+        if not stat.S_ISREG(mode):
+            raise ValueError("secured adapter port file must be a regular file")
+        if stat.S_IMODE(mode) & 0o077:
             raise ValueError("secured adapter port file must be owner-only")
-        raw = stream.read(PORT_DIGITS + 1)
+        raw = os.read(descriptor, PORT_DIGITS + 1)
+    finally:
+        os.close(descriptor)
     if not raw.isdigit() or len(raw) > PORT_DIGITS:
         raise ValueError("invalid secured adapter port record")
     port = int(raw)

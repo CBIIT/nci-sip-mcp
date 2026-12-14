@@ -6,7 +6,6 @@ import shlex
 import subprocess
 import sys
 from contextlib import closing
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -69,16 +68,16 @@ def test_the_opened_private_record_is_read_once_even_if_its_name_disappears(tmp_
     path = tmp_path / "endpoint"
     path.write_text("12345", encoding="ascii")
     path.chmod(0o600)
-    original_open = Path.open
+    original_open = os.open
 
     def unlink_after_open(file, *args, **kwargs):
-        stream = original_open(file, *args, **kwargs)
-        if file == path:
-            file.unlink()
-        return stream
+        descriptor = original_open(file, *args, **kwargs)
+        if os.fsdecode(file) == str(path):
+            path.unlink()
+        return descriptor
 
     with monkeypatch.context() as changed:
-        changed.setattr(Path, "open", unlink_after_open)
+        changed.setattr(os, "open", unlink_after_open)
         assert read_endpoint(path) == "http://127.0.0.1:12345"
     assert not path.exists()
 
