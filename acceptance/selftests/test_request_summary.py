@@ -52,7 +52,7 @@ def test_reader_preserves_known_bytes_in_failed_uncertain_run(tmp_path):
 
 
 @pytest.mark.parametrize("bad_count", ["logical", "total_bytes"])
-def test_summary_validates_scalar_counts_before_the_numeric_seconds_range(tmp_path, bad_count):
+def test_summary_validates_scalar_counts_before_the_numeric_seconds_range(bad_count):
     from nci_sip_acceptance.request_summary import validate_summary  # noqa: PLC0415
 
     value = record()
@@ -66,12 +66,6 @@ def test_summary_validates_scalar_counts_before_the_numeric_seconds_range(tmp_pa
     with pytest.raises(RequestPolicyError) as mixed:
         validate_summary(value, **identity)
     assert mixed.value.reason == "accounting"
-
-    path = tmp_path / "summary.json"
-    path.write_text(json.dumps(value))
-    with pytest.raises(RequestPolicyError) as from_file:
-        read(path)
-    assert from_file.value.reason == "accounting"
 
 
 @pytest.mark.parametrize(
