@@ -536,7 +536,8 @@ def test_closed_constructor_cannot_overwrite_completed_summary(tmp_path):
 
 def finish_controller(controller: subprocess.Popen[bytes]) -> None:
     started = time.monotonic()
-    deadline = started + 5
+    cleanup_window = 5
+    deadline = started + cleanup_window
     try:
         controller.communicate(b"x", timeout=4)
     except subprocess.TimeoutExpired:
@@ -549,7 +550,10 @@ def finish_controller(controller: subprocess.Popen[bytes]) -> None:
             controller.kill()
             controller.wait(timeout=5)
             trace = (expired.stderr or b"").decode(errors="replace")
-            expired.add_note(f"{started:.6f} parent started communicate(b'x')\n{trace}")
+            expired.add_note(
+                f"{started:.6f} parent started communicate(b'x'); "
+                f"{cleanup_window} s cleanup window expired\n{trace}"
+            )
             raise
     sys.stderr.write(f"{time.monotonic():.6f} parent reaped controller: {controller.returncode}\n")
 
@@ -603,7 +607,11 @@ def stage(name):
     print(f'{time.monotonic():.6f} child {name}', file=sys.stderr, flush=True)
 
 def trace(cls, name):
-    original = getattr(cls, name)
+    original = getattr(cls, name, None)
+    if original is None:
+        stage(name + ':untraced')
+        return
+
     def traced(self, *args, **kwargs):
         stage(name + ':begin')
         try:
