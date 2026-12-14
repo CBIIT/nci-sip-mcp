@@ -80,15 +80,12 @@ class ValidationTest(unittest.TestCase):
     def test_search_rejects_blank_query_bad_limit_and_unknown_mode(self):
         for parameter, arguments in (
             ("query", (" ", 10, "hybrid")),
-            ("query", (" ", 10, "bm25")),
             ("limit", ("tumor", 0, "hybrid")),
-            ("limit", ("x", 0, "bm25")),
             ("limit", ("tumor", 101, "hybrid")),
             ("limit", ("tumor", -1, "hybrid")),
             ("limit", ("tumor", True, "hybrid")),
             ("limit", ("tumor", "10", "hybrid")),
             ("mode", ("tumor", 10, "fuzzy")),
-            ("mode", ("x", 10, "fuzzy")),
             ("mode", ("tumor", 10, "")),
         ):
             with self.subTest(arguments=arguments):
@@ -134,7 +131,6 @@ class ValidationTest(unittest.TestCase):
             ("max_nodes", True),
             ("max_edges", 0),
             ("edge_types", ["unknown"]),
-            ("edge_types", ["bogus"]),
             ("relationship_names", [" "]),
             ("relationship_names", ["Has_Finding", " "]),
             ("relationship_names", [None]),

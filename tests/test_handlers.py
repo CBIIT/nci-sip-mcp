@@ -453,17 +453,6 @@ class TraverseTest(HandlerTestCase):
             targets(relationship_names=["Disease_Has_Abnormal_Cell"]), (["C4741", "C12922"], False)
         )
 
-    def test_invalid_selection_is_rejected_before_any_request(self):
-        self.evs.errors = {"get_terminologies": UpstreamUnavailableError("down")}
-
-        self.assert_error(
-            invoke(self.context, "traverse", ["C3262"], edge_types=["parent"]), "invalid_request"
-        )
-        self.assertEqual(self.evs.calls, [])
-        too_many = invoke(self.context, "traverse", ["C3262", "C40704"], max_nodes=1)
-        self.assert_error(too_many, "invalid_request")
-        self.assertEqual(self.evs.calls, [])
-
     def test_every_unknown_start_code_is_named_when_the_walk_cannot_start(self):
         result = invoke(self.context, "traverse", ["C998", "C999"], max_depth=0)
 
@@ -495,6 +484,7 @@ class TraverseTest(HandlerTestCase):
         self.assert_error(invoke(self.context, "traverse", ["C3262"]), "upstream_unavailable")
 
     def test_each_invalid_argument_is_rejected(self):
+        self.evs.errors = {"get_terminologies": UpstreamUnavailableError("down")}
         for arguments in (
             {"start_codes": []},
             {"start_codes": ["oops"]},
@@ -515,6 +505,7 @@ class TraverseTest(HandlerTestCase):
         ):
             with self.subTest(arguments=arguments):
                 self.assert_error(invoke(self.context, "traverse", **arguments), "invalid_request")
+                self.assertEqual(self.evs.calls, [])
 
 
 class StatusTest(HandlerTestCase):
@@ -545,29 +536,28 @@ class StatusTest(HandlerTestCase):
         self.assert_error(result["evs_api"], "upstream_unavailable")
         self.assertEqual(result["selected_release"]["version"], "26.06e")
 
-    def test_release_info_embeds_an_error_without_logging_a_failed_call(self):
-        self.evs.errors = {"get_api_version": UpstreamUnavailableError("down")}
-
-        with self.assertNoLogs("nci_sip_mcp.invocation", level="WARNING"):
-            result = invoke(self.context, "release_info")
-
-        self.assert_error(result["evs_api"], "upstream_unavailable")
-
     def test_release_info_survives_an_evs_outage(self):
-        self.index("C3262")
         self.evs.errors = {"get_api_version": UpstreamUnavailableError("down")}
-        self.evs.rows = TWO_LATEST
+        for with_index in (False, True):
+            with self.subTest(with_index=with_index):
+                if with_index:
+                    self.index("C3262")
+                    self.evs.rows = TWO_LATEST
 
-        result = invoke(
-            self.context,
-            "release_info",
-        )
+                with self.assertNoLogs("nci_sip_mcp.invocation", level="WARNING"):
+                    result = invoke(self.context, "release_info")
 
-        self.assertFalse(is_error_record(result), result)
-        self.assert_error(result["evs_api"], "upstream_unavailable")
-        self.assert_error(result["selected_release"], "release_not_available")
-        self.assertIn("2 releases as latest", result["selected_release"]["error"]["message"])
-        self.assertEqual(result["active_index"]["version"], "26.06e")
+                self.assertFalse(is_error_record(result), result)
+                self.assert_error(result["evs_api"], "upstream_unavailable")
+                if with_index:
+                    self.assert_error(result["selected_release"], "release_not_available")
+                    self.assertIn(
+                        "2 releases as latest", result["selected_release"]["error"]["message"]
+                    )
+                    self.assertEqual(result["active_index"]["version"], "26.06e")
+                else:
+                    self.assertEqual(result["selected_release"]["version"], "26.06e")
+                    self.assertIsNone(result["active_index"])
 
     def test_evaluate_scores_every_mode_and_names_gold_concepts_that_are_not_indexed(self):
         self.assert_error(
