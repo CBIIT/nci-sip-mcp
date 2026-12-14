@@ -81,15 +81,15 @@ def _identity(value: object, expected: str, length: int) -> str:
 
 def _limits(value: object) -> SummaryLimits:
     row = _record(value, tuple(SummaryLimits.__annotations__))
-    seconds = _seconds(row["seconds"], type_reason="accounting")
     limits = Limits(
         logical=_count(row["logical"]),
         attempts=_count(row["attempts"]),
         per_logical=_count(row["per_logical"]),
         concurrent=_count(row["concurrent"]),
-        seconds=seconds,
         response_bytes=_count(row["response_bytes"]),
         total_bytes=_count(row["total_bytes"]),
+        # Bad serialized counts are accounting failures even if numeric seconds are out of range.
+        seconds=_seconds(row["seconds"], type_reason="accounting"),
     )
     return limits_record(limits)
 
