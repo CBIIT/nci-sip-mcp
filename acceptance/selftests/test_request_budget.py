@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from dataclasses import FrozenInstanceError, fields, replace
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 from outward_error import capture_outward_error
@@ -40,9 +42,10 @@ from nci_sip_acceptance.request_authorization import (
 )
 from nci_sip_acceptance.request_summary import project, publish
 from nci_sip_mcp.http_client import RequestPolicyError, _Attempt, _TransportStart
+from nci_sip_mcp.validation import PolicyReason
 
 # This explicit local consumer exercises shared accounting through the real HttpClient.
-ACTOR = """import json, sys, tempfile
+ACTOR = """import json, sys, tempfile, time
 import nci_sip_acceptance
 import nci_sip_mcp
 from nci_sip_mcp import http_client
@@ -57,7 +60,14 @@ from nci_sip_mcp.request_policy import Exchange
 
 http_client._OPENER = build_opener(ProxyHandler({}), http_client._RefuseRedirects())
 settings = json.loads(Path(sys.argv[1]).read_text())
+
+def milestone(phase):
+    if settings.get("trace_first_round", False):
+        print(f"round1 {phase} {time.monotonic_ns()}", file=sys.stderr, flush=True)
+
+milestone("waiting-for-release")
 sys.stdin.readline()  # The parent authorizes the participant before releasing its child.
+milestone("released")
 import nci_sip_acceptance.request_budget as request_budget_module
 from nci_sip_mcp.traffic_identity import product_user_agent
 
@@ -107,6 +117,7 @@ try:
         (grant,), request_budget_module.Limits(**settings["limits"]),
         settings.get("policy", "a" * 64)
     )
+    milestone("attaching")
     run = request_budget_module.ControlledRun.attach(
         request_budget_module.RunDescriptor.from_record(settings["descriptor"]), authorization,
         participant=settings["participant"],
@@ -114,6 +125,7 @@ try:
 except RequestPolicyError as error:
     print(json.dumps({"accepted": 0, "refused": [error.reason]}))
     sys.exit(0)
+milestone("attached")
 policy = ActorPolicy(run, grant)
 client = HttpClient(
     settings["base"], label="EVS", timeout_seconds=2, max_attempts=settings.get("max_attempts", 1),
@@ -122,6 +134,7 @@ client = HttpClient(
     user_agent=product_user_agent(),
 )
 accepted, refused = 0, []
+milestone("requesting")
 for round_number in range(settings.get("rounds", 2)):
     try:
         client.get_json(settings.get("path", "/api/v1/version"))
@@ -132,6 +145,7 @@ for round_number in range(settings.get("rounds", 2)):
         refused.append(type(error).__name__)
     if round_number == 0 and settings.get("barrier", False):
         Path(sys.argv[1]).with_suffix(".round1").write_text("finished")
+        milestone("round1-written")
         sys.stdin.readline()
 print(json.dumps({
     "accepted": accepted, "refused": refused, "interpreter": sys.executable,
@@ -158,7 +172,7 @@ def run_context(base, directory, limits):
         run.close()
 
 
-def stop_actor(child):
+def stop_actor(child: subprocess.Popen[bytes]) -> tuple[bytes, bytes]:
     if child.poll() is None:
         child.terminate()
         try:
@@ -167,7 +181,8 @@ def stop_actor(child):
             child.kill()
             child.wait(timeout=2)
     if child.stdout is not None and not child.stdout.closed:
-        child.communicate(timeout=2)
+        return child.communicate(timeout=2)
+    return b"", b""
 
 
 def launch_actor(actor, directory, number, settings, run):
@@ -206,13 +221,64 @@ def wait_for_first_round(markers):
         time.sleep(0.01)
 
 
+def observe_first_round(children: list[subprocess.Popen[bytes]], markers: list[Path]) -> None:
+    started = time.monotonic_ns()
+    try:
+        wait_for_first_round(markers)
+    except TimeoutError as error:
+        observed = time.monotonic_ns()
+        error.add_note(
+            f"First-round wait: elapsed={(observed - started) / 1e9:.3f}s, observed_ns={observed}"
+        )
+        for number, (child, marker) in enumerate(zip(children, markers, strict=True)):
+            error.add_note(
+                f"Actor {number} at timeout: exit={child.poll()}, marker={marker.is_file()}"
+            )
+        raise
+
+
+def actor_stdout_refusal(output: bytes) -> str:
+    if not output:
+        return "none"
+    try:
+        record = json.loads(output)
+    except ValueError:
+        return "unrecognized"
+    match record:
+        case {"accepted": 0, "refused": [str(reason)], **other} if not other:
+            if reason in get_args(PolicyReason.__value__):
+                return reason
+    return "unrecognized"
+
+
+def actor_cleanup_note(number: int, exit_code: int | None, output: bytes, stderr: bytes) -> str:
+    # Use only the actor's fixed phase names and exception class; never publish child bodies.
+    text = stderr.decode(errors="replace")
+    phases = re.findall(
+        r"^round1 ((?:waiting-for-release|released|attaching|attached|requesting|round1-written)"
+        r" [0-9]+)$",
+        text,
+        re.MULTILINE,
+    )
+    # Read the first traceback's class, not a later line from its exception message.
+    traceback_text = text.partition("Traceback (most recent call last):\n")[2]
+    error = re.search(r"^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)(?::|$)", traceback_text, re.MULTILINE)
+    milestones = ", ".join(phases) or "none"
+    error_class = error[1] if error else "none"
+    return (
+        f"Actor {number} after cleanup: exit={exit_code}, "
+        f"stdout_refusal={actor_stdout_refusal(output)}, stderr_exception={error_class}, "
+        f"milestones_ns=[{milestones}]"
+    )
+
+
 def release_and_collect(children, markers=()):
     # Release both registered children before waiting, so requests genuinely compete.
     for child in children:
         child.stdin.write(b"ready\n")
         child.stdin.flush()
     if markers:
-        wait_for_first_round(markers)
+        observe_first_round(children, markers)
         for child in children:
             child.stdin.write(b"exhaustion\n")
             child.stdin.flush()
@@ -237,6 +303,7 @@ def test_real_children_share_the_logical_request_ceiling(tmp_path):
         "total_bytes": 16384,
     }
     children, results = [], []
+    timeout = None
     with FixtureServer(load_fixtures(FIXTURES)) as upstream:
         base = upstream.base_url("evs")
         settings = {
@@ -244,19 +311,26 @@ def test_real_children_share_the_logical_request_ceiling(tmp_path):
             "url": base + "/api/v1/version",
             "limits": limits,
             "barrier": True,
+            "trace_first_round": True,
         }
         try:
             with run_context(base, tmp_path, limits) as run:
                 for number in range(2):
                     children.append(launch_actor(actor, tmp_path, number, settings, run))
                 markers = [tmp_path / f"child-{number}.round1" for number in range(2)]
-                results = release_and_collect(children, markers)
+                try:
+                    results = release_and_collect(children, markers)
+                except TimeoutError as error:
+                    timeout = error
+                    raise
         except RequestPolicyError as error:
             error.add_note(f"Unexpected parent policy refusal: {error.reason}")
             raise
         finally:
-            for child in children:
-                stop_actor(child)
+            for number, child in enumerate(children):
+                output, stderr = stop_actor(child)
+                if timeout is not None:
+                    timeout.add_note(actor_cleanup_note(number, child.returncode, output, stderr))
         assert len(upstream.log()) == EXPECTED_CONTACTS
     assert sum(result["accepted"] for result in results) == EXPECTED_CONTACTS
     assert sum(len(result["refused"]) for result in results) == EXPECTED_REFUSALS

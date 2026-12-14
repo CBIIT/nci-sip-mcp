@@ -596,6 +596,13 @@ No-fresh-traffic probes reserve the stub's upstream target and use a separate re
 listener. Endpoint diagnostics accompany failures. Tests that start a listener at a selected
 port keep their existing allocation path.
 
+If the shared logical-request ceiling self-test times out at its first-round barrier, the
+pytest traceback records each actor's exit status and marker presence before cleanup. It also
+records the cleanup exit status, any recognized stdout refusal or stderr exception class,
+and stamped actor milestones. Compare the milestone timestamps with the timeout's monotonic
+timestamp to distinguish progress before the timeout from progress during cleanup.
+The notes do not include raw child streams.
+
 The suite's version is the repository's nearest `vX.Y.Z` tag, derived at install time as the server's
 is; the fixture set is versioned apart, by its pinned release and recording dates.
 
