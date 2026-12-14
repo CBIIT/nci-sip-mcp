@@ -925,6 +925,21 @@ class RecoveryTest(unittest.TestCase):
         self.assertIn("the history at v0.3.0 no longer yields that release", result.stderr)
         self.assertNotIn("create", [call["argv"][1] for call in project.gh_calls()])
 
+    def test_a_tag_whose_candidate_collides_with_a_merged_prerelease_is_refused(self):
+        project = Scratch(self)
+        project.history()
+        project.git("tag", "-a", "v0.2.0", "-m", "v0.2.0")
+        # The pinned release tool recognizes rc.0 but formats its Version as 0.2.0.
+        project.git("tag", "v0.2.0-rc.0")
+
+        result = self.recover(project)
+
+        self.assertEqual(
+            (result.returncode, result.stderr),
+            (1, "release notes: the history at v0.2.0 no longer yields that release\n"),
+        )
+        self.assertNotIn(["release", "create"], [call["argv"][:2] for call in project.gh_calls()])
+
     def test_an_existing_draft_is_refused_without_creating_a_second(self):
         """The tag lookup sees published releases only; drafts must not be duplicated."""
         project = Scratch(self)

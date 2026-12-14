@@ -663,9 +663,15 @@ def test_family_malformed_destination_has_sanitized_refusal(concept, url):
 
 @pytest.mark.parametrize(
     "suffix",
-    ["/C4817", "/C4817?include=full", "/C4817?include=summary&extra=1", "/C4817/parents?x=1"],
+    [
+        "/C4817",
+        "/C4817?include=full",
+        "/C4817?include=summary&extra=1",
+        "/C4817/parents?x=1",
+        pytest.param("/C999999998?include=summary", id="unknown-concept"),
+    ],
 )
-def test_single_concept_and_relation_refuse_ungranted_query(suffix):
+def test_single_concept_and_relation_refuse_ungranted_packet(suffix):
     authority = finite_family_authorization(True)
     base = "http://127.0.0.1:9/api/v1/concept/ncit_26.09e"
     headers = (("accept", "application/json"),)
@@ -680,6 +686,23 @@ def test_single_concept_and_relation_refuse_ungranted_query(suffix):
         "Controlled upstream request refused.",
         None,
     )
+    assert denied.value.reason == "authorization"
+
+
+def test_exact_family_preserves_blank_query_after_concept_family_declines():
+    authority = finite_family_authorization(True)
+    concept = authority.families[0]
+    search = replace(concept.request, url=concept.request.url + "/search?term=")
+    exact = ExactRequestFamily(search, concept.correlation, concept.release)
+    authority = replace(authority, families=(concept, exact))
+    url = "http://127.0.0.1:9/api/v1/concept/ncit_26.09e/search?term="
+    headers = (("accept", "application/json"),)
+
+    assert authority.admit("GET", url, headers, None) == RequestGrant(
+        "GET", url, headers, credential_origin="http://127.0.0.1:9"
+    )
+    with pytest.raises(RequestPolicyError) as denied:
+        authority.admit("GET", url.removesuffix("?term="), headers, None)
     assert denied.value.reason == "authorization"
 
 

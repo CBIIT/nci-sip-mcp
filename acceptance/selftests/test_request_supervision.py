@@ -883,13 +883,23 @@ def test_initial_summary_must_be_incomplete_before_admission(tmp_path, state):
         owner.run.close()
 
 
-@pytest.mark.parametrize("enabled,heartbeat", [(2, 1.0), (0, 1.0)])
+@pytest.mark.parametrize(
+    "enabled,heartbeat",
+    [(2, 1.0), (0, 1.0), pytest.param(1.0, 1.0, id="real-discriminator")],
+)
 def test_matching_identity_cannot_hide_invalid_supervision(tmp_path, enabled, heartbeat):
     run = request_budget.ControlledRun.create(authorization(), tmp_path)
     # Independent wire-format expectation: authorization binding plus compact identity JSON.
     identity = json.dumps([run.descriptor.run_id, run.started, enabled], separators=(",", ":"))
     binding = hashlib.sha256(authorization()._binding() + identity.encode()).digest()
     with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection, connection:
+        if type(enabled) is float:
+            # Exercise the real storage shape: INTEGER affinity would normalize 1.0 to 1.
+            connection.executescript(
+                "DROP TABLE supervision;"
+                "CREATE TABLE supervision (enabled REAL, heartbeat REAL) STRICT;"
+                "INSERT INTO supervision VALUES (NULL, NULL);"
+            )
         connection.execute("UPDATE supervision SET enabled=?,heartbeat=?", (enabled, heartbeat))
         connection.execute("UPDATE run SET binding=?", (binding,))
     with pytest.raises(RequestPolicyError) as failure:
