@@ -92,17 +92,6 @@
     same SessionRelease object. Reassess for another accessor, key collision, persisted/migrated state or hot reload
     retaining dictionaries.
 - file: src/nci_sip_mcp/server.py
-  qualname: _register_prompts
-  operator: boolean:drop:0
-  site: /body/2/value/0/generators/0/ifs/0
-  context: e244accbba9abcb83a2d222bd4a6517787f00495f25b2d0a075adb95ba392e03
-  original: b22805515cd25d7e130342077009569d60d0530b76eca955b078031d5bf01f3d
-  mutated: 85df1cff4740359cf16fd7c5062f8a39a1a841bf644a837e3445aa1154f0e648
-  reason: >-
-    Proposed equivalence for #773 Advisor review. The name guard removal only adds None to available tools;
-    servable_prompts uses subset checks against packaged string tool identifiers, so prompt inclusion/rendering
-    stays unchanged. Reassess for null/non-string prompt identifiers or cardinality/truthiness-based filtering.
-- file: src/nci_sip_mcp/server.py
   qualname: _callback
   operator: boolean:drop:0
   site: /body/4/value/0
@@ -160,81 +149,6 @@
     first Pydantic error; optional input stays transient, never returned, logged or used. Reassess if diagnostics,
     serialization or another consumer uses the complete errors dictionary or its input member.
 - file: src/nci_sip_mcp/server_permissions.py
-  qualname: _check_target
-  operator: string:key-mode-setting
-  site: /body/1/value/0/values/1/body/0/args/0/args/1
-  context: be9dbca44c48ee661689f44d06eb5bd9c150a43b29c172069bdf614ea81c296e
-  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
-  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
-  reason: >-
-    Reviewed SURVIVED in 47936569527. For a missing URI, both the empty string and
-    __mutated fail every registered URI/template and yield the same generic refusal.
-    This depends on no registered URI matching either fallback. Reconsider whenever
-    registered URIs/templates or fallback matching semantics change.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _check_target
-  operator: string:key-mode-setting
-  site: /body/1/value/0/values/2/body/0/args/0/args/1
-  context: be9dbca44c48ee661689f44d06eb5bd9c150a43b29c172069bdf614ea81c296e
-  original: 773412cc3dbeacb25b2c0fd071c17c08962a2023cc5d2d64841d48b07313d3ac
-  mutated: e982e1646ac11e074c7dffd12765e2e0f9985e851cd588ef98b42b816c2a51b9
-  reason: >-
-    Reviewed SURVIVED in 47936569527. For a missing prompt name, neither the empty
-    string nor __mutated names a packaged prompt; both yield the same generic refusal.
-    This depends on no registered prompt equalling either fallback. Reconsider
-    whenever registered prompt names or fallback matching semantics change.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _filter_result
-  operator: boolean:literal
-  site: /body/3/body/0/value/0/values/1/values/1/keywords/0/value/0
-  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
-  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
-  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
-  reason: >-
-    Reviewed SURVIVED in 47936569527. error=False cannot change the tool hint because
-    every supported call path runs inside an active authority_scope; secured() still
-    makes cache_hint private with TTL zero. Reconsider if any path can reach this
-    secured()/TTL decision without an active authority_scope or that scope's meaning changes.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _filter_result
-  operator: boolean:literal
-  site: /body/4/body/0/value/0/values/1/keywords/0/value/0
-  context: 0e15801ad7469c7c87c367c694846ccfcb6cdc7ddc126362db6086f343e929d6
-  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
-  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
-  reason: >-
-    Reviewed SURVIVED in 47936569527. error=False cannot change catalogue/resource/
-    discovery hints because every supported call path runs inside an active
-    authority_scope; secured() still makes cache_hint private with TTL zero.
-    Reconsider if any path can reach this secured()/TTL decision without an active
-    authority_scope or that scope's meaning changes.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _prompt_permitted
-  operator: boolean:drop:0
-  site: /body/0/value/0/generators/0/ifs/0
-  context: 2e4a578cdc852a927714c1b1a3e18e978460bfaa290069fffb9b14648659def1
-  original: a613fcd0fb7dc6a7b30585b3accb7f9d97dfc3c1a13a00cf1141fca7f275d0f0
-  mutated: 85bc7a2d1230f3e30a6f7b352ba9975c8f4de7dc6bf861d619a8c798974e868e
-  reason: >-
-    Reviewed SURVIVED in 47936569527. Dropping the name guard can only add None,
-    never a packaged dependency name, to available; servable_prompts compares only
-    packaged string tool names and permissions have no granting side effect.
-    Reconsider if nameless specifications, packaged dependency names or prompt
-    eligibility semantics change so the added None can satisfy a dependency.
-- file: src/nci_sip_mcp/server_permissions.py
-  qualname: _refusal
-  operator: boolean:literal
-  site: /body/1/body/0/value/0/func/0/value/0/keywords/3/value/0/keywords/0/value/0
-  context: 91bd1a0aa456c8271c5bd499f3869c5402139986b0f34027ac0873d328f8d428
-  original: fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498
-  mutated: 4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f
-  reason: >-
-    Reviewed SURVIVED in 47936569527. error=False cannot change the refusal hint
-    because every supported call path runs inside an active authority_scope, even
-    for absent or invalid authority; secured() still gives private TTL zero.
-    Reconsider if any path can reach this secured()/TTL decision without an active
-    authority_scope or that scope's meaning changes.
-- file: src/nci_sip_mcp/server_permissions.py
   qualname: _session_owner
   operator: string:key-mode-setting
   site: /body/1/value/0/args/0
@@ -247,33 +161,6 @@
     Renaming it consistently preserves first-owner binding and full-principal checks.
     Reconsider if the key gains another writer or reader, becomes a public constant,
     or session state is shared, persisted or reused across code versions/processes.
-# #763: two producer-projection equivalents under the trial.
-- file: src/nci_sip_mcp/permissions.py
-  qualname: _selected_dependencies
-  operator: boolean:drop:0
-  site: /body/2/test/0
-  context: c93bcc6903b3c073b5e62efca050b75c48fa4d7b6f89e3d7a5d3afd3e608837e
-  original: 8e7d946df79fd4b0b903cf6e63cabe3d07db2c246f5f3546efa2b04de2ea0184
-  mutated: f3cbe9ed46915221091b338d0a4bb9815cfc4bce12b76786ff9dc8f22e9e595b
-  reason: >-
-    CI SURVIVED in 47932852784 through fixtures. Every require_operation caller builds
-    an operation-specific dict; only ground_value and resolve_stored_value supply commons.
-    Other callers omit it, so the remaining not-in predicate is false through the None
-    default. This does not depend on validation order. Reassess if another producer supplies
-    commons, raw arguments reach selection, or arbitrary operation/dict pairs become supported.
-- file: src/nci_sip_mcp/permissions.py
-  qualname: _selected_dependencies
-  operator: boolean:drop:0
-  site: /body/3/test/0
-  context: c93bcc6903b3c073b5e62efca050b75c48fa4d7b6f89e3d7a5d3afd3e608837e
-  original: 720dd20a45cb789184607edeb3a5c08affd30a21d98c6588159f925222a241cb
-  mutated: d382ae0972aafaf1c35a55e9a2173d9fed60b2e61da2568134cd6ec08eb43ded
-  reason: >-
-    CI SURVIVED in 47932852784 through fixtures. Every require_operation caller builds
-    an operation-specific dict; only harmonize_data_dictionary supplies columns. Other
-    callers omit it, so the remaining any expression is false over its empty-list default.
-    This does not depend on validation order. Reassess if another producer supplies columns,
-    raw arguments reach selection, or arbitrary operation/dict pairs become supported.
 - file: src/nci_sip_mcp/http_auth.py
   qualname: HTTPAuthIntegration
   operator: boolean:literal
@@ -1835,15 +1722,6 @@
   original: "dd863ea504e8543d2fb185a820aa7e2cf2d0ceddec9c835185a3510fc2ab463d"
   mutated: "e19ede9f5e840ec5e9c3ca6096c7341b0458e6c5c14c80709062e61900e94f51"
   reason: "The parse/IDNA-failure result of this private predicate is consumed only through truth testing by _upstream_base_url, _resolve_base_urls and _require_authorities; None and False reject the same URL with the same configuration error. Reconsider if a supported consumer compares or serializes the literal boolean or exposes this private return as API."
-# Approved: #775 Advisor review, PR #805 comment 7533706358; completed focused native SURVIVED at 1493756. Its original TIMEOUT is retained.
-- file: "src/nci_sip_mcp/config.py"
-  qualname: "_require_credential"
-  operator: "boolean:drop:0"
-  site: "/body/2/test/0/operand/0"
-  context: "9f8a74b3342b63a0aa626ddff1a1622c677a5e4da93f3932746365039cb9a9a6"
-  original: "c8111d0bf22e17e7ce11d7d0704816459a4f05a69718d97884a734ea32a4eb62"
-  mutated: "ef98c957ea10fa8dfd1811a91aef5da2a2067c4d143ca54bb7bebfaea73c88cb"
-  reason: "For the builtin str.partition(\":\") used here, a nonempty password implies a present separator; the retained password check therefore implies the removed colon check. User, password, printability and redactable-length validation remain. Reconsider if credential parsing or the password source changes."
 # #854 / PR #861: exact SURVIVED keys from run 48476741554.
 # Transfers approved in #854 comment 7576033485 and ratified in #649 comment 7590633255.
 - file: src/nci_sip_mcp/bounds.py

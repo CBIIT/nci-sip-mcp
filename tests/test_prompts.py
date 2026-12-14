@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 from importlib.resources import files
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -14,6 +15,17 @@ PROMPTS = yaml.safe_load((Path(__file__).parents[1] / "spec/prompts.yaml").read_
 
 
 class PromptTest(ServerFixture):
+    def test_a_nameless_declaration_never_satisfies_a_prompt_tool_dependency(self):
+        prompt = PROMPTS["protocol_authoring"]
+        catalogue = {
+            "protocol_authoring": prompt,
+            "invalid_dependency": {**prompt, "tools": [None]},
+        }
+
+        with patch("nci_sip_mcp.registry._templates", return_value=catalogue):
+            result = self.session(lambda client: client.list_prompts())
+        self.assertEqual([row.name for row in result.prompts], ["protocol_authoring"])
+
     def test_module_profiles_list_no_cross_module_prompts(self):
         for profile in ("evs", "cadsr"):
             with self.subTest(profile=profile):
