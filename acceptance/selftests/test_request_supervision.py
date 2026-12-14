@@ -535,7 +535,23 @@ def test_closed_constructor_cannot_overwrite_completed_summary(tmp_path):
 
 
 def finish_controller(controller: subprocess.Popen[bytes]) -> None:
-    controller.communicate(b"x", timeout=5)
+    started = time.monotonic()
+    deadline = started + 5
+    try:
+        controller.communicate(b"x", timeout=4)
+    except subprocess.TimeoutExpired:
+        # Ask the child's faulthandler for both stacks before the original deadline.
+        controller.send_signal(signal.SIGUSR1)
+        try:
+            controller.communicate(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as expired:
+            # Popen.__exit__ would close both pipes and then wait without a deadline.
+            controller.kill()
+            controller.wait(timeout=5)
+            trace = (expired.stderr or b"").decode(errors="replace")
+            expired.add_note(f"{started:.6f} parent started communicate(b'x')\n{trace}")
+            raise
+    sys.stderr.write(f"{time.monotonic():.6f} parent reaped controller: {controller.returncode}\n")
 
 
 def test_controller_timeout_retains_shutdown_trace_and_reaps_child():
@@ -575,18 +591,46 @@ def test_actual_controller_loss_refuses_attached_participant(tmp_path, owner_sta
     descriptor = tmp_path / "controller.json"
     roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
     script = """
-import sys,json
+import atexit,faulthandler,sys,json,signal,time
 from pathlib import Path
 sys.path[:0] = sys.argv[1:3]
 from nci_sip_acceptance.request_authorization import Authorization,Limits,RequestGrant
+from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_acceptance.request_supervision import SupervisedRun
+from nci_sip_mcp.errors import RequestPolicyError
+
+def stage(name):
+    print(f'{time.monotonic():.6f} child {name}', file=sys.stderr, flush=True)
+
+def trace(cls, name):
+    original = getattr(cls, name)
+    def traced(self, *args, **kwargs):
+        stage(name + ':begin')
+        try:
+            result = original(self, *args, **kwargs)
+        except RequestPolicyError as refusal:
+            stage(f'{name}:refused {refusal.reason}')
+            raise
+        stage(name + ':end')
+        return result
+    setattr(cls, name, traced)
+
+faulthandler.register(signal.SIGUSR1)
+atexit.register(stage, 'interpreter exit started')
+for name in ('heartbeat', '_check_missed_pulse', 'close'):
+    trace(ControlledRun, name)
+for name in ('_cleanup', '_join', '_finalize', '_publish'):
+    trace(SupervisedRun, name)
+
 auth=Authorization((RequestGrant('GET','http://127.0.0.1:9/probe',()),),Limits(),'a'*64)
 with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
     owner.run.authorize_participant('participant')
     temporary=Path(sys.argv[3]+'.tmp')
     temporary.write_text(json.dumps(owner.run.descriptor.to_record()))
+    stage('stdin:waiting')
     temporary.replace(sys.argv[3])
-    sys.stdin.buffer.read(1)
+    received = sys.stdin.buffer.read(1)
+    stage(f'stdin:read {received!r}; shutdown:begin')
 """
     with subprocess.Popen(  # noqa: S603 - explicit owned controller with injected source roots.
         [sys.executable, "-I", "-c", script, *roots, str(descriptor), str(tmp_path / "runs")],
@@ -604,6 +648,7 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
             participant="participant",
         )
         if owner_state == "paused":
+            sys.stderr.write(f"{time.monotonic():.6f} parent SIGSTOP\n")
             controller.send_signal(signal.SIGSTOP)
         else:
             controller.terminate()
@@ -614,8 +659,13 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
                 run.check_wait(0)
             assert caught.value.reason == "accounting"
             assert run.snapshot().logical == 0
+            sys.stderr.write(
+                f"{time.monotonic():.6f} attached refusal: {caught.value.reason}; "
+                f"immediate refusals: {run.immediate_refusals()}\n"
+            )
         finally:
             if owner_state == "paused":
+                sys.stderr.write(f"{time.monotonic():.6f} parent SIGCONT\n")
                 controller.send_signal(signal.SIGCONT)
             finish_controller(controller)
         assert controller.returncode != 0
