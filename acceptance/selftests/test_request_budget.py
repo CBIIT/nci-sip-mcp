@@ -13,6 +13,7 @@ import traceback
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import FrozenInstanceError, fields, replace
 from functools import partial
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
@@ -3313,3 +3314,63 @@ def test_healthy_run_records_no_refusal(tmp_path):
     with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
         run.snapshot()
         assert immediate(run) == NO_REFUSALS
+
+
+def test_actor_barrier_timeout_preserves_sanitized_first_reason(tmp_path, monkeypatch):
+    class Actor:
+        def __init__(self, exit_code, output, error):
+            self.returncode = exit_code
+            self.stdin, self.stdout = BytesIO(), BytesIO()
+            self.output, self.error = output, error
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = -15
+
+        def wait(self, *, timeout):
+            return self.returncode
+
+        def communicate(self, *, timeout):
+            return self.output, self.error
+
+    actors = (
+        Actor(0, b'{"accepted": 0, "refused": ["accounting"]}', b"round1 attaching 100\n"),
+        Actor(
+            None,
+            b"",
+            b"round1 round1-written 200\nTraceback (most recent call last):\n"
+            b"RuntimeError: PRIVATE_ACTOR_MESSAGE\nPretendError: private\n",
+        ),
+    )
+    original = TimeoutError("Owned actors did not finish their first round")
+
+    def expire(markers):
+        markers[1].touch()
+        raise original
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(
+        module, "launch_actor", lambda actor, directory, number, settings, run: actors[number]
+    )
+    monkeypatch.setattr(module, "wait_for_first_round", expire)
+    with pytest.raises(TimeoutError) as failure:
+        test_real_children_share_the_logical_request_ceiling(tmp_path)
+    assert failure.value is original
+    evidence = getattr(failure.value, "__notes__", ())
+    assert evidence, "missing actor evidence on the original timeout"
+    timing, *notes = evidence
+    assert timing.startswith("First-round wait: elapsed=") and ", observed_ns=" in timing
+    assert notes == [
+        "Actor 0 at timeout: exit=0, marker=False",
+        "Actor 1 at timeout: exit=None, marker=True",
+        (
+            "Actor 0 after cleanup: exit=0, stdout_refusal=accounting, stderr_exception=none, "
+            "milestones_ns=[attaching 100]"
+        ),
+        (
+            "Actor 1 after cleanup: exit=-15, stdout_refusal=none, stderr_exception=RuntimeError, "
+            "milestones_ns=[round1-written 200]"
+        ),
+    ]
