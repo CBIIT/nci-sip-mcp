@@ -79,17 +79,16 @@ class ResolveEvsReleaseTest(unittest.TestCase):
         )
 
     def test_each_channel_takes_the_row_its_tag_names(self):
-        evs = fake_with(WEEKLY, MONTHLY)
-
-        self.assertEqual(resolve_evs_release(evs, "ncit", "monthly").version, "26.09d")
-        self.assertEqual(resolve_evs_release(evs, "ncit", "weekly").version, "26.09c")
-
-    def test_a_row_tagged_for_both_channels_is_the_release_of_each(self):
         both = terminology_row("26.09d", "2026-09-28", monthly="true", weekly="true")
-        evs = fake_with(both, terminology_row("26.09c", latest=False, weekly="true"))
-
-        for channel in ("monthly", "weekly"):
-            self.assertEqual(resolve_evs_release(evs, "ncit", channel).version, "26.09d")
+        older_weekly = terminology_row("26.09c", latest=False, weekly="true")
+        for rows, weekly_version in (
+            ((WEEKLY, MONTHLY), "26.09c"),
+            ((both, older_weekly), "26.09d"),
+        ):
+            with self.subTest(weekly_version=weekly_version):
+                evs = fake_with(*rows)
+                self.assertEqual(resolve_evs_release(evs, "ncit", "monthly").version, "26.09d")
+                self.assertEqual(resolve_evs_release(evs, "ncit", "weekly").version, weekly_version)
 
     def test_latest_is_scoped_to_the_channel_not_to_the_terminology(self):
         evs = fake_with(WEEKLY, dict(MONTHLY, latest=False))
@@ -133,14 +132,6 @@ class ResolveEvsReleaseTest(unittest.TestCase):
                 "Retry later, or set NCI_SIP_RELEASE_CHANNEL "
                 "to the other channel (monthly or weekly)",
             )
-
-    def test_a_row_without_a_version_is_not_a_release(self):
-        absent = {key: value for key, value in MONTHLY.items() if key != "version"}
-        for row in (absent, dict(MONTHLY, version=None), dict(MONTHLY, version="")):
-            with self.subTest(row=row), self.assertRaises(PlatformError) as raised:
-                resolve_evs_release(fake_with(row), "ncit", "monthly")
-
-            self.assertEqual(raised.exception.code, "release_not_available")
 
     def test_the_query_names_the_terminology_latest_and_the_channel(self):
         with (
@@ -338,28 +329,30 @@ class RegistryStateTest(unittest.TestCase):
 
 class SelectionMetadataTest(unittest.TestCase):
     def test_invalid_tags_versions_and_segments_are_release_errors(self):
-        for change in (
+        changes = (
             {"tags": None},
             {"tags": {"monthly": "false"}},
+            {"version": None},
+            {"version": ""},
             {"version": ".26"},
             {"version": "_26"},
             {"terminologyVersion": "ncit_.26"},
             {"terminologyVersion": "ncit_-26"},
             {"terminologyVersion": 26},
-        ):
-            with (
-                patch(
-                    "nci_sip_mcp.evs.EVSClient.get_terminologies", return_value=[MONTHLY | change]
-                ),
-                self.subTest(change=change),
-                self.assertRaises(PlatformError) as raised,
-            ):
-                resolve_evs_release(
-                    EVSClient("https://example.invalid", user_agent=product_user_agent()),
-                    "ncit",
-                    "monthly",
-                )
-            self.assertEqual(raised.exception.code, "release_not_available")
+        )
+        absent = {key: value for key, value in MONTHLY.items() if key != "version"}
+        for row in (absent, *(MONTHLY | change for change in changes)):
+            with self.subTest(row=row):
+                with (
+                    patch("nci_sip_mcp.evs.EVSClient.get_terminologies", return_value=[row]),
+                    self.assertRaises(PlatformError) as raised,
+                ):
+                    resolve_evs_release(
+                        EVSClient("https://example.invalid", user_agent=product_user_agent()),
+                        "ncit",
+                        "monthly",
+                    )
+                self.assertEqual(raised.exception.code, "release_not_available")
 
 
 class ServedReleaseIdentityTest(unittest.TestCase):
