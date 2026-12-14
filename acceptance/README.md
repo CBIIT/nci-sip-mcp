@@ -646,3 +646,11 @@ header, and calls to `/mcp` that return content or discovery (X-27) carry `Cache
 request whose `Host` is not the adapter's own is answered 421 (X-28). The harness owns and reaps the
 process; test tokens are never production credentials and must not appear in logs. This is a
 test-adapter contract, not a proposed production policy format or identity-provider choice.
+
+If secured fixture setup fails while waiting for `/health`, the error includes a startup note:
+the assigned port, monotonic timestamps, first and last probe observations, and the child exit
+status before teardown, deadline expiry, or a probe transport error. Only connection errors
+are retried; other transport exceptions retain their original type. The furnished adapter also
+records completed startup stages and the operating-system error number when its bind fails. The note
+does not copy the child log, command line or authority contents. A custom adapter need not emit
+the furnished adapter's stage records.
