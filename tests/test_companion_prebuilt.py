@@ -61,10 +61,17 @@ class PrebuiltSiteTest(unittest.TestCase):
         self.assertEqual(error, "")
 
     def test_wrong_or_dirty_source_identity_produces_no_context(self):
-        for index, changed in enumerate(({"source_commit": "0" * 40}, {"dirty": True})):
-            with self.subTest(changed=changed):
-                self.output = self.root / f"context-{index}"
-                (self.site / "build.json").write_text(json.dumps(self.identity | changed))
+        missing_dirty = {key: value for key, value in self.identity.items() if key != "dirty"}
+        cases = {
+            "wrong-commit": self.identity | {"source_commit": "0" * 40},
+            "dirty": self.identity | {"dirty": True},
+            "missing-dirty": missing_dirty,
+            "null-dirty": self.identity | {"dirty": None},
+        }
+        for label, identity in cases.items():
+            with self.subTest(label=label):
+                self.output = self.root / f"context-{label}"
+                (self.site / "build.json").write_text(json.dumps(identity))
                 error = self.command()
                 self.assertFalse(self.output.exists())
                 self.assertIn("clean source commit", error)
@@ -73,16 +80,6 @@ class PrebuiltSiteTest(unittest.TestCase):
         error = self.command(self.root / "missing")
         self.assertFalse(self.output.exists())
         self.assertIn("Prebuilt site", error)
-
-    def test_unrecorded_clean_state_produces_no_context(self):
-        missing = {key: value for key, value in self.identity.items() if key != "dirty"}
-        for index, identity in enumerate((missing, self.identity | {"dirty": None})):
-            with self.subTest(identity=identity):
-                self.output = self.root / f"unrecorded-{index}"
-                (self.site / "build.json").write_text(json.dumps(identity))
-                error = self.command()
-                self.assertFalse(self.output.exists())
-                self.assertIn("clean source commit", error)
 
     def test_symlinked_site_or_descendant_is_not_copied(self):
         linked = self.root / "linked"

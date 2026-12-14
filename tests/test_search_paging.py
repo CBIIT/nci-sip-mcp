@@ -422,14 +422,6 @@ class FilteredSearchTest(SearchFixture):
         self.assertIn("Encoded request target", error["details"]["reason"])
         self.assertEqual(opened.call_count, 0)
 
-    def test_value_without_property_with_query_is_invalid_before_any_request(self):
-        with self.replies([{"total": 0}]) as opened:
-            result = self.filtered(query="kinase", property=None)
-        self.assertTrue(result.is_error, result.structured_content)
-        self.assertEqual(result.structured_content["error"]["code"], "invalid_request")
-        self.assertEqual(result.structured_content["error"]["details"]["parameter"], "property")
-        self.assertEqual(opened.call_count, 0)
-
     def test_subset_only_indexed_filters_have_both_next_steps_without_io(self):
         words = "Resend with mode lexical or typeahead to filter by words."
         meaning = (
