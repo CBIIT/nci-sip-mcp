@@ -5,6 +5,7 @@ does not import a server implementation or select a production identity provider
 """
 
 import json
+import re
 import secrets
 import shlex
 import socket
@@ -108,16 +109,70 @@ def _port():
         return listener.getsockname()[1]
 
 
-def _wait_ready(process, endpoint):
+_STARTUP_STAGE = re.compile(
+    rb'\{"secured_fixture_startup": "(adapter-entered|settings-loaded|application-created|'
+    rb'listening|bind-error)", "ns": ([0-9]{1,20})(?:, "errno": ([0-9]{1,5}))?\}\n'
+)
+
+
+def _adapter_stages(log):
+    # The operator command can write arbitrary output. Include only the furnished adapter's
+    # closed stage names and numeric fields, with at most one observation per stage.
+    stages = {}
+    with log.open("rb") as output:
+        for line in output:
+            if match := _STARTUP_STAGE.fullmatch(line):
+                stage = match[1].decode("ascii")
+                details = {"errno": int(match[3])} if match[3] else {}
+                stages.setdefault(stage, {"stage": stage, "ns": int(match[2]), **details})
+    return list(stages.values())
+
+
+def _health_status(endpoint):
+    try:
+        return httpx2.get(endpoint + "/health", timeout=1).status_code
+    except httpx2.ConnectError as error:
+        return type(error).__name__
+
+
+def _wait_ready(process, port, log, launch_ns):
+    endpoint = f"http://127.0.0.1:{port}"
     deadline = time.monotonic() + 15
-    while process.poll() is None and time.monotonic() < deadline:
-        try:
-            if httpx2.get(endpoint + "/health", timeout=1).status_code == HTTPStatus.OK:
+    first_probe = last_probe = None
+    try:
+        while process.poll() is None and time.monotonic() < deadline:
+            status = _health_status(endpoint)
+            if status == HTTPStatus.OK:
                 return
-        except httpx2.ConnectError:
-            pass  # The owned process has not bound its socket yet; deadline below is fatal.
-        time.sleep(0.05)
-    raise RuntimeError("Secured fixture adapter did not become ready")
+            last_probe = {"ns": time.monotonic_ns(), "status": status}
+            if first_probe is None:
+                first_probe = last_probe
+            time.sleep(0.05)
+    except httpx2.TransportError as error:
+        last_probe = {"ns": time.monotonic_ns(), "status": type(error).__name__}
+        _note_startup(error, process, port, log, launch_ns, first_probe or last_probe, last_probe)
+        raise
+    error = RuntimeError("Secured fixture adapter did not become ready")
+    _note_startup(error, process, port, log, launch_ns, first_probe, last_probe)
+    raise error
+
+
+def _note_startup(error, process, port, log, launch_ns, first_probe, last_probe):
+    exit_code = process.poll()
+    reason = "process-exited" if exit_code is not None else "deadline"
+    if isinstance(error, httpx2.TransportError):
+        reason = "probe-error"
+    evidence = {
+        "reason": reason,
+        "assigned_port": port,
+        "launch_ns": launch_ns,
+        "failure_ns": time.monotonic_ns(),
+        "exit_code": exit_code,
+        "first_probe": first_probe,
+        "last_probe": last_probe,
+        "adapter_stages": _adapter_stages(log),
+    }
+    error.add_note("Secured fixture startup: " + json.dumps(evidence))
 
 
 @contextmanager
@@ -156,9 +211,10 @@ def secured_server(target, upstream, tmp_path):
         ADAPTER_PORT_VARIABLE: str(port),
     }
     server.log = tmp_path / "server.log"
+    launch_ns = time.monotonic_ns()
     try:
         with _process(command, environment, server.log) as process:
-            _wait_ready(process, endpoint)
+            _wait_ready(process, port, server.log, launch_ns)
             yield server
     finally:
         server.path.unlink(missing_ok=True)

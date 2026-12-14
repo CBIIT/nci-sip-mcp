@@ -148,6 +148,9 @@ class EVSClientTest(unittest.TestCase):
             "http 503": http_error(503),
             "truncated body": FakeResponse(IncompleteRead(b"")),
             "body shorter than declared": FakeResponse(b'{"vers', {"Content-Length": "20"}),
+            "valid JSON one byte short": FakeResponse(
+                b'{"version": "lost"}', {"Content-Length": "20"}
+            ),
             # Only a chunked body makes http.client ignore the declared length.
             "short body in another encoding": FakeResponse(
                 b'{"vers', {"Content-Length": "20", "Transfer-Encoding": "identity"}
@@ -159,7 +162,10 @@ class EVSClientTest(unittest.TestCase):
         for label, failure in failures.items():
             with self.subTest(label):
                 urlopen.reset_mock()
-                urlopen.side_effect = [failure, FakeResponse(b'{"version": "test"}')]
+                urlopen.side_effect = [
+                    failure,
+                    FakeResponse(b'{"version": "test"}\n', {"Content-Length": "20"}),
+                ]
 
                 with self.assertLogs("nci_sip_mcp.http_client", level="WARNING"):
                     result = self.client(max_attempts=2).get_api_version()
@@ -241,12 +247,14 @@ class EVSClientTest(unittest.TestCase):
             {"surface": "evs", "attempts": 1, "status": 503},
         ]
 
-        for details in expected:
+        for attempts, details in enumerate(expected, start=1):
             with self.subTest(details=details):
                 with self.assertRaises(UpstreamUnavailableError) as raised:
                     client.get_api_version()
 
                 self.assertEqual(raised.exception.details, details)
+                self.assertEqual(urlopen.call_count, attempts)
+        sleep.assert_not_called()
 
     def test_a_rejected_request_carries_the_status(self, urlopen, sleep):
         urlopen.side_effect = http_error(403)
@@ -255,14 +263,6 @@ class EVSClientTest(unittest.TestCase):
             self.client().get_api_version()
 
         self.assertEqual(raised.exception.details, {"surface": "evs", "status": 403, "attempts": 1})
-
-    def test_a_missing_concept_carries_its_code(self, urlopen, sleep):
-        urlopen.side_effect = http_error(404, b'{"message": "C1 not found"}')
-
-        with self.assertRaises(EVSNotFoundError) as raised:
-            self.client().get_concept("C1", release=release())
-
-        self.assertEqual(raised.exception.details, {"identifiers": ["C1"]})
 
     def test_an_endpoint_that_is_not_served_carries_the_404(self, urlopen, sleep):
         urlopen.side_effect = http_error(404)
@@ -361,25 +361,23 @@ class EVSClientTest(unittest.TestCase):
         sleep.assert_not_called()
 
     def test_not_found_is_distinct_with_server_owned_wording(self, urlopen, sleep):
-        urlopen.side_effect = http_error(404, b'{"status": 404, "message": "C999 not found"}')
+        for code, body in (
+            ("C1", b'{"message": "C1 not found"}'),
+            ("C999", b'{"status": 404, "message": "C999 not found"}'),
+        ):
+            with self.subTest(code=code):
+                urlopen.reset_mock()
+                urlopen.side_effect = http_error(404, body)
+                with self.assertRaises(EVSNotFoundError) as raised:
+                    self.client().get_concept(code, release=release())
 
-        with self.assertRaises(EVSNotFoundError) as raised:
-            self.client().get_concept("C999", release=release())
-
-        self.assertEqual(urlopen.call_count, 1)
-        self.assertEqual(
-            str(raised.exception),
-            "EVS request failed for /api/v1/concept/ncit_26.06e/C999: HTTP 404 Not Found",
-        )
-
-    def test_one_attempt_means_no_retry(self, urlopen, sleep):
-        urlopen.side_effect = URLError("down")
-
-        with self.assertRaises(UpstreamUnavailableError):
-            self.client(max_attempts=1).get_api_version()
-
-        self.assertEqual(urlopen.call_count, 1)
-        sleep.assert_not_called()
+                self.assertEqual(urlopen.call_count, 1)
+                self.assertEqual(raised.exception.details, {"identifiers": [code]})
+                self.assertEqual(
+                    str(raised.exception),
+                    f"EVS request failed for /api/v1/concept/ncit_26.06e/{code}: "
+                    "HTTP 404 Not Found",
+                )
 
     def test_a_complete_body_at_the_size_limit_is_accepted(self, urlopen, sleep):
         client = self.client(max_response_bytes=10)
@@ -426,7 +424,7 @@ class EVSClientTest(unittest.TestCase):
         self.assertEqual(client.get_api_version(), {"a": 123})
 
     def test_unusable_bodies_are_upstream_failures_that_are_not_retried(self, urlopen, sleep):
-        for body in (b"<html>", b"\xff"):
+        for body in (b"", b"<html>", b"\xff"):
             with self.subTest(body=body):
                 urlopen.reset_mock()
                 urlopen.return_value = FakeResponse(body)
@@ -502,26 +500,6 @@ class EVSClientTest(unittest.TestCase):
     def test_no_codes_means_no_request(self, urlopen, sleep):
         self.assertEqual(self.client().get_concepts_by_codes([], release=release()), [])
         urlopen.assert_not_called()
-
-    def test_an_empty_body_without_a_declared_length_is_invalid_not_retried(self, urlopen, sleep):
-        urlopen.return_value = FakeResponse(b"")
-
-        with self.assertRaises(PlatformError):
-            self.client().get_api_version()
-
-        self.assertEqual(urlopen.call_count, 1)
-
-    def test_a_body_one_byte_short_is_retried(self, urlopen, sleep):
-        urlopen.side_effect = [
-            FakeResponse(b'{"a": 1}', {"Content-Length": "9"}),
-            FakeResponse(b'{"a": 1}\n', {"Content-Length": "9"}),
-        ]
-
-        with self.assertLogs("nci_sip_mcp.http_client", level="WARNING"):
-            result = self.client(max_attempts=2).get_api_version()
-
-        self.assertEqual(result, {"a": 1})
-        self.assertEqual(urlopen.call_count, 2)
 
     def test_a_404_from_a_metadata_request_names_the_endpoint_and_next_step(self, urlopen, sleep):
         urlopen.side_effect = http_error(404, b'{"message": "No static resource"}')
