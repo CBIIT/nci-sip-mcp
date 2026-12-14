@@ -700,14 +700,6 @@
   mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
   reason: "This failure return can change the internal endpoint flag, but the actual cleanup error remains in self.errors and finish raises it before _settled. Completions therefore cannot release the token. This is outward functional-settlement equivalence only: internal receipts are not equal, and removing the cooperating error/custody guards is not approved."
 # Approved: #479 comment 6876550791; exact S2-R191; source-based functional equivalence, not an observed kill.
-- file: "acceptance/src/nci_sip_acceptance/request_native.py"
-  qualname: "_furnished"
-  operator: "boolean:drop:1"
-  site: "/body/3/body/2/test/0"
-  context: "0d4f769c1737aecdbf1020b852d2184bab6fdfb59023fc3037980792b54eebf5"
-  original: "ee3984ce55dae6ab1c159cb4146d8f2c8019a376d48e808a7c267f6ad53114c6"
-  mutated: "673fc1fa9a6d92e4c7f2265b492d47b4ead75bab71399396f68de17dfcbb88d6"
-  reason: "The file-backed furnished installation contract uses the fixed functions from its checkout/.venv. Ordinary foreign file-backed origins and module=None functions still refuse. A locationless replacement of these bindings requires an unsupported loader/rebinding arrangement. This does not say arbitrary loader origins are safe or Path(None) harmless; reassess before supporting locationless, frozen or custom-loaded bindings."
 # Approved: #479 comment 6876550791; exact S3-R0; source-based functional equivalence, not an observed kill.
 - file: "acceptance/src/nci_sip_acceptance/request_stdio.py"
   qualname: "StdioOwner._deliver"
@@ -1159,14 +1151,6 @@
   reason: "SQLite INTEGER/count(*) returns int, never bool; STRICT storage and the fixed sqlite3.Row factory own that type boundary. Removing the bool branch changes no reachable stored counter or terminal accounting refusal, including NULL. Retain the explicit production guard for clarity."
 
 # Reviewer-approved #467 conditional equivalents: issuecomment-6756044103; SURVIVED at16c21fd.
-- file: "acceptance/src/nci_sip_acceptance/request_budget.py"
-  qualname: "ControlledRun._supervision"
-  operator: "boolean:drop:0"
-  site: "/body/3/test/0"
-  context: "98c593ef5af34d326c43d9260e1fc07bd1ae5e8ddb225b80b3f48626fadafd08"
-  original: "0d0d6854b0136ae4dacabf9e69e8710cd7dfb2fefc79dae085af412607e28c29"
-  mutated: "7db6e50262d0f77a988e5a10d837a6ed23741c96ec3ec26290839334b20dded9"
-  reason: "Equivalent only under the privately generated STRICT INTEGER supervision schema: persisted discriminator values are plain int or NULL, and remaining membership validation rejects every invalid value. No arbitrary replacement-schema API exists. Preserve the exact-type defense; new schemas/producers require reevaluation."
 # Approved: #467 comment 6760836237; exact S06 at 14c5d89, conditional producer/consumer proof in 6760788287.
 - file: "acceptance/src/nci_sip_acceptance/request_budget.py"
   qualname: "ControlledRun._heartbeat_value"
@@ -1424,14 +1408,6 @@
   mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
   reason: "Approved #478 comment6810767131; full native SURVIVED at 24ec9dd/result289. Including this nested RequestGrant repr adds only its public method; unchanged URL/header/body/credential-origin exclusions preserve private bytes. Admission and binding use explicit fields, and no complete repr format is promised. Retain the exclusion."
 # Approved: #478 comment 6811510028; full native24ec result319 SURVIVED.
-- file: "acceptance/src/nci_sip_acceptance/request_authorization.py"
-  qualname: "_query"
-  operator: "boolean:literal"
-  site: "/body/0/value/0/keywords/0/value/0"
-  context: "f9068159aab3e6c4d5c5793043f0e4312133edadf1b321e498e773d7a2049dcc"
-  original: "fc49e3ff31db631b11fdae65c1243eea50afe64ff7f1cddca82c434c55e40498"
-  mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
-  reason: "Approved #478 comment6811510028; full native SURVIVED at 24ec9dd/result319. Dropping explicit blank query values fails the unchanged canonical urlencode equality; the original finite concept key/value checks also refuse those blanks. Nonblank queries are unchanged. Exact-row blank parameters are a separate protected contract."
 # Approved: #478 comment 6811510028; full native24ec result381 SURVIVED.
 - file: "acceptance/src/nci_sip_acceptance/request_catalogue.py"
   qualname: "_rows"
@@ -1725,14 +1701,6 @@
   mutated: "4ea452198b8a9e3a518725a04c0294ecccdcfe575822eeaacf94532a6a03055f"
   reason: "Equivalent: _section_marks runs first in parse_fragment and fullmatches the joined heading lines against _HEADINGS, which allows exactly the title and the three SECTIONS, so marks has exactly 4 entries and the zipped sequences (marks[1:] with ends, and SECTIONS with bodies) always have 3 items each; unequal lengths are unreachable through the current parser contract and strict=True is only a defence. Reassess if _HEADINGS admits optional, extra or repeated sections, if SECTIONS stops feeding _HEADINGS, or if a second caller supplies marks."
 # Approved: PR #641 reviewer 7184128834 (Q2; disposition 7184069496 key #30); source-reviewed equivalent SURVIVED at c6a0bdb, run 45762721261 attempt 1.
-- file: "scripts/release_notes.py"
-  qualname: "frozen_notes"
-  operator: "boolean:drop:0"
-  site: "/body/4/body/2/test/0"
-  context: "92406043dc193de6925e7a85797517adb307e3fb177fa282a83b0ee37ea82921"
-  original: "f50c74b143ed643ed4530d3af075835613852cc5149937f5e55e10d3cb012f8e"
-  mutated: "c629ec6af0417f38b2164e7d9cbb3428fc68d6b559cc7788d2f4bae65fda6a33"
-  reason: "Equivalent for the current tag mapping: the only due=False Plan comes from the candidate being an existing version, and in frozen_notes the isolated checkout holds every merged tag except the target, so plan.tag == tag cannot hold with due False while tag_format is the injective v{version} (no leading zeros; build metadata does not stringify to the candidate). The wrong-tag direction is killed by test_a_tag_the_history_does_not_yield_is_refused. The defensive guard stays. Reassess if tag_format stops being injective (partial tags, add_partial_tags, another format) or semantic-release (pinned 10.7.0) changes its tag-to-version normalisation."
 # Approved: PR #641 reviewer 7184128834 (E2; disposition 7184069496 key #34); source-reviewed equivalent SURVIVED at c6a0bdb, run 45762721261 attempt 1.
 # Re-keyed for the #659 main dispatch refactor (same statements, new site/context): #659 reviewer 7231700615.
 - file: "scripts/release_notes.py"
