@@ -8,7 +8,8 @@ import subprocess
 import sys
 import time
 import unittest
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, redirect_stderr, suppress
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -104,18 +105,27 @@ class AdapterEndpointTest(unittest.TestCase):
                 "NCI_SIP_TEST_HTTP_ENDPOINT_FILE": str(endpoint),
                 "NCI_SIP_TEST_AUTHORITY_FILE": str(directory / "authority.json"),
             }
+            stderr = StringIO()
             with (
                 patch.dict(os.environ, environment, clear=True),
                 patch.dict(sys.modules, {"permissions_fixture": permissions_fixture}),
+                redirect_stderr(stderr),
                 patch.object(
                     permissions_fixture.uvicorn.Server,
-                    "run",
+                    "main_loop",
                     side_effect=AssertionError("served before successful port publication"),
                 ),
-                self.assertRaises(OSError) as refused,
+                self.assertRaises(SystemExit) as refused,
             ):
                 permissions_fixture.main()
-            self.assertEqual(refused.exception.errno, errno.EISDIR)
-            self.assertEqual(refused.exception.filename2, str(endpoint))
+            self.assertEqual(refused.exception.code, 3)
+            (failure,) = (
+                stage
+                for line in stderr.getvalue().splitlines()
+                if line.startswith('{"secured_fixture_startup": ')
+                and (stage := json.loads(line)).get("errno") is not None
+            )
+            self.assertEqual(failure["secured_fixture_startup"], "publish-error")
+            self.assertEqual(failure["errno"], errno.EISDIR)
             self.assertEqual(list(endpoint.iterdir()), [])
             self.assertEqual(sorted(p.name for p in publication.iterdir()), ["endpoint"])
