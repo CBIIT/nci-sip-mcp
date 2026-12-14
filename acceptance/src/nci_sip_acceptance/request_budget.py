@@ -54,8 +54,7 @@ if TYPE_CHECKING:
 # has roughly STALE_SECONDS minus PULSE_SECONDS left before the freshness check can
 # refuse it, so only waits within that margin can help it. Measure lock waits and
 # heartbeat age on loaded CI before changing the cap. The SQLite busy timeout is
-# not a transaction or wall-clock deadline. #986 keeps this wait: a heartbeat busy
-# behind a live receipt writer can miss one pulse without closing fresh admission.
+# not a transaction or wall-clock deadline.
 BUSY_SECONDS = 2.0
 type LedgerState = Literal["created", "open", "closed", "failed"]
 LEDGER_VERSION = 2
@@ -168,10 +167,6 @@ def _same_binding(stored: object, expected: bytes) -> bool:
     return stored == expected
 
 
-class _MissedPulseError(Exception):
-    """The heartbeat transaction encountered SQLite BUSY; it did not commit."""
-
-
 class ControlledRun:
     def __init__(self, descriptor: RunDescriptor, authorization: Authorization, participant: str):
         _authorization(authorization)
@@ -188,9 +183,6 @@ class ControlledRun:
         if not math.isfinite(self.started + authorization.limits.seconds):
             raise RequestPolicyError("accounting") from None
         self._owner = False
-        # Only used when a pulse cannot read the ledger. Admissions always read the
-        # committed row, and neither a failed commit nor a missed pulse advances this.
-        self._last_heartbeat: float | None = None
         self._local_failure: dict[
             str, tuple[PolicyReason, BaseException | None, FailureDetail]
         ] = {}
@@ -380,9 +372,7 @@ class ControlledRun:
         self._deny("authorization")
 
     @contextmanager
-    def _connection(
-        self, *, write: bool = True, heartbeat: bool = False
-    ) -> Iterator[sqlite3.Connection]:
+    def _connection(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
         connection = None
         observation: ObservationToken = (self.directory, object())
         stage: Stage = "connect"
@@ -414,7 +404,7 @@ class ControlledRun:
             finally:
                 end_observation(observation)
         except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError) as error:
-            self._refuse_connection(error, stage, write, timeout, began, heartbeat=heartbeat)
+            self._refuse_connection(error, stage, write, timeout, began)
         finally:
             if connection is not None:
                 connection.close()
@@ -426,18 +416,7 @@ class ControlledRun:
         write: bool,
         timeout: float | None,
         began: float | None,
-        *,
-        heartbeat: bool,
     ) -> NoReturn:
-        # A failed initial clock read has already latched accounting. A subsequent
-        # zero-wait BUSY must still raise so that the observer stops.
-        if (
-            heartbeat
-            and began is not None
-            and isinstance(error, sqlite3.OperationalError)
-            and getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY
-        ):
-            raise _MissedPulseError from None
         # Close first: the record is built only once the marker and detail are latched.
         try:
             self._deny("accounting", cause=error)
@@ -608,46 +587,20 @@ class ControlledRun:
             state = connection.execute("SELECT state FROM run").fetchone()[0]
             if not self._owner or enabled or state != "created" or self._failure() is not None:
                 self._deny("authorization")
-            stamp = _clock()
-            connection.execute("UPDATE supervision SET enabled=1,heartbeat=?", (stamp,))
+            connection.execute("UPDATE supervision SET enabled=1,heartbeat=?", (_clock(),))
             connection.execute("UPDATE run SET binding=?", (self._binding(self.started, 1),))
-        self._last_heartbeat = stamp
 
     def heartbeat(self) -> None:
-        try:
-            with self._connection(heartbeat=self._owner) as connection:
-                if not self._owner:
-                    self._deny("authorization")
-                state = connection.execute("SELECT state FROM run").fetchone()[0]
-                if state in ("closed", "failed"):
-                    raise RequestPolicyError("closed")
-                self._guard(connection)
-                enabled, _heartbeat = self._supervision(connection)
-                if not enabled:
-                    self._deny("authorization")
-                stamp = _clock()
-                connection.execute("UPDATE supervision SET heartbeat=?", (stamp,))
-        except _MissedPulseError:
-            self._check_missed_pulse()
-        else:
-            self._last_heartbeat = stamp
-
-    def _check_missed_pulse(self) -> None:
-        try:
-            failure = self._failure()
-        except (OSError, ValueError) as error:
-            self._deny("accounting", cause=error)
-        if failure is not None:
-            raise RequestPolicyError("closed")
-        try:
-            now = _clock()
-        except RequestPolicyError as error:
-            self._deny("accounting", cause=error)
-        if now >= self.started + self.authorization.limits.seconds:
-            self._deny("deadline")
-        stamp = self._last_heartbeat
-        if stamp is None or not 0 <= now - stamp <= STALE_SECONDS:
-            self._deny("accounting")
+        with self._connection() as connection:
+            if not self._owner:
+                self._deny("authorization")
+            if connection.execute("SELECT state FROM run").fetchone()[0] in ("closed", "failed"):
+                raise RequestPolicyError("closed")
+            self._guard(connection)
+            enabled, _heartbeat = self._supervision(connection)
+            if not enabled:
+                self._deny("authorization")
+            connection.execute("UPDATE supervision SET heartbeat=?", (_clock(),))
 
     def require_supervision_owner(self) -> None:
         if not self._owner:
