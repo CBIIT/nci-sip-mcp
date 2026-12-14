@@ -130,7 +130,7 @@ def test_health_read_timeout_does_not_retry_a_recovering_endpoint(compliant, mon
             requests.append(self.path)
             if self.path == "/health" and not stalled.is_set():
                 stalled.set()
-                release.wait(15)
+                release.wait()
                 return
             status = 421 if self.headers["Host"] == "untrusted.example" else 200
             self.send_response(status)
