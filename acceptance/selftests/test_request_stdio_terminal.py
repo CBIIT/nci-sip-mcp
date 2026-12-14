@@ -929,8 +929,10 @@ def test_interrupted_transport_stop_still_exits_the_open_sdk_context(terminal_ca
             raise interrupt
 
         def client_status():
+            # A pre-interrupt stop sample must not count as a post-interrupt poll.
+            after_interrupt = interrupted.is_set()
             stopping = client_stopped()
-            if interrupted.is_set() and not stopping:
+            if after_interrupt and not stopping:
                 outcome.put("SDK polled again")
             return stopping
 
