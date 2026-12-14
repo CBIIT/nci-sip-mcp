@@ -1,5 +1,6 @@
 """The harness accepts only a private numeric publication from its owned adapter."""
 
+import errno
 import json
 import os
 import runpy
@@ -62,6 +63,22 @@ def test_port_bounds_and_leading_zeroes_still_build_only_a_loopback_url(tmp_path
     path.write_text(record, encoding="ascii")
     path.chmod(0o600)
     assert read_endpoint(path) == f"http://127.0.0.1:{port}"
+
+
+def test_a_symlink_is_not_a_published_port_record(tmp_path):
+    """A valid private file outside the publication directory does not validate its link."""
+    record = tmp_path / "other-record"
+    record.write_text("12345", encoding="ascii")
+    record.chmod(0o600)
+    publication = tmp_path / "publication"
+    publication.mkdir()
+    endpoint = publication / "endpoint"
+    endpoint.symlink_to(record)
+
+    assert read_endpoint(record) == "http://127.0.0.1:12345"
+    with pytest.raises(OSError) as refused:
+        read_endpoint(endpoint)
+    assert refused.value.errno == errno.ELOOP
 
 
 def test_the_opened_private_record_is_read_once_even_if_its_name_disappears(tmp_path, monkeypatch):
