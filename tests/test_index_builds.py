@@ -236,6 +236,7 @@ class BuildLifecycleTest(IndexTestCase):
         index = self.build()
         active = index.get_active_manifest()
         cases = [
+            [],
             [RAW_CONCEPTS[0], dict(RAW_CONCEPTS[1], version="other")],
             [dict(RAW_CONCEPTS[0], code="")],
             [RAW_CONCEPTS[0], RAW_CONCEPTS[0]],
@@ -249,6 +250,8 @@ class BuildLifecycleTest(IndexTestCase):
                 normalized(RAW_CONCEPTS), None, self.provider, expected_release_version="other"
             )
         self.assertEqual(index.list_builds(), [active])
+        self.assertEqual(index.get_active_manifest(), active)
+        self.assertEqual(index.get_concept_snapshot("C3262")[1].preferred_name, "Neoplasm")
 
     def test_embedding_dimension_change_between_batches_rolls_back(self):
         index = self.build()
@@ -311,16 +314,6 @@ class BuildLifecycleTest(IndexTestCase):
         self.assertEqual(
             index.get_concept_snapshot("C40704")[1].preferred_name, RAW_CONCEPTS[0]["name"]
         )
-
-    def test_invalid_build_keeps_active_snapshot(self):
-        index = self.build()
-        active = index.get_active_manifest()
-
-        with self.assertRaises(IndexBuildError):
-            index.build([], None, self.provider)
-
-        self.assertEqual(index.get_active_manifest(), active)
-        self.assertEqual(index.get_concept_snapshot("C3262")[1].preferred_name, "Neoplasm")
 
 
 class FieldSearchTest(IndexTestCase):

@@ -204,7 +204,9 @@ class AcceptanceProjectionTest(unittest.TestCase):
         ):
             with self.subTest(alias=alias, verdict=verdict):
                 native = report()
-                native["tools"]["lookup"].update(alias, outcome=verdict)
+                row = native["tools"]["lookup"]
+                self.assertNotIn("implemented_as", row)
+                row.update(alias, outcome=verdict)
                 self.assertEqual(project(native)["tools"]["lookup"]["outcome"], verdict)
         native = report()
         native["tools"]["lookup"].update(implemented_as="lookup", outcome="NOT IMPLEMENTED")

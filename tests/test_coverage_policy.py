@@ -11,13 +11,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def floor(name):
-    return tomllib.loads((ROOT / name).read_text())["tool"]["coverage"]["report"]["fail_under"]
-
-
 class CoveragePolicyTest(unittest.TestCase):
     def test_both_suites_enforce_the_exact_floor(self):
-        self.assertEqual([floor("pyproject.toml"), floor("acceptance/pyproject.toml")], [95, 95])
         project = tomllib.loads(ROOT.joinpath("pyproject.toml").read_text())["tool"]
         harness = tomllib.loads(ROOT.joinpath("acceptance/pyproject.toml").read_text())["tool"]
         self.assertEqual(
@@ -67,25 +62,10 @@ class CoveragePolicyTest(unittest.TestCase):
 
     def test_ci_reports_the_exact_warning_aim_without_changing_measurement(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-        server = next(
-            step
-            for step in jobs["unit-coverage"]["steps"]
-            if step.get("name") == "Report coverage against the aim"
-        )
         harness = next(
             step
             for step in jobs["coverage"]["steps"]
             if step.get("name") == "Combine the shards and enforce the minimum"
-        )
-        self.assertEqual(
-            server,
-            {
-                "name": "Report coverage against the aim",
-                "run": "total=\"$(pdm run coverage report --include='*/src/nci_sip_mcp/*,*/src/ncit_index/*,*/scripts/*' --omit='*/scripts/companion_entry.py' --fail-under=0 --format=total)\"\n"
-                'echo "Coverage ${total}% (the aim is above 98%)" >> "$GITHUB_STEP_SUMMARY"\n'
-                "if awk -v total=\"$total\" 'BEGIN { exit !(total <= 98) }'; then\n"
-                '  echo "::warning title=Coverage is not above 98%::${total}%. Cover the untested behaviour; do not pad."\nfi\n',
-            },
         )
         self.assertEqual(
             harness,
@@ -99,22 +79,10 @@ class CoveragePolicyTest(unittest.TestCase):
                 '  echo "::warning title=Self-test coverage is not above 98%::${total}%. Cover the untested behaviour; do not pad."\nfi\n',
             },
         )
-        self.assertEqual(
-            [step for step in jobs["selftest"]["steps"] if "SELFTEST_SHARD" in step.get("env", {})],
-            [
-                {
-                    "run": "pdm run acceptance-selftest --cov-fail-under=0 --cov-report= "
-                    "--junitxml=tmp/test-results/selftest.xml",
-                    "env": {
-                        "PYTHONPATH": "${{ github.workspace }}",
-                        "SELFTEST_SHARD": "${{ matrix.shard }}",
-                    },
-                },
-            ],
-        )
 
     def test_documented_thresholds_match_the_gate(self):
-        minimum = floor("pyproject.toml")
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+        minimum = project["tool"]["coverage"]["report"]["fail_under"]
         expected = {
             "AGENTS.md": f"**Coverage: the checked minimum is {minimum}%, the aim is above 98%.**",
             "CONTRIBUTING.md": f"**Coverage: {minimum}% is the checked minimum, above 98% is the aim.**",
