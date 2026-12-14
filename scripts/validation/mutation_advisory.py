@@ -18,15 +18,94 @@ from glob import escape
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal, TypedDict, get_args
+from typing import TYPE_CHECKING, Literal, TypedDict, get_args
 
 import tomli_w
 from scripts.operator_files import write_json
 from scripts.processes import exit_on_sigterm, stop
 from scripts.validation.mutation_source import eligible, git
 
+if TYPE_CHECKING:
+    import pytest
+
 PACKAGES = {"unit": Path("."), "selftest": Path("acceptance")}
 SUITES = {"unit": "tests", "selftest": "selftests"}
+SELFTEST_COLLECTION = "advisory-selftest-collection.json"
+RECHECK_DESELECTIONS = (
+    "Re-run the full self-test enumeration without -x after any Mutmut version change."
+)
+FURNISHED_CHILD = (
+    f"Stock Mutmut trampolines fail furnished-child source attestation. {RECHECK_DESELECTIONS}"
+)
+FRAME_ATTRIBUTION = (
+    f"Stock Mutmut changes the frame names used for diagnostic attribution. {RECHECK_DESELECTIONS}"
+)
+LINE_MONITORING = (
+    "Stock Mutmut trampolines cannot emit the source-line monitoring events. "
+    + RECHECK_DESELECTIONS
+)
+# Only nodes demonstrated incompatible with stock-generated originals (#997).
+SELFTEST_DESELECTION_REASONS = {
+    f"selftests/{file}::{name}": reason
+    for reason, file, names in (
+        (
+            FURNISHED_CHILD,
+            "test_native_controlled.py",
+            (
+                "test_native_serial_node_shares_controller_release_and_budget[None]",
+                "test_native_serial_node_shares_controller_release_and_budget[3]",
+                "test_native_publication_failure_keeps_an_incomplete_or_prior_report[final]",
+                "test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed",
+                "test_native_ordinary_case_failure_is_a_completed_inspectable_run",
+                "test_sessionfinish_failure_preserves_failed_report_after_passing_native_item",
+                "test_native_handoff_refuses_before_operational_imports[furnished]",
+            ),
+        ),
+        (
+            FRAME_ATTRIBUTION,
+            "test_recorder_evidence.py",
+            ("test_recorder_junit_distinguishes_refusals_without_private_data",),
+        ),
+        (
+            FRAME_ATTRIBUTION,
+            "test_request_budget.py",
+            ("test_reader_refused_at_its_first_read_records_the_identity_stage",),
+        ),
+        (
+            FRAME_ATTRIBUTION,
+            "test_request_failure_capture.py",
+            (
+                "test_stale_refusal_persists_its_origin_and_keeps_admission_closed",
+                "test_busy_refusal_names_the_observed_transaction_holder",
+                "test_null_counter_reports_the_explicit_storage_refusal",
+                "test_missing_lease_reports_the_explicit_storage_refusal",
+                "test_null_heartbeat_reports_the_explicit_storage_refusal",
+                "test_origin_keeps_a_caught_helper_location_without_self",
+                "test_observer_failure_keeps_its_supervision_origin",
+                "test_unreadable_clock_keeps_its_caught_origin",
+            ),
+        ),
+        (
+            LINE_MONITORING,
+            "test_request_supervision.py",
+            (
+                "test_competing_local_failure_keeps_first_completed_latch",
+                "test_competing_failure_writes_the_detail_of_the_first_latched_cause",
+            ),
+        ),
+        (
+            FRAME_ATTRIBUTION,
+            "test_request_transport_bodies.py",
+            (
+                (
+                    "test_expected_cleanup_preserves_policy_reason_and_retirement"
+                    "[release-64-accounting-None-1-None]"
+                ),
+            ),
+        ),
+    )
+    for name in names
+}
 RUN_SECONDS = 35 * 60  # leave time for setup and evidence upload in the Actions job
 RESULTS_SECONDS = 30
 PYTEST_INTERNAL_ERROR = 3
@@ -176,6 +255,21 @@ class Workspace:
     env: dict[str, str]
 
 
+def pytest_collection_modifyitems(session: pytest.Session, items: list[pytest.Item]) -> None:
+    """Filter by equality: pytest's built-in --deselect matches node prefixes."""
+    remaining, deselected = [], []
+    for item in items:
+        (deselected if item.nodeid in SELFTEST_DESELECTION_REASONS else remaining).append(item)
+    if deselected:
+        session.config.hook.pytest_deselected(items=deselected)
+        items[:] = remaining
+    # The clean and mutant phases can collect an explicit subset. Only a complete
+    # full-suite collection can tell us that a configured ID no longer exists.
+    if session.config.args == [SUITES["selftest"]] and not session.testsfailed:
+        missing = SELFTEST_DESELECTION_REASONS.keys() - {item.nodeid for item in deselected}
+        write_json(session.config.rootpath / SELFTEST_COLLECTION, sorted(missing))
+
+
 def prepare(
     root: Path, head: str, domain: str, scratch: Path, targets: dict[str, list[str]]
 ) -> Workspace:
@@ -188,6 +282,13 @@ def prepare(
     # that do not yet exist. Mutmut rewrites the selected files in this mirror.
     shutil.copytree(clone, mirror, symlinks=True)
     mutants = mirror / package
+    pytest_args = ["-n", "0", "--no-cov", "-p", "no:rerunfailures"]
+    paths = dict.fromkeys((mutants / "src", mirror / "src", mirror / "acceptance/src", mirror))
+    if domain == "selftest":
+        # Load the invoking advisory tool, not a possibly older copy in the checkout.
+        tool = Path(__file__).resolve()
+        paths.update(dict.fromkeys((tool.parent, tool.parents[2])))
+        pytest_args.extend(("-p", tool.stem))
     configuration = tomli_w.dumps(
         {
             "tool": {
@@ -200,14 +301,13 @@ def prepare(
                     "process_isolation": "forkserver",
                     "forkserver_warmup": "none",
                     "pytest_add_cli_args_test_selection": [SUITES[domain]],
-                    "pytest_add_cli_args": ["-n", "0", "--no-cov", "-p", "no:rerunfailures"],
+                    "pytest_add_cli_args": pytest_args,
                 }
             }
         }
     )
     with (project / "pyproject.toml").open("a") as stream:
         stream.write("\n" + configuration)
-    paths = dict.fromkeys((mutants / "src", mirror / "src", mirror / "acceptance/src", mirror))
     env = dict(os.environ) | {"PYTHONPATH": os.pathsep.join(map(str, paths)), "PYTEST_ADDOPTS": ""}
     env.pop("SELFTEST_SHARD", None)
     return Workspace(project, mutants, env)
@@ -291,6 +391,30 @@ def raw_findings(files: list[Path], patterns: list[str]) -> tuple[bool, list[str
     return incomplete, sorted(errors)
 
 
+def uncollected_selftests(mirror: Path) -> object:
+    try:
+        return json.loads((mirror / SELFTEST_COLLECTION).read_text())
+    except FileNotFoundError:
+        return None  # No complete collection, not an empty list of missing IDs.
+
+
+def deselection_details(report: dict[str, object]) -> str:
+    reasons = report.get("selftest_deselection_reasons")
+    if not isinstance(reasons, dict):
+        return ""
+    lines = ["Configured self-test deselections:", ""]
+    lines.extend(f"- `{node}`: {reason}" for node, reason in reasons.items())
+    lines.extend(("", "Uncollected self-test deselection IDs:", ""))
+    missing = report.get("uncollected_selftest_deselections")
+    if not isinstance(missing, list):
+        lines.append("Unavailable: full self-test collection did not complete.")
+    elif not missing:
+        lines.append("None.")
+    else:
+        lines.extend(f"- `{node}`" for node in missing)
+    return "\n\n" + "\n".join(lines)
+
+
 def show_report(domain: str, report: dict[str, object]) -> None:
     summary = f"Mutation advisory ({domain}): {report['status']}"
     fields = (
@@ -303,6 +427,7 @@ def show_report(domain: str, report: dict[str, object]) -> None:
     details = "\n\n".join(f"{label}: {report[key]}" for key, label in fields if key in report)
     if details:
         summary += f"\n\n{details}"
+    summary += deselection_details(report)
     print(summary)
     if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary_path).open("a") as stream:
@@ -355,7 +480,16 @@ def main() -> int:
         if patterns:
             with TemporaryDirectory(prefix="mutation-advisory-") as temporary:
                 workspace = prepare(root, head, args.domain, Path(temporary), targets)
-                report.update(collect(workspace, evidence, patterns))
+                try:
+                    report.update(collect(workspace, evidence, patterns))
+                finally:
+                    if args.domain == "selftest":
+                        report.update(
+                            selftest_deselection_reasons=SELFTEST_DESELECTION_REASONS,
+                            uncollected_selftest_deselections=uncollected_selftests(
+                                workspace.mirror
+                            ),
+                        )
     except KeyboardInterrupt:
         report.update(status="INCOMPLETE", incomplete=True, reason="interrupted")
     except (
