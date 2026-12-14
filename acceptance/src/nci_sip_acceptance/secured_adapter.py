@@ -46,7 +46,8 @@ def read_endpoint(path: Path) -> str:
 
 def published_endpoint(process: subprocess.Popen[bytes], path: Path, deadline: float) -> str:
     """Wait for atomic publication or process exit; never retry a malformed record."""
-    while not path.exists():
+    # A dangling link is a malformed publication, not a missing entry.
+    while not path.exists(follow_symlinks=False):
         remaining = deadline - time.monotonic()
         if process.poll() is not None or remaining <= 0:
             raise RuntimeError("Secured fixture adapter did not publish its port")
