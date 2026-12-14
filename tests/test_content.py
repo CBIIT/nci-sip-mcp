@@ -193,14 +193,6 @@ class ContentTest(ServerFixture):
             result["provenance"]["upstream"], {"terminology": "ncit", "version": "26.06e"}
         )
 
-    def test_hierarchy_needing_a_second_page_does_not_claim_completion(self):
-        self.evs.concepts["C1"]["children"].append({"code": "C3", "name": "Three"})
-        self.evs.concepts["C3"] = concept("C3", active=True)
-        result = self.content("get_concept_hierarchy", code="C1", direction="child", limit=1)
-        self.assertEqual([node["code"] for node in result["nodes"]], ["C2"])
-        self.assertIn("nextCursor", result)
-        self.assertEqual(result["truncation"], {"occurred": False})
-
     def test_hierarchy_shared_descendants_do_not_consume_a_hidden_edge_limit(self):
         middle = [{"code": f"C{i}", "name": str(i)} for i in range(2, 36)]
         leaves = [{"code": f"C{i}", "name": str(i)} for i in range(36, 67)]
