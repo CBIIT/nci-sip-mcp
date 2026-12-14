@@ -7,15 +7,18 @@ and all NCI content must come from the suite's fixture upstreams.
 import json
 import os
 import socket
+import sys
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from time import time
+from time import monotonic_ns, time
 
 import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
+from uvicorn.config import STARTUP_FAILURE
 
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.http_auth import HTTPAuthIntegration
@@ -89,6 +92,12 @@ def publish_port(path: Path, port: int) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _startup_stage(stage: str, **fields: int) -> None:
+    record = {"secured_fixture_startup": stage, "ns": monotonic_ns(), **fields}
+    sys.stderr.write(json.dumps(record) + "\n")
+    sys.stderr.flush()
+
+
 def serve(listener: socket.socket) -> None:
     settings = replace(
         Settings.from_env(),
@@ -97,7 +106,9 @@ def serve(listener: socket.socket) -> None:
         http_auth_mode="required",
         http_auth_factory="permissions_fixture:integration",
     )
+    _startup_stage("settings-loaded")
     app = create_http_app(settings)
+    _startup_stage("application-created")
     config = uvicorn.Config(
         app,
         host="127.0.0.1",
@@ -106,15 +117,30 @@ def serve(listener: socket.socket) -> None:
         access_log=False,
         proxy_headers=False,
     )
+    # Server.run bypasses uvicorn.run's guard for an in-process application.
+    if config.workers > 1:
+        raise SystemExit(STARTUP_FAILURE)
     # Own the endpoint before publishing it, including on Linux with SO_REUSEADDR peers.
     listener.listen(config.backlog)
+    _startup_stage("listening")
     publish_port(Path(os.environ["NCI_SIP_TEST_HTTP_ENDPOINT_FILE"]), settings.http_port)
-    uvicorn.Server(config).run(sockets=[listener])
+    server = uvicorn.Server(config)
+    # Keep uvicorn.run's graceful SIGINT exit when supplying the retained socket.
+    with suppress(KeyboardInterrupt):
+        server.run(sockets=[listener])
+    if not server.started:
+        raise SystemExit(STARTUP_FAILURE)
 
 
 def main() -> None:
+    _startup_stage("adapter-entered")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
+        try:
+            listener.bind(("127.0.0.1", 0))
+        except OSError as error:
+            if error.errno is not None:
+                _startup_stage("bind-error", errno=error.errno)
+            raise SystemExit(STARTUP_FAILURE) from None
         serve(listener)
 
 

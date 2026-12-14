@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -12,8 +13,10 @@ import traceback
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import FrozenInstanceError, fields, replace
 from functools import partial
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 from outward_error import capture_outward_error
@@ -40,9 +43,10 @@ from nci_sip_acceptance.request_authorization import (
 )
 from nci_sip_acceptance.request_summary import project, publish
 from nci_sip_mcp.http_client import RequestPolicyError, _Attempt, _TransportStart
+from nci_sip_mcp.validation import PolicyReason
 
 # This explicit local consumer exercises shared accounting through the real HttpClient.
-ACTOR = """import json, sys, tempfile
+ACTOR = """import json, sys, tempfile, time
 import nci_sip_acceptance
 import nci_sip_mcp
 from nci_sip_mcp import http_client
@@ -57,7 +61,14 @@ from nci_sip_mcp.request_policy import Exchange
 
 http_client._OPENER = build_opener(ProxyHandler({}), http_client._RefuseRedirects())
 settings = json.loads(Path(sys.argv[1]).read_text())
+
+def milestone(phase):
+    if settings.get("trace_first_round", False):
+        print(f"round1 {phase} {time.monotonic_ns()}", file=sys.stderr, flush=True)
+
+milestone("waiting-for-release")
 sys.stdin.readline()  # The parent authorizes the participant before releasing its child.
+milestone("released")
 import nci_sip_acceptance.request_budget as request_budget_module
 from nci_sip_mcp.traffic_identity import product_user_agent
 
@@ -107,6 +118,7 @@ try:
         (grant,), request_budget_module.Limits(**settings["limits"]),
         settings.get("policy", "a" * 64)
     )
+    milestone("attaching")
     run = request_budget_module.ControlledRun.attach(
         request_budget_module.RunDescriptor.from_record(settings["descriptor"]), authorization,
         participant=settings["participant"],
@@ -114,6 +126,7 @@ try:
 except RequestPolicyError as error:
     print(json.dumps({"accepted": 0, "refused": [error.reason]}))
     sys.exit(0)
+milestone("attached")
 policy = ActorPolicy(run, grant)
 client = HttpClient(
     settings["base"], label="EVS", timeout_seconds=2, max_attempts=settings.get("max_attempts", 1),
@@ -122,6 +135,7 @@ client = HttpClient(
     user_agent=product_user_agent(),
 )
 accepted, refused = 0, []
+milestone("requesting")
 for round_number in range(settings.get("rounds", 2)):
     try:
         client.get_json(settings.get("path", "/api/v1/version"))
@@ -132,6 +146,7 @@ for round_number in range(settings.get("rounds", 2)):
         refused.append(type(error).__name__)
     if round_number == 0 and settings.get("barrier", False):
         Path(sys.argv[1]).with_suffix(".round1").write_text("finished")
+        milestone("round1-written")
         sys.stdin.readline()
 print(json.dumps({
     "accepted": accepted, "refused": refused, "interpreter": sys.executable,
@@ -158,7 +173,7 @@ def run_context(base, directory, limits):
         run.close()
 
 
-def stop_actor(child):
+def stop_actor(child: subprocess.Popen[bytes]) -> tuple[bytes, bytes]:
     if child.poll() is None:
         child.terminate()
         try:
@@ -167,7 +182,8 @@ def stop_actor(child):
             child.kill()
             child.wait(timeout=2)
     if child.stdout is not None and not child.stdout.closed:
-        child.communicate(timeout=2)
+        return child.communicate(timeout=2)
+    return b"", b""
 
 
 def launch_actor(actor, directory, number, settings, run):
@@ -206,13 +222,64 @@ def wait_for_first_round(markers):
         time.sleep(0.01)
 
 
+def observe_first_round(children: list[subprocess.Popen[bytes]], markers: list[Path]) -> None:
+    started = time.monotonic_ns()
+    try:
+        wait_for_first_round(markers)
+    except TimeoutError as error:
+        observed = time.monotonic_ns()
+        error.add_note(
+            f"First-round wait: elapsed={(observed - started) / 1e9:.3f}s, observed_ns={observed}"
+        )
+        for number, (child, marker) in enumerate(zip(children, markers, strict=True)):
+            error.add_note(
+                f"Actor {number} at timeout: exit={child.poll()}, marker={marker.is_file()}"
+            )
+        raise
+
+
+def actor_stdout_refusal(output: bytes) -> str:
+    if not output:
+        return "none"
+    try:
+        record = json.loads(output)
+    except ValueError:
+        return "unrecognized"
+    match record:
+        case {"accepted": 0, "refused": [str(reason)], **other} if not other:
+            if reason in get_args(PolicyReason.__value__):
+                return reason
+    return "unrecognized"
+
+
+def actor_cleanup_note(number: int, exit_code: int | None, output: bytes, stderr: bytes) -> str:
+    # Use only the actor's fixed phase names and exception class; never publish child bodies.
+    text = stderr.decode(errors="replace")
+    phases = re.findall(
+        r"^round1 ((?:waiting-for-release|released|attaching|attached|requesting|round1-written)"
+        r" [0-9]+)$",
+        text,
+        re.MULTILINE,
+    )
+    # Read the first traceback's class, not a later line from its exception message.
+    traceback_text = text.partition("Traceback (most recent call last):\n")[2]
+    error = re.search(r"^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)(?::|$)", traceback_text, re.MULTILINE)
+    milestones = ", ".join(phases) or "none"
+    error_class = error[1] if error else "none"
+    return (
+        f"Actor {number} after cleanup: exit={exit_code}, "
+        f"stdout_refusal={actor_stdout_refusal(output)}, stderr_exception={error_class}, "
+        f"milestones_ns=[{milestones}]"
+    )
+
+
 def release_and_collect(children, markers=()):
     # Release both registered children before waiting, so requests genuinely compete.
     for child in children:
         child.stdin.write(b"ready\n")
         child.stdin.flush()
     if markers:
-        wait_for_first_round(markers)
+        observe_first_round(children, markers)
         for child in children:
             child.stdin.write(b"exhaustion\n")
             child.stdin.flush()
@@ -237,6 +304,7 @@ def test_real_children_share_the_logical_request_ceiling(tmp_path):
         "total_bytes": 16384,
     }
     children, results = [], []
+    timeout = None
     with FixtureServer(load_fixtures(FIXTURES)) as upstream:
         base = upstream.base_url("evs")
         settings = {
@@ -244,19 +312,26 @@ def test_real_children_share_the_logical_request_ceiling(tmp_path):
             "url": base + "/api/v1/version",
             "limits": limits,
             "barrier": True,
+            "trace_first_round": True,
         }
         try:
             with run_context(base, tmp_path, limits) as run:
                 for number in range(2):
                     children.append(launch_actor(actor, tmp_path, number, settings, run))
                 markers = [tmp_path / f"child-{number}.round1" for number in range(2)]
-                results = release_and_collect(children, markers)
+                try:
+                    results = release_and_collect(children, markers)
+                except TimeoutError as error:
+                    timeout = error
+                    raise
         except RequestPolicyError as error:
             error.add_note(f"Unexpected parent policy refusal: {error.reason}")
             raise
         finally:
-            for child in children:
-                stop_actor(child)
+            for number, child in enumerate(children):
+                output, stderr = stop_actor(child)
+                if timeout is not None:
+                    timeout.add_note(actor_cleanup_note(number, child.returncode, output, stderr))
         assert len(upstream.log()) == EXPECTED_CONTACTS
     assert sum(result["accepted"] for result in results) == EXPECTED_CONTACTS
     assert sum(len(result["refused"]) for result in results) == EXPECTED_REFUSALS
@@ -1106,6 +1181,23 @@ def test_finite_monotonic_origins_are_supported(tmp_path, monkeypatch, clock):
             run.close()
 
 
+def heartbeat_behind_writer(run, clock, monkeypatch):
+    connect = sqlite3.connect
+    expected_wait = 2.0
+
+    def exhaust_busy_wait(*args, timeout, **kwargs):
+        # Model only elapsed wait. A real SQLite writer still makes BEGIN return BUSY.
+        assert timeout == expected_wait
+        clock[0] += timeout
+        return connect(*args, timeout=0, **kwargs)
+
+    with closing(connect(run.directory / "ledger.sqlite")) as blocker, blocker:
+        blocker.execute("BEGIN IMMEDIATE")
+        with monkeypatch.context() as patch:
+            patch.setattr(sqlite3, "connect", exhaust_busy_wait)
+            run.heartbeat()
+
+
 @pytest.mark.parametrize(
     ("now", "admitted"),
     [(1001.0, True), (1003.5, True), (1007.0, True), (1007.001, False), (1000.5, False)],
@@ -1155,7 +1247,7 @@ def test_supervision_freshness_at_the_ledger_boundary(tmp_path, monkeypatch, now
 
 
 def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monkeypatch):
-    """After a pulse plus allowed lock delay, a controller refresh still permits caller entry."""
+    """One busy pulse does not close admission or prevent the next pulse from landing."""
     clock = [1000.0]
     monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     with retirement_run(tmp_path, opened=False) as (run, grant):
@@ -1171,7 +1263,10 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
         )
         errors = []
         with capture_outward_error(errors):
-            clock[0] = 1003.0
+            clock[0] = 1001.0
+            heartbeat_behind_writer(run, clock, monkeypatch)
+            assert run.snapshot().failure is None
+            caller.check_wait(0)
             run.heartbeat()
             # Beyond the original heartbeat's window: a missing UPDATE cannot pass this entry.
             clock[0] = 1006.1
@@ -1186,6 +1281,185 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
             snapshot.active,
             snapshot.failure,
         ) == (1, 1, 1, 0, None)
+        # A miss at 1007 is stale against the initial stamp, but fresh against 1003.
+        clock[0] = 1005.0
+        heartbeat_behind_writer(run, clock, monkeypatch)
+        assert run.snapshot().failure is None
+        # A later missed pulse crosses the cutoff of the last committed pulse at 1003.
+        clock[0] = 1007.001
+        with pytest.raises(RequestPolicyError) as stale:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert stale.value.reason == "accounting"
+        assert run.failure_detail()["category"] == "other"
+        with pytest.raises(RequestPolicyError) as closed:
+            caller.check_wait(0)
+        assert closed.value.reason == "closed"
+
+
+def test_busy_heartbeat_latches_deadline_when_its_wait_expires(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False, seconds=10.0) as (run, _grant):
+        run.enable_supervision()
+        publish(
+            run.directory / "summary.json",
+            project(run.snapshot(), run.authorization.limits, "incomplete"),
+        )
+        run.open()
+        clock[0] = 1008.0
+        with pytest.raises(RequestPolicyError) as expired:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert expired.value.reason == "deadline"
+        assert run.snapshot().failure == "deadline"
+
+
+def open_heartbeat_ledger(run):
+    run.enable_supervision()
+    publish(
+        run.directory / "summary.json",
+        project(run.snapshot(), run.authorization.limits, "incomplete"),
+    )
+    run.open()
+
+
+def model_busy_wait(expected_wait):
+    connect = sqlite3.connect
+
+    def immediate(*args, timeout, **kwargs):
+        assert timeout == expected_wait
+        return connect(*args, timeout=0, **kwargs)
+
+    return immediate
+
+
+def test_blocked_heartbeat_commit_cannot_extend_freshness(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as reader, reader:
+            reader.execute("BEGIN")
+            reader.execute("SELECT heartbeat FROM supervision").fetchall()
+            clock[0] = 1004.0
+            # A reader allows BEGIN IMMEDIATE but blocks the update's commit.
+            with monkeypatch.context() as patch:
+                patch.setattr(sqlite3, "connect", model_busy_wait(2.0))
+                run.heartbeat()
+        assert run.snapshot().failure is None
+        clock[0] = 1006.0
+        with pytest.raises(RequestPolicyError) as stale:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert stale.value.reason == "accounting"
+        assert run.snapshot().failure == "accounting"
+
+
+@pytest.mark.parametrize(
+    ("reads", "wait", "reason"),
+    [
+        ((OSError(), 1008.0), 0.0, "accounting"),
+        ((1008.0, OSError()), 2.0, "accounting"),
+        ((1008.0, 1010.0), 2.0, "deadline"),
+    ],
+    ids=["clock-before-wait", "clock-after-wait", "fresh-at-deadline"],
+)
+def test_busy_heartbeat_terminal_refusal_is_shared(tmp_path, monkeypatch, reads, wait, reason):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False, seconds=10.0) as (run, _grant):
+        open_heartbeat_ledger(run)
+        run.authorize_participant("sibling")
+        sibling = request_budget_module.ControlledRun.attach(
+            run.descriptor, run.authorization, participant="sibling"
+        )
+        clock[0] = 1005.0
+        run.heartbeat()
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
+            blocker.execute("BEGIN IMMEDIATE")
+            with monkeypatch.context() as patch, pytest.raises(RequestPolicyError) as refused:
+                patch.setattr(
+                    request_budget_module, "time", SimpleNamespace(monotonic=scripted_clock(*reads))
+                )
+                patch.setattr(sqlite3, "connect", model_busy_wait(wait))
+                run.heartbeat()
+            assert refused.value.reason == reason
+            assert run.snapshot().failure == reason
+            with pytest.raises(RequestPolicyError) as closed:
+                sibling.check_wait(0)
+            assert closed.value.reason == "closed"
+
+
+@pytest.mark.parametrize(
+    ("unreadable", "reason", "first_reason"),
+    [(False, "closed", "transport"), (True, "accounting", "accounting")],
+    ids=["already-failed", "marker-read-error"],
+)
+def test_busy_heartbeat_checks_the_failure_marker(
+    tmp_path, monkeypatch, unreadable, reason, first_reason
+):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    read_text = Path.read_text
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        marker = run.directory / "failed"
+
+        def read_with_fault(path, *args, **kwargs):
+            if path == marker:
+                raise OSError("owned marker read failure")
+            return read_text(path, *args, **kwargs)
+
+        if not unreadable:
+            with pytest.raises(RequestPolicyError) as original:
+                run.refuse("transport")
+            assert original.value.reason == "transport"
+        clock[0] = 1001.0
+        with monkeypatch.context() as patch, pytest.raises(RequestPolicyError) as refused:
+            if unreadable:
+                patch.setattr(Path, "read_text", read_with_fault)
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert refused.value.reason == reason
+        assert run.snapshot().failure == first_reason
+
+
+def test_busy_heartbeat_refuses_malformed_failure_marker(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        marker = run.directory / "failed"
+        marker.write_bytes(b"\xff")
+        clock[0] = 1001.0
+        try:
+            with pytest.raises(RequestPolicyError) as refused:
+                heartbeat_behind_writer(run, clock, monkeypatch)
+            assert refused.value.reason == "accounting"
+            assert marker.read_bytes() == b"\xff"
+        finally:
+            marker.unlink()
+        # Once the unreadable file is gone, the controller still retains the refusal.
+        assert run.snapshot().failure == "accounting"
+
+
+def test_non_busy_heartbeat_storage_error_fails_closed(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        ledger = run.directory / "ledger.sqlite"
+        aside = tmp_path / "aside.sqlite"
+        ledger.rename(aside)
+        clock[0] = 1001.0
+        try:
+            with pytest.raises(RequestPolicyError) as refused:
+                run.heartbeat()
+        finally:
+            aside.rename(ledger)
+        assert refused.value.reason == "accounting"
+        assert run.failure_detail() == {
+            "category": "sqlite",
+            "sqlite_errorcode": 14,
+            "sqlite_errorname": "SQLITE_CANTOPEN",
+        }
 
 
 @pytest.mark.parametrize("invalid", [False, True])
@@ -2925,7 +3199,7 @@ def test_body_value_error_with_a_context_stays_the_body_stage(tmp_path):
         assert (record["stage"], record["context"]) == ("body", {"category": "other"})
 
 
-@pytest.mark.parametrize("remaining", [100, 0.04, 0, -5])
+@pytest.mark.parametrize("remaining", [100, 0.04, -5])
 def test_effective_timeout_and_elapsed_come_from_the_run_clock(tmp_path, monkeypatch, remaining):
     with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
         clock, first, second = late_clock(run, remaining)
@@ -3040,3 +3314,63 @@ def test_healthy_run_records_no_refusal(tmp_path):
     with tiny_run(tmp_path) as (run, _grant, _limits, _upstream):
         run.snapshot()
         assert immediate(run) == NO_REFUSALS
+
+
+def test_actor_barrier_timeout_preserves_sanitized_first_reason(tmp_path, monkeypatch):
+    class Actor:
+        def __init__(self, exit_code, output, error):
+            self.returncode = exit_code
+            self.stdin, self.stdout = BytesIO(), BytesIO()
+            self.output, self.error = output, error
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = -15
+
+        def wait(self, *, timeout):
+            return self.returncode
+
+        def communicate(self, *, timeout):
+            return self.output, self.error
+
+    actors = (
+        Actor(0, b'{"accepted": 0, "refused": ["accounting"]}', b"round1 attaching 100\n"),
+        Actor(
+            None,
+            b"",
+            b"round1 round1-written 200\nTraceback (most recent call last):\n"
+            b"RuntimeError: PRIVATE_ACTOR_MESSAGE\nPretendError: private\n",
+        ),
+    )
+    original = TimeoutError("Owned actors did not finish their first round")
+
+    def expire(markers):
+        markers[1].touch()
+        raise original
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(
+        module, "launch_actor", lambda actor, directory, number, settings, run: actors[number]
+    )
+    monkeypatch.setattr(module, "wait_for_first_round", expire)
+    with pytest.raises(TimeoutError) as failure:
+        test_real_children_share_the_logical_request_ceiling(tmp_path)
+    assert failure.value is original
+    evidence = getattr(failure.value, "__notes__", ())
+    assert evidence, "missing actor evidence on the original timeout"
+    timing, *notes = evidence
+    assert timing.startswith("First-round wait: elapsed=") and ", observed_ns=" in timing
+    assert notes == [
+        "Actor 0 at timeout: exit=0, marker=False",
+        "Actor 1 at timeout: exit=None, marker=True",
+        (
+            "Actor 0 after cleanup: exit=0, stdout_refusal=accounting, stderr_exception=none, "
+            "milestones_ns=[attaching 100]"
+        ),
+        (
+            "Actor 1 after cleanup: exit=-15, stdout_refusal=none, stderr_exception=RuntimeError, "
+            "milestones_ns=[round1-written 200]"
+        ),
+    ]

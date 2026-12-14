@@ -108,6 +108,17 @@ class OperatorSourceTest(unittest.TestCase):
             archive_source(image, commit, self.output)
         self.assertFalse(self.output.exists())
 
+    def test_unsupported_image_source_schema_is_rejected_before_creating_a_workspace(self):
+        image = self.root.parent / "image"
+        commit = package_source(self.root, image)
+        path = image / "operator-source.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(manifest | {"schema": 2}), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "^Unsupported packaged source identity$"):
+            archive_source(image, commit, self.output)
+        self.assertFalse(self.output.exists())
+
     def test_image_cannot_claim_another_commit_or_execute_a_different_selection(self):
         image = self.root.parent / "image"
         commit = package_source(self.root, image)

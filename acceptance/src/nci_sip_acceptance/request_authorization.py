@@ -17,6 +17,7 @@ from nci_sip_mcp.validation import (
     NCIT_CODE_FORM,
     RELEASE_CHANNELS,
     RELEASE_FORM,
+    PolicyReason,
     ReleaseChannel,
 )
 
@@ -146,8 +147,9 @@ def _credential_destination(url: str, base: str) -> bool:
     )
 
 
-def _seconds(value: float) -> float:
-    _require(isinstance(value, (int, float)) and not isinstance(value, bool))
+def _seconds(value: object, *, type_reason: PolicyReason = "authorization") -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        raise RequestPolicyError(type_reason) from None
     try:
         seconds = float(value)
     except OverflowError:
@@ -319,10 +321,11 @@ def _query(query: str) -> dict[str, str]:
 
 
 def _batch_matches(family: ConceptRequestFamily, query: dict[str, str]) -> bool:
-    codes = query.get("list", "").split(",")
+    if set(query) != {"list", "include"}:
+        return False
+    codes = query["list"].split(",")
     return (
-        set(query) == {"list", "include"}
-        and len(codes) <= MAX_BATCH
+        len(codes) <= MAX_BATCH
         and all(code in family.codes for code in codes)
         and query["include"] in family.includes
     )

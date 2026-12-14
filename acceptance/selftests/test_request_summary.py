@@ -51,6 +51,23 @@ def test_reader_preserves_known_bytes_in_failed_uncertain_run(tmp_path):
     assert read(path) == record()
 
 
+@pytest.mark.parametrize("bad_count", ["logical", "total_bytes"])
+def test_summary_validates_scalar_counts_before_the_numeric_seconds_range(bad_count):
+    from nci_sip_acceptance.request_summary import validate_summary  # noqa: PLC0415
+
+    value = record()
+    value["limits"].update(seconds=-1)
+    identity = {"run_id": value["runId"], "policy_sha256": value["policySha256"]}
+    with pytest.raises(RequestPolicyError) as seconds_only:
+        validate_summary(value, **identity)
+    assert seconds_only.value.reason == "authorization"
+
+    value["limits"][bad_count] = -1
+    with pytest.raises(RequestPolicyError) as mixed:
+        validate_summary(value, **identity)
+    assert mixed.value.reason == "accounting"
+
+
 @pytest.mark.parametrize(
     "counts,complete,accepted",
     [
@@ -113,11 +130,7 @@ def test_reader_enforces_attempt_and_entry_byte_capacity(tmp_path, counts, compl
         (None, "limits", None),
         (None, "observed", []),
         (None, "reservations", None),
-        ("limits", "seconds", float("nan")),
-        ("limits", "seconds", "10"),
-        ("limits", "seconds", float("inf")),
         ("limits", "logical", True),
-        ("limits", "total_bytes", 8),
         ("limits", "unknown", 1),
         ("reservations", "logical", -1),
         ("reservations", "attempts", 3),

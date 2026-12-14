@@ -509,26 +509,3 @@ if sys.argv[1:3] == ["run", "acceptance"]:
                 }
                 leaking = [key for key, part in visible.items() if "secrets." in json.dumps(part)]
                 self.assertEqual(leaking, [])
-
-    def test_fixture_parallel_runs_steal_work_and_live_is_serial(self):
-        # The default load distribution left one worker with the slow tail (#222).
-        fixture = (
-            "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 4 "
-            "--dist worksteal --report=fixture.json || status=$?"
-        )
-        live = (
-            "env -u Python_ROOT_DIR -u Python2_ROOT_DIR -u Python3_ROOT_DIR "
-            "-u pythonLocation -u LD_LIBRARY_PATH -u LD_PRELOAD "
-            "pdm run acceptance tests/test_evs.py tests/test_protocol.py -n 0 -rs "
-            "--report=live.json || status=$?"
-        )
-        runs = {
-            ("ci.yml", "acceptance", FIXTURE_STEP): (
-                "pdm run acceptance -n auto --dist worksteal --report=fixture.json || status=$?"
-            ),
-            ("acceptance-live.yml", "acceptance-live", FIXTURE_STEP): fixture,
-            ("acceptance-live.yml", "acceptance-live", LIVE_STEP): live,
-        }
-        for (workflow, job, name), expected in runs.items():
-            with self.subTest(workflow=workflow, step=name):
-                self.assertEqual(suite_line(workflow, job, name), expected)

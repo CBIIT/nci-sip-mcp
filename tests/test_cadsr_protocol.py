@@ -98,6 +98,76 @@ class CaDSRProtocolTest(ServerFixture):
         self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
         self.assertNotIn("contexts", result.structured_content)
 
+    def test_list_contexts_defaults_to_a_page_of_100_with_a_continuation(self, _):
+        names = [f"Context {index:03d}" for index in range(101)]
+        payload = json.dumps({"contextNames": names}).encode()
+
+        async def paginate(client):
+            first = await client.call_tool("list_contexts", {})
+            self.assertFalse(first.is_error, first.structured_content)
+            first_page = first.structured_content
+            first_names = [row["name"] for row in first_page["contexts"]]
+            self.assertEqual(len(first_names), 100)
+
+            second = await client.call_tool("list_contexts", {"cursor": first_page["nextCursor"]})
+            self.assertFalse(second.is_error, second.structured_content)
+            second_page = second.structured_content
+            self.assertEqual(first_names + [row["name"] for row in second_page["contexts"]], names)
+            self.assertNotIn("nextCursor", second_page)
+
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            side_effect=lambda *_: FakeResponse(payload, {"Content-Type": "application/json"}),
+        ):
+            self.session(paginate)
+
+    def test_list_contexts_withholds_retry_guidance_that_echoes_credentials(self, _):
+        self.assert_retry_guidance_excludes_credentials("list_contexts")
+
+    def test_match_value_meanings_withholds_retry_guidance_that_echoes_credentials(self, _):
+        self.assert_retry_guidance_excludes_credentials("match_value_meanings", values=["White"])
+
+    def assert_retry_guidance_excludes_credentials(self, tool: str, **arguments: list[str]) -> None:
+        echoed_digits = "87654321"
+        decimal_credential = f"fixture:{echoed_digits}"
+        # Decode a synthetic printable UTF-8 credential whose bare Base64 is valid delta-seconds.
+        decimal_token = "0406" + "4420" * 8
+        token_credential = base64.b64decode(decimal_token).decode()
+        withheld = {"withheld": ["retryAfter"]}
+        for header_kind, credential, retry_after, guidance in (
+            ("password", decimal_credential, echoed_digits, withheld),
+            ("bare Base64", token_credential, decimal_token, withheld),
+            ("full Basic", token_credential, f"Basic {decimal_token}", withheld),
+            ("genuine", decimal_credential, "87654322", {"retryAfter": "87654322"}),
+        ):
+            with self.subTest(header=header_kind):
+                self.settings = replace(self.settings, cadsr_credential=credential)
+                cadsr = CaDSRClient(self.settings, user_agent="offline-test")
+                cadsr.http.sleep = cadsr.match_http.sleep = lambda _: None
+                self.context.cadsr = cadsr
+                headers = Message()
+                headers["Retry-After"] = retry_after
+
+                def reject(request, _timeout, headers=headers):
+                    raise HTTPError(
+                        request.full_url, 429, "Too Many Requests", headers, io.BytesIO()
+                    )
+
+                with patch("nci_sip_mcp.http_client._open", side_effect=reject):
+                    result = self.session(lambda client: client.call_tool(tool, arguments))
+
+                self.assertTrue(result.is_error, result.structured_content)
+                error = result.structured_content["error"]
+                self.assertEqual(error["code"], "upstream_unavailable")
+                details = error["details"]
+                self.assertEqual(details["status"], 429)
+                self.assertEqual(
+                    {key: details[key] for key in details.keys() & {"retryAfter", "withheld"}},
+                    guidance,
+                )
+                if header_kind != "genuine":
+                    self.assertNotIn(retry_after, json.dumps(error))
+
     def test_captured_successful_vm_match_preserves_matches_beside_an_omitted_zero_group(self, _):
         # Given the complete authorized MAP-02 response, the MCP caller receives every
         # actual match; Martian's explicit string-zero omission is not a platform error.
@@ -628,6 +698,29 @@ def old_cursor(operation):
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRListCursorTest(ServerFixture):
+    def test_search_resumes_a_prior_v1_cursor_with_unicode_and_fractional_version(self, _):
+        # Issued at 7d67777b for the query café after item 101 (version 0.5).
+        previous_cursor = (
+            "eyJ2IjoxLCJvZmZzZXQiOjEsImFyZ3VtZW50c0hhc2giOiIwZTg5MmFlOTg3MTcyZGRhNmNkNzIwMmNmNTcw"
+            "ODBiZTZhOTM5NGQ0OTUxMDJhOGViYWU3ODI5OGMzYzQ4NDc4IiwiZmluZ2VycHJpbnQiOiI2NzBiMjNlZWRk"
+            "MDliYjliN2NkOWExZGFjZmE0NmE2Y2RjNGZiMWVlMmU1OWRmZDNkNmU1YjY0MjQzYzZkNzA0In0="
+        )
+        rows = [data_element("101", version="0.5"), data_element("102")]
+        with patch.object(
+            self.context.cadsr, "search_data_elements", return_value={"DataElements": rows}
+        ):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "search_data_elements", {"query": "café", "limit": 1, "cursor": previous_cursor}
+                )
+            )
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(
+            [row["dataElement"]["publicId"] for row in result.structured_content["results"]],
+            ["102"],
+        )
+        self.assertNotIn("nextCursor", result.structured_content)
+
     def two_pages(self, operation, method, arguments, before, after):
         async def calls(client):
             first = await client.call_tool(
@@ -908,15 +1001,18 @@ class CaDSRAdapterBoundaryTest(ServerFixture):
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(output.getvalue()), self.state.to_dict())
 
-    def test_real_mcp_names_missing_top_level_and_malformed_nested_arguments(self):
+    def test_real_mcp_names_invalid_arguments_without_echoing_submitted_values(self):
+        submitted_value = "example-private-input"
+
         async def interact(client):
             results = []
             for operation, arguments in (
                 ("get_concept", {"terminology": "ncit"}),
                 ("match_data_elements", {"entities": [{}]}),
-                ("match_data_elements", {"entities": [{"name": 5}]}),
+                ("match_data_elements", {"entities": [{"name": {"text": submitted_value}}]}),
             ):
                 result = await client.call_tool(operation, arguments)
+                self.assertNotIn(submitted_value, result.model_dump_json())
                 results.append(result.structured_content["error"])
             return results
 

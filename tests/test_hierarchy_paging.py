@@ -37,6 +37,7 @@ class HierarchyPagingTest(ServerFixture):
     def test_historical_pages_continue_without_discovery_and_end_without_cursor(self):
         self.evs.release = release("new")
         first = self.page()
+        self.assertIn("nextCursor", first)
         second = self.page(cursor=first["nextCursor"])
         self.assertEqual(
             [[node["code"] for node in page["nodes"]] for page in (first, second)],
@@ -94,14 +95,6 @@ class HierarchyPagingTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertNotIn("nodes", result)
 
-    def test_defaults_and_clamped_depths_continue_as_the_same_arguments(self):
-        first = self.page()
-        second = self.page(depth=1, cursor=first["nextCursor"])
-        self.assertEqual([node["code"] for node in second["nodes"]], ["C4", "C5"])
-        first = self.page(depth=99)
-        second = self.page(depth=4, cursor=first["nextCursor"])
-        self.assertEqual([node["code"] for node in second["nodes"]], ["C4", "C5"])
-
     def test_partial_replay_exhaustion_does_not_return_a_short_page(self):
         first = self.page()
         fetch = self.evs.get_concepts_by_codes
@@ -129,7 +122,11 @@ class HierarchyPagingTest(ServerFixture):
         self.assertEqual(
             [node["code"] for page in (first, second) for node in page["nodes"]], children
         )
-        self.assertTrue(first["nodes"][0]["provenance"]["sourceUri"].endswith("/B%2FC%3F"))
+        self.assertEqual(
+            [page["nodes"][0]["provenance"]["sourceUri"] for page in (first, second)],
+            ["https://evs.test/api/v1/concept/other_26.06e?list=A%2FB&include=minimal%2Cchildren"]
+            * 2,
+        )
 
     def test_replay_exhaustion_is_not_a_last_page(self):
         first = self.page()
@@ -196,53 +193,22 @@ class HierarchyPagingTest(ServerFixture):
                 self.assertEqual(len(result["nodes"]), 1000)
                 self.assertIn("nextCursor", result)
 
-    def test_hierarchy_clamps_depth_for_both_directions(self):
-        for direction, relation in (("child", "children"), ("parent", "parents")):
-            with self.subTest(direction=direction):
-                self.evs.concepts = {
-                    f"C{i}": concept(f"C{i}", active=True, **{relation: [{"code": f"C{i + 1}"}]})
-                    for i in range(1, 7)
-                }
-                result = invoke(
-                    self.context,
-                    "get_concept_hierarchy",
-                    terminology="ncit",
-                    code="C1",
-                    direction=direction,
-                    depth=5,
-                )
-                self.assertEqual(
-                    {node["code"] for node in result["nodes"]}, {"C2", "C3", "C4", "C5"}
-                )
-                self.assertEqual(result["truncation"]["bound"], "depth")
-                self.assertEqual(result["truncation"]["limit"], 4)
-
     def test_cursor_binds_the_applied_depth_for_both_directions(self):
         for direction, relation in (("child", "children"), ("parent", "parents")):
-            with self.subTest(direction=direction):
-                self.evs.concepts = {
-                    "C1": concept(
-                        "C1", active=True, **{relation: [{"code": "C2"}, {"code": "C3"}]}
-                    ),
-                    "C2": concept("C2", active=True),
-                    "C3": concept("C3", active=True),
-                }
-                arguments = {
-                    "terminology": "ncit",
-                    "code": "C1",
-                    "direction": direction,
-                    "limit": 1,
-                }
-                first = invoke(self.context, "get_concept_hierarchy", **arguments, depth=5)
-                continued = invoke(
-                    self.context,
-                    "get_concept_hierarchy",
-                    **arguments,
-                    depth=4,
-                    cursor=first["nextCursor"],
-                )
-                self.assertNotIn("error", continued)
-                self.assertEqual([node["code"] for node in continued["nodes"]], ["C3"])
+            self.evs.concepts = {
+                "C1": concept("C1", active=True, **{relation: [{"code": "C2"}, {"code": "C3"}]}),
+                "C2": concept("C2", active=True),
+                "C3": concept("C3", active=True),
+            }
+            for initial, applied in (({}, 1), ({"release": None, "depth": 99}, 4)):
+                with self.subTest(direction=direction, applied=applied):
+                    arguments = {"direction": direction, "limit": 1} | initial
+                    first = self.page(**arguments)
+                    continued = self.page(
+                        **(arguments | {"depth": applied, "cursor": first["nextCursor"]})
+                    )
+                    self.assertNotIn("error", continued)
+                    self.assertEqual([node["code"] for node in continued["nodes"]], ["C3"])
 
 
 class HierarchyContinuationTest(ServerFixture):
@@ -295,16 +261,22 @@ class HierarchyDefaultsTest(ServerFixture):
         self.evs.concepts["C1"] = concept("C1", active=True, children=targets)
 
     def test_hierarchy_default_depth_is_one_and_large_depth_clamps_to_four(self):
-        self.evs.concepts = {
-            f"C{i}": concept(f"C{i}", active=True, children=[{"code": f"C{i + 1}"}])
-            for i in range(1, 7)
-        }
-        default = self.content("get_concept_hierarchy", code="C1", direction="child")
-        self.assertEqual([node["code"] for node in default["nodes"]], ["C2"])
-        result = self.content("get_concept_hierarchy", code="C1", direction="child", depth=9)
-        self.assertEqual([node["code"] for node in result["nodes"]], ["C2", "C3", "C4", "C5"])
-        self.assertEqual(result["truncation"]["limit"], 4)
-        self.assertEqual(result["truncation"]["bound"], "depth")
+        for direction, relation in (("child", "children"), ("parent", "parents")):
+            with self.subTest(direction=direction):
+                self.evs.concepts = {
+                    f"C{i}": concept(f"C{i}", active=True, **{relation: [{"code": f"C{i + 1}"}]})
+                    for i in range(1, 7)
+                }
+                default = self.content("get_concept_hierarchy", code="C1", direction=direction)
+                self.assertEqual([node["code"] for node in default["nodes"]], ["C2"])
+                result = self.content(
+                    "get_concept_hierarchy", code="C1", direction=direction, depth=9
+                )
+                self.assertEqual(
+                    [node["code"] for node in result["nodes"]], ["C2", "C3", "C4", "C5"]
+                )
+                self.assertEqual(result["truncation"]["limit"], 4)
+                self.assertEqual(result["truncation"]["bound"], "depth")
 
     def test_hierarchy_default_limit_allows_one_hundred_fifty_children(self):
         self.children(150)

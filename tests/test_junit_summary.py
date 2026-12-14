@@ -87,6 +87,28 @@ class JunitSummaryTest(unittest.TestCase):
         )
         self.assertNotIn("PRIVATE-", result.stdout + result.stderr)
 
+    def test_passing_and_skipped_results_exit_zero_with_only_the_counts_table(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "report.xml"
+            path.write_text(
+                '<testsuites><testsuite name="unit" tests="2" failures="0" errors="0" skipped="1">'
+                '<testcase classname="test_sample" name="test_pass"/>'
+                '<testcase classname="test_sample" name="test_skip"><skipped/></testcase>'
+                "</testsuite></testsuites>",
+                encoding="utf-8",
+            )
+            result = self.render(path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(
+            result.stdout,
+            "## Unit tests\n\n"
+            "| Total | Passed | Failed | Errors | Skipped |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| 2 | 1 | 0 | 0 | 1 |\n\n",
+        )
+
     def test_missing_malformed_and_empty_reports_fail_visibly(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "report.xml"

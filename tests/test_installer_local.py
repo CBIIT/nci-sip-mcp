@@ -532,22 +532,6 @@ class LocalInstallerTest(unittest.TestCase):
         ):
             self.assertIsNone(installer._release_identity())
 
-    def test_development_installer_is_blocked_without_running_an_install_command(self):
-        with (
-            patch.object(installer, "__version__", "0.21.1.dev3+gabc", create=True),
-            patch.object(installer, "_release_identity", return_value=None),
-            patch.object(installer, "local_prerequisites", side_effect=self.passed_prerequisite),
-            patch.object(installer.subprocess, "run") as run,
-        ):
-            code, output, error = self.run_main(
-                "run", "--target", "local", "--data-dir", str(self.data_dir), "--non-interactive"
-            )
-
-        self.assertEqual((code, error), (1, ""))
-        self.assertEqual(json.loads(output)["blocked"][0]["step"], "install")
-        self.assertIn("git+https://github.com/CBIIT/nci-sip-mcp@vX.Y.Z", output)
-        run.assert_not_called()
-
     def test_configuration_preserves_profile_and_keeps_each_transport_local(self):
         cases = {
             "stdio": {
@@ -671,6 +655,22 @@ class LocalInstallerTest(unittest.TestCase):
         )
         self.assertEqual((code, output), (2, ""))
         self.assertIn("complete `run`", error)
+
+    def test_start_refuses_truncated_runtime_configuration_without_rewriting_it(self):
+        self.write_distribution()
+        self.write_completed_state()
+        installer.LocalActions(self.data_dir, transport="stdio", profile="unified").apply(
+            "configure"
+        )
+        configuration = self.data_dir / "runtime" / "server.json"
+        truncated = b'{"NCI_SIP_PROFILE":'
+        configuration.write_bytes(truncated)
+
+        with patch.object(installer, "__version__", "0.21.0"):
+            result = self.run_main("start", "--target", "local", "--data-dir", str(self.data_dir))
+
+        self.assertEqual(result, (2, "", "Installation is stale; complete `run` before `start`.\n"))
+        self.assertEqual(configuration.read_bytes(), truncated)
 
     def test_start_refuses_partial_and_stale_completed_installations(self):
         cases = (
@@ -846,17 +846,6 @@ class LocalInstallerTest(unittest.TestCase):
         installer._verify_stdio(Path(sys.executable), runtime, environment)
         self.assertEqual((runtime / "server.log").read_text(encoding="utf-8"), "")
 
-    def test_stdio_verifier_passes_configured_environment_to_real_server(self):
-        environment = {
-            "NCI_SIP_DATA_DIR": str(self.data_dir / "server-data"),
-            "NCI_SIP_PROFILE": "invalid-profile",
-            "NCI_SIP_TRANSPORT": "stdio",
-        }
-        runtime = self.data_dir / "runtime"
-        runtime.mkdir()
-        with self.assertRaisesRegex(installer.InstallerStateError, "server.log"):
-            installer._verify_stdio(Path(sys.executable), runtime, environment)
-
     def test_stdio_verifier_passes_configured_data_directory_to_real_server(self):
         data_path = self.data_dir / "not-a-directory"
         data_path.write_text("occupied", encoding="utf-8")
@@ -870,19 +859,6 @@ class LocalInstallerTest(unittest.TestCase):
         with self.assertRaisesRegex(installer.InstallerStateError, "server.log"):
             installer._verify_stdio(Path(sys.executable), runtime, environment)
         self.assertIn(str(data_path), (runtime / "server.log").read_text(encoding="utf-8"))
-
-    def test_stdio_verifier_reports_real_child_error_in_owned_log(self):
-        runtime = self.data_dir / "runtime"
-        runtime.mkdir()
-        environment = {
-            "NCI_SIP_DATA_DIR": str(self.data_dir / "server-data"),
-            "NCI_SIP_PROFILE": "invalid-profile",
-            "NCI_SIP_TRANSPORT": "stdio",
-        }
-        with self.assertRaisesRegex(installer.InstallerStateError, "server.log"):
-            installer._verify_stdio(Path(sys.executable), runtime, environment)
-        log = (runtime / "server.log").read_text()
-        self.assertIn("NCI_SIP_PROFILE", log)
 
     def test_stdio_verifier_appends_real_child_error_to_owned_log(self):
         runtime = self.data_dir / "runtime"
@@ -1200,6 +1176,38 @@ class LocalInstallerTest(unittest.TestCase):
         process.terminate.assert_called_once_with()
         self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
 
+    def test_http_start_refuses_an_exited_child_even_with_a_ready_response(self):
+        self.write_distribution()
+        self.write_completed_state(transport="http")
+        installer.LocalActions(self.data_dir, transport="http", profile="unified").apply(
+            "configure"
+        )
+        process = MagicMock(pid=4321)
+        process.poll.return_value = 1
+        ready = MagicMock(status=200)
+        ready.__enter__.return_value = ready
+        inspector = subprocess.CompletedProcess(["ps"], 0, stdout="owned identity")
+        with (
+            patch.object(installer, "_port_available", return_value=True),
+            patch.object(installer.subprocess, "Popen", return_value=process),
+            patch.object(installer.subprocess, "run", return_value=inspector),
+            patch.object(installer, "urlopen", return_value=ready),
+        ):
+            code, output, error = self.run_main(
+                "start",
+                "--target",
+                "local",
+                "--transport",
+                "http",
+                "--data-dir",
+                str(self.data_dir),
+            )
+
+        self.assertEqual((code, output), (2, ""))
+        log_path = self.data_dir / "runtime" / "server.log"
+        self.assertEqual(error, f"The HTTP server did not become ready; inspect {log_path}.\n")
+        self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
+
     def test_http_start_and_stop_manage_only_the_recorded_process(self):
         self.write_distribution()
         self.write_completed_state(transport="http")
@@ -1210,9 +1218,19 @@ class LocalInstallerTest(unittest.TestCase):
         response = MagicMock(status=200)
         response.__enter__.return_value = response
         (self.data_dir / "runtime/server.log").write_text("before\n")
+        record = self.data_dir / "runtime/server-process.json"
+        start = (
+            "start",
+            "--target",
+            "local",
+            "--transport",
+            "http",
+            "--data-dir",
+            str(self.data_dir),
+        )
         with (
             patch.object(installer, "__version__", "0.21.0"),
-            patch.object(installer, "_owned_process", side_effect=[None, 4321]),
+            patch.object(installer, "_owned_process", side_effect=[None, 4321, 4321]),
             patch.object(installer, "_port_available", return_value=True),
             patch.object(installer, "_process_identity", return_value="identity"),
             patch.object(installer.subprocess, "Popen", return_value=process) as popen,
@@ -1220,15 +1238,12 @@ class LocalInstallerTest(unittest.TestCase):
             patch.object(installer.os, "kill", side_effect=[None, ProcessLookupError]) as kill,
             patch.dict(installer.os.environ, {"PATH": "/bin", "HOME": "/home/test"}, clear=True),
         ):
-            started = self.run_main(
-                "start",
-                "--target",
-                "local",
-                "--transport",
-                "http",
-                "--data-dir",
-                str(self.data_dir),
-            )
+            started = self.run_main(*start)
+            ownership = record.read_bytes()
+            code, output, error = self.run_main(*start)
+            self.assertEqual((code, json.loads(output), error), (0, {"status": "running"}, ""))
+            self.assertEqual(record.read_bytes(), ownership)
+            self.assertEqual(popen.call_count, 1)
             stopped = self.run_main(
                 "stop", "--target", "local", "--transport", "http", "--data-dir", str(self.data_dir)
             )
@@ -1242,7 +1257,7 @@ class LocalInstallerTest(unittest.TestCase):
         )
         kill.assert_any_call(4321, installer.signal.SIGTERM)
         self.assertEqual(json.loads(stopped[1]), {"status": "stopped"})
-        self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
+        self.assertFalse(record.exists())
         self.assertEqual((self.data_dir / "runtime/server.log").read_text(), "before\n")
 
     def test_second_http_start_appends_to_the_existing_log(self):

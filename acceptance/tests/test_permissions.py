@@ -5,6 +5,7 @@ does not import a server implementation or select a production identity provider
 """
 
 import json
+import re
 import secrets
 import shlex
 import subprocess
@@ -106,16 +107,83 @@ def test_public_probes_reveal_only_status_and_reject_an_untrusted_host(secured_s
         assert refused.status_code == HTTPStatus.MISDIRECTED_REQUEST
 
 
-def _wait_ready(process, endpoint, deadline):
-    while process.poll() is None and (remaining := deadline - time.monotonic()) > 0:
-        try:
-            if httpx2.get(endpoint + "/health", timeout=remaining).status_code == HTTPStatus.OK:
+_STARTUP_STAGE = re.compile(
+    rb'\{"secured_fixture_startup": "(adapter-entered|settings-loaded|application-created|'
+    rb'listening|bind-error)", "ns": ([0-9]{1,20})(?:, "errno": ([0-9]{1,5}))?\}\n'
+)
+
+
+def _adapter_stages(log):
+    # The operator command can write arbitrary output. Include only the furnished adapter's
+    # closed stage names and numeric fields, with at most one observation per stage.
+    stages = {}
+    with log.open("rb") as output:
+        for line in output:
+            if match := _STARTUP_STAGE.fullmatch(line):
+                stage = match[1].decode("ascii")
+                details = {"errno": int(match[3])} if match[3] else {}
+                stages.setdefault(stage, {"stage": stage, "ns": int(match[2]), **details})
+    return list(stages.values())
+
+
+def _health_status(endpoint, remaining):
+    try:
+        return httpx2.get(endpoint + "/health", timeout=min(1.0, remaining)).status_code
+    except httpx2.ConnectError as error:
+        return type(error).__name__
+
+
+def _wait_ready(process, endpoint, deadline, log, launch_ns):
+    port = int(endpoint.rsplit(":", 1)[1])
+    first_probe = last_probe = None
+    try:
+        while process.poll() is None and (remaining := deadline - time.monotonic()) > 0:
+            status = _health_status(endpoint, remaining)
+            if status == HTTPStatus.OK:
                 return
-        except httpx2.ConnectError:
-            pass  # The owned process has not bound its socket yet; deadline below is fatal.
-        with suppress(subprocess.TimeoutExpired):
-            process.wait(timeout=PUBLICATION_CHECK_SECONDS)
-    raise RuntimeError("Secured fixture adapter did not become ready")
+            last_probe = {"ns": time.monotonic_ns(), "status": status}
+            if first_probe is None:
+                first_probe = last_probe
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=min(PUBLICATION_CHECK_SECONDS, remaining))
+    except httpx2.TransportError as error:
+        last_probe = {"ns": time.monotonic_ns(), "status": type(error).__name__}
+        _note_startup(error, process, port, log, launch_ns, first_probe or last_probe, last_probe)
+        raise
+    error = RuntimeError("Secured fixture adapter did not become ready")
+    _note_startup(error, process, port, log, launch_ns, first_probe, last_probe)
+    raise error
+
+
+def _start_endpoint(process, publication, log, launch_ns):
+    deadline = time.monotonic() + START_SECONDS
+    try:
+        endpoint = published_endpoint(process, publication, deadline)
+    except (OSError, ValueError, RuntimeError) as error:
+        _note_startup(error, process, None, log, launch_ns, None, None)
+        raise
+    _wait_ready(process, endpoint, deadline, log, launch_ns)
+    return endpoint
+
+
+def _note_startup(error, process, port, log, launch_ns, first_probe, last_probe):
+    exit_code = process.poll()
+    reason = "process-exited" if exit_code is not None else "deadline"
+    if isinstance(error, httpx2.TransportError):
+        reason = "probe-error"
+    elif isinstance(error, (OSError, ValueError)):
+        reason = "publication-error"
+    evidence = {
+        "reason": reason,
+        "assigned_port": port,
+        "launch_ns": launch_ns,
+        "failure_ns": time.monotonic_ns(),
+        "exit_code": exit_code,
+        "first_probe": first_probe,
+        "last_probe": last_probe,
+        "adapter_stages": _adapter_stages(log),
+    }
+    error.add_note("Secured fixture startup: " + json.dumps(evidence))
 
 
 @contextmanager
@@ -153,11 +221,10 @@ def secured_server(target, upstream, tmp_path):
         ADAPTER_ENDPOINT_VARIABLE: str(publication),
     }
     server.log = tmp_path / "server.log"
+    launch_ns = time.monotonic_ns()
     try:
         with _process(command, environment, server.log) as process:
-            deadline = time.monotonic() + START_SECONDS
-            endpoint = published_endpoint(process, publication, deadline)
-            _wait_ready(process, endpoint, deadline)
+            endpoint = _start_endpoint(process, publication, server.log, launch_ns)
             server.endpoint = endpoint + "/mcp"
             yield server
     finally:

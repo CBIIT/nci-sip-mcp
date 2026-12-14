@@ -6,6 +6,7 @@ import importlib
 import importlib.util
 import inspect
 import json
+import select
 import signal
 import sqlite3
 import subprocess
@@ -13,7 +14,7 @@ import sys
 import textwrap
 import threading
 import time
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -533,23 +534,111 @@ def test_closed_constructor_cannot_overwrite_completed_summary(tmp_path):
     assert path.read_bytes() == original
 
 
+def finish_controller(controller: subprocess.Popen[bytes]) -> None:
+    started = time.monotonic()
+    cleanup_window = 5
+    deadline = started + cleanup_window
+    try:
+        controller.communicate(b"x", timeout=4)
+    except subprocess.TimeoutExpired:
+        # Ask the child's faulthandler for both stacks before the original deadline.
+        controller.send_signal(signal.SIGUSR1)
+        try:
+            controller.communicate(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as expired:
+            # Popen.__exit__ would close both pipes and then wait without a deadline.
+            controller.kill()
+            controller.wait(timeout=5)
+            trace = (expired.stderr or b"").decode(errors="replace")
+            expired.add_note(
+                f"{started:.6f} parent started communicate(b'x'); "
+                f"{cleanup_window} s cleanup window expired\n{trace}"
+            )
+            raise
+    sys.stderr.write(f"{time.monotonic():.6f} parent reaped controller: {controller.returncode}\n")
+
+
+def test_controller_timeout_retains_shutdown_trace_and_reaps_child():
+    script = """
+import faulthandler, signal, sys, threading
+faulthandler.register(signal.SIGUSR1)
+print('ready', flush=True)
+received = sys.stdin.buffer.read(1)
+assert received == b'x'
+print('shutdown entered after stdin read', file=sys.stderr, flush=True)
+threading.Event().wait()
+"""
+    with subprocess.Popen(  # noqa: S603 - synthetic owned child, no external commands.
+        [sys.executable, "-I", "-c", script],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as controller:
+        try:
+            assert controller.stdout is not None
+            ready, _, _ = select.select([controller.stdout], [], [], 5)
+            assert ready and controller.stdout.readline() == b"ready\n"
+            with pytest.raises(subprocess.TimeoutExpired) as failure:
+                finish_controller(controller)
+            assert controller.returncode == -signal.SIGKILL
+            notes = "\n".join(getattr(failure.value, "__notes__", ()))
+            assert "shutdown entered after stdin read" in notes
+            assert 'File "<string>"' in notes and "in wait" in notes
+        finally:
+            if controller.poll() is None:
+                controller.kill()
+                controller.wait(timeout=5)
+
+
 @pytest.mark.parametrize("owner_state", ["paused", "lost"])
 def test_actual_controller_loss_refuses_attached_participant(tmp_path, owner_state):
     descriptor = tmp_path / "controller.json"
     roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
     script = """
-import sys,json
+import atexit,faulthandler,sys,json,signal,time
 from pathlib import Path
 sys.path[:0] = sys.argv[1:3]
 from nci_sip_acceptance.request_authorization import Authorization,Limits,RequestGrant
+from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_acceptance.request_supervision import SupervisedRun
+from nci_sip_mcp.errors import RequestPolicyError
+
+def stage(name):
+    print(f'{time.monotonic():.6f} child {name}', file=sys.stderr, flush=True)
+
+def trace(cls, name):
+    original = getattr(cls, name, None)
+    if original is None:
+        stage(name + ':untraced')
+        return
+
+    def traced(self, *args, **kwargs):
+        stage(name + ':begin')
+        try:
+            result = original(self, *args, **kwargs)
+        except RequestPolicyError as refusal:
+            stage(f'{name}:refused {refusal.reason}')
+            raise
+        stage(name + ':end')
+        return result
+    setattr(cls, name, traced)
+
+faulthandler.register(signal.SIGUSR1)
+atexit.register(stage, 'interpreter exit started')
+for name in ('heartbeat', '_check_missed_pulse', 'close'):
+    trace(ControlledRun, name)
+for name in ('_cleanup', '_join', '_finalize', '_publish'):
+    trace(SupervisedRun, name)
+
 auth=Authorization((RequestGrant('GET','http://127.0.0.1:9/probe',()),),Limits(),'a'*64)
 with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
     owner.run.authorize_participant('participant')
     temporary=Path(sys.argv[3]+'.tmp')
     temporary.write_text(json.dumps(owner.run.descriptor.to_record()))
+    stage('stdin:waiting')
     temporary.replace(sys.argv[3])
-    sys.stdin.buffer.read(1)
+    received = sys.stdin.buffer.read(1)
+    stage(f'stdin:read {received!r}; shutdown:begin')
 """
     with subprocess.Popen(  # noqa: S603 - explicit owned controller with injected source roots.
         [sys.executable, "-I", "-c", script, *roots, str(descriptor), str(tmp_path / "runs")],
@@ -567,6 +656,7 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
             participant="participant",
         )
         if owner_state == "paused":
+            sys.stderr.write(f"{time.monotonic():.6f} parent SIGSTOP\n")
             controller.send_signal(signal.SIGSTOP)
         else:
             controller.terminate()
@@ -577,10 +667,15 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
                 run.check_wait(0)
             assert caught.value.reason == "accounting"
             assert run.snapshot().logical == 0
+            sys.stderr.write(
+                f"{time.monotonic():.6f} attached refusal: {caught.value.reason}; "
+                f"immediate refusals: {run.immediate_refusals()}\n"
+            )
         finally:
             if owner_state == "paused":
+                sys.stderr.write(f"{time.monotonic():.6f} parent SIGCONT\n")
                 controller.send_signal(signal.SIGCONT)
-            controller.communicate(b"x", timeout=5)
+            finish_controller(controller)
         assert controller.returncode != 0
     expected = "failed" if owner_state == "paused" else "incomplete"
     assert json.loads((run.directory / "summary.json").read_text())["state"] == expected
@@ -609,41 +704,80 @@ def test_new_supervision_operations_recheck_private_identity(tmp_path, operation
 
 def test_paused_real_observer_cannot_bypass_shutdown_budget(tmp_path, monkeypatch):
     owner = supervisor(tmp_path)
-    arrived, release, leaving, finished = (threading.Event() for _ in range(4))
+    arrived, release = threading.Event(), threading.Event()
+    observer = owner._observer
     original_pulse = owner._pulse
-    failures = []
+    original_join = observer.join
+    shutdown_budget = 0.05
+    join_timeouts = []
 
     def paused_pulse():
         original_pulse()
         arrived.set()
-        assert release.wait(3), "The caller did not release its owned observer"
+        release.wait()
 
-    def run():
-        try:
-            with owner:
-                assert arrived.wait(3), "The real observer did not reach its pulse"
-                leaving.set()
-        except (RequestPolicyError, BaseExceptionGroup) as error:
-            failures.append(error)
-        finally:
-            finished.set()
+    def expired_join(timeout=None):
+        # Model expiry with the real observer still parked; final publication can take any time.
+        join_timeouts.append(timeout)
+        original_join(timeout=0)
 
     monkeypatch.setattr(owner, "_pulse", paused_pulse)
-    monkeypatch.setattr("nci_sip_acceptance.request_supervision.JOIN_SECONDS", 0.05)
-    controller = threading.Thread(target=run)
-    controller.start()
+    monkeypatch.setattr(observer, "join", expired_join)
+    monkeypatch.setattr(request_supervision, "JOIN_SECONDS", shutdown_budget)
     try:
-        assert leaving.wait(3)
-        assert finished.wait(0.5), "Observer pause bypassed the bounded shutdown failure"
-        assert owner.run.snapshot().state != "open"
-        assert len(failures) == 1 and type(failures[0]) is RequestPolicyError
-        assert owner.snapshot()["state"] == "failed"
-        assert owner.snapshot()["observationComplete"] is True
+        with pytest.raises(RequestPolicyError) as refused, owner:
+            assert arrived.wait(10), "The real observer did not reach its pulse"
+        assert join_timeouts == [shutdown_budget]
+        assert type(refused.value) is RequestPolicyError and refused.value.reason == "accounting"
+        assert observer.is_alive() and not release.is_set()
+        assert owner.run.snapshot().state == "closed"
+        summary = json.loads((owner.run.directory / "summary.json").read_text())
+        assert summary["state"] == "failed" and summary["observationComplete"] is True
     finally:
         release.set()
-        controller.join(timeout=3)
-        owner._observer.join(timeout=3)
-        assert not controller.is_alive() and not owner._observer.is_alive()
+        if observer.ident is not None:
+            original_join(timeout=10)
+        assert not observer.is_alive()
+
+
+def test_interrupted_deadline_capture_still_joins_the_observer(tmp_path, monkeypatch):
+    owner = supervisor(tmp_path)
+    interrupt = KeyboardInterrupt("deadline lock interrupted")
+    lock = owner._deadline_lock
+    release = threading.Event()
+    observer = threading.Thread(target=release.wait)
+    join_timeouts = []
+    settled = []
+
+    class InterruptedAcquisition(ExitStack):
+        def __enter__(self):
+            # Fail before entering the lock; settlement can still acquire it.
+            monkeypatch.setattr(owner, "_deadline_lock", lock)
+            raise interrupt
+
+    def join(timeout=None):
+        join_timeouts.append(timeout)
+        release.set()
+        observer_join(timeout)
+
+    observer_join = observer.join
+    monkeypatch.setattr(owner, "_observer", observer)
+    monkeypatch.setattr(owner, "_deadline_lock", InterruptedAcquisition())
+    monkeypatch.setattr(observer, "join", join)
+    completion = SimpleNamespace(name="completion", finish=lambda _deadline: settled.append(True))
+    try:
+        with capture_outward_error() as captured, owner:
+            owner.register_completion(completion, participant="interrupted-join")
+        assert captured.error is interrupt
+        assert join_timeouts == [request_supervision.JOIN_SECONDS]
+        assert not observer.is_alive() and settled == [True]
+        summary = json.loads((owner.run.directory / "summary.json").read_text())
+        assert summary["state"] == "failed"
+        assert owner.pending_owners == ()
+    finally:
+        release.set()
+        if observer.ident is not None:
+            observer_join(timeout=5)
 
 
 def test_attached_participant_cannot_control_owner_observation(tmp_path):
@@ -884,13 +1018,23 @@ def test_initial_summary_must_be_incomplete_before_admission(tmp_path, state):
         owner.run.close()
 
 
-@pytest.mark.parametrize("enabled,heartbeat", [(2, 1.0), (0, 1.0)])
+@pytest.mark.parametrize(
+    "enabled,heartbeat",
+    [(2, 1.0), (0, 1.0), pytest.param(1.0, 1.0, id="real-discriminator")],
+)
 def test_matching_identity_cannot_hide_invalid_supervision(tmp_path, enabled, heartbeat):
     run = request_budget.ControlledRun.create(authorization(), tmp_path)
     # Independent wire-format expectation: authorization binding plus compact identity JSON.
     identity = json.dumps([run.descriptor.run_id, run.started, enabled], separators=(",", ":"))
     binding = hashlib.sha256(authorization()._binding() + identity.encode()).digest()
     with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as connection, connection:
+        if type(enabled) is float:
+            # Exercise the real storage shape: INTEGER affinity would normalize 1.0 to 1.
+            connection.executescript(
+                "DROP TABLE supervision;"
+                "CREATE TABLE supervision (enabled REAL, heartbeat REAL) STRICT;"
+                "INSERT INTO supervision VALUES (NULL, NULL);"
+            )
         connection.execute("UPDATE supervision SET enabled=?,heartbeat=?", (enabled, heartbeat))
         connection.execute("UPDATE run SET binding=?", (binding,))
     with pytest.raises(RequestPolicyError) as failure:
@@ -1072,21 +1216,10 @@ def test_new_terminal_lookup_errors_are_normalized(tmp_path, monkeypatch, error_
     assert actual_snapshot().state == "closed"
 
 
-def final_errors_after_refused_heartbeat(owner, monkeypatch):
-    locked = threading.Event()
-    pulsed = threading.Event()
-    heartbeat = owner.run.heartbeat
-
-    def observed():
-        # Pulse only a heartbeat run under the held lock; the bounded waits are hang protection.
-        held = locked.wait(10)
-        try:
-            heartbeat()
-        finally:
-            if held:
-                pulsed.set()
-
-    monkeypatch.setattr(owner.run, "heartbeat", observed)
+def final_errors_after_refused_write(owner, monkeypatch):
+    # Keep the real observer parked until stop, so the failing write owns the first reason.
+    wait_for_stop = owner._stop.wait
+    monkeypatch.setattr(owner._stop, "wait", lambda _interval: wait_for_stop())
     failure = None
     try:
         with (
@@ -1094,20 +1227,19 @@ def final_errors_after_refused_heartbeat(owner, monkeypatch):
             closing(sqlite3.connect(owner.run.directory / "ledger.sqlite")) as blocker,
             blocker,
         ):
-            try:
-                blocker.execute("BEGIN EXCLUSIVE")
-                locked.set()
-                assert pulsed.wait(10), "The observer never pulsed under the held lock"
-            finally:
-                locked.set()
+            blocker.execute("BEGIN IMMEDIATE")
+            with monkeypatch.context() as patch:
+                # The actual storage conflict proves the note; no elapsed wait is needed here.
+                patch.setattr(request_budget, "BUSY_SECONDS", 0.0)
+                owner.run.authorize_participant("busy-writer")
     except (RequestPolicyError, MemoryError, BaseExceptionGroup) as error:
         failure = error
     assert failure is not None
     return failure.exceptions if isinstance(failure, BaseExceptionGroup) else (failure,)
 
 
-def test_heartbeat_refusal_reaches_the_final_failure_note(tmp_path, monkeypatch):
-    errors = final_errors_after_refused_heartbeat(supervisor(tmp_path), monkeypatch)
+def test_busy_admission_reaches_the_final_failure_note(tmp_path, monkeypatch):
+    errors = final_errors_after_refused_write(supervisor(tmp_path), monkeypatch)
     notes = [note for error in errors for note in getattr(error, "__notes__", ())]
     prefix = "immediate ledger refusals: "
     refusals = [note for note in notes if note.startswith(prefix)]
@@ -1132,7 +1264,7 @@ def test_note_serialisation_failure_never_replaces_the_refusal(tmp_path, monkeyp
         return real_json.dumps(value, *args, **kwargs)
 
     monkeypatch.setattr(request_supervision, "json", SimpleNamespace(dumps=dumps))
-    errors = final_errors_after_refused_heartbeat(supervisor(tmp_path), monkeypatch)
+    errors = final_errors_after_refused_write(supervisor(tmp_path), monkeypatch)
     refusals = [error for error in errors if isinstance(error, RequestPolicyError)]
     assert [error.reason for error in refusals] == ["accounting"]
     assert not any(isinstance(error, MemoryError) for error in errors)
@@ -1150,7 +1282,7 @@ def test_unreadable_refusal_ledger_never_replaces_the_refusal_and_is_reported(
         raise MemoryError("snapshot copy")
 
     monkeypatch.setattr(owner.run, "immediate_refusals", unreadable)
-    errors = final_errors_after_refused_heartbeat(owner, monkeypatch)
+    errors = final_errors_after_refused_write(owner, monkeypatch)
     refusals = [error for error in errors if isinstance(error, RequestPolicyError)]
     assert [error.reason for error in refusals] == ["accounting"]
     notes = [note for error in refusals for note in error.__notes__]
@@ -1187,7 +1319,7 @@ def test_failing_note_sink_never_replaces_the_refusal(tmp_path, monkeypatch, sna
         add_note(self, note)
 
     monkeypatch.setattr(RequestPolicyError, "add_note", sink)
-    errors = final_errors_after_refused_heartbeat(owner, monkeypatch)
+    errors = final_errors_after_refused_write(owner, monkeypatch)
     assert [type(error) for error in errors] == [RequestPolicyError]
     assert errors[0].reason == "accounting"
 
@@ -1199,7 +1331,7 @@ def test_dropped_only_loss_reaches_the_final_failure_note(tmp_path, monkeypatch)
 
     owner = supervisor(tmp_path)
     monkeypatch.setattr(owner.run, "_refusals", FullList())
-    errors = final_errors_after_refused_heartbeat(owner, monkeypatch)
+    errors = final_errors_after_refused_write(owner, monkeypatch)
     notes = [note for error in errors for note in getattr(error, "__notes__", ())]
     assert "immediate ledger refusals: [] dropped=1" in notes
 

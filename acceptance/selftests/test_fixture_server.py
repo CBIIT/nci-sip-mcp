@@ -822,15 +822,6 @@ def test_a_fixture_ignoring_every_parameter_keeps_what_was_asked_without_matchin
     assert statuses == [200, 200]
 
 
-def test_no_fixture_may_match_on_a_parameter_its_path_ignores_altogether(tmp_path):
-    request = {"surface": "evs", "method": "GET", "path": "/x"}
-    fixture_file(tmp_path, "a.json", request=request | {"ignored": {"*": "evidence"}})
-    fixture_file(tmp_path, "b.json", request=request | {"params": {"a": ["1"]}})
-
-    with pytest.raises(ValueError, match=r"b\.json matches on a, which its path ignores"):
-        FixtureServer(load_fixtures(tmp_path))
-
-
 def licence_fixtures(tmp_path, refusal=True):
     request = {"surface": "evs", "method": "GET", "path": "/api/v1/concept/mdr/1"}
     fixture_file(

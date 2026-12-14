@@ -9,8 +9,6 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
-from test_pre_commit_config import hooks
-
 ROOT = Path(__file__).resolve().parents[1]
 IGNORES = [
     (
@@ -28,23 +26,6 @@ IGNORES = [
 
 
 class ActionlintContractTest(unittest.TestCase):
-    def test_hook_scans_all_workflows_from_the_locked_pdm_environment(self):
-        actual = [hook for hook in hooks() if hook["id"] == "actionlint"]
-        self.assertEqual(
-            actual,
-            [
-                {
-                    "id": "actionlint",
-                    "name": "actionlint",
-                    "entry": "pdm run actionlint",
-                    "language": "system",
-                    "files": r"^\.github/(workflows/.*\.ya?ml|actionlint\.yaml)$",
-                    "pass_filenames": False,
-                    "stages": ["pre-commit"],
-                }
-            ],
-        )
-
     def test_only_exact_self_repository_diagnostics_are_ignored(self):
         path = ROOT / ".github/actionlint.yaml"
         self.assertTrue(path.is_file(), "The narrow actionlint configuration must exist")

@@ -90,7 +90,7 @@ class NativeRun:
         self.listener: DeniedSurfaces | None = None
         self.session: pytest.Session | None = None
         self.errors: list[BaseException] = []
-        self.entered = self.done = self.ready = self.report_failed = False
+        self.done = self.ready = self.report_failed = False
         config.add_cleanup(self.fallback)
         self.environment = _selection(config, target)
         directory = config.getoption("controlled_run_dir")
@@ -124,9 +124,8 @@ class NativeRun:
             raise ValueError(REFUSAL)
         policy = compile_policy(self.environment)
         owner = SupervisedRun.create(policy.authorization, self.directory)
-        self.controller = owner
         owner.__enter__()
-        self.entered = True
+        self.controller = owner
         owner.register_completion(self, participant="native-refusal")
         self.listener = DeniedSurfaces()
         denied_url = self.listener.__enter__()
@@ -151,12 +150,12 @@ class NativeRun:
             self.listener.finish(deadline)
 
     def before_teardown(self) -> None:
-        if self.entered and self.controller is not None:
+        if self.controller is not None:
             self.errors.extend(self.controller._collect([self.controller._close_admission]))
 
     def _finish_controller(self, errors: list[BaseException]) -> list[BaseException]:
         owner = self.controller
-        if owner is None or not self.entered:
+        if owner is None:
             return errors
         initiating = BaseExceptionGroup("Native lifecycle failed.", errors) if errors else None
         failures = owner._collect(

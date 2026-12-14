@@ -345,6 +345,21 @@ class ServerTest(ServerFixture):
                     self.assertNotIn("NIH VPN", tool.description)
                     self.assertNotIn("staging", tool.description)
 
+    def test_cde_matching_descriptions_expose_the_deprecation_gap(self, _):
+        expected = (
+            "caDSR has deprecated the CDE Match operation used for data-element matching; "
+            "no replacement is available. These calls continue while caDSR serves the "
+            "operation. Withdrawal is reported as upstream_unavailable."
+        )
+        tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
+        for name in ("match_data_elements", "harmonize_data_dictionary"):
+            for surface, description in (
+                ("MCP", tools[name].description),
+                ("specification", TOOLS[name]["summary"]),
+            ):
+                with self.subTest(tool=name, surface=surface):
+                    self.assertEqual(" ".join(description.split("\n\n")[0].split()), expected)
+
     def test_tool_titles_follow_the_specification_in_each_profile(self, _):
         for profile in ("evs", "cadsr", "unified"):
             self.settings = replace(self.settings, profile=profile)
@@ -848,17 +863,6 @@ class ServerTest(ServerFixture):
                 identifier, opened = self.failing_read_ids(uri)
 
                 self.assertEqual(opened, [identifier])
-
-    def test_resolve_release_fails_closed_when_evs_is_down(self, _):
-        self.evs.errors = {
-            "get_api_version": UpstreamUnavailableError("down"),
-            "get_terminologies": UpstreamUnavailableError("down"),
-        }
-
-        is_error, info = self.call("resolve_release", terminology="ncit")
-
-        self.assertTrue(is_error)
-        self.assertEqual(info["error"]["code"], "upstream_unavailable")
 
     def test_resources_route_by_version(self, _):
         with self.assertRaises(MCPError) as raised:

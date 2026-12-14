@@ -17,6 +17,44 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ImageWorkflowTest(unittest.TestCase):
+    def test_server_scan_exports_a_clean_verdict_that_main_ci_records_for_release(self):
+        action = yaml.safe_load((ROOT / ".github/actions/image/action.yml").read_text())
+        self.assertEqual(
+            action["outputs"].get("advisories"),
+            {
+                "description": "Validated High/Critical verdict (none or found)",
+                "value": "${{ steps.scan.outputs.advisories }}",
+            },
+        )
+        self.assertEqual(
+            [step for step in action["runs"]["steps"] if step.get("id") == "scan"],
+            [
+                {
+                    "name": "Enforce zero High and Critical",
+                    "id": "scan",
+                    "shell": "bash",
+                    "env": {"ENFORCE": "${{ inputs.enforce }}"},
+                    "run": "pdm run python scripts/image_scan.py tmp/image/scan.json "
+                    '--enforce "$ENFORCE" --output-advisories',
+                }
+            ],
+        )
+        ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        self.assertEqual(
+            [
+                step
+                for step in ci["jobs"]["image"]["steps"]
+                if step.get("name") == "Record clean server image scan for Release"
+            ],
+            [
+                {
+                    "name": "Record clean server image scan for Release",
+                    "if": "steps.server-image.outputs.advisories == 'none'",
+                    "run": 'echo "The server image scan is clean."',
+                }
+            ],
+        )
+
     def test_scanner_consumers_keep_exact_commands_and_read_one_full_image_pin(self):
         pin = (ROOT / "container/trivy-image.txt").read_text()
         self.assertIsNotNone(re.fullmatch(r"docker\.io/aquasec/trivy@sha256:[a-f0-9]{64}\n", pin))
@@ -55,10 +93,7 @@ class ImageWorkflowTest(unittest.TestCase):
             [
                 {
                     "name": "Scan every companion and retain SBOMs",
-                    "env": {
-                        "ENFORCE": "${{ github.event_name != 'pull_request' || "
-                        "needs.changes.outputs.dependencies != 'false' }}"
-                    },
+                    "env": {"ENFORCE": "${{ needs.changes.outputs.dependencies != 'false' }}"},
                     "run": "mkdir -p tmp/companion-security\n"
                     'trivy="$(cat container/trivy-image.txt)"\n'
                     "for image in docs admin; do\n"
@@ -122,8 +157,8 @@ class ImageWorkflowTest(unittest.TestCase):
             step["env"],
             {
                 "EVENT_NAME": "${{ github.event_name }}",
-                "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
-                "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+                "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.before }}",
+                "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
             },
         )
         self.assertEqual(jobs["image"]["needs"], ["changes"])
@@ -305,14 +340,30 @@ class ImageSelectionTest(unittest.TestCase):
         self.git("commit", "-m", "test: remove runtime")
         self.assert_selection(base, self.git("rev-parse", "HEAD"), "true", "true")
 
-    def test_empty_or_unavailable_diff_and_main_select_both(self):
+    def test_push_and_schedule_classify_the_producing_range_and_still_build_both_images(self):
         base = self.git("rev-parse", "HEAD")
+        changed = self.commit("container/Admin.Dockerfile")
+        head = self.commit("tests/test_only.py")
+        for event, start, end, dependencies in (
+            ("push", base, head, "true"),
+            ("push", changed, head, "false"),
+            ("schedule", "", changed, "true"),
+            ("schedule", "", head, "false"),
+            ("workflow_dispatch", "", head, "true"),
+        ):
+            with self.subTest(event=event, start=start, end=end):
+                self.assert_selection(start, end, "true", "true", event, dependencies=dependencies)
+
+    def test_empty_or_unavailable_diff_keeps_checks_visible_and_fails_closed(self):
+        root = self.git("rev-parse", "HEAD")
         head = self.commit("tests/test_only.py")
         for event, start, end, dependencies, code in (
             ("pull_request", head, head, "false", 0),
             ("pull_request", "0" * 40, head, "true", 1),
-            ("pull_request", base, "0" * 40, "true", 1),
-            ("push", base, head, "true", 0),
+            ("pull_request", root, "0" * 40, "true", 1),
+            ("push", "0" * 40, head, "true", 1),
+            ("schedule", "", root, "true", 1),
+            ("schedule", "", "HEAD", "true", 1),
         ):
             with self.subTest(event=event, base=start, head=end):
                 self.assert_selection(

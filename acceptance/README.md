@@ -47,7 +47,8 @@ Local live acceptance requires `NCI_SIP_ACCEPTANCE_ENVIRONMENT=evs-only`, select
 `fixtures/environments.yaml` policy. Historical manifest origins grant no permission. Only EVS
 REST/FHIR are enabled; caDSR (including anonymous/FTP/contracts), SSIS and SPARQL stay blocked.
 A caDSR-enabled map needs #480's reviewed bounded reader and separate access approval. These
-settings grant no upstream access and do not enable the disabled live workflow.
+local settings grant no upstream access. See [the live workflow](#the-live-workflow) for the
+separate hosted schedule.
 
 Managed live execution requires the furnished `.venv`, isolated CLI and unified profile, with
 no proxy and no followed upstream redirects. Its launcher reuses the server's 3xx refusal.
@@ -102,9 +103,11 @@ The weekly **Acceptance (live)** configuration now selects existing EVS/protocol
 Its prepared fixture step selects the same files so the reports can be compared; PR CI retains
 the full fixture ratchet.
 caDSR, cross-domain and workflow test files are not selected; their fixture verdicts are not live
-evidence. Protocol resource cases for a held surface remain selected but report skipped,
-with the caDSR credential verification gap (#383) in the reason. The selected environment's
-origin controls the hold, so lifting it restores those cases automatically. The mixed content
+evidence. Protocol resource cases for a held surface remain selected and report skipped under
+the selected environment's live policy. The caDSR credential is staging-only: over the NIH VPN
+on 10 December 2026, MCP CDE Match and a direct v1 context-names GET succeeded
+([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). That spot check
+did not change the environment's origin controls. The mixed content
 gate calls every permitted surface; the current environment permits EVS and holds caDSR.
 Resource checks use the current live content pin, while fixture checks retain their recorded pin.
 The combined report counts live outcomes separately, and the live log lists skip reasons.
@@ -148,8 +151,12 @@ After ledger creation, read and write connections configure SQLite's lock wait t
 smaller of 2 seconds and the time left on the participant's run clock at connection open
 (zero if expired). A first attachment opens with its provisional start time, then verifies
 and adopts the shared start time before checking admission. The SQLite busy timeout is not
-a transaction or wall-clock deadline. If SQLite still reports a lock error, the ledger fails
-closed. A refusal latches the `failed` marker holding exactly its reason;
+a transaction or wall-clock deadline. SQLite lock errors fail closed except when the
+controller's heartbeat gets `SQLITE_BUSY`. That heartbeat is a missed pulse: it does not
+refresh the timestamp or mark a still-fresh ledger failed. A missed pulse past the freshness
+window fails closed, including when the writer is still unavailable. A latched failure stops
+the observer even on BUSY; a failure-marker read error is an accounting refusal. A refusal
+latches the `failed` marker holding exactly its reason;
 a sibling `failed.detail` records a closed
 category (`sqlite` or `other`) and, for SQLite, a validated error code and name. It is never read
 on a fail-closed path, and the supervisor's final failure prints it as a note.
@@ -517,11 +524,11 @@ classification was changed to hide that failure.
 All 991 fixture outcomes remain passing. The stored scheduled-main observation stays separate: its
 19 October **46 / 0 / 920** counts describe an older collection.
 
-`Acceptance (live)` (`.github/workflows/acceptance-live.yml`) remains disabled. Its retained
-schedule/dispatch configuration and credential forwarding are not a current execution plan.
-A reviewed workflow transition and the #480 prerequisites are required before enabling any
-live run. Offline fixture verification and stored historical live evidence remain separate;
-no scheduled refresh or automatic wake-up is implied.
+[`Acceptance (live)`](../.github/workflows/acceptance-live.yml) runs every Monday at 06:41 UTC
+and supports manual dispatch. The live acceptance step runs the selected EVS and protocol cases
+serially in `evs-only`, without index preparation or a caDSR credential. caDSR remains held by
+policy. Anonymous Shared SI query contracts run in a separate step. Offline fixture verification
+and stored historical live evidence remain separate from the current live run.
 
 ### Functional-status evidence (local rendering)
 
@@ -577,11 +584,24 @@ request log, and `stories.py` renders the domain-readable story of every test fr
 `fixtures/` holds the fixtures ([fixtures/README.md](fixtures/README.md)), `tests/` the suite,
 `selftests/` the tests of the harness itself.
 
+The remote self-tests retain their compliant HTTP listener and no-hook fixture listener in
+the parent fixture. A private local control socket gives the parent each restart's settings;
+it reaps the old child and passes the retained HTTP descriptor to the replacement. Fixture
+children inherit only their fixture descriptor. Final cleanup reaps children and closes the
+parent listeners; no PID discovery, released port reservation or sleep polling is involved.
+
 The endpoint-negative self-tests use `selftests/conftest.py`'s `unreachable_port`: bind without
 listening → run the check while the socket remains open → close on success or failure.
 No-fresh-traffic probes reserve the stub's upstream target and use a separate real fixture
 listener. Endpoint diagnostics accompany failures. Tests that start a listener at a selected
 port keep their existing allocation path.
+
+If the shared logical-request ceiling self-test times out at its first-round barrier, the
+pytest traceback records each actor's exit status and marker presence before cleanup. It also
+records the cleanup exit status, any recognized stdout refusal or stderr exception class,
+and stamped actor milestones. Compare the milestone timestamps with the timeout's monotonic
+timestamp to distinguish progress before the timeout from progress during cleanup.
+The notes do not include raw child streams.
 
 The suite's version is the repository's nearest `vX.Y.Z` tag, derived at install time as the server's
 is; the fixture set is versioned apart, by its pinned release and recording dates.
@@ -627,9 +647,9 @@ The adapter receives the normal fixture upstream environment plus
 keeps that socket open, and derives its authentication audience from the actual port. It
 publishes only that numeric port at the endpoint-file path, inside the harness-owned temporary
 directory: write a mode-0600 temporary file, then rename it atomically before serving. The
-harness reads once and accepts only one to five ASCII digits representing 1–65535, with no
-whitespace or URL. It constructs `http://127.0.0.1:<port>` itself and rejects invalid or
-non-private publications before sending a request. Startup or publication refusal must happen
+harness reads once from an owner-only regular file and accepts only one to five ASCII digits
+representing 1–65535, with no whitespace or URL. It constructs `http://127.0.0.1:<port>` itself
+and rejects invalid publications before sending a request. Startup or publication refusal must happen
 before the adapter serves any request.
 
 The authority JSON file contains generated `tokens` keyed by fixture
@@ -642,3 +662,11 @@ header, and calls to `/mcp` that return content or discovery (X-27) carry `Cache
 request whose `Host` is not the adapter's own is answered 421 (X-28). The harness owns and reaps the
 process; test tokens are never production credentials and must not appear in logs. This is a
 test-adapter contract, not a proposed production policy format or identity-provider choice.
+
+If secured fixture setup fails while waiting for `/health`, the error includes a startup note:
+the assigned port, monotonic timestamps, first and last probe observations, and the child exit
+status before teardown, deadline expiry, or a probe transport error. Only connection errors
+are retried; other transport exceptions retain their original type. The furnished adapter also
+records completed startup stages and the operating-system error number when its bind fails. The note
+does not copy the child log, command line or authority contents. A custom adapter need not emit
+the furnished adapter's stage records.

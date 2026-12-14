@@ -226,7 +226,14 @@ class CaDSRClient:
     def __init__(self, settings: Settings, *, user_agent: str) -> None:
         credential = settings.cadsr_credential
         headers = (
-            {"Authorization": "Basic " + base64.b64encode(credential.encode()).decode()}
+            {
+                # HTTP field names are case-insensitive; urllib.request.Request normalizes
+                # the name and no caller reads the original spelling. Recheck if the transport
+                # or header handling changes, or if the co-located kills in #906's frozen
+                # verdict (artifact 16579660200) no longer cover the generated mutations.
+                "Authorization": "Basic "  # pragma: no mutate
+                + base64.b64encode(credential.encode()).decode()
+            }
             if credential
             else {}
         )

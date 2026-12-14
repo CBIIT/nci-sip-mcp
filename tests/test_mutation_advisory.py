@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 import unittest
 from contextlib import chdir, redirect_stdout
 from io import StringIO
@@ -26,6 +27,99 @@ from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
+STATS_CHILD_FIXTURE = """\
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from {module} import value
+
+
+def test_value():
+    if os.environ.get("MUTANT_UNDER_TEST") == "stats":
+        receipt = Path(os.environ["GITHUB_STEP_SUMMARY"]).with_suffix(".stats-child")
+        subprocess.run(
+            [sys.executable, "-I", "-c",
+             "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+             "import {module} as demo; "
+             "assert Path(demo.__file__).resolve() == Path(sys.argv[1]) / '{module}.py'; "
+             "assert demo.value() is False; Path(sys.argv[2]).write_text('{module}')",
+             str(Path.cwd().resolve() / "src"), str(receipt)],
+            check=True,
+        )
+    assert value() is False
+"""
+
+
+def expected_deselections():
+    recheck = "Re-run the full self-test enumeration without -x after any Mutmut version change."
+    furnished = "Stock Mutmut trampolines fail furnished-child source attestation."
+    attribution = "Stock Mutmut changes the frame names used for diagnostic attribution."
+    monitoring = "Stock Mutmut trampolines cannot emit the source-line monitoring events."
+    groups = (
+        (
+            furnished,
+            "test_native_controlled.py",
+            (
+                "test_native_serial_node_shares_controller_release_and_budget[None]",
+                "test_native_serial_node_shares_controller_release_and_budget[3]",
+                "test_native_publication_failure_keeps_an_incomplete_or_prior_report[final]",
+                "test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed",
+                "test_native_ordinary_case_failure_is_a_completed_inspectable_run",
+                "test_sessionfinish_failure_preserves_failed_report_after_passing_native_item",
+                "test_native_handoff_refuses_before_operational_imports[furnished]",
+            ),
+        ),
+        (
+            attribution,
+            "test_recorder_evidence.py",
+            ("test_recorder_junit_distinguishes_refusals_without_private_data",),
+        ),
+        (
+            attribution,
+            "test_request_budget.py",
+            ("test_reader_refused_at_its_first_read_records_the_identity_stage",),
+        ),
+        (
+            attribution,
+            "test_request_failure_capture.py",
+            (
+                "test_stale_refusal_persists_its_origin_and_keeps_admission_closed",
+                "test_busy_refusal_names_the_observed_transaction_holder",
+                "test_null_counter_reports_the_explicit_storage_refusal",
+                "test_missing_lease_reports_the_explicit_storage_refusal",
+                "test_null_heartbeat_reports_the_explicit_storage_refusal",
+                "test_origin_keeps_a_caught_helper_location_without_self",
+                "test_observer_failure_keeps_its_supervision_origin",
+                "test_unreadable_clock_keeps_its_caught_origin",
+            ),
+        ),
+        (
+            monitoring,
+            "test_request_supervision.py",
+            (
+                "test_competing_local_failure_keeps_first_completed_latch",
+                "test_competing_failure_writes_the_detail_of_the_first_latched_cause",
+            ),
+        ),
+        (
+            attribution,
+            "test_request_transport_bodies.py",
+            (
+                (
+                    "test_expected_cleanup_preserves_policy_reason_and_retirement"
+                    "[release-64-accounting-None-1-None]"
+                ),
+            ),
+        ),
+    )
+    return {
+        f"selftests/{file}::{name}": f"{reason} {recheck}"
+        for reason, file, names in groups
+        for name in names
+    }
+
 
 class AdvisoryWorkflowTest(unittest.TestCase):
     def test_advisory_has_its_own_read_only_workflow_and_visible_artifacts(self):
@@ -37,7 +131,6 @@ class AdvisoryWorkflowTest(unittest.TestCase):
             {
                 "pull_request": None,
                 "push": {"branches": ["main"]},
-                "schedule": [{"cron": "41 7 * * 1"}],
                 "workflow_dispatch": {
                     "inputs": {
                         "base_sha": {
@@ -248,25 +341,23 @@ class AdvisoryCommandTest(unittest.TestCase):
         git(self.root, "-c", "commit.gpgsign=false", "commit", "-qm", "commit fixture")
         return git(self.root, "rev-parse", "HEAD")
 
+    @staticmethod
+    def advisory_arguments(domain, base, head, evidence):
+        return ["--base", base, "--head", head, "--domain", domain, "--evidence", str(evidence)]
+
     def advisory(self, domain, base, head, evidence):
         return subprocess.run(  # noqa: S603 - fixed in-repository test command and generated fixture refs
             [
                 sys.executable,
                 "-m",
                 "scripts.validation.mutation_advisory",
-                "--base",
-                base,
-                "--head",
-                head,
-                "--domain",
-                domain,
-                "--evidence",
-                str(evidence),
+                *self.advisory_arguments(domain, base, head, evidence),
             ],
             cwd=self.root,
             env=os.environ
             | {
                 "PYTHONPATH": str(ROOT),
+                "GITHUB_STEP_SUMMARY": str(evidence.with_suffix(".md")),
                 # Exercise a canonical scratch path even on macOS, where the system
                 # temporary directory is normally reached through a symlink.
                 "TMPDIR": str(self.root.resolve().parent),
@@ -277,6 +368,19 @@ class AdvisoryCommandTest(unittest.TestCase):
             check=False,
         )
 
+    def invoke_with_fixture(self, base, head, evidence):
+        step_summary = evidence.with_suffix(".md")
+        argv = ["mutation_advisory", *self.advisory_arguments("unit", base, head, evidence)]
+        with (
+            chdir(self.root),
+            patch.object(sys, "argv", argv),
+            patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(step_summary)),
+            patch("scripts.validation.mutation_advisory.exit_on_sigterm"),
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            exit_code = main()
+        return exit_code, stdout.getvalue(), step_summary
+
     def test_documentation_change_reports_no_scope_without_running_mutmut(self):
         base = self.commit()
         self.write("README.md", "An adapter\n")
@@ -284,6 +388,12 @@ class AdvisoryCommandTest(unittest.TestCase):
         evidence = self.root / "advisory"
         result = self.advisory("unit", base, head, evidence)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::warning::Mutation advisory (unit): NO_SCOPE", result.stdout.splitlines())
+        self.assertEqual(
+            evidence.with_suffix(".md").read_text(),
+            "## Mutation advisory (unit): NO_SCOPE\n\n"
+            "See the retained advisory artifact for scope, stock results and raw exits.\n",
+        )
         report = json.loads((evidence / "summary.json").read_text())
         self.assertEqual(
             (report["base"], report["head"], report["status"], report["targets"]),
@@ -297,45 +407,38 @@ class AdvisoryCommandTest(unittest.TestCase):
         self.write("src/demo.py", "def value():\n    return False\n")
         head = self.commit()
         partial = b'{"exit_code_by_key":'
-        for error, status, details in (
+        for error, status, details, expected_exit in (
             (
                 FileNotFoundError("mutmut executable missing"),
                 "RUNNER_FAILED",
                 "Reason: mutmut executable missing",
+                1,
             ),
-            (KeyboardInterrupt(), "INCOMPLETE", "Reason: interrupted\n\nIncomplete evidence: True"),
+            (
+                KeyboardInterrupt(),
+                "INCOMPLETE",
+                "Reason: interrupted\n\nIncomplete evidence: True",
+                0,
+            ),
         ):
             with self.subTest(status=status):
                 evidence = self.root / status
-                step_summary = self.root / f"{status}.md"
-                argv = [
-                    "mutation_advisory",
-                    "--base",
-                    base,
-                    "--head",
-                    head,
-                    "--domain",
-                    "unit",
-                    "--evidence",
-                    str(evidence),
-                ]
 
                 def stock(_mutmut, project, _env, _log, *_args, error=error):
                     if isinstance(error, KeyboardInterrupt):
-                        (project.parent / "mutants/src/demo.py.meta").write_bytes(partial)
+                        config = tomllib.loads((project / "pyproject.toml").read_text())
+                        mirror = project / config["tool"]["mutmut"]["mutants_dir"]
+                        (mirror / "src/demo.py.meta").write_bytes(partial)
                     raise error
 
-                with (
-                    chdir(self.root),
-                    patch.object(sys, "argv", argv),
-                    patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(step_summary)),
-                    patch("scripts.validation.mutation_advisory.exit_on_sigterm"),
-                    patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock),
-                    redirect_stdout(StringIO()) as stdout,
-                ):
-                    self.assertEqual(main(), 1)
+                with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+                    exit_code, stdout, step_summary = self.invoke_with_fixture(base, head, evidence)
+                self.assertEqual(exit_code, expected_exit)
                 summary = f"Mutation advisory (unit): {status}\n\n{details}"
-                self.assertEqual(stdout.getvalue().strip(), summary)
+                expected_stdout = [summary]
+                if expected_exit == 0:
+                    expected_stdout.append(f"::warning::Mutation advisory (unit): {status}")
+                self.assertEqual(stdout.strip(), "\n".join(expected_stdout))
                 self.assertEqual(
                     step_summary.read_text(),
                     f"## {summary}\n\nSee the retained advisory artifact for scope, stock results and raw exits.\n",
@@ -343,16 +446,71 @@ class AdvisoryCommandTest(unittest.TestCase):
                 if isinstance(error, KeyboardInterrupt):
                     self.assertEqual((evidence / "raw/src/demo.py.meta").read_bytes(), partial)
 
+    def test_completed_and_failed_stock_observations_are_warning_only(self):
+        self.write("src/demo.py", "def value():\n    return True\n")
+        base = self.commit()
+        self.write("src/demo.py", "def value():\n    return False\n")
+        head = self.commit()
+        for status, incomplete, counts in (
+            ("COMPLETE", False, {"survived": 1}),
+            ("BASELINE_FAILED", True, {"not checked": 1}),
+            ("RUNNER_FAILED", True, {"not checked": 1}),
+        ):
+            with self.subTest(status=status):
+                evidence = self.root / status
+                collection = {
+                    "status": status,
+                    "incomplete": incomplete,
+                    "stock_counts": counts,
+                    "timeouts": {},
+                    "pytest_internal_errors": [],
+                }
+                with patch("scripts.validation.mutation_advisory.collect", return_value=collection):
+                    exit_code, stdout, step_summary = self.invoke_with_fixture(base, head, evidence)
+                self.assertEqual(exit_code, 0)
+                self.assertIn(f"::warning::Mutation advisory (unit): {status}", stdout.splitlines())
+                self.assertEqual(
+                    step_summary.read_text(),
+                    f"## Mutation advisory (unit): {status}\n\n"
+                    f"Incomplete evidence: {incomplete}\n\nCommand timeouts (seconds): {{}}\n\n"
+                    f"Pytest internal error keys: []\n\nStock outcome counts: {counts}\n\n"
+                    "See the retained advisory artifact for scope, stock results and raw exits.\n",
+                )
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual((report["status"], report["stock_counts"]), (status, counts))
+
+    def test_cannot_succeed_without_a_recognized_written_report(self):
+        head = self.commit()
+        for case, content in (
+            ("missing", None),
+            ("unparsable", '{"status":'),
+            ("unknown-status", '{"status":"UNRECOGNIZED"}'),
+        ):
+            with self.subTest(case=case):
+                evidence = self.root / case
+
+                def write_report(path, _report, content=content):
+                    if content is not None:
+                        path.write_text(content)
+
+                with patch(
+                    "scripts.validation.mutation_advisory.write_json", side_effect=write_report
+                ):
+                    exit_code, stdout, step_summary = self.invoke_with_fixture(head, head, evidence)
+                self.assertEqual(exit_code, 1)
+                self.assertEqual(stdout, "")
+                self.assertFalse(step_summary.exists())
+
     def test_stock_runs_touched_functions_with_their_own_suite(self):
         for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
             self.write(name, "def value():\n    return True\n\ndef other():\n    return True\n")
         self.write(
             "tests/test_demo.py",
-            "from core_demo import value\ndef test_value():\n    assert value() is False\n",
+            STATS_CHILD_FIXTURE.format(module="core_demo"),
         )
         self.write(
             "acceptance/selftests/test_demo.py",
-            "from acceptance_demo import value\ndef test_value():\n    assert value() is False\n",
+            STATS_CHILD_FIXTURE.format(module="acceptance_demo"),
         )
         base = self.commit()
         for name in ("src/core_demo.py", "acceptance/src/acceptance_demo.py"):
@@ -366,7 +524,8 @@ class AdvisoryCommandTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}\n{log}")
                 report = json.loads((evidence / "summary.json").read_text())
                 self.assertEqual(report["targets"], {f"src/{module}.py": ["value"]})
-                self.assertEqual(report["status"], "COMPLETE")
+                self.assertEqual(report["status"], "COMPLETE", log)
+                self.assertEqual(evidence.with_suffix(".stats-child").read_text(), module)
                 self.assertEqual(report["stock_counts"], {"killed": 1})
                 self.assertEqual(
                     {line.strip() for line in (evidence / "results.txt").read_text().splitlines()},
@@ -375,3 +534,69 @@ class AdvisoryCommandTest(unittest.TestCase):
                         f"{module}.x_other__mutmut_1: not checked",
                     },
                 )
+
+    def test_selftest_advisory_deselects_only_exact_nodes_and_reports_uncollected_ids(self):
+        module = "acceptance/src/acceptance_demo.py"
+        self.write(module, "def value():\n    return True\n")
+        base = self.commit()
+        self.write(module, "def value():\n    return False\n")
+        file = "selftests/test_native_controlled.py"
+        name = "test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed"
+        self.write(
+            f"acceptance/{file}",
+            "from acceptance_demo import value\n\n"
+            f"def {name}():\n    assert False, 'incompatible exact node ran'\n\n"
+            f"def {name}_neighbor():\n    assert value() is False\n",
+        )
+        head = self.commit()
+        evidence = self.root / "selftest"
+        result = self.advisory("selftest", base, head, evidence)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "COMPLETE")
+        self.assertEqual(report["stock_counts"], {"killed": 1})
+        expected = expected_deselections()
+        uncollected = sorted(expected.keys() - {f"{file}::{name}"})
+        self.assertEqual(report["selftest_deselection_reasons"], expected)
+        self.assertEqual(report["uncollected_selftest_deselections"], uncollected)
+        summary = evidence.with_suffix(".md").read_text().splitlines()
+        start = summary.index("Configured self-test deselections:")
+        end = summary.index(
+            "See the retained advisory artifact for scope, stock results and raw exits."
+        )
+        self.assertEqual(
+            summary[start:end],
+            ["Configured self-test deselections:", ""]
+            + [f"- `{node}`: {reason}" for node, reason in sorted(expected.items())]
+            + ["", "Uncollected self-test deselection IDs:", ""]
+            + [f"- `{node}`" for node in uncollected]
+            + [""],
+        )
+
+    def test_selftest_advisory_does_not_report_missing_ids_after_a_collection_error(self):
+        module = "acceptance/src/acceptance_demo.py"
+        self.write(module, "def value():\n    return True\n")
+        base = self.commit()
+        self.write(module, "def value():\n    return False\n")
+        self.write(
+            "acceptance/selftests/test_broken.py", 'raise RuntimeError("owned collection error")\n'
+        )
+        head = self.commit()
+        evidence = self.root / "selftest"
+        result = self.advisory("selftest", base, head, evidence)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "BASELINE_FAILED")
+        self.assertIsNone(report["uncollected_selftest_deselections"])
+        summary = evidence.with_suffix(".md").read_text().splitlines()
+        start = summary.index("Uncollected self-test deselection IDs:")
+        self.assertEqual(
+            summary[start:],
+            [
+                "Uncollected self-test deselection IDs:",
+                "",
+                "Unavailable: full self-test collection did not complete.",
+                "",
+                "See the retained advisory artifact for scope, stock results and raw exits.",
+            ],
+        )

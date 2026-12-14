@@ -18,6 +18,23 @@ from test_portal_store import run_bundle
 
 
 class PortalJobsTest(unittest.TestCase):
+    def test_linked_workspace_is_refused_without_writing_to_its_target(self):
+        target = self.root / "other-workspace"
+        target.mkdir()
+        sentinel = target / "keep.txt"
+        sentinel.write_bytes(b"not owned by this controller")
+        linked = self.root / "linked.jobs"
+        linked.symlink_to(target, target_is_directory=True)
+
+        with (
+            self.assertRaisesRegex(ValueError, "^Job workspace cannot be a symlink$"),
+            closing(JobController(linked, execute=self.execute, commit=lambda: "a" * 40)),
+        ):
+            pass
+
+        self.assertEqual(list(target.iterdir()), [sentinel])
+        self.assertEqual(sentinel.read_bytes(), b"not owned by this controller")
+
     def test_contradictory_execution_records_are_preserved_and_never_replayed(self):
         controller = self.controller()
         self.release.set()
@@ -179,6 +196,33 @@ class PortalJobsTest(unittest.TestCase):
                 self.assertEqual(path.read_text(), raw)
                 self.assertEqual(self.observed, observed)
 
+    def test_startup_refuses_truncated_job_state_without_rewriting_or_dispatching(self):
+        run_id = "1" * 32
+        self.release.set()
+        with closing(self.controller()) as controller:
+            controller.submit(run_id, "benchmark-http-fixture")
+            self.assertTrue(self.started.wait(5), "Control job was not dispatched")
+        # Controller close joins the worker, which saves the terminal outcome before exiting.
+
+        path = self.root / "jobs.json"
+        original = path.read_bytes()
+        truncated = original.rstrip()[:-1]
+        path.write_bytes(truncated)
+        with (
+            self.assertRaisesRegex(
+                OSError, "^Local job state is unavailable; preserve it for inspection$"
+            ),
+            closing(self.controller()),
+        ):
+            pass
+        self.assertEqual(path.read_bytes(), truncated)
+        self.assertEqual(self.observed, [run_id])
+
+        path.write_bytes(original)
+        with closing(self.controller()) as repaired:
+            self.assertEqual(repaired.get(run_id)["state"], "completed")
+        self.assertEqual(self.observed, [run_id])
+
     def test_background_storage_failure_is_unavailable_and_starts_no_worker(self):
         controller = self.controller()
         write = portal_jobs.write_json
@@ -265,6 +309,33 @@ class PortalJobsTest(unittest.TestCase):
             [row["run_id"] for row in controller.history()], ["5" * 32, "4" * 32, "1" * 32]
         )
         self.assertEqual(self.observed, ["1" * 32])
+
+    def test_retention_removes_the_expired_workspace_but_preserves_the_kept_one(self):
+        first, second = "1" * 32, "2" * 32
+
+        def execute(job, directory, _cancelled):
+            directory.mkdir()
+            (directory / "worker.log").write_text(job["run_id"])
+            if job["run_id"] == second:
+                self.started.set()
+                if not self.release.wait(5):
+                    raise TimeoutError("Test did not release the second job")
+            return {"state": "completed", "exit_code": 0, "reason": None}
+
+        controller = self.controller(retention=1)
+        controller.execute = execute
+        try:
+            controller.submit(first, "benchmark-http-fixture")
+            controller.submit(second, "benchmark-http-fixture")
+            self.assertTrue(self.started.wait(5), "Second job was not dispatched")
+            self.assertEqual((self.root / first / "worker.log").read_text(), first)
+        finally:
+            self.release.set()
+            controller.close()
+
+        self.assertEqual([row["run_id"] for row in controller.history()], [second])
+        self.assertFalse((self.root / first).exists())
+        self.assertEqual((self.root / second / "worker.log").read_text(), second)
 
     def wait_for(self, controller, run_id, state):
         deadline = time.monotonic() + 3

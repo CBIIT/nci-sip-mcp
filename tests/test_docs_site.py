@@ -72,17 +72,6 @@ PUBLIC_NAVIGATION = [
 
 
 class SiteStagingTest(unittest.TestCase):
-    def test_domain_user_plan_is_published_from_reviewed_navigation(self):
-        root = Path(__file__).resolve().parents[1]
-        config = tomllib.loads((root / "docs/site-assets/zensical.toml").read_text())
-        pages = navigation_pages(config["project"]["nav"])
-        self.assertEqual(pages.count("docs/user-acceptance.md"), 1)
-        stage_pages(root, self.destination, pages)
-        self.assertEqual(
-            (self.destination / "docs/user-acceptance.md").read_text(),
-            (root / "docs/user-acceptance.md").read_text(),
-        )
-
     def test_public_navigation_publishes_the_complete_reviewed_reader_paths(self):
         root = Path(__file__).resolve().parents[1]
         config = tomllib.loads((root / "docs/site-assets/zensical.toml").read_text())
@@ -107,6 +96,7 @@ class SiteStagingTest(unittest.TestCase):
             "docs/installer-targets.md",
             "docs/ncit-semantic-index.md",
             "docs/index-migration.md",
+            "docs/user-acceptance.md",
         ):
             with self.subTest(page=name):
                 self.assertEqual((self.destination / name).read_bytes(), (root / name).read_bytes())

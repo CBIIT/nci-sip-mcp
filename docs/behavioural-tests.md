@@ -10,7 +10,7 @@ An NCIt concept is a coded terminology entry. A caDSR data element defines a dat
 
 The [specification and requirement-to-test map](specification.md#4-requirements) remain the authority for behaviour. Stories explain the tests; they do not add requirements. The same shared rule is exercised across different tools and inputs, so a story may cover many cases.
 
-This is an inventory, not a passing test report. [Run reports](../acceptance/README.md#the-report) say what passed, failed or did not run. Fixture cases include recorded responses and contract-crafted scenarios; a caDSR credential has been issued for staging only, with its protected access still unverified; see the [dated access evidence](functional-status.md). A fixture result does not establish live access, clinical suitability or production search quality. Implementation unit tests and harness self-tests are outside this MCP catalogue.
+This is an inventory, not a passing test report. [Run reports](../acceptance/README.md#the-report) say what passed, failed or did not run. Fixture cases include recorded responses and contract-crafted scenarios. On 10 December 2026 the staging-only caDSR credential worked over the NIH VPN for MCP CDE Match and a direct v1 context-names GET; see the [dated access evidence](functional-status.md). A fixture result does not establish live access, clinical suitability or production search quality. Implementation unit tests and harness self-tests are outside this MCP catalogue.
 
 | User story | Cases |
 |---|---:|
@@ -2187,40 +2187,40 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Each account sees its own tools and resource templates; restricted prompts are absent. | 2 | [`X-25`](specification.md#requirement-X-25) | [Test](../acceptance/tests/test_permissions.py#L169) |
-| Guessing a hidden tool does not retrieve content or expose the supplied value in logs. | 1 | [`X-25`](specification.md#requirement-X-25), [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L188) |
-| A resource address or prompt name cannot bypass the same access rules. | 1 | [`X-25`](specification.md#requirement-X-25) | [Test](../acceptance/tests/test_permissions.py#L204) |
-| Pinning a release does not make protected content or discovery safe for a shared cache. | 1 | [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L217) |
-| A connected account cannot continue retrieving content after its permission is revoked or expires. | 1 | [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L232) |
-| Permission to start a workflow does not grant its restricted child operations. | 3 | [`X-26`](specification.md#requirement-X-26) | [Test](../acceptance/tests/test_permissions.py#L250) |
-| Simultaneous EVS and caDSR users cannot inherit each other's access. | 1 | [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L270) |
-| Grounding checks every selected search, concept, join and stored-value dependency before retrieving anything. | 5 | [`X-26`](specification.md#requirement-X-26) | [Test](../acceptance/tests/test_permissions.py#L293) |
-| An unavailable account policy produces a refusal rather than unrestricted local access. | 1 | [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L323) |
-| Missing credentials, invalid credentials and impersonation headers cannot reach MCP tools. | 3 | [`X-28`](specification.md#requirement-X-28) | [Test](../acceptance/tests/test_permissions.py#L69) |
-| Operators can check service status without exposing content or bypassing hostname protection. | 1 | [`X-28`](specification.md#requirement-X-28) | [Test](../acceptance/tests/test_permissions.py#L96) |
+| Each account sees its own tools and resource templates; restricted prompts are absent. | 2 | [`X-25`](specification.md#requirement-X-25) | [Test](../acceptance/tests/test_permissions.py#L236) |
+| Guessing a hidden tool does not retrieve content or expose the supplied value in logs. | 1 | [`X-25`](specification.md#requirement-X-25), [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L255) |
+| A resource address or prompt name cannot bypass the same access rules. | 1 | [`X-25`](specification.md#requirement-X-25) | [Test](../acceptance/tests/test_permissions.py#L271) |
+| Pinning a release does not make protected content or discovery safe for a shared cache. | 1 | [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L284) |
+| A connected account cannot continue retrieving content after its permission is revoked or expires. | 1 | [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L299) |
+| Permission to start a workflow does not grant its restricted child operations. | 3 | [`X-26`](specification.md#requirement-X-26) | [Test](../acceptance/tests/test_permissions.py#L317) |
+| Simultaneous EVS and caDSR users cannot inherit each other's access. | 1 | [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L337) |
+| Grounding checks every selected search, concept, join and stored-value dependency before retrieving anything. | 5 | [`X-26`](specification.md#requirement-X-26) | [Test](../acceptance/tests/test_permissions.py#L360) |
+| An unavailable account policy produces a refusal rather than unrestricted local access. | 1 | [`X-27`](specification.md#requirement-X-27) | [Test](../acceptance/tests/test_permissions.py#L390) |
+| Missing credentials, invalid credentials and impersonation headers cannot reach MCP tools. | 3 | [`X-28`](specification.md#requirement-X-28) | [Test](../acceptance/tests/test_permissions.py#L70) |
+| Operators can check service status without exposing content or bypassing hostname protection. | 1 | [`X-28`](specification.md#requirement-X-28) | [Test](../acceptance/tests/test_permissions.py#L97) |
 
 <details>
 <summary>Exact executable cases (20)</summary>
 
-- <code>acceptance/tests/test_permissions.py::test_a_guessed_tool_is_refused_without_upstream_reads_or_sensitive_logs</code> — [source](../acceptance/tests/test_permissions.py#L188)
-- <code>acceptance/tests/test_permissions.py::test_allowed_workflows_cannot_read_denied_children[expand_cohort-arguments1]</code> — [source](../acceptance/tests/test_permissions.py#L250)
-- <code>acceptance/tests/test_permissions.py::test_allowed_workflows_cannot_read_denied_children[ground_value-arguments0]</code> — [source](../acceptance/tests/test_permissions.py#L250)
-- <code>acceptance/tests/test_permissions.py::test_allowed_workflows_cannot_read_denied_children[harmonize_data_dictionary-arguments2]</code> — [source](../acceptance/tests/test_permissions.py#L250)
-- <code>acceptance/tests/test_permissions.py::test_concurrent_verified_callers_keep_separate_catalogues_and_results</code> — [source](../acceptance/tests/test_permissions.py#L270)
-- <code>acceptance/tests/test_permissions.py::test_each_caller_sees_only_its_permitted_tools_and_resources[cadsr-get_data_element]</code> — [source](../acceptance/tests/test_permissions.py#L169)
-- <code>acceptance/tests/test_permissions.py::test_each_caller_sees_only_its_permitted_tools_and_resources[evs-get_concept]</code> — [source](../acceptance/tests/test_permissions.py#L169)
-- <code>acceptance/tests/test_permissions.py::test_explicit_release_content_and_discovery_disable_shared_http_caching</code> — [source](../acceptance/tests/test_permissions.py#L217)
-- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[find_data_elements_for_concept]</code> — [source](../acceptance/tests/test_permissions.py#L293)
-- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[get_code_map]</code> — [source](../acceptance/tests/test_permissions.py#L293)
-- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[get_concept]</code> — [source](../acceptance/tests/test_permissions.py#L293)
-- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[resolve_stored_value]</code> — [source](../acceptance/tests/test_permissions.py#L293)
-- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[search_concepts]</code> — [source](../acceptance/tests/test_permissions.py#L293)
-- <code>acceptance/tests/test_permissions.py::test_guessed_resources_and_prompts_cannot_bypass_permissions</code> — [source](../acceptance/tests/test_permissions.py#L204)
-- <code>acceptance/tests/test_permissions.py::test_missing_policy_never_falls_back_to_trusted_local_access</code> — [source](../acceptance/tests/test_permissions.py#L323)
-- <code>acceptance/tests/test_permissions.py::test_public_probes_reveal_only_status_and_reject_an_untrusted_host</code> — [source](../acceptance/tests/test_permissions.py#L96)
-- <code>acceptance/tests/test_permissions.py::test_revoked_and_expired_policy_deny_the_next_request</code> — [source](../acceptance/tests/test_permissions.py#L232)
-- <code>acceptance/tests/test_permissions.py::test_unauthenticated_and_spoofed_callers_cannot_enter_mcp[invalid]</code> — [source](../acceptance/tests/test_permissions.py#L69)
-- <code>acceptance/tests/test_permissions.py::test_unauthenticated_and_spoofed_callers_cannot_enter_mcp[missing]</code> — [source](../acceptance/tests/test_permissions.py#L69)
-- <code>acceptance/tests/test_permissions.py::test_unauthenticated_and_spoofed_callers_cannot_enter_mcp[spoofed]</code> — [source](../acceptance/tests/test_permissions.py#L69)
+- <code>acceptance/tests/test_permissions.py::test_a_guessed_tool_is_refused_without_upstream_reads_or_sensitive_logs</code> — [source](../acceptance/tests/test_permissions.py#L255)
+- <code>acceptance/tests/test_permissions.py::test_allowed_workflows_cannot_read_denied_children[expand_cohort-arguments1]</code> — [source](../acceptance/tests/test_permissions.py#L317)
+- <code>acceptance/tests/test_permissions.py::test_allowed_workflows_cannot_read_denied_children[ground_value-arguments0]</code> — [source](../acceptance/tests/test_permissions.py#L317)
+- <code>acceptance/tests/test_permissions.py::test_allowed_workflows_cannot_read_denied_children[harmonize_data_dictionary-arguments2]</code> — [source](../acceptance/tests/test_permissions.py#L317)
+- <code>acceptance/tests/test_permissions.py::test_concurrent_verified_callers_keep_separate_catalogues_and_results</code> — [source](../acceptance/tests/test_permissions.py#L337)
+- <code>acceptance/tests/test_permissions.py::test_each_caller_sees_only_its_permitted_tools_and_resources[cadsr-get_data_element]</code> — [source](../acceptance/tests/test_permissions.py#L236)
+- <code>acceptance/tests/test_permissions.py::test_each_caller_sees_only_its_permitted_tools_and_resources[evs-get_concept]</code> — [source](../acceptance/tests/test_permissions.py#L236)
+- <code>acceptance/tests/test_permissions.py::test_explicit_release_content_and_discovery_disable_shared_http_caching</code> — [source](../acceptance/tests/test_permissions.py#L284)
+- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[find_data_elements_for_concept]</code> — [source](../acceptance/tests/test_permissions.py#L360)
+- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[get_code_map]</code> — [source](../acceptance/tests/test_permissions.py#L360)
+- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[get_concept]</code> — [source](../acceptance/tests/test_permissions.py#L360)
+- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[resolve_stored_value]</code> — [source](../acceptance/tests/test_permissions.py#L360)
+- <code>acceptance/tests/test_permissions.py::test_grounding_checks_each_selected_child_before_any_read[search_concepts]</code> — [source](../acceptance/tests/test_permissions.py#L360)
+- <code>acceptance/tests/test_permissions.py::test_guessed_resources_and_prompts_cannot_bypass_permissions</code> — [source](../acceptance/tests/test_permissions.py#L271)
+- <code>acceptance/tests/test_permissions.py::test_missing_policy_never_falls_back_to_trusted_local_access</code> — [source](../acceptance/tests/test_permissions.py#L390)
+- <code>acceptance/tests/test_permissions.py::test_public_probes_reveal_only_status_and_reject_an_untrusted_host</code> — [source](../acceptance/tests/test_permissions.py#L97)
+- <code>acceptance/tests/test_permissions.py::test_revoked_and_expired_policy_deny_the_next_request</code> — [source](../acceptance/tests/test_permissions.py#L299)
+- <code>acceptance/tests/test_permissions.py::test_unauthenticated_and_spoofed_callers_cannot_enter_mcp[invalid]</code> — [source](../acceptance/tests/test_permissions.py#L70)
+- <code>acceptance/tests/test_permissions.py::test_unauthenticated_and_spoofed_callers_cannot_enter_mcp[missing]</code> — [source](../acceptance/tests/test_permissions.py#L70)
+- <code>acceptance/tests/test_permissions.py::test_unauthenticated_and_spoofed_callers_cannot_enter_mcp[spoofed]</code> — [source](../acceptance/tests/test_permissions.py#L70)
 
 </details>

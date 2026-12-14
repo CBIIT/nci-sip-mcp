@@ -11,21 +11,9 @@ SHORT_TTL_MS = 3_600_000
 _decision: ContextVar[dict[str, int | str]] = ContextVar("cache_decision")
 
 
-def cache_hint(
-    *,
-    resolution: bool = False,
-    error: bool = False,
-    unpinned: bool = False,
-    computed: bool = False,
-    implicit: bool = False,
-) -> dict[str, int | str]:
-    """Select freshness and sharing for the producer's response class."""
-
-    private = any((error, computed, implicit, secured()))
-    return {
-        "ttlMs": 0 if resolution or private else SHORT_TTL_MS if unpinned else LONG_TTL_MS,
-        "cacheScope": "private" if private else "public",
-    }
+def private_cache_hint() -> dict[str, int | str]:
+    """Return a fresh private, zero-TTL hint."""
+    return {"ttlMs": 0, "cacheScope": "private"}
 
 
 @contextmanager
@@ -49,19 +37,17 @@ def select_cache_hint(
 ) -> None:
     """Declare the current response's class at its producer, never from serialized content."""
 
-    _decision.get().update(
-        cache_hint(
-            resolution=resolution,
-            unpinned=unpinned,
-            computed=computed,
-            implicit=implicit,
-        )
-    )
+    decision = _decision.get()
+    if any((computed, implicit, secured())):
+        decision.update(private_cache_hint())
+        return
+    ttl = 0 if resolution else SHORT_TTL_MS if unpinned else LONG_TTL_MS
+    decision.update(ttlMs=ttl, cacheScope="public")
 
 
 @contextmanager
 def invocation_policy(*, resolution: bool | None) -> Iterator[None]:
-    """Open a cache scope; None leaves policy entirely to the handler."""
+    """Open a cache scope, applying a registry default only when supplied."""
 
     with cache_call() if _decision.get(None) is None else nullcontext():
         if resolution is not None:

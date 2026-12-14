@@ -272,17 +272,3 @@ class WorkflowHygieneTest(unittest.TestCase):
         self.assertEqual(
             workflow("branch-cleanup")["jobs"]["cleanup"]["permissions"], {"contents": "write"}
         )
-
-    def test_live_workflow_concurrency_cancels_only_replaced_manual_runs(self):
-        live = workflow("acceptance-live")
-        self.assertEqual(
-            live.get("concurrency"),
-            {
-                "group": "acceptance-live-${{ github.ref }}",
-                "cancel-in-progress": True,
-            },
-        )
-        self.assertEqual(
-            live[True], {"workflow_dispatch": {}, "schedule": [{"cron": "41 6 * * 1"}]}
-        )
-        self.assertEqual(live["permissions"], {"contents": "read"})

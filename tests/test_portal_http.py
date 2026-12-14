@@ -12,18 +12,15 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.portal_http import create_server
+from scripts.portal_jobs import JobController
 from scripts.portal_store import EvidenceStore
 
 from test_portal_store import run_bundle
 
 
-class PortalHTTPTest(unittest.TestCase):
-    def setUp(self):
-        self.directory = TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = EvidenceStore(Path(self.directory.name) / "results.sqlite")
-        self.store.import_bundle(run_bundle())
-        self.server = create_server(self.store, port=0)
+class PortalHTTPFixture(unittest.TestCase):
+    def start_server(self, server):
+        self.server = server
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.close)
@@ -40,6 +37,15 @@ class PortalHTTPTest(unittest.TestCase):
         response = connection.getresponse()
         body = response.read()
         return response.status, dict(response.getheaders()), body if raw else body.decode()
+
+
+class PortalHTTPTest(PortalHTTPFixture):
+    def setUp(self):
+        self.directory = TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store = EvidenceStore(Path(self.directory.name) / "results.sqlite")
+        self.store.import_bundle(run_bundle())
+        self.start_server(create_server(self.store, port=0))
 
     def test_every_response_carries_the_exact_content_security_policy(self):
         _, headers, _ = self.request("/")
@@ -88,6 +94,10 @@ class PortalHTTPTest(unittest.TestCase):
         _, _, page = self.request("/")
         rendered = page.split('<footer class="nci-footer">', 1)[1]
         self.assertEqual(re.findall(r'href="(https://[^"]+)"', rendered), expected)
+        self.assertIn(
+            '<a href="https://github.com/CBIIT/nci-sip-mcp/issues">Contact project maintainers</a>',
+            rendered,
+        )
 
     def test_assets_expose_only_reviewed_fonts_and_their_licences(self):
         status, _, body = self.request("/assets/poppins-OFL.txt")
@@ -104,23 +114,20 @@ class PortalHTTPTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 404)
 
-    def test_unreadable_font_reports_asset_repair_without_disclosing_filesystem_details(self):
+    def test_unreadable_assets_report_repair_without_disclosing_filesystem_details(self):
         with patch("pathlib.Path.read_bytes", side_effect=OSError("PRIVATE-CANARY")):
-            status, _, body = self.request("/assets/open-sans.ttf")
-        self.assertEqual(status, 503)
-        self.assertIn("Local assets unavailable", body)
-        self.assertNotIn("PRIVATE-CANARY", body)
-        self.assertNotIn("Check the local evidence store", body)
-
-    def test_missing_stylesheet_reports_the_repair_for_every_local_asset(self):
-        with patch("pathlib.Path.read_bytes", side_effect=OSError("PRIVATE-CANARY")):
-            status, _, body = self.request("/assets/ncids.css")
-        self.assertEqual(status, 503)
-        self.assertIn(
-            "<p>Restore the reviewed local assets (stylesheets and typography) or rebuild "
-            "the companion image.</p>",
-            body,
-        )
+            for name in ("open-sans.ttf", "ncids.css"):
+                with self.subTest(name=name):
+                    status, _, body = self.request("/assets/" + name)
+                    self.assertEqual(status, 503)
+                    self.assertIn("Local assets unavailable", body)
+                    self.assertIn(
+                        "<p>Restore the reviewed local assets (stylesheets and typography) "
+                        "or rebuild the companion image.</p>",
+                        body,
+                    )
+                    self.assertNotIn("PRIVATE-CANARY", body)
+                    self.assertNotIn("Check the local evidence store", body)
 
     def test_history_and_filtered_results_are_accessible_without_login(self):
         status, headers, body = self.request("/")
@@ -221,3 +228,33 @@ class PortalHTTPTest(unittest.TestCase):
         self.assertIn("No report was produced", body)
         self.assertIn("2 of 2 cases", body)
         self.assertIn("unknown", body)
+
+
+class PortalJobNavigationHTTPTest(PortalHTTPFixture):
+    def test_job_page_links_recorded_results_only_after_validated_evidence_exists(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        store = EvidenceStore(root / "results.sqlite")
+        jobs = JobController(
+            root / "jobs",
+            execute=lambda *_: {"state": "completed", "exit_code": 0, "reason": None},
+            commit=lambda: "a" * 40,
+        )
+        self.addCleanup(jobs.close)
+        self.start_server(create_server(store, port=0, jobs=jobs))
+
+        run_id = "1" * 32
+        jobs.submit(run_id, "acceptance-http-fixture")
+        path = f"/jobs/{run_id}"
+        href = f'href="/runs/{run_id}"'
+        status, _, page = self.request(path)
+        self.assertEqual(status, 200)
+        self.assertNotIn(href, page)
+        self.assertNotIn("View recorded results", page)
+
+        store.import_bundle(run_bundle(run_id=run_id))
+
+        status, _, page = self.request(path)
+        self.assertEqual(status, 200)
+        self.assertIn(f"{href}>View recorded results</a>", page)

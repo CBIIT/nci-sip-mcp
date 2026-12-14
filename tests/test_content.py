@@ -10,7 +10,6 @@ from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
 from nci_sip_mcp.traversal import traverse_ncit
-from test_bounds import BudgetHub
 from test_index import normalized
 from test_server import ServerFixture, pinned
 
@@ -193,14 +192,6 @@ class ContentTest(ServerFixture):
             result["provenance"]["upstream"], {"terminology": "ncit", "version": "26.06e"}
         )
 
-    def test_hierarchy_needing_a_second_page_does_not_claim_completion(self):
-        self.evs.concepts["C1"]["children"].append({"code": "C3", "name": "Three"})
-        self.evs.concepts["C3"] = concept("C3", active=True)
-        result = self.content("get_concept_hierarchy", code="C1", direction="child", limit=1)
-        self.assertEqual([node["code"] for node in result["nodes"]], ["C2"])
-        self.assertIn("nextCursor", result)
-        self.assertEqual(result["truncation"], {"occurred": False})
-
     def test_hierarchy_shared_descendants_do_not_consume_a_hidden_edge_limit(self):
         middle = [{"code": f"C{i}", "name": str(i)} for i in range(2, 36)]
         leaves = [{"code": f"C{i}", "name": str(i)} for i in range(36, 67)]
@@ -219,22 +210,6 @@ class ContentTest(ServerFixture):
             {node["code"] for node in result["nodes"]}, set(self.evs.concepts) - {"C1"}
         )
         self.assertEqual(result["truncation"], {"occurred": False})
-
-    def test_hierarchy_paging_retains_an_earlier_upstream_bound(self):
-        self.context.evs = BudgetHub(
-            [
-                concept("C1", active=True, children=[{"code": "C2"}, {"code": "C3"}]),
-                concept("C2", active=True),
-                concept("C3", active=True, children=[{"code": "C4"}, {"code": "C5"}]),
-                concept("C4", active=True),
-                concept("C5", active=True),
-            ]
-        )
-        result = self.content(
-            "get_concept_hierarchy", code="C1", direction="child", depth=2, limit=3
-        )
-        self.assertIn("nextCursor", result)
-        self.assertEqual(result["truncation"]["bound"], "upstream_cap")
 
     def test_neighborhood_rejects_empty_kinds_and_nonboolean_negative_flag(self):
         for arguments in (
@@ -320,6 +295,7 @@ class ContentTest(ServerFixture):
     def test_hierarchy_excludes_seed_and_hydrates_final_nodes_once(self):
         result = self.content("get_concept_hierarchy", code="C1", direction="child")
         self.assertEqual([(n["code"], n["active"]) for n in result["nodes"]], [("C2", False)])
+        self.assertNotIn("provenance", result)
         self.assertEqual(result["nodes"][0]["provenance"]["depth"], 1)
         self.assertEqual(result["nodes"][0]["provenance"]["direction"], "in")
         self.assertEqual(
@@ -553,25 +529,6 @@ class LiveContentBoundaryTest(ServerFixture):
 
     def live_rows(self, total, rows):
         return patch.object(self.evs, "search_concepts", return_value=(total, rows), create=True)
-
-    def hierarchy(self, **arguments):
-        return self.call(
-            "get_concept_hierarchy",
-            **({"code": "C1", "direction": "child", "limit": 1} | arguments),
-        )
-
-    def test_live_and_hierarchy_provenance_belongs_only_to_empty_results(self):
-        with self.live_rows(1, [self.evs.concepts["C1"]]):
-            self.assertNotIn("provenance", self.search())
-        self.assertNotIn("provenance", self.hierarchy())
-        with self.live_rows(0, []):
-            empty = self.search()
-        self.assertEqual(empty["results"], [])
-        self.assertEqual(
-            empty["provenance"]["sourceUri"],
-            "https://evs.test/api/v1/concept/ncit_26.06e/search?term=One&type=contains"
-            "&include=minimal%2Chighlights&fromRecord=0&pageSize=1",
-        )
 
     def test_malformed_live_match_code_fails_at_content_boundary(self):
         for code in (None, "", 123):

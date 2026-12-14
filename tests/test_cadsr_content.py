@@ -1,6 +1,5 @@
 """caDSR tool behavior against offline contract-crafted HTTP responses."""
 
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
@@ -51,13 +50,6 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(self.hint, {"ttlMs": 3_600_000, "cacheScope": "public"})
         self.assertEqual([path for path, _ in server.seen], ["/NCIAPI/1.0/api/DataElement/123"])
 
-    def test_unpublished_pin_fails_before_content_access(self):
-        server = self.serve(Reply(404, body=b""))
-        result = self.call(server, publicId="123", registryRelease="2026.07.02")
-        self.assertEqual(result["error"]["code"], "release_not_available")
-        self.assertEqual(result["error"]["details"], {"requested": "2026.07.02", "source": "cadsr"})
-        self.assertEqual([path for path, _ in server.seen], ["/NCIAPI/1.0/api/registry/releases"])
-
     def test_verified_pin_reaches_the_content_request_and_cache_policy(self):
         row = {"identifier": "2026.07.02", "generatedAt": "2026-07-01T22:19", "latest": True}
         server = self.serve(
@@ -88,9 +80,10 @@ class CaDSRContentTest(CaDSRFixture):
     def test_ambiguous_question_names_candidates_without_fetching_one(self):
         server = self.serve(reply({"DataElements": [{"publicId": "123"}, {"publicId": "456"}]}))
         result = self.call(server, questionText="Shared question")
-        self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertIn("123", json.dumps(result))
-        self.assertIn("456", json.dumps(result))
+        error = result["error"]
+        self.assertEqual(error["code"], "invalid_request")
+        self.assertEqual(error["details"]["parameter"], "questionText")
+        self.assertIn("use a publicId from: 123, 456", error["message"])
         self.assertEqual(len(server.seen), 1)
 
     def test_live_shaped_search_error_gives_fixed_actionable_guidance(self):
@@ -378,15 +371,34 @@ class CaDSRContentTest(CaDSRFixture):
 
     def test_unlisted_or_duplicate_pins_never_request_content(self):
         row = {"identifier": "known", "generatedAt": "2026-01-01"}
-        for rows, requested, code in (
-            ([row], "other", "release_not_available"),
-            ([row, row], "known", "upstream_unavailable"),
+        for response, requested, code, details in (
+            (
+                Reply(404, body=b""),
+                "other",
+                "release_not_available",
+                {"requested": "other", "source": "cadsr"},
+            ),
+            (
+                reply({"registryReleases": [row]}),
+                "other",
+                "release_not_available",
+                {"requested": "other", "source": "cadsr"},
+            ),
+            (
+                reply({"registryReleases": [row, row]}),
+                "known",
+                "upstream_unavailable",
+                {"surface": "cadsr"},
+            ),
         ):
-            with self.subTest(requested=requested):
-                server = self.serve(reply({"registryReleases": rows}))
+            with self.subTest(response=response, requested=requested):
+                server = self.serve(response)
                 result = self.call(server, publicId="123", registryRelease=requested)
                 self.assertEqual(result["error"]["code"], code)
-                self.assertEqual(len(server.seen), 1)
+                self.assertEqual(result["error"]["details"], details)
+                self.assertEqual(
+                    [path for path, _ in server.seen], ["/NCIAPI/1.0/api/registry/releases"]
+                )
 
     def test_a_verified_pin_missing_from_content_is_not_claimed_in_provenance(self):
         row = {"identifier": "known", "generatedAt": "2026-01-01"}
@@ -668,11 +680,6 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
         self.assertNotIn("error", result)
         self.assertEqual(result["publicId"], "123")
         self.assertEqual(parse_qs(urlsplit(server.seen[0][0]).query)["documentText"], ["  A & B  "])
-
-    def test_ambiguous_question_names_the_argument(self):
-        server = self.serve(reply({"DataElements": [{"publicId": "123"}, {"publicId": "124"}]}))
-        result = self.call(server, questionText="Q")
-        self.assertEqual(result["error"]["details"]["parameter"], "questionText")
 
     def test_multiple_requested_sections_are_all_returned(self):
         raw = element(AlternateNames=[{"name": "Alias"}], ValueDomain={"type": "Text"})

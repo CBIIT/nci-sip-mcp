@@ -156,18 +156,6 @@ class AcceptanceProjectionTest(unittest.TestCase):
         with self.assertRaises(EvidenceError):
             project(list(report()))
 
-    def test_a_fresh_report_with_completion_evidence_is_projected(self):
-        native = report() | {
-            "run": {"exit_status": 0, "selected": 2, "finished": 2, "worker_crashes": 0}
-        }
-        try:
-            result = project(native)
-        except EvidenceError as error:
-            self.fail(f"Fresh report rejected by the projection: {error}")
-        self.assertTrue(result["inventory_complete"])
-        self.assertEqual(result["counts"], {"passed": 2})
-        self.assertEqual(result["tools"]["lookup"]["outcome"], "PASS")
-
     def test_a_report_without_recorded_completion_keeps_its_cases_but_is_incomplete(self):
         for removed in (("completion",), ("run", "completion")):
             native = report()
@@ -207,28 +195,22 @@ class AcceptanceProjectionTest(unittest.TestCase):
         self.assertEqual(len(result["missing"]), 1)
         self.assertEqual(result["counts"], {"passed": 1})
 
-    def test_a_report_without_the_alias_field_keeps_its_verdict(self):
+    def test_legacy_and_current_aliases_preserve_only_supported_verdicts(self):
+        for alias, verdict in (
+            ({}, "PASS"),
+            ({}, "NOT IMPLEMENTED"),
+            ({"implemented_as": "lookup"}, "PASS"),
+            ({"implemented_as": None}, "NOT IMPLEMENTED"),
+        ):
+            with self.subTest(alias=alias, verdict=verdict):
+                native = report()
+                native["tools"]["lookup"].update(alias, outcome=verdict)
+                self.assertEqual(project(native)["tools"]["lookup"]["outcome"], verdict)
         native = report()
-        self.assertNotIn("implemented_as", native["tools"]["lookup"])
-        self.assertEqual(project(native)["tools"]["lookup"]["outcome"], "PASS")
-        native["tools"]["lookup"]["outcome"] = "FAIL"
-        with self.assertRaises(EvidenceError):
-            project(native)
-
-    def test_a_not_implemented_verdict_needs_no_alias_field(self):
-        native = report()
-        native["tools"]["lookup"]["outcome"] = "NOT IMPLEMENTED"
-        self.assertEqual(project(native)["tools"]["lookup"]["outcome"], "NOT IMPLEMENTED")
-
-    def test_a_recorded_report_with_the_alias_field_stays_valid_and_checked(self):
-        native = report()
-        native["tools"]["lookup"]["implemented_as"] = "lookup"
-        self.assertEqual(project(native)["tools"]["lookup"]["outcome"], "PASS")
-        native["tools"]["lookup"].update(implemented_as=None, outcome="NOT IMPLEMENTED")
-        self.assertEqual(project(native)["tools"]["lookup"]["outcome"], "NOT IMPLEMENTED")
         native["tools"]["lookup"].update(implemented_as="lookup", outcome="NOT IMPLEMENTED")
-        with self.assertRaises(EvidenceError):
+        with self.assertRaises(EvidenceError) as caught:
             project(native)
+        self.assertEqual(str(caught.exception), "Invalid acceptance field: tools[0].outcome")
 
     def test_unrun_gate_and_test_remain_unrun_and_incomplete(self):
         native = report()

@@ -367,6 +367,24 @@ class SupersededBuildRemovalTest(ServerFixture):
             [self.stale],
         )
 
+    def test_a_held_writer_defers_cleanup_without_undoing_activation(self):
+        with closing(sqlite3.connect(self.local_index.db_path, timeout=0)) as writer:
+
+            def hold_write_lock(event, _details):
+                if event == "index_activated":
+                    writer.execute("BEGIN IMMEDIATE")
+
+            index = LocalIndex(self.local_index.data_dir, on_event=hold_write_lock)
+            active, pending = index.activate_and_report(self.replacement.build_id)
+            self.assertTrue(writer.in_transaction)
+
+        self.assertEqual(active.build_id, self.replacement.build_id)
+        self.assertEqual(index.get_active_manifest().build_id, self.replacement.build_id)
+        self.assertEqual(pending, self.stale)
+        self.assertEqual([self.rows(build_id) for build_id in pending], [1, 1])
+        self.assertEqual(index.activate_and_report(self.replacement.build_id)[1], [])
+        self.assertEqual([self.rows(build_id) for build_id in pending], [0, 0])
+
     def failing_activation_commit(self):
         """Make the commit of an activation fail: a deferred constraint broken by the switch."""
 
@@ -493,7 +511,7 @@ class SupersededBuildRemovalTest(ServerFixture):
         self.assertEqual(forward.get("buildId"), self.replacement.build_id)
         self.assertEqual(self.listed(), {self.active.build_id, self.replacement.build_id})
 
-    def test_a_removal_failure_that_is_not_a_storage_failure_propagates_after_activation(self):
+    def test_a_delete_trigger_refusal_rolls_back_cleanup_but_not_activation(self):
         with closing(sqlite3.connect(self.local_index.db_path)) as conn, conn:
             conn.execute(
                 "CREATE TRIGGER refuse_delete BEFORE DELETE ON manifests "
@@ -507,6 +525,13 @@ class SupersededBuildRemovalTest(ServerFixture):
             self.context.index.get_active_manifest().build_id, self.replacement.build_id
         )
         self.assertEqual(self.listed(), {self.active.build_id, self.replacement.build_id})
+        self.assertEqual([self.rows(build_id) for build_id in self.stale], [1, 1])
+        with closing(sqlite3.connect(self.local_index.db_path)) as conn:
+            rows = conn.execute(
+                "SELECT build_id, code FROM concepts WHERE build_id IN (?, ?) ORDER BY build_id",
+                self.stale,
+            ).fetchall()
+        self.assertEqual(rows, [(build_id, "C1") for build_id in self.stale])
 
 
 class FullBuildInputValidationTest(ServerFixture):

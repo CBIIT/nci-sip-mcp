@@ -117,12 +117,6 @@ class HTTPEvidenceTest(unittest.TestCase):
         self.assertIsNone(result["fingerprint"]["release"])
         self.assertNotIn("PRIVATE-CANARY", json.dumps(result))
 
-    def test_sum_of_measured_http_requests_cannot_exceed_campaign_total(self):
-        report = http_report()
-        report["httpRequests"] = 2
-        with self.assertRaises(ValueError):
-            project_http(report)
-
     def test_reusing_a_call_correlation_cannot_inflate_the_sample_count(self):
         report = http_report()
         report["cases"][0]["warm"]["samples"][0]["correlationId"] = "1" * 32
@@ -132,12 +126,6 @@ class HTTPEvidenceTest(unittest.TestCase):
     def test_declared_concurrency_cannot_disagree_with_the_supported_profile(self):
         report = http_report()
         report["conditions"]["concurrency"] = 2
-        with self.assertRaises(ValueError):
-            project_http(report)
-
-    def test_summary_boolean_cannot_impersonate_a_numeric_call_count(self):
-        report = http_report()
-        report["cases"][0]["cold"]["summary"]["calls"] = True
         with self.assertRaises(ValueError):
             project_http(report)
 

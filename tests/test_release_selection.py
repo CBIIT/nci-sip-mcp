@@ -11,9 +11,10 @@ from mcp.client import Client
 
 from fakes import FakeSSIS, concept, element, release, terminology_row
 from nci_sip_mcp.bounds import Budget
+from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
 from nci_sip_mcp.registry import invoke
-from nci_sip_mcp.release_selection import SessionRelease, session_scope
+from nci_sip_mcp.release_selection import SessionRelease, select, selection_scope, session_scope
 from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.traffic_identity import product_user_agent
 from nci_sip_mcp.transport import create_http_app
@@ -79,7 +80,7 @@ class ReleaseSelectionTest(ServerFixture):
             ):
                 result = self.get()
         self.assertEqual(result["error"]["code"], "release_not_available")
-        self.assertEqual(result["error"]["details"]["requested"], "26.06e")
+        self.assertEqual(result["error"]["details"], {"requested": "26.06e", "source": "evs"})
         self.assertIn("start a new session or name a release", result["error"]["message"].lower())
         self.assertEqual(sum(c[0] == "get_terminologies" for c in self.evs.calls), 1)
 
@@ -227,6 +228,17 @@ class ReleaseSelectionTest(ServerFixture):
         self.assertEqual(result["replacements"], [])
         self.assertEqual(version(result), "26.06e")
         self.assertEqual(sum(c[0] == "get_terminologies" for c in self.evs.calls), 1)
+
+    def test_leaving_a_nested_selection_restores_the_outer_release(self):
+        with cache_call(), selection_scope():
+            outer = select(self.context, "ncit", None)
+            self.move()
+            with selection_scope():
+                inner = select(self.context, "ncit", None)
+            restored = select(self.context, "ncit", None)
+        self.assertEqual(
+            (outer.version, inner.version, restored.version), ("26.06e", "26.07d", "26.06e")
+        )
 
     def test_implicit_discovery_spends_the_same_outbound_budget_as_the_catalogue(self):
         self.context.evs = EVSClient(
@@ -682,15 +694,6 @@ class ReleaseSelectionBoundaryTest(ServerFixture):
             captured.records[0].structured.get("release", {}).get("selection"), "freshly-resolved"
         )
         self.assertNotIn("selection", captured.records[1].structured.get("release", {}))
-
-    def test_withdrawn_implicit_release_names_its_source(self):
-        with session_scope(SessionRelease()):
-            invoke(self.context, "get_concept", terminology="ncit", code="C3262")
-            with patch.object(
-                self.evs, "get_concept", side_effect=EVSReleaseNotFoundError("withdrawn")
-            ):
-                result = invoke(self.context, "get_concept", terminology="ncit", code="C3262")
-        self.assertEqual(result["error"]["details"], {"requested": "26.06e", "source": "evs"})
 
     def test_explicit_release_omits_channel_and_accepts_long_identifiers(self):
         self.context.settings = replace(self.settings, release_channel="weekly")

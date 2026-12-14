@@ -193,6 +193,8 @@ class LiveSearchTest(SearchFixture):
             page = self.search(limit=1)
             last = self.search(limit=1, cursor=page["nextCursor"])
         self.assertEqual([p["results"][0]["concept"]["code"] for p in (page, last)], ["C2", "C1"])
+        self.assertNotIn("provenance", page)
+        self.assertNotIn("provenance", last)
         self.assertEqual(page["results"][0]["matchedOn"], first["highlight"])
         self.assertTrue(
             {"synonyms", "definitions", "properties", "semanticType"}.isdisjoint(
@@ -224,12 +226,19 @@ class LiveSearchTest(SearchFixture):
 
     def test_empty_matches_have_live_provenance(self):
         with self.replies([{"total": 0}]):
-            result = self.search()
+            result = self.search(query="One", limit=1)
         self.assertEqual(result["results"], [])
         self.assertEqual(result["totalKnown"], 0)
-        self.assertEqual(result["provenance"]["release"]["identifier"], "26.06e")
-        self.assertEqual(result["provenance"]["servedBy"], "live")
-        self.assertNotIn("upstream", result["provenance"])
+        self.assertNotIn("nextCursor", result)
+        provenance = result["provenance"]
+        self.assertEqual(provenance["release"]["identifier"], "26.06e")
+        self.assertEqual(provenance["servedBy"], "live")
+        self.assertNotIn("upstream", provenance)
+        self.assertEqual(
+            provenance["sourceUri"],
+            "https://evs.invalid/api/v1/concept/ncit_26.06e/search?term=One&type=contains"
+            "&include=minimal%2Chighlights&fromRecord=0&pageSize=1",
+        )
 
     def test_explicit_defaults_continue_a_cursor_issued_with_defaults_omitted(self):
         rows = [concept(f"C{i}", active=True) for i in range(1, 12)]
@@ -266,11 +275,20 @@ class LiveSearchTest(SearchFixture):
         metadata = release().to_dict() | {
             "metadata": {"retiredStatusValue": "retired-test", "conceptStatuses": ["retired-test"]}
         }
+        listing = [metadata | {"version": "26.01a"}, metadata | {"terminology": "other"}, metadata]
         row = concept("C1", active=False, conceptStatus="retired-test")
-        with self.replies([[metadata], {"total": 1, "concepts": [row]}]) as opened:
+        with self.replies([listing, {"total": 1, "concepts": [row]}]) as opened:
             result = self.search(retired="only")
+        self.assertIn("results", result, result)
         self.assertEqual(result["results"][0]["concept"]["status"], "retired-test")
         self.assertIn("conceptStatus=retired-test", opened.call_args_list[1].args[0].full_url)
+
+        wrong_status = row | {"conceptStatus": "Obsolete"}
+        with self.replies([listing, {"total": 1, "concepts": [wrong_status]}]):
+            result = self.search(retired="only")
+        self.assertIn("error", result, result)
+        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        self.assertNotIn("results", result)
 
     def test_unselectable_retirement_is_invalid_without_a_search_request(self):
         metadata = release().to_dict() | {
@@ -288,10 +306,13 @@ class LiveSearchTest(SearchFixture):
             {"total": 1, "concepts": []},
             {"total": 0, "concepts": [row]},
             {"total": 1, "concepts": [None]},
+            {"total": 1, "concepts": [row | {"highlight": None}]},
+            {"total": 1, "concepts": [row | {"code": ""}]},
         ]
         for page in pages:
             with self.subTest(page=page), self.replies([page]):
                 result = self.search()
+                self.assertIn("error", result, result)
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("results", result)
 
@@ -321,17 +342,6 @@ class LiveSearchTest(SearchFixture):
             result["error"]["details"], {"cursorRelease": "26.06e", "currentRelease": "new"}
         )
         self.assertEqual(initial["error"]["code"], "release_not_available")
-
-    def test_invalid_highlight_or_missing_code_cannot_be_a_successful_match(self):
-        row = concept("C1", active=True)
-        for change in ({"highlight": None}, {"code": ""}):
-            with (
-                self.subTest(change=change),
-                self.replies([{"total": 1, "concepts": [row | change]}]),
-            ):
-                result = self.search()
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertNotIn("results", result)
 
     def test_retired_only_rejects_malformed_or_ambiguous_metadata(self):
         row = terminology_row()
@@ -373,14 +383,6 @@ class FilteredSearchTest(SearchFixture):
         } | arguments
         return self.session(lambda client: client.call_tool("search_concepts", params))
 
-    def test_empty_property_catalog_is_an_upstream_error_without_search(self):
-        with self.replies([[]]) as opened:
-            result = self.filtered()
-        self.assertTrue(result.is_error, result.structured_content)
-        self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("results", result.structured_content)
-        self.assertEqual(opened.call_count, 1)
-
     def test_blank_or_nontext_catalog_identity_is_an_upstream_error_not_a_caller_error(self):
         for field, value, property_name in (
             ("code", "", "FDA_UNII_Code"),
@@ -421,32 +423,6 @@ class FilteredSearchTest(SearchFixture):
         self.assertEqual(error["details"]["parameter"], "propertyValue")
         self.assertIn("Encoded request target", error["details"]["reason"])
         self.assertEqual(opened.call_count, 0)
-
-    def test_value_without_property_with_query_is_invalid_before_any_request(self):
-        with self.replies([{"total": 0}]) as opened:
-            result = self.filtered(query="kinase", property=None)
-        self.assertTrue(result.is_error, result.structured_content)
-        self.assertEqual(result.structured_content["error"]["code"], "invalid_request")
-        self.assertEqual(result.structured_content["error"]["details"]["parameter"], "property")
-        self.assertEqual(opened.call_count, 0)
-
-    def test_subset_only_indexed_filters_have_both_next_steps_without_io(self):
-        words = "Resend with mode lexical or typeahead to filter by words."
-        meaning = (
-            "To search by meaning within a subset, run the search without filters and keep the "
-            "results that get_concept_subsets or expand_value_set places in the subset."
-        )
-        for mode in ("semantic", "hybrid"):
-            with self.subTest(mode=mode), self.replies([]) as opened:
-                result = self.filtered(
-                    query="kinase", property=None, propertyValue=None, subset="C157225", mode=mode
-                )
-            self.assertTrue(result.is_error, result.structured_content)
-            error = result.structured_content["error"]
-            self.assertEqual(error["code"], "invalid_request")
-            self.assertIn(words, error["message"])
-            self.assertIn(meaning, error["message"])
-            self.assertEqual(opened.call_count, 0)
 
     def test_blank_query_with_complete_property_pair_is_invalid_before_catalog(self):
         for query in ("", " ", "\t\n"):
@@ -569,6 +545,7 @@ class FilteredSearchTest(SearchFixture):
         for mode in ("semantic", "hybrid"):
             for selector in (
                 {"subset": "C157225"},
+                {"subset": "C157225", "property": None, "propertyValue": None},
                 {"property": "FDA_UNII_Code", "propertyValue": "x"},
             ):
                 with self.subTest(mode=mode, selector=selector), self.replies([]) as opened:
@@ -635,6 +612,7 @@ class FilteredSearchTest(SearchFixture):
 
     def test_catalog_failure_or_malformed_rows_never_become_empty_search_success(self):
         for body in (
+            [],
             {"apiResponse": {"type": "E", "message": "unavailable"}},
             {},
             [{"code": "P319", "name": None}],
@@ -874,26 +852,6 @@ class SearchContinuationTest(ServerFixture):
                 result = self.search(mode="semantic")
                 self.assertEqual(result["results"][0]["matchedOn"], field)
                 self.assertNotIn("provenance", result)
-
-    def test_retired_only_rejects_inactive_hit_with_different_status(self):
-        self.evs.rows = [self.retirement_metadata()]
-        raw = concept("C1", active=False, conceptStatus="Obsolete")
-        with self.live_rows(1, [raw]):
-            result = self.search(retired="only")
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("results", result)
-
-    def test_retirement_metadata_selects_both_release_and_terminology(self):
-        selected = self.retirement_metadata()
-        self.evs.rows = [
-            selected | {"version": "other"},
-            selected | {"terminology": "other"},
-            selected,
-        ]
-        raw = concept("C1", active=False, conceptStatus="Retired_Concept")
-        with self.live_rows(1, [raw]):
-            result = self.search(retired="only")
-        self.assertEqual(result["results"][0]["concept"]["status"], "Retired_Concept")
 
     def test_absent_retirement_release_is_release_not_available(self):
         self.evs.rows = [self.retirement_metadata() | {"version": "other"}]
