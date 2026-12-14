@@ -11,6 +11,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from queue import Queue
 from types import SimpleNamespace
 from typing import get_args
 
@@ -893,6 +894,72 @@ def test_sdk_exit_error_during_owner_cleanup_preserves_original_event(terminal_c
     finally:
         # Release only the test-owned wait barrier; actual resource fallback belongs to the fixture.
         sdk_ready.set()
+
+
+def test_interrupted_transport_stop_still_exits_the_open_sdk_context(terminal_case, monkeypatch):
+    owner, resources, _, _ = terminal_case
+    interrupt = KeyboardInterrupt("transport stop interrupted")
+    caller_ready, leave_session, interrupted = (threading.Event() for _ in range(3))
+    outcome = Queue()
+    caller_failures = []
+    actual_exit = request_stdio.Client.__aexit__
+
+    async def exit_client(self, *exception):
+        await actual_exit(self, *exception)
+        outcome.put("SDK exit finished")
+
+    def caller():
+        with (
+            capture_outward_error(caller_failures),
+            open_session(
+                [sys.executable, "-c", CHILD, "0"], {}, io.StringIO(), timeout=5, owner=owner
+            ) as session,
+        ):
+            assert session.list_tools().tools == []
+            caller_ready.set()
+            assert leave_session.wait(PROCESS_SAFETY_SECONDS)
+
+    def arm_interrupt(resource):
+        stop = resource._stop.set
+        client_stopped = resource._client_stop.is_set
+
+        def stop_transport():
+            monkeypatch.setattr(resource._stop, "set", stop)
+            interrupted.set()
+            raise interrupt
+
+        def client_status():
+            # A pre-interrupt stop sample must not count as a post-interrupt poll.
+            after_interrupt = interrupted.is_set()
+            stopping = client_stopped()
+            if after_interrupt and not stopping:
+                outcome.put("SDK polled again")
+            return stopping
+
+        monkeypatch.setattr(resource._stop, "set", stop_transport)
+        monkeypatch.setattr(resource._client_stop, "is_set", client_status)
+
+    monkeypatch.setattr(request_stdio.Client, "__aexit__", exit_client)
+    thread = threading.Thread(target=caller, name="open-stdio-caller")
+    try:
+        with capture_outward_error() as captured, owner:
+            thread.start()
+            assert caller_ready.wait(PROCESS_SAFETY_SECONDS), caller_failures
+            arm_interrupt(resources[0])
+        assert outcome.get(timeout=PROCESS_SAFETY_SECONDS) == "SDK exit finished"
+        assert thread.is_alive() and not leave_session.is_set()
+        assert failure_leaves(captured.error) == [interrupt]
+        assert owner.pending_owners == (resources[0].name,)
+        assert owner.snapshot()["observationComplete"] is False
+    finally:
+        leave_session.set()
+        for resource in resources:
+            resource._client_stop.set()
+            resource._stop.set()
+        if thread.ident is not None:
+            thread.join(PROCESS_SAFETY_SECONDS)
+        assert not thread.is_alive()
+    assert caller_failures == []
 
 
 def test_exited_process_late_signal_does_not_poison_settled_retry(terminal_case, monkeypatch):

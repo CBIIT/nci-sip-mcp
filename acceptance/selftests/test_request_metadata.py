@@ -259,6 +259,15 @@ def test_selected_record_rejects_unreviewed_executable_fields(tmp_path, monkeypa
     "path,value",
     [
         (("manifest", "record", "requests"), 7),
+        pytest.param(
+            ("manifest", "record", "requests"),
+            {
+                "fixture": "recorded/evs/mapsets.json",
+                "surface": "evs",
+                "path": "/api/v1/mapset?include=minimal",
+            },
+            id="singleton-request-mapping",
+        ),
         (("manifest", "record", "requests"), [7]),
         (("manifest", "record", "requests"), [["not-a-row"]]),
         (("manifest", "record", "requests"), None),

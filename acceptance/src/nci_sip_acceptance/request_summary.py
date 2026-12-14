@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypedDict, get_args
 
-from nci_sip_acceptance.request_authorization import MAX_COUNTER, Limits
+from nci_sip_acceptance.request_authorization import MAX_COUNTER, Limits, _seconds
 from nci_sip_mcp.errors import RequestPolicyError
 
 if TYPE_CHECKING:
@@ -81,17 +81,15 @@ def _identity(value: object, expected: str, length: int) -> str:
 
 def _limits(value: object) -> SummaryLimits:
     row = _record(value, tuple(SummaryLimits.__annotations__))
-    seconds = row["seconds"]
-    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool):
-        raise RequestPolicyError("accounting") from None
     limits = Limits(
         logical=_count(row["logical"]),
         attempts=_count(row["attempts"]),
         per_logical=_count(row["per_logical"]),
         concurrent=_count(row["concurrent"]),
-        seconds=seconds,
         response_bytes=_count(row["response_bytes"]),
         total_bytes=_count(row["total_bytes"]),
+        # Bad serialized counts are accounting failures even if numeric seconds are out of range.
+        seconds=_seconds(row["seconds"], type_reason="accounting"),
     )
     return limits_record(limits)
 

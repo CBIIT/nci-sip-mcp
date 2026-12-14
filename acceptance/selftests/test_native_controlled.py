@@ -789,7 +789,7 @@ def test_native_startup_or_effective_collection_failure_acquires_nothing(
 
 
 @pytest.mark.parametrize(
-    "origin", ["furnished", "interpreter", "module", "compiled", "unattributed"]
+    "origin", ["furnished", "interpreter", "module", "compiled", "unattributed", "locationless"]
 )
 def test_native_handoff_refuses_before_operational_imports(native_tree, origin):
     tree, python, env = native_tree
@@ -848,8 +848,12 @@ try:
             str(root / 'acceptance/src/nci_sip_acceptance/request_catalogue.py'))['compile_policy']
     expected = root / 'acceptance/src/nci_sip_acceptance/request_catalogue.py'
     module = inspect.getmodule(native.compile_policy)
+    if origin == 'locationless':
+        assert module is not None
+        module.__file__ = None
+    module_file = getattr(module, '__file__', None)
     origins = [Path(sys.prefix).resolve() == (root / '.venv').resolve(),
-        module is not None and Path(module.__file__).resolve() == expected,
+        module_file is not None and Path(module_file).resolve() == expected,
         Path(inspect.getfile(native.compile_policy)).resolve() == expected]
     if origin != 'furnished':
         refused = False
@@ -907,6 +911,7 @@ print('authenticated attachment and four pre-import refusals')
             "module": [True, False, True],
             "compiled": [True, True, False],
             "unattributed": [True, False, True],
+            "locationless": [True, False, True],
         }[origin]
         assert json.loads(outcome.stdout) == {"origins": expected, "refused": True}
 
