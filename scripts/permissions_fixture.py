@@ -5,15 +5,19 @@ and all NCI content must come from the suite's fixture upstreams.
 """
 
 import json
+import logging
 import os
+import socket
+import sys
 from dataclasses import replace
 from pathlib import Path
-from time import time
+from time import monotonic_ns, time
 
 import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
+from uvicorn.config import STARTUP_FAILURE
 
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.http_auth import HTTPAuthIntegration
@@ -74,7 +78,35 @@ def integration(settings: Settings) -> HTTPAuthIntegration:
     return HTTPAuthIntegration(auth, policy, policy.resolve)
 
 
+def _startup_stage(stage: str, **fields: int) -> None:
+    record = {"secured_fixture_startup": stage, "ns": monotonic_ns(), **fields}
+    sys.stderr.write(json.dumps(record) + "\n")
+    sys.stderr.flush()
+
+
+class _BindTrace(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        # Uvicorn logs the OSError from creating its listener before exiting. Do not render
+        # record.msg: only the kernel error number belongs in the harness failure.
+        if isinstance(record.msg, OSError) and record.msg.errno is not None:
+            _startup_stage("bind-error", errno=record.msg.errno)
+
+
+class _FixtureServer(uvicorn.Server):
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        logger = logging.getLogger("uvicorn.error")
+        trace = _BindTrace()
+        logger.addHandler(trace)
+        try:
+            await super().startup(sockets=sockets)
+        finally:
+            logger.removeHandler(trace)
+            trace.close()
+        _startup_stage("listening")
+
+
 def main() -> None:
+    _startup_stage("adapter-entered")
     settings = replace(
         Settings.from_env(),
         http_host="127.0.0.1",
@@ -82,15 +114,22 @@ def main() -> None:
         http_auth_mode="required",
         http_auth_factory="permissions_fixture:integration",
     )
+    _startup_stage("settings-loaded")
     app = create_http_app(settings)
-    uvicorn.run(
+    _startup_stage("application-created")
+    config = uvicorn.Config(
         app,
         host="127.0.0.1",
         port=settings.http_port,
         log_config=None,
         access_log=False,
         proxy_headers=False,
+        workers=1,
     )
+    server = _FixtureServer(config)
+    server.run()
+    if not server.started:
+        raise SystemExit(STARTUP_FAILURE)
 
 
 if __name__ == "__main__":
