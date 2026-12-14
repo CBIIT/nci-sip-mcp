@@ -29,6 +29,7 @@ from nci_sip_mcp.permissions import (
     authority_scope,
     permits,
     require,
+    require_operation,
     secured,
 )
 from nci_sip_mcp.registry import invoke
@@ -74,6 +75,24 @@ async def modern_response(client, method, **params):
 
 
 class AuthorityTest(unittest.TestCase):
+    def test_commons_selects_a_code_map_only_for_value_resolution(self):
+        arguments = {"commons": "PDC"}
+        with authority_scope(authority("get_concept", "resolve_stored_value")):
+            require_operation("get_concept", arguments)
+            with self.assertRaises(PlatformError) as raised:
+                require_operation("resolve_stored_value", arguments)
+        self.assertEqual(raised.exception.code, "permission_denied")
+
+    def test_sample_columns_select_value_matching_only_for_dictionary_harmonization(self):
+        arguments = {"columns": [{"sampleValues": ["yes"]}]}
+        with authority_scope(
+            authority("get_concept", "harmonize_data_dictionary", "match_data_elements")
+        ):
+            require_operation("get_concept", arguments)
+            with self.assertRaises(PlatformError) as raised:
+                require_operation("harmonize_data_dictionary", arguments)
+        self.assertEqual(raised.exception.code, "permission_denied")
+
     def test_scope_marks_the_request_secured_only_while_it_lasts(self):
         self.assertTrue(permits("get_concept"))
         for scoped in (None, authority("get_concept")):
@@ -237,6 +256,31 @@ class RegistryPermissionTest(ServerFixture):
 
 
 class SurfacePermissionTest(ServerFixture):
+    def test_prompt_with_a_nameless_dependency_is_denied_before_prompt_lookup(self):
+        prompt = {
+            "title": "Fixture",
+            "adds": "Fixture",
+            "arguments": [],
+            "tools": ["get_concept"],
+            "template": "Concept prompt",
+        }
+        catalogue = {
+            "valid_dependency": prompt,
+            "invalid_dependency": {**prompt, "tools": [None]},
+        }
+
+        async def inspect(client):
+            with self.assertRaises(MCPError) as raised:
+                await client.get_prompt("invalid_dependency")
+            self.assertEqual(
+                (raised.exception.data or {}).get("error", {}).get("code"), "permission_denied"
+            )
+            allowed = await client.get_prompt("valid_dependency")
+            self.assertEqual(allowed.messages[0].content.text, "Concept prompt")
+
+        with patch("nci_sip_mcp.registry._templates", return_value=catalogue):
+            self.secured_session(["get_concept"], inspect)
+
     def test_denied_tool_shares_its_generated_correlation_with_the_completion_record(self):
         async def inspect(client):
             return await client.call_tool("get_concept", {"code": "C3262"})
@@ -877,21 +921,30 @@ class ProtectedHTTPTest(ServerFixture):
         async def scenario():
             async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
                 headers = await initialize_http(client)
-                for method in ("tools/call", "resources/read", "prompts/get"):
-                    with self.subTest(method=method):
+                cases = (
+                    ("tools/call", {}),
+                    ("resources/read", {}),
+                    ("prompts/get", {}),
+                    ("resources/read", {"params": {"uri": None}}),
+                    ("prompts/get", {"params": {"name": None}}),
+                )
+                for method, fields in cases:
+                    with self.subTest(method=method, fields=fields):
                         response = await client.post(
                             "/mcp",
                             headers=headers,
-                            json={"jsonrpc": "2.0", "id": 2, "method": method},
+                            json={"jsonrpc": "2.0", "id": 2, "method": method, **fields},
                         )
                         response.raise_for_status()
                         payload = response.json()
-                        error = (
-                            payload["result"]["structuredContent"]["error"]
+                        expected = (
+                            payload.get("result", {}).get("structuredContent", {})
                             if method == "tools/call"
-                            else payload["error"]["data"]["error"]
+                            else payload.get("error", {}).get("data", {})
                         )
-                        self.assertEqual(error["code"], "permission_denied")
+                        self.assertEqual(
+                            expected.get("error", {}).get("code"), "permission_denied", payload
+                        )
                 self.assertEqual(self.evs.calls, [])
                 allowed = http_result(await concept_response(client, headers))
                 self.assertEqual(allowed["structuredContent"]["code"], "C3262")
