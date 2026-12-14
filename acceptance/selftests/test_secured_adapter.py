@@ -150,11 +150,11 @@ def test_invalid_port_publication_is_rejected_before_any_http_request(
     """Given an invalid port record, no URL or HTTP request may be derived from it."""
     requested = []
 
-    def forbidden_request(*args, **kwargs):
+    async def forbidden_request(*args, **kwargs):
         requested.append((args, kwargs))
         raise AssertionError("HTTP requested before validating the adapter port record")
 
-    monkeypatch.setattr(permission_fixture["httpx2"], "get", forbidden_request)
+    monkeypatch.setattr(permission_fixture["httpx2"].AsyncClient, "get", forbidden_request)
     target = published_child(tmp_path, content)
     upstream = SimpleNamespace(url="http://127.0.0.1:9")
     fixture = permission_fixture["secured_server"].__wrapped__(target, upstream, tmp_path)
@@ -174,11 +174,11 @@ def test_invalid_record_type_or_mode_is_reported_before_http(
     """Wrong record type or access mode fails before any probe and does not retain authority."""
     requested = []
 
-    def forbidden_request(*args, **kwargs):
+    async def forbidden_request(*args, **kwargs):
         requested.append((args, kwargs))
         raise AssertionError("HTTP requested before validating port file type and permissions")
 
-    monkeypatch.setattr(permission_fixture["httpx2"], "get", forbidden_request)
+    monkeypatch.setattr(permission_fixture["httpx2"].AsyncClient, "get", forbidden_request)
     target = published_child(tmp_path, content, mode=0o644)
     upstream = SimpleNamespace(url="http://127.0.0.1:9")
     fixture = permission_fixture["secured_server"].__wrapped__(target, upstream, tmp_path)
@@ -255,7 +255,8 @@ def test_readiness_can_finish_later_than_one_second_within_the_startup_budget(
     http = permission_fixture["httpx2"]
     time = permission_fixture["time"]
     started = time.monotonic()
-    clock = iter((started, started + 10.0))
+    clocks = iter((started,))
+    now = started + 10.0
     response_delay = 2.0
     remaining_budget = 5.0
     monkeypatch.setitem(
@@ -263,19 +264,22 @@ def test_readiness_can_finish_later_than_one_second_within_the_startup_budget(
         "time",
         SimpleNamespace(
             time=time.time,
-            monotonic=lambda: next(clock),
+            monotonic=lambda: next(clocks, now),
             monotonic_ns=time.monotonic_ns,
         ),
     )
 
-    def health(endpoint, *, timeout):
+    async def health(_client, endpoint, **options):
+        nonlocal now
+        timeout = options["timeout"]
         assert endpoint == "http://127.0.0.1:12345/health"
         if timeout < response_delay:
             raise http.ReadTimeout("health becomes ready after two seconds")
         assert timeout == pytest.approx(remaining_budget)
+        now = started + 10.0 + response_delay
         return SimpleNamespace(status_code=200)
 
-    monkeypatch.setattr(http, "get", health)
+    monkeypatch.setattr(http.AsyncClient, "get", health)
     upstream = SimpleNamespace(url="http://127.0.0.1:9")
     with closing(secured_server(published_child(tmp_path, "12345"), upstream, tmp_path)) as fixture:
         assert next(fixture).endpoint == "http://127.0.0.1:12345/mcp"

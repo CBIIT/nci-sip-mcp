@@ -667,8 +667,10 @@ If secured fixture setup fails before readiness, the error includes a startup no
 timestamps and a reason: `publication-error`, `process-exited`, `deadline`, or `probe-error`.
 The assigned port is `null` until the harness validates the port record. The first and last probe
 observations are `null` until the harness makes a probe. The note records the child's exit code
-if it exited before teardown. Each health probe uses the startup time left after publication and
-any earlier probes. Only connection errors are retried; other transport exceptions retain their
-original type. The furnished adapter also records completed startup stages and the
-operating-system error number when bind or listen fails. The note does not copy the child log, command
-line or authority contents. A custom adapter need not emit the furnished adapter's stage records.
+if it exited before teardown. The same deadline bounds publication, each complete health probe
+and retry waits. Expiry during a probe is a terminal `ReadTimeout`; a response arriving at or
+after the deadline is not readiness. Connection errors can be retried while time remains; other
+transport exceptions retain their original type. The furnished adapter also records completed
+startup stages and the operating-system error number when bind or listen fails. The note does
+not copy the child log, command line or authority contents. A custom adapter need not emit the
+furnished adapter's stage records.

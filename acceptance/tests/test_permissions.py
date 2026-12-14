@@ -4,6 +4,7 @@ The adapter consumes the synthetic authority file and upstream environment. The 
 does not import a server implementation or select a production identity provider.
 """
 
+import asyncio
 import json
 import re
 import secrets
@@ -126,26 +127,41 @@ def _adapter_stages(log):
     return list(stages.values())
 
 
-def _health_status(endpoint, remaining):
+async def _health_status(endpoint: str, deadline: float) -> int | str:
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    remaining = deadline - time.monotonic()
+    budget = asyncio.timeout_at(started + remaining)
     try:
-        return httpx2.get(endpoint + "/health", timeout=remaining).status_code
+        if remaining > 0:
+            async with budget, httpx2.AsyncClient() as client:
+                status = (await client.get(endpoint + "/health", timeout=remaining)).status_code
+            # A completed operation can return before the event loop delivers cancellation.
+            if time.monotonic() < deadline:
+                return status
     except httpx2.ConnectError as error:
-        return type(error).__name__
+        if time.monotonic() < deadline:
+            return type(error).__name__
+    except TimeoutError:
+        if not budget.expired():
+            raise
+    raise httpx2.ReadTimeout("Secured fixture adapter health probe exceeded its startup deadline")
 
 
 def _wait_ready(process, endpoint, deadline, log, launch_ns):
     port = int(endpoint.rsplit(":", 1)[1])
     first_probe = last_probe = None
     try:
-        while process.poll() is None and (remaining := deadline - time.monotonic()) > 0:
-            status = _health_status(endpoint, remaining)
+        while process.poll() is None and time.monotonic() < deadline:
+            status = asyncio.run(_health_status(endpoint, deadline))
             if status == HTTPStatus.OK:
                 return
             last_probe = {"ns": time.monotonic_ns(), "status": status}
             if first_probe is None:
                 first_probe = last_probe
+            gap = max(0.0, deadline - time.monotonic())
             with suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=min(PUBLICATION_CHECK_SECONDS, remaining))
+                process.wait(timeout=min(PUBLICATION_CHECK_SECONDS, gap))
     except httpx2.TransportError as error:
         last_probe = {"ns": time.monotonic_ns(), "status": type(error).__name__}
         _note_startup(error, process, port, log, launch_ns, first_probe or last_probe, last_probe)
