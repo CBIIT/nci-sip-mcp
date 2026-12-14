@@ -288,14 +288,6 @@ class ServiceReleaseTest(HandlerTestCase):
 
 
 class RegistryStateTest(unittest.TestCase):
-    def test_a_blank_generation_date_is_reported_as_missing(self):
-        for identifier in (None, "R2026.3"):
-            for date in ("", "   "):
-                with self.subTest(identifier=identifier, date=date):
-                    error = registry_result(date, identifier)["error"]
-                    self.assertEqual(error["code"], "upstream_unavailable")
-                    self.assertIn("missing", error["message"])
-
     def test_no_registry_identifier_is_made_up_and_the_export_date_is_iso(self):
         state = registry_result("2026-07-01T22:19")
 
@@ -321,12 +313,20 @@ class RegistryStateTest(unittest.TestCase):
 
     def test_a_missing_or_invalid_generation_date_fails_closed_in_either_state(self):
         for identifier in (None, "R2026.3"):
-            for date in (None, "", "  ", 7, "last Tuesday", "2026-02-30T14:00"):
+            for date, reason in (
+                (None, "missing or not text"),
+                ("", "missing or not text"),
+                ("   ", "missing or not text"),
+                (7, "missing or not text"),
+                ("last Tuesday", "invalid"),
+                ("2026-02-30T14:00", "invalid"),
+            ):
                 with self.subTest(identifier=identifier, date=date):
                     result = registry_result(date, identifier)
                     self.assertEqual(set(result), {"error"})
                     self.assertEqual(result["error"]["code"], "upstream_unavailable")
                     self.assertEqual(result["error"]["details"], {"surface": "cadsr"})
+                    self.assertIn(f"generation date is {reason}", result["error"]["message"])
                     self.assertIn("Retry later", result["error"]["message"])
                     self.assertTrue(result["error"]["correlationId"])
 
