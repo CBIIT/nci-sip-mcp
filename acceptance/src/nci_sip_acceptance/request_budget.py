@@ -429,8 +429,11 @@ class ControlledRun:
         *,
         heartbeat: bool,
     ) -> NoReturn:
+        # A failed initial clock read has already latched accounting. A subsequent
+        # zero-wait BUSY must still raise so that the observer stops.
         if (
             heartbeat
+            and began is not None
             and isinstance(error, sqlite3.OperationalError)
             and getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY
         ):
