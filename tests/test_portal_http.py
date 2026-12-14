@@ -94,6 +94,10 @@ class PortalHTTPTest(PortalHTTPFixture):
         _, _, page = self.request("/")
         rendered = page.split('<footer class="nci-footer">', 1)[1]
         self.assertEqual(re.findall(r'href="(https://[^"]+)"', rendered), expected)
+        self.assertIn(
+            '<a href="https://github.com/CBIIT/nci-sip-mcp/issues">Contact project maintainers</a>',
+            rendered,
+        )
 
     def test_assets_expose_only_reviewed_fonts_and_their_licences(self):
         status, _, body = self.request("/assets/poppins-OFL.txt")
@@ -110,23 +114,20 @@ class PortalHTTPTest(PortalHTTPFixture):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 404)
 
-    def test_unreadable_font_reports_asset_repair_without_disclosing_filesystem_details(self):
+    def test_unreadable_assets_report_repair_without_disclosing_filesystem_details(self):
         with patch("pathlib.Path.read_bytes", side_effect=OSError("PRIVATE-CANARY")):
-            status, _, body = self.request("/assets/open-sans.ttf")
-        self.assertEqual(status, 503)
-        self.assertIn("Local assets unavailable", body)
-        self.assertNotIn("PRIVATE-CANARY", body)
-        self.assertNotIn("Check the local evidence store", body)
-
-    def test_missing_stylesheet_reports_the_repair_for_every_local_asset(self):
-        with patch("pathlib.Path.read_bytes", side_effect=OSError("PRIVATE-CANARY")):
-            status, _, body = self.request("/assets/ncids.css")
-        self.assertEqual(status, 503)
-        self.assertIn(
-            "<p>Restore the reviewed local assets (stylesheets and typography) or rebuild "
-            "the companion image.</p>",
-            body,
-        )
+            for name in ("open-sans.ttf", "ncids.css"):
+                with self.subTest(name=name):
+                    status, _, body = self.request("/assets/" + name)
+                    self.assertEqual(status, 503)
+                    self.assertIn("Local assets unavailable", body)
+                    self.assertIn(
+                        "<p>Restore the reviewed local assets (stylesheets and typography) "
+                        "or rebuild the companion image.</p>",
+                        body,
+                    )
+                    self.assertNotIn("PRIVATE-CANARY", body)
+                    self.assertNotIn("Check the local evidence store", body)
 
     def test_history_and_filtered_results_are_accessible_without_login(self):
         status, headers, body = self.request("/")

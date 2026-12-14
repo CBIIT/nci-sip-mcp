@@ -101,6 +101,9 @@ class BenchmarkRecordTest(unittest.TestCase):
             with self.subTest(name=name):
                 result = project_benchmark(json.dumps(metadata).encode(), raw)
                 self.assertEqual(len(result["cases"]), 10)
+                self.assertEqual(result["cases"][0]["cold"]["summary"]["calls"], 20)
+                self.assertFalse(result["selection_verified"])
+                self.assertFalse(result["comparison_ready"])
                 self.assertEqual(
                     Report.from_dict(json.loads(raw), "completed").to_dict(), json.loads(raw)
                 )
@@ -201,14 +204,23 @@ class BenchmarkRecordTest(unittest.TestCase):
                 self.assertNotIn("PRIVATE-CANARY", str(caught.exception))
 
     def test_invalid_summary_names_the_contradictory_field(self):
-        for build, import_report in ((benchmark, project), (http_report, project_http)):
-            with self.subTest(transport=build()["transport"]):
-                report = deepcopy(build())
-                report["cases"][0]["cold"]["summary"]["calls"] = "PRIVATE-CANARY"
+        for build, import_report, phase, field, value in (
+            (benchmark, project, "cold", "calls", "PRIVATE-CANARY"),
+            (benchmark, project, "warm", "errorRate", 0),
+            (http_report, project_http, "cold", "calls", "PRIVATE-CANARY"),
+            (http_report, project_http, "cold", "calls", True),
+        ):
+            report = build()
+            with self.subTest(transport=report["transport"], phase=phase, field=field, value=value):
+                case = report["cases"][0]
+                summary = case[phase]["summary"] | {field: value}
+                # The native fixture shares its cold and warm phase; change only the named phase.
+                case[phase] = case[phase] | {"summary": summary}
                 with self.assertRaises(EvidenceError) as caught:
                     import_report(report)
                 self.assertEqual(
-                    str(caught.exception), "Invalid benchmark field: cases[0].cold.summary.calls"
+                    str(caught.exception),
+                    f"Invalid benchmark field: cases[0].{phase}.summary.{field}",
                 )
                 self.assertNotIn("PRIVATE-CANARY", str(caught.exception))
 

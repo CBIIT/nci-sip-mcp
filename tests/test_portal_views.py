@@ -79,13 +79,6 @@ class PortalViewsTest(unittest.TestCase):
         )
         self.assertNotIn("<x>", html)
 
-    def test_the_contact_link_points_at_the_project_issue_tracker(self):
-        footer = page("Run checks", "<p>Content</p>").split('<footer class="nci-footer">', 1)[1]
-        self.assertIn(
-            '<a href="https://github.com/CBIIT/nci-sip-mcp/issues">Contact project maintainers</a>',
-            footer,
-        )
-
     def record(self, evidence):
         return {
             "sequence": 1,
@@ -191,18 +184,22 @@ class PortalViewsTest(unittest.TestCase):
             "selected cases without an outcome: 1; no verdict shown. completion unrecorded.", html
         )
 
-    def test_a_complete_failing_run_keeps_its_tool_verdicts(self):
-        native = report() | {
-            "run": {"exit_status": 1, "selected": 2, "finished": 2, "worker_crashes": 0}
-        }
-        native["tests"]["tests/test_example.py::test_lookup"]["outcome"] = "failed"
-        native["tools"]["lookup"].update(outcome="FAIL", counts={"failed": 1})
-        evidence = project(native, state="failed", exit_code=1)
-        self.assertTrue(evidence["inventory_complete"])
-        html = run_page(self.record(evidence))
-        self.assertIn("<caption>Tool verdicts</caption>", html)
-        self.assertIn("<td>FAIL</td>", html)
-        self.assertNotIn("no verdict shown", html)
+    def test_complete_runs_display_pass_and_fail_verdicts(self):
+        for status, state, outcome, verdict in (
+            (0, "completed", "passed", "PASS"),
+            (1, "failed", "failed", "FAIL"),
+        ):
+            with self.subTest(verdict=verdict):
+                native = report()
+                native["run"]["exit_status"] = status
+                native["tests"]["tests/test_example.py::test_lookup"]["outcome"] = outcome
+                native["tools"]["lookup"].update(outcome=verdict, counts={outcome: 1})
+                evidence = project(native, state=state, exit_code=status)
+                self.assertTrue(evidence["inventory_complete"])
+                html = run_page(self.record(evidence))
+                self.assertIn("<caption>Tool verdicts</caption>", html)
+                self.assertIn(f"<td>{verdict}</td>", html)
+                self.assertNotIn("no verdict shown", html)
 
     def test_crashed_interrupted_or_runner_failed_runs_have_no_verdict_even_with_all_cases(self):
         for status, crashes, completion, reason in (
@@ -226,15 +223,6 @@ class PortalViewsTest(unittest.TestCase):
                 self.assertIn("selected cases without an outcome: 0; no verdict shown", html)
                 self.assertIn("<caption>Acceptance cases</caption>", html)
                 self.assertNotIn("<td>PASS</td>", html)
-
-    def test_a_complete_fresh_run_keeps_its_tool_verdicts(self):
-        native = report() | {
-            "run": {"exit_status": 0, "selected": 2, "finished": 2, "worker_crashes": 0}
-        }
-        html = run_page(self.record(project(native)))
-        self.assertIn("<caption>Tool verdicts</caption>", html)
-        self.assertIn("<td>PASS</td>", html)
-        self.assertNotIn("no verdict shown", html)
 
     def test_a_verdict_decided_by_unrun_gates_says_so(self):
         # Since #265 an unrun gate leaves a tool INCOMPLETE; an earlier harness recorded PASS.
