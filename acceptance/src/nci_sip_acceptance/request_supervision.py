@@ -60,11 +60,7 @@ class SupervisedRun:
         if self._controlled_cleanup:
             snapshot = replace(
                 snapshot,
-                observation_complete=(
-                    snapshot.observation_complete
-                    and self._resources_complete
-                    and not self.pending_owners
-                ),
+                observation_complete=snapshot.observation_complete and self._resources_complete,
             )
         return project(snapshot, self.run.authorization.limits, self._state)
 
