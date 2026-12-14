@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 import shutil
+import socket
 import sys
 
 import pytest
@@ -71,3 +72,35 @@ def test_an_adapter_bind_error_is_reported_with_its_stage_and_errno(compliant, m
     assert stages[-1]["errno"] == errno.EADDRINUSE
     stamps = [evidence["launch_ns"], *(entry["ns"] for entry in stages), evidence["failure_ns"]]
     assert stamps == sorted(stamps)
+
+
+def test_a_stalled_health_response_is_reported_at_the_startup_deadline(compliant, monkeypatch):
+    # The test owns a listening socket but never sends a response. The copied suite has
+    # budget for one real probe, then its controlled clock reaches the startup deadline.
+    adapter = compliant.path / "waits_for_teardown.py"
+    adapter.write_text("from threading import Event\nEvent().wait()\n", encoding="utf-8")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        conftest = compliant.path / "tests/conftest.py"
+        with conftest.open("a", encoding="utf-8") as stream:
+            stream.write(
+                "\nfrom types import SimpleNamespace\n"
+                "\n@pytest.fixture(autouse=True)\n"
+                "def observe_one_health_probe(request, monkeypatch):\n"
+                "    module = request.module\n"
+                "    clock = iter((0, 1, 16))\n"
+                f"    monkeypatch.setattr(module, '_port', lambda: {port})\n"
+                "    monkeypatch.setattr(module, 'time', SimpleNamespace(\n"
+                "        time=module.time.time, monotonic_ns=module.time.monotonic_ns,\n"
+                "        monotonic=lambda: next(clock), sleep=lambda _: None,\n"
+                "    ))\n"
+            )
+        evidence = _setup_failure(compliant, monkeypatch, sys.executable, str(adapter))
+    assert evidence["reason"] == "deadline"
+    assert evidence["exit_code"] is None
+    assert evidence["assigned_port"] == port
+    assert evidence["first_probe"] == evidence["last_probe"]
+    assert evidence["last_probe"]["status"] == "ReadTimeout"
+    assert evidence["launch_ns"] <= evidence["last_probe"]["ns"] <= evidence["failure_ns"]
