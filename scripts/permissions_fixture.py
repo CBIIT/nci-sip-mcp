@@ -31,6 +31,8 @@ from nci_sip_mcp.transport import create_http_app
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from starlette.types import Message, Receive, Scope, Send
+
 
 class FixturePolicy:
     def __init__(self, path: Path, resource: str) -> None:
@@ -125,10 +127,23 @@ def serve(listener: socket.socket) -> None:
     _startup_stage("settings-loaded")
     app = create_http_app(settings)
     _startup_stage("application-created")
+
+    async def publish_after_startup(scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_lifespan(message: Message) -> None:
+            if message["type"] == "lifespan.startup.complete":
+                # Uvicorn starts serving only after this message reaches it.
+                with _startup_syscall("publish-error"):
+                    path = Path(os.environ["NCI_SIP_TEST_HTTP_ENDPOINT_FILE"])
+                    publish_port(path, settings.http_port)
+            await send(message)
+
+        await app(scope, receive, send_lifespan if scope["type"] == "lifespan" else send)
+
     config = uvicorn.Config(
-        app,
+        publish_after_startup,
         host="127.0.0.1",
         port=settings.http_port,
+        lifespan="on",
         log_config=None,
         access_log=False,
         proxy_headers=False,
@@ -140,8 +155,6 @@ def serve(listener: socket.socket) -> None:
     with _startup_syscall("listen-error"):
         listener.listen(config.backlog)
     _startup_stage("listening")
-    with _startup_syscall("publish-error"):
-        publish_port(Path(os.environ["NCI_SIP_TEST_HTTP_ENDPOINT_FILE"]), settings.http_port)
     server = uvicorn.Server(config)
     # Keep uvicorn.run's graceful SIGINT exit when supplying the retained socket.
     with suppress(KeyboardInterrupt):

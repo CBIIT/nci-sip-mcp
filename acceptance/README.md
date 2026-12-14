@@ -646,7 +646,8 @@ The adapter receives the normal fixture upstream environment plus
 `NCI_SIP_TEST_HTTP_ENDPOINT_FILE` and `NCI_SIP_TEST_AUTHORITY_FILE`. It binds loopback port 0,
 keeps that socket open, and derives its authentication audience from the actual port. It
 publishes only that numeric port at the endpoint-file path, inside the harness-owned temporary
-directory: write a mode-0600 temporary file, then rename it atomically before serving. The
+directory: after application lifespan startup, write a mode-0600 temporary file and rename it
+atomically before serving. The
 harness reads once from an owner-only regular file, without following a symlink at the endpoint
 path. It accepts only one to five ASCII digits representing 1–65535, with no whitespace or URL,
 and constructs `http://127.0.0.1:<port>` itself. It rejects invalid publications before sending a
