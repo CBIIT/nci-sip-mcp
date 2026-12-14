@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import SUITE
-from nci_sip_acceptance.secured_adapter import read_endpoint
+from nci_sip_acceptance.secured_adapter import published_endpoint, read_endpoint
 
 # A stuck reader must be reaped even when pytest cannot interrupt its open. This is a
 # cleanup guard, not a startup target; remeasure the isolated reader if the probe grows.
@@ -78,6 +78,16 @@ def test_a_symlink_is_not_a_published_port_record(tmp_path):
     assert read_endpoint(record) == "http://127.0.0.1:12345"
     with pytest.raises(OSError) as refused:
         read_endpoint(endpoint)
+    assert refused.value.errno == errno.ELOOP
+
+
+def test_dangling_port_link_is_a_publication_refusal_not_a_missing_record(tmp_path):
+    endpoint = tmp_path / "endpoint"
+    endpoint.symlink_to(tmp_path / "missing")
+    child = SimpleNamespace(poll=lambda: None)
+
+    with pytest.raises(OSError) as refused:
+        published_endpoint(child, endpoint, deadline=0.0)
     assert refused.value.errno == errno.ELOOP
 
 
