@@ -128,10 +128,10 @@ def _adapter_stages(log):
     return list(stages.values())
 
 
-def _health_status(endpoint, seconds):
+def _health_status(endpoint):
     try:
-        return httpx2.get(endpoint + "/health", timeout=seconds).status_code
-    except httpx2.TransportError as error:
+        return httpx2.get(endpoint + "/health", timeout=1).status_code
+    except httpx2.ConnectError as error:
         return type(error).__name__
 
 
@@ -139,17 +139,31 @@ def _wait_ready(process, port, log, launch_ns):
     endpoint = f"http://127.0.0.1:{port}"
     deadline = time.monotonic() + 15
     first_probe = last_probe = None
-    while process.poll() is None and (remaining := deadline - time.monotonic()) > 0:
-        status = _health_status(endpoint, min(1, remaining))
-        if status == HTTPStatus.OK:
-            return
-        last_probe = {"ns": time.monotonic_ns(), "status": status}
-        if first_probe is None:
-            first_probe = last_probe
-        time.sleep(0.05)
+    try:
+        while process.poll() is None and time.monotonic() < deadline:
+            status = _health_status(endpoint)
+            if status == HTTPStatus.OK:
+                return
+            last_probe = {"ns": time.monotonic_ns(), "status": status}
+            if first_probe is None:
+                first_probe = last_probe
+            time.sleep(0.05)
+    except httpx2.TransportError as error:
+        last_probe = {"ns": time.monotonic_ns(), "status": type(error).__name__}
+        _note_startup(error, process, port, log, launch_ns, first_probe or last_probe, last_probe)
+        raise
+    error = RuntimeError("Secured fixture adapter did not become ready")
+    _note_startup(error, process, port, log, launch_ns, first_probe, last_probe)
+    raise error
+
+
+def _note_startup(error, process, port, log, launch_ns, first_probe, last_probe):
     exit_code = process.poll()
+    reason = "process-exited" if exit_code is not None else "deadline"
+    if isinstance(error, httpx2.TransportError):
+        reason = "probe-error"
     evidence = {
-        "reason": "process-exited" if exit_code is not None else "deadline",
+        "reason": reason,
         "assigned_port": port,
         "launch_ns": launch_ns,
         "failure_ns": time.monotonic_ns(),
@@ -158,9 +172,7 @@ def _wait_ready(process, port, log, launch_ns):
         "last_probe": last_probe,
         "adapter_stages": _adapter_stages(log),
     }
-    error = RuntimeError("Secured fixture adapter did not become ready")
     error.add_note("Secured fixture startup: " + json.dumps(evidence))
-    raise error
 
 
 @contextmanager

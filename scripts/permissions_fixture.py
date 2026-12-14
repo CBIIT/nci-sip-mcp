@@ -7,7 +7,6 @@ and all NCI content must come from the suite's fixture upstreams.
 import json
 import logging
 import os
-import socket
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -17,7 +16,6 @@ import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
-from uvicorn.config import STARTUP_FAILURE
 
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.http_auth import HTTPAuthIntegration
@@ -84,25 +82,18 @@ def _startup_stage(stage: str, **fields: int) -> None:
     sys.stderr.flush()
 
 
-class _BindTrace(logging.Handler):
+class _StartupTrace(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
-        # Uvicorn logs the OSError from creating its listener before exiting. Do not render
-        # record.msg: only the kernel error number belongs in the harness failure.
-        if isinstance(record.msg, OSError) and record.msg.errno is not None:
+        # Observe pinned Uvicorn's startup records without changing its launch or signal handling.
+        if record.funcName == "_log_started_message":
+            _startup_stage("listening")
+        elif (
+            record.funcName == "startup"
+            and isinstance(record.msg, OSError)
+            and record.msg.errno is not None
+        ):
+            # Only the kernel error number belongs in the harness failure.
             _startup_stage("bind-error", errno=record.msg.errno)
-
-
-class _FixtureServer(uvicorn.Server):
-    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
-        logger = logging.getLogger("uvicorn.error")
-        trace = _BindTrace()
-        logger.addHandler(trace)
-        try:
-            await super().startup(sockets=sockets)
-        finally:
-            logger.removeHandler(trace)
-            trace.close()
-        _startup_stage("listening")
 
 
 def main() -> None:
@@ -117,19 +108,21 @@ def main() -> None:
     _startup_stage("settings-loaded")
     app = create_http_app(settings)
     _startup_stage("application-created")
-    config = uvicorn.Config(
-        app,
-        host="127.0.0.1",
-        port=settings.http_port,
-        log_config=None,
-        access_log=False,
-        proxy_headers=False,
-        workers=1,
-    )
-    server = _FixtureServer(config)
-    server.run()
-    if not server.started:
-        raise SystemExit(STARTUP_FAILURE)
+    logger = logging.getLogger("uvicorn.error")
+    trace = _StartupTrace()
+    logger.addHandler(trace)
+    try:
+        uvicorn.run(
+            app,
+            host="127.0.0.1",
+            port=settings.http_port,
+            log_config=None,
+            access_log=False,
+            proxy_headers=False,
+        )
+    finally:
+        logger.removeHandler(trace)
+        trace.close()
 
 
 if __name__ == "__main__":

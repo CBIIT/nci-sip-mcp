@@ -649,7 +649,8 @@ test-adapter contract, not a proposed production policy format or identity-provi
 
 If secured fixture setup fails while waiting for `/health`, the error includes a startup note:
 the assigned port, monotonic timestamps, first and last probe observations, and the child exit
-status before teardown (or that the deadline expired). The furnished adapter also records
-completed startup stages and the operating-system error number when its bind fails. The note
+status before teardown, deadline expiry, or a probe transport error. Only connection errors
+are retried; other transport exceptions retain their original type. The furnished adapter also
+records completed startup stages and the operating-system error number when its bind fails. The note
 does not copy the child log, command line or authority contents. A custom adapter need not emit
 the furnished adapter's stage records.

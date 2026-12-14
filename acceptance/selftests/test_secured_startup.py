@@ -70,10 +70,14 @@ def test_an_adapter_bind_error_is_reported_with_its_stage_and_errno(compliant, m
                 "\n@pytest.fixture(autouse=True)\n"
                 "def assign_held_port(request, monkeypatch):\n"
                 f"    monkeypatch.setattr(request.module, '_port', lambda: {port})\n"
+                "    def refuse_probe(*args, **kwargs):\n"
+                "        raise request.module.httpx2.ConnectError('controlled unavailable probe')\n"
+                "    monkeypatch.setattr(request.module.httpx2, 'get', refuse_probe)\n"
             )
         evidence = _setup_failure(compliant, monkeypatch, sys.executable, str(ADAPTER))
     assert evidence["reason"] == "process-exited"
     assert evidence["assigned_port"] == port
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
     stages = evidence["adapter_stages"]
     assert [entry["stage"] for entry in stages] == [
         "adapter-entered",
