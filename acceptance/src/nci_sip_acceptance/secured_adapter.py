@@ -25,7 +25,8 @@ MAX_PORT = 65535
 def read_endpoint(path: Path) -> str:
     """Read once, validate without accepting a child-supplied host, and build loopback."""
     # A FIFO without a writer would block on open before we could reject its type.
-    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    # Refuse a link at the publication path during open, not in a separate path check.
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
         mode = os.fstat(descriptor).st_mode
         if not stat.S_ISREG(mode):
