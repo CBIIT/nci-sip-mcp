@@ -1106,6 +1106,23 @@ def test_finite_monotonic_origins_are_supported(tmp_path, monkeypatch, clock):
             run.close()
 
 
+def heartbeat_behind_writer(run, clock, monkeypatch):
+    connect = sqlite3.connect
+    expected_wait = 2.0
+
+    def exhaust_busy_wait(*args, timeout, **kwargs):
+        # Model only elapsed wait. A real SQLite writer still makes BEGIN return BUSY.
+        assert timeout == expected_wait
+        clock[0] += timeout
+        return connect(*args, timeout=0, **kwargs)
+
+    with closing(connect(run.directory / "ledger.sqlite")) as blocker, blocker:
+        blocker.execute("BEGIN IMMEDIATE")
+        with monkeypatch.context() as patch:
+            patch.setattr(sqlite3, "connect", exhaust_busy_wait)
+            run.heartbeat()
+
+
 @pytest.mark.parametrize(
     ("now", "admitted"),
     [(1001.0, True), (1003.5, True), (1007.0, True), (1007.001, False), (1000.5, False)],
@@ -1155,7 +1172,7 @@ def test_supervision_freshness_at_the_ledger_boundary(tmp_path, monkeypatch, now
 
 
 def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monkeypatch):
-    """After a pulse plus allowed lock delay, a controller refresh still permits caller entry."""
+    """One busy pulse does not close admission or prevent the next pulse from landing."""
     clock = [1000.0]
     monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     with retirement_run(tmp_path, opened=False) as (run, grant):
@@ -1171,7 +1188,10 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
         )
         errors = []
         with capture_outward_error(errors):
-            clock[0] = 1003.0
+            clock[0] = 1001.0
+            heartbeat_behind_writer(run, clock, monkeypatch)
+            assert run.snapshot().failure is None
+            caller.check_wait(0)
             run.heartbeat()
             # Beyond the original heartbeat's window: a missing UPDATE cannot pass this entry.
             clock[0] = 1006.1
@@ -1186,6 +1206,185 @@ def test_controller_can_refresh_after_permitted_ledger_contention(tmp_path, monk
             snapshot.active,
             snapshot.failure,
         ) == (1, 1, 1, 0, None)
+        # A miss at 1007 is stale against the initial stamp, but fresh against 1003.
+        clock[0] = 1005.0
+        heartbeat_behind_writer(run, clock, monkeypatch)
+        assert run.snapshot().failure is None
+        # A later missed pulse crosses the cutoff of the last committed pulse at 1003.
+        clock[0] = 1007.001
+        with pytest.raises(RequestPolicyError) as stale:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert stale.value.reason == "accounting"
+        assert run.failure_detail()["category"] == "other"
+        with pytest.raises(RequestPolicyError) as closed:
+            caller.check_wait(0)
+        assert closed.value.reason == "closed"
+
+
+def test_busy_heartbeat_latches_deadline_when_its_wait_expires(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False, seconds=10.0) as (run, _grant):
+        run.enable_supervision()
+        publish(
+            run.directory / "summary.json",
+            project(run.snapshot(), run.authorization.limits, "incomplete"),
+        )
+        run.open()
+        clock[0] = 1008.0
+        with pytest.raises(RequestPolicyError) as expired:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert expired.value.reason == "deadline"
+        assert run.snapshot().failure == "deadline"
+
+
+def open_heartbeat_ledger(run):
+    run.enable_supervision()
+    publish(
+        run.directory / "summary.json",
+        project(run.snapshot(), run.authorization.limits, "incomplete"),
+    )
+    run.open()
+
+
+def model_busy_wait(expected_wait):
+    connect = sqlite3.connect
+
+    def immediate(*args, timeout, **kwargs):
+        assert timeout == expected_wait
+        return connect(*args, timeout=0, **kwargs)
+
+    return immediate
+
+
+def test_blocked_heartbeat_commit_cannot_extend_freshness(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as reader, reader:
+            reader.execute("BEGIN")
+            reader.execute("SELECT heartbeat FROM supervision").fetchall()
+            clock[0] = 1004.0
+            # A reader allows BEGIN IMMEDIATE but blocks the update's commit.
+            with monkeypatch.context() as patch:
+                patch.setattr(sqlite3, "connect", model_busy_wait(2.0))
+                run.heartbeat()
+        assert run.snapshot().failure is None
+        clock[0] = 1006.0
+        with pytest.raises(RequestPolicyError) as stale:
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert stale.value.reason == "accounting"
+        assert run.snapshot().failure == "accounting"
+
+
+@pytest.mark.parametrize(
+    ("reads", "wait", "reason"),
+    [
+        ((OSError(), 1008.0), 0.0, "accounting"),
+        ((1008.0, OSError()), 2.0, "accounting"),
+        ((1008.0, 1010.0), 2.0, "deadline"),
+    ],
+    ids=["clock-before-wait", "clock-after-wait", "fresh-at-deadline"],
+)
+def test_busy_heartbeat_terminal_refusal_is_shared(tmp_path, monkeypatch, reads, wait, reason):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False, seconds=10.0) as (run, _grant):
+        open_heartbeat_ledger(run)
+        run.authorize_participant("sibling")
+        sibling = request_budget_module.ControlledRun.attach(
+            run.descriptor, run.authorization, participant="sibling"
+        )
+        clock[0] = 1005.0
+        run.heartbeat()
+        with closing(sqlite3.connect(run.directory / "ledger.sqlite")) as blocker, blocker:
+            blocker.execute("BEGIN IMMEDIATE")
+            with monkeypatch.context() as patch, pytest.raises(RequestPolicyError) as refused:
+                patch.setattr(
+                    request_budget_module, "time", SimpleNamespace(monotonic=scripted_clock(*reads))
+                )
+                patch.setattr(sqlite3, "connect", model_busy_wait(wait))
+                run.heartbeat()
+            assert refused.value.reason == reason
+            assert run.snapshot().failure == reason
+            with pytest.raises(RequestPolicyError) as closed:
+                sibling.check_wait(0)
+            assert closed.value.reason == "closed"
+
+
+@pytest.mark.parametrize(
+    ("unreadable", "reason", "first_reason"),
+    [(False, "closed", "transport"), (True, "accounting", "accounting")],
+    ids=["already-failed", "marker-read-error"],
+)
+def test_busy_heartbeat_checks_the_failure_marker(
+    tmp_path, monkeypatch, unreadable, reason, first_reason
+):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    read_text = Path.read_text
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        marker = run.directory / "failed"
+
+        def read_with_fault(path, *args, **kwargs):
+            if path == marker:
+                raise OSError("owned marker read failure")
+            return read_text(path, *args, **kwargs)
+
+        if not unreadable:
+            with pytest.raises(RequestPolicyError) as original:
+                run.refuse("transport")
+            assert original.value.reason == "transport"
+        clock[0] = 1001.0
+        with monkeypatch.context() as patch, pytest.raises(RequestPolicyError) as refused:
+            if unreadable:
+                patch.setattr(Path, "read_text", read_with_fault)
+            heartbeat_behind_writer(run, clock, monkeypatch)
+        assert refused.value.reason == reason
+        assert run.snapshot().failure == first_reason
+
+
+def test_busy_heartbeat_refuses_malformed_failure_marker(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        marker = run.directory / "failed"
+        marker.write_bytes(b"\xff")
+        clock[0] = 1001.0
+        try:
+            with pytest.raises(RequestPolicyError) as refused:
+                heartbeat_behind_writer(run, clock, monkeypatch)
+            assert refused.value.reason == "accounting"
+            assert marker.read_bytes() == b"\xff"
+        finally:
+            marker.unlink()
+        # Once the unreadable file is gone, the controller still retains the refusal.
+        assert run.snapshot().failure == "accounting"
+
+
+def test_non_busy_heartbeat_storage_error_fails_closed(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        ledger = run.directory / "ledger.sqlite"
+        aside = tmp_path / "aside.sqlite"
+        ledger.rename(aside)
+        clock[0] = 1001.0
+        try:
+            with pytest.raises(RequestPolicyError) as refused:
+                run.heartbeat()
+        finally:
+            aside.rename(ledger)
+        assert refused.value.reason == "accounting"
+        assert run.failure_detail() == {
+            "category": "sqlite",
+            "sqlite_errorcode": 14,
+            "sqlite_errorname": "SQLITE_CANTOPEN",
+        }
 
 
 @pytest.mark.parametrize("invalid", [False, True])

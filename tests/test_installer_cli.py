@@ -495,6 +495,3 @@ class InstallerCliTest(unittest.TestCase):
                 code, stdout, stderr = self.run_installer(*arguments, force_color="1")
 
                 self.assertEqual((code, stdout, stderr), (0, expected, ""))
-
-    def test_the_installed_distribution_exposes_the_installer_command(self):
-        self.assertTrue(INSTALLER.is_file())

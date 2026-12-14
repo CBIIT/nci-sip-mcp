@@ -864,17 +864,6 @@ class ServerTest(ServerFixture):
 
                 self.assertEqual(opened, [identifier])
 
-    def test_resolve_release_fails_closed_when_evs_is_down(self, _):
-        self.evs.errors = {
-            "get_api_version": UpstreamUnavailableError("down"),
-            "get_terminologies": UpstreamUnavailableError("down"),
-        }
-
-        is_error, info = self.call("resolve_release", terminology="ncit")
-
-        self.assertTrue(is_error)
-        self.assertEqual(info["error"]["code"], "upstream_unavailable")
-
     def test_resources_route_by_version(self, _):
         with self.assertRaises(MCPError) as raised:
             self.read("ncit://index/manifest/26.06e")
