@@ -1,5 +1,6 @@
 """The harness accepts only a private numeric publication from its owned adapter."""
 
+import asyncio
 import errno
 import json
 import os
@@ -191,6 +192,59 @@ def test_invalid_record_type_or_mode_is_reported_before_http(
     assert evidence["first_probe"] is evidence["last_probe"] is None
     assert requested == []
     assert not (tmp_path / "authority.json").exists()
+
+
+@pytest.mark.parametrize("pending", [False, True], ids=["late-200", "pending-response"])
+def test_health_probe_cannot_outlive_the_startup_deadline(
+    permission_fixture, tmp_path, monkeypatch, pending
+):
+    wait_ready = permission_fixture["_wait_ready"]
+    http = permission_fixture["httpx2"]
+    deadline = 110.0
+    now = 100.0
+    cancelled = []
+    log = tmp_path / "adapter.log"
+    log.touch()
+    monkeypatch.setitem(
+        wait_ready.__globals__,
+        "time",
+        SimpleNamespace(monotonic=lambda: now, monotonic_ns=lambda: int(now * 10**9)),
+    )
+
+    def late_response(*args, **kwargs):
+        nonlocal now
+        now = deadline + 1
+        return SimpleNamespace(status_code=200)
+
+    async def get(*args, **kwargs):
+        if not pending:
+            return late_response()
+        loop = asyncio.get_running_loop()
+        before = loop.time
+        offset = 0.0
+        response = loop.create_future()
+        # If cancellation is missing, let the read complete at a later virtual tick.
+        with monkeypatch.context() as clock:
+            clock.setattr(loop, "time", lambda: before() + offset)
+            fallback = loop.call_later(12, lambda: response.set_result(late_response()))
+            offset = 13.0
+            try:
+                return await response
+            finally:
+                fallback.cancel()
+                cancelled.append(response.cancelled())
+
+    monkeypatch.setattr(http, "get", late_response)
+    monkeypatch.setattr(http.AsyncClient, "get", get)
+    child = SimpleNamespace(poll=lambda: None)
+    with pytest.raises(http.ReadTimeout, match="startup deadline") as refused:
+        wait_ready(child, "http://127.0.0.1:12345", deadline, log, 100 * 10**9)
+    assert cancelled == ([True] if pending else [])
+    (note,) = refused.value.__notes__
+    evidence = json.loads(note.removeprefix("Secured fixture startup: "))
+    assert evidence["reason"] == "probe-error"
+    assert evidence["first_probe"] == evidence["last_probe"]
+    assert evidence["last_probe"]["status"] == "ReadTimeout"
 
 
 def test_readiness_can_finish_later_than_one_second_within_the_startup_budget(
