@@ -1092,14 +1092,6 @@
 # Reviewer-approved #468 equivalence: issuecomment-6737964204; SURVIVED at 7b74cc0.
 # Reviewed #474 rekey: issuecomment-6780656194; historical SURVIVED retained.
 # Reviewed #507 rekey: issuecomment-6958389395; unchanged predicate and invariant.
-- file: "acceptance/src/nci_sip_acceptance/request_budget.py"
-  qualname: "ControlledRun.snapshot"
-  operator: "boolean:drop:0"
-  site: "/body/1/body/5/value/0/keywords/11/value/0"
-  context: "2577abfc67c3debb06f831d657d33598ca81a7e36b22182f61a9b914a1787303"
-  original: "d88ea2fcfa71baf2627048901517cae57af041e8ff5ffcba3916e2fcb5581e79"
-  mutated: "656b4a887b603dc985ba0a78ac5c5cb402e2ab188ba5e945c5b208867fe681ea"
-  reason: "Every returned snapshot satisfies pending_receipts <= active. Hence active == 0 implies pending == 0; dropping the pending conjunct cannot change a returned completion flag. Corrupt pending > active is refused by the independently tested cross-field bound."
 
 # Reviewer-approved #468 equivalence: issuecomment-6737964204; SURVIVED at 7b74cc0.
 # Reviewed #507 rekey: issuecomment-6958389395; only the existing host-conditional URI site.
