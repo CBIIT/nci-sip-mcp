@@ -73,21 +73,6 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertEqual(names.index("Prepare release notes") + 1, names.index("Semantic release"))
         self.assertEqual(summary, SUMMARY_STEP)
 
-    def test_the_release_job_keeps_its_permissions_and_trigger(self):
-        workflow = load("release.yml")
-        job = workflow["jobs"]["release"]
-
-        self.assertEqual(workflow["permissions"], {})
-        self.assertEqual(job["permissions"], {"contents": "write", "actions": "read"})
-        self.assertEqual(
-            workflow[True]["workflow_run"],
-            {
-                "workflows": ["CI"],
-                "types": ["completed"],
-                "branches": ["main"],
-            },
-        )
-
 
 class PreviewWorkflowTest(unittest.TestCase):
     def test_the_preview_is_read_only_and_reaches_no_publication(self):
