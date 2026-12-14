@@ -27,6 +27,75 @@ from fakes import workflow_yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def expected_deselections():
+    recheck = "Re-run the full self-test enumeration without -x after any Mutmut version change."
+    furnished = "Stock Mutmut trampolines fail furnished-child source attestation."
+    attribution = "Stock Mutmut changes the frame names used for diagnostic attribution."
+    monitoring = "Stock Mutmut trampolines cannot emit the source-line monitoring events."
+    groups = (
+        (
+            furnished,
+            "test_native_controlled.py",
+            (
+                "test_native_serial_node_shares_controller_release_and_budget[None]",
+                "test_native_serial_node_shares_controller_release_and_budget[3]",
+                "test_native_publication_failure_keeps_an_incomplete_or_prior_report[final]",
+                "test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed",
+                "test_native_ordinary_case_failure_is_a_completed_inspectable_run",
+                "test_sessionfinish_failure_preserves_failed_report_after_passing_native_item",
+                "test_native_handoff_refuses_before_operational_imports[furnished]",
+            ),
+        ),
+        (
+            attribution,
+            "test_recorder_evidence.py",
+            ("test_recorder_junit_distinguishes_refusals_without_private_data",),
+        ),
+        (
+            attribution,
+            "test_request_budget.py",
+            ("test_reader_refused_at_its_first_read_records_the_identity_stage",),
+        ),
+        (
+            attribution,
+            "test_request_failure_capture.py",
+            (
+                "test_stale_refusal_persists_its_origin_and_keeps_admission_closed",
+                "test_busy_refusal_names_the_observed_transaction_holder",
+                "test_null_counter_reports_the_explicit_storage_refusal",
+                "test_missing_lease_reports_the_explicit_storage_refusal",
+                "test_null_heartbeat_reports_the_explicit_storage_refusal",
+                "test_origin_keeps_a_caught_helper_location_without_self",
+                "test_observer_failure_keeps_its_supervision_origin",
+                "test_unreadable_clock_keeps_its_caught_origin",
+            ),
+        ),
+        (
+            monitoring,
+            "test_request_supervision.py",
+            (
+                "test_competing_local_failure_keeps_first_completed_latch",
+                "test_competing_failure_writes_the_detail_of_the_first_latched_cause",
+            ),
+        ),
+        (
+            attribution,
+            "test_request_transport_bodies.py",
+            (
+                (
+                    "test_expected_cleanup_preserves_policy_reason_and_retirement"
+                    "[release-64-accounting-None-1-None]"
+                ),
+            ),
+        ),
+    )
+    return {
+        f"selftests/{file}::{name}": f"{reason} {recheck}"
+        for reason, file, names in groups
+        for name in names
+    }
+
+
 class AdvisoryWorkflowTest(unittest.TestCase):
     def test_advisory_has_its_own_read_only_workflow_and_visible_artifacts(self):
         path = ROOT / ".github/workflows/mutation-monitor.yml"
@@ -437,3 +506,69 @@ class AdvisoryCommandTest(unittest.TestCase):
                         f"{module}.x_other__mutmut_1: not checked",
                     },
                 )
+
+    def test_selftest_advisory_deselects_only_exact_nodes_and_reports_uncollected_ids(self):
+        module = "acceptance/src/acceptance_demo.py"
+        self.write(module, "def value():\n    return True\n")
+        base = self.commit()
+        self.write(module, "def value():\n    return False\n")
+        file = "selftests/test_native_controlled.py"
+        name = "test_native_cleanup_failure_keeps_the_passing_case_and_marks_the_run_failed"
+        self.write(
+            f"acceptance/{file}",
+            "from acceptance_demo import value\n\n"
+            f"def {name}():\n    assert False, 'incompatible exact node ran'\n\n"
+            f"def {name}_neighbor():\n    assert value() is False\n",
+        )
+        head = self.commit()
+        evidence = self.root / "selftest"
+        result = self.advisory("selftest", base, head, evidence)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "COMPLETE")
+        self.assertEqual(report["stock_counts"], {"killed": 1})
+        expected = expected_deselections()
+        uncollected = sorted(expected.keys() - {f"{file}::{name}"})
+        self.assertEqual(report["selftest_deselection_reasons"], expected)
+        self.assertEqual(report["uncollected_selftest_deselections"], uncollected)
+        summary = evidence.with_suffix(".md").read_text().splitlines()
+        start = summary.index("Configured self-test deselections:")
+        end = summary.index(
+            "See the retained advisory artifact for scope, stock results and raw exits."
+        )
+        self.assertEqual(
+            summary[start:end],
+            ["Configured self-test deselections:", ""]
+            + [f"- `{node}`: {reason}" for node, reason in sorted(expected.items())]
+            + ["", "Uncollected self-test deselection IDs:", ""]
+            + [f"- `{node}`" for node in uncollected]
+            + [""],
+        )
+
+    def test_selftest_advisory_does_not_report_missing_ids_after_a_collection_error(self):
+        module = "acceptance/src/acceptance_demo.py"
+        self.write(module, "def value():\n    return True\n")
+        base = self.commit()
+        self.write(module, "def value():\n    return False\n")
+        self.write(
+            "acceptance/selftests/test_broken.py", 'raise RuntimeError("owned collection error")\n'
+        )
+        head = self.commit()
+        evidence = self.root / "selftest"
+        result = self.advisory("selftest", base, head, evidence)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "BASELINE_FAILED")
+        self.assertIsNone(report["uncollected_selftest_deselections"])
+        summary = evidence.with_suffix(".md").read_text().splitlines()
+        start = summary.index("Uncollected self-test deselection IDs:")
+        self.assertEqual(
+            summary[start:],
+            [
+                "Uncollected self-test deselection IDs:",
+                "",
+                "Unavailable: full self-test collection did not complete.",
+                "",
+                "See the retained advisory artifact for scope, stock results and raw exits.",
+            ],
+        )
