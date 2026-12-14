@@ -6,6 +6,7 @@ import importlib
 import importlib.util
 import inspect
 import json
+import select
 import signal
 import sqlite3
 import subprocess
@@ -533,6 +534,42 @@ def test_closed_constructor_cannot_overwrite_completed_summary(tmp_path):
     assert path.read_bytes() == original
 
 
+def finish_controller(controller: subprocess.Popen[bytes]) -> None:
+    controller.communicate(b"x", timeout=5)
+
+
+def test_controller_timeout_retains_shutdown_trace_and_reaps_child():
+    script = """
+import faulthandler, signal, sys, threading
+faulthandler.register(signal.SIGUSR1)
+print('ready', flush=True)
+received = sys.stdin.buffer.read(1)
+assert received == b'x'
+print('shutdown entered after stdin read', file=sys.stderr, flush=True)
+threading.Event().wait()
+"""
+    with subprocess.Popen(  # noqa: S603 - synthetic owned child, no external commands.
+        [sys.executable, "-I", "-c", script],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as controller:
+        try:
+            assert controller.stdout is not None
+            ready, _, _ = select.select([controller.stdout], [], [], 5)
+            assert ready and controller.stdout.readline() == b"ready\n"
+            with pytest.raises(subprocess.TimeoutExpired) as failure:
+                finish_controller(controller)
+            assert controller.returncode == -signal.SIGKILL
+            notes = "\n".join(getattr(failure.value, "__notes__", ()))
+            assert "shutdown entered after stdin read" in notes
+            assert 'File "<string>"' in notes and "in wait" in notes
+        finally:
+            if controller.poll() is None:
+                controller.kill()
+                controller.wait(timeout=5)
+
+
 @pytest.mark.parametrize("owner_state", ["paused", "lost"])
 def test_actual_controller_loss_refuses_attached_participant(tmp_path, owner_state):
     descriptor = tmp_path / "controller.json"
@@ -580,7 +617,7 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
         finally:
             if owner_state == "paused":
                 controller.send_signal(signal.SIGCONT)
-            controller.communicate(b"x", timeout=5)
+            finish_controller(controller)
         assert controller.returncode != 0
     expected = "failed" if owner_state == "paused" else "incomplete"
     assert json.loads((run.directory / "summary.json").read_text())["state"] == expected
