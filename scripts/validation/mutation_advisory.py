@@ -1,4 +1,10 @@
-"""Run stock Mutmut on changed functions and retain advisory execution evidence."""
+"""Run stock Mutmut on changed functions and retain advisory execution evidence.
+
+For scoped self-test runs, report every configured exact node and reason. A list
+of uncollected IDs comes from complete suite collection: an empty list means
+all configured IDs were collected; null means there was no complete collection.
+See #997 and #817 for the coverage debt and Mutmut upgrade re-enumeration.
+"""
 
 from __future__ import annotations
 

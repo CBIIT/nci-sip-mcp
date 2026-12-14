@@ -544,3 +544,31 @@ class AdvisoryCommandTest(unittest.TestCase):
             + [f"- `{node}`" for node in uncollected]
             + [""],
         )
+
+    def test_selftest_advisory_does_not_report_missing_ids_after_a_collection_error(self):
+        module = "acceptance/src/acceptance_demo.py"
+        self.write(module, "def value():\n    return True\n")
+        base = self.commit()
+        self.write(module, "def value():\n    return False\n")
+        self.write(
+            "acceptance/selftests/test_broken.py", 'raise RuntimeError("owned collection error")\n'
+        )
+        head = self.commit()
+        evidence = self.root / "selftest"
+        result = self.advisory("selftest", base, head, evidence)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "BASELINE_FAILED")
+        self.assertIsNone(report["uncollected_selftest_deselections"])
+        summary = evidence.with_suffix(".md").read_text().splitlines()
+        start = summary.index("Uncollected self-test deselection IDs:")
+        self.assertEqual(
+            summary[start:],
+            [
+                "Uncollected self-test deselection IDs:",
+                "",
+                "Unavailable: full self-test collection did not complete.",
+                "",
+                "See the retained advisory artifact for scope, stock results and raw exits.",
+            ],
+        )
