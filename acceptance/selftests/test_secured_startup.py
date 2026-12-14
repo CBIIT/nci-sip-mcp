@@ -111,6 +111,32 @@ def test_an_adapter_listen_error_is_reported_with_its_stage_and_errno(compliant,
     assert stages[-1]["errno"] == errno.EACCES
 
 
+def test_failed_lifespan_exits_without_publishing_a_port(compliant, monkeypatch):
+    witness = compliant.path / "lifespan-saw-publication"
+    control = (
+        "import os, runpy, sys\nfrom contextlib import asynccontextmanager\n"
+        "from pathlib import Path\nfrom starlette.applications import Starlette\n"
+        "from nci_sip_mcp import transport\n"
+        "@asynccontextmanager\n"
+        "async def fail_startup(app):\n"
+        "    endpoint = Path(os.environ['NCI_SIP_TEST_HTTP_ENDPOINT_FILE'])\n"
+        "    Path(sys.argv[2]).write_text(str(endpoint.exists()))\n"
+        "    raise RuntimeError('PRIVATE-STARTUP-CANARY')\n"
+        "    yield\n"
+        "transport.create_http_app = lambda settings: Starlette(lifespan=fail_startup)\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    evidence = _setup_failure(
+        compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER), str(witness)
+    )
+    assert witness.read_text() == "False"
+    assert evidence["reason"] == "process-exited"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
+
+
 def _publishing_adapter(suite, port):
     adapter = suite.path / "waits_for_teardown.py"
     adapter.write_text(
