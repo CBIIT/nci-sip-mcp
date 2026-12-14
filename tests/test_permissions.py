@@ -921,21 +921,30 @@ class ProtectedHTTPTest(ServerFixture):
         async def scenario():
             async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
                 headers = await initialize_http(client)
-                for method in ("tools/call", "resources/read", "prompts/get"):
-                    with self.subTest(method=method):
+                cases = (
+                    ("tools/call", {}),
+                    ("resources/read", {}),
+                    ("prompts/get", {}),
+                    ("resources/read", {"params": {"uri": None}}),
+                    ("prompts/get", {"params": {"name": None}}),
+                )
+                for method, fields in cases:
+                    with self.subTest(method=method, fields=fields):
                         response = await client.post(
                             "/mcp",
                             headers=headers,
-                            json={"jsonrpc": "2.0", "id": 2, "method": method},
+                            json={"jsonrpc": "2.0", "id": 2, "method": method, **fields},
                         )
                         response.raise_for_status()
                         payload = response.json()
-                        error = (
-                            payload["result"]["structuredContent"]["error"]
+                        expected = (
+                            payload.get("result", {}).get("structuredContent", {})
                             if method == "tools/call"
-                            else payload["error"]["data"]["error"]
+                            else payload.get("error", {}).get("data", {})
                         )
-                        self.assertEqual(error["code"], "permission_denied")
+                        self.assertEqual(
+                            expected.get("error", {}).get("code"), "permission_denied", payload
+                        )
                 self.assertEqual(self.evs.calls, [])
                 allowed = http_result(await concept_response(client, headers))
                 self.assertEqual(allowed["structuredContent"]["code"], "C3262")
