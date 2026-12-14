@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypedDict, get_args
 
-from nci_sip_acceptance.request_authorization import MAX_COUNTER, Limits
+from nci_sip_acceptance.request_authorization import MAX_COUNTER, Limits, _seconds
 from nci_sip_mcp.errors import RequestPolicyError
 
 if TYPE_CHECKING:
@@ -81,9 +81,7 @@ def _identity(value: object, expected: str, length: int) -> str:
 
 def _limits(value: object) -> SummaryLimits:
     row = _record(value, tuple(SummaryLimits.__annotations__))
-    seconds = row["seconds"]
-    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool):
-        raise RequestPolicyError("accounting") from None
+    seconds = _seconds(row["seconds"], type_reason="accounting")
     limits = Limits(
         logical=_count(row["logical"]),
         attempts=_count(row["attempts"]),
