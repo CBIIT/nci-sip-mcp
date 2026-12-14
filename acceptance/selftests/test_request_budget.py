@@ -1346,6 +1346,25 @@ def test_busy_heartbeat_checks_the_failure_marker(
         assert run.snapshot().failure == first_reason
 
 
+def test_busy_heartbeat_refuses_malformed_failure_marker(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        marker = run.directory / "failed"
+        marker.write_bytes(b"\xff")
+        clock[0] = 1001.0
+        try:
+            with pytest.raises(RequestPolicyError) as refused:
+                heartbeat_behind_writer(run, clock, monkeypatch)
+            assert refused.value.reason == "accounting"
+            assert marker.read_bytes() == b"\xff"
+        finally:
+            marker.unlink()
+        # Once the unreadable file is gone, the controller still retains the refusal.
+        assert run.snapshot().failure == "accounting"
+
+
 @pytest.mark.parametrize("invalid", [False, True])
 def test_rejected_snapshot_closes_other_participant_admission(tmp_path, invalid):
     with retirement_run(tmp_path) as (run, grant):
