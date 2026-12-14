@@ -1365,6 +1365,28 @@ def test_busy_heartbeat_refuses_malformed_failure_marker(tmp_path, monkeypatch):
         assert run.snapshot().failure == "accounting"
 
 
+def test_non_busy_heartbeat_storage_error_fails_closed(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(request_budget_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with retirement_run(tmp_path, opened=False) as (run, _grant):
+        open_heartbeat_ledger(run)
+        ledger = run.directory / "ledger.sqlite"
+        aside = tmp_path / "aside.sqlite"
+        ledger.rename(aside)
+        clock[0] = 1001.0
+        try:
+            with pytest.raises(RequestPolicyError) as refused:
+                run.heartbeat()
+        finally:
+            aside.rename(ledger)
+        assert refused.value.reason == "accounting"
+        assert run.failure_detail() == {
+            "category": "sqlite",
+            "sqlite_errorcode": 14,
+            "sqlite_errorname": "SQLITE_CANTOPEN",
+        }
+
+
 @pytest.mark.parametrize("invalid", [False, True])
 def test_rejected_snapshot_closes_other_participant_admission(tmp_path, invalid):
     with retirement_run(tmp_path) as (run, grant):
