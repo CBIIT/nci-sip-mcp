@@ -13,7 +13,7 @@ import sys
 import textwrap
 import threading
 import time
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -643,6 +643,46 @@ def test_paused_real_observer_cannot_bypass_shutdown_budget(tmp_path, monkeypatc
         if observer.ident is not None:
             original_join(timeout=10)
         assert not observer.is_alive()
+
+
+def test_interrupted_deadline_capture_still_joins_the_observer(tmp_path, monkeypatch):
+    owner = supervisor(tmp_path)
+    interrupt = KeyboardInterrupt("deadline lock interrupted")
+    lock = owner._deadline_lock
+    release = threading.Event()
+    observer = threading.Thread(target=release.wait)
+    join_timeouts = []
+    settled = []
+
+    class InterruptedAcquisition(ExitStack):
+        def __enter__(self):
+            # Fail before entering the lock; settlement can still acquire it.
+            monkeypatch.setattr(owner, "_deadline_lock", lock)
+            raise interrupt
+
+    def join(timeout=None):
+        join_timeouts.append(timeout)
+        release.set()
+        observer_join(timeout)
+
+    observer_join = observer.join
+    monkeypatch.setattr(owner, "_observer", observer)
+    monkeypatch.setattr(owner, "_deadline_lock", InterruptedAcquisition())
+    monkeypatch.setattr(observer, "join", join)
+    completion = SimpleNamespace(name="completion", finish=lambda _deadline: settled.append(True))
+    try:
+        with capture_outward_error() as captured, owner:
+            owner.register_completion(completion, participant="interrupted-join")
+        assert captured.error is interrupt
+        assert join_timeouts == [request_supervision.JOIN_SECONDS]
+        assert not observer.is_alive() and settled == [True]
+        summary = json.loads((owner.run.directory / "summary.json").read_text())
+        assert summary["state"] == "failed"
+        assert owner.pending_owners == ()
+    finally:
+        release.set()
+        if observer.ident is not None:
+            observer_join(timeout=5)
 
 
 def test_attached_participant_cannot_control_owner_observation(tmp_path):
