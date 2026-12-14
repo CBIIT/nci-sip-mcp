@@ -121,7 +121,12 @@ def serve(listener: socket.socket) -> None:
     if config.workers > 1:
         raise SystemExit(STARTUP_FAILURE)
     # Own the endpoint before publishing it, including on Linux with SO_REUSEADDR peers.
-    listener.listen(config.backlog)
+    try:
+        listener.listen(config.backlog)
+    except OSError as error:
+        if error.errno is not None:
+            _startup_stage("listen-error", errno=error.errno)
+        raise SystemExit(STARTUP_FAILURE) from None
     _startup_stage("listening")
     publish_port(Path(os.environ["NCI_SIP_TEST_HTTP_ENDPOINT_FILE"]), settings.http_port)
     server = uvicorn.Server(config)

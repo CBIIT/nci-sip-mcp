@@ -670,5 +670,5 @@ observations are `null` until the harness makes a probe. The note records the ch
 if it exited before teardown. Each health probe uses the startup time left after publication and
 any earlier probes. Only connection errors are retried; other transport exceptions retain their
 original type. The furnished adapter also records completed startup stages and the
-operating-system error number when its bind fails. The note does not copy the child log, command
+operating-system error number when bind or listen fails. The note does not copy the child log, command
 line or authority contents. A custom adapter need not emit the furnished adapter's stage records.
