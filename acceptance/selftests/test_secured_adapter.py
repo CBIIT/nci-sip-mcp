@@ -191,7 +191,7 @@ def test_readiness_can_finish_later_than_one_second_within_the_startup_budget(
         assert endpoint == "http://127.0.0.1:12345/health"
         if timeout < response_delay:
             raise http.ReadTimeout("health becomes ready after two seconds")
-        assert timeout == remaining_budget
+        assert timeout == pytest.approx(remaining_budget)
         return SimpleNamespace(status_code=200)
 
     monkeypatch.setattr(http, "get", health)
