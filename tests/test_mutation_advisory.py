@@ -12,7 +12,7 @@ from contextlib import chdir, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from scripts.validation.mutation_advisory import (
     Workspace,
@@ -122,6 +122,8 @@ def expected_deselections():
 
 
 class AdvisoryWorkflowTest(unittest.TestCase):
+    maxDiff = None
+
     def test_advisory_has_its_own_read_only_workflow_and_visible_artifacts(self):
         path = ROOT / ".github/workflows/mutation-monitor.yml"
         workflow = workflow_yaml(path.read_text())
@@ -149,7 +151,7 @@ class AdvisoryWorkflowTest(unittest.TestCase):
                 "advisory": {
                     "name": "Stock Mutmut advisory (${{ matrix.domain }})",
                     "runs-on": "ubuntu-24.04",
-                    "timeout-minutes": 45,
+                    "timeout-minutes": "${{ github.event_name == 'workflow_dispatch' && matrix.domain == 'selftest' && 100 || 45 }}",
                     "strategy": {"fail-fast": False, "matrix": {"domain": ["unit", "selftest"]}},
                     "steps": [
                         {
@@ -231,7 +233,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
         meta = {"exit_code_by_key": {error_key: 3, no_tests_key: 33}}
         (self.work.mirror / "src/demo.py.meta").write_text(json.dumps(meta))
 
-        def stock(_mutmut, _project, _env, log, command, *_args):
+        def stock(_mutmut, _project, _env, log, command, *_args, **_kwargs):
             log.write_text(
                 f"    {error_key}: killed\n    {no_tests_key}: no tests\n"
                 if command == "results"
@@ -276,6 +278,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
                     result_line=result_line,
                     phase=phase,
                     seconds=seconds,
+                    **_kwargs,
                 ):
                     log.write_text(
                         partial + result_line if command == "results" else "Ran some tests\n"
@@ -305,7 +308,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
         partial = b'{"exit_code_by_key":'
         (self.work.mirror / "src/demo.py.meta").write_bytes(partial)
 
-        def stock(_mutmut, _project, _env, log, command, *_args):
+        def stock(_mutmut, _project, _env, log, command, *_args, **_kwargs):
             if command == "run":
                 raise subprocess.TimeoutExpired(["mutmut", "run"], 1)
             log.write_text("")
@@ -368,9 +371,9 @@ class AdvisoryCommandTest(unittest.TestCase):
             check=False,
         )
 
-    def invoke_with_fixture(self, base, head, evidence):
+    def invoke_with_fixture(self, base, head, evidence, *, domain="unit"):
         step_summary = evidence.with_suffix(".md")
-        argv = ["mutation_advisory", *self.advisory_arguments("unit", base, head, evidence)]
+        argv = ["mutation_advisory", *self.advisory_arguments(domain, base, head, evidence)]
         with (
             chdir(self.root),
             patch.object(sys, "argv", argv),
@@ -380,6 +383,49 @@ class AdvisoryCommandTest(unittest.TestCase):
         ):
             exit_code = main()
         return exit_code, stdout.getvalue(), step_summary
+
+    def test_only_manual_selftests_get_the_extended_stock_run_timeout(self):
+        for path in ("src/demo.py", "acceptance/src/demo.py"):
+            self.write(path, "def value():\n    return True\n")
+        base = self.commit()
+        for path in ("src/demo.py", "acceptance/src/demo.py"):
+            self.write(path, "def value():\n    return False\n")
+        head = self.commit()
+        for event, domain, seconds in (
+            ("workflow_dispatch", "selftest", 5400),
+            ("workflow_dispatch", "unit", 2100),
+            ("pull_request", "selftest", 2100),
+            ("pull_request", "unit", 2100),
+            ("push", "selftest", 2100),
+            ("push", "unit", 2100),
+        ):
+            with self.subTest(event=event, domain=domain):
+                self.assert_stock_timeouts(base, head, event, domain, seconds)
+
+    def assert_stock_timeouts(self, base, head, event, domain, seconds):
+        evidence = self.root / "reports" / event / domain
+        real_popen = subprocess.Popen
+        stock_process = MagicMock()
+        stock_process.__enter__.return_value = stock_process
+
+        def wait(*, timeout):
+            raise subprocess.TimeoutExpired("mutmut", timeout)
+
+        def start(command, **kwargs):
+            if Path(command[0]).name == "mutmut":
+                return stock_process
+            return real_popen(command, **kwargs)
+
+        stock_process.wait.side_effect = wait
+        with (
+            patch.dict(os.environ, GITHUB_EVENT_NAME=event),
+            patch("scripts.validation.mutation_advisory.subprocess.Popen", side_effect=start),
+            patch("scripts.validation.mutation_advisory.stop"),
+        ):
+            exit_code, _, _ = self.invoke_with_fixture(base, head, evidence, domain=domain)
+        self.assertEqual(exit_code, 0)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["timeouts"], {"run": seconds, "results": 30})
 
     def test_documentation_change_reports_no_scope_without_running_mutmut(self):
         base = self.commit()
@@ -424,7 +470,7 @@ class AdvisoryCommandTest(unittest.TestCase):
             with self.subTest(status=status):
                 evidence = self.root / status
 
-                def stock(_mutmut, project, _env, _log, *_args, error=error):
+                def stock(_mutmut, project, _env, _log, *_args, error=error, **_kwargs):
                     if isinstance(error, KeyboardInterrupt):
                         config = tomllib.loads((project / "pyproject.toml").read_text())
                         mirror = project / config["tool"]["mutmut"]["mutants_dir"]
