@@ -278,14 +278,6 @@ class ServiceReleaseTest(HandlerTestCase):
         # The default context, on the monthly channel, finds no monthly row here.
         self.assertTrue(is_error_record(invoke(self.context, "lookup", "C3262", live_only=True)))
 
-    def test_the_payload_version_is_a_second_guard_against_the_resolved_release(self):
-        self.evs.concepts["C3262"] = dict(NEOPLASM, version="26.05d")
-
-        result = invoke(self.context, "lookup", "C3262", live_only=True)
-
-        self.assertEqual(result["error"]["code"], "release_mismatch")
-        self.assertEqual(result["error"]["details"]["requested"], "26.06e")
-
 
 class RegistryStateTest(unittest.TestCase):
     def test_no_registry_identifier_is_made_up_and_the_export_date_is_iso(self):

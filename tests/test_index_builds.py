@@ -534,16 +534,19 @@ class RankingBoundaryTest(IndexTestCase):
         self.assertEqual(hits[1].score_components["bm25"], 0.0)
 
     def test_vector_mode_never_reports_a_bm25_component_even_for_exact_names(self):
-        index = self.build([concept("C1", "Alpha"), concept("C2", "Alpha Beta")])
-        hits = index.search("Alpha", self.provider, mode="vector")
-        self.assertEqual([hit.concept.code for hit in hits], ["C1", "C2"])
-        self.assertEqual([hit.score_components["bm25"] for hit in hits], [0.0, 0.0])
-
-    def test_vector_nonexact_matches_also_have_no_bm25_component(self):
-        index = self.build([concept("C1", "Alpha Beta"), concept("C2", "Alpha Gamma")])
-        hits = index.search("Alpha", self.provider, mode="vector")
-        self.assertEqual({hit.concept.code for hit in hits}, {"C1", "C2"})
-        self.assertEqual([hit.score_components["bm25"] for hit in hits], [0.0, 0.0])
+        for names, has_exact_match in (
+            (("Alpha", "Alpha Beta"), True),
+            (("Alpha Beta", "Alpha Gamma"), False),
+        ):
+            with self.subTest(names=names):
+                index = self.build([concept("C1", names[0]), concept("C2", names[1])])
+                hits = index.search("Alpha", self.provider, mode="vector")
+                codes = [hit.concept.code for hit in hits]
+                if has_exact_match:
+                    self.assertEqual(codes, ["C1", "C2"])
+                else:
+                    self.assertCountEqual(codes, ["C1", "C2"])
+                self.assertEqual([hit.score_components["bm25"] for hit in hits], [0.0, 0.0])
 
     def test_positive_cosines_normalize_the_weakest_match_to_zero(self):
         provider = HashingEmbeddingProvider(dimensions=2)

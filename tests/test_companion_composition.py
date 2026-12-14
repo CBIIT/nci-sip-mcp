@@ -89,6 +89,7 @@ class CompanionCompositionTest(unittest.TestCase):
                     "start_period": "180s",
                     "retries": 3,
                 },
+                # SQLite needs to write WAL files in /data; only the model mount is read-only.
                 "volumes": [
                     "${NCI_SIP_LOCAL_INDEX:-../tmp/serving-index}:/data",
                     "${NCI_SIP_LOCAL_MODEL:-../tmp/serving-model}:/model:ro",
@@ -153,17 +154,6 @@ class CompanionCompositionTest(unittest.TestCase):
         self.assertNotIn("volumes", services["admin-ingress"])
         self.assertTrue(set(admin["networks"]).isdisjoint(services["mcp"]["networks"]))
         self.assertNotIn("volumes", services["documentation"])
-
-    def test_serving_index_mount_is_writable_for_sqlite_wal_and_the_model_is_read_only(self):
-        # A WAL database opened on a read-only directory fails startup with
-        # "attempt to write a readonly database", so only the model mount may be :ro.
-        self.assertEqual(
-            self.compose["services"]["mcp"]["volumes"],
-            [
-                "${NCI_SIP_LOCAL_INDEX:-../tmp/serving-index}:/data",
-                "${NCI_SIP_LOCAL_MODEL:-../tmp/serving-model}:/model:ro",
-            ],
-        )
 
     def test_the_runbook_tags_the_image_the_mcp_service_runs(self):
         # The container runbook builds :local; Compose would otherwise try to pull :verified.

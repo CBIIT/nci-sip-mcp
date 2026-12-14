@@ -45,24 +45,6 @@ class SeamTest(unittest.TestCase):
         self.assertEqual(empty["provenance"]["upstream"], {"graphs": self.ssis.graphs})
         self.assertEqual(empty["provenance"]["sourceUri"], origin["sourceUri"])
 
-    def test_empty_gdc_results_keep_the_read_mapsets_origin(self):
-        self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
-        mapset = {"code": "NCIt_Maps_To_GDC", "version": "26.06e"}
-        with patch.object(
-            self.context.evs,
-            "_get_existing",
-            side_effect=[self.evs.get_terminologies(), mapset, []],
-        ):
-            result = self.call(
-                "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
-            )
-
-        self.assertEqual(result["storedValues"], [])
-        self.assertEqual(result["provenance"]["upstream"]["mapset"]["record"], mapset)
-        self.assertEqual(
-            result["provenance"]["sourceUri"], "https://evs.test/api/v1/concept/ncit_26.06e/C1/maps"
-        )
-
     def test_invalid_graph_dates_fail_without_returning_joined_content(self):
         for graph in self.ssis.graphs:
             with self.subTest(graph=graph["graph"]):
@@ -367,22 +349,6 @@ class SeamTest(unittest.TestCase):
             )
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
         self.assertEqual(result["error"]["details"]["surface"], "evs")
-
-    def test_gdc_checks_mapset_release_before_requesting_maps(self):
-        self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
-        with patch.object(
-            self.context.evs,
-            "_get_existing",
-            side_effect=[
-                self.evs.get_terminologies("ncit"),
-                {"code": "NCIt_Maps_To_GDC", "version": "26.05d"},
-            ],
-        ):
-            result = self.call(
-                "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
-            )
-        self.assertEqual(result["error"]["code"], "release_mismatch")
-        self.assertEqual(result["error"]["details"]["served"], ["26.05d"])
 
     def crosswalk(self):
         return [

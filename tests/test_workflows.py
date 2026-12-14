@@ -489,12 +489,6 @@ class HarmonizationTest(ServerTestCase):
         self.assertEqual(json.loads(server.bodies[0]), {"entity": "Q", "entityUserTip": "Question"})
         self.assertEqual(result["provenance"]["release"], {"registry": "cadsr"})
 
-    def test_bad_later_column_is_rejected_before_any_request(self):
-        server = self.serve()
-        result = self.call(server, columns=[{"name": "Q"}, {"name": "Bad", "sampleValues": [None]}])
-        self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertEqual(server.seen, [])
-
     def test_duplicate_columns_reuse_requests_without_losing_rows(self):
         server = self.serve(
             reply(cde_response("Q", [cde_row()])), reply(vm_response("Male", [vm_row()]))

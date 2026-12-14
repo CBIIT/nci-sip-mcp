@@ -143,8 +143,9 @@ def _require_licence_key(key: str | None) -> None:
 def _require_credential(credential: str | None) -> None:
     if credential is None:
         return
-    user, colon, password = credential.partition(":")
-    if not (colon and user and password and credential.isprintable()):
+    user, _, password = credential.partition(":")
+    # Without a colon, partition leaves the password empty.
+    if not (user and password and credential.isprintable()):
         raise ValueError("NCI_SIP_CADSR_CREDENTIAL must have the form user:password")
     _require_redactable("NCI_SIP_CADSR_CREDENTIAL", password)
 

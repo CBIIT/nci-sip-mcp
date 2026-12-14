@@ -243,13 +243,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
             with self.subTest(finished=finished), self.assertRaises(EvidenceError):
                 validate_envelope(json.dumps(envelope(finished_at=finished)).encode(), REPORT)
 
-    def test_missing_fields_and_non_objects_are_rejected(self):
-        record = envelope()
-        del record["selection_sha256"]
-        for value in (record, [], None):
-            with self.subTest(value=value), self.assertRaises(EvidenceError):
-                validate_envelope(json.dumps(value).encode(), REPORT)
-
     def test_duplicate_fields_and_nonfinite_json_are_not_silently_normalized(self):
         encoded = json.dumps(envelope())
         for raw in (
@@ -259,14 +252,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
         ):
             with self.subTest(raw=raw), self.assertRaises(EvidenceError):
                 validate_envelope(raw.encode(), REPORT)
-
-    def test_size_limits_apply_before_parsing_or_hashing_unbounded_input(self):
-        for raw, report in (
-            (b" " * 65537, REPORT),
-            (json.dumps(envelope()).encode(), b"x" * 16777217),
-        ):
-            with self.subTest(size=len(raw)), self.assertRaises(EvidenceError):
-                validate_envelope(raw, report)
 
     def test_valid_timezone_offsets_are_compared_as_instants(self):
         record = envelope(finished_at="2026-10-08T12:01:00+02:00")

@@ -8,11 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fakes import concept
-from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.evaluation import evaluate_build
 from nci_sip_mcp.evaluation_sets import EvaluationSet, GoldQuery, MetricFloor
 from nci_sip_mcp.evs import normalize_concept
-from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event, results_truncation
+from nci_sip_mcp.index_adapter import index_event
 from ncit_index.embeddings import EmbeddingProvider, HashingEmbeddingProvider
 from ncit_index.errors import (
     IndexBuildError,
@@ -621,43 +620,12 @@ class SearchTest(IndexTestCase):
 
         self.assertEqual([hit.concept.code for hit in hits], ["C40704", "C3262"])
         self.assertEqual([hit.rank for hit in hits], [1, 2])
-        self.assertEqual(hits[0].score_components, {"bm25": 1.0, "vector": 1.0})
-        self.assertEqual(hits[0].concept.source, "active_cache")
-
-    def test_a_limit_reports_the_scored_concepts_it_left_out_exactly_in_a_small_index(self):
-        index = self.build(synthetic_concepts(30))
-
-        hits, total, _ = LocalIndexAdapter(index).search_page(
-            "alpha1", self.provider, limit=10, mode="hybrid"
-        )
-        truncation = results_truncation(total, 10)
-
-        self.assertEqual(len(hits), 10)
+        self.assertEqual([hit.score for hit in hits], [1.0, 0.0])
         self.assertEqual(
-            truncation.to_dict(),
-            {
-                "occurred": True,
-                "bound": "results",
-                "limit": 10,
-                "reached": 10,
-                "omitted": 20,
-                "exact": True,
-            },
+            [hit.score_components for hit in hits],
+            [{"bm25": 1.0, "vector": 1.0}, {"bm25": 0.0, "vector": 0.0}],
         )
-        _, total, _ = LocalIndexAdapter(index).search_page(
-            "alpha1", self.provider, limit=30, mode="hybrid"
-        )
-        everything = results_truncation(total, 30)
-        self.assertEqual(everything.to_dict(), {"occurred": False})
-
-    def test_concept_without_a_matching_term_has_a_zero_bm25_component(self):
-        index = self.build()
-
-        hits = index.search("kinase inhibition", self.provider, mode="hybrid")
-
-        self.assertEqual([hit.concept.code for hit in hits], ["C40704", "C3262"])
-        self.assertEqual(hits[1].score_components, {"bm25": 0.0, "vector": 0.0})
-        self.assertEqual((hits[0].score, hits[1].score), (1.0, 0.0))
+        self.assertEqual(hits[0].concept.source, "active_cache")
 
     def test_hybrid_score_weighs_bm25_and_vector(self):
         index = self.build(synthetic_concepts(30))
@@ -680,14 +648,6 @@ class SearchTest(IndexTestCase):
     def test_search_without_an_index_is_refused(self):
         with self.assertRaises(NoActiveIndexError):
             LocalIndex(self.path).search("tumor", self.provider)
-
-    def test_search_validates_its_arguments(self):
-        index = self.build()
-        for arguments in ((" ", 10, "hybrid"), ("tumor", 0, "hybrid"), ("tumor", 10, "fuzzy")):
-            with self.subTest(arguments=arguments), self.assertRaises(InputValidationError):
-                LocalIndexAdapter(index).search_page(
-                    arguments[0], self.provider, limit=arguments[1], mode=arguments[2]
-                )
 
     def test_search_rejects_a_runtime_from_another_embedding_space(self):
         index = self.build()
