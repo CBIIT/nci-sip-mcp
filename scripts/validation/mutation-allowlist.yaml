@@ -610,14 +610,6 @@
   mutated: "2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6"
   reason: "The installed MCP JSON-RPC envelope union and nested ErrorData have no validation aliases; accepting field names adds no supported envelope spelling. This is bound to the installed envelope models and SDK-produced mappings, not arbitrary custom models. Reassess when the SDK, models or supported wire producer changes."
 # Approved: #479 comment 6876550791; exact S1-R155; source-based functional equivalence, not an observed kill.
-- file: "acceptance/src/nci_sip_acceptance/request_supervision.py"
-  qualname: "SupervisedRun._remaining"
-  operator: "boolean:drop:1"
-  site: "/body/0/test/0"
-  context: "f36f6bf2841ccd71d34ad08175fe1d1069198f811ea06b7c05f0633bf4f5e518"
-  original: "ff105d5e1b393b7d932f3a338ac223fe44a1d825ca05e559507ad33386fa0a2d"
-  mutated: "ccddcadc719010718fc95f86d8289368500076b3b7547b038cc86a0b34743b7e"
-  reason: "Shared-mode observer joins and child waits reach this helper only after cleanup_deadline capture; failed deadline acquisition still installs the exhausted sentinel. The legacy-mode operand remains. This guard is redundant under that lifecycle, not as a standalone private-helper promise; reassess if shared-mode call ordering changes."
 # Approved: #479 comment 6876550791; exact S1-R166; source-based functional equivalence, not an observed kill.
 - file: "acceptance/src/nci_sip_acceptance/request_stdio.py"
   qualname: "StderrTransfer.finish"

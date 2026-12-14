@@ -92,11 +92,6 @@ class SupervisedRun:
                     raise
             return self._deadline
 
-    def _remaining(self, seconds: float) -> float:
-        if not self._controlled_cleanup or self._deadline is None:
-            return seconds
-        return min(seconds, self._deadline.remaining())
-
     def _publish(self) -> None:
         publish(self.run.directory / "summary.json", self.snapshot())
 
@@ -149,7 +144,12 @@ class SupervisedRun:
 
     def _join(self) -> None:
         if self._observer.ident is not None:
-            self._observer.join(timeout=self._remaining(JOIN_SECONDS))
+            timeout = JOIN_SECONDS
+            if self._controlled_cleanup:
+                deadline = self._deadline
+                assert deadline is not None  # noqa: S101 - cleanup captures it even on clock failure.
+                timeout = min(timeout, deadline.remaining())
+            self._observer.join(timeout=timeout)
             if self._observer.is_alive():
                 raise RequestPolicyError("accounting")
 
