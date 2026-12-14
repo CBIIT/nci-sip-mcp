@@ -153,6 +153,7 @@ class TestReportWorkflowTest(unittest.TestCase):
         )
 
     def test_unit_coverage_requires_every_partition_before_enforcing_the_floor(self):
+        """Join all four shards, enforce both 95% floors, and warn at or below 98%."""
         workflow = workflow_yaml(ROOT.joinpath(".github/workflows/ci.yml").read_text())
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(
