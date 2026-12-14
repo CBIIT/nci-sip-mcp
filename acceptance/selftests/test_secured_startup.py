@@ -87,6 +87,30 @@ def test_an_adapter_bind_error_is_reported_with_its_stage_and_errno(compliant, m
     assert stamps == sorted(stamps)
 
 
+def test_an_adapter_listen_error_is_reported_with_its_stage_and_errno(compliant, monkeypatch):
+    control = (
+        "import errno, runpy, socket, sys\nfrom pathlib import Path\n"
+        "def refused(listener, backlog):\n"
+        "    raise OSError(errno.EACCES, 'PRIVATE-STARTUP-CANARY')\n"
+        "socket.socket.listen = refused\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    evidence = _setup_failure(compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER))
+    assert evidence["reason"] == "process-exited"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
+    stages = evidence["adapter_stages"]
+    assert [entry["stage"] for entry in stages] == [
+        "adapter-entered",
+        "settings-loaded",
+        "application-created",
+        "listen-error",
+    ]
+    assert stages[-1]["errno"] == errno.EACCES
+
+
 def _publishing_adapter(suite, port):
     adapter = suite.path / "waits_for_teardown.py"
     adapter.write_text(
