@@ -244,6 +244,10 @@ class ReleaseAttestationContractTest(unittest.TestCase):
         value = release_workflow()
         self.assertEqual(set(value[True]), {"workflow_dispatch", "workflow_run"})
         self.assertEqual(set(value[True]["workflow_dispatch"]["inputs"]), {"retry_image_tag"})
+        self.assertEqual(
+            value[True]["workflow_run"],
+            {"workflows": ["CI"], "types": ["completed"], "branches": ["main"]},
+        )
         self.assertEqual(value["permissions"], {})
         self.assertEqual(
             {name: job["permissions"] for name, job in value["jobs"].items()},
