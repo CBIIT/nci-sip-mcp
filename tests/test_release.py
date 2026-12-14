@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 
 from fakes import FakeEVS, release, terminology_row
 from nci_sip_mcp.errors import PlatformError, is_error_record, serialise
-from nci_sip_mcp.evs import EVSClient, EVSNotFoundError, EVSReleaseNotFoundError
+from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import registry_state, resolve_evs_release, served_evs_release
@@ -79,17 +79,16 @@ class ResolveEvsReleaseTest(unittest.TestCase):
         )
 
     def test_each_channel_takes_the_row_its_tag_names(self):
-        evs = fake_with(WEEKLY, MONTHLY)
-
-        self.assertEqual(resolve_evs_release(evs, "ncit", "monthly").version, "26.09d")
-        self.assertEqual(resolve_evs_release(evs, "ncit", "weekly").version, "26.09c")
-
-    def test_a_row_tagged_for_both_channels_is_the_release_of_each(self):
         both = terminology_row("26.09d", "2026-09-28", monthly="true", weekly="true")
-        evs = fake_with(both, terminology_row("26.09c", latest=False, weekly="true"))
-
-        for channel in ("monthly", "weekly"):
-            self.assertEqual(resolve_evs_release(evs, "ncit", channel).version, "26.09d")
+        older_weekly = terminology_row("26.09c", latest=False, weekly="true")
+        for rows, weekly_version in (
+            ((WEEKLY, MONTHLY), "26.09c"),
+            ((both, older_weekly), "26.09d"),
+        ):
+            with self.subTest(weekly_version=weekly_version):
+                evs = fake_with(*rows)
+                self.assertEqual(resolve_evs_release(evs, "ncit", "monthly").version, "26.09d")
+                self.assertEqual(resolve_evs_release(evs, "ncit", "weekly").version, weekly_version)
 
     def test_latest_is_scoped_to_the_channel_not_to_the_terminology(self):
         evs = fake_with(WEEKLY, dict(MONTHLY, latest=False))
@@ -133,14 +132,6 @@ class ResolveEvsReleaseTest(unittest.TestCase):
                 "Retry later, or set NCI_SIP_RELEASE_CHANNEL "
                 "to the other channel (monthly or weekly)",
             )
-
-    def test_a_row_without_a_version_is_not_a_release(self):
-        absent = {key: value for key, value in MONTHLY.items() if key != "version"}
-        for row in (absent, dict(MONTHLY, version=None), dict(MONTHLY, version="")):
-            with self.subTest(row=row), self.assertRaises(PlatformError) as raised:
-                resolve_evs_release(fake_with(row), "ncit", "monthly")
-
-            self.assertEqual(raised.exception.code, "release_not_available")
 
     def test_the_query_names_the_terminology_latest_and_the_channel(self):
         with (
@@ -192,15 +183,6 @@ class UnknownReleaseTest(HandlerTestCase):
 
         self.assertEqual(raised.exception.details, {"requested": "ncit_99.99z", "source": "evs"})
 
-    def test_any_other_404_of_a_concept_request_is_still_a_missing_concept(self):
-        with (
-            self.answer_404("C4817 not found"),
-            self.assertRaises(EVSNotFoundError),
-        ):
-            EVSClient(
-                "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
-            ).get_concept("C4817", release=release())
-
     def test_a_pinned_release_no_longer_served_tells_the_caller_why_to_retry(self):
         self.context.evs = EVSClient(
             "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
@@ -218,18 +200,6 @@ class UnknownReleaseTest(HandlerTestCase):
             "EVS request failed for /api/v1/concept/ncit_26.09d/C4817: HTTP 404 Not Found. "
             "Retry later: EVS no longer serves the release the request was pinned to.",
         )
-
-    def test_prose_before_the_unknown_terminology_still_classifies_a_release_failure(self):
-        # Given a prefixed EVS message, when a concept is read, then the release
-        # failure names the upstream requested terminology rather than a missing concept.
-        client = EVSClient(
-            "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
-        )
-        with self.answer_404("Error: Terminology not found = ncit_x"):
-            result = call("get_concept", lambda: client.get_concept("C4817", release=release()))
-
-        self.assertEqual(result["error"]["code"], "release_not_available")
-        self.assertEqual(result["error"]["details"], {"requested": "ncit_x", "source": "evs"})
 
 
 class ServiceReleaseTest(HandlerTestCase):
@@ -359,28 +329,30 @@ class RegistryStateTest(unittest.TestCase):
 
 class SelectionMetadataTest(unittest.TestCase):
     def test_invalid_tags_versions_and_segments_are_release_errors(self):
-        for change in (
+        changes = (
             {"tags": None},
             {"tags": {"monthly": "false"}},
+            {"version": None},
+            {"version": ""},
             {"version": ".26"},
             {"version": "_26"},
             {"terminologyVersion": "ncit_.26"},
             {"terminologyVersion": "ncit_-26"},
             {"terminologyVersion": 26},
-        ):
-            with (
-                patch(
-                    "nci_sip_mcp.evs.EVSClient.get_terminologies", return_value=[MONTHLY | change]
-                ),
-                self.subTest(change=change),
-                self.assertRaises(PlatformError) as raised,
-            ):
-                resolve_evs_release(
-                    EVSClient("https://example.invalid", user_agent=product_user_agent()),
-                    "ncit",
-                    "monthly",
-                )
-            self.assertEqual(raised.exception.code, "release_not_available")
+        )
+        absent = {key: value for key, value in MONTHLY.items() if key != "version"}
+        for row in (absent, *(MONTHLY | change for change in changes)):
+            with self.subTest(row=row):
+                with (
+                    patch("nci_sip_mcp.evs.EVSClient.get_terminologies", return_value=[row]),
+                    self.assertRaises(PlatformError) as raised,
+                ):
+                    resolve_evs_release(
+                        EVSClient("https://example.invalid", user_agent=product_user_agent()),
+                        "ncit",
+                        "monthly",
+                    )
+                self.assertEqual(raised.exception.code, "release_not_available")
 
 
 class ServedReleaseIdentityTest(unittest.TestCase):

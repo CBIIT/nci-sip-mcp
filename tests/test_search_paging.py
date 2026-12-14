@@ -266,11 +266,20 @@ class LiveSearchTest(SearchFixture):
         metadata = release().to_dict() | {
             "metadata": {"retiredStatusValue": "retired-test", "conceptStatuses": ["retired-test"]}
         }
+        listing = [metadata | {"version": "26.01a"}, metadata | {"terminology": "other"}, metadata]
         row = concept("C1", active=False, conceptStatus="retired-test")
-        with self.replies([[metadata], {"total": 1, "concepts": [row]}]) as opened:
+        with self.replies([listing, {"total": 1, "concepts": [row]}]) as opened:
             result = self.search(retired="only")
+        self.assertIn("results", result, result)
         self.assertEqual(result["results"][0]["concept"]["status"], "retired-test")
         self.assertIn("conceptStatus=retired-test", opened.call_args_list[1].args[0].full_url)
+
+        wrong_status = row | {"conceptStatus": "Obsolete"}
+        with self.replies([listing, {"total": 1, "concepts": [wrong_status]}]):
+            result = self.search(retired="only")
+        self.assertIn("error", result, result)
+        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        self.assertNotIn("results", result)
 
     def test_unselectable_retirement_is_invalid_without_a_search_request(self):
         metadata = release().to_dict() | {
@@ -288,10 +297,13 @@ class LiveSearchTest(SearchFixture):
             {"total": 1, "concepts": []},
             {"total": 0, "concepts": [row]},
             {"total": 1, "concepts": [None]},
+            {"total": 1, "concepts": [row | {"highlight": None}]},
+            {"total": 1, "concepts": [row | {"code": ""}]},
         ]
         for page in pages:
             with self.subTest(page=page), self.replies([page]):
                 result = self.search()
+                self.assertIn("error", result, result)
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("results", result)
 
@@ -321,17 +333,6 @@ class LiveSearchTest(SearchFixture):
             result["error"]["details"], {"cursorRelease": "26.06e", "currentRelease": "new"}
         )
         self.assertEqual(initial["error"]["code"], "release_not_available")
-
-    def test_invalid_highlight_or_missing_code_cannot_be_a_successful_match(self):
-        row = concept("C1", active=True)
-        for change in ({"highlight": None}, {"code": ""}):
-            with (
-                self.subTest(change=change),
-                self.replies([{"total": 1, "concepts": [row | change]}]),
-            ):
-                result = self.search()
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertNotIn("results", result)
 
     def test_retired_only_rejects_malformed_or_ambiguous_metadata(self):
         row = terminology_row()
@@ -842,26 +843,6 @@ class SearchContinuationTest(ServerFixture):
                 result = self.search(mode="semantic")
                 self.assertEqual(result["results"][0]["matchedOn"], field)
                 self.assertNotIn("provenance", result)
-
-    def test_retired_only_rejects_inactive_hit_with_different_status(self):
-        self.evs.rows = [self.retirement_metadata()]
-        raw = concept("C1", active=False, conceptStatus="Obsolete")
-        with self.live_rows(1, [raw]):
-            result = self.search(retired="only")
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("results", result)
-
-    def test_retirement_metadata_selects_both_release_and_terminology(self):
-        selected = self.retirement_metadata()
-        self.evs.rows = [
-            selected | {"version": "other"},
-            selected | {"terminology": "other"},
-            selected,
-        ]
-        raw = concept("C1", active=False, conceptStatus="Retired_Concept")
-        with self.live_rows(1, [raw]):
-            result = self.search(retired="only")
-        self.assertEqual(result["results"][0]["concept"]["status"], "Retired_Concept")
 
     def test_absent_retirement_release_is_release_not_available(self):
         self.evs.rows = [self.retirement_metadata() | {"version": "other"}]
