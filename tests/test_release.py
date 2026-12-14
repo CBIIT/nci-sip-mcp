@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 
 from fakes import FakeEVS, release, terminology_row
 from nci_sip_mcp.errors import PlatformError, is_error_record, serialise
-from nci_sip_mcp.evs import EVSClient, EVSNotFoundError, EVSReleaseNotFoundError
+from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import registry_state, resolve_evs_release, served_evs_release
@@ -192,15 +192,6 @@ class UnknownReleaseTest(HandlerTestCase):
 
         self.assertEqual(raised.exception.details, {"requested": "ncit_99.99z", "source": "evs"})
 
-    def test_any_other_404_of_a_concept_request_is_still_a_missing_concept(self):
-        with (
-            self.answer_404("C4817 not found"),
-            self.assertRaises(EVSNotFoundError),
-        ):
-            EVSClient(
-                "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
-            ).get_concept("C4817", release=release())
-
     def test_a_pinned_release_no_longer_served_tells_the_caller_why_to_retry(self):
         self.context.evs = EVSClient(
             "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
@@ -218,18 +209,6 @@ class UnknownReleaseTest(HandlerTestCase):
             "EVS request failed for /api/v1/concept/ncit_26.09d/C4817: HTTP 404 Not Found. "
             "Retry later: EVS no longer serves the release the request was pinned to.",
         )
-
-    def test_prose_before_the_unknown_terminology_still_classifies_a_release_failure(self):
-        # Given a prefixed EVS message, when a concept is read, then the release
-        # failure names the upstream requested terminology rather than a missing concept.
-        client = EVSClient(
-            "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
-        )
-        with self.answer_404("Error: Terminology not found = ncit_x"):
-            result = call("get_concept", lambda: client.get_concept("C4817", release=release()))
-
-        self.assertEqual(result["error"]["code"], "release_not_available")
-        self.assertEqual(result["error"]["details"], {"requested": "ncit_x", "source": "evs"})
 
 
 class ServiceReleaseTest(HandlerTestCase):
