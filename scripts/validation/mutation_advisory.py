@@ -325,10 +325,14 @@ def prepare(
     mutants = mirror / package
     pytest_args = ["-n", "0", "--no-cov", "-p", "no:rerunfailures"]
     paths = dict.fromkeys((mutants / "src", mirror / "src", mirror / "acceptance/src", mirror))
-    # Load the invoking advisory tool, not a possibly older copy in the checkout.
+    # Pytest prepends configured pythonpath entries. Use a separate import name
+    # so the snapshot's older mutation_advisory module cannot shadow this plugin.
     tool = Path(__file__).resolve()
-    paths.update(dict.fromkeys((tool.parent, tool.parents[2])))
-    pytest_args.extend(("-p", tool.stem))
+    plugin = scratch / "plugin" / "_nci_sip_advisory_plugin.py"
+    plugin.parent.mkdir()
+    shutil.copyfile(tool, plugin)
+    paths.update(dict.fromkeys((plugin.parent, tool.parents[2])))
+    pytest_args.extend(("-p", plugin.stem))
     configuration = tomli_w.dumps(
         {
             "tool": {
