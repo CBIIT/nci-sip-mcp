@@ -99,9 +99,9 @@ REMOTE_ONLY = (
     STATE_HOOK_TIMEOUT_VARIABLE,
     PREPARED_VARIABLE,
 )
-# The settings the harness gives the secured fixture adapter: its loopback port and the file of
+# The settings the harness gives the secured fixture adapter: its port publication and the file of
 # generated tokens and policies it rereads on every request.
-ADAPTER_PORT_VARIABLE = "NCI_SIP_TEST_HTTP_PORT"
+ADAPTER_ENDPOINT_VARIABLE = "NCI_SIP_TEST_HTTP_ENDPOINT_FILE"
 ADAPTER_AUTHORITY_VARIABLE = "NCI_SIP_TEST_AUTHORITY_FILE"
 # The file of concept codes the prepare command indexes, which the suite names to it.
 INDEX_CODES_VARIABLE = "NCI_SIP_ACCEPTANCE_INDEX_CODES"

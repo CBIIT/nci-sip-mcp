@@ -642,8 +642,18 @@ alongside the preparation environment. Successors provide their own adapter;
 the suite imports no server code. Without an adapter these cases explicitly report NOT RUN.
 They are fixture-only, not evidence of production identity or revocation behavior.
 
-The adapter receives the normal fixture upstream environment plus `NCI_SIP_TEST_HTTP_PORT`
-and `NCI_SIP_TEST_AUTHORITY_FILE`. The JSON file contains generated `tokens` keyed by fixture
+The adapter receives the normal fixture upstream environment plus
+`NCI_SIP_TEST_HTTP_ENDPOINT_FILE` and `NCI_SIP_TEST_AUTHORITY_FILE`. It binds loopback port 0,
+keeps that socket open, and derives its authentication audience from the actual port. It
+publishes only that numeric port at the endpoint-file path, inside the harness-owned temporary
+directory: write a mode-0600 temporary file, then rename it atomically before serving. The
+furnished adapter publishes after its application lifespan startup succeeds. The harness reads
+once from an owner-only regular file, without following a symlink at the endpoint path. It accepts
+only one to five ASCII digits representing 1–65535, with no whitespace or URL, and constructs
+`http://127.0.0.1:<port>` itself. It rejects invalid publications before sending a request.
+Startup or publication refusal must happen before the adapter serves any request.
+
+The authority JSON file contains generated `tokens` keyed by fixture
 actor and `policies` containing each actor's `capabilities` (tool names) and Unix-second
 `expires_at`. Missing policy denies. The adapter authenticates tokens, reloads policy on each
 request, binds only loopback, and exposes `/mcp`, `/health` and `/ready`. A request to `/mcp`
@@ -654,10 +664,14 @@ request whose `Host` is not the adapter's own is answered 421 (X-28). The harnes
 process; test tokens are never production credentials and must not appear in logs. This is a
 test-adapter contract, not a proposed production policy format or identity-provider choice.
 
-If secured fixture setup fails while waiting for `/health`, the error includes a startup note:
-the assigned port, monotonic timestamps, first and last probe observations, and the child exit
-status before teardown, deadline expiry, or a probe transport error. Only connection errors
-are retried; other transport exceptions retain their original type. The furnished adapter also
-records completed startup stages and the operating-system error number when its bind fails. The note
-does not copy the child log, command line or authority contents. A custom adapter need not emit
-the furnished adapter's stage records.
+If secured fixture setup fails before readiness, the error includes a startup note with monotonic
+timestamps and a reason: `publication-error`, `process-exited`, `deadline`, or `probe-error`.
+The assigned port is `null` until the harness validates the port record. The first and last probe
+observations are `null` until the harness makes a probe. The note records the child's exit code
+if it exited before teardown. The same deadline bounds publication, each complete health probe
+and retry waits. Expiry during a probe is a terminal `ReadTimeout`; a response arriving at or
+after the deadline is not readiness. Connection errors can be retried while time remains; other
+transport exceptions retain their original type. The furnished adapter also records completed
+startup stages and the operating-system error number when bind, listen or publication fails.
+The note does not copy the child log, command line or authority contents. A custom adapter need
+not emit the furnished adapter's stage records.

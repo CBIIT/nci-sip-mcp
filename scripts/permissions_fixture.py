@@ -4,23 +4,34 @@ Not a deployment entry point or production verifier. Each run owns fresh random 
 and all NCI content must come from the suite's fixture upstreams.
 """
 
+from __future__ import annotations
+
 import json
-import logging
 import os
+import socket
 import sys
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import monotonic_ns, time
+from typing import TYPE_CHECKING
 
 import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
+from uvicorn.config import STARTUP_FAILURE
 
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.http_auth import HTTPAuthIntegration
 from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.transport import create_http_app
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from starlette.types import Message, Receive, Scope, Send
 
 
 class FixturePolicy:
@@ -76,53 +87,93 @@ def integration(settings: Settings) -> HTTPAuthIntegration:
     return HTTPAuthIntegration(auth, policy, policy.resolve)
 
 
+def publish_port(path: Path, port: int) -> None:
+    """Expose one complete port record, readable only by the harness's owner."""
+    with NamedTemporaryFile(mode="w", encoding="ascii", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(str(port))
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def _startup_stage(stage: str, **fields: int) -> None:
     record = {"secured_fixture_startup": stage, "ns": monotonic_ns(), **fields}
     sys.stderr.write(json.dumps(record) + "\n")
     sys.stderr.flush()
 
 
-class _StartupTrace(logging.Handler):
-    def emit(self, record: logging.LogRecord) -> None:
-        # Observe pinned Uvicorn's startup records without changing its launch or signal handling.
-        if record.funcName == "_log_started_message":
-            _startup_stage("listening")
-        elif (
-            record.funcName == "startup"
-            and isinstance(record.msg, OSError)
-            and record.msg.errno is not None
-        ):
-            # Only the kernel error number belongs in the harness failure.
-            _startup_stage("bind-error", errno=record.msg.errno)
+@contextmanager
+def _startup_syscall(stage: str) -> Iterator[None]:
+    try:
+        yield
+    except OSError as error:
+        if error.errno is not None:
+            _startup_stage(stage, errno=error.errno)
+        raise SystemExit(STARTUP_FAILURE) from None
 
 
-def main() -> None:
-    _startup_stage("adapter-entered")
+def serve(listener: socket.socket) -> None:
+    settings = Settings.from_env()
+    with _startup_syscall("socket-address-error"):
+        port = listener.getsockname()[1]
     settings = replace(
-        Settings.from_env(),
+        settings,
         http_host="127.0.0.1",
-        http_port=int(os.environ["NCI_SIP_TEST_HTTP_PORT"]),
+        http_port=port,
         http_auth_mode="required",
         http_auth_factory="permissions_fixture:integration",
     )
     _startup_stage("settings-loaded")
     app = create_http_app(settings)
     _startup_stage("application-created")
-    logger = logging.getLogger("uvicorn.error")
-    trace = _StartupTrace()
-    logger.addHandler(trace)
-    try:
-        uvicorn.run(
-            app,
-            host="127.0.0.1",
-            port=settings.http_port,
-            log_config=None,
-            access_log=False,
-            proxy_headers=False,
-        )
-    finally:
-        logger.removeHandler(trace)
-        trace.close()
+
+    async def publish_after_startup(scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_lifespan(message: Message) -> None:
+            if message["type"] == "lifespan.startup.complete":
+                # Uvicorn starts serving only after this message reaches it.
+                with _startup_syscall("publish-error"):
+                    path = Path(os.environ["NCI_SIP_TEST_HTTP_ENDPOINT_FILE"])
+                    publish_port(path, settings.http_port)
+            await send(message)
+
+        await app(scope, receive, send_lifespan if scope["type"] == "lifespan" else send)
+
+    config = uvicorn.Config(
+        publish_after_startup,
+        host="127.0.0.1",
+        port=settings.http_port,
+        lifespan="on",
+        log_config=None,
+        access_log=False,
+        proxy_headers=False,
+    )
+    # Server.run bypasses uvicorn.run's guard for an in-process application.
+    if config.workers > 1:
+        raise SystemExit(STARTUP_FAILURE)
+    # Own the endpoint before publishing it, including on Linux with SO_REUSEADDR peers.
+    with _startup_syscall("listen-error"):
+        listener.listen(config.backlog)
+    _startup_stage("listening")
+    server = uvicorn.Server(config)
+    # Keep uvicorn.run's graceful SIGINT exit when supplying the retained socket.
+    with suppress(KeyboardInterrupt):
+        server.run(sockets=[listener])
+    if not server.started:
+        raise SystemExit(STARTUP_FAILURE)
+
+
+def main() -> None:
+    _startup_stage("adapter-entered")
+    with _startup_syscall("socket-error"):
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    with listener:
+        with _startup_syscall("bind-error"):
+            listener.bind(("127.0.0.1", 0))
+        serve(listener)
 
 
 if __name__ == "__main__":
