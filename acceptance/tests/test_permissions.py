@@ -110,7 +110,7 @@ def test_public_probes_reveal_only_status_and_reject_an_untrusted_host(secured_s
 
 _STARTUP_STAGE = re.compile(
     rb'\{"secured_fixture_startup": "(adapter-entered|settings-loaded|application-created|'
-    rb'listening|bind-error|listen-error|publish-error)", '
+    rb'listening|socket-error|socket-address-error|bind-error|listen-error|publish-error)", '
     rb'"ns": ([0-9]{1,20})(?:, "errno": ([0-9]{1,5}))?\}\n'
 )
 

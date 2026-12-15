@@ -117,10 +117,13 @@ def _startup_syscall(stage: str) -> Iterator[None]:
 
 
 def serve(listener: socket.socket) -> None:
+    settings = Settings.from_env()
+    with _startup_syscall("socket-address-error"):
+        port = listener.getsockname()[1]
     settings = replace(
-        Settings.from_env(),
+        settings,
         http_host="127.0.0.1",
-        http_port=listener.getsockname()[1],
+        http_port=port,
         http_auth_mode="required",
         http_auth_factory="permissions_fixture:integration",
     )
@@ -165,7 +168,9 @@ def serve(listener: socket.socket) -> None:
 
 def main() -> None:
     _startup_stage("adapter-entered")
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+    with _startup_syscall("socket-error"):
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    with listener:
         with _startup_syscall("bind-error"):
             listener.bind(("127.0.0.1", 0))
         serve(listener)
