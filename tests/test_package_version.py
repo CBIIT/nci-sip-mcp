@@ -1,8 +1,12 @@
 """The package version follows installed metadata, and a corrupt first read can be repaired."""
 
 import importlib
+import logging
+import sys
 import unittest
 from importlib.metadata import PackageNotFoundError
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import nci_sip_mcp
@@ -20,9 +24,27 @@ class PackageVersionTest(unittest.TestCase):
             return nci_sip_mcp.__version__
 
     def test_version_is_the_installed_distribution_version(self):
-        versions = {"nci-sip-mcp": "1.2.3", "nci-sip-acceptance": "9.9.9"}
-        self.assertEqual(self.reload_with(versions.__getitem__), "1.2.3")
-        self.assertNotIn("__getattr__", vars(nci_sip_mcp))
+        for case, acceptance_metadata in (
+            ("readable acceptance metadata", b"Name: nci-sip-acceptance\nVersion: 9.9.9\n"),
+            ("corrupt acceptance metadata", b"\xff"),
+        ):
+            with self.subTest(case=case), TemporaryDirectory() as directory:
+                for name, metadata in (
+                    ("nci_sip_mcp-1.2.3", b"Name: nci-sip-mcp\nVersion: 1.2.3\n"),
+                    ("nci_sip_acceptance-9.9.9", acceptance_metadata),
+                ):
+                    dist = Path(directory) / f"{name}.dist-info"
+                    dist.mkdir()
+                    (dist / "METADATA").write_bytes(metadata)
+                with (
+                    patch.object(sys, "path", [directory, *sys.path]),
+                    patch.dict(sys.modules),
+                    patch.object(logging.getLogger("nci_sip_mcp"), "handlers", []),
+                ):
+                    del sys.modules["nci_sip_mcp"]
+                    installed = importlib.import_module("nci_sip_mcp")
+                    self.assertEqual(installed.__version__, "1.2.3")
+                    self.assertNotIn("__getattr__", vars(installed))
 
     def test_a_missing_distribution_fails_the_import(self):
         def missing(name):
