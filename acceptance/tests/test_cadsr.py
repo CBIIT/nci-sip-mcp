@@ -14,9 +14,7 @@ import pytest
 from nci_sip_acceptance.citations import verify_citations
 from nci_sip_acceptance.results import (
     EXPORT,
-    EXPORT_LISTING,
     error_code,
-    export_date,
     is_name,
     release_of,
 )
@@ -174,15 +172,15 @@ def _ok(result):
 @pytest.mark.own_server
 @pytest.mark.tool("resolve_registry_release")
 @pytest.mark.requirement("resolve_registry_release-1")
-def test_without_a_registry_release_the_export_date_stands_for_it(tools, upstream, recorded):
-    dated = export_date(recorded(EXPORT_LISTING)["response"]["body"])
+def test_without_a_registry_release_the_export_date_stands_for_it(tools, upstream):
     before = len(upstream.log())
 
     result = tools.call("resolve_registry_release", {})
 
     content = _ok(result)
     assert (content.get("published"), "identifier" in content) == (False, False)
-    assert str(content.get("generatedAt", "")).startswith(dated)
+    # The recorded releasedCDEsXML-OD.zip row is July 1 at 22:19 with no time zone.
+    assert content.get("generatedAt") == "2026-07-01T22:19"
     assert content.get("sourceDistribution") == EXPORT
     assert result.meta.get("ttlMs") == 0
     asked = [

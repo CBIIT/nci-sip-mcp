@@ -178,7 +178,7 @@ Evidence (linked request/response files retain their original form):
 - [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json](../../acceptance/fixtures/recorded/cadsr-contracts/cde-match.json) — recorded on 2026-10-03; GET cadsr-contracts /pub.swagger:getSwaggerJsonDoc; SHA-256 `1086ef480d7afa2137b9ad67ce45a07a63ba85e3ec44769c008d4556110941b6`.
 - [acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json](../../acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json) — recorded on 2026-10-03; GET cadsr-contracts /pub.swagger:getSwaggerJsonDoc; SHA-256 `0cf8fa218acbfb7ff47c2861cae4edcb0e04d21d434432e4e9eff7b9ebe1fdc8`.
 - [docs/evidence/phase-5/benchmark-live.json](../../docs/evidence/phase-5/benchmark-live.json) — measurement report; SHA-256 `7c55e576784413ca805d45c9a71e5fefd524188197f1216277958676102dfbbb`.
-- [docs/upstream/collaborator-2026-12-02.md](../../docs/upstream/collaborator-2026-12-02.md) — document; SHA-256 `e46d47debb7cc3756677f8576db124269917e57b6f2ec102774dc59d4b775a7e`.
+- [docs/upstream/collaborator-2026-12-02.md](../../docs/upstream/collaborator-2026-12-02.md) — document; SHA-256 `d324b76afff8e6be3743d0d5627ab9bef7120366d435bd6dcb90edd7632be0eb`.
 - [tests/fixtures/cadsr/staging-context-names-2026-12-10.json](../../tests/fixtures/cadsr/staging-context-names-2026-12-10.json) — measurement report; SHA-256 `b5c01f33a405dee832ad39d9115f44f9cc10a22bfb4978d859a01a3557c7d02c`.
 
 | Affected test function | Fixture | Live |
@@ -347,7 +347,7 @@ Evidence (linked request/response files retain their original form):
 
 **Supply a public released form and clarify form lookup**
 
-Platform requirement/operation: **OP-C12; C-1**.
+Platform requirement/operation: **OP-C12**.
 Specification requirements: `get_form-1`, `X-15`.
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240).
 
@@ -361,7 +361,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Workaround.** Preserve retired status; accept identifiers only; interpret only the approved validated-id HTTP-200/null-form/type-E shape as not_found. Other errors use X-15.
 
-**Acceptance criteria.** Released and retired fixtures preserve their real statuses/modules; unknown IDs are distinct from failures, and registry pins follow the C-1 contract before being offered.
+**Acceptance criteria.** Released and retired fixtures preserve their real statuses/modules; unknown IDs are distinct from failures.
 
 **When this changes.** Once Form-by-ID supplies an explicit absence signal, map that documented signal to not_found and remove the ambiguous HTTP-200/null-form/type-E exception. Keep genuine failures on the common X-15 error path; do not classify by message text or make a second request.
 

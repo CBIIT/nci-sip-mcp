@@ -548,18 +548,18 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | An unavailable source yields an upstream error or timeout, not empty success. | 26 | [`X-5`](specification.md#requirement-X-5) | [Test](../acceptance/tests/test_crosscutting.py#L325) |
 | Each supported source's success-shaped error response is recognized as failure. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_crosscutting.py#L468) |
 | A valid search with no matches succeeds with an empty result, provenance and no continuation token. | 6 | [`X-4`](specification.md#requirement-X-4) | [Test](../acceptance/tests/test_crosscutting.py#L489) |
-| caDSR requests ask for JSON so that the expected content is retrieved rather than an HTML page. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L37) |
-| An unknown caDSR data element reported inside HTTP success is not_found, never empty success. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L55) |
-| HTML received instead of requested JSON is rejected as an upstream failure. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L68) |
-| A contract-defined caDSR request refusal is presented as an invalid request. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L82) |
+| caDSR requests ask for JSON so that the expected content is retrieved rather than an HTML page. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L35) |
+| An unknown caDSR data element reported inside HTTP success is not_found, never empty success. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L53) |
+| HTML received instead of requested JSON is rejected as an upstream failure. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L66) |
+| A contract-defined caDSR request refusal is presented as an invalid request. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L80) |
 
 <details>
 <summary>Exact executable cases (37)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_failure_inside_an_http_200_is_an_error_never_an_empty_success</code> — [source](../acceptance/tests/test_cadsr.py#L55)
-- <code>acceptance/tests/test_cadsr.py::test_a_refusal_inside_an_http_200_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L82)
-- <code>acceptance/tests/test_cadsr.py::test_a_server_that_leaves_out_accept_gets_html_and_never_parses_it</code> — [source](../acceptance/tests/test_cadsr.py#L37)
-- <code>acceptance/tests/test_cadsr.py::test_html_where_json_was_asked_for_is_an_upstream_error</code> — [source](../acceptance/tests/test_cadsr.py#L68)
+- <code>acceptance/tests/test_cadsr.py::test_a_failure_inside_an_http_200_is_an_error_never_an_empty_success</code> — [source](../acceptance/tests/test_cadsr.py#L53)
+- <code>acceptance/tests/test_cadsr.py::test_a_refusal_inside_an_http_200_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L80)
+- <code>acceptance/tests/test_cadsr.py::test_a_server_that_leaves_out_accept_gets_html_and_never_parses_it</code> — [source](../acceptance/tests/test_cadsr.py#L35)
+- <code>acceptance/tests/test_cadsr.py::test_html_where_json_was_asked_for_is_an_upstream_error</code> — [source](../acceptance/tests/test_cadsr.py#L66)
 - <code>acceptance/tests/test_crosscutting.py::test_a_failure_every_surface_masks_as_an_answer_is_an_upstream_error[find_data_elements_for_concept]</code> — [source](../acceptance/tests/test_crosscutting.py#L468)
 - <code>acceptance/tests/test_crosscutting.py::test_a_query_that_matches_nothing_is_an_empty_result_with_provenance[find_data_elements_for_concept]</code> — [source](../acceptance/tests/test_crosscutting.py#L489)
 - <code>acceptance/tests/test_crosscutting.py::test_a_query_that_matches_nothing_is_an_empty_result_with_provenance[get_code_map]</code> — [source](../acceptance/tests/test_crosscutting.py#L489)
@@ -1216,12 +1216,12 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 |---|---:|---|---|
 | Unpinned items name the caDSR registry without an invented release identifier or date. | 9 | [`X-21`](specification.md#requirement-X-21) | [Test](../acceptance/tests/test_crosscutting.py#L258) |
 | An old registryRelease argument is invalid_request. | 12 | [`X-21`](specification.md#requirement-X-21) | [Test](../acceptance/tests/test_crosscutting.py#L274) |
-| Registry status uses the export's reported date and distribution without claiming a published release. | 1 | [`resolve_registry_release-1`](specification.md#requirement-resolve_registry_release-1) | [Test](../acceptance/tests/test_cadsr.py#L174) |
+| Registry status uses the export's reported date and distribution without claiming a published release. | 1 | [`resolve_registry_release-1`](specification.md#requirement-resolve_registry_release-1) | [Test](../acceptance/tests/test_cadsr.py#L172) |
 
 <details>
 <summary>Exact executable cases (22)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_without_a_registry_release_the_export_date_stands_for_it</code> — [source](../acceptance/tests/test_cadsr.py#L174)
+- <code>acceptance/tests/test_cadsr.py::test_without_a_registry_release_the_export_date_stands_for_it</code> — [source](../acceptance/tests/test_cadsr.py#L172)
 - <code>acceptance/tests/test_crosscutting.py::test_a_cadsr_call_rejects_the_retired_registry_release_argument[get_code_map]</code> — [source](../acceptance/tests/test_crosscutting.py#L274)
 - <code>acceptance/tests/test_crosscutting.py::test_a_cadsr_call_rejects_the_retired_registry_release_argument[get_data_element]</code> — [source](../acceptance/tests/test_crosscutting.py#L274)
 - <code>acceptance/tests/test_crosscutting.py::test_a_cadsr_call_rejects_the_retired_registry_release_argument[get_form]</code> — [source](../acceptance/tests/test_crosscutting.py#L274)
@@ -1686,42 +1686,42 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| The base record contains its own fields, selected version and source statuses without unrequested nested sections. | 3 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L195) |
-| Each optional section matches recorded content in fixture mode, retains its live shape and registry provenance, and does not add other sections. | 6 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L333) |
-| Latest and version-1 items retain their own identities and dates, representation associations and ordered concept flags without duplicate component concept lists or invented PV versions. | 2 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L363) |
-| Given recorded retired and draft latest versions, omitted-version lookup returns their own unchanged version and statuses. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L105) |
-| Given non-enumerated and enumerated domains, requesting domain and values preserves the raw type and an absent value list becomes an empty result without inferring type. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L115) |
-| Given an enumerated-by-reference domain, its terminology and URI permissible values remain unchanged. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L136) |
-| Given an independent anonymous API observation, MCP at that explicit version agrees on component identities and derivation codes, sources, explicit primary flags and integer order; mismatches retain both modification dates without retry. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L158) |
-| A crafted omission derived from recorded content keeps each item's missing modification date absent while retaining explicit-null end dates. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L399) |
-| The fixture question Sex of a Person resolves to its unique full data element. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L421) |
-| The fixture question Date of birth produces an ambiguity error naming candidate public identifiers. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L435) |
-| Unsupported lookup by long name reports capability unavailable. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L453) |
-| Question text with no matching data element reports not found. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L756) |
+| The base record contains its own fields, selected version and source statuses without unrequested nested sections. | 3 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L193) |
+| Each optional section matches recorded content in fixture mode, retains its live shape and registry provenance, and does not add other sections. | 6 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L331) |
+| Latest and version-1 items retain their own identities and dates, representation associations and ordered concept flags without duplicate component concept lists or invented PV versions. | 2 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L361) |
+| Given recorded retired and draft latest versions, omitted-version lookup returns their own unchanged version and statuses. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L103) |
+| Given non-enumerated and enumerated domains, requesting domain and values preserves the raw type and an absent value list becomes an empty result without inferring type. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L113) |
+| Given an enumerated-by-reference domain, its terminology and URI permissible values remain unchanged. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L134) |
+| Given an independent anonymous API observation, MCP at that explicit version agrees on component identities and derivation codes, sources, explicit primary flags and integer order; mismatches retain both modification dates without retry. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L156) |
+| A crafted omission derived from recorded content keeps each item's missing modification date absent while retaining explicit-null end dates. | 1 | [`get_data_element-1`](specification.md#requirement-get_data_element-1) | [Test](../acceptance/tests/test_cadsr.py#L397) |
+| The fixture question Sex of a Person resolves to its unique full data element. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L419) |
+| The fixture question Date of birth produces an ambiguity error naming candidate public identifiers. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L433) |
+| Unsupported lookup by long name reports capability unavailable. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L451) |
+| Question text with no matching data element reports not found. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L754) |
 
 <details>
 <summary>Exact executable cases (20)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_data_element_is_its_own_fields_alone_with_its_version_and_statuses[latest]</code> — [source](../acceptance/tests/test_cadsr.py#L195)
-- <code>acceptance/tests/test_cadsr.py::test_a_data_element_is_its_own_fields_alone_with_its_version_and_statuses[version-1]</code> — [source](../acceptance/tests/test_cadsr.py#L195)
-- <code>acceptance/tests/test_cadsr.py::test_a_data_element_is_its_own_fields_alone_with_its_version_and_statuses[version-4.0]</code> — [source](../acceptance/tests/test_cadsr.py#L195)
-- <code>acceptance/tests/test_cadsr.py::test_a_long_name_lookup_is_unavailable_never_empty</code> — [source](../acceptance/tests/test_cadsr.py#L453)
-- <code>acceptance/tests/test_cadsr.py::test_a_question_text_no_data_element_has_is_not_found</code> — [source](../acceptance/tests/test_cadsr.py#L756)
-- <code>acceptance/tests/test_cadsr.py::test_a_question_text_one_data_element_has_finds_it</code> — [source](../acceptance/tests/test_cadsr.py#L421)
-- <code>acceptance/tests/test_cadsr.py::test_a_question_text_several_have_is_an_invalid_request_naming_them</code> — [source](../acceptance/tests/test_cadsr.py#L435)
-- <code>acceptance/tests/test_cadsr.py::test_cited_items_keep_their_own_identity_dates_and_derivations[latest]</code> — [source](../acceptance/tests/test_cadsr.py#L363)
-- <code>acceptance/tests/test_cadsr.py::test_cited_items_keep_their_own_identity_dates_and_derivations[version-1]</code> — [source](../acceptance/tests/test_cadsr.py#L363)
-- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[alternateNames]</code> — [source](../acceptance/tests/test_cadsr.py#L333)
-- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[classificationSchemes]</code> — [source](../acceptance/tests/test_cadsr.py#L333)
-- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[conceptAssociations]</code> — [source](../acceptance/tests/test_cadsr.py#L333)
-- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[permissibleValues]</code> — [source](../acceptance/tests/test_cadsr.py#L333)
-- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[referenceDocuments]</code> — [source](../acceptance/tests/test_cadsr.py#L333)
-- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[valueDomain]</code> — [source](../acceptance/tests/test_cadsr.py#L333)
-- <code>acceptance/tests/test_cadsr.py::test_latest_version_can_be_retired_or_draft</code> — [source](../acceptance/tests/test_cadsr.py#L105)
-- <code>acceptance/tests/test_cadsr.py::test_live_component_citations_match_the_explicit_api_version</code> — [source](../acceptance/tests/test_cadsr.py#L158)
-- <code>acceptance/tests/test_cadsr.py::test_non_enumerated_domain_is_not_inferred_from_empty_values</code> — [source](../acceptance/tests/test_cadsr.py#L115)
-- <code>acceptance/tests/test_cadsr.py::test_omitted_citation_fields_are_absent_and_explicit_null_stays_null</code> — [source](../acceptance/tests/test_cadsr.py#L399)
-- <code>acceptance/tests/test_cadsr.py::test_reference_enumerated_domain_preserves_terminology_and_uri_values</code> — [source](../acceptance/tests/test_cadsr.py#L136)
+- <code>acceptance/tests/test_cadsr.py::test_a_data_element_is_its_own_fields_alone_with_its_version_and_statuses[latest]</code> — [source](../acceptance/tests/test_cadsr.py#L193)
+- <code>acceptance/tests/test_cadsr.py::test_a_data_element_is_its_own_fields_alone_with_its_version_and_statuses[version-1]</code> — [source](../acceptance/tests/test_cadsr.py#L193)
+- <code>acceptance/tests/test_cadsr.py::test_a_data_element_is_its_own_fields_alone_with_its_version_and_statuses[version-4.0]</code> — [source](../acceptance/tests/test_cadsr.py#L193)
+- <code>acceptance/tests/test_cadsr.py::test_a_long_name_lookup_is_unavailable_never_empty</code> — [source](../acceptance/tests/test_cadsr.py#L451)
+- <code>acceptance/tests/test_cadsr.py::test_a_question_text_no_data_element_has_is_not_found</code> — [source](../acceptance/tests/test_cadsr.py#L754)
+- <code>acceptance/tests/test_cadsr.py::test_a_question_text_one_data_element_has_finds_it</code> — [source](../acceptance/tests/test_cadsr.py#L419)
+- <code>acceptance/tests/test_cadsr.py::test_a_question_text_several_have_is_an_invalid_request_naming_them</code> — [source](../acceptance/tests/test_cadsr.py#L433)
+- <code>acceptance/tests/test_cadsr.py::test_cited_items_keep_their_own_identity_dates_and_derivations[latest]</code> — [source](../acceptance/tests/test_cadsr.py#L361)
+- <code>acceptance/tests/test_cadsr.py::test_cited_items_keep_their_own_identity_dates_and_derivations[version-1]</code> — [source](../acceptance/tests/test_cadsr.py#L361)
+- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[alternateNames]</code> — [source](../acceptance/tests/test_cadsr.py#L331)
+- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[classificationSchemes]</code> — [source](../acceptance/tests/test_cadsr.py#L331)
+- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[conceptAssociations]</code> — [source](../acceptance/tests/test_cadsr.py#L331)
+- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[permissibleValues]</code> — [source](../acceptance/tests/test_cadsr.py#L331)
+- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[referenceDocuments]</code> — [source](../acceptance/tests/test_cadsr.py#L331)
+- <code>acceptance/tests/test_cadsr.py::test_each_include_returns_its_section_as_the_platform_gives_it[valueDomain]</code> — [source](../acceptance/tests/test_cadsr.py#L331)
+- <code>acceptance/tests/test_cadsr.py::test_latest_version_can_be_retired_or_draft</code> — [source](../acceptance/tests/test_cadsr.py#L103)
+- <code>acceptance/tests/test_cadsr.py::test_live_component_citations_match_the_explicit_api_version</code> — [source](../acceptance/tests/test_cadsr.py#L156)
+- <code>acceptance/tests/test_cadsr.py::test_non_enumerated_domain_is_not_inferred_from_empty_values</code> — [source](../acceptance/tests/test_cadsr.py#L113)
+- <code>acceptance/tests/test_cadsr.py::test_omitted_citation_fields_are_absent_and_explicit_null_stays_null</code> — [source](../acceptance/tests/test_cadsr.py#L397)
+- <code>acceptance/tests/test_cadsr.py::test_reference_enumerated_domain_preserves_terminology_and_uri_values</code> — [source](../acceptance/tests/test_cadsr.py#L134)
 
 </details>
 
@@ -1739,15 +1739,15 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Unsupported classification, permissible-value lookup and search options return the required unavailable-capability response. | 4 | [`get_permissible_value-1`](specification.md#requirement-get_permissible_value-1), [`list_contexts-1`](specification.md#requirement-list_contexts-1), [`search_data_elements-1`](specification.md#requirement-search_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L748) |
+| Unsupported classification, permissible-value lookup and search options return the required unavailable-capability response. | 4 | [`get_permissible_value-1`](specification.md#requirement-get_permissible_value-1), [`list_contexts-1`](specification.md#requirement-list_contexts-1), [`search_data_elements-1`](specification.md#requirement-search_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L746) |
 
 <details>
 <summary>Exact executable cases (4)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[classification-schemes]</code> — [source](../acceptance/tests/test_cadsr.py#L748)
-- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[permissible-value]</code> — [source](../acceptance/tests/test_cadsr.py#L748)
-- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[search-hybrid]</code> — [source](../acceptance/tests/test_cadsr.py#L748)
-- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[search-semantic]</code> — [source](../acceptance/tests/test_cadsr.py#L748)
+- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[classification-schemes]</code> — [source](../acceptance/tests/test_cadsr.py#L746)
+- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[permissible-value]</code> — [source](../acceptance/tests/test_cadsr.py#L746)
+- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[search-hybrid]</code> — [source](../acceptance/tests/test_cadsr.py#L746)
+- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[search-semantic]</code> — [source](../acceptance/tests/test_cadsr.py#L746)
 
 </details>
 
@@ -1765,14 +1765,14 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| A requested page size determines the returned page. | 1 | [`search_data_elements-1`](specification.md#requirement-search_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L772) |
-| An upstream-capped search reports its cap and at least one omission without a fabricated total. | 1 | [`search_data_elements-1`](specification.md#requirement-search_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L784) |
+| A requested page size determines the returned page. | 1 | [`search_data_elements-1`](specification.md#requirement-search_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L770) |
+| An upstream-capped search reports its cap and at least one omission without a fabricated total. | 1 | [`search_data_elements-1`](specification.md#requirement-search_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L782) |
 
 <details>
 <summary>Exact executable cases (2)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_search_s_page_is_the_limit_given</code> — [source](../acceptance/tests/test_cadsr.py#L772)
-- <code>acceptance/tests/test_cadsr.py::test_a_search_the_platform_caps_reports_the_cap_and_no_total</code> — [source](../acceptance/tests/test_cadsr.py#L784)
+- <code>acceptance/tests/test_cadsr.py::test_a_search_s_page_is_the_limit_given</code> — [source](../acceptance/tests/test_cadsr.py#L770)
+- <code>acceptance/tests/test_cadsr.py::test_a_search_the_platform_caps_reports_the_cap_and_no_total</code> — [source](../acceptance/tests/test_cadsr.py#L782)
 
 </details>
 
@@ -1790,35 +1790,35 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Data-element candidates retain the source's scores and matching rules. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L808) |
-| Each input entity keeps its own ordered candidate list. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L832) |
-| Unsupported tuning options and excessive entity input are refused rather than ignored. | 3 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L851) |
-| Each entity returns no more than its requested match limit. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L874) |
-| A later entity with eleven permissible values is refused before any upstream call, naming the nested parameter. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L891) |
-| Both matching operations report a timeout when the fixture response exceeds the matching timeout. | 2 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1), [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L925) |
-| Value-meaning candidates retain source order, rules, item types and concepts, omitting unavailable crosswalks and unsupplied scores. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L558) |
-| Each match identifies its exact input value, without assigning an unmatched input to another group's candidates. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L582) |
-| Recorded candidates survive beside an owner-observed successful zero-match group; an all-unmatched call returns empty matches with provenance. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L592) |
-| A value list above the supported maximum is rejected. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L616) |
-| A candidate without a source concept omits that optional concept instead of inventing one or inserting a null value. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L940) |
+| Data-element candidates retain the source's scores and matching rules. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L806) |
+| Each input entity keeps its own ordered candidate list. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L830) |
+| Unsupported tuning options and excessive entity input are refused rather than ignored. | 3 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L849) |
+| Each entity returns no more than its requested match limit. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L872) |
+| A later entity with eleven permissible values is refused before any upstream call, naming the nested parameter. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L889) |
+| Both matching operations report a timeout when the fixture response exceeds the matching timeout. | 2 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1), [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L923) |
+| Value-meaning candidates retain source order, rules, item types and concepts, omitting unavailable crosswalks and unsupplied scores. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L556) |
+| Each match identifies its exact input value, without assigning an unmatched input to another group's candidates. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L580) |
+| Recorded candidates survive beside an owner-observed successful zero-match group; an all-unmatched call returns empty matches with provenance. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L590) |
+| A value list above the supported maximum is rejected. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L614) |
+| A candidate without a source concept omits that optional concept instead of inventing one or inserting a null value. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L938) |
 
 <details>
 <summary>Exact executable cases (14)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_match_with_no_concept_has_none_never_null</code> — [source](../acceptance/tests/test_cadsr.py#L940)
-- <code>acceptance/tests/test_cadsr.py::test_a_successful_no_match_group_preserves_the_other_values_matches</code> — [source](../acceptance/tests/test_cadsr.py#L592)
-- <code>acceptance/tests/test_cadsr.py::test_at_most_match_limit_matches_come_for_an_entity</code> — [source](../acceptance/tests/test_cadsr.py#L874)
-- <code>acceptance/tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says</code> — [source](../acceptance/tests/test_cadsr.py#L808)
-- <code>acceptance/tests/test_cadsr.py::test_each_entity_s_matches_are_named_for_it_in_the_order_given</code> — [source](../acceptance/tests/test_cadsr.py#L832)
-- <code>acceptance/tests/test_cadsr.py::test_each_value_meaning_match_names_its_exact_input_value</code> — [source](../acceptance/tests/test_cadsr.py#L582)
-- <code>acceptance/tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout[match_data_elements]</code> — [source](../acceptance/tests/test_cadsr.py#L925)
-- <code>acceptance/tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout[match_value_meanings]</code> — [source](../acceptance/tests/test_cadsr.py#L925)
-- <code>acceptance/tests/test_cadsr.py::test_more_values_than_the_tool_takes_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L616)
-- <code>acceptance/tests/test_cadsr.py::test_oversized_permissible_values_are_refused_before_any_upstream_call</code> — [source](../acceptance/tests/test_cadsr.py#L891)
-- <code>acceptance/tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule</code> — [source](../acceptance/tests/test_cadsr.py#L558)
-- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[model-variant]</code> — [source](../acceptance/tests/test_cadsr.py#L851)
-- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[similarity-threshold]</code> — [source](../acceptance/tests/test_cadsr.py#L851)
-- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[too-many-entities]</code> — [source](../acceptance/tests/test_cadsr.py#L851)
+- <code>acceptance/tests/test_cadsr.py::test_a_match_with_no_concept_has_none_never_null</code> — [source](../acceptance/tests/test_cadsr.py#L938)
+- <code>acceptance/tests/test_cadsr.py::test_a_successful_no_match_group_preserves_the_other_values_matches</code> — [source](../acceptance/tests/test_cadsr.py#L590)
+- <code>acceptance/tests/test_cadsr.py::test_at_most_match_limit_matches_come_for_an_entity</code> — [source](../acceptance/tests/test_cadsr.py#L872)
+- <code>acceptance/tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says</code> — [source](../acceptance/tests/test_cadsr.py#L806)
+- <code>acceptance/tests/test_cadsr.py::test_each_entity_s_matches_are_named_for_it_in_the_order_given</code> — [source](../acceptance/tests/test_cadsr.py#L830)
+- <code>acceptance/tests/test_cadsr.py::test_each_value_meaning_match_names_its_exact_input_value</code> — [source](../acceptance/tests/test_cadsr.py#L580)
+- <code>acceptance/tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout[match_data_elements]</code> — [source](../acceptance/tests/test_cadsr.py#L923)
+- <code>acceptance/tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout[match_value_meanings]</code> — [source](../acceptance/tests/test_cadsr.py#L923)
+- <code>acceptance/tests/test_cadsr.py::test_more_values_than_the_tool_takes_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L614)
+- <code>acceptance/tests/test_cadsr.py::test_oversized_permissible_values_are_refused_before_any_upstream_call</code> — [source](../acceptance/tests/test_cadsr.py#L889)
+- <code>acceptance/tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule</code> — [source](../acceptance/tests/test_cadsr.py#L556)
+- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[model-variant]</code> — [source](../acceptance/tests/test_cadsr.py#L849)
+- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[similarity-threshold]</code> — [source](../acceptance/tests/test_cadsr.py#L849)
+- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[too-many-entities]</code> — [source](../acceptance/tests/test_cadsr.py#L849)
 
 </details>
 
@@ -1836,20 +1836,20 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Form modules and status match the source, including for a retired form. | 3 | [`get_form-1`](specification.md#requirement-get_form-1) | [Test](../acceptance/tests/test_cadsr.py#L465) |
-| Requesting a form without modules omits that section. | 1 | [`get_form-1`](specification.md#requirement-get_form-1) | [Test](../acceptance/tests/test_cadsr.py#L496) |
-| Keyword retrieval is refused with an explanation that an identifier is needed. | 1 | [`get_form-1`](specification.md#requirement-get_form-1) | [Test](../acceptance/tests/test_cadsr.py#L508) |
-| The contract-defined unknown-form response is interpreted as not found despite HTTP success. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L518) |
+| Form modules and status match the source, including for a retired form. | 3 | [`get_form-1`](specification.md#requirement-get_form-1) | [Test](../acceptance/tests/test_cadsr.py#L463) |
+| Requesting a form without modules omits that section. | 1 | [`get_form-1`](specification.md#requirement-get_form-1) | [Test](../acceptance/tests/test_cadsr.py#L494) |
+| Keyword retrieval is refused with an explanation that an identifier is needed. | 1 | [`get_form-1`](specification.md#requirement-get_form-1) | [Test](../acceptance/tests/test_cadsr.py#L506) |
+| The contract-defined unknown-form response is interpreted as not found despite HTTP success. | 1 | [`X-15`](specification.md#requirement-X-15) | [Test](../acceptance/tests/test_cadsr.py#L516) |
 
 <details>
 <summary>Exact executable cases (6)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_form_keyword_is_an_invalid_request_saying_an_identifier_is_needed</code> — [source](../acceptance/tests/test_cadsr.py#L508)
-- <code>acceptance/tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too[latest]</code> — [source](../acceptance/tests/test_cadsr.py#L465)
-- <code>acceptance/tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too[version-1.0]</code> — [source](../acceptance/tests/test_cadsr.py#L465)
-- <code>acceptance/tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too[version-1]</code> — [source](../acceptance/tests/test_cadsr.py#L465)
-- <code>acceptance/tests/test_cadsr.py::test_a_form_without_its_modules_has_none</code> — [source](../acceptance/tests/test_cadsr.py#L496)
-- <code>acceptance/tests/test_cadsr.py::test_an_unknown_form_answered_inside_an_http_200_is_not_found</code> — [source](../acceptance/tests/test_cadsr.py#L518)
+- <code>acceptance/tests/test_cadsr.py::test_a_form_keyword_is_an_invalid_request_saying_an_identifier_is_needed</code> — [source](../acceptance/tests/test_cadsr.py#L506)
+- <code>acceptance/tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too[latest]</code> — [source](../acceptance/tests/test_cadsr.py#L463)
+- <code>acceptance/tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too[version-1.0]</code> — [source](../acceptance/tests/test_cadsr.py#L463)
+- <code>acceptance/tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too[version-1]</code> — [source](../acceptance/tests/test_cadsr.py#L463)
+- <code>acceptance/tests/test_cadsr.py::test_a_form_without_its_modules_has_none</code> — [source](../acceptance/tests/test_cadsr.py#L494)
+- <code>acceptance/tests/test_cadsr.py::test_an_unknown_form_answered_inside_an_http_200_is_not_found</code> — [source](../acceptance/tests/test_cadsr.py#L516)
 
 </details>
 
@@ -1867,19 +1867,19 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Each code map preserves data-element identity, values, users, coverage and source fields. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L638) |
-| An absent value binding is reported explicitly with no fabricated values. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L676) |
-| Selecting a context returns its maps without confusing a name with part of another name. | 2 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L687) |
-| A source-system choice outside CRDC is rejected. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L702) |
+| Each code map preserves data-element identity, values, users, coverage and source fields. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L636) |
+| An absent value binding is reported explicitly with no fabricated values. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L674) |
+| Selecting a context returns its maps without confusing a name with part of another name. | 2 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L685) |
+| A source-system choice outside CRDC is rejected. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L700) |
 
 <details>
 <summary>Exact executable cases (5)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_code_map_is_a_data_element_s_values_users_and_coverage</code> — [source](../acceptance/tests/test_cadsr.py#L638)
-- <code>acceptance/tests/test_cadsr.py::test_a_context_selects_the_code_maps_it_uses[CIP]</code> — [source](../acceptance/tests/test_cadsr.py#L687)
-- <code>acceptance/tests/test_cadsr.py::test_a_context_selects_the_code_maps_it_uses[GDC]</code> — [source](../acceptance/tests/test_cadsr.py#L687)
-- <code>acceptance/tests/test_cadsr.py::test_a_data_element_without_value_level_binding_says_so</code> — [source](../acceptance/tests/test_cadsr.py#L676)
-- <code>acceptance/tests/test_cadsr.py::test_a_source_system_other_than_crdc_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L702)
+- <code>acceptance/tests/test_cadsr.py::test_a_code_map_is_a_data_element_s_values_users_and_coverage</code> — [source](../acceptance/tests/test_cadsr.py#L636)
+- <code>acceptance/tests/test_cadsr.py::test_a_context_selects_the_code_maps_it_uses[CIP]</code> — [source](../acceptance/tests/test_cadsr.py#L685)
+- <code>acceptance/tests/test_cadsr.py::test_a_context_selects_the_code_maps_it_uses[GDC]</code> — [source](../acceptance/tests/test_cadsr.py#L685)
+- <code>acceptance/tests/test_cadsr.py::test_a_data_element_without_value_level_binding_says_so</code> — [source](../acceptance/tests/test_cadsr.py#L674)
+- <code>acceptance/tests/test_cadsr.py::test_a_source_system_other_than_crdc_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L700)
 
 </details>
 
@@ -1897,12 +1897,12 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Context names match the source listing and also serve as their identifiers. | 1 | [`list_contexts-1`](specification.md#requirement-list_contexts-1) | [Test](../acceptance/tests/test_cadsr.py#L956) |
+| Context names match the source listing and also serve as their identifiers. | 1 | [`list_contexts-1`](specification.md#requirement-list_contexts-1) | [Test](../acceptance/tests/test_cadsr.py#L954) |
 
 <details>
 <summary>Exact executable cases (1)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_the_contexts_are_the_registry_s_context_names</code> — [source](../acceptance/tests/test_cadsr.py#L956)
+- <code>acceptance/tests/test_cadsr.py::test_the_contexts_are_the_registry_s_context_names</code> — [source](../acceptance/tests/test_cadsr.py#L954)
 
 </details>
 

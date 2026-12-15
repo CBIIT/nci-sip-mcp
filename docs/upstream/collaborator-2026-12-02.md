@@ -88,7 +88,7 @@ approve implementation, or create commitments from the platform teams.
 | C-04 | P0 | Return schema-valid matching results for mixed, unknown and no-match inputs. |
 | C-05 | P1 | Bound matcher latency and input size, or provide asynchronous jobs. |
 | C-06 | P1 | Closed by the 10 December [registry-model decision](https://github.com/CBIIT/nci-sip-mcp/issues/361): cite the public ID, version and date modified of each caDSR record, with retrieval time; preserve dated exports separately. |
-| C-07 | P1 | Provide a verified staging export location and immutable dated exports. |
+| C-07 | P1 | Retain existing dated export files. Which files and how often remain open; no new staging location or database snapshot is requested ([#361 amendment](https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7609102212)). |
 | C-08 | P1 | Add paging, totals and truncation signals to list operations. |
 | C-09 | P1 | Provide general filtered keyword search, or formally designate Keyword Match. |
 | C-10 | P1 | Retrieve permissible values by modern numeric IDs and bridge legacy IDs. |

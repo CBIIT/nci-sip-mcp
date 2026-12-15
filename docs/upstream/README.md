@@ -81,7 +81,7 @@ None.
 | [Improve matching response times so input limits can be measured](cadsr.md#cadsr-match-latency) | caDSR | C-6; OP-M01; OP-M02 |
 | [Publish vmMatch ranking or stable result-size controls](cadsr.md#cadsr-vmmatch-ranking) | caDSR | C-6; OP-M02 |
 | [Make vmMatch input-to-group identity explicit](cadsr.md#cadsr-vmmatch-input-pairing) | caDSR | C-6; OP-M02 |
-| [Supply a public released form and clarify form lookup](cadsr.md#cadsr-forms) | caDSR | OP-C12; C-1 |
+| [Supply a public released form and clarify form lookup](cadsr.md#cadsr-forms) | caDSR | OP-C12 |
 | [Distinguish invalid input, absence and upstream failure](cadsr.md#cadsr-errors) | caDSR | OP-C01; OP-C09; X-15 |
 | [Complete permissible-value and classification discovery](cadsr.md#cadsr-discovery) | caDSR | OP-C07; OP-C10; OP-C13; C-11 |
 | [Make façade caps, discovery and failures explicit](ssis.md#ssis-facade) | Shared SI | S-5; OP-S02; X-15 |

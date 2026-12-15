@@ -291,8 +291,8 @@ session-held or freshly resolved selection.
 concept identity. When selecting a served EVS listing row by channel or by explicit version,
 the selector rejects a supplied pinned segment that does not qualify the requested terminology
 with `release_not_available`. Compact descendants attribute the requested release without inventing
-upstream version fields. `registry_state` preserves caDSR's exact distribution row, identifier
-when supplied and minute-precision local timestamp without inventing a timezone. Lookup
+upstream version fields. `registry_state` preserves the caDSR export distribution name and its
+minute-precision local timestamp without inventing a timezone or registry identifier. Lookup
 fallback is limited to `UpstreamUnavailableError` and marked `fallback`; another indexed
 release yields `release_mismatch` unless `live_only`. Each index build holds one release and
 activation retains its predecessor for rollback.

@@ -733,6 +733,28 @@ class CaDSRListCursorTest(ServerFixture):
         )
         self.assertNotIn("nextCursor", result.structured_content)
 
+    def test_code_maps_resume_a_prior_v1_cursor(self, _):
+        # Encoded with the 0400873d arguments after code map 101 (version 2).
+        previous_cursor = (
+            "eyJ2IjoxLCJvZmZzZXQiOjEsImFyZ3VtZW50c0hhc2giOiIyN2RlYWQ2OWQyOTIzNzZiNWI2Y2IxZGRmYzgyNj"
+            "U2MTczODBlZmFkYjBmYzgyZThkM2VjYTA1NjBlOGNhMDczIiwiZmluZ2VycHJpbnQiOiJkYjE1NjkzNGI5MDI0"
+            "OWFjZDkxNGU4YmQwYjVkODM5Mjc1N2JjYTU0OGY5NWI5MDllNDJmZjQ0MTQ2ZjUyMjhkIn0="
+        )
+        with patch.object(
+            self.context.cadsr, "get_crdc_list", return_value=[code_map("101"), code_map("102")]
+        ):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "get_code_map", {"limit": 1, "cursor": previous_cursor}
+                )
+            )
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(
+            [row["dataElement"]["publicId"] for row in result.structured_content["codeMaps"]],
+            ["102"],
+        )
+        self.assertNotIn("nextCursor", result.structured_content)
+
     def two_pages(self, operation, method, arguments, before, after):
         async def calls(client):
             first = await client.call_tool(

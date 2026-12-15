@@ -451,7 +451,7 @@ entries:
   - id: cadsr-forms
     team: cadsr
     title: Supply a public released form and clarify form lookup
-    platform: OP-C12; C-1
+    platform: OP-C12
     requirements: [get_form-1, X-15]
     tests: ["tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too", "tests/test_cadsr.py::test_an_unknown_form_answered_inside_an_http_200_is_not_found"]
     evidence: [acceptance/fixtures/recorded/cadsr/form-5406471.json, acceptance/fixtures/recorded/cadsr/form-unknown.json]
@@ -461,7 +461,7 @@ entries:
     expected: Provide a released test form, document Form/query's supported identifiers and optional keyword search, and distinguish absence from internal failure using 404 or a machine-readable absence code.
     impact: Released-form behavior lacks a public example; identical absence/error shapes cannot be classified perfectly.
     workaround: Preserve retired status; accept identifiers only; interpret only the approved validated-id HTTP-200/null-form/type-E shape as not_found. Other errors use X-15.
-    acceptance: Released and retired fixtures preserve their real statuses/modules; unknown IDs are distinct from failures, and registry pins follow the C-1 contract before being offered.
+    acceptance: Released and retired fixtures preserve their real statuses/modules; unknown IDs are distinct from failures.
     on_change: Once Form-by-ID supplies an explicit absence signal, map that documented signal to not_found and remove the ambiguous HTTP-200/null-form/type-E exception. Keep genuine failures on the common X-15 error path; do not classify by message text or make a second request.
 
   - id: cadsr-errors
