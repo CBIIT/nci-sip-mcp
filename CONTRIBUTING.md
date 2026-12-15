@@ -72,6 +72,18 @@ their event's base and head; a manual dispatch takes an explicit `base_sha`.
 The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
 advisory job.
 
+| Advisory leg on standard Ubuntu | Stock `mutmut run` cap | Actions job cap |
+| --- | ---: | ---: |
+| PR or main push, either domain | 35 min | 45 min |
+| Manual dispatch, unit | 35 min | 45 min |
+| Manual dispatch, self-test | 90 min | 100 min |
+
+The manual self-test caps are experimental ceilings, not an Ubuntu runtime forecast.
+The [matched 35-minute run](https://github.com/CBIIT/nci-sip-mcp/issues/1010#issuecomment-7706358512)
+hit its cap during stats. Use the matched dispatch's phase evidence to evaluate coverage
+within the new cap. The extra job time covers setup, result export and evidence upload.
+The workflow uses the same source scope and test selection at either cap.
+
 The advisory puts its generated snapshot one level deeper than the clean checkout. The
 `mutants_dir` value is relative to the clean checkout's test project. Mutmut copies that value
 to the snapshot; a fresh stats subprocess reading it there must not resolve it to its own
@@ -88,6 +100,12 @@ interruption reasons and omits unexamined fields.
 Runner failures can also carry incomplete evidence. The report lists any mutant keys with pytest
 internal errors and any stock command timeouts by phase and limit. After a run timeout it still
 attempts to export results, counts only complete stock output rows, and retains the raw files.
+When both stock commands succeed and the export is not cut off, the report lists `zero_key_patterns`
+if every selected source file has a usable stock `.meta` inventory and no selected result key is
+absent from that inventory.
+A listed pattern matches no generated keys in the inventory or the export. It does not by itself
+make the observation `INCOMPLETE`. Missing or untrustworthy inventory, or a generated selected key
+without a matching `killed` or `survived` verdict, still leaves the evidence incomplete.
 Stock results are not attribution of completed behavioral assertions: for example, subprocess
 coverage may be missing, and setup and runner failures require inspection. Record genuinely new
 findings or incomplete runs in the owning issue with the run, source revision, exact diff and

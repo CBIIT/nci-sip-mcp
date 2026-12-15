@@ -4,15 +4,15 @@ The adapter consumes the synthetic authority file and upstream environment. The 
 does not import a server implementation or select a production identity provider.
 """
 
+import asyncio
 import json
 import re
 import secrets
 import shlex
-import socket
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http import HTTPStatus
 from threading import Barrier
 
@@ -22,9 +22,14 @@ from mcp.shared.exceptions import MCPError
 
 from nci_sip_acceptance.client import (
     ADAPTER_AUTHORITY_VARIABLE,
-    ADAPTER_PORT_VARIABLE,
+    ADAPTER_ENDPOINT_VARIABLE,
     open_remote_session,
     server_environment,
+)
+from nci_sip_acceptance.secured_adapter import (
+    PUBLICATION_CHECK_SECONDS,
+    START_SECONDS,
+    published_endpoint,
 )
 
 
@@ -103,15 +108,10 @@ def test_public_probes_reveal_only_status_and_reject_an_untrusted_host(secured_s
         assert refused.status_code == HTTPStatus.MISDIRECTED_REQUEST
 
 
-def _port():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
-
-
 _STARTUP_STAGE = re.compile(
     rb'\{"secured_fixture_startup": "(adapter-entered|settings-loaded|application-created|'
-    rb'listening|bind-error)", "ns": ([0-9]{1,20})(?:, "errno": ([0-9]{1,5}))?\}\n'
+    rb'listening|socket-error|socket-address-error|bind-error|listen-error|publish-error)", '
+    rb'"ns": ([0-9]{1,20})(?:, "errno": ([0-9]{1,5}))?\}\n'
 )
 
 
@@ -128,26 +128,41 @@ def _adapter_stages(log):
     return list(stages.values())
 
 
-def _health_status(endpoint):
+async def _health_status(endpoint: str, deadline: float) -> int | str:
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    remaining = deadline - time.monotonic()
+    budget = asyncio.timeout_at(started + remaining)
     try:
-        return httpx2.get(endpoint + "/health", timeout=1).status_code
+        if remaining > 0:
+            async with budget, httpx2.AsyncClient(trust_env=False) as client:
+                status = (await client.get(endpoint + "/health", timeout=remaining)).status_code
+            # A completed operation can return before the event loop delivers cancellation.
+            if time.monotonic() < deadline:
+                return status
     except httpx2.ConnectError as error:
-        return type(error).__name__
+        if time.monotonic() < deadline:
+            return type(error).__name__
+    except TimeoutError:
+        if not budget.expired():
+            raise
+    raise httpx2.ReadTimeout("Secured fixture adapter health probe exceeded its startup deadline")
 
 
-def _wait_ready(process, port, log, launch_ns):
-    endpoint = f"http://127.0.0.1:{port}"
-    deadline = time.monotonic() + 15
+def _wait_ready(process, endpoint, deadline, log, launch_ns):
+    port = int(endpoint.rsplit(":", 1)[1])
     first_probe = last_probe = None
     try:
         while process.poll() is None and time.monotonic() < deadline:
-            status = _health_status(endpoint)
+            status = asyncio.run(_health_status(endpoint, deadline))
             if status == HTTPStatus.OK:
                 return
             last_probe = {"ns": time.monotonic_ns(), "status": status}
             if first_probe is None:
                 first_probe = last_probe
-            time.sleep(0.05)
+            gap = max(0.0, deadline - time.monotonic())
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=min(PUBLICATION_CHECK_SECONDS, gap))
     except httpx2.TransportError as error:
         last_probe = {"ns": time.monotonic_ns(), "status": type(error).__name__}
         _note_startup(error, process, port, log, launch_ns, first_probe or last_probe, last_probe)
@@ -157,11 +172,24 @@ def _wait_ready(process, port, log, launch_ns):
     raise error
 
 
+def _start_endpoint(process, publication, log, launch_ns):
+    deadline = time.monotonic() + START_SECONDS
+    try:
+        endpoint = published_endpoint(process, publication, deadline)
+    except (OSError, ValueError, RuntimeError) as error:
+        _note_startup(error, process, None, log, launch_ns, None, None)
+        raise
+    _wait_ready(process, endpoint, deadline, log, launch_ns)
+    return endpoint
+
+
 def _note_startup(error, process, port, log, launch_ns, first_probe, last_probe):
     exit_code = process.poll()
     reason = "process-exited" if exit_code is not None else "deadline"
     if isinstance(error, httpx2.TransportError):
         reason = "probe-error"
+    elif isinstance(error, (OSError, ValueError)):
+        reason = "publication-error"
     evidence = {
         "reason": reason,
         "assigned_port": port,
@@ -203,20 +231,21 @@ def secured_server(target, upstream, tmp_path):
         pytest.skip(
             "Synthetic authority is fixture-only; production identity is separately validated"
         )
-    port = _port()
-    endpoint = f"http://127.0.0.1:{port}"
-    server = SecuredServer(tmp_path / "authority.json", endpoint + "/mcp")
+    publication = tmp_path / "endpoint"
+    server = SecuredServer(tmp_path / "authority.json", None)
     environment = server_environment("fixture", tmp_path / "data", upstream.url) | {
         ADAPTER_AUTHORITY_VARIABLE: str(server.path),
-        ADAPTER_PORT_VARIABLE: str(port),
+        ADAPTER_ENDPOINT_VARIABLE: str(publication),
     }
     server.log = tmp_path / "server.log"
     launch_ns = time.monotonic_ns()
     try:
         with _process(command, environment, server.log) as process:
-            _wait_ready(process, port, server.log, launch_ns)
+            endpoint = _start_endpoint(process, publication, server.log, launch_ns)
+            server.endpoint = endpoint + "/mcp"
             yield server
     finally:
+        # tmp_path owns the nonsecret record. Removing an invalid record here could mask refusal.
         server.path.unlink(missing_ok=True)
         server.log.unlink(missing_ok=True)
 

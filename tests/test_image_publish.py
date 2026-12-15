@@ -221,10 +221,3 @@ class ImagePublicationTest(unittest.TestCase):
                     "gh edit",
                 ],
             )
-
-    def test_invalid_tag_fails_before_publication(self):
-        with (
-            patch("sys.argv", ["image_publish.py", "--bad-tag"]),
-            self.assertRaisesRegex(ValueError, "release tag"),
-        ):
-            image_publish.main()

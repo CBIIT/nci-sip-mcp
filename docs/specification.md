@@ -1090,7 +1090,7 @@ timeout or a log level sets it.
 | `NCI_SIP_MATCH_TIMEOUT_SECONDS` | The `cadsr/match-timeout` scenario | Seconds a caDSR match request may take |
 | `NCI_SIP_LOG_LEVEL` | The `license/restricted` scenario | `DEBUG`, so that a secret logged as a detail shows |
 | `NCI_SIP_ACCEPTANCE_INDEX_CODES` | The prepare command only | A file of the concept codes to index, one per line |
-| `NCI_SIP_TEST_HTTP_PORT` | The secured fixture adapter only | The loopback port the adapter listens on, chosen by the suite |
+| `NCI_SIP_TEST_HTTP_ENDPOINT_FILE` | The secured fixture adapter only | Port-publication path inside the harness-owned temporary directory. The adapter binds loopback port 0, retains that socket, derives its authentication audience from the bound port, then atomically replaces this file (temporary file then rename) with only that decimal port and owner-only permissions. The harness reads once, accepts one to five ASCII digits in the range 1–65535 with no whitespace, constructs the loopback URL itself, and refuses invalid or non-private publication before sending any request |
 | `NCI_SIP_TEST_AUTHORITY_FILE` | The secured fixture adapter only | The path of the JSON file of generated test tokens and each actor's policy, which the adapter rereads on every request |
 
 ### Settings of a run
