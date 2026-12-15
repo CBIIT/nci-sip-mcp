@@ -90,6 +90,13 @@ to the snapshot; a fresh stats subprocess reading it there must not resolve it t
 working directory. The stock runner still starts from the clean project and runs the selected
 tests from the generated snapshot.
 
+The unit advisory deselects only
+`tests/test_typing_conventions.py::TypingConventionsTest::test_each_package_matches_its_exact_recorded_escape_counts`.
+The ratchet measures clean repository source, not Mutmut's generated typing escapes. Required CI
+still runs the ratchet and its parser test. Each advisory lane reports its configured exact node
+IDs and reasons. An empty list of uncollected IDs means full collection found them all; `null`
+means full collection did not complete.
+
 Each job retains its exact revisions and any scope, stock results, raw exits and log it collected.
 It reports completed observations, no scope, incomplete observation, baseline failure, or runner
 failure. After reading the written report and validating its status, the command exits zero for
