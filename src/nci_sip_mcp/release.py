@@ -134,12 +134,14 @@ def served_evs_release(
         )
     row = matching[0]
     channel = _served_channel(row, version, preferred_channel)
+    pinned_terminology = row.get("terminologyVersion")
+    _verify_pinned_segment(pinned_terminology, terminology)
     return ReleaseContext(
         terminology,
         channel,
         version,
         row.get("date"),
-        row.get("terminologyVersion") or f"{terminology}_{version}",
+        pinned_terminology or f"{terminology}_{version}",
     )
 
 

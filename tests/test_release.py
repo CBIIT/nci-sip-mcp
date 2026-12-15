@@ -53,10 +53,10 @@ class ResolveEvsReleaseTest(unittest.TestCase):
             self.assertIn(next_step, str(error))
 
     def test_explicit_served_identity_keeps_its_channel_date_and_pinned_path(self):
-        published = terminology_row() | {"terminologyVersion": "upstream-specific-pin"}
+        published = terminology_row() | {"terminologyVersion": "ncit_upstream-specific-pin"}
         for rows, version, channel, date, pinned in (
             ([WEEKLY, MONTHLY], "26.09c", "weekly", "2026-09-21", "ncit_26.09c"),
-            ([published], "26.06e", "monthly", "2026-06-29", "upstream-specific-pin"),
+            ([published], "26.06e", "monthly", "2026-06-29", "ncit_upstream-specific-pin"),
         ):
             with self.subTest(pinned=pinned):
                 resolved = served_evs_release(rows, "ncit", version, "monthly")
