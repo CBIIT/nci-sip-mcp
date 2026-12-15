@@ -111,12 +111,19 @@ class ResourceTest(ServerFixture):
                 self.assertEqual(result["version"], "26.06e")
 
     def test_missing_unrecognized_and_ambiguous_release_metadata_are_errors(self, _):
+        self.evs.rows = []
+        missing = self.error("ncit://release/26.06e")
+        self.assertEqual(missing["code"], "release_not_available")
+        self.assertEqual(missing["details"], {"requested": "26.06e", "source": "evs"})
+        self.assertIn("resolve_release", missing["message"])
+
         for tags in (None, {}, {"monthly": "false"}, {"other": "true"}):
             with self.subTest(tags=tags):
                 self.evs.rows = [terminology_row(latest=False) | {"tags": tags}]
                 error = self.error("ncit://release/26.06e")
                 self.assertEqual(error["code"], "release_not_available")
                 self.assertEqual(error["details"], {"requested": "26.06e", "source": "evs"})
+                self.assertIn("metadata is corrected", error["message"])
         self.evs.rows = [terminology_row(), terminology_row()]
         self.assertEqual(self.error("ncit://release/26.06e")["code"], "release_not_available")
 
