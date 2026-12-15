@@ -11,89 +11,63 @@ ROOT = Path(__file__).resolve().parents[1]
 UPLOAD = "actions/upload-artifact@PIN"
 
 
-def report_positions(steps):
-    setup = next(
-        index for index, step in enumerate(steps) if step.get("uses") == "$/.github/actions/setup"
-    )
-    producer = next(
-        index for index, step in enumerate(steps) if "--junitxml=" in step.get("run", "")
-    )
-    names = [step.get("name") for step in steps]
-    return (
-        setup,
-        producer,
-        names.index("Summarize test results"),
-        names.index("Upload test results"),
-    )
-
-
 class TestReportWorkflowTest(unittest.TestCase):
     def test_report_steps_have_exact_paths_conditions_and_artifact_names(self):
-        jobs = workflow_yaml(ROOT.joinpath(".github/workflows/ci.yml").read_text())["jobs"]
+        """All harness shards run without overrides and retain their reports on failure."""
+        workflow = workflow_yaml(ROOT.joinpath(".github/workflows/ci.yml").read_text())
         self.assertEqual(
-            jobs["selftest"]["strategy"],
+            workflow["jobs"]["selftest"],
             {
-                "fail-fast": False,
-                "matrix": {
-                    "shard": [
-                        "1/8",
-                        "2/8",
-                        "3/8",
-                        "4/8",
-                        "5/8",
-                        "6/8",
-                        "7/8",
-                        "8/8",
-                    ]
+                "name": "selftest (${{ matrix.shard }})",
+                "runs-on": "ubuntu-24.04",
+                "timeout-minutes": 10,
+                "strategy": {
+                    "fail-fast": False,
+                    "matrix": {"shard": ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]},
                 },
+                "steps": [
+                    {
+                        "uses": "actions/checkout@PIN",
+                        "with": {"fetch-depth": 0, "persist-credentials": False},
+                    },
+                    {"uses": "$/.github/actions/setup"},
+                    {
+                        "run": "pdm run acceptance-selftest --cov-fail-under=0 --cov-report= "
+                        "--junitxml=tmp/test-results/selftest.xml",
+                        "env": {
+                            "PYTHONPATH": "${{ github.workspace }}",
+                            "SELFTEST_SHARD": "${{ matrix.shard }}",
+                        },
+                    },
+                    {
+                        "name": "Summarize test results",
+                        "if": "${{ !cancelled() }}",
+                        "run": 'pdm run python scripts/junit_summary.py acceptance/tmp/test-results/selftest.xml "Harness self-tests" >> "$GITHUB_STEP_SUMMARY"',
+                    },
+                    {
+                        "name": "Upload test results",
+                        "if": "${{ !cancelled() }}",
+                        "uses": UPLOAD,
+                        "with": {
+                            "name": "selftest-results-${{ strategy.job-index }}",
+                            "path": "acceptance/tmp/test-results/selftest.xml",
+                            "if-no-files-found": "error",
+                            "retention-days": 30,
+                        },
+                    },
+                    {
+                        "uses": UPLOAD,
+                        "with": {
+                            "name": "selftest-coverage-${{ strategy.job-index }}",
+                            "path": "tmp/coverage/harness/.coverage",
+                            "include-hidden-files": True,
+                            "if-no-files-found": "error",
+                            "retention-days": 1,
+                        },
+                    },
+                ],
             },
         )
-        for job, path, artifact, title in (
-            (
-                "test",
-                "tmp/test-results/unit.xml",
-                "unit-test-results-${{ strategy.job-index }}",
-                "Unit tests",
-            ),
-            (
-                "selftest",
-                "acceptance/tmp/test-results/selftest.xml",
-                "selftest-results-${{ strategy.job-index }}",
-                "Harness self-tests",
-            ),
-        ):
-            with self.subTest(job=job):
-                steps = jobs[job]["steps"]
-                setup, producer, summary, upload = report_positions(steps)
-                self.assertLess(setup, producer)
-                self.assertEqual((summary, upload), (producer + 1, producer + 2))
-                reports = [
-                    step
-                    for step in jobs[job]["steps"]
-                    if step.get("name") in {"Summarize test results", "Upload test results"}
-                ]
-                self.assertEqual(
-                    reports,
-                    [
-                        {
-                            "name": "Summarize test results",
-                            "if": "${{ !cancelled() }}",
-                            "run": f'pdm run python scripts/junit_summary.py {path} "{title}" '
-                            '>> "$GITHUB_STEP_SUMMARY"',
-                        },
-                        {
-                            "name": "Upload test results",
-                            "if": "${{ !cancelled() }}",
-                            "uses": UPLOAD,
-                            "with": {
-                                "name": artifact,
-                                "path": path,
-                                "if-no-files-found": "error",
-                                "retention-days": 30,
-                            },
-                        },
-                    ],
-                )
 
     def test_unit_producer_still_fails_normally_and_writes_junit(self):
         workflow = workflow_yaml(ROOT.joinpath(".github/workflows/ci.yml").read_text())
@@ -153,6 +127,7 @@ class TestReportWorkflowTest(unittest.TestCase):
         )
 
     def test_unit_coverage_requires_every_partition_before_enforcing_the_floor(self):
+        """Join all four shards, enforce both 95% floors, and warn at or below 98%."""
         workflow = workflow_yaml(ROOT.joinpath(".github/workflows/ci.yml").read_text())
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(
