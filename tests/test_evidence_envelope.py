@@ -33,18 +33,27 @@ class EvidenceEnvelopeTest(unittest.TestCase):
     def test_strict_json_and_timestamp_boundaries(self):
         raw = json.dumps(envelope()).encode()
         invalid = [
-            raw.replace(b'"state": "completed"', b'"state":"failed","state":"completed"'),
-            b"[" * 2000 + b"]" * 2000,
+            (
+                "duplicate state",
+                raw.replace(b'"state": "completed"', b'"state":"failed","state":"completed"'),
+            ),
+            ("duplicate access", raw[:-1] + b', "access": "public"}'),
+            ("malformed JSON", b'{"broken":'),
+            ("excessive nesting", b"[" * 2000 + b"]" * 2000),
         ]
         invalid += [
-            raw.replace(b'"exit_code": 0', b'"exit_code": ' + value)
-            for value in (b"NaN", b"Infinity", b"-Infinity")
+            (
+                f"nonfinite {value}",
+                raw.replace(b'"exit_code": 0', b'"exit_code": ' + value.encode()),
+            )
+            for value in ("NaN", "Infinity", "-Infinity")
         ]
-        for value in invalid:
-            with self.subTest(raw=value[:40]), self.assertRaises(EvidenceError) as failure:
-                validate_envelope(value, REPORT)
-            self.assertEqual(str(failure.exception), "Invalid envelope field: envelope")
-            self.assertNotIn("PRIVATE-CANARY", str(failure.exception))
+        for case, value in invalid:
+            with self.subTest(case=case):
+                with self.assertRaises(EvidenceError) as failure:
+                    validate_envelope(value, REPORT)
+                self.assertEqual(str(failure.exception), "Invalid envelope field: envelope")
+                self.assertNotIn("PRIVATE-CANARY", str(failure.exception))
         record = envelope(finished_at="2026-10-08T10:01:00.123456Z")
         self.assertEqual(validate_envelope(json.dumps(record).encode(), REPORT), record)
         self.assert_invalid(
@@ -85,6 +94,8 @@ class EvidenceEnvelopeTest(unittest.TestCase):
                 ("finished_at", "2026-10-08T09:59:59Z", "finished_at"),
                 ("started_at", "2026-02-30T10:00:00Z", "started_at"),
                 ("finished_at", "2026-10-08T10:01:00", "finished_at"),
+                ("finished_at", "2026-10-08", "finished_at"),
+                ("finished_at", "bad", "finished_at"),
                 ("report_sha256", "0" * 64, "report_sha256"),
                 ("state", "failed", "exit_code"),
                 ("state", "unavailable", "state"),
@@ -191,21 +202,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
         result = validate_envelope(json.dumps(record).encode(), REPORT)
         self.assertEqual(result["server_commit"], "f" * 40)
         self.assertNotEqual(result["server_commit"], result["runner_commit"])
-
-    def test_time_requires_an_offset_and_nonnegative_duration(self):
-        for finished in ("2026-10-08T10:01:00", "2026-10-08", "bad", "2026-10-08T09:59:59Z"):
-            with self.subTest(finished=finished), self.assertRaises(EvidenceError):
-                validate_envelope(json.dumps(envelope(finished_at=finished)).encode(), REPORT)
-
-    def test_duplicate_fields_and_nonfinite_json_are_not_silently_normalized(self):
-        encoded = json.dumps(envelope())
-        for raw in (
-            encoded[:-1] + ', "access": "public"}',
-            encoded.replace('"exit_code": 0', '"exit_code": NaN'),
-            '{"broken":',
-        ):
-            with self.subTest(raw=raw), self.assertRaises(EvidenceError):
-                validate_envelope(raw.encode(), REPORT)
 
     def test_valid_timezone_offsets_are_compared_as_instants(self):
         record = envelope(finished_at="2026-10-08T12:01:00+02:00")
