@@ -367,3 +367,10 @@ class ServedReleaseIdentityTest(unittest.TestCase):
         with self.assertRaises(PlatformError) as raised:
             served_evs_release([row], "ncit", "26.06e", "monthly")
         self.assertEqual(raised.exception.code, "release_not_available")
+
+    def test_explicit_release_refuses_a_pin_for_another_terminology(self):
+        row = terminology_row() | {"terminologyVersion": "go_26.06e"}
+        with self.assertRaises(PlatformError) as raised:
+            served_evs_release([row], "ncit", "26.06e", "monthly")
+        self.assertEqual(raised.exception.code, "release_not_available")
+        self.assertEqual(raised.exception.details, {"requested": "ncit", "source": "evs"})
