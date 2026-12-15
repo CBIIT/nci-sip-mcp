@@ -289,8 +289,17 @@ class ContentTest(ServerFixture):
         ):
             result = self.content("search_concepts", query="One", **arguments)
             self.assertEqual(result["error"]["code"], "invalid_request")
-        result = self.content("search_concepts", query=" ", mode="semantic")
-        self.assertEqual(result["error"]["code"], "invalid_request")
+        for mode, query in (("semantic", " "), ("lexical", " \t\n ")):
+            with (
+                self.subTest(mode=mode),
+                patch.object(
+                    self.evs, "search_concepts", return_value=(0, []), create=True
+                ) as search,
+            ):
+                result = self.content("search_concepts", query=query, mode=mode)
+                self.assertEqual(search.call_count, 0)
+                self.assertEqual(result["error"]["code"], "invalid_request")
+                self.assertEqual(result["error"]["details"]["parameter"], "query")
 
     def test_hierarchy_excludes_seed_and_hydrates_final_nodes_once(self):
         result = self.content("get_concept_hierarchy", code="C1", direction="child")

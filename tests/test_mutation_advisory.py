@@ -27,6 +27,16 @@ from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 EMPTY_STOCK_META = '{"exit_code_by_key": {}, "source_span_by_key": {}}'
+UNIT_RATCHET_FILE = "tests/test_typing_conventions.py"
+UNIT_RATCHET_METHOD = "test_each_package_matches_its_exact_recorded_escape_counts"
+UNIT_RATCHET_NODE = f"{UNIT_RATCHET_FILE}::TypingConventionsTest::{UNIT_RATCHET_METHOD}"
+UNIT_RATCHET_REASON = (
+    "Stock Mutmut adds generated typing escapes; the ratchet measures clean repository source."
+)
+UNIT_COLLECTION_UNAVAILABLE = (
+    f"Configured unit deselections:\n\n- `{UNIT_RATCHET_NODE}`: {UNIT_RATCHET_REASON}\n\n"
+    "Uncollected unit deselection IDs:\n\nUnavailable: full unit collection did not complete."
+)
 
 STATS_CHILD_FIXTURE = """\
 import os
@@ -579,7 +589,7 @@ class AdvisoryCommandTest(unittest.TestCase):
                 with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
                     exit_code, stdout, step_summary = self.invoke_with_fixture(base, head, evidence)
                 self.assertEqual(exit_code, expected_exit)
-                summary = f"Mutation advisory (unit): {status}\n\n{details}"
+                summary = f"Mutation advisory (unit): {status}\n\n{details}\n\n{UNIT_COLLECTION_UNAVAILABLE}"
                 expected_stdout = [summary]
                 if expected_exit == 0:
                     expected_stdout.append(f"::warning::Mutation advisory (unit): {status}")
@@ -619,6 +629,7 @@ class AdvisoryCommandTest(unittest.TestCase):
                     f"## Mutation advisory (unit): {status}\n\n"
                     f"Incomplete evidence: {incomplete}\n\nCommand timeouts (seconds): {{}}\n\n"
                     f"Pytest internal error keys: []\n\nStock outcome counts: {counts}\n\n"
+                    f"{UNIT_COLLECTION_UNAVAILABLE}\n\n"
                     "See the retained advisory artifact for scope, stock results and raw exits.\n",
                 )
                 report = json.loads((evidence / "summary.json").read_text())
@@ -678,6 +689,52 @@ class AdvisoryCommandTest(unittest.TestCase):
                         f"{module}.x_value__mutmut_1: killed",
                         f"{module}.x_other__mutmut_1: not checked",
                     },
+                )
+
+    def test_unit_advisory_deselects_only_the_typing_ratchet_and_reports_collection(self):
+        # A replay can prepend the snapshot's validation directory before PYTHONPATH.
+        self.write(
+            "pyproject.toml", '[tool.pytest.ini_options]\npythonpath = ["snapshot-plugins"]\n'
+        )
+        self.write(
+            "snapshot-plugins/mutation_advisory.py", '"""Older runner with no unit plugin."""\n'
+        )
+        self.write("src/core_demo.py", "def value():\n    return True\n")
+        base = self.commit()
+        self.write("src/core_demo.py", "def value():\n    return False\n")
+        ratchet = (
+            f"    def {UNIT_RATCHET_METHOD}(self):\n"
+            "        self.fail('typing escape ratchet ran in the generated snapshot')\n\n"
+        )
+        for case, exact_test, uncollected, collection_line in (
+            ("present", ratchet, [], "None."),
+            ("absent", "", [UNIT_RATCHET_NODE], f"- `{UNIT_RATCHET_NODE}`"),
+        ):
+            with self.subTest(case=case):
+                self.write(
+                    UNIT_RATCHET_FILE,
+                    "import unittest\nfrom core_demo import value\n\n"
+                    f"class TypingConventionsTest(unittest.TestCase):\n{exact_test}"
+                    f"    def {UNIT_RATCHET_METHOD}_neighbor(self):\n"
+                    "        self.assertIs(value(), False)\n",
+                )
+                head = self.commit()
+                evidence = self.root / case
+                result = self.advisory("unit", base, head, evidence)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads((evidence / "summary.json").read_text())
+                log = (evidence / "run.log").read_text()
+                self.assertEqual(report["status"], "COMPLETE", log)
+                self.assertEqual(report["stock_counts"], {"killed": 1})
+                self.assertEqual(
+                    report.get("unit_deselection_reasons"), {UNIT_RATCHET_NODE: UNIT_RATCHET_REASON}
+                )
+                self.assertEqual(report["uncollected_unit_deselections"], uncollected)
+                self.assertIn(
+                    f"Configured unit deselections:\n\n- `{UNIT_RATCHET_NODE}`: "
+                    f"{UNIT_RATCHET_REASON}\n\nUncollected unit deselection IDs:\n\n"
+                    f"{collection_line}\n\n",
+                    evidence.with_suffix(".md").read_text(),
                 )
 
     def test_selftest_advisory_deselects_only_exact_nodes_and_reports_uncollected_ids(self):
