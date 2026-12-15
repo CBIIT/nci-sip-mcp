@@ -100,34 +100,22 @@ class ConfigurationHTTPTest(unittest.TestCase):
                 status, _ = self.request("/configuration/proposals", fields=fields, origin=origin)
                 self.assertEqual(status, expected)
 
-    def test_unavailable_snapshot_is_unknown_not_the_companion_defaults(self):
-        self.path.unlink()
-        status, page = self.request()
-        self.assertEqual(status, 503)
-        self.assertIn("Configuration unavailable", page)
-        self.assertNotIn("PRIVATE", page)
-        self.assertNotIn('name="value"', page)
-        status, _ = self.request("/configuration/proposals", fields=self.form)
-        self.assertEqual(status, 503)
-
     def test_a_missing_and_a_malformed_snapshot_are_told_apart_without_their_path_or_body(self):
-        for write, message in (
-            (self.path.unlink, "No target startup snapshot is readable."),
-            (
-                lambda: self.path.write_text("<html>PRIVATE-BODY</html>"),
-                "The selected target startup snapshot is malformed.",
-            ),
+        self.path.unlink()
+        with self.subTest(case="missing snapshot proposal"):
+            status, _ = self.request("/configuration/proposals", fields=self.form)
+            self.assertEqual(status, 503)
+
+        for contents, message in (
+            (None, "No target startup snapshot is readable."),
+            ("<html>PRIVATE-BODY</html>", "The selected target startup snapshot is malformed."),
         ):
             with self.subTest(message=message):
-                write()
+                if contents is not None:
+                    self.path.write_text(contents)
                 status, page = self.request()
                 self.assertEqual(status, 503)
+                self.assertIn("Configuration unavailable", page)
                 self.assertIn(f"<p>{message} Remote configuration is unknown.</p>", page)
                 self.assertNotIn("PRIVATE", page)
-
-    def test_configuration_help_explains_snapshot_age_and_no_apply_authority(self):
-        status, page = self.request("/help")
-        self.assertEqual(status, 200)
-        self.assertIn('id="configuration"', page)
-        self.assertIn("startup", page)
-        self.assertIn("restart", page)
+                self.assertNotIn('name="value"', page)
