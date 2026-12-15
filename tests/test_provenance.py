@@ -9,6 +9,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 import yaml
 from pydantic import TypeAdapter
@@ -532,9 +533,14 @@ class Clock:
 
 class RetrievedAtTest(ProvenanceTestCase):
     def test_an_indexed_concept_and_the_manifest_keep_the_time_they_were_stored_with(self):
-        invoke(self.context, "index_codes", ["C3262"])
-        stored = self.context.index.get_concept_snapshot("C3262")[1].retrieved_at
+        retrieved_at = "2026-06-29T13:14:15Z"
+        with patch("nci_sip_mcp.evs.utc_now_iso", return_value=retrieved_at):
+            invoke(self.context, "index_codes", ["C3262"])
         built = self.context.index.get_active_manifest().built_at
+
+        for _ in range(2):
+            snapshot = self.context.index.get_concept_snapshot("C3262")[1]
+            self.assertEqual(snapshot.retrieved_at, retrieved_at)
 
         first = invoke(self.context, "search", "neoplasm")["hits"][0]["concept"]["provenance"]
         second = invoke(self.context, "search", "neoplasm")["hits"][0]["concept"]["provenance"]
@@ -545,7 +551,9 @@ class RetrievedAtTest(ProvenanceTestCase):
         )["provenance"]
         empty = invoke(self.context, "search", "zzzz", mode="bm25")["provenance"]
 
-        self.assertEqual((first["retrievedAt"], second["retrievedAt"]), (stored, stored))
+        self.assertEqual(
+            (first["retrievedAt"], second["retrievedAt"]), (retrieved_at, retrieved_at)
+        )
         self.assertEqual((manifest["retrievedAt"], empty["retrievedAt"]), (built, built))
 
     def test_a_live_item_was_retrieved_during_its_call(self):

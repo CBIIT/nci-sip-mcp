@@ -69,7 +69,7 @@ def _newest_audit(rows: list[object], sha: str) -> AuditRun:
 def _job(value: object, identifier: int) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Audit job must be an object")
-    _positive_integer(value.get("id"))
+    _positive_integer(value.get("id"), "Audit job")
     if _positive_integer(value.get("run_id")) != identifier:
         raise ValueError("Audit job belongs to a different run")
     if not isinstance(value.get("name"), str) or not value["name"]:
