@@ -207,9 +207,10 @@ class TheReleaseOfAnItemIsTheReleaseServedTest(ProvenanceTestCase):
         invoke(self.context, "index_codes", ["C3262"])
         self.evs.release = release("26.07d", "2026-07-27")
 
-        hit = invoke(self.context, "search", "neoplasm")["hits"][0]
+        provenance = invoke(self.context, "search", "neoplasm")["hits"][0]["concept"]["provenance"]
 
-        self.assertEqual(hit["concept"]["provenance"]["release"]["identifier"], "26.06e")
+        self.assertEqual(provenance["release"]["identifier"], "26.06e")
+        self.assertEqual({"sourceUri", "upstream"} & provenance.keys(), set())
 
 
 class CorrelationTest(ProvenanceTestCase):
@@ -325,13 +326,6 @@ class UpstreamPassThroughTest(ProvenanceTestCase):
         provenance = invoke(self.context, "lookup", "C3262")["provenance"]
 
         self.assertEqual(provenance["upstream"], {"terminology": "ncit", "version": "26.06e"})
-
-    def test_an_indexed_concept_does_not_claim_a_live_upstream_origin(self):
-        invoke(self.context, "index_codes", ["C3262"])
-
-        provenance = invoke(self.context, "search", "neoplasm")["hits"][0]["concept"]["provenance"]
-
-        self.assertEqual({"sourceUri", "upstream"} & provenance.keys(), set())
 
     def test_upstream_is_absent_where_the_platform_supplied_nothing(self):
         bare = NcitConcept(
