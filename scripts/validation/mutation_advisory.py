@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from fnmatch import fnmatchcase
@@ -24,7 +24,7 @@ from glob import escape
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Literal, TypedDict, get_args
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, get_args
 
 import tomli_w
 from scripts.operator_files import write_json
@@ -118,6 +118,7 @@ RUN_SECONDS = 35 * 60  # leave time for setup and evidence upload in the Actions
 MANUAL_SELFTEST_RUN_SECONDS = 90 * 60
 RESULTS_SECONDS = 30
 PYTEST_INTERNAL_ERROR = 3
+TERMINAL_STOCK_VERDICTS = {0: "survived", 1: "killed", PYTEST_INTERNAL_ERROR: "killed"}
 BASELINE_ERRORS = (
     "Failed to run clean test",
     "failed to collect stats",
@@ -137,6 +138,7 @@ class Collection(TypedDict):
     pytest_internal_errors: list[str]
     timeouts: dict[str, float]
     stock_counts: dict[str, int]
+    zero_key_patterns: NotRequired[list[str]]
 
 
 def definitions(nodes: list[ast.stmt], prefix: str = "") -> Iterator[tuple[str, Function]]:
@@ -233,20 +235,28 @@ def read_stock_results(results: str, patterns: list[str]) -> dict[str, str]:
     matched = {}
     for line in results.splitlines():
         key, separator, status = line.strip().partition(": ")
-        if separator and any(fnmatchcase(key, pattern) for pattern in patterns):
+        if separator and in_scope(key, patterns):
             matched[key] = status
     return matched
 
 
+def in_scope(key: str, patterns: list[str]) -> bool:
+    return any(fnmatchcase(key, pattern) for pattern in patterns)
+
+
 def observation(
-    run_exit: int, results_exit: int, log: str, results: str, patterns: list[str]
+    run_exit: int, results_exit: int, log: Path, *, incomplete: bool, timed_out: bool
 ) -> Status:
-    if run_exit == 0:
-        return (
-            "RUNNER_FAILED"
-            if results_exit
-            else evidence_status(read_stock_results(results, patterns), patterns)
-        )
+    if timed_out:
+        return "INCOMPLETE"
+    if run_exit:
+        return failed_run_status(log.read_text(errors="replace"))
+    if results_exit:
+        return "RUNNER_FAILED"
+    return "INCOMPLETE" if incomplete else "COMPLETE"
+
+
+def failed_run_status(log: str) -> Status:
     if any(message in log for message in BASELINE_ERRORS):
         return "BASELINE_FAILED"
     if any(message in log for message in INCOMPLETE_MESSAGES):
@@ -254,9 +264,17 @@ def observation(
     return "RUNNER_FAILED"
 
 
-def evidence_status(matched: dict[str, str], patterns: list[str]) -> Status:
-    missing = any(not any(fnmatchcase(key, pattern) for key in matched) for pattern in patterns)
-    return "INCOMPLETE" if missing or set(matched.values()) - {"killed", "survived"} else "COMPLETE"
+def complete_verdicts(matched: dict[str, str], generated: dict[str, int | None]) -> bool:
+    return matched.keys() == generated.keys() and all(
+        code is not None and matched[key] == TERMINAL_STOCK_VERDICTS.get(code)
+        for key, code in generated.items()
+    )
+
+
+def zero_key_patterns(patterns: list[str], generated: dict[str, int | None]) -> list[str]:
+    return [
+        pattern for pattern in patterns if not any(fnmatchcase(key, pattern) for key in generated)
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,7 +353,12 @@ def stock_phase(work: Workspace, log: Path, timeout: int, *args: str) -> tuple[i
 
 
 def collect(
-    work: Workspace, evidence: Path, patterns: list[str], *, run_seconds: int = RUN_SECONDS
+    work: Workspace,
+    evidence: Path,
+    patterns: list[str],
+    *,
+    sources: Iterable[str],
+    run_seconds: int = RUN_SECONDS,
 ) -> Collection:
     log, results = evidence / "run.log", evidence / "results.txt"
     try:
@@ -354,27 +377,33 @@ def collect(
     }
     # Stock prints one newline-terminated row per observation. Retain the file as-is,
     # but never count a row whose write was interrupted.
-    stock = results.read_text(errors="replace").rpartition("\n")[0]
+    stock, _, tail = results.read_text(errors="replace").rpartition("\n")
     matched = read_stock_results(stock, patterns)
-    stock_counts = dict(Counter(matched.values()))
-    status: Status = (
-        "INCOMPLETE"
-        if timeouts
-        else observation(run_exit, results_exit, log.read_text(errors="replace"), stock, patterns)
-    )
-    raw_incomplete, errors = raw_findings(raw_files, patterns)
-    incomplete = any(
-        (raw_incomplete, status == "INCOMPLETE", evidence_status(matched, patterns) == "INCOMPLETE")
-    )
-    if status == "COMPLETE" and incomplete:
-        status = "INCOMPLETE"
-    return Collection(
-        status="RUNNER_FAILED" if errors else status,
+    generated, raw_incomplete = raw_inventory(raw_files, evidence / "raw", sources, patterns)
+    incomplete = any((raw_incomplete, tail, not complete_verdicts(matched, generated)))
+    status = observation(
+        run_exit,
+        results_exit,
+        log,
         incomplete=incomplete,
+        timed_out=bool(timeouts),
+    )
+    # Stock labels pytest's internal error (exit 3) as killed. Keep the stock
+    # verdict count while reporting the runner fault independently.
+    errors = sorted(key for key, raw in generated.items() if raw == PYTEST_INTERNAL_ERROR)
+    stock_counts = dict(Counter(matched.values()))
+    report = Collection(
+        status="RUNNER_FAILED" if errors else status,
+        incomplete=any((incomplete, status == "INCOMPLETE")),
         pytest_internal_errors=errors,
         timeouts=timeouts,
         stock_counts=stock_counts,
     )
+    if not any(
+        (run_exit, results_exit, timeouts, tail, raw_incomplete, matched.keys() - generated.keys())
+    ):
+        report["zero_key_patterns"] = zero_key_patterns(patterns, generated)
+    return report
 
 
 def retain_raw(mirror: Path, evidence: Path) -> list[Path]:
@@ -388,26 +417,39 @@ def retain_raw(mirror: Path, evidence: Path) -> list[Path]:
     return files
 
 
-def stock_internal_errors(path: Path, patterns: list[str]) -> set[str]:
-    exits = json.loads(path.read_text())["exit_code_by_key"]
-    return {
-        key
-        for key, raw in exits.items()
-        if raw == PYTEST_INTERNAL_ERROR and any(fnmatchcase(key, pattern) for pattern in patterns)
-    }
+def stock_inventory(path: Path) -> tuple[dict[str, int | None], bool]:
+    metadata: object = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict):
+        raise ValueError(f"Invalid stock metadata: {path}")
+    exits: object = metadata.get("exit_code_by_key")
+    if not isinstance(exits, dict):
+        raise ValueError(f"Invalid stock exit inventory: {path}")
+    valid = {key: code for key, code in exits.items() if code is None or type(code) is int}
+    # Mutmut 3.10 writes every generated key to the exit map, including null
+    # exits before testing. Some generated keys have no source span, not vice versa.
+    spans: object = metadata.get("source_span_by_key")
+    trusted = all(
+        (len(valid) == len(exits), isinstance(spans, dict) and spans.keys() <= exits.keys())
+    )
+    return valid, trusted
 
 
-def raw_findings(files: list[Path], patterns: list[str]) -> tuple[bool, list[str]]:
-    incomplete = not files
-    errors = set()
-    # Stock Mutmut labels pytest's internal error (exit 3) as killed. Keep the
-    # stock record while reporting the runner fault to the reviewer.
+def raw_inventory(
+    files: list[Path], raw_root: Path, sources: Iterable[str], patterns: list[str]
+) -> tuple[dict[str, int | None], bool]:
+    expected_files = {raw_root / f"{source}.meta" for source in sources}
+    incomplete = not expected_files.issubset(files)
+    generated = {}
     for path in files:
         try:
-            errors.update(stock_internal_errors(path, patterns))
-        except ValueError, KeyError, TypeError, AttributeError:
+            exits, trusted = stock_inventory(path)
+        except ValueError:
             incomplete = True
-    return incomplete, sorted(errors)
+            continue
+        if not trusted:
+            incomplete = True
+        generated.update(exits)
+    return {key: code for key, code in generated.items() if in_scope(key, patterns)}, incomplete
 
 
 def uncollected_selftests(mirror: Path) -> object:
@@ -442,6 +484,7 @@ def show_report(domain: str, report: dict[str, object]) -> None:
         ("timeouts", "Command timeouts (seconds)"),
         ("pytest_internal_errors", "Pytest internal error keys"),
         ("stock_counts", "Stock outcome counts"),
+        ("zero_key_patterns", "Patterns with zero generated keys"),
     )
     details = "\n\n".join(f"{label}: {report[key]}" for key, label in fields if key in report)
     if details:
@@ -507,7 +550,11 @@ def main() -> int:
             with TemporaryDirectory(prefix="mutation-advisory-") as temporary:
                 workspace = prepare(root, head, args.domain, Path(temporary), targets)
                 try:
-                    report.update(collect(workspace, evidence, patterns, run_seconds=run_seconds))
+                    report.update(
+                        collect(
+                            workspace, evidence, patterns, sources=targets, run_seconds=run_seconds
+                        )
+                    )
                 finally:
                     if args.domain == "selftest":
                         report.update(
