@@ -1,9 +1,9 @@
 """Run stock Mutmut on changed functions and retain advisory execution evidence.
 
-For scoped self-test runs, report every configured exact node and reason. A list
+For scoped runs, report every configured exact node and reason. A list
 of uncollected IDs comes from complete suite collection: an empty list means
 all configured IDs were collected; null means there was no complete collection.
-See #997 and #817 for the coverage debt and Mutmut upgrade re-enumeration.
+See #997 and #817 for self-test coverage debt and #1051 for the unit ratchet.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 PACKAGES = {"unit": Path("."), "selftest": Path("acceptance")}
 SUITES = {"unit": "tests", "selftest": "selftests"}
-SELFTEST_COLLECTION = "advisory-selftest-collection.json"
+DESELECTION_COLLECTION = "advisory-deselection-collection.json"
 RECHECK_DESELECTIONS = (
     "Re-run the full self-test enumeration without -x after any Mutmut version change."
 )
@@ -111,6 +111,16 @@ SELFTEST_DESELECTION_REASONS = {
         ),
     )
     for name in names
+}
+DESELECTION_REASONS = {
+    "unit": {
+        "tests/test_typing_conventions.py::TypingConventionsTest::"
+        "test_each_package_matches_its_exact_recorded_escape_counts": (
+            "Stock Mutmut adds generated typing escapes; "
+            "the ratchet measures clean repository source."
+        ),
+    },
+    "selftest": SELFTEST_DESELECTION_REASONS,
 }
 RUN_SECONDS = 35 * 60  # leave time for setup and evidence upload in the Actions job
 # Experimental ceiling after the matched Ubuntu run hit the cap in stats (#1010).
@@ -286,17 +296,19 @@ class Workspace:
 
 def pytest_collection_modifyitems(session: pytest.Session, items: list[pytest.Item]) -> None:
     """Filter by equality: pytest's built-in --deselect matches node prefixes."""
+    domain = os.environ["MUTATION_ADVISORY_DOMAIN"]
+    reasons = DESELECTION_REASONS[domain]
     remaining, deselected = [], []
     for item in items:
-        (deselected if item.nodeid in SELFTEST_DESELECTION_REASONS else remaining).append(item)
+        (deselected if item.nodeid in reasons else remaining).append(item)
     if deselected:
         session.config.hook.pytest_deselected(items=deselected)
         items[:] = remaining
     # The clean and mutant phases can collect an explicit subset. Only a complete
     # full-suite collection can tell us that a configured ID no longer exists.
-    if session.config.args == [SUITES["selftest"]] and not session.testsfailed:
-        missing = SELFTEST_DESELECTION_REASONS.keys() - {item.nodeid for item in deselected}
-        write_json(session.config.rootpath / SELFTEST_COLLECTION, sorted(missing))
+    if session.config.args == [SUITES[domain]] and not session.testsfailed:
+        missing = reasons.keys() - {item.nodeid for item in deselected}
+        write_json(session.config.rootpath / DESELECTION_COLLECTION, sorted(missing))
 
 
 def prepare(
@@ -313,11 +325,14 @@ def prepare(
     mutants = mirror / package
     pytest_args = ["-n", "0", "--no-cov", "-p", "no:rerunfailures"]
     paths = dict.fromkeys((mutants / "src", mirror / "src", mirror / "acceptance/src", mirror))
-    if domain == "selftest":
-        # Load the invoking advisory tool, not a possibly older copy in the checkout.
-        tool = Path(__file__).resolve()
-        paths.update(dict.fromkeys((tool.parent, tool.parents[2])))
-        pytest_args.extend(("-p", tool.stem))
+    # Pytest prepends configured pythonpath entries. Use a separate import name
+    # so the snapshot's older mutation_advisory module cannot shadow this plugin.
+    tool = Path(__file__).resolve()
+    plugin = scratch / "plugin" / "_nci_sip_advisory_plugin.py"
+    plugin.parent.mkdir()
+    shutil.copyfile(tool, plugin)
+    paths.update(dict.fromkeys((plugin.parent, tool.parents[2])))
+    pytest_args.extend(("-p", plugin.stem))
     configuration = tomli_w.dumps(
         {
             "tool": {
@@ -339,7 +354,11 @@ def prepare(
     )
     with (project / "pyproject.toml").open("a") as stream:
         stream.write("\n" + configuration)
-    env = dict(os.environ) | {"PYTHONPATH": os.pathsep.join(map(str, paths)), "PYTEST_ADDOPTS": ""}
+    env = dict(os.environ) | {
+        "PYTHONPATH": os.pathsep.join(map(str, paths)),
+        "PYTEST_ADDOPTS": "",
+        "MUTATION_ADVISORY_DOMAIN": domain,
+    }
     env.pop("SELFTEST_SHARD", None)
     return Workspace(project, mutants, env)
 
@@ -452,23 +471,24 @@ def raw_inventory(
     return {key: code for key, code in generated.items() if in_scope(key, patterns)}, incomplete
 
 
-def uncollected_selftests(mirror: Path) -> object:
+def uncollected_deselections(mirror: Path) -> object:
     try:
-        return json.loads((mirror / SELFTEST_COLLECTION).read_text())
+        return json.loads((mirror / DESELECTION_COLLECTION).read_text())
     except FileNotFoundError:
         return None  # No complete collection, not an empty list of missing IDs.
 
 
-def deselection_details(report: dict[str, object]) -> str:
-    reasons = report.get("selftest_deselection_reasons")
+def deselection_details(domain: str, report: dict[str, object]) -> str:
+    reasons = report.get(f"{domain}_deselection_reasons")
     if not isinstance(reasons, dict):
         return ""
-    lines = ["Configured self-test deselections:", ""]
+    label = "self-test" if domain == "selftest" else "unit"
+    lines = [f"Configured {label} deselections:", ""]
     lines.extend(f"- `{node}`: {reason}" for node, reason in reasons.items())
-    lines.extend(("", "Uncollected self-test deselection IDs:", ""))
-    missing = report.get("uncollected_selftest_deselections")
+    lines.extend(("", f"Uncollected {label} deselection IDs:", ""))
+    missing = report.get(f"uncollected_{domain}_deselections")
     if not isinstance(missing, list):
-        lines.append("Unavailable: full self-test collection did not complete.")
+        lines.append(f"Unavailable: full {label} collection did not complete.")
     elif not missing:
         lines.append("None.")
     else:
@@ -489,7 +509,7 @@ def show_report(domain: str, report: dict[str, object]) -> None:
     details = "\n\n".join(f"{label}: {report[key]}" for key, label in fields if key in report)
     if details:
         summary += f"\n\n{details}"
-    summary += deselection_details(report)
+    summary += deselection_details(domain, report)
     print(summary)
     if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary_path).open("a") as stream:
@@ -556,13 +576,10 @@ def main() -> int:
                         )
                     )
                 finally:
-                    if args.domain == "selftest":
-                        report.update(
-                            selftest_deselection_reasons=SELFTEST_DESELECTION_REASONS,
-                            uncollected_selftest_deselections=uncollected_selftests(
-                                workspace.mirror
-                            ),
-                        )
+                    report[f"{args.domain}_deselection_reasons"] = DESELECTION_REASONS[args.domain]
+                    report[f"uncollected_{args.domain}_deselections"] = uncollected_deselections(
+                        workspace.mirror
+                    )
     except KeyboardInterrupt:
         report.update(status="INCOMPLETE", incomplete=True, reason="interrupted")
     except (
