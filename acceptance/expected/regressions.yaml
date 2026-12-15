@@ -1,108 +1,108 @@
 version: 1
 approvals:
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_cadsr.py::test_a_cursor_keeps_the_registry_release_it_was_issued_with[pinned-then-not]
   before: passed
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_cadsr.py::test_a_cursor_keeps_the_registry_release_it_was_issued_with[unpinned-then-pinned]
   before: passed
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_cadsr.py::test_a_published_registry_release_is_asked_for_and_named_with_its_date
   before: passed
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_cadsr.py::test_a_published_registry_release_is_returned
   before: passed
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_cadsr.py::test_a_registry_release_cadsr_does_not_list_fails_closed_where_it_lists_some
   before: passed
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[get_code_map]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[get_data_element]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[get_form]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[ground_value]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[harmonize_data_dictionary]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[list_contexts]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[match_data_elements]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[match_value_meanings]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed[search_data_elements]
   before: passed
   after: absent
   reason: Replaced by X-21 checks for invalid_request on the retired argument.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_error_details.py::test_a_registry_mismatch_does_not_invent_a_served_identifier_form[absent]
   before: passed
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_error_details.py::test_a_registry_mismatch_does_not_invent_a_served_identifier_form[credential]
   before: passed
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_error_details.py::test_a_registry_mismatch_does_not_invent_a_served_identifier_form[empty]
   before: passed
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
-- base_sha: 0400873d88cc1125527e4a4762ffdaffab12c606
+- base_sha: 2d22a44901f7881a0d77adfe502685472dfbe914
   test: tests/test_error_details.py::test_a_registry_mismatch_does_not_invent_a_served_identifier_form[identifier]
   before: passed
   after: absent
