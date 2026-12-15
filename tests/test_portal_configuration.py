@@ -45,16 +45,15 @@ class PortalConfigurationTest(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(dict(os.environ), environment)
 
-    def test_old_form_cannot_prepare_a_proposal_for_a_replacement_target(self):
+    def test_proposals_require_current_target_and_revision(self):
+        with self.subTest(case="stale revision"), self.assertRaises(ConfigurationConflictError):
+            self.proposal(revision="0" * 64)
+
         replacement = capture(Settings(), set())
         self.path.write_text(json.dumps(replacement))
-        with self.assertRaises(ConfigurationConflictError):
+        with self.subTest(case="replaced target"), self.assertRaises(ConfigurationConflictError):
             self.proposal()
         self.assertEqual(self.configuration.read()["instance"], replacement["instance"])
-
-    def test_stale_revision_is_rejected_even_with_matching_instance(self):
-        with self.assertRaises(ConfigurationConflictError):
-            self.proposal(revision="0" * 64)
 
     def test_security_urls_paths_unknown_and_read_only_fields_are_not_proposable(self):
         for name in (
@@ -85,6 +84,9 @@ class PortalConfigurationTest(unittest.TestCase):
         self.assertEqual(self.proposal("log_level", "DEBUG")["after"], "DEBUG")
 
     def test_unreadable_and_malformed_snapshots_fail_apart_without_naming_the_file(self):
+        with self.subTest(case="no target selected"), self.assertRaises(OSError):
+            LocalConfiguration(None).read()
+
         self.path.unlink()
         self.path.mkdir()  # present but unreadable as a file
         with self.assertRaises(OSError) as unreadable:
@@ -99,11 +101,8 @@ class PortalConfigurationTest(unittest.TestCase):
             self.assertIsNone(error.__cause__)
             self.assertTrue(error.__suppress_context__)
 
-    def test_unknown_and_malformed_target_configuration_is_not_a_default_snapshot(self):
-        with self.assertRaises(OSError):
-            LocalConfiguration(None).read()
-        self.path.write_text("<html>unavailable</html>")
-        with self.assertRaises(OSError):
-            self.configuration.read()
-        with self.assertRaises(OSError):
+        with (
+            self.subTest(case="malformed target proposal"),
+            self.assertRaises(SnapshotInvalidError),
+        ):
             self.proposal()
