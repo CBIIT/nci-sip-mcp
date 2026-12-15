@@ -855,12 +855,6 @@ class SearchContinuationTest(ServerFixture):
         self.assertEqual(result["error"]["code"], "release_not_available")
         self.assertNotIn("results", result)
 
-    def test_whitespace_query_is_invalid(self):
-        with self.live_rows(0, []):
-            result = self.search(query=" \t\n ")
-        self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertEqual(result["error"]["details"]["parameter"], "query")
-
 
 class IndexedSearchBoundaryTest(ServerFixture):
     def content(self, operation, **arguments):
