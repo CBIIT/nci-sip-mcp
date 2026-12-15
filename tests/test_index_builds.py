@@ -318,19 +318,36 @@ class BuildLifecycleTest(IndexTestCase):
 
 class FieldSearchTest(IndexTestCase):
     def test_name_wins_field_ties_and_exact_name_beats_an_adversarial_model(self):
-        index = LocalIndex(self.path)
-        with patch.object(
-            self.provider, "embed", side_effect=lambda texts: [[1.0, 0.0] for _ in texts]
-        ):
-            index.upsert_concepts(normalized(RAW_CONCEPTS), None, self.provider)
-            tied = index.search("arbitrary query", self.provider, mode="vector")
-            self.assertEqual([hit.matched_on for hit in tied], ["name", "name"])
-        with patch.object(self.provider, "embed", return_value=[[0.0, 1.0]]):
-            exact = index.search(
-                "Receptor Tyrosine Kinase Inhibition", self.provider, limit=1, mode="vector"
+        provider = HashingEmbeddingProvider(dimensions=2)
+        rows = [
+            concept(
+                code,
+                f"{label} preferred name",
+                synonyms=[{"name": f"{label} alias"}],
+                definitions=[{"definition": f"{label} definition"}],
             )
-        self.assertEqual(exact[0].concept.code, "C40704")
-        self.assertEqual((exact[0].matched_on, exact[0].score), ("name", 1.0))
+            for code, label in (("C9", "Exact"), ("C1", "Other"))
+        ]
+        vectors = {"Exact": [1.0, 0.0], "Other": [0.0, 1.0], "arbitrary": [1.0, 1.0]}
+        with patch.object(
+            provider,
+            "embed",
+            side_effect=lambda texts: [vectors[text.split()[0]] for text in texts],
+        ):
+            index = self.build(rows, provider=provider)
+            tied = index.search("arbitrary query", provider, mode="vector")
+        with self.subTest(rule="field tie"):
+            self.assertEqual([hit.matched_on for hit in tied], ["name", "name"])
+        # The exact-name query points to the other concept in vector space.
+        with (
+            self.subTest(rule="exact name"),
+            patch.object(provider, "embed", return_value=[vectors["Other"]]),
+        ):
+            hits = index.search("Exact preferred name", provider, limit=1, mode="vector")
+            self.assertEqual(
+                [(hit.concept.code, hit.score, hit.matched_on) for hit in hits],
+                [("C9", 1.0, "name")],
+            )
 
     def test_public_manifest_excludes_operator_state(self):
         index = self.build()
@@ -462,17 +479,6 @@ class BuildStorageIntegrityTest(IndexTestCase):
 
 
 class RankingBoundaryTest(IndexTestCase):
-    def test_exact_name_beats_a_better_vector_before_page_selection(self):
-        provider = HashingEmbeddingProvider(dimensions=2)
-        values = {"Exact": [1.0, 0.0], "Other": [0.0, 1.0]}
-        with patch.object(provider, "embed", side_effect=lambda texts: [values[t] for t in texts]):
-            index = self.build([concept("C9", "Exact"), concept("C1", "Other")], provider=provider)
-        with patch.object(provider, "embed", return_value=[[0.0, 1.0]]):
-            hits = index.search("Exact", provider, mode="vector", limit=1)
-        self.assertEqual(
-            [(hit.concept.code, hit.score, hit.matched_on) for hit in hits], [("C9", 1.0, "name")]
-        )
-
     def test_bm25_exact_casefold_match_is_injected_and_wins_score_ties(self):
         index = self.build(
             [

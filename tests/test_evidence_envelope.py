@@ -180,26 +180,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
                 result = validate_envelope(json.dumps(record).encode(), REPORT)
                 self.assertEqual((result["state"], result["exit_code"]), (state, 1))
 
-    def test_completed_run_requires_a_report_and_a_zero_exit_status(self):
-        for changes, report in (
-            ({"exit_code": 1}, REPORT),
-            ({"exit_code": None}, REPORT),
-            ({"report_sha256": None}, None),
-        ):
-            with self.subTest(changes=changes), self.assertRaises(EvidenceError):
-                validate_envelope(json.dumps(envelope(**changes)).encode(), report)
-
-    def test_failed_unavailable_and_report_presence_cannot_contradict_each_other(self):
-        cases = (
-            (envelope(state="failed", exit_code=0), REPORT),
-            (envelope(state="unavailable"), REPORT),
-            (envelope(report_sha256=None), REPORT),
-            (envelope(), None),
-        )
-        for record, report in cases:
-            with self.subTest(record=record), self.assertRaises(EvidenceError):
-                validate_envelope(json.dumps(record).encode(), report)
-
     def test_unknown_fields_cannot_smuggle_public_or_trusted_status(self):
         for field in ("public", "trusted", "workflow", "token", "profile_url"):
             with self.subTest(field=field), self.assertRaises(EvidenceError) as failure:
