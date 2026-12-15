@@ -71,7 +71,7 @@ class IndexBoundaryRecordsTest(ServerFixture):
             with self.subTest(reader=reader):
                 self.assertEqual(result["provenance"]["release"], expected)
 
-    def test_full_build_cached_lookup_and_search_keep_recorded_release_date(self):
+    def test_sample_and_full_builds_keep_recorded_release_dates_in_cached_reads(self):
         invoke(self.context, "index_codes", ["C3262"])
         with self.subTest(build="sample"):
             self.assert_cached_date("26.06e", "2026-06-29")
