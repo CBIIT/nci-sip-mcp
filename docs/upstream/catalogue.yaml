@@ -323,9 +323,11 @@ entries:
       (54 names). Both the legacy `getContextNames` path and `v1/getContextNames`
       returned 404. [#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)
       records the exact calls. The sanitized recording drives an offline MCP test.
-      The caDSR federal lead's 10 December reply scheduled the production v1 cutover for
-      15 December 2026 ([#921](https://github.com/CBIIT/nci-sip-mcp/issues/921)); no live
-      production v1 result has been recorded here.
+      On 15 December 2026 at 15:44 EST,
+      [anonymous production probes](https://github.com/CBIIT/nci-sip-mcp/issues/921#issuecomment-7749248002)
+      returned 404 for the legacy `getContextNames` route and 401 for `v1/context_names`.
+      Production v1 requires an authorized production credential; authenticated access has
+      not been verified.
       The unrelated-input CDE Match case still returns a malformed-match error (#639).
       Credentialed fixture answers follow published contracts and are crafted. Live matching
       and harmonization measurements returned upstream errors.

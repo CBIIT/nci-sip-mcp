@@ -7,8 +7,11 @@ staging. The returned `sourceUri` identifies that endpoint.
 
 ## Upgrade
 
-No action required for MCP clients. The updated server is for use after caDSR's
-production cutover, scheduled for 15 December 2026.
+No change to the MCP arguments. On 15 December 2026,
+[anonymous production probes](https://github.com/CBIIT/nci-sip-mcp/issues/921#issuecomment-7749248002)
+returned 404 on the old route and 401 on v1. Production v1 requires an authorized
+production credential. Authenticated production `list_contexts` has not been verified;
+do not use the staging credential in production.
 
 ## Security
 
