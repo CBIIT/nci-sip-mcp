@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import SUITE
+from nci_sip_acceptance import secured_adapter
 from nci_sip_acceptance.secured_adapter import published_endpoint, read_endpoint
 
 # A stuck reader must be reaped even when pytest cannot interrupt its open. This is a
@@ -90,6 +91,29 @@ def test_dangling_port_link_is_a_publication_refusal_not_a_missing_record(tmp_pa
     with pytest.raises(OSError) as refused:
         published_endpoint(child, endpoint, deadline=0.0)
     assert refused.value.errno == errno.ELOOP
+
+
+def test_live_adapter_without_publication_stops_at_the_original_deadline(tmp_path, monkeypatch):
+    interval = secured_adapter.PUBLICATION_CHECK_SECONDS
+    remaining = interval / 4
+    expected_waits = [interval, remaining]
+    now = 0.0
+    waits = []
+
+    def wait(*, timeout):
+        nonlocal now
+        waits.append(timeout)
+        assert len(waits) <= len(expected_waits), "publication wait continued after the deadline"
+        now += timeout
+        raise subprocess.TimeoutExpired("adapter", timeout)
+
+    monkeypatch.setattr(secured_adapter, "time", SimpleNamespace(monotonic=lambda: now))
+    child = SimpleNamespace(poll=lambda: None, wait=wait)
+    deadline = interval + remaining
+    with pytest.raises(RuntimeError, match=r"^Secured fixture adapter did not publish its port$"):
+        published_endpoint(child, tmp_path / "absent", deadline)
+    assert waits == pytest.approx(expected_waits)
+    assert now == deadline
 
 
 def test_the_opened_private_record_is_read_once_even_if_its_name_disappears(tmp_path, monkeypatch):
