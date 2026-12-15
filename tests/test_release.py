@@ -268,27 +268,28 @@ class RegistryStateTest(unittest.TestCase):
             },
         )
 
-    def test_export_dates_never_assume_a_zone_or_change_precision(self):
-        for date in (
-            "2026-07-01T22:19Z",
-            "2026-07-01T22:19-04:00",
-            "2026-07-01",
-            "2026-07-01T22:19:00",
-            "Thu, 02 Jul 2026 02:19:40 GMT",
-        ):
-            with self.subTest(date=date):
-                self.assertEqual(registry_result(date)["error"]["code"], "upstream_unavailable")
-
     def test_a_missing_or_invalid_generation_date_fails_closed_in_either_state(self):
+        invalid_dates = (
+            (None, "missing or not text"),
+            ("", "missing or not text"),
+            ("   ", "missing or not text"),
+            (7, "missing or not text"),
+            ("last Tuesday", "invalid"),
+            ("2026-02-30T14:00", "invalid"),
+        )
+        # The export listing promises local time at minute precision, unlike published dates.
+        unsupported_export_dates = (
+            ("2026-07-01T22:19Z", "invalid"),
+            ("2026-07-01T22:19-04:00", "invalid"),
+            ("2026-07-01", "invalid"),
+            ("2026-07-01T22:19:00", "invalid"),
+            ("Thu, 02 Jul 2026 02:19:40 GMT", "invalid"),
+        )
         for identifier in (None, "R2026.3"):
-            for date, reason in (
-                (None, "missing or not text"),
-                ("", "missing or not text"),
-                ("   ", "missing or not text"),
-                (7, "missing or not text"),
-                ("last Tuesday", "invalid"),
-                ("2026-02-30T14:00", "invalid"),
-            ):
+            cases = (
+                invalid_dates + unsupported_export_dates if identifier is None else invalid_dates
+            )
+            for date, reason in cases:
                 with self.subTest(identifier=identifier, date=date):
                     result = registry_result(date, identifier)
                     self.assertEqual(set(result), {"error"})
