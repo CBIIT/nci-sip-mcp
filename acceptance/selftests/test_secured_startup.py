@@ -75,18 +75,20 @@ def test_adapter_socket_failures_are_reported_with_stage_and_errno(
 ):
     control = (
         "import runpy, socket, sys\nfrom pathlib import Path\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "adapter = runpy.run_path(sys.argv[1])\n"
         "def refused(*args, **kwargs):\n"
         f"    raise OSError({error}, 'PRIVATE-STARTUP-CANARY')\n"
         f"{operation} = refused\n"
-        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
-        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+        "adapter['main']()\n"
     )
     evidence = _setup_failure(compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER))
     assert evidence["reason"] == "process-exited"
     assert evidence["assigned_port"] is None
     assert evidence["first_probe"] is evidence["last_probe"] is None
-    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
     stages = evidence["adapter_stages"]
+    assert stages[0]["stage"] == "adapter-entered"
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
     assert [entry["stage"] for entry in stages] == ["adapter-entered", stage]
     assert stages[-1]["errno"] == error
 
