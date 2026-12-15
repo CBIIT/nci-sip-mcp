@@ -123,6 +123,7 @@ class ResourceTest(ServerFixture):
     def test_inactive_matching_index_is_not_served(self, _):
         absent = self.error("ncit://index/manifest/26.06e")
         self.assertEqual(absent["code"], "capability_unavailable")
+        self.assertEqual(absent["details"], {"capability": "NCIt index"})
         self.assertIn("index-build", absent["message"])
         invoke(self.context, "index_codes", ["C3262"])
         candidate = self.local_index.build(
@@ -141,10 +142,3 @@ class ResourceTest(ServerFixture):
         self.assertEqual(result["version"], "25.12e")
         self.assertEqual(result["provenance"]["source"], "evs_index")
         self.assertEqual(result["provenance"]["servedBy"], "index")
-
-
-class IndexResourceCapabilityTest(ServerFixture):
-    def test_absent_index_resource_names_its_capability(self):
-        result = invoke(self.context, "index_resource", "26.06e")
-        self.assertEqual(result["error"]["code"], "capability_unavailable")
-        self.assertEqual(result["error"]["details"], {"capability": "NCIt index"})
