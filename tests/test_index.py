@@ -282,36 +282,35 @@ class UpsertTest(IndexTestCase):
         self.assertEqual(index.get_concept_snapshot("C40704")[1].release_version, "26.06e")
 
     def test_a_different_embedding_space_cannot_join_the_active_release(self):
-        providers = {
-            "provider": RenamedProvider(name="other"),
-            "model": RenamedProvider(model="hashing-v2"),
-            "dimensions": RenamedProvider(dimensions=64),
-        }
-        for label, provider in providers.items():
-            with self.subTest(label):
-                index = self.build()
-                before = index.get_active_manifest()
-                with self.assertRaises(IndexCompatibilityError) as raised:
+        width = self.provider.dimensions
+        cases = (
+            ("provider", width, RenamedProvider(name="other")),
+            ("model", width, RenamedProvider(model="hashing-v2")),
+            ("dimensions", width, RenamedProvider(dimensions=64)),
+            ("declared width", 7, self.provider),
+            ("legacy inferred width", None, RenamedProvider(dimensions=64)),
+        )
+        for label, declared, provider in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory(dir=self.path) as directory:
+                index = LocalIndex(Path(directory))
+                active = index.upsert_concepts(normalized(RAW_CONCEPTS), None, self.provider)
+                before = replace(active, embedding_dimensions=declared)
+                payload = before.to_dict()
+                if declared is None:
+                    del payload["embedding_dimensions"]
+                with index._connect() as conn:
+                    conn.execute(
+                        "UPDATE manifests SET payload = ? WHERE build_id = ?",
+                        (json.dumps(payload), active.build_id),
+                    )
+                with self.assertRaisesRegex(
+                    IndexCompatibilityError, "with index-rebuild"
+                ) as raised:
                     index.upsert_concepts(
                         normalized([RAW_CONCEPTS[0]], "2026-06-29"), "2026-06-29", provider
                     )
                 self.assertIn("nci_si.sqlite3", str(raised.exception))
                 self.assertEqual(index.get_active_manifest(), before)
-                (self.path / "nci_si.sqlite3").unlink()
-
-    def test_dimension_change_is_rejected_when_the_manifest_predates_dimensions(self):
-        index = self.build()
-        with index._connect() as conn:
-            payload = json.loads(conn.execute("SELECT payload FROM manifests").fetchone()[0])
-            del payload["embedding_dimensions"]
-            conn.execute("UPDATE manifests SET payload = ?", (json.dumps(payload),))
-
-        with self.assertRaises(IndexCompatibilityError):
-            index.upsert_concepts(
-                normalized([RAW_CONCEPTS[0]], "2026-06-29"),
-                "2026-06-29",
-                RenamedProvider(dimensions=64),
-            )
 
     def test_provider_returning_wrong_vectors_is_rejected(self):
         class ShortProvider(HashingEmbeddingProvider):
@@ -794,14 +793,6 @@ class ManifestIntegrityTest(IndexTestCase):
         updated = index.upsert_concepts(normalized([concept("C2")]), None, self.provider)
         self.assertEqual(updated.embedding_dimensions, self.provider.dimensions)
         self.assertIsNotNone(index.get_concept_snapshot("C2")[1])
-
-    def test_declared_dimensions_are_not_replaced_by_stored_vector_width(self):
-        index = self.build([concept("C1")])
-        active = replace(index.get_active_manifest(), embedding_dimensions=7)
-        update_manifest(index, active)
-        with self.assertRaises(IndexCompatibilityError):
-            index.upsert_concepts(normalized([concept("C2")]), None, self.provider)
-        self.assertEqual(index.get_active_manifest(), active)
 
     def test_build_identifier_cannot_form_an_arbitrary_sql_identifier(self):
         for value in ("x" * 32, "a" * 31, "a" * 32 + "; DROP TABLE concepts"):
