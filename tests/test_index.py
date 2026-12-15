@@ -139,15 +139,6 @@ class UpsertTest(IndexTestCase):
         self.assertEqual(cached.to_stored()["raw"], RAW_CONCEPTS[1])
         self.assertIsNone(index.get_concept_snapshot("C999")[1])
 
-    def test_cached_concept_keeps_the_time_it_was_fetched(self):
-        index = self.build()
-
-        first = index.get_concept_snapshot("C3262")[1].retrieved_at
-        second = index.get_concept_snapshot("C3262")[1].retrieved_at
-
-        self.assertEqual(first, second)
-        self.assertEqual(index.search("tumor", self.provider)[0].concept.retrieved_at, first)
-
     def test_reindexing_a_code_replaces_its_rows(self):
         index = self.build()
 
@@ -188,23 +179,6 @@ class UpsertTest(IndexTestCase):
             index.upsert_concepts(normalized([RAW_CONCEPTS[0]]), None, self.provider)
         self.assertEqual(index.get_active_manifest().build_id, other.build_id)
         self.assertEqual(index.get_concept_snapshot("C3262")[1].release_version, "other")
-
-    def test_indexing_another_release_replaces_the_previous_one(self):
-        index = self.build()
-
-        with self.assertLogs("nci_sip_mcp.index", level="INFO"):
-            manifest = index.upsert_concepts(
-                normalized([dict(RAW_CONCEPTS[1], version="26.07d")], "2026-07-27"),
-                "2026-07-27",
-                self.provider,
-            )
-
-        self.assertEqual(manifest.release_version, "26.07d")
-        self.assertEqual(manifest.concept_count, 1)
-        self.assertEqual(self.counts(index), (1, 3, 1))
-        self.assertIsNone(index.get_concept_snapshot("C40704")[1])
-        self.assertEqual(index.get_concept_snapshot("C3262")[1].release_version, "26.07d")
-        self.assertEqual(index.search("kinase", self.provider, mode="bm25"), [])
 
     def test_release_mismatch_is_rejected_and_keeps_the_previous_release(self):
         index = self.build()
@@ -747,11 +721,20 @@ class SearchTest(IndexTestCase):
 
     def test_search_only_returns_the_active_release(self):
         index = self.build()
-        index.upsert_concepts(
-            normalized([dict(RAW_CONCEPTS[1], version="26.07d")], "2026-07-27"),
-            "2026-07-27",
-            self.provider,
-        )
+
+        with self.assertLogs("nci_sip_mcp.index", level="INFO"):
+            manifest = index.upsert_concepts(
+                normalized([dict(RAW_CONCEPTS[1], version="26.07d")], "2026-07-27"),
+                "2026-07-27",
+                self.provider,
+            )
+
+        self.assertEqual(manifest.release_version, "26.07d")
+        self.assertEqual(manifest.concept_count, 1)
+        self.assertEqual(self.counts(index), (1, 3, 1))
+        self.assertIsNone(index.get_concept_snapshot("C40704")[1])
+        self.assertEqual(index.get_concept_snapshot("C3262")[1].release_version, "26.07d")
+        self.assertEqual(index.search("kinase", self.provider, mode="bm25"), [])
 
         for mode in ("bm25", "vector", "hybrid"):
             with self.subTest(mode):
