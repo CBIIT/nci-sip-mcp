@@ -90,16 +90,25 @@ class OperatorEvidenceTest(unittest.TestCase):
             )
 
     def test_missing_report_or_inventory_preserves_the_documented_terminal_state(self):
-        (self.bundle / "report.json").unlink()
-        for number, (state, code) in enumerate((("failed", 1), ("cancelled", None)), 2):
-            result = {"state": state, "exit_code": code, "reason": None}
-            self.assertEqual(
-                finish_evidence(
-                    self.job | {"run_id": str(number) * 32}, self.root, result, self.store
-                ),
-                result,
-            )
-        (self.bundle / "catalogue.json").unlink()
+        catalogue = self.bundle / "catalogue.json"
+        original = catalogue.rename(self.root / catalogue.name)
+        # Leave the passing report in place: it cannot stand in for the catalogue.
+        report = self.bundle / "report.json"
+        self.assertTrue(report.is_file())
+        for state, code, reason, expected_state, expected_reason in (
+            ("completed", 0, None, "unavailable", "missing_inventory"),
+            ("interrupted", None, "owner_shutdown", "interrupted", "owner_shutdown"),
+            ("cancelled", 143, "cancelled", "cancelled", "cancelled"),
+        ):
+            with self.subTest(missing="catalogue", worker_state=state):
+                outcome = {"state": state, "exit_code": code, "reason": reason}
+                self.assertEqual(
+                    finish_evidence(self.job, self.root, outcome, self.store),
+                    {"state": expected_state, "exit_code": code, "reason": expected_reason},
+                )
+                self.assertEqual(self.store.history(), [])
+
+        report.unlink()
         result = finish_evidence(
             self.job,
             self.root,
@@ -109,6 +118,14 @@ class OperatorEvidenceTest(unittest.TestCase):
         self.assertEqual(
             result, {"state": "unavailable", "exit_code": 1, "reason": "missing_inventory"}
         )
+        self.assertEqual(self.store.history(), [])
+
+        original.rename(catalogue)
+        for number, (state, code) in enumerate((("failed", 1), ("cancelled", None)), 2):
+            with self.subTest(missing="report", worker_state=state):
+                outcome = {"state": state, "exit_code": code, "reason": None}
+                job = self.job | {"run_id": str(number) * 32}
+                self.assertEqual(finish_evidence(job, self.root, outcome, self.store), outcome)
 
     def test_saved_bundle_reimports_idempotently_with_identical_original_bytes(self):
         finish_evidence(
@@ -165,25 +182,6 @@ class OperatorEvidenceTest(unittest.TestCase):
         )
         self.assertEqual(result, {"state": "failed", "exit_code": 0, "reason": "invalid_evidence"})
         self.assertEqual(self.store.history(), [])
-
-    def test_missing_original_inventory_cannot_be_reconstructed_from_passing_report(self):
-        (self.bundle / "catalogue.json").unlink()
-        result = finish_evidence(
-            self.job, self.root, {"state": "completed", "exit_code": 0, "reason": None}, self.store
-        )
-        self.assertEqual(
-            result, {"state": "unavailable", "exit_code": 0, "reason": "missing_inventory"}
-        )
-        self.assertEqual(self.store.history(), [])
-
-    def test_a_missing_inventory_does_not_overwrite_an_interrupted_or_cancelled_outcome(self):
-        (self.bundle / "catalogue.json").unlink()
-        for result in (
-            {"state": "interrupted", "exit_code": None, "reason": "owner_shutdown"},
-            {"state": "cancelled", "exit_code": 143, "reason": "cancelled"},
-        ):
-            with self.subTest(state=result["state"]):
-                self.assertEqual(finish_evidence(self.job, self.root, result, self.store), result)
 
     def test_output_bound_failure_preserves_zero_exit_without_claiming_completed(self):
         result = finish_evidence(
