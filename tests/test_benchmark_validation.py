@@ -8,7 +8,7 @@ from copy import deepcopy
 from scripts.evidence_benchmark import comparable, project_benchmark
 from scripts.evidence_envelope import EvidenceError
 
-from test_evidence_benchmark import benchmark, selected_projection
+from test_evidence_benchmark import benchmark, selected_projection, selection_manifest
 from test_evidence_envelope import envelope
 from test_evidence_http import http_report
 
@@ -47,12 +47,15 @@ class BenchmarkValidationTest(unittest.TestCase):
     def test_sample_and_case_fields_are_strict(self):
         for build, field, values in (
             (benchmark, "resultBytes", (1.5, 2.0)),
-            (benchmark, "outboundRequests", (1.5, 2.0)),
+            (benchmark, "outboundRequests", (1.5, 2.0, "PRIVATE-CANARY")),
+            (benchmark, "release", ("PRIVATE-CANARY",)),
             (http_report, "httpRequests", (1.5, 2.0, 21)),
             (http_report, "elapsedMs", (True,)),
             (benchmark, "responseCode", ("deadline",)),
+            (http_report, "responseCode", ("PRIVATE-CANARY",)),
             (http_report, "resultBytes", (None,)),
-            (http_report, "correlationId", ("a" * 31,)),
+            (http_report, "correlationId", ("a" * 31, "PRIVATE-CANARY")),
+            (http_report, "cacheState", ("PRIVATE-CANARY",)),
             (http_report, "outboundRequests", (3,)),
         ):
             for value in values:
@@ -186,10 +189,14 @@ class BenchmarkValidationTest(unittest.TestCase):
             (("schema",), 2, "selection.schema"),
             (("cases", 0, "arguments"), {"code": "other"}, "selection.cases[0]"),
             (("cases",), [], "selection.cases"),
-            (("fingerprint", "mode"), "zz", "selection.fingerprint.mode"),
         ):
             with self.subTest(path=path):
                 self.assert_rejected(native, expected, selection=edited(manifest, path, value))
+        # Both transports use the same fingerprint field validator.
+        stdio = benchmark()
+        malformed = edited(selection_manifest(stdio), ("fingerprint", "mode"), "PRIVATE-CANARY")
+        with self.subTest(path=("fingerprint", "mode")):
+            self.assert_rejected(stdio, "selection.fingerprint.mode", selection=malformed)
         self.assert_rejected(
             edited(native, ("conditions", "cold"), "PRIVATE-CANARY"),
             "selection.fingerprint.definitions",
