@@ -18,7 +18,8 @@ jobs:
   advisory:
     name: Stock Mutmut advisory (${{ matrix.domain }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Leave ten minutes outside the stock cap for setup, export and evidence upload.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && matrix.domain == 'selftest' && 100 || 45 }}
     strategy:
       fail-fast: false
       matrix:

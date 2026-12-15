@@ -257,40 +257,20 @@ class ContainerGateTest(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             container_lock.check()
 
-    def test_check_accepts_only_the_continuation_line_shape(self):
-        original = container_lock.LOCK.read_text()
-        single_line = original.replace(" \\\n    ", " ")
-        with tempfile.TemporaryDirectory() as directory:
-            lock = Path(directory) / "requirements.txt"
-            lock.write_text(single_line)
-            with patch.object(container_lock, "LOCK", lock), self.assertRaises(ValueError):
-                container_lock.check()
-
     def test_lock_entries_must_be_a_continued_requirement_then_an_indented_hash(self):
         digest = "--hash=sha256:" + "a" * 64
-        for text in (
-            f"mcp==2.2.0\n    {digest}\n",
-            f"mcp==2.2.0 \\\n  {digest}\n",
-            f"mcp==2.2.0 \\\n{digest}\n",
+        for case, text in (
+            ("missing continuation", f"mcp==2.2.0\n    {digest}\n"),
+            ("short indent", f"mcp==2.2.0 \\\n  {digest}\n"),
+            ("missing indent", f"mcp==2.2.0 \\\n{digest}\n"),
+            ("inline hash", f"mcp==2.2.0 {digest}\nnumpy==1 {digest}\n"),
+            ("unpaired tail", f"mcp==2.2.0 \\\n    {digest}\nnumpy==1\n"),
+            ("digest suffix", f"mcp==2.2.0 \\\n    {digest}junk\n"),
         ):
-            with self.subTest(text=text), self.assertRaises(ValueError) as caught:
-                container_lock.requirements(text)
-            self.assertEqual(str(caught.exception), "A dependency has no SHA-256 hash")
-
-    def test_an_unpaired_lock_line_is_refused(self):
-        with self.assertRaises(ValueError) as caught:
-            container_lock.requirements(f"mcp==2.2.0 \\\n    --hash=sha256:{'a' * 64}\nnumpy==1\n")
-        self.assertEqual(str(caught.exception), "A dependency has no SHA-256 hash")
-
-    def test_check_rejects_text_after_the_hash_digest(self):
-        lines = container_lock.LOCK.read_text().splitlines(keepends=True)
-        first_hash = next(i for i, line in enumerate(lines) if line.startswith("    --hash="))
-        lines[first_hash] = lines[first_hash].rstrip("\n") + "junk\n"
-        with tempfile.TemporaryDirectory() as directory:
-            lock = Path(directory) / "requirements.txt"
-            lock.write_text("".join(lines))
-            with patch.object(container_lock, "LOCK", lock), self.assertRaises(ValueError):
-                container_lock.check()
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError) as caught:
+                    container_lock.requirements(text)
+                self.assertEqual(str(caught.exception), "A dependency has no SHA-256 hash")
 
     def test_resolved_version_must_match_pdm_and_torch_must_be_cpu(self):
         report = {
