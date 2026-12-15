@@ -60,57 +60,25 @@ Evidence (linked request/response files retain their original form):
 |---|---|---|
 | `acceptance/tests/test_cross_domain.py::test_a_value_resolves_to_the_concept_it_stands_for_naming_both_content_states` | 1 passed | 1 not_live |
 
-## cadsr-registry
-
-**Publish registry identity and a verifiable pin contract**
-
-Platform requirement/operation: **C-1; OP-C08; OP-C06; OP-M01; OP-M02; OP-C12**.
-Specification requirements: `resolve_registry_release-1`, `X-21`, `get_code_map-1`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240).
-
-**Observation.** The release route is recorded 404. The export folder names 2026-07-01 22:19 without a timezone while its README says daily updates; matching/forms declare no registryRelease transport. C-1 fixtures are requested future behavior.
-
-**Reproduction.** Read the release route and the exact releasedCDEsXML-OD.zip folder row; inspect the matching/form contracts and the crafted pinned getCRDCList request/echo of the cadsr/with-registry-release scenario, crafted in memory by cadsr_with_registry_release in acceptance/src/nci_sip_acceptance/craft.py.
-
-**Expected.** Publish stable registry identifiers, their exact syntactic form and generation dates; specify pin transport and response verification for every content, form and matching operation, including getCRDCList.
-
-**Impact.** Export dates alone cannot support reproducible registry queries; old registry content cannot be addressed.
-
-**Workaround.** Preserve the folder's local date unchanged with published=false; unavailable pins fail release_not_available and listed but unaddressable matching/form pins fail capability_unavailable.
-
-**Acceptance criteria.** Every supported pin is echoed and verified; an unknown pin fails, an unpinned result is never labelled pinned, and export freshness is stated accurately.
-
-Evidence (linked request/response files retain their original form):
-
-- [acceptance/fixtures/recorded/cadsr/registry-releases.json](../../acceptance/fixtures/recorded/cadsr/registry-releases.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/registry/releases; SHA-256 `7104dba3ddd6cef86e2410d8572ee2b032e4a0593f5f6d72433275f29d953963`.
-- [acceptance/fixtures/recorded/cadsr-ftp/cde-xml-listing.json](../../acceptance/fixtures/recorded/cadsr-ftp/cde-xml-listing.json) — recorded on 2026-10-03; GET cadsr-ftp /CDE/XML/; SHA-256 `3801e0ce4d9b8e2f1d717affe45fe5bd0d2533079c76e0cdc0736471b26de797`.
-- [acceptance/fixtures/recorded/cadsr-ftp/cde-xml-readme.json](../../acceptance/fixtures/recorded/cadsr-ftp/cde-xml-readme.json) — recorded on 2026-10-03; GET cadsr-ftp /CDE/XML/README; SHA-256 `eb62930ae94a0faa6fb21ce086a22b65f0774c14b155c6fc24af999fee46a60b`.
-
-| Affected test function | Fixture | Live |
-|---|---|---|
-| `acceptance/tests/test_cadsr.py::test_without_a_registry_release_the_export_date_stands_for_it` | 1 passed | 1 not_live |
-| `acceptance/tests/test_cadsr.py::test_a_published_registry_release_is_returned` | 1 passed | 1 not_live |
-| `acceptance/tests/test_cadsr.py::test_a_published_registry_release_is_asked_for_and_named_with_its_date` | 1 passed | 1 not_live |
-
 ## cadsr-export-retention
 
-**Retain twelve months of dated caDSR exports**
+**Keep the existing dated caDSR exports**
 
-Platform requirement/operation: **C-1; A3.8.2**.
+Platform requirement/operation: **C-07; A3.8.2**.
 Specification requirements: `resolve_registry_release-1`, `X-21`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/359#issuecomment-6399041641).
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7609102212).
 
-**Observation.** The recorded listing names the current releasedCDEsXML-OD.zip; its README states daily updates and refers to an Archive folder for older files. These recordings do not establish immutable dated retrieval or twelve-month retention. The data-element recording describes permissible-value removals without a version change; an item version alone cannot identify content edited in place.
+**Observation.** The recorded export README states daily updates and refers to an Archive folder for older files. On 10 December 2026, caDSR confirmed that individual registry objects have public IDs and versions, the registry-wide endpoint is unsupported, and caDSR does not record the NCIt release behind concept references. The item's dateModified does not move when its value domain or data element concept changes: cite the public ID, version and dateModified of each cited record, where supplied. The registry identity and per-reference release requests are withdrawn. Checking references against a selected NCIt release is tracked in #924.
 
 **Reproduction.** Inspect the recorded export listing and README and the change notes in data-element-2200604.json; this request adds no live probe.
 
-**Expected.** Retain at least twelve months of immutable dated exports, with generation timestamps and documented retrieval by date, so a consumer can retrieve the export for the day cited.
+**Expected.** Keep the existing dated export files. Which files to retain and how often remains open for the knowledge-sharing sessions.
 
 **Impact.** Exact reproduction of a set-level answer or an item edited in place needs that day's export; current API responses and item versions do not suffice.
 
-**Workaround.** Report supplied provenance and retrievedAt honestly. The MCP server keeps no export archive and invents no registry identifier. The sponsor's registry-contract decision remains pending.
+**Workaround.** The server reports the export's generation date separately from live API retrieval times. No database snapshot or new environment is needed.
 
-**Acceptance criteria.** The upstream team demonstrates retrieval of dated exports spanning at least twelve months and documents generation dates, retention and retrieval. The cited existing test covers export-date discovery only, not retention; no executable MCP acceptance case is added for this upstream operational request.
+**Acceptance criteria.** The existing dated exports remain available. The cited test covers export-date discovery; retention is an upstream operational request.
 
 Evidence (linked request/response files retain their original form):
 
@@ -134,7 +102,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Reproduction.** Use DataElement/search with keyword and pageSize from the request inventory; compare with public-id lookup. The capped answer crafted/OP-C03/search-over-cap.json is crafted in memory by cadsr_over_cap in acceptance/src/nci_sip_acceptance/craft.py. The recorded malformed-id response illustrates the HTTP-200 error convention, not a recording of keyword search.
 
-**Expected.** A keyword endpoint with explicit filter names, registryRelease verification, pagination or a machine-readable 1000-result truncation signal. Open question for caDSR: can legitimate preferred-question-text lookup inputs exceed 2,000 Unicode characters or a 7,000-byte encoded URL target including filters/pins? The July 2026 export maximum was 1,011 characters (CDE 6148373 v1), but excludes retired/TEST/TRAINING records; the byte ceiling is conservative server policy, not measured caDSR capacity. No legitimate-input rejection has been observed; broader export and route measurements are needed.
+**Expected.** A keyword endpoint with explicit filter names, pagination or a machine-readable 1000-result truncation signal. Open question for caDSR: can legitimate preferred-question-text lookup inputs exceed 2,000 Unicode characters or a 7,000-byte encoded URL target? The July 2026 export maximum was 1,011 characters (CDE 6148373 v1), but excludes retired/TEST/TRAINING records; the byte ceiling is conservative server policy, not measured caDSR capacity. No legitimate-input rejection has been observed; broader export and route measurements are needed.
 
 **Impact.** Keyword-based discovery and filtering cannot be relied on live; a capped list cannot be mistaken for a known total.
 
@@ -210,7 +178,7 @@ Evidence (linked request/response files retain their original form):
 - [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json](../../acceptance/fixtures/recorded/cadsr-contracts/cde-match.json) — recorded on 2026-10-03; GET cadsr-contracts /pub.swagger:getSwaggerJsonDoc; SHA-256 `1086ef480d7afa2137b9ad67ce45a07a63ba85e3ec44769c008d4556110941b6`.
 - [acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json](../../acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json) — recorded on 2026-10-03; GET cadsr-contracts /pub.swagger:getSwaggerJsonDoc; SHA-256 `0cf8fa218acbfb7ff47c2861cae4edcb0e04d21d434432e4e9eff7b9ebe1fdc8`.
 - [docs/evidence/phase-5/benchmark-live.json](../../docs/evidence/phase-5/benchmark-live.json) — measurement report; SHA-256 `7c55e576784413ca805d45c9a71e5fefd524188197f1216277958676102dfbbb`.
-- [docs/upstream/collaborator-2026-12-02.md](../../docs/upstream/collaborator-2026-12-02.md) — document; SHA-256 `f755f151833a5297e547ee9795c26071736496aec2c13691c0639982c5832f3e`.
+- [docs/upstream/collaborator-2026-12-02.md](../../docs/upstream/collaborator-2026-12-02.md) — document; SHA-256 `e46d47debb7cc3756677f8576db124269917e57b6f2ec102774dc59d4b775a7e`.
 - [tests/fixtures/cadsr/staging-context-names-2026-12-10.json](../../tests/fixtures/cadsr/staging-context-names-2026-12-10.json) — measurement report; SHA-256 `b5c01f33a405dee832ad39d9115f44f9cc10a22bfb4978d859a01a3557c7d02c`.
 
 | Affected test function | Fixture | Live |
@@ -306,8 +274,8 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/cadsr/vm-match-male.json](../../acceptance/fixtures/recorded/cadsr/vm-match-male.json) — recorded on 2026-10-03; POST cadsr /vmMatch/v1/vmMatch; SHA-256 `739daa720101c52a2d6749e112dd98ec2097a8faa5b97c46d40d74824403502e`.
-- [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `7eae9a6c8ddf548567b9cf7ff7d67f01f0b85d7a6f5917f86cdc9066c89ebe8a`.
-- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `e1ed38da7ed3c39ada6270794ce25e9160b2455e0151e84700b01dc3fafb183b`.
+- [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `e247bf348666e9d612c1ec12f0f77caf697bc724005281bd5da777e14387c323`.
+- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `eccd25f31d842b3fd1195ebd496f27f1741d2c625630da634853b68b7a7a3d86`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
@@ -463,39 +431,8 @@ Evidence (linked request/response files retain their original form):
 - [acceptance/fixtures/recorded/cadsr/permissible-values.json](../../acceptance/fixtures/recorded/cadsr/permissible-values.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/DataElement/2200604/permissibleValues; SHA-256 `997cf0b7cd6993fbb17387defd88d5cebcecef3376d2215001bfadb018a7037c`.
 - [acceptance/fixtures/recorded/cadsr/permissible-value-9192925.json](../../acceptance/fixtures/recorded/cadsr/permissible-value-9192925.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/permissibleValues/9192925; SHA-256 `1926a89787f0f0f5d2f2d4446622056cbf2e07812938993bb29d25d207981b06`.
 - [acceptance/fixtures/recorded/cadsr/classification-3685569.json](../../acceptance/fixtures/recorded/cadsr/classification-3685569.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/DataElements/Classification; SHA-256 `3b53e54ff1f9f6ef5a1ccd80e1df43bcce7a4ca3903e046f2534e5f10d746d19`.
-- [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `7eae9a6c8ddf548567b9cf7ff7d67f01f0b85d7a6f5917f86cdc9066c89ebe8a`.
+- [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `e247bf348666e9d612c1ec12f0f77caf697bc724005281bd5da777e14387c323`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
 | `acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty` | 4 passed | 4 not_live |
-
-## cadsr-concept-release
-
-**Name the NCIt release behind concept links**
-
-Platform requirement/operation: **OP-C09; C-1**.
-Specification requirements: `find_data_elements_for_concept-3`, `find_data_elements_for_concept-4`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5971715792).
-
-**Observation.** caDSR REST's concept links do not name their NCIt release; Shared SI's NCIt graph does. The two surfaces have distinct content states and can return different rows.
-
-**Reproduction.** Compare concept C17357 on the recorded caDSR REST and Shared SI forms and inspect each identity record; never compare their rows as if they were one snapshot.
-
-**Expected.** Name the NCIt release or concept-load state in each link response, alongside the registry state, with a verification contract. For Shared SI joins, publish the NCIt version and date on every relevant graph and align the version with EVS releases (#672 D4, #794); caDSR freshness remains a separate identity.
-
-**Impact.** A descendant-expanded join needs a verifiable NCIt hierarchy release; an explicit release also requires verification for exact-code references, which do not themselves traverse the hierarchy.
-
-**Workaround.** Use Shared SI with both actual graph identities. An explicit release is compared with the NCIt graph version even for exact reads; expansion additionally requires EVS hierarchy alignment. With neither explicit release nor expansion, report only the graph-supplied version/date and omit release if its version is absent; do not discover, substitute or backfill EVS state, even when the session holds an EVS pin (#794).
-
-**Acceptance criteria.** Graphs consistently supply their own NCIt version/date aligned with the addressed EVS hierarchy, while retaining independent caDSR identity. Explicit releases and descendant expansion agree with the NCIt graph version or fail with release_mismatch (different) or release_not_available (absent); an unpinned exact join still makes no EVS equality claim.
-
-**When this changes.** With complete graph-owned versions aligned with EVS, exact-code graph provenance can consistently carry the supplied version/date instead of sometimes omitting release. Keep explicit-release checks and hierarchy alignment; do not replace graph identity with EVS identity or claim that NCIt version alignment proves caDSR freshness.
-
-Evidence (linked request/response files retain their original form):
-
-- [acceptance/fixtures/recorded/cadsr/concept-c17357.json](../../acceptance/fixtures/recorded/cadsr/concept-c17357.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/DataElements/Concept; SHA-256 `6db9648a1fe56ec7239f3b418a45341252e4d6c558d474b6786340cc48883126`.
-- [acceptance/fixtures/recorded/ssis-sparql/graph-identities.json](../../acceptance/fixtures/recorded/ssis-sparql/graph-identities.json) — recorded on 2026-10-03; POST ssis-sparql /sparql; SHA-256 `1766c631d26999e22a5062f00c9fd4c83ddb3ec8150cc02128af1986bb4b84c6`.
-
-| Affected test function | Fixture | Live |
-|---|---|---|
-| `acceptance/tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states` | 1 passed | 1 not_live |

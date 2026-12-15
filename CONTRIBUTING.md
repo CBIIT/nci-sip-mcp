@@ -1057,12 +1057,12 @@ is green, start the Release workflow by hand
 
 ### Complete fixture ratchet
 
-For the complete fixture ratchet, select the registry checks this server supports and supply
-the furnished secured adapter and index preparation explicitly, as CI does:
+For the complete fixture ratchet, supply the furnished secured adapter and index preparation
+explicitly, as CI does:
 
 ```bash
-NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=required NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py' NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")' pdm run acceptance -n 4 --dist worksteal --report=fixture.json
+NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py' NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")' pdm run acceptance -n 4 --dist worksteal --report=fixture.json
 ```
 
-The harness default remains `optional`. Successors must supply their own secured adapter;
-without it the secured cases report NOT RUN, not a security pass.
+Successors must supply their own secured adapter; without it the secured cases report NOT RUN,
+not a security pass.

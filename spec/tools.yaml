@@ -243,12 +243,12 @@ resolve_registry_release:
   inputs: ()
   returns: registry_release
   summary: >-
-    The registry's content state: published false and the export's date while caDSR publishes
-    no registry release, never an invented identifier; the release itself where one is.
+    The caDSR export's generation date and distribution, with published false and no registry
+    release identifier.
 get_data_element:
   title: Data element details
   group: cadsr
-  inputs: (publicId | longName | questionText, version?, include[]?, registryRelease?)
+  inputs: (publicId | longName | questionText, version?, include[]?)
   patterns: {publicId: &registry_id "^[1-9][0-9]*$", version: &registry_version "^[0-9]+([.][0-9]+)?$"}
   free_text: [questionText]
   text_limits:
@@ -273,7 +273,7 @@ get_data_element:
 search_data_elements:
   title: Data element search
   group: cadsr
-  inputs: (query, mode?, filters?, limit?, cursor?, registryRelease?)
+  inputs: (query, mode?, filters?, limit?, cursor?)
   free_text: [query]
   text_limits: {query: *query_limit}
   encoded_target: *encoded_target
@@ -292,7 +292,7 @@ search_data_elements:
 match_data_elements:
   title: Data element candidates
   group: cadsr
-  inputs: "(entities[{ name, userTip?, permissibleValues[]? }], matchLimit?, modelVariant?, similarityThreshold?, filters?, registryRelease?)"
+  inputs: "(entities[{ name, userTip?, permissibleValues[]? }], matchLimit?, modelVariant?, similarityThreshold?, filters?)"
   free_text: ["entities[].name", "entities[].userTip", "entities[].permissibleValues[]"]
   text_limits:
     entities[].name: &match_text {maxLength: 2000, why: "Owner-selected bound for individual matching names, tips or values in request bodies, not dictionary documents; reassess legitimate matching inputs and body work before changing it."}
@@ -334,7 +334,7 @@ match_data_elements:
 match_value_meanings:
   title: Value meaning candidates
   group: cadsr
-  inputs: (values[], strictness?, terminologyScope?, registryRelease?)
+  inputs: (values[], strictness?, terminologyScope?)
   free_text: ["values[]"]
   text_limits: {"values[]": *match_text}
   returns: "{ matches[value_meaning_match] }"
@@ -352,7 +352,7 @@ match_value_meanings:
 get_form:
   title: Form details
   group: cadsr
-  inputs: (publicId? | keyword?, version?, includeModules?, registryRelease?)
+  inputs: (publicId? | keyword?, version?, includeModules?)
   patterns: {publicId: *registry_id, version: *registry_version}
   returns: form
   items: ["."]
@@ -366,7 +366,7 @@ get_form:
 get_permissible_value:
   title: Permissible value details
   group: cadsr
-  inputs: (permissibleValueId, registryRelease?)
+  inputs: (permissibleValueId)
   patterns: {permissibleValueId: *registry_id}
   returns: permissible_value
   items: ["."]
@@ -376,7 +376,7 @@ get_permissible_value:
 get_code_map:
   title: Commons value bindings
   group: cadsr
-  inputs: (sourceSystem?, targetContext?, dataElementId?, limit?, cursor?, registryRelease?)
+  inputs: (sourceSystem?, targetContext?, dataElementId?, limit?, cursor?)
   patterns: {dataElementId: *registry_id}
   returns: "{ codeMaps[code_map], nextCursor? }"
   items: ["codeMaps[]"]
@@ -390,7 +390,7 @@ get_code_map:
 list_contexts:
   title: Registry contexts
   group: cadsr
-  inputs: (limit?, cursor?, registryRelease?)
+  inputs: (limit?, cursor?)
   returns: "{ contexts[context], nextCursor? }"
   items: ["contexts[]"]
   bounds: {limit: {default: 100, maximum: 1000}}
@@ -402,7 +402,7 @@ list_contexts:
 list_classification_schemes:
   title: Classification schemes
   group: cadsr
-  inputs: (context?, limit?, cursor?, registryRelease?)
+  inputs: (context?, limit?, cursor?)
   returns: "{ classificationSchemes[classification_scheme], nextCursor? }"
   items: ["classificationSchemes[]"]
   bounds: {limit: {default: 100, maximum: 1000}}
@@ -511,7 +511,7 @@ get_release_alignment:
 ground_value:
   title: Cross-registry value grounding
   group: workflow
-  inputs: (conceptCode | text, commons?, release?, registryRelease?)
+  inputs: (conceptCode | text, commons?, release?)
   patterns: {release: *release, conceptCode: *ncit_code}
   free_text: [text]
   text_limits:
@@ -537,8 +537,8 @@ ground_value:
     Representation-term use is not covered by this route, so absence does not establish non-use.
     Without commons
     there is no storedValues. A text is resolved as search_concepts resolves it with its
-    defaults (lexical, limit 10), to its first result, the concept chosen named in the result. Without registryRelease the registry is unpinned, as for
-    every caDSR tool (X-21). A hop holds at most find_data_elements_for_concept's maximum
+    defaults (lexical, limit 10), to its first result, the concept chosen named in the result. The
+    caDSR registry is unpinned (X-21). A hop holds at most find_data_elements_for_concept's maximum
     (1,000), its bound `results`; each hop's truncation is carried (perHop), and since each hop
     is asked by the concept, one hop's bound limits no other.
 expand_cohort:
@@ -564,7 +564,7 @@ expand_cohort:
 harmonize_data_dictionary:
   title: Data dictionary harmonization
   group: workflow
-  inputs: "(columns[{ name, description?, sampleValues[]? }], registryRelease?, filters?)"
+  inputs: "(columns[{ name, description?, sampleValues[]? }], filters?)"
   free_text: ["columns[].name", "columns[].description", "columns[].sampleValues[]"]
   text_limits:
     columns[].name: &dictionary_text {maxLength: 10000, why: "Owner-selected body-field budget for richer dictionary metadata and sample values; reassess real dictionaries and matching work before changing it."}

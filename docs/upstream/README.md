@@ -72,8 +72,7 @@ None.
 | [Define inactive membership, expansion paging and text filtering](evs.md#evs-inactive-expansion) | EVS | OP-F05; A8.3; A9.5 |
 | [Define release retention and advance withdrawal notice](evs.md#evs-release-retention) | EVS | A3.8.1; OP-E05 |
 | [Distinguish unknown search filters from genuine no-match results](evs.md#evs-unknown-search-filters) | EVS | OP-E08; A2.5; X-15 |
-| [Publish registry identity and a verifiable pin contract](cadsr.md#cadsr-registry) | caDSR | C-1; OP-C08; OP-C06; OP-M01; OP-M02; OP-C12 |
-| [Retain twelve months of dated caDSR exports](cadsr.md#cadsr-export-retention) | caDSR | C-1; A3.8.2 |
+| [Keep the existing dated caDSR exports](cadsr.md#cadsr-export-retention) | caDSR | C-07; A3.8.2 |
 | [Serve keyword search with named filters and visible caps](cadsr.md#cadsr-search) | caDSR | C-3; OP-C03 |
 | [Clarify Engine controls and Match 2.0 compatibility](cadsr.md#cadsr-match-parameters) | caDSR | C-6; OP-M01 |
 | [Provide access for CDE Match and lists of values](cadsr.md#cadsr-access) | caDSR | C-6; OP-M01; OP-C13 |
@@ -85,7 +84,6 @@ None.
 | [Supply a public released form and clarify form lookup](cadsr.md#cadsr-forms) | caDSR | OP-C12; C-1 |
 | [Distinguish invalid input, absence and upstream failure](cadsr.md#cadsr-errors) | caDSR | OP-C01; OP-C09; X-15 |
 | [Complete permissible-value and classification discovery](cadsr.md#cadsr-discovery) | caDSR | OP-C07; OP-C10; OP-C13; C-11 |
-| [Name the NCIt release behind concept links](cadsr.md#cadsr-concept-release) | caDSR | OP-C09; C-1 |
 | [Make façade caps, discovery and failures explicit](ssis.md#ssis-facade) | Shared SI | S-5; OP-S02; X-15 |
 | [Publish query-inspection rules and protocol errors](ssis.md#ssis-inspection) | Shared SI | S-5; X-15 |
 | [Publish typed graph dates and a registry version](ssis.md#ssis-identities) | Shared SI | S-5; C-1 |

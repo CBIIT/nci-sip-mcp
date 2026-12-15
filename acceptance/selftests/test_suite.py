@@ -21,7 +21,6 @@ from nci_sip_acceptance.suite import (
     main,
     order_for_state_changes,
     scenarios_of,
-    select_registry_checks,
     skip_fixture_only,
     skip_remote_own_servers,
     skip_unprepared,
@@ -63,32 +62,6 @@ def test_a_live_run_skips_every_test_not_marked_live_capable_and_every_scenario(
         ("not_live_reason", "not_live_capable"),
     ]
     assert scenario.user_properties == [(SKIP, "not_live"), ("not_live_reason", "scenario")]
-
-
-@pytest.mark.parametrize("required", [False, True])
-def test_registry_selection_precedes_live_selection_without_suspending_other_checks(required):
-    registry = Item(pytest.mark.registry_release, pytest.mark.scenario("cadsr/published"))
-    provenance, refusal, alignment = (Item(pytest.mark.live_capable) for _ in range(3))
-    items = [registry, provenance, refusal, alignment]
-
-    active = select_registry_checks(items, required)
-    skip_fixture_only(active)
-
-    assert active == (items if required else [provenance, refusal, alignment])
-    assert registry.user_properties == (
-        [(SKIP, "not_live"), ("not_live_reason", "scenario")] if required else []
-    )
-    assert registry.get_closest_marker("skip").kwargs == {
-        "reason": "fixture mode only"
-        if required
-        else (
-            "registry-release requirement suspended pending sponsor decision "
-            "(NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=optional)"
-        )
-    }
-    assert [item.markers for item in (provenance, refusal, alignment)] == [
-        [pytest.mark.live_capable.mark]
-    ] * 3
 
 
 def test_scenario_reason_precedes_missing_live_capability_but_empty_marker_is_not_a_scenario():

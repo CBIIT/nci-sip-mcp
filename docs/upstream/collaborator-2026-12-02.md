@@ -87,7 +87,7 @@ approve implementation, or create commitments from the platform teams.
 | C-03 | P0 | Remove or document ordinary-read redirects observed in earlier runs. |
 | C-04 | P0 | Return schema-valid matching results for mixed, unknown and no-match inputs. |
 | C-05 | P1 | Bound matcher latency and input size, or provide asynchronous jobs. |
-| C-06 | P1 | Publish, echo and support pinning a registry release identifier. |
+| C-06 | P1 | Closed by the 10 December [registry-model decision](https://github.com/CBIIT/nci-sip-mcp/issues/361): cite the public ID, version and date modified of each caDSR record, with retrieval time; preserve dated exports separately. |
 | C-07 | P1 | Provide a verified staging export location and immutable dated exports. |
 | C-08 | P1 | Add paging, totals and truncation signals to list operations. |
 | C-09 | P1 | Provide general filtered keyword search, or formally designate Keyword Match. |
@@ -95,7 +95,7 @@ approve implementation, or create commitments from the platform teams.
 | C-11 | P1 | Reconcile form query with form-by-ID lookup. |
 | C-12 | P1 | Align published contracts, field spellings and JSON data types. |
 | C-13 | P1 | Include AI candidate context/status; define scores, thresholds and model identity. |
-| C-14 | P1 | Version concept references and map caDSR terminology labels to EVS IDs. |
+| C-14 | P1 | Withdrawn for NCIt release identifiers on concept references: caDSR does not record them and the server will not infer them ([#361 amendment](https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7609102212)). Ask EVS and caDSR for change reporting: an active code can retain its identifier while its meaning changes. [#924](https://github.com/CBIIT/nci-sip-mcp/issues/924) addresses retired or absent references, not this drift. |
 | C-15 | P1 | Publish operation-specific access policy matching the contracts. |
 | C-16 | P2 | Provide a modern paged classification-scheme catalogue. |
 | C-17 | P2 | Provide modern reverse discovery of forms using a CDE. |
@@ -117,7 +117,7 @@ approve implementation, or create commitments from the platform teams.
 | E-12 | P2 | Deduplicate replacement batches and define event semantics. |
 | E-13 | P2 | Name target-system versions in mapsets. |
 | E-14 | P2 | Bound large filtered FHIR expansions and publish time/rate limits. |
-| X-01 | P0 | Identify both registry and terminology releases in combined answers. |
+| X-01 | P0 | Name the actual NCIt release and identify caDSR content by its own record versions and `retrievedAt` or supplied graph state. Export date describes the export only; the two sources need no joint release identifier ([#361](https://github.com/CBIIT/nci-sip-mcp/issues/361)). |
 | X-02 | P0 | Provide complete, filtered, paged reverse concept discovery, including descendants. |
 | X-03 | P1 | Date annotations with terminology versions and concept release presence. |
 | X-04 | P1 | Publish caDSR-source-label to EVS-terminology mappings. |

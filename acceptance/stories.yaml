@@ -24,7 +24,6 @@
   tests:
     tests/test_protocol.py::test_every_output_schema_admits_the_error_record_and_refuses_a_malformed_one: Every tool has a valid result schema that accepts the defined errors but rejects an unknown or missing error code.
     tests/test_error_details.py::test_a_release_mismatch_keeps_verified_versions_and_marks_only_received_omissions: Release mismatch details retain every checkable source version, preserve partial verified lists, and distinguish absent fields from supplied but withheld values without exposing credentials.
-    tests/test_error_details.py::test_a_registry_mismatch_does_not_invent_a_served_identifier_form: Unconfirmed registry pins never invent a caDSR identifier form; supplied values are marked withheld while upstream omission remains unmarked.
     tests/test_error_details.py::test_retry_after_is_exact_source_text_or_an_explicit_withheld_key: Retry-After preserves leading zeroes and each RFC 9110 HTTP-date spelling exactly; empty, invalid, whitespace-padded and credential-bearing values are withheld with an explicit key.
     tests/test_crosscutting.py::test_a_result_validates_against_the_declared_output_schema: Actual successful results conform to each tool's declared result structure.
     tests/test_crosscutting.py::test_an_error_validates_against_the_declared_output_schema: Actual failure results conform to that structure too.
@@ -171,18 +170,14 @@
 
 - id: registry-state
   title: Know what registry state an answer represents
-  goal: As a data steward, I want an honest registry identity and reproducible pins only when caDSR actually publishes them.
-  given: caDSR may publish no registry release, or a fixture may exercise a future published release contract.
-  when: I resolve the registry state, request pinned content, or continue a registry query.
-  then: An unpublished state is not assigned an invented release; export metadata remains separate; a published requested release is sent and returned; unavailable releases and incompatible continuations fail.
+  goal: As a data steward, I want to distinguish an export date from the caDSR records I read live.
+  given: caDSR publishes versioned records and dated exports without a registry-wide release.
+  when: I read live content, resolve export state, or send a retired registry-release argument.
+  then: Live content names the registry alone; export metadata remains separate and an old registryRelease argument fails before content is read.
   tests:
     tests/test_crosscutting.py::test_a_cadsr_item_without_a_registry_release_names_the_registry_alone: Unpinned items name the caDSR registry without an invented release identifier or date.
-    tests/test_crosscutting.py::test_a_registry_release_cadsr_does_not_publish_fails_closed: Asking for an unpublished registry release fails instead of falling back to unpinned content.
+    tests/test_crosscutting.py::test_a_cadsr_call_rejects_the_retired_registry_release_argument: An old registryRelease argument is invalid_request.
     tests/test_cadsr.py::test_without_a_registry_release_the_export_date_stands_for_it: Registry status uses the export's reported date and distribution without claiming a published release.
-    tests/test_cadsr.py::test_a_published_registry_release_is_returned: A fixture-published registry release is returned as published with its identity.
-    tests/test_cadsr.py::test_a_published_registry_release_is_asked_for_and_named_with_its_date: Published-release content requests carry that release and retain its identity and date in provenance.
-    tests/test_cadsr.py::test_a_registry_release_cadsr_does_not_list_fails_closed_where_it_lists_some: A missing release is refused even when the registry publishes other releases.
-    tests/test_cadsr.py::test_a_cursor_keeps_the_registry_release_it_was_issued_with: A registry continuation token cannot be used with a different release.
 
 - id: terminology-catalogue
   title: Find the terminologies the source actually serves

@@ -199,35 +199,27 @@ entries:
     workaround: The current MCP reads EVS's release-specific property catalogue and rejects unknown properties before search, without retaining its own catalogue (content._property_catalog). Consult EVS metadata for direct calls; no local subset catalogue or replacement search is built. The linked frozen Phase 5 test covers lexical page/result shape and predates the property-filter regression checks.
     acceptance: Unknown properties, wrong-case property names and unknown subsets produce documented invalid-request results; known filters with no match remain empty successes with truthful provenance.
 
-  - id: cadsr-registry
-    team: cadsr
-    title: Publish registry identity and a verifiable pin contract
-    platform: C-1; OP-C08; OP-C06; OP-M01; OP-M02; OP-C12
-    requirements: [resolve_registry_release-1, X-21, get_code_map-1]
-    tests: ["tests/test_cadsr.py::test_without_a_registry_release_the_export_date_stands_for_it", "tests/test_cadsr.py::test_a_published_registry_release_is_returned", "tests/test_cadsr.py::test_a_published_registry_release_is_asked_for_and_named_with_its_date"]
-    evidence: [acceptance/fixtures/recorded/cadsr/registry-releases.json, acceptance/fixtures/recorded/cadsr-ftp/cde-xml-listing.json, acceptance/fixtures/recorded/cadsr-ftp/cde-xml-readme.json]
-    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240
-    observation: The release route is recorded 404. The export folder names 2026-07-01 22:19 without a timezone while its README says daily updates; matching/forms declare no registryRelease transport. C-1 fixtures are requested future behavior.
-    reproduction: Read the release route and the exact releasedCDEsXML-OD.zip folder row; inspect the matching/form contracts and the crafted pinned getCRDCList request/echo of the cadsr/with-registry-release scenario, crafted in memory by cadsr_with_registry_release in acceptance/src/nci_sip_acceptance/craft.py.
-    expected: Publish stable registry identifiers, their exact syntactic form and generation dates; specify pin transport and response verification for every content, form and matching operation, including getCRDCList.
-    impact: Export dates alone cannot support reproducible registry queries; old registry content cannot be addressed.
-    workaround: Preserve the folder's local date unchanged with published=false; unavailable pins fail release_not_available and listed but unaddressable matching/form pins fail capability_unavailable.
-    acceptance: Every supported pin is echoed and verified; an unknown pin fails, an unpinned result is never labelled pinned, and export freshness is stated accurately.
-
   - id: cadsr-export-retention
     team: cadsr
-    title: Retain twelve months of dated caDSR exports
-    platform: C-1; A3.8.2
+    title: Keep the existing dated caDSR exports
+    platform: C-07; A3.8.2
     requirements: [resolve_registry_release-1, X-21]
     tests: ["tests/test_cadsr.py::test_without_a_registry_release_the_export_date_stands_for_it"]
     evidence: [acceptance/fixtures/recorded/cadsr-ftp/cde-xml-listing.json, acceptance/fixtures/recorded/cadsr-ftp/cde-xml-readme.json, acceptance/fixtures/recorded/cadsr/data-element-2200604.json]
-    source: https://github.com/CBIIT/nci-sip-mcp/issues/359#issuecomment-6399041641
-    observation: The recorded listing names the current releasedCDEsXML-OD.zip; its README states daily updates and refers to an Archive folder for older files. These recordings do not establish immutable dated retrieval or twelve-month retention. The data-element recording describes permissible-value removals without a version change; an item version alone cannot identify content edited in place.
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7609102212
+    observation: >-
+      The recorded export README states daily updates and refers to an Archive folder for older
+      files. On 10 December 2026, caDSR confirmed that individual registry objects have public
+      IDs and versions, the registry-wide endpoint is unsupported, and caDSR does not record
+      the NCIt release behind concept references. The item's dateModified does not move when
+      its value domain or data element concept changes: cite the public ID, version and dateModified
+      of each cited record, where supplied. The registry identity and per-reference release requests
+      are withdrawn. Checking references against a selected NCIt release is tracked in #924.
     reproduction: Inspect the recorded export listing and README and the change notes in data-element-2200604.json; this request adds no live probe.
-    expected: Retain at least twelve months of immutable dated exports, with generation timestamps and documented retrieval by date, so a consumer can retrieve the export for the day cited.
+    expected: Keep the existing dated export files. Which files to retain and how often remains open for the knowledge-sharing sessions.
     impact: Exact reproduction of a set-level answer or an item edited in place needs that day's export; current API responses and item versions do not suffice.
-    workaround: Report supplied provenance and retrievedAt honestly. The MCP server keeps no export archive and invents no registry identifier. The sponsor's registry-contract decision remains pending.
-    acceptance: The upstream team demonstrates retrieval of dated exports spanning at least twelve months and documents generation dates, retention and retrieval. The cited existing test covers export-date discovery only, not retention; no executable MCP acceptance case is added for this upstream operational request.
+    workaround: The server reports the export's generation date separately from live API retrieval times. No database snapshot or new environment is needed.
+    acceptance: The existing dated exports remain available. The cited test covers export-date discovery; retention is an upstream operational request.
 
   - id: cadsr-search
     team: cadsr
@@ -240,10 +232,10 @@ entries:
     observation: Keyword search is requested OP-C03, not a verified served operation; the capped search answer is crafted. The live benchmark returned upstream_unavailable. Context/workflow/registration/value-domain filter parameter names are absent from that requested form.
     reproduction: Use DataElement/search with keyword and pageSize from the request inventory; compare with public-id lookup. The capped answer crafted/OP-C03/search-over-cap.json is crafted in memory by cadsr_over_cap in acceptance/src/nci_sip_acceptance/craft.py. The recorded malformed-id response illustrates the HTTP-200 error convention, not a recording of keyword search.
     expected: >-
-      A keyword endpoint with explicit filter names, registryRelease verification, pagination
+      A keyword endpoint with explicit filter names, pagination
       or a machine-readable 1000-result truncation signal. Open question for caDSR: can
       legitimate preferred-question-text lookup inputs exceed 2,000 Unicode characters or a
-      7,000-byte encoded URL target including filters/pins? The July 2026 export maximum was
+      7,000-byte encoded URL target? The July 2026 export maximum was
       1,011 characters (CDE 6148373 v1), but excludes retired/TEST/TRAINING records; the byte
       ceiling is conservative server policy, not measured caDSR capacity. No legitimate-input
       rejection has been observed; broader export and route measurements are needed.
@@ -501,26 +493,6 @@ entries:
     impact: Clients cannot discover schemes or resolve a permissible value directly through the published operation inventory.
     workaround: Return capability_unavailable for unsupported standalone operations; do not invent values from unrequested data or present a filtered list as a catalogue.
     acceptance: Known/unknown value IDs resolve distinctly and the catalogue enumerates actual scheme identities with bounded continuation and no silent cap.
-
-  - id: cadsr-concept-release
-    team: cadsr
-    title: Name the NCIt release behind concept links
-    platform: OP-C09; C-1
-    requirements: [find_data_elements_for_concept-3, find_data_elements_for_concept-4]
-    tests: ["tests/test_cross_domain.py::test_an_answer_of_the_shared_si_service_names_both_graphs_and_both_content_states"]
-    evidence: [acceptance/fixtures/recorded/cadsr/concept-c17357.json, acceptance/fixtures/recorded/ssis-sparql/graph-identities.json]
-    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5971715792
-    observation: caDSR REST's concept links do not name their NCIt release; Shared SI's NCIt graph does. The two surfaces have distinct content states and can return different rows.
-    reproduction: Compare concept C17357 on the recorded caDSR REST and Shared SI forms and inspect each identity record; never compare their rows as if they were one snapshot.
-    expected: >-
-      Name the NCIt release or concept-load state in each link response, alongside the
-      registry state, with a verification contract. For Shared SI joins, publish the NCIt
-      version and date on every relevant graph and align the version with EVS releases
-      (#672 D4, #794); caDSR freshness remains a separate identity.
-    impact: A descendant-expanded join needs a verifiable NCIt hierarchy release; an explicit release also requires verification for exact-code references, which do not themselves traverse the hierarchy.
-    workaround: Use Shared SI with both actual graph identities. An explicit release is compared with the NCIt graph version even for exact reads; expansion additionally requires EVS hierarchy alignment. With neither explicit release nor expansion, report only the graph-supplied version/date and omit release if its version is absent; do not discover, substitute or backfill EVS state, even when the session holds an EVS pin (#794).
-    acceptance: Graphs consistently supply their own NCIt version/date aligned with the addressed EVS hierarchy, while retaining independent caDSR identity. Explicit releases and descendant expansion agree with the NCIt graph version or fail with release_mismatch (different) or release_not_available (absent); an unpinned exact join still makes no EVS equality claim.
-    on_change: With complete graph-owned versions aligned with EVS, exact-code graph provenance can consistently carry the supplied version/date instead of sometimes omitting release. Keep explicit-release checks and hierarchy alignment; do not replace graph identity with EVS identity or claim that NCIt version alignment proves caDSR freshness.
 
   - id: ssis-facade
     team: ssis

@@ -611,7 +611,7 @@ class CaDSRProtocolTest(ServerFixture):
         )
 
     def test_concurrent_calls_keep_the_actual_cache_class_in_protocol_metadata(self, _):
-        state = RegistryState(None, "2026-07-01T22:19", "releasedCDEsXML-OD.zip")
+        state = RegistryState("2026-07-01T22:19", "releasedCDEsXML-OD.zip")
 
         async def calls(client):
             return await asyncio.gather(
@@ -642,38 +642,15 @@ class CaDSRProtocolTest(ServerFixture):
         self.assertEqual(json.loads(latest.contents[0].text)["publicId"], "123")
         self.assertEqual(latest.ttl_ms, 3_600_000)
 
-    def test_verified_pinned_tool_content_is_long_lived_and_public(self, _):
-        row = {"identifier": "known", "generatedAt": "2026-07-01T22:19"}
-        with (
-            patch.object(self.context.cadsr, "get_registry_releases", return_value=[row]),
-            patch.object(self.context.cadsr, "get_data_element", return_value=data_element()),
-        ):
-            result = self.session(
-                lambda client: client.call_tool(
-                    "get_data_element", {"publicId": "123", "registryRelease": "known"}
-                )
-            )
-        self.assertFalse(result.is_error)
-        self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (86_400_000, "public"))
-        self.assertEqual(result.structured_content["provenance"]["release"]["identifier"], "known")
+    def test_registry_resource_names_export_state_without_a_release(self, _):
+        state = RegistryState("2026-07-01T22:19", "distribution")
+        with patch.object(self.context.cadsr, "resolve_registry_release", return_value=state):
+            resource = self.session(lambda client: client.read_resource("cadsr://registry/release"))
 
-    def test_registry_resource_names_only_a_published_release_in_its_provenance(self, _):
-        for identifier in (None, "known"):
-            state = RegistryState(identifier, "2026-07-01T22:19", "distribution")
-            with (
-                self.subTest(identifier=identifier),
-                patch.object(self.context.cadsr, "resolve_registry_release", return_value=state),
-            ):
-                resource = self.session(
-                    lambda client: client.read_resource("cadsr://registry/release")
-                )
-                result = json.loads(resource.contents[0].text)
-                expected = {"registry": "cadsr"}
-                if identifier is not None:
-                    expected |= {"identifier": identifier, "date": state.generated_at}
-                self.assertEqual(result["provenance"]["release"], expected)
-                self.assertEqual(result["published"], identifier is not None)
-                self.assertEqual(resource.ttl_ms, 3_600_000)
+        result = json.loads(resource.contents[0].text)
+        self.assertEqual(result["provenance"]["release"], {"registry": "cadsr"})
+        self.assertFalse(result["published"])
+        self.assertEqual(resource.ttl_ms, 3_600_000)
 
     def test_invalid_and_unavailable_calls_are_uncached_private_protocol_errors(self, _):
         for tool, arguments, code in (
@@ -691,10 +668,8 @@ class CaDSRProtocolTest(ServerFixture):
 
     def test_cli_uses_kebab_flags_and_parses_filter_objects(self, _):
         parser = build_parser()
-        args = parser.parse_args(
-            ["get-data-element", "--public-id", "123", "--registry-release", "known"]
-        )
-        self.assertEqual((args.publicId, args.registryRelease), ("123", "known"))
+        args = parser.parse_args(["get-data-element", "--public-id", "123"])
+        self.assertEqual(args.publicId, "123")
         search = parser.parse_args(["search-data-elements", "Q", "--filters", '{"context":"TEST"}'])
         self.assertEqual(search.filters, {"context": "TEST"})
 
@@ -1005,7 +980,7 @@ class CaDSRAdapterBoundaryTest(ServerFixture):
 
     def injected_context(self):
         self.state = registry_state(
-            "1901-02-03T04:05", None, source_distribution="releasedCDEsXML-OD.zip"
+            "1901-02-03T04:05", source_distribution="releasedCDEsXML-OD.zip"
         )
         client = SimpleNamespace(resolve_registry_release=lambda: self.state)
         return Context(

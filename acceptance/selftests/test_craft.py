@@ -645,19 +645,6 @@ def test_the_cadsr_credential_of_the_settings_is_what_opens_contexts_and_cde_mat
     ]
 
 
-def test_with_registry_release_publishes_one_and_echoes_it_where_the_api_answers_404(upstream):
-    upstream.activate()
-    absent = ask(upstream, "/NCIAPI/1.0/api/registry/releases", JSON)[0]
-    upstream.activate("cadsr/with-registry-release")
-    status, releases = ask(upstream, "/NCIAPI/1.0/api/registry/releases", JSON)
-    (release,) = [row["identifier"] for row in releases["registryReleases"] if row["latest"]]
-    pinned = ask(upstream, f"{DATA_ELEMENT}?publicId=2200604&registryRelease={release}", JSON)
-    recorded = ask(upstream, f"{DATA_ELEMENT}/2200604", JSON)[1]
-
-    assert (absent, status, pinned[0]) == (404, 200, 200)
-    assert pinned[1] == recorded | {"registryRelease": release}
-
-
 def test_every_crafted_cadsr_form_asks_for_json_as_the_contracts_prescribe():
     forms = [
         doc["request"]
