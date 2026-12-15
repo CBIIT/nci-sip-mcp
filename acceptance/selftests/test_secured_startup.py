@@ -4,6 +4,7 @@ import errno
 import json
 import os
 import re
+import runpy
 import shlex
 import shutil
 import signal
@@ -317,6 +318,16 @@ def test_furnished_adapter_refuses_multiple_workers_without_listening(tmp_path):
     health, status, stderr = _adapter_outcome(tmp_path, "2")
     assert (health, status) == (None, UVICORN_STARTUP_FAILURE), stderr
     assert not (tmp_path / "endpoint").exists()
+    log = tmp_path / "adapter.log"
+    log.write_text(stderr, encoding="utf-8")
+    stages = runpy.run_path(str(SUITE / "test_permissions.py"))["_adapter_stages"](log)
+    assert [entry["stage"] for entry in stages] == [
+        "adapter-entered",
+        "settings-loaded",
+        "application-created",
+        "workers-refused",
+    ]
+    assert isinstance(stages[-1]["ns"], int)
 
 
 def test_furnished_adapter_exits_cleanly_on_sigint_after_readiness(tmp_path):
