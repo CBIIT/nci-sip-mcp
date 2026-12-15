@@ -69,28 +69,24 @@ class ResolveEvsReleaseTest(unittest.TestCase):
         self.assertEqual(raised.exception.code, "release_not_available")
 
     def test_the_terminology_version_the_row_names_is_what_requests_are_pinned_to(self):
-        row = dict(MONTHLY, terminologyVersion="ncit_2609d_monthly")
-
-        self.assertEqual(
-            resolve_evs_release(fake_with(row), "ncit", "monthly").pinned_terminology,
-            "ncit_2609d_monthly",
-        )
-        row.pop("terminologyVersion")
-        resolved = resolve_evs_release(fake_with(row), "ncit", "monthly")
-        self.assertEqual(resolved.pinned_terminology, "ncit_26.09d")
-        self.assertEqual(
-            (resolved.terminology, resolved.channel, resolved.version, resolved.date),
-            ("ncit", "monthly", "26.09d", "2026-09-28"),
-        )
-        self.assertEqual(
-            resolved.to_dict(),
-            {
-                "terminology": "ncit",
-                "channel": "monthly",
-                "version": "26.09d",
-                "date": "2026-09-28",
-            },
-        )
+        published = dict(MONTHLY, terminologyVersion="ncit_2609d_monthly")
+        for row, pin in ((published, "ncit_2609d_monthly"), (MONTHLY, "ncit_26.09d")):
+            with self.subTest(pin=pin):
+                resolved = resolve_evs_release(fake_with(row), "ncit", "monthly")
+                self.assertEqual(resolved.pinned_terminology, pin)
+                self.assertEqual(
+                    (resolved.terminology, resolved.channel, resolved.version, resolved.date),
+                    ("ncit", "monthly", "26.09d", "2026-09-28"),
+                )
+                self.assertEqual(
+                    resolved.to_dict(),
+                    {
+                        "terminology": "ncit",
+                        "channel": "monthly",
+                        "version": "26.09d",
+                        "date": "2026-09-28",
+                    },
+                )
 
     def test_zero_and_several_rows_fail_closed_naming_what_was_found_and_the_next_step(self):
         for rows, found in (
