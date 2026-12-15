@@ -155,12 +155,37 @@ class SiteStagingTest(unittest.TestCase):
         self.assertIsNone(identity["release_tag"])
         self.assertTrue(identity["dirty"])
 
-    def test_release_label_requires_clean_tree_and_matching_tag_commit(self):
-        for dirty, target in ((True, "a" * 40), (False, "b" * 40), (False, None)):
-            with self.subTest(dirty=dirty, target=target), self.assertRaises(ValueError):
-                build_identity(
-                    "a" * 40, "0.16.0", dirty=dirty, release_tag="v0.17.0", tag_commit=target
-                )
+    def test_invalid_build_identity_reports_exact_refusals(self):
+        source = "a" * 40
+        defaults = {"source_commit": source, "package_version": "0.16.0", "dirty": False}
+        tagged = {"release_tag": "v0.17.0"}
+        unverified = "Release documentation requires clean source at the verified tag"
+        for case, overrides, reason in (
+            (
+                "malformed source commit",
+                {"source_commit": "<script>"},
+                "Documentation needs its full source commit",
+            ),
+            (
+                "malformed installed version",
+                {"package_version": "<script>"},
+                "Invalid installed package version",
+            ),
+            (
+                "non-Boolean dirty state",
+                {"dirty": 1},
+                "Dirty source state must be explicitly recorded",
+            ),
+            ("commit without a tag", {"tag_commit": source}, "A tag commit requires a release tag"),
+            ("malformed release tag", {"release_tag": "latest"}, "Invalid release tag"),
+            ("dirty release", tagged | {"dirty": True, "tag_commit": source}, unverified),
+            ("mismatched tag commit", tagged | {"tag_commit": "b" * 40}, unverified),
+            ("missing tag commit", tagged, unverified),
+        ):
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError) as raised:
+                    build_identity(**(defaults | overrides))
+                self.assertEqual(str(raised.exception), reason)
 
     def test_verified_tag_is_separate_from_installed_package_version(self):
         identity = build_identity(
@@ -171,11 +196,6 @@ class SiteStagingTest(unittest.TestCase):
         self.assertEqual(identity["package_version"], "0.16.0")
         self.assertEqual(json.loads(json.dumps(identity)), identity)
 
-    def test_untrusted_version_labels_cannot_enter_site_markup(self):
-        for source, version in (("<script>", "0.16.0"), ("a" * 40, "<script>")):
-            with self.subTest(source=source), self.assertRaises(ValueError):
-                build_identity(source, version, dirty=False)
-
     def test_oversized_or_invalid_utf8_page_is_rejected_before_staging(self):
         with patch("scripts.docs_site.MAX_PAGE_BYTES", 8), self.assertRaises(ValueError):
             stage_pages(self.root, self.destination, self.pages)
@@ -183,12 +203,3 @@ class SiteStagingTest(unittest.TestCase):
         with self.assertRaises(UnicodeDecodeError):
             stage_pages(self.root, self.destination, self.pages)
         self.assertFalse(self.destination.exists())
-
-    def test_inconsistent_identity_metadata_is_rejected(self):
-        for options in (
-            {"dirty": 1},
-            {"dirty": False, "tag_commit": "a" * 40},
-            {"dirty": False, "release_tag": "latest"},
-        ):
-            with self.subTest(options=options), self.assertRaises(ValueError):
-                build_identity("a" * 40, "0.16.0", **options)
