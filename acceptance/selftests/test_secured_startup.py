@@ -62,6 +62,35 @@ def test_a_child_exit_is_reported_before_teardown_without_raw_output(compliant, 
     assert evidence["adapter_stages"] == []
 
 
+@pytest.mark.parametrize(
+    ("operation", "stage", "error"),
+    [
+        ("socket.socket", "socket-error", errno.EMFILE),
+        ("socket.socket.getsockname", "socket-address-error", errno.EBADF),
+    ],
+    ids=["socket-allocation", "bound-address"],
+)
+def test_adapter_socket_failures_are_reported_with_stage_and_errno(
+    compliant, monkeypatch, operation, stage, error
+):
+    control = (
+        "import runpy, socket, sys\nfrom pathlib import Path\n"
+        "def refused(*args, **kwargs):\n"
+        f"    raise OSError({error}, 'PRIVATE-STARTUP-CANARY')\n"
+        f"{operation} = refused\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    evidence = _setup_failure(compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER))
+    assert evidence["reason"] == "process-exited"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
+    stages = evidence["adapter_stages"]
+    assert [entry["stage"] for entry in stages] == ["adapter-entered", stage]
+    assert stages[-1]["errno"] == error
+
+
 def test_an_adapter_bind_error_is_reported_with_its_stage_and_errno(compliant, monkeypatch):
     with unreachable_port() as port:
         control = (
