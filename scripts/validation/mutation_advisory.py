@@ -113,6 +113,9 @@ SELFTEST_DESELECTION_REASONS = {
     for name in names
 }
 RUN_SECONDS = 35 * 60  # leave time for setup and evidence upload in the Actions job
+# Experimental ceiling after the matched Ubuntu run hit the cap in stats (#1010).
+# Use the matched dispatch's phase evidence before reconsidering the limit.
+MANUAL_SELFTEST_RUN_SECONDS = 90 * 60
 RESULTS_SECONDS = 30
 PYTEST_INTERNAL_ERROR = 3
 BASELINE_ERRORS = (
@@ -205,7 +208,9 @@ def module_name(file: str) -> str:
     return file.removeprefix("src/").removesuffix(".py").replace("/", ".").removesuffix(".__init__")
 
 
-def run_stock(mutmut: Path, project: Path, env: dict[str, str], log: Path, *args: str) -> int:
+def run_stock(
+    mutmut: Path, project: Path, env: dict[str, str], log: Path, *args: str, timeout: int
+) -> int:
     with (
         log.open("wb") as stream,
         subprocess.Popen(  # noqa: S603 - pinned executable; no shell, fixed arguments and function globs
@@ -218,7 +223,7 @@ def run_stock(mutmut: Path, project: Path, env: dict[str, str], log: Path, *args
         ) as process,
     ):
         try:
-            return process.wait(timeout=RUN_SECONDS if args[0] == "run" else RESULTS_SECONDS)
+            return process.wait(timeout=timeout)
         except KeyboardInterrupt, subprocess.TimeoutExpired:
             stop(process, group=True)
             raise
@@ -321,19 +326,25 @@ def prepare(
     return Workspace(project, mutants, env)
 
 
-def stock_phase(work: Workspace, log: Path, *args: str) -> tuple[int, float | None]:
+def stock_phase(work: Workspace, log: Path, timeout: int, *args: str) -> tuple[int, float | None]:
     mutmut = Path(sys.executable).with_name("mutmut")
     try:
-        return run_stock(mutmut, work.project, work.env, log, *args), None
+        return run_stock(mutmut, work.project, work.env, log, *args, timeout=timeout), None
     except subprocess.TimeoutExpired as error:
         return 1, error.timeout
 
 
-def collect(work: Workspace, evidence: Path, patterns: list[str]) -> Collection:
+def collect(
+    work: Workspace, evidence: Path, patterns: list[str], *, run_seconds: int = RUN_SECONDS
+) -> Collection:
     log, results = evidence / "run.log", evidence / "results.txt"
     try:
-        run_exit, run_timeout = stock_phase(work, log, "run", "--max-children", "2", *patterns)
-        results_exit, results_timeout = stock_phase(work, results, "results", "--all", "true")
+        run_exit, run_timeout = stock_phase(
+            work, log, run_seconds, "run", "--max-children", "2", *patterns
+        )
+        results_exit, results_timeout = stock_phase(
+            work, results, RESULTS_SECONDS, "results", "--all", "true"
+        )
     finally:
         raw_files = retain_raw(work.mirror, evidence)
     timeouts = {
@@ -486,10 +497,17 @@ def main() -> int:
         patterns = mutant_patterns(targets)
         report.update(targets=targets, patterns=patterns, status="NO_SCOPE")
         if patterns:
+            run_seconds = (
+                MANUAL_SELFTEST_RUN_SECONDS
+                if (os.environ.get("GITHUB_EVENT_NAME"), args.domain)
+                == ("workflow_dispatch", "selftest")
+                else RUN_SECONDS
+            )
+            report["stock_run_limit_seconds"] = run_seconds
             with TemporaryDirectory(prefix="mutation-advisory-") as temporary:
                 workspace = prepare(root, head, args.domain, Path(temporary), targets)
                 try:
-                    report.update(collect(workspace, evidence, patterns))
+                    report.update(collect(workspace, evidence, patterns, run_seconds=run_seconds))
                 finally:
                     if args.domain == "selftest":
                         report.update(
