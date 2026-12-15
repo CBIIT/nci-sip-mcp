@@ -288,7 +288,9 @@ asking for a new session or explicit release, without rediscovery. Audit names e
 session-held or freshly resolved selection.
 
 `release.pinned_terminology` supplies content paths and `evs.verify_content` checks full
-concept identity. Compact descendants attribute the requested release without inventing
+concept identity. When selecting a served EVS listing row by channel or by explicit version,
+the selector rejects a supplied pinned segment that does not qualify the requested terminology
+with `release_not_available`. Compact descendants attribute the requested release without inventing
 upstream version fields. `registry_state` preserves caDSR's exact distribution row, identifier
 when supplied and minute-precision local timestamp without inventing a timezone. Lookup
 fallback is limited to `UpstreamUnavailableError` and marked `fallback`; another indexed

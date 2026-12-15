@@ -53,10 +53,10 @@ class ResolveEvsReleaseTest(unittest.TestCase):
             self.assertIn(next_step, str(error))
 
     def test_explicit_served_identity_keeps_its_channel_date_and_pinned_path(self):
-        published = terminology_row() | {"terminologyVersion": "upstream-specific-pin"}
+        published = terminology_row() | {"terminologyVersion": "ncit_upstream-specific-pin"}
         for rows, version, channel, date, pinned in (
             ([WEEKLY, MONTHLY], "26.09c", "weekly", "2026-09-21", "ncit_26.09c"),
-            ([published], "26.06e", "monthly", "2026-06-29", "upstream-specific-pin"),
+            ([published], "26.06e", "monthly", "2026-06-29", "ncit_upstream-specific-pin"),
         ):
             with self.subTest(pinned=pinned):
                 resolved = served_evs_release(rows, "ncit", version, "monthly")
@@ -367,3 +367,10 @@ class ServedReleaseIdentityTest(unittest.TestCase):
         with self.assertRaises(PlatformError) as raised:
             served_evs_release([row], "ncit", "26.06e", "monthly")
         self.assertEqual(raised.exception.code, "release_not_available")
+
+    def test_explicit_release_refuses_a_pin_for_another_terminology(self):
+        row = terminology_row() | {"terminologyVersion": "go_26.06e"}
+        with self.assertRaises(PlatformError) as raised:
+            served_evs_release([row], "ncit", "26.06e", "monthly")
+        self.assertEqual(raised.exception.code, "release_not_available")
+        self.assertEqual(raised.exception.details, {"requested": "ncit", "source": "evs"})
