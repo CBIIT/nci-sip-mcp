@@ -79,6 +79,9 @@ class EvidenceEnvelopeTest(unittest.TestCase):
             ]
             + [("exit_code", value, "exit_code") for value in (False, 0.0, -1, 256, None, 1)]
             + [
+                ("access", "public", "access"),
+                ("kind", "shell", "kind"),
+                ("state", "passed", "state"),
                 ("finished_at", "2026-10-08T09:59:59Z", "finished_at"),
                 ("started_at", "2026-02-30T10:00:00Z", "started_at"),
                 ("finished_at", "2026-10-08T10:01:00", "finished_at"),
@@ -182,35 +185,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(EvidenceError) as failure:
                 validate_envelope(json.dumps(envelope(**{field: "SECRET-CANARY"})).encode(), REPORT)
             self.assertNotIn("SECRET-CANARY", str(failure.exception))
-
-    def test_enum_and_numeric_types_are_closed(self):
-        invalid = (
-            ("schema", True),
-            ("schema", 2),
-            ("access", "public"),
-            ("kind", "shell"),
-            ("state", "passed"),
-            ("exit_code", False),
-            ("exit_code", 0.0),
-            ("exit_code", -1),
-            ("exit_code", 256),
-        )
-        for field, value in invalid:
-            with self.subTest(field=field, value=value), self.assertRaises(EvidenceError):
-                validate_envelope(json.dumps(envelope(**{field: value})).encode(), REPORT)
-
-    def test_identifiers_are_exact_digests_not_paths_or_arbitrary_labels(self):
-        for field in (
-            "run_id",
-            "runner_commit",
-            "catalogue_sha256",
-            "stories_sha256",
-            "expectations_sha256",
-            "selection_sha256",
-            "server_commit",
-        ):
-            with self.subTest(field=field), self.assertRaises(EvidenceError):
-                validate_envelope(json.dumps(envelope(**{field: "SECRET-CANARY"})).encode(), REPORT)
 
     def test_a_distinct_server_commit_does_not_get_replaced_by_runner_identity(self):
         record = envelope(kind="benchmark", server_commit="f" * 40)
