@@ -1,6 +1,7 @@
 """Malformed publication evidence cannot produce attestation identities."""
 
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -18,11 +19,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ImageDigestEvidenceTest(unittest.TestCase):
     def test_module_entry_rejects_bad_tag_before_any_external_command(self):
+        # Let the isolated CLI write to the caller's coverage data without inheriting credentials.
+        coverage_env = {
+            name: os.environ[name]
+            for name in ("COVERAGE_PROCESS_START", "COVERAGE_PROCESS_CONFIG", "COVERAGE_FILE")
+            if name in os.environ
+        }
         with TemporaryDirectory() as directory:
             result = subprocess.run(
                 [sys.executable, "-m", "scripts.image_publish", "--bad-tag"],
                 cwd=directory,
-                env={"PATH": "", "PYTHONPATH": str(ROOT)},
+                env=coverage_env | {"PATH": "", "PYTHONPATH": str(ROOT)},
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -107,7 +114,7 @@ class WorkflowGuardExecutionTest(unittest.TestCase):
             )
             return result.returncode, output.read_text() if output.exists() else "", probe.is_file()
 
-    def test_manual_ci_failure_refuses_and_success_allows(self):
+    def test_manual_release_requires_main_ref_matching_commit_and_green_ci(self):
         self.assertEqual(
             self.execute_guard("", 0, ref="refs/heads/issue/390"),
             (1, "", False),

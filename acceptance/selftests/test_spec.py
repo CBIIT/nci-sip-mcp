@@ -9,7 +9,7 @@ import pytest
 from nci_sip_acceptance import client, environments
 from nci_sip_acceptance.client import (
     ADAPTER_AUTHORITY_VARIABLE,
-    ADAPTER_PORT_VARIABLE,
+    ADAPTER_ENDPOINT_VARIABLE,
     CREDENTIAL_VARIABLES,
     INDEX_CODES_VARIABLE,
 )
@@ -182,7 +182,7 @@ def test_the_specification_names_every_setting_the_suite_gives_a_server_and_when
         *HARNESS_VARIABLES,
         *CREDENTIAL_VARIABLES,
         INDEX_CODES_VARIABLE,
-        ADAPTER_PORT_VARIABLE,
+        ADAPTER_ENDPOINT_VARIABLE,
         ADAPTER_AUTHORITY_VARIABLE,
         *scenarios,
     }

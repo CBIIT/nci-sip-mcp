@@ -26,7 +26,6 @@ NODE = (
     "tests/test_permissions.py::test_public_probes_reveal_only_status_and_reject_an_untrusted_host"
 )
 ADAPTER = SUITE.parents[1] / "scripts" / "permissions_fixture.py"
-MAX_PORT = 65535
 EARLY_EXIT = 17
 UVICORN_STARTUP_FAILURE = 3
 
@@ -45,7 +44,6 @@ def _setup_failure(suite, monkeypatch, *command, transport_error=None):
     diagnostic = re.search(r"^E +Secured fixture startup: (.+)$", output, re.M)
     assert diagnostic, "secured setup did not report structured startup evidence"
     evidence = json.loads(diagnostic[1])
-    assert 1 <= evidence["assigned_port"] <= MAX_PORT
     assert evidence["launch_ns"] <= evidence["failure_ns"]
     return evidence
 
@@ -59,60 +57,168 @@ def test_a_child_exit_is_reported_before_teardown_without_raw_output(compliant, 
     evidence = _setup_failure(compliant, monkeypatch, sys.executable, str(adapter))
     assert evidence["reason"] == "process-exited"
     assert evidence["exit_code"] == EARLY_EXIT
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
     assert evidence["adapter_stages"] == []
+
+
+@pytest.mark.parametrize(
+    ("operation", "stage", "error"),
+    [
+        ("socket.socket", "socket-error", errno.EMFILE),
+        ("socket.socket.getsockname", "socket-address-error", errno.EBADF),
+    ],
+    ids=["socket-allocation", "bound-address"],
+)
+def test_adapter_socket_failures_are_reported_with_stage_and_errno(
+    compliant, monkeypatch, operation, stage, error
+):
+    control = (
+        "import runpy, socket, sys\nfrom pathlib import Path\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "adapter = runpy.run_path(sys.argv[1])\n"
+        "def refused(*args, **kwargs):\n"
+        f"    raise OSError({error}, 'PRIVATE-STARTUP-CANARY')\n"
+        f"{operation} = refused\n"
+        "adapter['main']()\n"
+    )
+    evidence = _setup_failure(compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER))
+    assert evidence["reason"] == "process-exited"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
+    stages = evidence["adapter_stages"]
+    assert stages[0]["stage"] == "adapter-entered"
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
+    assert [entry["stage"] for entry in stages] == ["adapter-entered", stage]
+    assert stages[-1]["errno"] == error
 
 
 def test_an_adapter_bind_error_is_reported_with_its_stage_and_errno(compliant, monkeypatch):
     with unreachable_port() as port:
-        conftest = compliant.path / "tests/conftest.py"
-        with conftest.open("a", encoding="utf-8") as stream:
-            stream.write(
-                "\n@pytest.fixture(autouse=True)\n"
-                "def assign_held_port(request, monkeypatch):\n"
-                f"    monkeypatch.setattr(request.module, '_port', lambda: {port})\n"
-                "    def refuse_probe(*args, **kwargs):\n"
-                "        raise request.module.httpx2.ConnectError('controlled unavailable probe')\n"
-                "    monkeypatch.setattr(request.module.httpx2, 'get', refuse_probe)\n"
-            )
-        evidence = _setup_failure(compliant, monkeypatch, sys.executable, str(ADAPTER))
+        control = (
+            "import runpy, socket, sys\nfrom pathlib import Path\n"
+            "bind = socket.socket.bind\n"
+            "def bind_held_port(listener, address):\n"
+            f"    return bind(listener, ('127.0.0.1', {port}) if address == ('127.0.0.1', 0) "
+            "else address)\n"
+            "socket.socket.bind = bind_held_port\n"
+            "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+            "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+        )
+        evidence = _setup_failure(
+            compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER)
+        )
     assert evidence["reason"] == "process-exited"
-    assert evidence["assigned_port"] == port
+    assert evidence["assigned_port"] is None
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
+    stages = evidence["adapter_stages"]
+    assert [entry["stage"] for entry in stages] == ["adapter-entered", "bind-error"]
+    assert stages[-1]["errno"] == errno.EADDRINUSE
+    stamps = [evidence["launch_ns"], *(entry["ns"] for entry in stages), evidence["failure_ns"]]
+    assert stamps == sorted(stamps)
+
+
+def test_an_adapter_listen_error_is_reported_with_its_stage_and_errno(compliant, monkeypatch):
+    control = (
+        "import errno, runpy, socket, sys\nfrom pathlib import Path\n"
+        "def refused(listener, backlog):\n"
+        "    raise OSError(errno.EACCES, 'PRIVATE-STARTUP-CANARY')\n"
+        "socket.socket.listen = refused\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    evidence = _setup_failure(compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER))
+    assert evidence["reason"] == "process-exited"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
     assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
     stages = evidence["adapter_stages"]
     assert [entry["stage"] for entry in stages] == [
         "adapter-entered",
         "settings-loaded",
         "application-created",
-        "bind-error",
+        "listen-error",
     ]
-    assert stages[-1]["errno"] == errno.EADDRINUSE
-    stamps = [evidence["launch_ns"], *(entry["ns"] for entry in stages), evidence["failure_ns"]]
-    assert stamps == sorted(stamps)
+    assert stages[-1]["errno"] == errno.EACCES
+
+
+def test_an_adapter_publish_error_is_reported_with_its_stage_and_errno(compliant, monkeypatch):
+    control = (
+        "import errno, os, runpy, sys\nfrom pathlib import Path\n"
+        "replace = Path.replace\n"
+        "def refused(path, destination):\n"
+        "    if destination == Path(os.environ['NCI_SIP_TEST_HTTP_ENDPOINT_FILE']):\n"
+        "        raise OSError(errno.ENOSPC, 'PRIVATE-STARTUP-CANARY')\n"
+        "    return replace(path, destination)\n"
+        "Path.replace = refused\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    evidence = _setup_failure(compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER))
+    assert evidence["reason"] == "process-exited"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
+    stages = evidence["adapter_stages"]
+    assert [entry["stage"] for entry in stages] == [
+        "adapter-entered",
+        "settings-loaded",
+        "application-created",
+        "listening",
+        "publish-error",
+    ]
+    assert stages[-1]["errno"] == errno.ENOSPC
+
+
+def test_failed_lifespan_exits_without_publishing_a_port(compliant, monkeypatch):
+    witness = compliant.path / "lifespan-saw-publication"
+    control = (
+        "import os, runpy, sys\nfrom contextlib import asynccontextmanager\n"
+        "from pathlib import Path\nfrom starlette.applications import Starlette\n"
+        "from nci_sip_mcp import transport\n"
+        "@asynccontextmanager\n"
+        "async def fail_startup(app):\n"
+        "    endpoint = Path(os.environ['NCI_SIP_TEST_HTTP_ENDPOINT_FILE'])\n"
+        "    Path(sys.argv[2]).write_text(str(endpoint.exists()))\n"
+        "    raise RuntimeError('PRIVATE-STARTUP-CANARY')\n"
+        "    yield\n"
+        "transport.create_http_app = lambda settings: Starlette(lifespan=fail_startup)\n"
+        "sys.path.insert(0, str(Path(sys.argv[1]).parent))\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    evidence = _setup_failure(
+        compliant, monkeypatch, sys.executable, "-c", control, str(ADAPTER), str(witness)
+    )
+    assert witness.read_text() == "False"
+    assert evidence["reason"] == "process-exited"
+    assert evidence["assigned_port"] is None
+    assert evidence["first_probe"] is evidence["last_probe"] is None
+    assert evidence["exit_code"] == UVICORN_STARTUP_FAILURE
+
+
+def _publishing_adapter(suite, port):
+    adapter = suite.path / "waits_for_teardown.py"
+    adapter.write_text(
+        "import os\nfrom pathlib import Path\nfrom tempfile import NamedTemporaryFile\n"
+        "from threading import Event\n"
+        "endpoint = Path(os.environ['NCI_SIP_TEST_HTTP_ENDPOINT_FILE'])\n"
+        "with NamedTemporaryFile(mode='w', dir=endpoint.parent, delete=False) as stream:\n"
+        f"    stream.write({str(port)!r})\n"
+        "    temporary = Path(stream.name)\n"
+        "temporary.replace(endpoint)\n"
+        "Event().wait()\n",
+        encoding="utf-8",
+    )
+    return adapter
 
 
 def test_a_stalled_health_response_keeps_the_transport_exception(compliant, monkeypatch):
-    # The test owns a listening socket but never sends a response. The copied suite has
-    # budget for one real probe, then its controlled clock reaches the startup deadline.
-    adapter = compliant.path / "waits_for_teardown.py"
-    adapter.write_text("from threading import Event\nEvent().wait()\n", encoding="utf-8")
+    # The test owns a listening socket but never sends a response.
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         port = listener.getsockname()[1]
-        conftest = compliant.path / "tests/conftest.py"
-        with conftest.open("a", encoding="utf-8") as stream:
-            stream.write(
-                "\nfrom types import SimpleNamespace\n"
-                "\n@pytest.fixture(autouse=True)\n"
-                "def observe_one_health_probe(request, monkeypatch):\n"
-                "    module = request.module\n"
-                "    clock = iter((0, 1, 16))\n"
-                f"    monkeypatch.setattr(module, '_port', lambda: {port})\n"
-                "    monkeypatch.setattr(module, 'time', SimpleNamespace(\n"
-                "        time=module.time.time, monotonic_ns=module.time.monotonic_ns,\n"
-                "        monotonic=lambda: next(clock), sleep=lambda _: None,\n"
-                "    ))\n"
-            )
+        adapter = _publishing_adapter(compliant, port)
         evidence = _setup_failure(
             compliant, monkeypatch, sys.executable, str(adapter), transport_error="ReadTimeout"
         )
@@ -133,7 +239,7 @@ def test_health_read_timeout_does_not_retry_a_recovering_endpoint(compliant, mon
             requests.append(self.path)
             if self.path == "/health" and not stalled.is_set():
                 stalled.set()
-                release.wait(15)
+                release.wait()
                 return
             status = 421 if self.headers["Host"] == "untrusted.example" else 200
             self.send_response(status)
@@ -142,16 +248,8 @@ def test_health_read_timeout_does_not_retry_a_recovering_endpoint(compliant, mon
             state = "ready" if self.path == "/ready" else "ok"
             self.wfile.write(json.dumps({"status": state}).encode())
 
-    adapter = compliant.path / "waits_for_teardown.py"
-    adapter.write_text("from threading import Event\nEvent().wait()\n", encoding="utf-8")
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        conftest = compliant.path / "tests/conftest.py"
-        with conftest.open("a", encoding="utf-8") as stream:
-            stream.write(
-                "\n@pytest.fixture(autouse=True)\n"
-                "def assign_listening_port(request, monkeypatch):\n"
-                f"    monkeypatch.setattr(request.module, '_port', lambda: {server.server_port})\n"
-            )
+        adapter = _publishing_adapter(compliant, server.server_port)
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -166,25 +264,20 @@ def test_health_read_timeout_does_not_retry_a_recovering_endpoint(compliant, mon
             thread.join()
 
 
-# Settings retain the real adapter port contract; only the child test's actual bind uses port 0.
-# The real server reports that bind via a pipe before the parent sends a signal.
+# Signal only after the actual server starts accepting on the published socket.
 ADAPTER_CONTROL = """
-import runpy, sys
+import os, runpy, sys
 from pathlib import Path
 import uvicorn
 
-original_config = uvicorn.Config.__init__
-original_notice = uvicorn.Server._log_started_message
+original_startup = uvicorn.Server.startup
 
-def config(self, *args, **kwargs):
-    return original_config(self, *args, **(kwargs | {'port': 0}))
+async def startup(self, sockets=None):
+    await original_startup(self, sockets)
+    if self.started:
+        print(Path(os.environ['NCI_SIP_TEST_HTTP_ENDPOINT_FILE']).read_text(), flush=True)
 
-def notice(self, listeners):
-    original_notice(self, listeners)
-    print(listeners[0].getsockname()[1], flush=True)
-
-uvicorn.Config.__init__ = config
-uvicorn.Server._log_started_message = notice
+uvicorn.Server.startup = startup
 sys.path.insert(0, str(Path(sys.argv[1]).parent))
 runpy.run_path(sys.argv[1], run_name='__main__')
 """
@@ -192,7 +285,8 @@ runpy.run_path(sys.argv[1], run_name='__main__')
 
 def _adapter_outcome(tmp_path, workers):
     environment = server_environment("fixture", tmp_path / "data", "http://127.0.0.1:9")
-    environment.update(WEB_CONCURRENCY=workers, NCI_SIP_TEST_HTTP_PORT="8081")
+    endpoint = tmp_path / "endpoint"
+    environment.update(WEB_CONCURRENCY=workers, NCI_SIP_TEST_HTTP_ENDPOINT_FILE=str(endpoint))
     authority = tmp_path / "authority.json"
     authority.write_text('{"tokens": {}, "policies": {}}', encoding="utf-8")
     environment["NCI_SIP_TEST_AUTHORITY_FILE"] = os.fspath(authority)
@@ -222,6 +316,7 @@ def _adapter_outcome(tmp_path, workers):
 def test_furnished_adapter_refuses_multiple_workers_without_listening(tmp_path):
     health, status, stderr = _adapter_outcome(tmp_path, "2")
     assert (health, status) == (None, UVICORN_STARTUP_FAILURE), stderr
+    assert not (tmp_path / "endpoint").exists()
 
 
 def test_furnished_adapter_exits_cleanly_on_sigint_after_readiness(tmp_path):
