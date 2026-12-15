@@ -2,7 +2,6 @@ import io
 import json
 import sqlite3
 import sys
-import unittest
 from contextlib import closing, redirect_stdout
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -65,8 +64,17 @@ class FullBuildTest(ServerFixture):
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
         self.assertEqual(len(urls), 2)
         self.assertTrue(all("/ncit_26.06e/search?" in url for url in urls))
-        self.assertIn("pageSize=1000&fromRecord=1000", urls[1])
-        self.assertIn("include=summary%2Cdefinitions%2Csynonyms%2Cproperties", urls[0])
+        self.assertEqual(
+            [parse_qs(urlsplit(url).query) for url in urls],
+            [
+                {
+                    "include": ["summary,definitions,synonyms,properties"],
+                    "pageSize": ["1000"],
+                    "fromRecord": [offset],
+                }
+                for offset in ("0", "1000")
+            ],
+        )
         progress = records(stream, "index_download_progress")
         self.assertEqual([(row["pages"], row["concepts"]) for row in progress], [(2, 1001)])
         self.assertEqual(built.build_kind, "production")
@@ -102,6 +110,7 @@ class FullBuildTest(ServerFixture):
         ]
         pages.extend(
             [
+                {"total": 0, "concepts": []},
                 {"total": 1},
                 {"total": 1, "concepts": [None]},
                 {"total": 2, "concepts": [concept("C1")]},
@@ -556,25 +565,3 @@ class FullBuildInputValidationTest(ServerFixture):
             ):
                 full_build(self.context, release())
         self.assertEqual(self.local_index.list_builds(), [])
-
-
-class FullBuildRequestTest(unittest.TestCase):
-    def setUp(self):
-        self.client = EVSClient(
-            "https://evs.invalid", max_attempts=1, user_agent=product_user_agent()
-        )
-        self.release = release()
-
-    def reply(self, value):
-        return patch(
-            "nci_sip_mcp.http_client._open", return_value=FakeResponse(json.dumps(value).encode())
-        )
-
-    def test_full_build_requests_all_indexed_fields_and_rejects_zero_total(self):
-        with self.reply({"total": 1, "concepts": [concept("C1")]}) as opened:
-            total, rows = self.client.get_index_page(self.release, 0)
-        self.assertEqual((total, rows[0]["code"]), (1, "C1"))
-        params = parse_qs(urlsplit(opened.call_args.args[0].full_url).query)
-        self.assertEqual(params["include"], ["summary,definitions,synonyms,properties"])
-        with self.reply({"total": 0, "concepts": []}), self.assertRaises(EVSResponseError):
-            self.client.get_index_page(self.release, 0)
