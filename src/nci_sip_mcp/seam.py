@@ -594,6 +594,9 @@ def gdc_maps(
     require("resolve_stored_value")
     mapset = context.evs.get_gdc_mapset(selected)
     source = {"mapset": mapset["code"], "version": mapset["version"]}
+    attribution = attribution_of(mapset, "evs")
+    require("resolve_stored_value")
+    rows = context.evs.get_gdc_maps(code, selected)
     provenance = live_provenance(
         release_ref("ncit", selected.version, selected.date),
         "evs_rest",
@@ -604,10 +607,8 @@ def gdc_maps(
                 "record": mapset,
             }
         },
-        attribution=attribution_of(mapset, "evs"),
+        attribution=attribution,
     )
-    require("resolve_stored_value")
-    rows = context.evs.get_gdc_maps(code, selected)
     return (
         [
             row

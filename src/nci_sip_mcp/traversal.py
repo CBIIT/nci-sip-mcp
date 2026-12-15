@@ -129,31 +129,32 @@ def select_edge_types(
 
 
 @dataclass(frozen=True, slots=True)
+class _ReadOrigin:
+    source_uri: str
+    retrieved_at: str
+
+
+@dataclass(frozen=True, slots=True)
 class _ConceptRead:
     payload: dict[str, Any]
-    source_uri: str
+    origin: _ReadOrigin
 
 
-type _Relation = tuple[str, str, dict[str, Any], str]
+type _Relation = tuple[str, str, dict[str, Any], _ReadOrigin]
 
 
 def _fetch_batch(
     client: EVSClient, batch: list[str], release: ReleaseContext, include: str
-) -> Iterator[tuple[list[dict[str, Any]], list[str], list[str], str]]:
+) -> Iterator[tuple[dict[str, _ConceptRead], list[str], list[str]]]:
     """Fetch one batch, halving it while the response is too large.
 
-    Each chunk names its concepts, oversized codes, requested codes and include flag.
+    Each chunk names its concepts and their producing reads, oversized codes and requested codes.
     Oversized concepts come back with their minimal payload only. Yielding each
     successful half preserves it if a later request exhausts the budget.
     """
 
     try:
-        yield (
-            client.get_concepts_by_codes(batch, release=release, include=include),
-            [],
-            batch,
-            include,
-        )
+        yield _read_batch(client, batch, release, include), [], batch
         return
     except UpstreamTooLargeError as exc:
         emit(
@@ -165,9 +166,8 @@ def _fetch_batch(
         )
         if len(batch) == 1:
             # Relations are already lost even if the minimal fallback cannot be sent.
-            yield [], list(batch), [], include
-            minimal = client.get_concepts_by_codes(batch, release=release, include="minimal")
-            yield minimal, [], batch, "minimal"
+            yield {}, list(batch), []
+            yield _read_batch(client, batch, release, "minimal"), [], batch
             return
     middle = len(batch) // 2
     yield from _fetch_batch(client, batch[:middle], release, include)
@@ -189,13 +189,7 @@ def _fetch_concepts(
 
     try:
         for batch in batched(codes, batch_size, strict=False):
-            for concepts, too_large, requested, actual_include in _fetch_batch(
-                client, list(batch), release, include
-            ):
-                uri = client.uri(
-                    *concept_batch_target(release.pinned_terminology, requested, actual_include)
-                )
-                found = _by_code(concepts, uri)
+            for found, too_large, requested in _fetch_batch(client, list(batch), release, include):
                 if not found.keys() <= set(requested):
                     raise EVSResponseError("EVS returned a graph concept that was not requested")
                 yield found, [code for code in requested if code not in found], too_large
@@ -234,8 +228,14 @@ def _slim(raw: dict[str, Any]) -> dict[str, Any]:
     return slim
 
 
-def _by_code(concepts: list[dict[str, Any]], uri: str) -> dict[str, _ConceptRead]:
-    return {str(raw.get("code") or ""): _ConceptRead(_slim(raw), uri) for raw in concepts}
+def _read_batch(
+    client: EVSClient, batch: list[str], release: ReleaseContext, include: str
+) -> dict[str, _ConceptRead]:
+    concepts = client.get_concepts_by_codes(batch, release=release, include=include)
+    retrieved_at = utc_now_iso()
+    uri = client.uri(*concept_batch_target(release.pinned_terminology, batch, include))
+    origin = _ReadOrigin(source_uri=uri, retrieved_at=retrieved_at)
+    return {str(raw.get("code") or ""): _ConceptRead(_slim(raw), origin) for raw in concepts}
 
 
 def _rotate(groups: Iterable[list[_Relation]]) -> list[_Relation]:
@@ -345,7 +345,6 @@ class _Walk:
     exclusions: frozenset[str]
     include_negative: bool = True
     expandable: set[str] = field(default_factory=set)
-    retrieved_at: str = field(default_factory=utc_now_iso)
     correlation_id: str = field(default_factory=call_correlation_id)
     nodes: dict[str, TraversalNode] = field(default_factory=dict)
     concepts: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -379,12 +378,12 @@ class _Walk:
     def _provenance(
         self,
         depth: int,
-        uri: str,
+        origin: _ReadOrigin,
         edge_type: str | None = None,
         item: dict[str, Any] | None = None,
         upstream: dict[str, Any] | None = None,
     ) -> TraversalProvenance:
-        """The provenance of an item at `depth`, read from `uri`; `edge_type` and `item` name
+        """The provenance of an item at `depth` from its producing read; `edge_type` and `item` name
         the relation that brought it in, and the concept asked about has none."""
 
         item = item or {}
@@ -393,9 +392,9 @@ class _Walk:
             release=release_ref(self.release.terminology, self.release.version, self.release.date),
             source="evs_rest",
             served_by="live",
-            retrieved_at=self.retrieved_at,
+            retrieved_at=origin.retrieved_at,
             correlation_id=self.correlation_id,
-            source_uri=uri,
+            source_uri=origin.source_uri,
             upstream=upstream,
             attribution=attribution_of(item, "evs"),
             depth=depth,
@@ -599,7 +598,9 @@ class _Walk:
     def _check_depth(self, concepts: dict[str, _ConceptRead], kinds: list[str]) -> None:
         """Note each kind that has an unseen target one level beyond the last frontier."""
 
-        for _source, kind, item, _uri in self._payload_relations(list(concepts), concepts, kinds):
+        for _source, kind, item, _origin in self._payload_relations(
+            list(concepts), concepts, kinds
+        ):
             check_deadline()
             target = _target_code(kind, item, terminology=self.release.terminology)
             if (
@@ -625,7 +626,7 @@ class _Walk:
             raw = read.payload
             # A start code was read in full, so EVS said where it comes from; a node reached
             # through a relation list was named there and nothing more.
-            provenance = self._provenance(0, read.source_uri, upstream=upstream_origin(raw))
+            provenance = self._provenance(0, read.origin, upstream=upstream_origin(raw))
             self.nodes[code] = self._node(code, str(raw.get("name") or ""), provenance)
         if self.budget.depth > 0 and "descendant" in self.edge_types:
             self._read_descendants(list(self.nodes))
@@ -650,13 +651,15 @@ class _Walk:
             except RequestBudgetError:
                 self._mark_unread(["descendant"], "requests")
                 break
+            retrieved_at = utc_now_iso()
             uri = self.client.uri(
                 *descendants_target(self.release.pinned_terminology, code, self.budget.depth)
             )
+            origin = _ReadOrigin(source_uri=uri, retrieved_at=retrieved_at)
             for item in items:
                 check_deadline()
                 level = _level(item, self.budget.depth)
-                self.descendants.setdefault(level, []).append((code, "descendant", item, uri))
+                self.descendants.setdefault(level, []).append((code, "descendant", item, origin))
 
     def _found(
         self, frontier: list[str], concepts: dict[str, _ConceptRead], depth: int
@@ -676,7 +679,7 @@ class _Walk:
         frontier: list[str], concepts: dict[str, _ConceptRead], kinds: list[str]
     ) -> list[_Relation]:
         return [
-            (code, edge_type, item, read.source_uri)
+            (code, edge_type, item, read.origin)
             for code in frontier
             if (read := concepts.get(code)) is not None
             for edge_type in kinds
@@ -769,9 +772,9 @@ class _Walk:
         """Emit frontier edges and return newly eligible expansion targets."""
 
         reached: list[str] = []
-        for code, edge_type, item, uri in self._found(frontier, concepts, depth):
+        for code, edge_type, item, origin in self._found(frontier, concepts, depth):
             check_deadline()
-            provenance = self._provenance(depth + 1, uri, edge_type, item)
+            provenance = self._provenance(depth + 1, origin, edge_type, item)
             edge = _edge(
                 code,
                 self.nodes[code].preferred_name,

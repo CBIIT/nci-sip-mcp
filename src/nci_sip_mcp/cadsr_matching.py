@@ -260,16 +260,23 @@ def match_entities(
 ) -> tuple[list[list[dict[str, Any]]], dict[str, Any]]:
     """Read validated entities under the caller's registry state, retaining each group."""
     require("match_data_elements")
-    provenance = records._provenance(context, release, CDE_MATCH)
     groups = []
-    responses: dict[str, dict[str, Any]] = {}
+    responses: dict[str, list[dict[str, Any]]] = {}
+    envelope = None
     for entity in inputs:
         key = json.dumps(entity, sort_keys=True)
         if key not in responses:
             require("match_data_elements")
-            responses[key] = _timed(context.cadsr.match_data_element, entity, headers)
-        groups.append(_cde_matches(responses[key], entity["entity"], size, provenance))
-    return groups, provenance
+            response = _timed(context.cadsr.match_data_element, entity, headers)
+            provenance = records._provenance(context, release, CDE_MATCH)
+            if envelope is None:
+                envelope = provenance
+            responses[key] = _cde_matches(response, entity["entity"], size, provenance)
+        groups.append(responses[key])
+    if envelope is None:
+        # An authorized empty batch has no producing response; retain its call envelope.
+        envelope = records._provenance(context, release, CDE_MATCH)
+    return groups, envelope
 
 
 def _vm_headers(strictness: str, scope: list[str] | None) -> dict[str, str]:
@@ -402,8 +409,8 @@ def match_values(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Read validated values using the same state as the surrounding workflow."""
     require("match_value_meanings")
-    provenance = records._provenance(context, release, VM_MATCH)
     response = _timed(
         context.cadsr.match_value_meanings, [{"name": value} for value in inputs], headers
     )
+    provenance = records._provenance(context, release, VM_MATCH)
     return _vm_matches(response, inputs, provenance), provenance
