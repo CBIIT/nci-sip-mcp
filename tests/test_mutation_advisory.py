@@ -692,6 +692,13 @@ class AdvisoryCommandTest(unittest.TestCase):
                 )
 
     def test_unit_advisory_deselects_only_the_typing_ratchet_and_reports_collection(self):
+        # A replay can prepend the snapshot's validation directory before PYTHONPATH.
+        self.write(
+            "pyproject.toml", '[tool.pytest.ini_options]\npythonpath = ["snapshot-plugins"]\n'
+        )
+        self.write(
+            "snapshot-plugins/mutation_advisory.py", '"""Older runner with no unit plugin."""\n'
+        )
         self.write("src/core_demo.py", "def value():\n    return True\n")
         base = self.commit()
         self.write("src/core_demo.py", "def value():\n    return False\n")
