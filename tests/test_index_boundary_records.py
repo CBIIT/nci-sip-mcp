@@ -1,6 +1,7 @@
 """Caller-visible records crossing the read and local-operator boundaries."""
 
 import logging
+from dataclasses import replace
 from unittest.mock import patch
 
 from fakes import captured, concept, records, release
@@ -61,30 +62,34 @@ class IndexBoundaryRecordsTest(ServerFixture):
             ],
         )
 
-    def assert_cached_date(self):
+    def assert_cached_date(self, version, date):
         self.evs.errors["get_concept"] = UpstreamUnavailableError("offline")
         lookup = invoke(self.context, "lookup", code="C3262")
         search = invoke(self.context, "search", query="Neoplasm", mode="bm25")
-        expected = {"terminology": "ncit", "identifier": "26.06e", "date": "2026-06-29"}
-        self.assertEqual(lookup["provenance"]["release"], expected)
-        self.assertEqual(search["hits"][0]["concept"]["provenance"]["release"], expected)
-
-    def test_sample_cached_lookup_and_search_keep_recorded_release_date(self):
-        invoke(self.context, "index_codes", ["C3262"])
-        self.assert_cached_date()
+        expected = {"terminology": "ncit", "identifier": version, "date": date}
+        for reader, result in (("lookup", lookup), ("search", search["hits"][0]["concept"])):
+            with self.subTest(reader=reader):
+                self.assertEqual(result["provenance"]["release"], expected)
 
     def test_full_build_cached_lookup_and_search_keep_recorded_release_date(self):
-        row = concept("C3262", "Neoplasm")
+        invoke(self.context, "index_codes", ["C3262"])
+        with self.subTest(build="sample"):
+            self.assert_cached_date("26.06e", "2026-06-29")
+
+        # A distinct release exposes reads that accidentally keep using the sample.
+        self.evs.release = release("26.07d", "2026-07-27")
+        row = concept("C3262", "Neoplasm", version="26.07d")
         with patch.object(self.evs, "get_index_page", return_value=(1, [row]), create=True):
-            built = full_build(self.context, release())
+            built = full_build(self.context, self.evs.release)
         evaluate_build(
             self.local_index,
             self.context.embedding_provider,
-            fixture_calibration("C3262", "Neoplasm"),
+            replace(fixture_calibration("C3262", "Neoplasm"), release="26.07d"),
             built.build_id,
         )
         invoke(self.context, "index_activate", build_id=built.build_id)
-        self.assert_cached_date()
+        with self.subTest(build="full"):
+            self.assert_cached_date("26.07d", "2026-07-27")
 
     def test_embedding_progress_counts_every_sixteenth_batch_including_partial(self):
         for count, reported in ((960, []), (1023, [1023]), (1025, [1024])):
