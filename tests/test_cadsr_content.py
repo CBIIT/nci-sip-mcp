@@ -86,23 +86,6 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertIn("use a publicId from: 123, 456", error["message"])
         self.assertEqual(len(server.seen), 1)
 
-    def test_live_shaped_search_error_gives_fixed_actionable_guidance(self):
-        server = self.serve(reply({"apiResponse": {"type": "E", "message": "untrusted wording"}}))
-        result = self.call(server, "search_data_elements", query="patient")
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertEqual(result["error"]["details"]["surface"], "cadsr")
-        message = result["error"]["message"]
-        self.assertIn("webMethods error envelope", message)
-        self.assertIn("OP-C03", message)
-        self.assertIn("get_data_element", message)
-        self.assertTrue(
-            message.endswith(
-                "if this persists, the cause is likely that, and get_data_element by "
-                "publicId or questionText is available."
-            )
-        )
-        self.assertEqual(len(server.seen), 1)
-
     def test_unsupported_filters_never_reach_upstream(self):
         server = self.serve()
         result = self.call(
@@ -113,22 +96,46 @@ class CaDSRContentTest(CaDSRFixture):
 
     def test_search_failures_keep_their_diagnostic_and_only_the_masked_answer_gets_the_hint(self):
         row = {"identifier": "known", "generatedAt": "2026-07-01T22:19"}
-        for response, arguments, diagnostic in (
-            (Reply(401), {}, "credentials"),
-            (reply({"DataElements": [element()], "numRecords": 0}), {}, "malformed search count"),
+        for response, arguments, diagnostic, masked in (
+            (
+                reply({"apiResponse": {"type": "E", "message": "untrusted wording"}}),
+                {},
+                "webMethods error envelope",
+                True,
+            ),
+            (Reply(401), {}, "credentials", False),
+            (
+                reply({"DataElements": [element()], "numRecords": 0}),
+                {},
+                "malformed search count",
+                False,
+            ),
             (
                 reply({"registryReleases": [row, row]}),
                 {"registryRelease": "known"},
                 "more than once",
+                False,
             ),
         ):
             with self.subTest(diagnostic=diagnostic):
                 server = self.serve(response)
                 result = self.call(server, "search_data_elements", query="patient", **arguments)
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertIn(diagnostic, result["error"]["message"])
-                self.assertNotIn("OP-C03", result["error"]["message"])
-                self.assertNotIn("get_data_element", result["error"]["message"])
+                error = result["error"]
+                message = error["message"]
+                self.assertEqual(error["code"], "upstream_unavailable")
+                self.assertIn(diagnostic, message)
+                if masked:
+                    self.assertEqual(error["details"]["surface"], "cadsr")
+                    self.assertIn("OP-C03", message)
+                    self.assertTrue(
+                        message.endswith(
+                            "if this persists, the cause is likely that, and get_data_element by "
+                            "publicId or questionText is available."
+                        )
+                    )
+                else:
+                    self.assertNotIn("OP-C03", message)
+                    self.assertNotIn("get_data_element", message)
                 self.assertEqual(len(server.seen), 1)
 
     def test_question_search_and_contexts_require_the_verified_pin_echo(self):
@@ -809,19 +816,6 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
         self.assertIn("C-1", refusals["get_form"])
         self.assertIn("Omit registryRelease", refusals["get_form"])
 
-    def test_search_page_size_caps_at_one_hundred(self):
-        rows = [element(str(i + 1)) for i in range(102)]
-        for limit in (100, 101):
-            with self.subTest(limit=limit):
-                result = self.call(
-                    self.serve(reply({"DataElements": rows})),
-                    "search_data_elements",
-                    query="Q",
-                    limit=limit,
-                )
-                self.assertEqual(len(result["results"]), 100)
-                self.assertIn("nextCursor", result)
-
     def test_search_cap_boundaries_counts_and_final_page(self):
         for length, count, capped in ((999, 999, False), (1000, 2500, True), (1001, 2500, True)):
             with self.subTest(length=length):
@@ -832,8 +826,10 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                     server,
                     "search_data_elements",
                     query="Q",
-                    limit=100,
+                    limit=101,
                 )
+                self.assertEqual(len(result["results"]), 100)
+                self.assertIn("nextCursor", result)
                 for _ in range(9):
                     result = self.call(
                         server,
