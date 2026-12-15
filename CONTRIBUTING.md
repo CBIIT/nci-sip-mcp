@@ -100,6 +100,12 @@ interruption reasons and omits unexamined fields.
 Runner failures can also carry incomplete evidence. The report lists any mutant keys with pytest
 internal errors and any stock command timeouts by phase and limit. After a run timeout it still
 attempts to export results, counts only complete stock output rows, and retains the raw files.
+When both stock commands succeed and the export is not cut off, the report lists `zero_key_patterns`
+if every selected source file has a usable stock `.meta` inventory and no selected result key is
+absent from that inventory.
+A listed pattern matches no generated keys in the inventory or the export. It does not by itself
+make the observation `INCOMPLETE`. Missing or untrustworthy inventory, or a generated selected key
+without a matching `killed` or `survived` verdict, still leaves the evidence incomplete.
 Stock results are not attribution of completed behavioral assertions: for example, subprocess
 coverage may be missing, and setup and runner failures require inspection. Record genuinely new
 findings or incomplete runs in the owning issue with the run, source revision, exact diff and

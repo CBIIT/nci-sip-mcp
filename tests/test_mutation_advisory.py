@@ -26,6 +26,7 @@ from scripts.validation.mutation_source import git as run_git
 from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+EMPTY_STOCK_META = '{"exit_code_by_key": {}, "source_span_by_key": {}}'
 
 STATS_CHILD_FIXTURE = """\
 import os
@@ -191,22 +192,21 @@ class AdvisoryWorkflowTest(unittest.TestCase):
 
 class AdvisoryObservationTest(unittest.TestCase):
     def test_tool_failures_and_incomplete_evidence_keep_distinct_statuses(self):
-        for run, results, log, rows, expected in (
-            (1, 0, "Failed to run clean test", "", "BASELINE_FAILED"),
-            (1, 1, "failed to collect stats. runner returned 1", "", "BASELINE_FAILED"),
-            (1, 0, "the selected tests do not cover any code", "", "INCOMPLETE"),
-            (1, 0, "Filtered for specific mutants, but nothing matches", "", "INCOMPLETE"),
-            (1, 0, "traceback", "", "RUNNER_FAILED"),
-            (0, 1, "", "record could not be read", "RUNNER_FAILED"),
-            (0, 0, "", "", "INCOMPLETE"),
-            (0, 0, "", "    demo.x_other__mutmut_1: killed", "INCOMPLETE"),
-            (0, 0, "", "    demo.x_value__mutmut_1: timeout", "INCOMPLETE"),
-            (0, 0, "", "    demo.x_value__mutmut_1: not checked", "INCOMPLETE"),
-            (0, 0, "", "    demo.x_value__mutmut_1: survived", "COMPLETE"),
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        run_log = Path(directory.name) / "run.log"
+        for run, results, log, expected in (
+            (1, 0, "Failed to run clean test", "BASELINE_FAILED"),
+            (1, 1, "failed to collect stats. runner returned 1", "BASELINE_FAILED"),
+            (1, 0, "the selected tests do not cover any code", "INCOMPLETE"),
+            (1, 0, "Filtered for specific mutants, but nothing matches", "INCOMPLETE"),
+            (1, 0, "traceback", "RUNNER_FAILED"),
+            (0, 1, "", "RUNNER_FAILED"),
         ):
-            with self.subTest(expected=expected, log=log, rows=rows):
+            with self.subTest(expected=expected, log=log):
+                run_log.write_text(log)
                 self.assertEqual(
-                    observation(run, results, log, rows, ["demo.x_value__mutmut_*"]), expected
+                    observation(run, results, run_log, incomplete=True, timed_out=False), expected
                 )
 
     def test_deletion_inside_a_surviving_method_retains_its_owner(self):
@@ -230,7 +230,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
     def test_no_tests_does_not_hide_a_pytest_internal_error(self):
         error_key = "demo.x_value__mutmut_1"
         no_tests_key = "demo.x_value__mutmut_2"
-        meta = {"exit_code_by_key": {error_key: 3, no_tests_key: 33}}
+        meta = {"exit_code_by_key": {error_key: 3, no_tests_key: 33}, "source_span_by_key": {}}
         (self.work.mirror / "src/demo.py.meta").write_text(json.dumps(meta))
 
         def stock(_mutmut, _project, _env, log, command, *_args, **_kwargs):
@@ -242,7 +242,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
             return 0
 
         with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
-            report = collect(self.work, self.evidence, self.patterns)
+            report = collect(self.work, self.evidence, self.patterns, sources=["src/demo.py"])
         self.assertEqual(
             report,
             {
@@ -251,11 +251,15 @@ class AdvisoryCollectionTest(unittest.TestCase):
                 "pytest_internal_errors": [error_key],
                 "timeouts": {},
                 "stock_counts": {"killed": 1, "no tests": 1},
+                "zero_key_patterns": [],
             },
         )
 
     def test_timeout_preserves_reports_without_counting_a_truncated_result(self):
-        meta = {"exit_code_by_key": {"demo.x_value__mutmut_1": 0, "demo.x_value__mutmut_2": 1}}
+        meta = {
+            "exit_code_by_key": {"demo.x_value__mutmut_1": 0, "demo.x_value__mutmut_2": 1},
+            "source_span_by_key": {},
+        }
         meta_text = json.dumps(meta)
         (self.work.mirror / "src/demo.py.meta").write_text(meta_text)
         partial = "    demo.x_value__mutmut_1: survived\n"
@@ -288,7 +292,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
                     return 0
 
                 with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
-                    report = collect(self.work, evidence, self.patterns)
+                    report = collect(self.work, evidence, self.patterns, sources=["src/demo.py"])
                 self.assertEqual(
                     report,
                     {
@@ -315,7 +319,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
             return 1
 
         with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
-            collect(self.work, self.evidence, self.patterns)
+            collect(self.work, self.evidence, self.patterns, sources=["src/demo.py"])
         self.assertEqual((self.evidence / "raw/src/demo.py.meta").read_bytes(), partial)
 
 
@@ -383,6 +387,100 @@ class AdvisoryCommandTest(unittest.TestCase):
         ):
             exit_code = main()
         return exit_code, stdout.getvalue(), step_summary
+
+    def accounting_scope(self):
+        for module in ("demo", "extra"):
+            self.write(f"src/{module}.py", "def value():\n    return True\n")
+        base = self.commit()
+        for module in ("demo", "extra"):
+            self.write(f"src/{module}.py", "def value():\n    return False\n")
+        return base, self.commit()
+
+    def accounting_report(self, base, head, evidence, rows, extra_meta):
+        keys = {"demo.x_value__mutmut_1": 0, "demo.x_value__mutmut_2": 1}
+        demo_meta = json.dumps(
+            {
+                "exit_code_by_key": keys,
+                "source_span_by_key": {key: [2, 11, 2, 16] for key in keys},
+            }
+        )
+
+        def stock(_mutmut, project, _env, log, command, *_args, **_kwargs):
+            if command == "run":
+                config = tomllib.loads((project / "pyproject.toml").read_text())
+                source = project / config["tool"]["mutmut"]["mutants_dir"] / "src"
+                (source / "demo.py.meta").write_text(demo_meta)
+                if extra_meta is not None:
+                    (source / "extra.py.meta").write_text(extra_meta)
+            log.write_text(rows if command == "results" else "")
+            return 0
+
+        with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+            exit_code, stdout, _ = self.invoke_with_fixture(base, head, evidence)
+        self.assertEqual(exit_code, 0, stdout)
+        return json.loads((evidence / "summary.json").read_text()), stdout
+
+    def test_complete_report_distinguishes_a_verified_zero_key_pattern(self):
+        base, head = self.accounting_scope()
+        report, stdout = self.accounting_report(
+            base,
+            head,
+            self.root / "complete",
+            "    demo.x_value__mutmut_1: survived\n    demo.x_value__mutmut_2: killed\n",
+            EMPTY_STOCK_META,
+        )
+        self.assertEqual(report["status"], "COMPLETE")
+        self.assertIs(report["incomplete"], False)
+        self.assertEqual(report["zero_key_patterns"], ["extra.x_value__mutmut_*"])
+        self.assertEqual(report["stock_counts"], {"survived": 1, "killed": 1})
+        self.assertIn(
+            "Patterns with zero generated keys: ['extra.x_value__mutmut_*']", stdout.splitlines()
+        )
+
+    def test_zero_key_accounting_never_excuses_missing_verdicts_or_unverified_inventory(self):
+        base, head = self.accounting_scope()
+        first_row = "    demo.x_value__mutmut_1: survived\n"
+        full_rows = first_row + "    demo.x_value__mutmut_2: killed\n"
+        for label, rows, meta, zero_keys in (
+            ("missing verdict", first_row, EMPTY_STOCK_META, ["extra.x_value__mutmut_*"]),
+            (
+                "nonterminal verdict",
+                first_row + "    demo.x_value__mutmut_2: not checked\n",
+                EMPTY_STOCK_META,
+                ["extra.x_value__mutmut_*"],
+            ),
+            ("missing selected file", full_rows, None, None),
+            ("torn metadata", full_rows, '{"exit_code_by_key":', None),
+            (
+                "invalid exit map",
+                full_rows,
+                '{"exit_code_by_key": [], "source_span_by_key": {}}',
+                None,
+            ),
+            (
+                "partial inventory",
+                full_rows,
+                '{"exit_code_by_key": {}, "source_span_by_key": {"extra.x_value__mutmut_1": [2, 11, 2, 16]}}',
+                None,
+            ),
+            (
+                "truncated export",
+                full_rows + "    extra.x_value__mutmut_1: kil",
+                EMPTY_STOCK_META,
+                None,
+            ),
+            (
+                "result not in inventory",
+                full_rows + "    extra.x_value__mutmut_1: killed\n",
+                EMPTY_STOCK_META,
+                None,
+            ),
+        ):
+            with self.subTest(case=label):
+                report, _ = self.accounting_report(base, head, self.root / label, rows, meta)
+                self.assertEqual(report["status"], "INCOMPLETE")
+                self.assertIs(report["incomplete"], True)
+                self.assertEqual(report.get("zero_key_patterns"), zero_keys)
 
     def test_only_manual_selftests_get_the_extended_stock_run_timeout(self):
         for path in ("src/demo.py", "acceptance/src/demo.py"):
