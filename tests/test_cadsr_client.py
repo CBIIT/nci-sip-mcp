@@ -133,7 +133,7 @@ class CaDSRClientTest(ServerTestCase):
             (
                 CaDSRClient.list_contexts,
                 "contextNames",
-                "/NCILovAPI/1.0/api/getContextNames",
+                "/NCILovAPI/1.0/api/v1/context_names",
                 ["B", "A"],
             ),
             (
@@ -304,7 +304,7 @@ class CaDSRClientTest(ServerTestCase):
             self.assertNotIn(secret, output)
         self.assertEqual(
             str(raised.exception),
-            "CADSR request failed for /NCILovAPI/1.0/api/getContextNames: HTTP 401 Unauthorized",
+            "CADSR request failed for /NCILovAPI/1.0/api/v1/context_names: HTTP 401 Unauthorized",
         )
 
     def test_published_registry_release_uses_its_own_date_without_reading_export(self):
@@ -651,7 +651,7 @@ class StagingHintTest(unittest.TestCase):
                 if name == "production":
                     self.assertEqual(
                         error["message"],
-                        "CADSR request failed for /NCILovAPI/1.0/api/getContextNames: "
+                        "CADSR request failed for /NCILovAPI/1.0/api/v1/context_names: "
                         "transport failure. Retry later.",
                     )
 
