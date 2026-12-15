@@ -153,6 +153,7 @@ class EveryItemCarriesItsProvenanceTest(ProvenanceTestCase):
         # Nothing was produced from an upstream URL, so there is none to name.
         self.assert_record(result["provenance"], REQUIRED - {"sourceUri"}, ALLOWED)
         self.assertEqual(result["provenance"]["servedBy"], "index")
+        self.assertNotIn("sourceUri", result["provenance"])
 
     def test_the_release_report_and_the_index_manifest_carry_it(self):
         invoke(self.context, "index_codes", ["C3262"])
@@ -172,6 +173,7 @@ class EveryItemCarriesItsProvenanceTest(ProvenanceTestCase):
         self.assertEqual(report["sourceUri"], "https://evs.test/api/v1/metadata/terminologies")
         self.assert_record(manifest, REQUIRED - {"sourceUri"}, ALLOWED)
         self.assertEqual((manifest["source"], manifest["servedBy"]), ("evs_index", "index"))
+        self.assertNotIn("sourceUri", manifest)
 
     def test_the_release_report_names_no_release_when_evs_selected_none(self):
         self.evs.errors = {"get_terminologies": UpstreamUnavailableError("down")}
@@ -203,7 +205,7 @@ class TheReleaseOfAnItemIsTheReleaseServedTest(ProvenanceTestCase):
         )
         self.assertEqual({item["provenance"]["release"]["date"] for item in items}, {"2026-07-27"})
 
-    def test_an_indexed_concept_names_the_release_it_was_indexed_from(self):
+    def test_indexed_hit_names_its_stored_release_without_claiming_live_origin(self):
         invoke(self.context, "index_codes", ["C3262"])
         self.evs.release = release("26.07d", "2026-07-27")
 
@@ -526,21 +528,6 @@ class Clock:
 
     def holds(self, retrieved_at):
         return self.before <= retrieved_at <= self.after
-
-
-class NoUpstreamUrlTest(ProvenanceTestCase):
-    def test_a_result_no_upstream_url_produced_names_none(self):
-        invoke(self.context, "index_codes", ["C3262"])
-
-        empty = invoke(self.context, "search", "zzzz", mode="bm25")["provenance"]
-        manifest = invoke(
-            self.context,
-            "index_resource",
-            "26.06e",
-        )["provenance"]
-
-        self.assertNotIn("sourceUri", empty)
-        self.assertNotIn("sourceUri", manifest)
 
 
 class RetrievedAtTest(ProvenanceTestCase):
