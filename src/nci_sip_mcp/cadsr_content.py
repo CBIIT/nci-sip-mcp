@@ -10,6 +10,7 @@ from typing import Annotated, Any, NoReturn, get_args
 from . import cursor as cursors
 from .caching import select_cache_hint
 from .cadsr import (
+    CONTEXT_NAMES,
     DATA_API,
     EXPORT_FOLDER,
     FORM_API,
@@ -664,9 +665,7 @@ def list_contexts(
     position = cursors.decode(cursor, args, fingerprinted=True)
     release = _pin(context, registryRelease)
     names = context.cadsr.list_contexts(registry_release=registryRelease)
-    provenance = _provenance(
-        context, release, context.cadsr.list_contexts_path, {"registryRelease": registryRelease}
-    )
+    provenance = _provenance(context, release, CONTEXT_NAMES, {"registryRelease": registryRelease})
     rows = [{"name": name, "provenance": provenance} for name in names]
     # False and None give the same cache metadata because cache_hint tests truthiness.
     # Recheck if cache_hint distinguishes them or if the co-located kills in #906's
