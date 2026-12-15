@@ -9,11 +9,13 @@ import shlex
 import subprocess
 import sys
 from contextlib import closing
+from http import HTTPStatus
 from types import SimpleNamespace
 
 import pytest
 
 from conftest import SUITE
+from nci_sip_acceptance import secured_adapter
 from nci_sip_acceptance.secured_adapter import published_endpoint, read_endpoint
 
 # A stuck reader must be reaped even when pytest cannot interrupt its open. This is a
@@ -90,6 +92,29 @@ def test_dangling_port_link_is_a_publication_refusal_not_a_missing_record(tmp_pa
     with pytest.raises(OSError) as refused:
         published_endpoint(child, endpoint, deadline=0.0)
     assert refused.value.errno == errno.ELOOP
+
+
+def test_live_adapter_without_publication_stops_at_the_original_deadline(tmp_path, monkeypatch):
+    interval = secured_adapter.PUBLICATION_CHECK_SECONDS
+    remaining = interval / 4
+    expected_waits = [interval, remaining]
+    now = 0.0
+    waits = []
+
+    def wait(*, timeout):
+        nonlocal now
+        waits.append(timeout)
+        assert len(waits) <= len(expected_waits), "publication wait continued after the deadline"
+        now += timeout
+        raise subprocess.TimeoutExpired("adapter", timeout)
+
+    monkeypatch.setattr(secured_adapter, "time", SimpleNamespace(monotonic=lambda: now))
+    child = SimpleNamespace(poll=lambda: None, wait=wait)
+    deadline = interval + remaining
+    with pytest.raises(RuntimeError, match=r"^Secured fixture adapter did not publish its port$"):
+        published_endpoint(child, tmp_path / "absent", deadline)
+    assert waits == pytest.approx(expected_waits)
+    assert now == deadline
 
 
 def test_the_opened_private_record_is_read_once_even_if_its_name_disappears(tmp_path, monkeypatch):
@@ -200,8 +225,8 @@ def test_health_probe_cannot_outlive_the_startup_deadline(
 ):
     wait_ready = permission_fixture["_wait_ready"]
     http = permission_fixture["httpx2"]
-    deadline = 110.0
-    now = 100.0
+    now = permission_fixture["time"].monotonic()
+    deadline = now + 10.0
     cancelled = []
     log = tmp_path / "adapter.log"
     log.touch()
@@ -245,6 +270,43 @@ def test_health_probe_cannot_outlive_the_startup_deadline(
     assert evidence["reason"] == "probe-error"
     assert evidence["first_probe"] == evidence["last_probe"]
     assert evidence["last_probe"]["status"] == "ReadTimeout"
+
+
+def test_health_probe_keeps_its_deadline_if_descheduled_before_request(
+    permission_fixture, monkeypatch
+):
+    probe = permission_fixture["_health_status"]
+    http = permission_fixture["httpx2"]
+
+    async def run_probe():
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        now = start
+
+        def loop_time():
+            nonlocal now
+            sample = now
+            # The first scheduling-clock read returns the pre-pause time.
+            now = max(now, start + 6.0)
+            return sample
+
+        async def health(*args, **kwargs):
+            nonlocal now
+            response = loop.create_future()
+            ready = loop.call_at(start + 8.0, response.set_result, SimpleNamespace(status_code=200))
+            now = start + 8.0
+            try:
+                return await response
+            finally:
+                ready.cancel()
+
+        with monkeypatch.context() as clock:
+            clock.setattr(loop, "time", loop_time)
+            clock.setitem(probe.__globals__, "time", SimpleNamespace(monotonic=lambda: now))
+            clock.setattr(http.AsyncClient, "get", health)
+            return await probe("http://127.0.0.1:12345", start + 10.0)
+
+    assert asyncio.run(run_probe()) == HTTPStatus.OK
 
 
 def test_readiness_can_finish_later_than_one_second_within_the_startup_budget(

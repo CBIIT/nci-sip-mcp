@@ -153,6 +153,7 @@ def serve(listener: socket.socket) -> None:
     )
     # Server.run bypasses uvicorn.run's guard for an in-process application.
     if config.workers > 1:
+        _startup_stage("workers-refused")
         raise SystemExit(STARTUP_FAILURE)
     # Own the endpoint before publishing it, including on Linux with SO_REUSEADDR peers.
     with _startup_syscall("listen-error"):
