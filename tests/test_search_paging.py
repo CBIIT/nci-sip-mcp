@@ -255,15 +255,20 @@ class LiveSearchTest(SearchFixture):
     def test_changed_arguments_are_invalid_before_an_upstream_request(self):
         with self.replies([{"total": 2, "concepts": [concept("C1", active=True)]}]):
             first = self.search(limit=1)
+        next_page = {"total": 2, "concepts": [concept("C2", active=True)]}
         for change in (
             {"query": "other"},
             {"mode": "typeahead"},
             {"retired": "only"},
             {"limit": 2},
+            {"release": "other"},
+            {"terminology": "other"},
         ):
-            with self.subTest(change=change), self.replies([]):
+            with self.subTest(change=change), self.replies([next_page]) as opened:
                 result = self.search(**({"limit": 1, "cursor": first["nextCursor"]} | change))
+                self.assertEqual(opened.call_count, 0)
                 self.assertEqual(result["error"]["code"], "invalid_request")
+                self.assertEqual(result["error"]["details"]["parameter"], "cursor")
 
     def test_deeply_nested_and_invalid_cursors_are_invalid_before_network(self):
         nested = base64.urlsafe_b64encode(("[" * 1500 + "0" + "]" * 1500).encode()).decode()
@@ -813,15 +818,6 @@ class SearchContinuationTest(ServerFixture):
                 "conceptStatuses": ["Retired_Concept"],
             }
         }
-
-    def test_search_cursor_binds_release_and_terminology(self):
-        with self.live_rows(2, [self.evs.concepts["C1"]]):
-            first = self.search()
-            for changed in ({"release": "other"}, {"terminology": "other"}):
-                with self.subTest(changed=changed):
-                    result = self.search(cursor=first["nextCursor"], **changed)
-                    self.assertEqual(result["error"]["code"], "invalid_request")
-                    self.assertEqual(result["error"]["details"]["parameter"], "cursor")
 
     def test_search_cursor_at_or_past_total_is_invalid(self):
         with self.live_rows(2, [self.evs.concepts["C1"]]):
