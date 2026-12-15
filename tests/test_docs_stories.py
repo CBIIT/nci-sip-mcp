@@ -11,13 +11,17 @@ class StoryPagesTest(unittest.TestCase):
     def setUp(self):
         self.source = Path("docs/behavioural-tests.md").read_text()
 
-    def test_each_exact_case_is_preserved_once_outside_the_overview(self):
+    def test_partition_preserves_each_case_and_routes_each_legacy_anchor(self):
         pages = partition_catalogue(self.source)
         cases = re.findall(r"<code>(.*?)</code>", self.source)
         published = re.findall(r"<code>(.*?)</code>", "".join(pages.values()))
         self.assertCountEqual(published, cases)
-        self.assertNotIn("<code>", pages["behavioural-tests.md"])
+        overview = pages["behavioural-tests.md"]
+        self.assertNotIn("<code>", overview)
         self.assertEqual(len(pages), 49)
+        keys = re.findall(r'<a id="([a-z][a-z0-9-]*)"></a>', self.source)
+        routes = re.findall(r'<p id="([a-z][a-z0-9-]*)"><a href="([^"]+)">', overview)
+        self.assertCountEqual(routes, [(key, f"story-{key}.html") for key in keys])
 
     def test_story_has_context_return_links_and_collapsed_executable_evidence(self):
         pages = partition_catalogue(self.source)
@@ -32,30 +36,45 @@ class StoryPagesTest(unittest.TestCase):
         self.assertIn("behavioural-tests.md", story)
         self.assertIn("../acceptance/tests/test_evs", story)
 
-    def test_unknown_or_duplicate_story_fails_instead_of_disappearing(self):
-        for source in (
-            self.source.replace('id="concept-detail"', 'id="new-story"'),
-            self.source + self.source[self.source.index('<a id="concept-detail"') :],
+    def test_invalid_catalogue_reports_exact_refusals(self):
+        anchor = '<a id="concept-detail"></a>'
+        sections = "Every catalogue story must have exactly one website section"
+        for case, before, after, reason in (
+            ("unknown story ID", anchor, '<a id="new-story"></a>', sections),
+            ("duplicate story ID", anchor, f"{anchor}\n\n{anchor}", sections),
+            (
+                "inconsistent count",
+                "Exact executable cases (8)",
+                "Exact executable cases (9)",
+                "Story case count disagrees with its evidence",
+            ),
+            (
+                "missing count",
+                "Exact executable cases (8)",
+                "Cases unavailable",
+                "Story is missing its executable case count",
+            ),
+            (
+                "missing goal",
+                "**User goal:**",
+                "**Missing goal:**",
+                "Story is missing its user goal",
+            ),
+            (
+                "missing title",
+                "## Discover a dependable",
+                "Missing heading: Discover a dependable",
+                "Story is missing its title",
+            ),
+            (
+                "missing inventory",
+                "MCP acceptance cases,",
+                "Missing inventory,",
+                "Catalogue is missing its inventory summary",
+            ),
         ):
-            with self.subTest(source=source[-30:]), self.assertRaises(ValueError):
-                partition_catalogue(source)
-
-    def test_missing_narrative_or_inconsistent_case_counts_prevent_publication(self):
-        for before, after in (
-            ("Exact executable cases (8)", "Exact executable cases (9)"),
-            ("Exact executable cases (8)", "Cases unavailable"),
-            ("**User goal:**", "**Missing goal:**"),
-            ("## Discover a dependable", "Missing heading: Discover a dependable"),
-            ("MCP acceptance cases,", "Missing inventory,"),
-        ):
-            with self.subTest(before=before):
+            with self.subTest(case=case):
                 self.assertIn(before, self.source)
-                with self.assertRaises(ValueError):
+                with self.assertRaises(ValueError) as raised:
                     partition_catalogue(self.source.replace(before, after, 1))
-
-    def test_existing_story_anchors_remain_links_to_the_new_pages(self):
-        overview = partition_catalogue(self.source)["behavioural-tests.md"]
-        for key in re.findall(r'<a id="([a-z-]+)"></a>', self.source):
-            with self.subTest(key=key):
-                self.assertIn(f'id="{key}"', overview)
-                self.assertIn(f'href="story-{key}.html"', overview)
+                self.assertEqual(str(raised.exception), reason)
