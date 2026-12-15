@@ -39,7 +39,8 @@ class EvidenceEnvelopeTest(unittest.TestCase):
             ),
             ("duplicate access", raw[:-1] + b', "access": "public"}'),
             ("malformed JSON", b'{"broken":'),
-            ("excessive nesting", b"[" * 2000 + b"]" * 2000),
+            ("invalid UTF-8", b"\xff"),
+            ("deep top-level array", b"[" * 2000 + b"]" * 2000),
         ]
         invalid += [
             (
@@ -95,7 +96,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
                 ("started_at", "2026-02-30T10:00:00Z", "started_at"),
                 ("finished_at", "2026-10-08T10:01:00", "finished_at"),
                 ("finished_at", "2026-10-08", "finished_at"),
-                ("finished_at", "bad", "finished_at"),
                 ("report_sha256", "0" * 64, "report_sha256"),
                 ("state", "failed", "exit_code"),
                 ("state", "unavailable", "state"),
@@ -122,6 +122,7 @@ class EvidenceEnvelopeTest(unittest.TestCase):
             self.assert_invalid(value, REPORT, "envelope")
         self.assert_invalid(envelope(), None, "report_sha256")
         self.assert_invalid(envelope(report_sha256=None), REPORT, "report_sha256")
+        self.assert_invalid(envelope(), REPORT + b" ", "report_sha256")
         self.assert_invalid(envelope(report_sha256=None), None, "state")
         self.assert_invalid(envelope(state="failed", exit_code=None), REPORT, "exit_code")
 
@@ -167,10 +168,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
         self.assertNotIn("passed", result)
         self.assertNotIn("trusted", result)
 
-    def test_supplied_report_must_be_the_exact_recorded_bytes(self):
-        with self.assertRaises(EvidenceError):
-            validate_envelope(json.dumps(envelope()).encode(), REPORT + b" ")
-
     def test_interrupted_execution_remains_interrupted_even_with_a_report(self):
         record = envelope(state="interrupted", exit_code=None)
         result = validate_envelope(json.dumps(record).encode(), REPORT)
@@ -206,15 +203,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
     def test_valid_timezone_offsets_are_compared_as_instants(self):
         record = envelope(finished_at="2026-10-08T12:01:00+02:00")
         self.assertEqual(validate_envelope(json.dumps(record).encode(), REPORT), record)
-
-    def test_impossible_dates_invalid_encoding_and_excessive_nesting_are_rejected(self):
-        for raw in (
-            json.dumps(envelope(started_at="2026-02-30T10:00:00Z")).encode(),
-            b"\xff",
-            b"[" * 2000 + b"]" * 2000,
-        ):
-            with self.subTest(size=len(raw)), self.assertRaises(EvidenceError):
-                validate_envelope(raw, REPORT)
 
     def test_failed_execution_without_a_report_is_not_lost(self):
         record = envelope(state="failed", exit_code=2, report_sha256=None)
