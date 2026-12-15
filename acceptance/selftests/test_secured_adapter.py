@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 from contextlib import closing
+from http import HTTPStatus
 from types import SimpleNamespace
 
 import pytest
@@ -224,8 +225,8 @@ def test_health_probe_cannot_outlive_the_startup_deadline(
 ):
     wait_ready = permission_fixture["_wait_ready"]
     http = permission_fixture["httpx2"]
-    deadline = 110.0
-    now = 100.0
+    now = permission_fixture["time"].monotonic()
+    deadline = now + 10.0
     cancelled = []
     log = tmp_path / "adapter.log"
     log.touch()
@@ -269,6 +270,43 @@ def test_health_probe_cannot_outlive_the_startup_deadline(
     assert evidence["reason"] == "probe-error"
     assert evidence["first_probe"] == evidence["last_probe"]
     assert evidence["last_probe"]["status"] == "ReadTimeout"
+
+
+def test_health_probe_keeps_its_deadline_if_descheduled_before_request(
+    permission_fixture, monkeypatch
+):
+    probe = permission_fixture["_health_status"]
+    http = permission_fixture["httpx2"]
+
+    async def run_probe():
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        now = start
+
+        def loop_time():
+            nonlocal now
+            sample = now
+            # The first scheduling-clock read returns the pre-pause time.
+            now = max(now, start + 6.0)
+            return sample
+
+        async def health(*args, **kwargs):
+            nonlocal now
+            response = loop.create_future()
+            ready = loop.call_at(start + 8.0, response.set_result, SimpleNamespace(status_code=200))
+            now = start + 8.0
+            try:
+                return await response
+            finally:
+                ready.cancel()
+
+        with monkeypatch.context() as clock:
+            clock.setattr(loop, "time", loop_time)
+            clock.setitem(probe.__globals__, "time", SimpleNamespace(monotonic=lambda: now))
+            clock.setattr(http.AsyncClient, "get", health)
+            return await probe("http://127.0.0.1:12345", start + 10.0)
+
+    assert asyncio.run(run_probe()) == HTTPStatus.OK
 
 
 def test_readiness_can_finish_later_than_one_second_within_the_startup_budget(
