@@ -805,14 +805,6 @@ class ServerTest(ServerFixture):
         self.assertNotIn("raw", lookup)
         self.assertNotIn("raw", search["results"][0]["concept"])
 
-    def test_a_resource_error_carries_a_correlation_identifier_and_details(self, _):
-        with self.assertRaises(MCPError) as raised:
-            self.read("ncit://release/99.99z")
-
-        error = json.loads(str(raised.exception))["error"]
-        self.assertTrue(error["correlationId"])
-        self.assertEqual(error["details"], {"requested": "99.99z", "source": "evs"})
-
     def test_an_unavailable_release_resource_names_the_next_discovery_step(self, _):
         self.context.settings = replace(self.settings, release_channel="weekly")
         self.evs.release = release("26.07a", "2026-07-06", channel="weekly")
@@ -823,19 +815,8 @@ class ServerTest(ServerFixture):
         error = json.loads(str(raised.exception))["error"]
         self.assertEqual(error["code"], "release_not_available")
         self.assertIn("resolve_release", error["message"])
+        self.assertTrue(error["correlationId"])
         self.assertEqual(error["details"], {"requested": "99.99z", "source": "evs"})
-
-    def test_the_index_manifest_of_another_release_is_not_available(self, _):
-        invoke(self.context, "index_codes", ["C3262"])
-
-        with self.assertRaises(MCPError) as raised:
-            self.read("ncit://index/manifest/99.99z")
-
-        error = json.loads(str(raised.exception))["error"]
-        self.assertEqual(error["code"], "release_mismatch")
-        self.assertEqual(
-            error["details"], {"requested": "99.99z", "served": ["26.06e"], "source": "index"}
-        )
 
     def failing_read_ids(self, uri):
         """The correlation identifier of a failing resource read, and those it opened."""
@@ -891,15 +872,19 @@ class ServerTest(ServerFixture):
     def test_resource_failures_are_protocol_errors_carrying_the_envelope(self, _):
         invoke(self.context, "index_codes", ["C3262"])
         failures = {
-            "ncit://concept/26.06e/C999": "not_found",
-            "ncit://release/99.99z": "release_not_available",
-            "ncit://index/manifest/99.99z": "release_mismatch",
+            "ncit://concept/26.06e/C999": {"code": "not_found"},
+            "ncit://release/99.99z": {"code": "release_not_available"},
+            "ncit://index/manifest/99.99z": {
+                "code": "release_mismatch",
+                "details": {"requested": "99.99z", "served": ["26.06e"], "source": "index"},
+            },
         }
-        for uri, code in failures.items():
+        for uri, expected in failures.items():
             with self.subTest(uri):
                 with self.assertRaises(MCPError) as raised:
                     self.read(uri)
-                self.assertEqual(json.loads(str(raised.exception))["error"]["code"], code)
+                error = json.loads(str(raised.exception))["error"]
+                self.assertEqual({key: error[key] for key in expected}, expected)
 
         self.evs.errors = {"get_terminologies": UpstreamUnavailableError("down")}
         with self.assertRaises(MCPError) as raised:
