@@ -67,18 +67,6 @@ class PackageTests(unittest.TestCase):
             section.splitlines(),
         )
 
-    def test_affected_tests_are_named_by_their_path_from_the_repository_root(self):
-        source, fixture, live = catalogue(), report("fixture"), report("live")
-
-        with tempfile.TemporaryDirectory() as directory:
-            Path(directory, "fixture.json").write_text("{}")
-            lines = packages.entry_text(source["entries"][0], fixture, live, Path(directory))
-        text = "\n".join(lines)
-
-        self.assertIn(
-            "| `acceptance/tests/test_example.py::test_lookup` | 2 passed | 2 not_live |", text
-        )
-
     def test_an_exact_live_failure_is_qualified_but_another_failure_is_not(self):
         source, fixture, live = catalogue(), report("fixture"), report("live")
         first, second = live["tests"]
@@ -180,43 +168,40 @@ class PackageTests(unittest.TestCase):
             self.assertIn("— crafted;", changed)
             self.assertNotEqual(text.split("SHA-256")[1], changed.split("SHA-256")[1])
 
-    def test_entry_renders_every_requested_field_and_actual_test_counts(self):
+    def test_entry_renders_repo_root_test_paths_and_optional_handling(self):
         source, fixture, live = catalogue(), report("fixture"), report("live")
         entry = source["entries"][0]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "fixture.json").write_text('{"kind":"crafted"}')
-            text = "\n".join(packages.entry_text(entry, fixture, live, root))
-        for field in packages.PARAGRAPHS:
+            evidence = root / "fixture.json"
+            evidence.write_text('{"kind":"crafted"}')
+            crafted = packages.entry_text(entry, fixture, live, root)
+            evidence.write_text("{}")
+            with_handling = packages.entry_text(entry, fixture, live, root)
+            del entry["on_change"]
+            without_handling = packages.entry_text(entry, fixture, live, root)
+
+        text = "\n".join(crafted)
+        for field in (
+            "observation",
+            "reproduction",
+            "expected",
+            "impact",
+            "workaround",
+            "acceptance",
+        ):
             self.assertIn(entry[field], text)
-        self.assertIn("| 2 passed | 2 not_live |", text)
         self.assertIn("**OP-E05**", text)
         self.assertIn("`X-1`", text)
-
-    def test_team_brief_includes_change_handling_only_when_supplied(self):
-        # Given an optional handling paragraph, when the entry is rendered, then the
-        # team sees that paragraph exactly once, or no heading when it is absent.
-        for fields, expected in (
-            ({}, []),
-            (
-                {"on_change": "Use the published continuation token."},
-                ["**When this changes.** Use the published continuation token."],
-            ),
-        ):
-            with self.subTest(fields=fields), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                (root / "fixture.json").write_text("{}")
-                entry = catalogue()["entries"][0]
-                del entry["on_change"]
-                entry.update(fields)
-                text = "\n".join(
-                    packages.entry_text(entry, report("fixture"), report("live"), root)
-                )
-
-                self.assertEqual(
-                    [line for line in text.splitlines() if line.startswith("**When this changes")],
-                    expected,
-                )
+        row = "| `acceptance/tests/test_example.py::test_lookup` | 2 passed | 2 not_live |"
+        self.assertIn(row, crafted)
+        self.assertIn(row, with_handling)
+        heading = "**When this changes"
+        self.assertEqual(
+            [line for line in with_handling if line.startswith(heading)],
+            ["**When this changes.** Use the published continuation token."],
+        )
+        self.assertEqual([line for line in without_handling if line.startswith(heading)], [])
 
     def test_duplicate_ids_are_rejected_and_check_detects_changed_generated_output(self):
         with tempfile.TemporaryDirectory() as directory:
