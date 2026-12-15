@@ -192,22 +192,21 @@ class AdvisoryWorkflowTest(unittest.TestCase):
 
 class AdvisoryObservationTest(unittest.TestCase):
     def test_tool_failures_and_incomplete_evidence_keep_distinct_statuses(self):
-        for run, results, log, rows, expected in (
-            (1, 0, "Failed to run clean test", "", "BASELINE_FAILED"),
-            (1, 1, "failed to collect stats. runner returned 1", "", "BASELINE_FAILED"),
-            (1, 0, "the selected tests do not cover any code", "", "INCOMPLETE"),
-            (1, 0, "Filtered for specific mutants, but nothing matches", "", "INCOMPLETE"),
-            (1, 0, "traceback", "", "RUNNER_FAILED"),
-            (0, 1, "", "record could not be read", "RUNNER_FAILED"),
-            (0, 0, "", "", "INCOMPLETE"),
-            (0, 0, "", "    demo.x_other__mutmut_1: killed", "INCOMPLETE"),
-            (0, 0, "", "    demo.x_value__mutmut_1: timeout", "INCOMPLETE"),
-            (0, 0, "", "    demo.x_value__mutmut_1: not checked", "INCOMPLETE"),
-            (0, 0, "", "    demo.x_value__mutmut_1: survived", "COMPLETE"),
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        run_log = Path(directory.name) / "run.log"
+        for run, results, log, expected in (
+            (1, 0, "Failed to run clean test", "BASELINE_FAILED"),
+            (1, 1, "failed to collect stats. runner returned 1", "BASELINE_FAILED"),
+            (1, 0, "the selected tests do not cover any code", "INCOMPLETE"),
+            (1, 0, "Filtered for specific mutants, but nothing matches", "INCOMPLETE"),
+            (1, 0, "traceback", "RUNNER_FAILED"),
+            (0, 1, "", "RUNNER_FAILED"),
         ):
-            with self.subTest(expected=expected, log=log, rows=rows):
+            with self.subTest(expected=expected, log=log):
+                run_log.write_text(log)
                 self.assertEqual(
-                    observation(run, results, log, rows, ["demo.x_value__mutmut_*"]), expected
+                    observation(run, results, run_log, incomplete=True, timed_out=False), expected
                 )
 
     def test_deletion_inside_a_surviving_method_retains_its_owner(self):
@@ -231,7 +230,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
     def test_no_tests_does_not_hide_a_pytest_internal_error(self):
         error_key = "demo.x_value__mutmut_1"
         no_tests_key = "demo.x_value__mutmut_2"
-        meta = {"exit_code_by_key": {error_key: 3, no_tests_key: 33}}
+        meta = {"exit_code_by_key": {error_key: 3, no_tests_key: 33}, "source_span_by_key": {}}
         (self.work.mirror / "src/demo.py.meta").write_text(json.dumps(meta))
 
         def stock(_mutmut, _project, _env, log, command, *_args, **_kwargs):
@@ -243,7 +242,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
             return 0
 
         with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
-            report = collect(self.work, self.evidence, self.patterns)
+            report = collect(self.work, self.evidence, self.patterns, sources=["src/demo.py"])
         self.assertEqual(
             report,
             {
@@ -252,11 +251,15 @@ class AdvisoryCollectionTest(unittest.TestCase):
                 "pytest_internal_errors": [error_key],
                 "timeouts": {},
                 "stock_counts": {"killed": 1, "no tests": 1},
+                "zero_key_patterns": [],
             },
         )
 
     def test_timeout_preserves_reports_without_counting_a_truncated_result(self):
-        meta = {"exit_code_by_key": {"demo.x_value__mutmut_1": 0, "demo.x_value__mutmut_2": 1}}
+        meta = {
+            "exit_code_by_key": {"demo.x_value__mutmut_1": 0, "demo.x_value__mutmut_2": 1},
+            "source_span_by_key": {},
+        }
         meta_text = json.dumps(meta)
         (self.work.mirror / "src/demo.py.meta").write_text(meta_text)
         partial = "    demo.x_value__mutmut_1: survived\n"
@@ -289,7 +292,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
                     return 0
 
                 with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
-                    report = collect(self.work, evidence, self.patterns)
+                    report = collect(self.work, evidence, self.patterns, sources=["src/demo.py"])
                 self.assertEqual(
                     report,
                     {
@@ -316,7 +319,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
             return 1
 
         with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
-            collect(self.work, self.evidence, self.patterns)
+            collect(self.work, self.evidence, self.patterns, sources=["src/demo.py"])
         self.assertEqual((self.evidence / "raw/src/demo.py.meta").read_bytes(), partial)
 
 
