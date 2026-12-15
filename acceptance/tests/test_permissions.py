@@ -130,10 +130,9 @@ def _adapter_stages(log):
 
 
 async def _health_status(endpoint: str, deadline: float) -> int | str:
-    loop = asyncio.get_running_loop()
-    started = loop.time()
     remaining = deadline - time.monotonic()
-    budget = asyncio.timeout_at(started + remaining)
+    # asyncio.run's standard event loop uses the same monotonic clock as startup.
+    budget = asyncio.timeout_at(deadline)
     try:
         if remaining > 0:
             async with budget, httpx2.AsyncClient(trust_env=False) as client:
