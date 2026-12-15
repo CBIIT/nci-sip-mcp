@@ -18,18 +18,23 @@ class TerminologyMetadataTest(ServerFixture):
         self.evs.rows = listing(
             {"tags": {"monthly": "true", "weekly": "true"}, "metadata": NCIT_METADATA},
             {"terminology": "icd10", "tags": None, "metadata": LICENSED_METADATA},
+            {"terminology": "go", "tags": {}, "metadata": {"retiredStatusValue": ""}},
+            {"terminology": "hgnc", "metadata": {"retiredStatusValue": " Retired_Concept "}},
         )
 
         failed, result = self.call("list_terminologies")
 
         self.assertFalse(failed)
-        ncit, icd10 = result["terminologies"]
+        ncit, icd10, empty, padded = result["terminologies"]
         self.assertEqual(ncit.get("tags"), {"monthly": "true", "weekly": "true"})
         self.assertEqual(ncit.get("retiredStatusValue"), "Retired_Concept")
         self.assertNotIn("attribution", ncit["provenance"])
         self.assertNotIn("tags", icd10)
         self.assertEqual(icd10["retiredStatusValue"], "true")
         self.assertEqual(icd10["provenance"]["attribution"], "Use requires a licence. ")
+        self.assertEqual(empty["tags"], {})
+        self.assertEqual(empty["retiredStatusValue"], "")
+        self.assertEqual(padded["retiredStatusValue"], " Retired_Concept ")
 
     def test_a_terminology_without_that_metadata_gets_none_of_it(self):
         # Missing, null and empty all mean EVS sent none; an empty tag mapping is still a mapping.
@@ -49,24 +54,6 @@ class TerminologyMetadataTest(ServerFixture):
                     self.assertNotIn("retiredStatusValue", item)
                     self.assertNotIn("attribution", item["provenance"])
                 self.assertNotIn("tags", result["terminologies"][1])
-
-    def test_the_retired_status_value_is_kept_verbatim(self):
-        for value in ("", " Retired_Concept "):
-            with self.subTest(value=value):
-                self.evs.rows = listing({"metadata": {"retiredStatusValue": value}})
-
-                failed, result = self.call("list_terminologies")
-
-                self.assertFalse(failed)
-                self.assertEqual(result["terminologies"][0].get("retiredStatusValue"), value)
-
-    def test_an_empty_tag_mapping_is_kept(self):
-        self.evs.rows = listing({}, {"terminology": "icd10", "tags": {}})
-
-        failed, result = self.call("list_terminologies")
-
-        self.assertFalse(failed)
-        self.assertEqual(result["terminologies"][1].get("tags"), {})
 
     def test_truthy_non_mapping_current_ncit_tags_make_listing_unavailable(self):
         for tags in ("monthly", 1, True, ["monthly"]):
