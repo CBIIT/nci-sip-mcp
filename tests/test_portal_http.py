@@ -145,6 +145,12 @@ class PortalHTTPTest(PortalHTTPFixture):
         for anchor in ("getting-started", "run-status", "acceptance", "provenance", "benchmarks"):
             with self.subTest(anchor=anchor):
                 self.assertIn(f'id="{anchor}"', help_page)
+        with self.subTest(section="configuration"):
+            configuration = help_page.partition('<section id="configuration">')[2]
+            configuration = configuration.partition("</section>")[0]
+            self.assertIn("captured at startup", configuration)
+            self.assertIn("A proposal is not saved or applied:", configuration)
+            self.assertIn("restart, replica coordination and rollback.", configuration)
         self.assertIn("No login is required locally", help_page)
         self.assertIn("p95", help_page)
         self.assertIn("not proof of live-service readiness", help_page)

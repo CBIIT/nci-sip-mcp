@@ -49,6 +49,11 @@ class PortalConfigurationTest(unittest.TestCase):
         with self.subTest(case="stale revision"), self.assertRaises(ConfigurationConflictError):
             self.proposal(revision="0" * 64)
 
+        instance = self.snapshot["instance"]
+        wrong_instance = ("1" if instance.startswith("0") else "0") + instance[1:]
+        with self.subTest(case="wrong instance"), self.assertRaises(ConfigurationConflictError):
+            self.proposal(instance=wrong_instance)
+
         replacement = capture(Settings(), set())
         self.path.write_text(json.dumps(replacement))
         with self.subTest(case="replaced target"), self.assertRaises(ConfigurationConflictError):
