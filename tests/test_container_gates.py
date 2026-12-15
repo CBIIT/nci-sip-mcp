@@ -122,6 +122,10 @@ class ContainerGateTest(unittest.TestCase):
 
     def test_generation_keeps_cpu_roots_and_hashes_for_each_resolved_dependency(self):
         pins = {"torch": "2.14.1", "numpy": "2.5.0", "sentence-transformers": "5.1.0"}
+        torch_url = (
+            "https://download.pytorch.org/whl/cpu/"
+            f"torch-{pins['torch']}%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl"
+        )
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "generated"
             lock = target / "requirements.txt"
@@ -132,14 +136,16 @@ class ContainerGateTest(unittest.TestCase):
             ):
                 container_lock.main()
                 roots = (target / "roots.txt").read_text().splitlines()
-                self.assertEqual(roots[:3], ["mcp", "numpy", "sentence-transformers"])
+                self.assertEqual(
+                    roots, ["mcp", "numpy", "sentence-transformers", f"torch @ {torch_url}"]
+                )
                 self.assertEqual(
                     set((target / "constraints.txt").read_text().splitlines()),
                     {"torch==2.14.1", "numpy==2.5.0", "sentence-transformers==5.1.0"},
                 )
                 report = {
                     "install": [
-                        self.resolved("torch", "2.14.1+cpu", roots[-1].split(" @ ")[1], "a"),
+                        self.resolved("torch", "2.14.1+cpu", torch_url, "a"),
                         self.resolved("NumPy", "2.5.0", "https://example.test/numpy.whl", "b"),
                     ]
                 }
@@ -147,26 +153,36 @@ class ContainerGateTest(unittest.TestCase):
                 resolution.write_text(json.dumps(report))
                 with patch("sys.argv", ["container_lock.py", "write", str(resolution)]):
                     container_lock.main()
-                rendered = lock.read_text()
+                rendered = lock.read_bytes()
                 self.assertEqual(
-                    rendered.splitlines()[2:],
+                    rendered.decode().splitlines()[2:],
                     [
                         "numpy==2.5.0 \\",
                         "    --hash=sha256:" + "b" * 64,
-                        roots[-1] + " \\",
+                        f"torch @ {torch_url} \\",
                         "    --hash=sha256:" + "a" * 64,
                     ],
                 )
                 with patch("sys.argv", ["container_lock.py", "check"]):
                     container_lock.main()
-                report["install"][0]["metadata"]["version"] = "wrong-version"
-                resolution.write_text(json.dumps(report))
-                with (
-                    patch("sys.argv", ["container_lock.py", "write", str(resolution)]),
-                    self.assertRaisesRegex(ValueError, "PDM requires"),
+                for case, version, url, diagnostic in (
+                    ("resolved version", "2.14.0+cpu", torch_url, "PDM requires"),
+                    (
+                        "CPU wheel origin",
+                        "2.14.1+cpu",
+                        "https://example.test/torch.whl",
+                        "CPU wheel index",
+                    ),
                 ):
-                    container_lock.main()
-                self.assertEqual(lock.read_text(), rendered)
+                    with self.subTest(case=case):
+                        report["install"][0] = self.resolved("torch", version, url, "a")
+                        resolution.write_text(json.dumps(report))
+                        with (
+                            patch("sys.argv", ["container_lock.py", "write", str(resolution)]),
+                            self.assertRaisesRegex(ValueError, diagnostic),
+                        ):
+                            container_lock.main()
+                        self.assertEqual(lock.read_bytes(), rendered)
 
     @staticmethod
     def resolved(name, version, url, digest):
@@ -234,25 +250,32 @@ class ContainerGateTest(unittest.TestCase):
                 self.assertEqual(process.returncode, 0, process.stderr)
                 self.assertEqual(output.read_text(), f"advisories={case}\n")
 
-    def test_rendered_lock_pins_the_versions_pdm_locks(self):
-        rendered = container_lock.LOCK.read_text()
-        self.assertIn(f"\nmcp=={locked_version('mcp')} \\\n", rendered)
-        self.assertIn(f"torch-{locked_version('torch')}%2Bcpu", rendered)
-
     def test_current_lock_checks_and_version_or_hash_drift_fails(self):
         container_lock.check()
         original = container_lock.LOCK.read_text()
         mcp, torch = locked_version("mcp"), locked_version("torch")
+        torch_pin = (
+            "torch @ https://download.pytorch.org/whl/cpu/"
+            f"torch-{torch}%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl \\"
+        )
+        # A check of the entries present can pass even if a required root is absent.
+        self.assertCountEqual(
+            [line for line in original.splitlines() if line.startswith(("mcp==", "torch @ "))],
+            [f"mcp=={mcp} \\", torch_pin],
+        )
         with tempfile.TemporaryDirectory() as directory:
             lock = Path(directory) / "requirements.txt"
             with patch.object(container_lock, "LOCK", lock):
-                for changed in (
-                    original.replace("# PDM: ", "# PDM: stale"),
-                    original.replace(f"mcp=={mcp}", "mcp==0.0.0"),
-                    original.replace("--hash=sha256:", "--hash=sha256:invalid", 1),
-                    original.replace(f"torch-{torch}%2Bcpu", "torch-0.0.0%2Bcpu"),
+                for case, changed in (
+                    ("PDM fingerprint", original.replace("# PDM: ", "# PDM: stale")),
+                    ("MCP version", original.replace(f"mcp=={mcp}", "mcp==0.0.0")),
+                    ("hash syntax", original.replace("--hash=sha256:", "--hash=sha256:invalid", 1)),
+                    (
+                        "CPU Torch version",
+                        original.replace(f"torch-{torch}%2Bcpu", "torch-0.0.0%2Bcpu"),
+                    ),
                 ):
-                    with self.subTest(lock=changed[:80]):
+                    with self.subTest(case=case):
                         lock.write_text(changed)
                         with self.assertRaises(ValueError):
                             container_lock.check()
@@ -271,30 +294,6 @@ class ContainerGateTest(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     container_lock.requirements(text)
                 self.assertEqual(str(caught.exception), "A dependency has no SHA-256 hash")
-
-    def test_resolved_version_must_match_pdm_and_torch_must_be_cpu(self):
-        report = {
-            "install": [
-                {
-                    "metadata": {"name": "torch", "version": "2.14.1+cpu"},
-                    "download_info": {
-                        "url": "https://download.pytorch.org/whl/cpu/torch.whl",
-                        "archive_info": {"hashes": {"sha256": "a" * 64}},
-                    },
-                }
-            ]
-        }
-        with patch.object(container_lock, "versions", return_value={"torch": "2.14.1"}):
-            text = container_lock.render(report)
-            self.assertIn("torch @ https://download.pytorch.org/whl/cpu/", text)
-            self.assertIn("--hash=sha256:" + "a" * 64, text)
-            report["install"][0]["metadata"]["version"] = "2.14.0+cpu"
-            with self.assertRaisesRegex(ValueError, "PDM requires"):
-                container_lock.render(report)
-            report["install"][0]["metadata"]["version"] = "2.14.1+cpu"
-            report["install"][0]["download_info"]["url"] = "https://example.org/torch.whl"
-            with self.assertRaisesRegex(ValueError, "CPU wheel index"):
-                container_lock.render(report)
 
     def test_scan_blocks_high_and_critical_even_without_a_fix(self):
         vulnerabilities = [
