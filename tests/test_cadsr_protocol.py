@@ -43,6 +43,43 @@ from test_server import ServerFixture
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRProtocolTest(ServerFixture):
+    def test_retired_registry_release_argument_is_invalid_before_any_upstream_call(self, _):
+        with patch("nci_sip_mcp.http_client._open", return_value=FakeResponse(b"{}")) as upstream:
+            result = self.session(
+                lambda client: client.call_tool(
+                    "get_data_element", {"publicId": "123", "registryRelease": "2026.07.01"}
+                )
+            )
+
+        self.assertTrue(result.is_error, result.structured_content)
+        error = result.structured_content["error"]
+        self.assertEqual(error["code"], "invalid_request")
+        self.assertEqual(error["details"]["parameter"], "registryRelease")
+        upstream.assert_not_called()
+
+    def test_registry_export_state_reads_only_the_export_folder(self, _):
+        listing = b"<a href='releasedCDEsXML-OD.zip'>releasedCDEsXML-OD.zip</a> 2026-07-01 22:19"
+        expected_uri = self.settings.cadsr_ftp_url.rstrip("/") + "/CDE/XML/"
+
+        def replay(request, _timeout):
+            if request.get_method() == "GET" and request.full_url == expected_uri:
+                return FakeResponse(listing, {"Content-Type": "text/html"})
+            raise HTTPError(request.full_url, 404, "Not Found", Message(), io.BytesIO(b"unknown"))
+
+        with patch("nci_sip_mcp.http_client._open", side_effect=replay):
+            result = self.session(lambda client: client.call_tool("resolve_registry_release", {}))
+
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(
+            result.structured_content,
+            {
+                "published": False,
+                "generatedAt": "2026-07-01T22:19",
+                "sourceDistribution": "releasedCDEsXML-OD.zip",
+            },
+        )
+        self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (0, "public"))
+
     def test_list_contexts_uses_v1_for_the_request_and_provenance_on_both_origins(self, _):
         recording = Path(__file__).parent / "fixtures/cadsr/staging-context-names-2026-12-10.json"
         cases = (
