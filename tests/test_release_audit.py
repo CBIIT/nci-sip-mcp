@@ -97,60 +97,26 @@ def guard(runs=DEFAULT, jobs=DEFAULT, status=0):
 
 
 class ReleaseAuditGuardTest(unittest.TestCase):
-    def test_invalid_response_shapes_are_not_misreported_as_missing_audits(self):
+    def test_job_inventory_distinguishes_empty_from_malformed(self):
         reports = (
-            ([], "Audit response must contain its pages"),
-            ({"workflow_runs": []}, "Audit response must contain its pages"),
-            ([None], "Audit page must be an object"),
-            (
-                [{"total_count": True, "workflow_runs": [audit_run()]}],
-                "Audit page has no complete inventory",
-            ),
-            (
-                [{"total_count": 1, "workflow_runs": {"run": audit_run()}}],
-                "Audit page has no complete inventory",
-            ),
+            (pages("jobs", []), "Audit has no unique Python audit job"),
+            ([None], None),
+            ([{"total_count": True, "jobs": [audit_job()]}], None),
+            ([{"total_count": -1, "jobs": []}], None),
+            ([{"total_count": 1, "jobs": {"job": audit_job()}}], None),
+            (pages("jobs", [None]), None),
+            (pages("jobs", [audit_job(id=0)]), None),
+            (pages("jobs", [audit_job(id=True)]), None),
+            (pages("jobs", [audit_job(id="20")]), None),
+            (pages("jobs", [audit_job(name=1)]), "Audit job has no name"),
+            (pages("jobs", [audit_job(name="")]), "Audit job has no name"),
         )
-        for runs, reason in reports:
-            with self.subTest(runs=runs):
-                result, _ = guard(runs=runs)
-                self.assertEqual(result.returncode, 1)
-                self.assertIn(reason, result.stderr)
-                self.assertIn("gh workflow run release.yml", result.stderr)
-
-    def test_malformed_job_names_are_not_misreported_as_a_missing_python_job(self):
-        for name in ("", 1):
-            with self.subTest(name=name):
-                result, _ = guard(jobs=pages("jobs", [audit_job(name=name)]))
-                self.assertEqual(result.returncode, 1)
-                self.assertIn("Audit job has no name", result.stderr)
-                self.assertIn("gh workflow run release.yml", result.stderr)
-
-    def test_empty_inventories_name_the_missing_evidence_not_a_malformed_page(self):
-        result, _ = guard(runs=pages("workflow_runs", []))
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("No Audit run for the main commit", result.stderr)
-        result, _ = guard(jobs=pages("jobs", []))
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Audit has no unique Python audit job", result.stderr)
-
-    def test_malformed_job_identity_and_page_shapes_refuse_with_a_controlled_next_step(self):
-        reports = (
-            [None],
-            [{"total_count": True, "jobs": [audit_job()]}],
-            [{"total_count": -1, "jobs": []}],
-            [{"total_count": 1, "jobs": {"job": audit_job()}}],
-            pages("jobs", [None]),
-            pages("jobs", [audit_job(id=0)]),
-            pages("jobs", [audit_job(id=True)]),
-            pages("jobs", [audit_job(id="20")]),
-            pages("jobs", [audit_job(name=1)]),
-            pages("jobs", [audit_job(name="")]),
-        )
-        for jobs in reports:
+        for jobs, reason in reports:
             with self.subTest(jobs=jobs):
                 result, _ = guard(jobs=jobs)
                 self.assertEqual(result.returncode, 1, result.stderr)
+                if reason is not None:
+                    self.assertIn(f"Release refused: {reason}.", result.stderr)
                 self.assertIn("gh workflow run release.yml", result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
 
@@ -219,7 +185,6 @@ class ReleaseAuditGuardTest(unittest.TestCase):
 
     def test_unfinished_or_unsuccessful_python_job_refuses_with_the_next_step(self):
         rows = (
-            [],
             [audit_job(conclusion="failure")],
             [audit_job(conclusion="skipped")],
             [audit_job(conclusion="cancelled")],
@@ -239,21 +204,33 @@ class ReleaseAuditGuardTest(unittest.TestCase):
 
     def test_missing_wrong_or_incomplete_run_evidence_never_authorizes_release(self):
         values = (
-            pages("workflow_runs", []),
-            [],
-            None,
-            {},
-            pages("workflow_runs", [audit_run(head_sha="b" * 40)]),
-            pages("workflow_runs", [audit_run(head_branch="issue/715")]),
-            pages("workflow_runs", [audit_run(event="pull_request")]),
-            pages("workflow_runs", [audit_run(path=".github/workflows/ci.yml")]),
-            pages("workflow_runs", [audit_run(run_attempt=True)]),
-            [{"total_count": 2, "workflow_runs": [audit_run()]}],
+            (pages("workflow_runs", []), "No Audit run for the main commit"),
+            ([], "Audit response must contain its pages"),
+            ({"workflow_runs": []}, "Audit response must contain its pages"),
+            ([None], "Audit page must be an object"),
+            (
+                [{"total_count": True, "workflow_runs": [audit_run()]}],
+                "Audit page has no complete inventory",
+            ),
+            (
+                [{"total_count": 1, "workflow_runs": {"run": audit_run()}}],
+                "Audit page has no complete inventory",
+            ),
+            (None, None),
+            ({}, None),
+            (pages("workflow_runs", [audit_run(head_sha="b" * 40)]), None),
+            (pages("workflow_runs", [audit_run(head_branch="issue/715")]), None),
+            (pages("workflow_runs", [audit_run(event="pull_request")]), None),
+            (pages("workflow_runs", [audit_run(path=".github/workflows/ci.yml")]), None),
+            (pages("workflow_runs", [audit_run(run_attempt=True)]), None),
+            ([{"total_count": 2, "workflow_runs": [audit_run()]}], None),
         )
-        for runs in values:
+        for runs, reason in values:
             with self.subTest(runs=runs):
                 result, _ = guard(runs=runs)
                 self.assertEqual(result.returncode, 1, result.stderr)
+                if reason is not None:
+                    self.assertIn(f"Release refused: {reason}.", result.stderr)
                 self.assertIn("gh workflow run release.yml", result.stderr)
 
     def test_newest_run_latest_attempt_is_used_even_when_an_older_run_passed(self):
