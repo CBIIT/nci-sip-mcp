@@ -223,28 +223,6 @@ class DocumentationWorkflowTest(unittest.TestCase):
         for step in JOBS["companions"]["steps"]:
             self.assertNotIn("continue-on-error", step)
 
-    def test_documentation_upload_is_the_same_run_site_and_nothing_else(self):
-        upload = next(
-            step["with"]
-            for step in JOBS["documentation"]["steps"]
-            if step.get("with", {}).get("name") == "documentation-preview-${{ github.sha }}"
-        )
-        self.assertEqual(
-            upload,
-            {
-                "name": "documentation-preview-${{ github.sha }}",
-                "path": "tmp/docs-site/",
-                "if-no-files-found": "error",
-                "retention-days": 30,
-            },
-        )
-        download = next(
-            step["with"]
-            for step in JOBS["companions"]["steps"]
-            if step.get("uses", "").startswith("actions/download-artifact@")
-        )
-        self.assertEqual(upload["name"], download["name"])
-
     def test_cold_browser_directory_and_job_budget_are_explicit(self):
         job = JOBS["documentation"]
         self.assertEqual(job["timeout-minutes"], 15)

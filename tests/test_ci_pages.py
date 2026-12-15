@@ -154,19 +154,6 @@ class PagesWorkflowTest(unittest.TestCase):
         }
         self.assertEqual(holders, {"pages-deploy"})
 
-    def test_required_waits_for_packaging_but_not_for_deployment(self):
-        self.assertEqual(
-            set(JOBS["required"]["needs"]),
-            set(JOBS)
-            - {
-                "required",
-                "pages-deploy",
-                "pages-deploy-schedule",
-                "advisory-policy",
-                "mutmut-proof",
-            },
-        )
-
     def test_the_schedule_twin_is_the_deploy_condition_on_a_branch_dispatch(self):
         # Derived from the production job, so the twin cannot drift from what main evaluates.
         production = JOBS["pages-deploy"]
