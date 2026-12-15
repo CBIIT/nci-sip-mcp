@@ -38,7 +38,7 @@ class FormsTest(CaDSRFixture):
     def test_form_preserves_identity_modules_and_retired_status_without_enrichment(self):
         raw = form()
         server = self.serve(reply({"form": raw}))
-        result = self.call(server, "get_form", publicId="123", version="2")
+        result = self.call(server, "get_form", publicId="123", version="2.00")
         self.assertEqual(result["publicId"], "123")
         self.assertEqual(result["modules"], raw["modules"])
         self.assertEqual(result["workflowStatus"], "RETIRED ARCHIVED")
@@ -47,7 +47,9 @@ class FormsTest(CaDSRFixture):
             {"publicID": "123", "version": "2", "dateModified": raw["dateModified"]},
         )
         self.assertEqual(self.hint, {"ttlMs": 3_600_000, "cacheScope": "public"})
-        self.assertEqual(parse_qs(urlsplit(server.seen[0][0]).query), {"version": ["2"]})
+        self.assertEqual(parse_qs(urlsplit(server.seen[0][0]).query), {"version": ["2.00"]})
+        self.assertEqual(result["provenance"]["source"], "cadsr_rest")
+        self.assertEqual(result["provenance"]["sourceUri"], server.url + server.seen[0][0])
 
     def test_excluded_modules_are_absent(self):
         result = self.call(
@@ -155,9 +157,12 @@ class FormsTest(CaDSRFixture):
     def test_code_maps_preserve_values_users_coverage_and_rows_without_binding(self):
         unbound = code_map("124")
         del unbound["permissibleValues"]
-        server = self.serve(reply({"CRDCDataElements": [code_map(), unbound]}))
+        unmapped = code_map(
+            "125", permissibleValues=[{"Permissible Value": "A", "Concept Code": ""}]
+        )
+        server = self.serve(reply({"CRDCDataElements": [code_map(), unbound, unmapped]}))
         result = self.call(server, "get_code_map")
-        first, second = result["codeMaps"]
+        first, second, third = result["codeMaps"]
         self.assertEqual(first["dataElement"], {"publicId": "123", "version": "2"})
         self.assertEqual(first["usedBy"], ["CRDC", "CIP"])
         self.assertEqual(first["coverage"], 1)
@@ -165,6 +170,10 @@ class FormsTest(CaDSRFixture):
         self.assertEqual(
             (second["valueLevelBinding"], second["values"], second["coverage"]), (False, [], 0)
         )
+        self.assertEqual(third["crdcName"], "Map")
+        self.assertIs(third["valueLevelBinding"], True)
+        self.assertEqual(third["coverage"], 0)
+        self.assertEqual(third["values"], [{"value": "A"}])
         self.assertEqual(first["provenance"]["upstream"], {"CDE Public ID": "123", "Version": "2"})
         self.assertEqual(len(server.seen), 1)
 
@@ -246,25 +255,6 @@ class FormsTest(CaDSRFixture):
 
 
 class FormAndCodeMapBoundaryTest(CaDSRFixture):
-    def test_form_provenance_uri_keeps_version(self):
-        server = self.serve(reply({"form": form()}))
-        result = self.call(server, "get_form", publicId="123", version="2.00")
-        self.assertEqual(result["provenance"]["source"], "cadsr_rest")
-        self.assertEqual(result["provenance"]["sourceUri"], server.url + server.seen[0][0])
-        self.assertEqual(
-            parse_qs(urlsplit(result["provenance"]["sourceUri"]).query), {"version": ["2.00"]}
-        )
-
-    def test_code_map_single_unmapped_value_has_zero_coverage(self):
-        raw = code_map(permissibleValues=[{"Permissible Value": "A", "Concept Code": ""}])
-        result = self.call(self.serve(reply({"CRDCDataElements": [raw]})), "get_code_map")[
-            "codeMaps"
-        ][0]
-        self.assertEqual(result["crdcName"], "Map")
-        self.assertIs(result["valueLevelBinding"], True)
-        self.assertEqual(result["coverage"], 0)
-        self.assertEqual(result["values"], [{"value": "A"}])
-
     def test_malformed_code_map_fields_fail_instead_of_returning_content(self):
         for changes in (
             {"permissibleValues": [{"Concept Code": "C1"}]},
