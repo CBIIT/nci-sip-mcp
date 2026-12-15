@@ -34,24 +34,6 @@ def fake_with(*rows):
 
 
 class ResolveEvsReleaseTest(unittest.TestCase):
-    def test_every_unavailable_release_is_one_record_with_its_own_next_step(self):
-        ambiguous = {**MONTHLY, "tags": {}}
-        cases = (
-            (lambda: served_evs_release([], "ncit", "26.09d", "monthly"), "resolve_release"),
-            (lambda: served_evs_release([ambiguous], "ncit", "26.09d", "monthly"), "metadata"),
-            (
-                lambda: resolve_evs_release(fake_with(), "ncit", "monthly"),
-                "NCI_SIP_RELEASE_CHANNEL",
-            ),
-        )
-        for raiser, next_step in cases:
-            with self.subTest(next_step=next_step), self.assertRaises(PlatformError) as raised:
-                raiser()
-            error = raised.exception
-            self.assertEqual(error.code, "release_not_available")
-            self.assertEqual(error.details["source"], "evs")
-            self.assertIn(next_step, str(error))
-
     def test_explicit_served_identity_keeps_its_channel_date_and_pinned_path(self):
         published = terminology_row() | {"terminologyVersion": "ncit_upstream-specific-pin"}
         for rows, version, channel, date, pinned in (
@@ -65,24 +47,6 @@ class ResolveEvsReleaseTest(unittest.TestCase):
                     {"terminology": "ncit", "channel": channel, "version": version, "date": date},
                 )
                 self.assertEqual(resolved.pinned_terminology, pinned)
-
-    def test_the_one_row_a_channel_names_is_the_release(self):
-        resolved = resolve_evs_release(fake_with(MONTHLY), "ncit", "monthly")
-
-        self.assertEqual(
-            (resolved.terminology, resolved.channel, resolved.version, resolved.date),
-            ("ncit", "monthly", "26.09d", "2026-09-28"),
-        )
-        self.assertEqual(resolved.pinned_terminology, "ncit_26.09d")
-        self.assertEqual(
-            resolved.to_dict(),
-            {
-                "terminology": "ncit",
-                "channel": "monthly",
-                "version": "26.09d",
-                "date": "2026-09-28",
-            },
-        )
 
     def test_each_channel_takes_the_row_its_tag_names(self):
         both = terminology_row("26.09d", "2026-09-28", monthly="true", weekly="true")
@@ -105,17 +69,24 @@ class ResolveEvsReleaseTest(unittest.TestCase):
         self.assertEqual(raised.exception.code, "release_not_available")
 
     def test_the_terminology_version_the_row_names_is_what_requests_are_pinned_to(self):
-        row = dict(MONTHLY, terminologyVersion="ncit_2609d_monthly")
-
-        self.assertEqual(
-            resolve_evs_release(fake_with(row), "ncit", "monthly").pinned_terminology,
-            "ncit_2609d_monthly",
-        )
-        row.pop("terminologyVersion")
-        self.assertEqual(
-            resolve_evs_release(fake_with(row), "ncit", "monthly").pinned_terminology,
-            "ncit_26.09d",
-        )
+        published = dict(MONTHLY, terminologyVersion="ncit_2609d_monthly")
+        for row, pin in ((published, "ncit_2609d_monthly"), (MONTHLY, "ncit_26.09d")):
+            with self.subTest(pin=pin):
+                resolved = resolve_evs_release(fake_with(row), "ncit", "monthly")
+                self.assertEqual(resolved.pinned_terminology, pin)
+                self.assertEqual(
+                    (resolved.terminology, resolved.channel, resolved.version, resolved.date),
+                    ("ncit", "monthly", "26.09d", "2026-09-28"),
+                )
+                self.assertEqual(
+                    resolved.to_dict(),
+                    {
+                        "terminology": "ncit",
+                        "channel": "monthly",
+                        "version": "26.09d",
+                        "date": "2026-09-28",
+                    },
+                )
 
     def test_zero_and_several_rows_fail_closed_naming_what_was_found_and_the_next_step(self):
         for rows, found in (
