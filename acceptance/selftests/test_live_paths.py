@@ -25,12 +25,6 @@ from nci_sip_mcp import cli, http_client
 FURNISHED_PREFIX = Path(live_launcher.__file__).resolve().parents[3] / ".venv"
 
 
-def listener_closed(address):
-    with socket.socket() as probe:
-        probe.settimeout(2)
-        return probe.connect_ex(address) != 0
-
-
 def test_real_furnished_child_ignores_ambient_os_proxy(tmp_path):
     with (
         FixtureServer(load_fixtures(FIXTURES)) as upstream,
@@ -67,9 +61,8 @@ def test_owned_refusal_has_no_echo_or_forwarding_and_closes_on_exception(monkeyp
 
     monkeypatch.setattr(denied_surfaces._Refusal, "handle", observed)
     denied = DeniedSurfaces()
+    listener = denied._server.socket
     with pytest.raises(RuntimeError, match="owner interrupted"), denied as url:
-        address = url.removeprefix("http://").split(":")
-        port = int(address[1])
         with (
             pytest.raises(HTTPError) as error,
             build_opener(ProxyHandler({})).open(url + "/private-marker?secret-marker", timeout=2),
@@ -84,7 +77,7 @@ def test_owned_refusal_has_no_echo_or_forwarding_and_closes_on_exception(monkeyp
     assert "private-marker" not in output.out + output.err
     assert "secret-marker" not in output.out + output.err
     assert not denied.thread.is_alive()
-    assert listener_closed(("127.0.0.1", port))
+    assert listener.fileno() == -1
 
 
 def test_partial_request_cannot_hold_the_refusal_listener_open():
@@ -142,6 +135,7 @@ def test_listener_failures_are_visible_sanitized_and_leave_no_owned_resource(
     monkeypatch, capfd, boundary, fault, stopping, expected_error, message
 ):
     denied = DeniedSurfaces()
+    listener = denied._server.socket
     port = denied._server.server_address[1]
     thread_errors = []
     monkeypatch.setattr(
@@ -167,7 +161,7 @@ def test_listener_failures_are_visible_sanitized_and_leave_no_owned_resource(
             assert entered.wait(2)
             if not stopping:
                 denied.thread.join(2)
-                closed.append(listener_closed(("127.0.0.1", port)))
+                closed.append(listener.fileno() == -1)
         elif boundary == "finish_request":
             with socket.create_connection(("127.0.0.1", port), timeout=2) as peer:
                 received.append(peer.recv(1))
@@ -178,7 +172,7 @@ def test_listener_failures_are_visible_sanitized_and_leave_no_owned_resource(
     assert closed == ([True] if boundary == "handle_request" and not stopping else [])
     assert received == ([b""] if boundary == "finish_request" else [])
     assert not denied.thread.is_alive()
-    assert listener_closed(("127.0.0.1", port))
+    assert listener.fileno() == -1
     output = capfd.readouterr()
     assert "private-marker" not in output.out + output.err
     assert thread_errors == []
@@ -186,6 +180,7 @@ def test_listener_failures_are_visible_sanitized_and_leave_no_owned_resource(
 
 def test_held_handler_keeps_incomplete_shutdown_visible_and_owner_socket_closed(monkeypatch):
     denied = DeniedSurfaces()
+    listener = denied._server.socket
     entered, release = threading.Event(), threading.Event()
 
     def held(_request):
@@ -203,13 +198,13 @@ def test_held_handler_keeps_incomplete_shutdown_visible_and_owner_socket_closed(
                 denied.__exit__(None, None, None)
             assert str(error.value) == FINISH_FAILED
             assert denied.thread.is_alive()
-            assert listener_closed(address)
+            assert listener.fileno() == -1
     finally:
         release.set()
         denied.thread.join(2)
         denied._close()
     assert not denied.thread.is_alive()
-    assert listener_closed(address)
+    assert listener.fileno() == -1
 
 
 @pytest.mark.parametrize(
