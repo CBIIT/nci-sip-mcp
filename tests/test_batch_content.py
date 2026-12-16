@@ -135,35 +135,24 @@ class BatchBoundaryTest(ServerFixture):
             **({"terminology": "ncit", "release": "26.06e", "codes": codes} | arguments),
         )
 
-    def test_unusable_identity_never_returns_a_partial_batch(self):
+    def test_unusable_records_never_return_a_partial_batch(self):
         good = concept("C1", active=True)
-        malformed = [
-            good | {"code": "C9"},
-            good | {"code": None},
-            good | {"code": ["C1"]},
-            good | {"code": "C2", "active": None},
-            good | {"code": "C2", "name": ""},
-        ]
-        for raw in (*([good, item] for item in malformed), [good, good]):
+        cases = (
+            (good | {"code": "C9"}, "upstream_unavailable"),
+            (good | {"code": None}, "upstream_unavailable"),
+            (good | {"code": ["C1"]}, "upstream_unavailable"),
+            (good | {"code": "C2", "active": None}, "upstream_unavailable"),
+            (good | {"code": "C2", "name": ""}, "upstream_unavailable"),
+            (good, "upstream_unavailable"),
+            (concept("C2", active=True, version="old"), "release_mismatch"),
+            (concept("C2", active=True, version=None), "release_mismatch"),
+            (concept("C2", active=True, terminology="other"), "upstream_unavailable"),
+            (concept("C2", active=True, terminology=None), "upstream_unavailable"),
+        )
+        for item, error in cases:
             with (
-                self.subTest(raw=raw),
-                patch.object(self.client.http, "get_json", return_value=raw),
-            ):
-                result = self.batch(["C1", "C2"])
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertNotIn("concepts", result)
-
-    def test_all_returned_concepts_are_checked_for_terminology_and_release(self):
-        for changes, error in (
-            ({"version": "old"}, "release_mismatch"),
-            ({"version": None}, "release_mismatch"),
-            ({"terminology": "other"}, "upstream_unavailable"),
-            ({"terminology": None}, "upstream_unavailable"),
-        ):
-            raw = [concept("C1", active=True), concept("C2", active=True, **changes)]
-            with (
-                self.subTest(changes=changes),
-                patch.object(self.client.http, "get_json", return_value=raw),
+                self.subTest(item=item),
+                patch.object(self.client.http, "get_json", return_value=[good, item]),
             ):
                 result = self.batch(["C1", "C2"])
                 self.assertEqual(result["error"]["code"], error)
