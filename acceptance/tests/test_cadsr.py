@@ -14,12 +14,9 @@ import pytest
 from nci_sip_acceptance.citations import verify_citations
 from nci_sip_acceptance.results import (
     EXPORT,
-    EXPORT_LISTING,
     error_code,
-    export_date,
     is_name,
     release_of,
-    requests_naming,
 )
 from nci_sip_acceptance.spec import RECORDS, TOOLS
 
@@ -92,8 +89,6 @@ def test_a_refusal_inside_an_http_200_is_an_invalid_request(tools, recorded):
     assert error_code(result) == "invalid_request", result.content
 
 
-# The registry's state. The export folder dates releasedCDEsXML-OD.zip; /registry/releases
-# answers 404 (registry-releases.json).
 ELEMENT = JSON_ANSWER
 VERSION_1 = "recorded/cadsr/data-element-2200604-version-1.json"
 # What a data element record holds without include, and the sections include adds.
@@ -177,23 +172,22 @@ def _ok(result):
 @pytest.mark.own_server
 @pytest.mark.tool("resolve_registry_release")
 @pytest.mark.requirement("resolve_registry_release-1")
-@pytest.mark.registry_release
-def test_without_a_registry_release_the_export_date_stands_for_it(tools, upstream, recorded):
-    dated = export_date(recorded(EXPORT_LISTING)["response"]["body"])
-    assert (
-        recorded("recorded/cadsr/registry-releases.json")["response"]["status"]
-        == HTTPStatus.NOT_FOUND
-    )
+def test_without_a_registry_release_the_export_date_stands_for_it(tools, upstream):
+    before = len(upstream.log())
 
     result = tools.call("resolve_registry_release", {})
 
     content = _ok(result)
     assert (content.get("published"), "identifier" in content) == (False, False)
-    assert str(content.get("generatedAt", "")).startswith(dated)
-    assert EXPORT in str(content.get("sourceDistribution"))
+    # The recorded releasedCDEsXML-OD.zip row is July 1 at 22:19 with no time zone.
+    assert content.get("generatedAt") == "2026-07-01T22:19"
+    assert content.get("sourceDistribution") == EXPORT
     assert result.meta.get("ttlMs") == 0
-    asked = [(entry["surface"], entry["path"], str(entry["params"])) for entry in upstream.log()]
-    assert len(asked) == len(set(asked))
+    asked = [
+        (entry["surface"], entry["method"], entry["path"], entry["params"])
+        for entry in upstream.log()[before:]
+    ]
+    assert asked == [("cadsr-ftp", "GET", "/CDE/XML/", {})]
 
 
 @pytest.mark.tool("get_data_element")
@@ -971,92 +965,3 @@ def test_the_contexts_are_the_registry_s_context_names(tools, recorded):
     assert [(c.get("provenance") or {}).get("release") for c in contexts] == [
         {"registry": "cadsr"}
     ] * len(names)
-
-
-# Crafted (PASS fixture only): caDSR publishes no registry release today.
-PUBLISHED = "scenarios/cadsr/with-registry-release/registry-releases.json"
-
-
-def _published(recorded):
-    (release,) = [
-        r for r in recorded(PUBLISHED)["response"]["body"]["registryReleases"] if r["latest"]
-    ]
-    return release
-
-
-@pytest.mark.scenario("cadsr/with-registry-release")
-@pytest.mark.tool("resolve_registry_release")
-@pytest.mark.requirement("resolve_registry_release-1")
-@pytest.mark.registry_release
-def test_a_published_registry_release_is_returned(tools, recorded):
-    release = _published(recorded)
-
-    result = tools.call("resolve_registry_release", {})
-
-    content = _ok(result)
-    assert (content.get("published"), content.get("identifier")) == (True, release["identifier"])
-    assert content.get("generatedAt") == release["generatedAt"]
-    assert result.meta.get("ttlMs") == 0
-
-
-@pytest.mark.scenario("cadsr/with-registry-release")
-@pytest.mark.tool("get_data_element")
-@pytest.mark.requirement("X-21")
-@pytest.mark.registry_release
-def test_a_published_registry_release_is_asked_for_and_named_with_its_date(
-    tools, upstream, recorded
-):
-    release = _published(recorded)
-
-    content = _ok(
-        tools.call(
-            "get_data_element", {"publicId": DATA_ELEMENT, "registryRelease": release["identifier"]}
-        )
-    )
-
-    named = (content.get("provenance") or {}).get("release") or {}
-    assert (named.get("registry"), named.get("identifier")) == ("cadsr", release["identifier"])
-    assert str(named.get("date", "")).startswith(release["generatedAt"][:10])
-    # Asked for, not only named: a content request carried the release.
-    content_requests = [e for e in upstream.log() if "registry/releases" not in e["path"]]
-    assert requests_naming(content_requests, [release["identifier"]])
-
-
-@pytest.mark.scenario("cadsr/with-registry-release")
-@pytest.mark.tool("get_data_element")
-@pytest.mark.requirement("X-21")
-def test_a_registry_release_cadsr_does_not_list_fails_closed_where_it_lists_some(tools, recorded):
-    listed = [r["identifier"] for r in recorded(PUBLISHED)["response"]["body"]["registryReleases"]]
-    unlisted = "2026.06.01"
-    assert unlisted not in listed
-
-    result = tools.call("get_data_element", {"publicId": DATA_ELEMENT, "registryRelease": unlisted})
-
-    assert error_code(result) == "release_not_available", result.content
-
-
-@pytest.mark.scenario("cadsr/with-registry-release")
-@pytest.mark.tool("get_code_map")
-@pytest.mark.requirement("X-17")
-@pytest.mark.parametrize(
-    "pinned_first", [True, False], ids=["pinned-then-not", "unpinned-then-pinned"]
-)
-@pytest.mark.registry_release
-def test_a_cursor_keeps_the_registry_release_it_was_issued_with(
-    tools, upstream, recorded, pinned_first
-):
-    pin = {"registryRelease": _published(recorded)["identifier"]}
-    first_arguments = {"limit": 40} | (pin if pinned_first else {})
-    first = _ok(tools.call("get_code_map", first_arguments))
-    asked = requests_naming(
-        [e for e in upstream.log() if "registry/releases" not in e["path"]],
-        [pin["registryRelease"]],
-    )
-    assert bool(asked) is pinned_first
-    cursor = first.get("nextCursor")
-    assert cursor, "no nextCursor"
-
-    presented = {"limit": 40, "cursor": cursor} | ({} if pinned_first else pin)
-    result = tools.call("get_code_map", presented)
-
-    assert error_code(result) == "invalid_request", result.content

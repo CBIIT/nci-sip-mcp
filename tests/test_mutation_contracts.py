@@ -2671,7 +2671,6 @@ class MutationEvidenceContractsTest(unittest.TestCase):
                 json.loads(marker.read_text()),
                 {
                     "NCI_SIP_ACCEPTANCE_MODE": "fixture",
-                    "NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE": "required",
                     "NCI_SIP_ACCEPTANCE_SECURITY_SERVER": (
                         "python ../scripts/permissions_fixture.py"
                     ),
@@ -3429,10 +3428,9 @@ class MutationEvidenceContractsTest(unittest.TestCase):
                 contract=(
                     "import os\n"
                     "    assert {key: os.environ.get(key) for key in "
-                    "('NCI_SIP_ACCEPTANCE_MODE', 'NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE', "
+                    "('NCI_SIP_ACCEPTANCE_MODE', "
                     "'NCI_SIP_ACCEPTANCE_SECURITY_SERVER', 'NCI_SIP_ACCEPTANCE_PREPARE')} == "
                     "{'NCI_SIP_ACCEPTANCE_MODE': 'fixture', "
-                    "'NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE': 'required', "
                     "'NCI_SIP_ACCEPTANCE_SECURITY_SERVER': "
                     "'python ../scripts/permissions_fixture.py', "
                     "'NCI_SIP_ACCEPTANCE_PREPARE': "

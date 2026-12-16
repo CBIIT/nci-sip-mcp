@@ -84,12 +84,6 @@ def retained_exception_messages(error):
 
 
 class PolicyErrorCompatibilityTest(unittest.TestCase):
-    def test_rejection_without_body_evidence_does_not_claim_a_confirmed_empty_body(self):
-        # Given no bounded body evidence, the public exception's default stays conservative;
-        # an explicit confirmed-empty flag remains available to callers that have evidence.
-        self.assertFalse(UpstreamRejectedError("refused").empty_body)
-        self.assertTrue(UpstreamRejectedError("refused", empty_body=True).empty_body)
-
     def test_public_exports_preserve_catch_identity_and_private_reason(self):
         self.assertIs(RequestPolicyError, errors.RequestPolicyError)
         self.assertIs(http_client.UpstreamError, errors.UpstreamError)
@@ -1317,16 +1311,16 @@ class BufferedPolicyTest(ServerTestCase):
                     )
                     self.assertEqual(len(server.seen), 1)
 
-    def test_error_body_empty_nonempty_and_unreadable_are_distinct(self):
-        for body, unreadable, empty, message in (
-            (b"", False, True, ""),
-            (b'{"message":"not here"}', False, False, "not here"),
-            (b"", True, False, ""),
-            (b"not JSON", False, False, ""),
-            (b"{}", False, False, ""),
-            (b'{"message":null}', False, False, ""),
-            (b'{"message":false}', False, False, ""),
-            (b'{"message":0}', False, False, ""),
+    def test_error_body_supplies_only_a_readable_json_message_for_classification(self):
+        for body, unreadable, message in (
+            (b"", False, ""),
+            (b'{"message":"not here"}', False, "not here"),
+            (b"", True, ""),
+            (b"not JSON", False, ""),
+            (b"{}", False, ""),
+            (b'{"message":null}', False, ""),
+            (b'{"message":false}', False, ""),
+            (b'{"message":0}', False, ""),
         ):
             with self.subTest(body=body, unreadable=unreadable):
                 server = self.serve(Reply(404, body=body))
@@ -1334,7 +1328,7 @@ class BufferedPolicyTest(ServerTestCase):
                 with self.assertRaises(UpstreamRejectedError) as caught:
                     client.get_json("/x")
                 error = caught.exception
-                self.assertEqual((error.empty_body, error.body_message), (empty, message))
+                self.assertEqual(error.body_message, message)
                 self.assertEqual(error.details, {"surface": "evs", "status": 404, "attempts": 1})
                 self.assertEqual(policy.reads, [4096])
                 self.assertEqual(len(server.seen), 1)

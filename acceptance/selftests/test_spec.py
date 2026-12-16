@@ -92,13 +92,13 @@ def test_the_items_of_a_result_are_where_the_tool_says(tool, result, items):
         ),
         (
             "get_form",
-            {"publicId", "keyword", "version", "includeModules", "registryRelease"},
+            {"publicId", "keyword", "version", "includeModules"},
             set(),
         ),
         # Three ways to name a data element, of which a caller gives one.
         (
             "get_data_element",
-            {"publicId", "version", "longName", "questionText", "include", "registryRelease"},
+            {"publicId", "version", "longName", "questionText", "include"},
             set(),
         ),
         # An alternative of several parameters, in braces.
@@ -110,7 +110,7 @@ def test_the_items_of_a_result_are_where_the_tool_says(tool, result, items):
         # A list of objects is one parameter; its fields are not.
         (
             "harmonize_data_dictionary",
-            {"columns", "registryRelease", "filters"},
+            {"columns", "filters"},
             {"columns"},
         ),
         ("list_terminologies", set(), set()),

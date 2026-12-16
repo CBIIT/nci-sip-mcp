@@ -151,17 +151,14 @@ def test_unknown_chunk_progress_closes_admission_without_retry(tmp_path):
         assert snapshot.observation_complete is False
 
 
-@pytest.mark.parametrize(
-    "length,body,empty", [(0, b"", True), (4, b"nope", False), (4, b"", False)]
-)
-def test_error_read_completeness_preserves_status_classification(tmp_path, length, body, empty):
+@pytest.mark.parametrize("length,body", [(0, b""), (4, b"nope"), (4, b"")])
+def test_error_read_completeness_preserves_status_classification(tmp_path, length, body):
     reply = f"HTTP/1.1 404 Private status\r\nContent-Length: {length}\r\n\r\n".encode() + body
     with WireReceiver([reply]) as receiver:
         owner = owned_run(tmp_path, receiver)
         with owner, pytest.raises(UpstreamError) as caught:
             owned_client(receiver, owner).get_json("/owned")
         assert isinstance(caught.value, UpstreamRejectedError)
-        assert caught.value.empty_body is empty
         assert caught.value.details["status"] == HTTPStatus.NOT_FOUND
         assert (receiver.contacts, owner.run.snapshot().consumed_body_bytes) == (1, len(body))
 
@@ -310,7 +307,6 @@ def test_error_prefix_reserves_more_than_small_success_limit(
         owner = owned_run(tmp_path, receiver, response_bytes=8192, total_bytes=16386)
         with owner, pytest.raises(UpstreamRejectedError) as caught:
             owned_client(receiver, owner, limit=12).get_json("/owned")
-        assert caught.value.empty_body is False
         assert caught.value.body_message == message
         assert caught.value.details == {"surface": "owned", "status": status, "attempts": 1}
         assert "Private status" not in str(caught.value) + caplog.text
