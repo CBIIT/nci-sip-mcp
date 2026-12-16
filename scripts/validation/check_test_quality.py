@@ -235,6 +235,17 @@ def _return_escape(statement: ast.stmt, socket: str | None, ports: set[str]) -> 
     return None
 
 
+def _bound_names(target: ast.expr) -> Iterator[ast.Name]:
+    match target:
+        case ast.Name(ctx=ast.Store()) as name:
+            yield name
+        case ast.Tuple(elts=items) | ast.List(elts=items):
+            for item in items:
+                yield from _bound_names(item)
+        case ast.Starred(value=item):
+            yield from _bound_names(item)
+
+
 def _after_context(statements: list[ast.stmt]) -> Iterator[ast.stmt | ast.expr]:
     for statement in statements:
         if not isinstance(statement, ast.With | ast.AsyncWith):
@@ -244,7 +255,7 @@ def _after_context(statements: list[ast.stmt]) -> Iterator[ast.stmt | ast.expr]:
         for item in statement.items:
             yield item.context_expr
             if item.optional_vars is not None:
-                yield item.optional_vars
+                yield from _bound_names(item.optional_vars)
         yield from _after_context(statement.body)
 
 
