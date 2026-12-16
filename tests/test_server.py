@@ -375,7 +375,7 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
             (secure, "https://registry.invalid:444/other", "different_origin"),
             (secure, "//other.invalid/other", "different_origin"),
             (secure, "https://REGISTRY.INVALID/other", "same_origin"),
-            ("https://xn--bcher-kva.invalid", "https://bücher.invalid/other", "same_origin"),
+            ("https://xn--bcher-kva.invalid", "https://b%C3%BCcher.invalid/other", "same_origin"),
             ("https://[2001:db8::1]", "https://[2001:0DB8:0:0:0:0:0:1]:443/a", "same_origin"),
         )
         for origin, target, expected in cases:
@@ -398,6 +398,26 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
             with self.subTest(target=target):
                 result = self.redirect_to(origin, target)
                 self.assert_redirect_error(result, "cadsr", 302, withheld=["redirectTarget"])
+
+    @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
+    def test_cadsr_redirect_uses_the_ascii_wire_value_without_field_edge_ows(self):
+        withheld = {"withheld": ["redirectTarget"]}
+        for location, details in (
+            (b"/next \t", {"redirectTarget": "same_origin"}),
+            (b"/ne\txt \t", withheld),
+            (b"https://b\xc3\xbccher.invalid/next", withheld),
+            (b"https://b\xfccher.invalid/next", withheld),
+        ):
+            with self.subTest(location=location):
+                response = (
+                    b"HTTP/1.1 302 Found\r\nLocation: "
+                    + location
+                    + b"\r\nContent-Length: 0\r\n\r\n"
+                )
+                self.upstream(self.serve(Reply(raw_response=response)).url)
+                self.assert_redirect_error(
+                    self.call("resolve_registry_release"), "cadsr", 302, **details
+                )
 
     @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
     def test_duplicate_location_fields_are_withheld_without_selecting_one(self):
