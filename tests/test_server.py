@@ -269,6 +269,19 @@ class ServerFixture(unittest.TestCase):
 
 @patch("nci_sip_mcp.server.configure_logging")
 class ServerTest(ServerFixture):
+    def test_retired_data_element_search_returns_unknown_tool(self, _):
+        result = self.session(
+            lambda client: client.call_tool(
+                "search_data_elements", {"query": "stage", "mode": "semantic"}
+            )
+        )
+
+        self.assertEqual(
+            [item.text for item in result.content], ["Unknown tool: search_data_elements"]
+        )
+        self.assertTrue(result.is_error)
+        self.assertIsNone(result.structured_content)
+
     def test_hidden_tool_with_invalid_arguments_keeps_the_unknown_tool_result(self, _):
         self.settings = replace(self.settings, profile="cadsr")
         result = self.session(lambda client: client.call_tool("get_concept", {}))
