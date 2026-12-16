@@ -11,10 +11,9 @@ import pytest
 from outward_error import capture_outward_error
 from test_request_supervision import authorization, failure_leaves
 
-from nci_sip_acceptance import request_children
 from nci_sip_acceptance.client import open_session
 from nci_sip_acceptance.request_children import CleanupDeadline
-from nci_sip_acceptance.request_stdio import StderrTransfer
+from nci_sip_acceptance.request_stdio import StderrTransfer, _PortalCall
 from nci_sip_acceptance.request_supervision import SupervisedRun
 from nci_sip_mcp.errors import RequestPolicyError
 
@@ -127,6 +126,32 @@ def test_duplicate_handoff_preserves_the_original_writer_custody(tmp_path):
         stream.close()
 
 
+def expire_held_join(monkeypatch, thread):
+    def join(timeout=None):
+        assert timeout is not None and thread.is_alive()
+
+    monkeypatch.setattr(thread, "join", join)
+
+
+def expire_closer_join(monkeypatch, close, entered):
+    actual_start = _PortalCall.start
+
+    def start(closer):
+        actual_start(closer)
+        if closer.operation is close:
+            assert entered.wait(5), "The close did not reach its held operation"
+            expire_held_join(monkeypatch, closer.thread)
+
+    monkeypatch.setattr(_PortalCall, "start", start)
+
+
+def settle_transfer_threads(threads):
+    for thread in threads:
+        if thread.ident is not None:
+            threading.Thread.join(thread, 5)
+        assert not thread.is_alive()
+
+
 @pytest.fixture
 def transfer_case(tmp_path, monkeypatch, fault):
     release, entered, finished = threading.Event(), threading.Event(), threading.Event()
@@ -161,12 +186,14 @@ def transfer_case(tmp_path, monkeypatch, fault):
 
     finisher = threading.Thread(target=run, name="owned-stderr-finisher")
     monkeypatch.setattr(stream, "close", close)
-    monkeypatch.setattr(request_children, "CLEANUP_SECONDS", 0.05)
+    if fault == "blocked-close":
+        expire_closer_join(monkeypatch, close, entered)
     try:
         writer.start()
-        if fault != "writer":
-            writer.join(2)
-            assert not writer.is_alive()
+        if fault == "writer":
+            expire_held_join(monkeypatch, writer)
+        else:
+            settle_transfer_threads((writer,))
         finisher.start()
         yield TransferCase(owner, transfer, stream, writer, entered, finished, failures, initiating)
     finally:
@@ -174,15 +201,10 @@ def transfer_case(tmp_path, monkeypatch, fault):
         owner._stop.set()
         closer = transfer._closer
         if closer is not None and closer.thread.ident is not None:
-            closer.thread.join(3)
-            assert not closer.thread.is_alive()
+            settle_transfer_threads((closer.thread,))
             # Only a joined producer can no longer publish its owned result.
             closer.result.cancel()
-        threads = [finisher, writer, owner._observer]
-        for thread in threads:
-            if thread.ident is not None:
-                thread.join(3)
-            assert not thread.is_alive()
+        settle_transfer_threads((finisher, writer, owner._observer))
         actual_close()
 
 

@@ -170,16 +170,30 @@ def test_stop_kills_a_server_that_ignores_termination(tmp_path, monkeypatch):
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         "signal.signal = lambda *_arguments: None\n"
     )
-    monkeypatch.setattr("nci_sip_acceptance.client.STOP_SECONDS", 1)
+    wait = subprocess.Popen.wait
+    term_expired = False
+
+    def expire_term_grace(process, timeout=None):
+        nonlocal term_expired
+        if process.pid == pid and not term_expired:
+            assert process.poll() is None, "The owned child must resist TERM"
+            term_expired = True
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        return wait(process, timeout=timeout)
+
     environment = server_environment("fixture", tmp_path / "data", UPSTREAM) | {
         "PYTHONPATH": str(hooks)
     }
     server = OwnedServer(
         environment, tmp_path / "server.log", data_dir=tmp_path / "data", require_index=False
     )
-    server.start(settings(tmp_path))
-    pid = int((tmp_path / "child.pid").read_text())
-    server.stop()
+    with server:
+        server.start(settings(tmp_path))
+        pid = int((tmp_path / "child.pid").read_text())
+        with monkeypatch.context() as grace:
+            grace.setattr(subprocess.Popen, "wait", expire_term_grace)
+            server.stop()
+    assert term_expired
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 

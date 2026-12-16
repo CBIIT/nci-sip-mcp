@@ -11,6 +11,7 @@ import errno
 import json
 import os
 import runpy
+import shlex
 import socket
 import subprocess
 import sys
@@ -54,8 +55,6 @@ LICENCE_REACHES = (
 )
 # A test that fails with the credential in its message, as a server that echoed it back would.
 USAGE_ERROR = 4
-# Far less than the minute a wait that ignored the timeout it was given would take.
-PROMPTLY_SECONDS = 10
 # TCP endpoints use a nonzero unsigned 16-bit port.
 MAX_TCP_PORT = 65535
 ECHO = """
@@ -682,9 +681,12 @@ def test_a_state_hook_that_fails_fails_the_test_with_what_it_said_less_the_crede
 
 
 def test_a_state_hook_that_does_not_return_fails_the_test(stub, tmp_path):
+    stuck = "import threading; threading.Event().wait()"
     with (
         pytest.raises(pytest.fail.Exception, match="did not return within 0\\.3 s"),
-        hook_for(stub, tmp_path, "sleep 5", timeout=0.3) as hook,
+        hook_for(
+            stub, tmp_path, f"exec {shlex.quote(sys.executable)} -c '{stuck}'", timeout=0.3
+        ) as hook,
     ):
         hook.apply(("a/one",), {})
 
@@ -703,13 +705,21 @@ def test_a_server_that_does_not_come_back_fails_the_test(tmp_path):
 
 
 def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connection_and_is_silent(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
+    budgets = []
+    actual_open = client.open_remote_session
+
+    def observe_budget(url, authorization, *, timeout, statuses):
+        budgets.append(timeout)
+        assert 0 < timeout <= 1
+        return actual_open(url, authorization, timeout=timeout, statuses=statuses)
+
+    monkeypatch.setattr(client, "open_remote_session", observe_budget)
     with socket.socket() as silent:
         silent.bind(("127.0.0.1", 0))
         silent.listen()
         taking = Stub(f"http://127.0.0.1:{silent.getsockname()[1]}/mcp", 0, {}, tmp_path, tmp_path)
-        started = time.monotonic()
 
         with (
             pytest.raises(pytest.fail.Exception, match="nothing within 1 s\\) after the state"),
@@ -717,13 +727,18 @@ def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connec
         ):
             hook.apply(("a/one",), {})
 
-    assert time.monotonic() - started < PROMPTLY_SECONDS
+    assert budgets, "A silent connection did not exercise the configured transport budget"
 
 
 def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_status_only(
-    stub, tmp_path
+    stub, tmp_path, monkeypatch
 ):
-    started = time.monotonic()
+    def refuse_backoff(_seconds):
+        pytest.fail("An authorization refusal must not retry")
+
+    monkeypatch.setattr(
+        client, "time", SimpleNamespace(monotonic=time.monotonic, sleep=refuse_backoff)
+    )
 
     with (
         pytest.raises(pytest.fail.Exception) as ended,
@@ -734,7 +749,6 @@ def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_
     assert ended.value.msg == (
         "the server under test does not answer (HTTP 401) after the state change"
     )
-    assert time.monotonic() - started < PROMPTLY_SECONDS
 
 
 def test_a_session_with_a_server_that_refuses_the_credential_fails(stub):

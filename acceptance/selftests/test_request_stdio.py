@@ -5,9 +5,11 @@ import json
 import signal
 import sys
 import threading
+import time
 import traceback
 from contextlib import suppress
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import pytest
@@ -18,6 +20,7 @@ from test_request_supervision import authorization, failure_leaves
 from nci_sip_acceptance import request_children, request_stdio
 from nci_sip_acceptance.client import open_session
 from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
+from nci_sip_acceptance.request_children import CleanupDeadline
 from nci_sip_acceptance.request_stdio import StderrTransfer, StdioOwner
 from nci_sip_acceptance.request_supervision import SupervisedRun
 from nci_sip_mcp.errors import RequestPolicyError
@@ -249,7 +252,6 @@ def test_real_sdk_session_keeps_completion_pending_until_external_cleanup(tmp_pa
     with owner:
         try:
             with open_session(command, {}, errlog=errors, owner=owner) as session:
-                session._resource.read_seconds = 3
                 observed = {
                     "lists": [[tool.name for tool in session.list_tools().tools] for _ in range(2)],
                     "call": session.call_tool("owned", {"value": "input"}).structured_content,
@@ -355,8 +357,7 @@ def test_held_stderr_sink_cannot_block_finish_scheduling_past_shared_deadline(
     class HeldSink(io.StringIO):
         def write(self, text):
             entered.set()
-            if not release.wait(10):
-                raise TimeoutError("owned test safety release expired")
+            release.wait()
             return super().write(text)
 
     controller = SupervisedRun.create(
@@ -402,10 +403,9 @@ def test_held_stderr_sink_cannot_block_finish_scheduling_past_shared_deadline(
     try:
         resource.portal_ready.result(timeout=3)
         assert entered.wait(3), "real child did not reach the owned sink"
-        monkeypatch.setattr(request_children, "CLEANUP_SECONDS", 0.1)
-        deadline = controller.cleanup_deadline()
+        deadline = CleanupDeadline(0.0)  # The observed holder outlives this deadline.
         finisher.start()
-        returned = finished.wait(0.5)
+        returned = finished.wait(PROCESS_SAFETY_SECONDS)
         if not returned:
             frame = sys._current_frames().get(finisher.ident)
             if frame is not None:
@@ -451,6 +451,7 @@ def test_rpc_timeout_retains_actual_caller_until_outside_cleanup(
     before_cleanup = {}
     try:
         with (
+            monkeypatch.context() as cleanup,
             pytest.raises(BaseException) as outward,
             owner,
             open_session(
@@ -466,16 +467,18 @@ def test_rpc_timeout_retains_actual_caller_until_outside_cleanup(
         ):
             resource = session._resource
             assert session._call(immediate) == "ready"
-            resource.read_seconds = 0.05
-            with pytest.raises(RequestPolicyError) as timeout:
-                resource.call(held_schedule) if held_after_portal_exit else session._call(pending)
+            with monkeypatch.context() as waiting:
+                expire_rpc_result_after_start(waiting, entered)
+                with pytest.raises(RequestPolicyError) as timeout:
+                    resource.call(held_schedule) if held_after_portal_exit else session._call(
+                        pending
+                    )
             before_cleanup["deadline"] = (entered.is_set(), timeout.value.reason)
             calls = tuple(owner_ for owner_, _ in resource._calls._owners.values())
             before_cleanup["callerAlive"] = _has_live_callers(calls)
             before_cleanup["observationComplete"] = owner.snapshot()["observationComplete"]
             if held_after_portal_exit:
-                # Isolate the held caller after the SDK's two-second child-exit grace.
-                monkeypatch.setattr(request_children, "CLEANUP_SECONDS", 3.0)
+                expire_after_portal_exit(cleanup, resource, calls[0].thread)
         assert timeout is not None, failure_leaves(outward.value)
         assert before_cleanup == {
             "deadline": (True, "deadline"),
@@ -504,6 +507,36 @@ def test_rpc_timeout_retains_actual_caller_until_outside_cleanup(
             anyio.run(_reap_for_test, resource)
 
 
+def expire_rpc_result_after_start(monkeypatch, entered):
+    actual_start = request_stdio._PortalCall.start
+
+    def start(call):
+        actual_start(call)
+
+        def expired(timeout=None):
+            assert entered.wait(PROCESS_SAFETY_SECONDS), "RPC never reached its held operation"
+            assert timeout is not None and not call.result.done()
+            raise TimeoutError
+
+        monkeypatch.setattr(call.result, "result", expired)
+
+    monkeypatch.setattr(request_stdio._PortalCall, "start", start)
+
+
+def expire_after_portal_exit(monkeypatch, resource, caller):
+    deadline = resource.controller.cleanup_deadline()
+
+    def clock():
+        # Allow normal portal teardown before expiring the distinct caller's join.
+        return time.monotonic() if resource.thread.is_alive() else deadline.end
+
+    def expired(timeout=None):
+        assert timeout == 0 and caller.is_alive()
+
+    monkeypatch.setattr(request_children, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(caller, "join", expired)
+
+
 def test_transferred_stderr_file_remains_open_until_actual_outside_cleanup(tmp_path):
     replies = tmp_path / "replies.json"
     replies.write_text("[]")
@@ -522,7 +555,6 @@ def test_transferred_stderr_file_remains_open_until_actual_outside_cleanup(tmp_p
                 with open_session(
                     command, {}, errlog, owner=owner, stderr_transfer=transfer
                 ) as session:
-                    session._resource.read_seconds = 3
                     assert not errlog.closed
                     observed = [tool.name for tool in session.list_tools().tools]
             except (AttributeError, TypeError) as error:

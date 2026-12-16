@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Event
 
 import pytest
+from child_pipe import read_child_lines
 from http_receiver import PRODUCT_USER_AGENT, WireReceiver
 from request_failure_observation import snapshot as observed_snapshot
 
@@ -20,12 +21,14 @@ from nci_sip_mcp.http_client import RequestPolicyError
 
 # The first scripted fragment is independently seven bytes before the remaining five.
 FRAGMENT_BYTES = 7
+CHILD_MILESTONE_SECONDS = 5
 
 CHILD = """
 import json,sys
 from pathlib import Path
 sys.path[:0]=sys.argv[1:3]
 import nci_sip_acceptance,nci_sip_mcp
+from nci_sip_acceptance import request_transport
 from nci_sip_acceptance.request_authorization import Authorization,Limits,RequestGrant,RunDescriptor
 from nci_sip_acceptance.request_budget import ControlledRun
 from nci_sip_acceptance.request_transport import ControlledHttpPolicy
@@ -34,29 +37,43 @@ from nci_sip_mcp.traffic_identity import product_user_agent
 if sys.stdin.buffer.read(1)!=b'x':
     sys.exit(2)
 descriptor=RunDescriptor.from_record(json.loads(Path(sys.argv[3]).read_text()))
-origin,participant,destination,concurrent,total=sys.argv[4:]
+origin,participant,concurrent,total=sys.argv[4:]
 grant=RequestGrant('GET',origin+'/owned',(('accept','application/json'),('user-agent',product_user_agent())))
 auth=Authorization((grant,),Limits(concurrent=int(concurrent),response_bytes=64,total_bytes=int(total)),'a'*64)
 run=ControlledRun.attach(descriptor,auth,participant=participant)
 client=HttpClient(origin,label='owned',timeout_seconds=5,max_attempts=3,retry_backoff_seconds=0,
     max_response_bytes=64,size_bound='owned',request_policy=ControlledHttpPolicy(run),user_agent=product_user_agent())
+if participant == 'worker-0':
+    read_chunk = request_transport._read_chunk
+    seen = 0
+    def announce_remainder(response, maximum):
+        global seen
+        if seen == 7:
+            print('remainder read pending', flush=True)
+        chunk = read_chunk(response, maximum)
+        seen += len(chunk)
+        return chunk
+    request_transport._read_chunk = announce_remainder
 try:
     client.get_json('/owned')
     reason=None
 except RequestPolicyError as error:
     reason=error.reason
-report=Path(destination)
-pending=report.with_suffix(".pending")
-pending.write_text(json.dumps(dict(reason=reason,core=nci_sip_mcp.__file__,harness=nci_sip_acceptance.__file__)))
-pending.replace(report)
+print(json.dumps(dict(reason=reason,core=nci_sip_mcp.__file__,harness=nci_sip_acceptance.__file__)))
 """
 
 
-def wait_for(predicate):
-    deadline = time.monotonic() + 5
-    while not predicate():
-        assert time.monotonic() < deadline, "The owned child did not reach its barrier"
-        time.sleep(0.01)
+def wait_for_pending_read(child: subprocess.Popen[bytes]) -> None:
+    assert child.stdout is not None
+    frame = bytearray()
+    read_child_lines([(child.stdout, frame)], time.monotonic() + CHILD_MILESTONE_SECONDS)
+    assert frame == b"remainder read pending\n", "The owned child did not reach its pending read"
+
+
+def collect_report(child: subprocess.Popen[bytes]):
+    output, errors = child.communicate(timeout=CHILD_MILESTONE_SECONDS)
+    assert child.returncode == 0 and errors == b"", errors
+    return json.loads(output)
 
 
 @pytest.mark.parametrize(
@@ -86,10 +103,10 @@ def test_registered_children_share_transport_capacity(tmp_path, concurrent, tota
         roots = [
             str(Path(package.__file__).parents[1]) for package in (nci_sip_acceptance, nci_sip_mcp)
         ]
-        children, destinations = [], [tmp_path / f"child-{index}.json" for index in range(2)]
+        children = []
         try:
             with pytest.raises(RequestPolicyError) as stopped, owner:
-                for index, destination in enumerate(destinations):
+                for index in range(2):
                     participant = f"worker-{index}"
                     child = resources.enter_context(
                         subprocess.Popen(  # noqa: S603 - owned isolated interpreter
@@ -102,7 +119,6 @@ def test_registered_children_share_transport_capacity(tmp_path, concurrent, tota
                                 str(descriptor),
                                 receiver.origin,
                                 participant,
-                                str(destination),
                                 str(concurrent),
                                 str(total),
                             ],
@@ -111,33 +127,32 @@ def test_registered_children_share_transport_capacity(tmp_path, concurrent, tota
                             stderr=subprocess.PIPE,
                         )
                     )
-                    owner.run.authorize_participant(participant)
                     children.append(child)
+                    owner.run.authorize_participant(participant)
                 children[0].stdin.write(b"x")
                 children[0].stdin.flush()
 
-                def awaiting_remainder():
-                    snapshot = observed_snapshot(owner.run, request.node)
-                    return (
-                        snapshot.consumed_body_bytes == FRAGMENT_BYTES
-                        and snapshot.pending_receipts == 1
-                    )
-
-                wait_for(awaiting_remainder)
+                wait_for_pending_read(children[0])
+                snapshot = observed_snapshot(owner.run, request.node)
+                assert (snapshot.consumed_body_bytes, snapshot.pending_receipts) == (
+                    FRAGMENT_BYTES,
+                    1,
+                )
                 children[1].stdin.write(b"x")
                 children[1].stdin.flush()
-                wait_for(destinations[1].exists)
-                assert json.loads(destinations[1].read_text())["reason"] == reason
+                second = collect_report(children[1])
+                assert second["reason"] == reason
                 assert receiver.contacts == 1
                 released.set()
-                wait_for(destinations[0].exists)
-                for child in children:
-                    output, errors = child.communicate(timeout=5)
-                    assert child.returncode == 0 and output == errors == b""
+                first = collect_report(children[0])
         finally:
             released.set()
+            for child in children:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=CHILD_MILESTONE_SECONDS)
         assert stopped.value.reason == reason
-        reports = [json.loads(path.read_text()) for path in destinations]
+        reports = [first, second]
         assert [report["reason"] for report in reports] == ["closed", reason]
         assert all(
             report["core"] == nci_sip_mcp.__file__
