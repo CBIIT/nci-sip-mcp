@@ -125,13 +125,6 @@ class EVSClientTest(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 self.assertEqual(self.client().get_terminologies(**arguments), [])
 
-    def test_empty_authoritative_listing_is_one_unusable_attempt(self, urlopen, sleep):
-        urlopen.return_value = FakeResponse(b"[]")
-        client = self.client()
-        with self.assertRaises(UpstreamUnavailableError) as raised:
-            client.get_terminologies()
-        self.assertEqual(raised.exception.details, {"surface": "evs", "status": 200, "attempts": 1})
-
     def client(self, **options):
         client = EVSClient("https://example.invalid/", **options, user_agent=product_user_agent())
         # No jitter: a backoff is waited in full.

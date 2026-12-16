@@ -127,16 +127,22 @@ class DiscoveryTest(ServerFixture):
         self.context.evs = EVSClient(
             "https://example.invalid", retry_backoff_seconds=0, user_agent=product_user_agent()
         )
-        responses = [http_error(503), FakeResponse(b"[]")]
-        with patch("nci_sip_mcp.http_client._open", side_effect=responses):
-            failed, result = self.call("list_terminologies")
-        self.assertTrue(failed)
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertEqual(
-            result["error"]["details"], {"surface": "evs", "status": 200, "attempts": 2}
+        cases = (
+            (1, [FakeResponse(b"[]")]),
+            (2, [http_error(503), FakeResponse(b"[]")]),
         )
-        self.assertIn("EVS listed no terminologies", result["error"]["message"])
-        self.assertNotIn("provenance", result)
+        for attempts, responses in cases:
+            with self.subTest(attempts=attempts):
+                with patch("nci_sip_mcp.http_client._open", side_effect=responses):
+                    failed, result = self.call("list_terminologies")
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertEqual(
+                    result["error"]["details"],
+                    {"surface": "evs", "status": 200, "attempts": attempts},
+                )
+                self.assertIn("EVS listed no terminologies", result["error"]["message"])
+                self.assertNotIn("provenance", result)
 
     def test_outages_are_protocol_errors_with_private_cache_hints_and_valid_schema(self):
         self.evs.errors["get_terminologies"] = UpstreamUnavailableError(
