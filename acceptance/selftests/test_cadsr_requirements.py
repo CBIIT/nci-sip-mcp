@@ -2,7 +2,10 @@
 server that sends Accept and fails for another reason fails it, and so does one that leaves
 Accept out and still succeeds (compliant_server.py)."""
 
+import shlex
 import shutil
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -47,3 +50,23 @@ def test_the_accept_test_follows_the_recording_the_server_reached(
     found = outcomes("tests/test_cadsr.py", "-k", X_15)
 
     assert found == {X_15: outcome}
+
+
+def test_x15_passes_with_spaces_in_the_server_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    interpreter = tmp_path / "python with spaces"
+    interpreter.write_text(
+        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n', encoding="utf-8"
+    )
+    interpreter.chmod(0o700)
+
+    # Resolve the fixture with the spaced path, but launch nested pytest with its own Python.
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "executable", str(interpreter))
+        request.getfixturevalue("cadsr")
+    outcomes = request.getfixturevalue("outcomes")
+
+    found = outcomes("tests/test_cadsr.py", "-k", X_15)
+
+    assert found == {X_15: "passed"}
