@@ -17,6 +17,8 @@ from unittest.mock import patch
 
 from scripts import container_smoke, processes
 
+from fakes import Reply, ServerTestCase
+
 
 class SmokeLifecycle:
     """A stand-in container engine for the whole command. Every step but the two that talk to
@@ -426,12 +428,15 @@ class SmokeSurfaceTest(unittest.TestCase):
 
 
 class SmokeEngine:
-    def __init__(self, exit_code="0"):
+    def __init__(self, exit_code="0", port_output="127.0.0.1:49152\n"):
         self.exit_code = exit_code
+        self.port_output = port_output
+        self.commands = []
         self.running = False
         self.removed = False
 
     def docker(self, *args, **_kwargs):
+        self.commands.append(args)
         operation = args[0]
         if operation == "run":
             self.running = True
@@ -439,8 +444,66 @@ class SmokeEngine:
             self.running = False
         elif operation == "rm":
             self.running, self.removed = False, True
-        output = self.exit_code if operation == "inspect" else '{"event":"diagnostic"}\n'
+        output = {"inspect": self.exit_code, "port": self.port_output}.get(
+            operation, '{"event":"diagnostic"}\n'
+        )
         return SimpleNamespace(stdout=output, stderr="")
+
+
+class SmokePublishedPortTest(ServerTestCase):
+    def test_smoke_probes_the_endpoint_owned_and_published_by_docker(self):
+        server = self.serve(Reply(body=b'{"status":"ready"}'), Reply(body=b'{"status":"ok"}'))
+        engine = SmokeEngine(port_output=f"127.0.0.1:{server.server_port}\n")
+
+        def docker(*args, **options):
+            if args[0] == "run":
+                self.assertEqual(args[args.index("-p") + 1], "127.0.0.1::8000")
+            return engine.docker(*args, **options)
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tmp").mkdir()
+            with (
+                patch.dict(os.environ, {"no_proxy": "127.0.0.1"}),
+                patch.object(container_smoke, "ROOT", root),
+                patch.object(container_smoke, "docker", docker),
+                patch.object(container_smoke, "surface"),
+                patch.object(container_smoke, "wait_healthy"),
+            ):
+                container_smoke.serve("image", root)
+        self.assertEqual([path for path, _headers in server.seen], ["/ready", "/health"])
+        launched = engine.commands[0]
+        name = launched[launched.index("--name") + 1]
+        self.assertEqual(engine.commands[1], ("port", name, "8000/tcp"))
+        self.assertFalse(engine.running)
+        self.assertTrue(engine.removed)
+
+    def test_invalid_published_endpoint_fails_and_reaps_the_container(self):
+        for output in (
+            "",
+            "0.0.0.0:49152\n",
+            "127.0.0.1:0\n",
+            "127.0.0.1:65536\n",
+            "127.0.0.1:49152\n127.0.0.1:49153\n",
+            "127.0.0.1:unknown\n",
+        ):
+            with self.subTest(output=output), TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "tmp").mkdir()
+                engine = SmokeEngine(port_output=output)
+                with (
+                    patch.object(container_smoke, "ROOT", root),
+                    patch.object(container_smoke, "docker", engine.docker),
+                    patch.object(container_smoke, "wait_ready") as ready,
+                    patch.object(container_smoke, "request", return_value={"status": "ok"}),
+                    patch.object(container_smoke, "surface"),
+                    patch.object(container_smoke, "wait_healthy"),
+                    self.assertRaisesRegex(RuntimeError, "published loopback port"),
+                ):
+                    container_smoke.serve("image", root)
+                ready.assert_not_called()
+                self.assertTrue(engine.removed)
+                self.assertFalse(engine.running)
 
 
 class SmokeCleanupTest(unittest.TestCase):
