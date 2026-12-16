@@ -382,7 +382,6 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
             (secure, "https://registry.invalid:444/other", "different_origin"),
             (secure, "//other.invalid/other", "different_origin"),
             (secure, "https://REGISTRY.INVALID/other", "same_origin"),
-            ("https://xn--bcher-kva.invalid", "https://b%C3%BCcher.invalid/other", "same_origin"),
             ("https://[2001:db8::1]", "https://[2001:0DB8:0:0:0:0:0:1]:443/a", "same_origin"),
         )
         for origin, target, expected in cases:
@@ -406,6 +405,11 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
                 result = self.redirect_to(origin, target)
                 self.assert_redirect_error(result, "cadsr", 302, withheld=["redirectTarget"])
 
+        result = self.redirect_to(
+            "https://xn--bcher-kva.invalid", "https://b%C3%BCcher.invalid/other"
+        )
+        self.assert_redirect_error(result, "cadsr", 302, withheld=["redirectTarget"])
+
     @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
     def test_cadsr_redirect_uses_the_ascii_wire_value_without_field_edge_ows(self):
         withheld = {"withheld": ["redirectTarget"]}
@@ -414,6 +418,10 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
             (b"/ne\txt \t", withheld),
             (b"https://b\xc3\xbccher.invalid/next", withheld),
             (b"https://b\xfccher.invalid/next", withheld),
+            (b"https://fa%C3%9F.invalid/next", withheld),
+            (b"https://cadsrapi%E2%80%8C.invalid/next", withheld),
+            (b"https://cadsrapi%E2%80%8D.invalid/next", withheld),
+            (b"https://%EF%BD%83adsrapi.invalid/next", withheld),
         ):
             with self.subTest(location=location):
                 response = (
