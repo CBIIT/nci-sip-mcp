@@ -104,6 +104,16 @@ def main() -> None:
         create_server(args.directory, host=args.host, port=args.port) as server,
         suppress(KeyboardInterrupt),
     ):
+        print(
+            json.dumps(
+                {
+                    "event": "documentation_listening",
+                    "host": server.server_address[0],
+                    "port": server.server_port,
+                }
+            ),
+            flush=True,
+        )
         server.serve_forever()
 
 

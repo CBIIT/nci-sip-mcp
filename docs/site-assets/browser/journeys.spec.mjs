@@ -82,7 +82,7 @@ test('documentation search survives responsive placement and opens requirement e
   await query.fill('registry');
   await expect(result).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.goto(surfaces.docs + '/docs/story-registry-state.html');
+  await page.goto(surfaces.docs + '/docs/story-page-and-bound-results.html');
   await page.getByRole('link', { name: 'X-17', exact: true }).first().click();
   await expect(page).toHaveURL(/specification\.html#requirement-X-17$/);
   const requirement = page.getByRole('row').filter({ has: page.locator('#requirement-X-17') });
@@ -160,7 +160,7 @@ prefixed('the site works under the project-site prefix: search, requirement link
   // The search adds a highlight query (?h=...); the test owns only the origin and the page path.
   await expect(page).toHaveURL(url => url.origin === surfaces.docs
     && url.pathname === '/nci-sip-mcp/docs/story-registry-capabilities.html');
-  await page.goto(base + 'docs/story-registry-state.html');
+  await page.goto(base + 'docs/story-page-and-bound-results.html');
   await page.getByRole('link', { name: 'X-17', exact: true }).first().click();
   await expect(page).toHaveURL(/\/nci-sip-mcp\/.*specification\.html#requirement-X-17$/);
   // The theme replaces each <pre class="mermaid"> source with a <div class="mermaid"> only after

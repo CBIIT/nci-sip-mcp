@@ -6,10 +6,18 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from socketserver import BaseRequestHandler, TCPServer
 from tempfile import TemporaryDirectory
+from threading import Thread
 from unittest.mock import patch
 
 from scripts import benchmark_http_cli
+
+
+class RefuseHandshake(BaseRequestHandler):
+    def handle(self):
+        # An owned endpoint fails TLS immediately, independent of any installed service.
+        self.request.close()
 
 
 class HTTPBenchmarkCommandTest(unittest.TestCase):
@@ -96,28 +104,34 @@ class HTTPBenchmarkCommandTest(unittest.TestCase):
             self.assertIn("explicit operator opt-in", result.stderr)
             self.assertFalse(output.exists())
 
-    TARGET = "https://127.0.0.1:9/mcp"  # the discard port: the connection is refused
-
     def remote_run(self, command, directory):
         """Run a remote worker command as the job does; whether its output names the header."""
         output = Path(directory) / "report.json"
-        result = subprocess.run(  # noqa: S603 - fixed project command, refused loopback target
-            [
-                *command,
-                "--allow-remote",
-                "--target",
-                self.TARGET,
-                "--allow-target",
-                self.TARGET,
-                "--output",
-                str(output),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-            env={**os.environ, "NCI_SIP_BENCHMARK_AUTHORIZATION": "Bearer PRIVATE-CANARY"},
-        )
+        with TCPServer(("127.0.0.1", 0), RefuseHandshake) as server:
+            target = f"https://127.0.0.1:{server.server_address[1]}/mcp"
+            thread = Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                result = subprocess.run(  # noqa: S603 - fixed command, owned loopback target
+                    [
+                        *command,
+                        "--allow-remote",
+                        "--target",
+                        target,
+                        "--allow-target",
+                        target,
+                        "--output",
+                        str(output),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=60,
+                    env={**os.environ, "NCI_SIP_BENCHMARK_AUTHORIZATION": "Bearer PRIVATE-CANARY"},
+                )
+            finally:
+                server.shutdown()
+                thread.join()
         written = output.read_text() if output.exists() else ""
         return result, "PRIVATE-CANARY" in result.stdout + result.stderr + written
 

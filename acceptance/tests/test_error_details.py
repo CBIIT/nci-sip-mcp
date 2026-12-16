@@ -51,36 +51,6 @@ def test_a_release_mismatch_keeps_verified_versions_and_marks_only_received_omis
     assert "acceptance-licence-key" not in json.dumps(result.content) + tools.process.written()
 
 
-@pytest.mark.tool("get_data_element")
-@pytest.mark.requirement("X-3", "X-15", "X-20", "X-21")
-@pytest.mark.parametrize(
-    "expected",
-    _scenario_cases(
-        "registry",
-        [
-            ("identifier", {"withheld": ["served"]}),
-            ("empty", {"withheld": ["served"]}),
-            ("absent", {}),
-            ("credential", {"withheld": ["served"]}),
-        ],
-    ),
-)
-def test_a_registry_mismatch_does_not_invent_a_served_identifier_form(tools, expected):
-    # Given a published registry pin but unconfirmed content, when an element is requested,
-    # then no caDSR served-identifier form is invented, and only supplied omissions are marked.
-    result = tools.call(
-        "get_data_element", {"publicId": "2200604", "registryRelease": "2026.07.02"}
-    )
-
-    assert error_code(result) == "release_mismatch", result.content
-    assert result.content["error"].get("details") == {
-        "requested": "2026.07.02",
-        "source": "cadsr",
-        **expected,
-    }
-    assert "acceptance:credential" not in json.dumps(result.content) + tools.process.written()
-
-
 @pytest.mark.tool("get_concept")
 @pytest.mark.requirement("X-15", "X-20")
 @pytest.mark.parametrize(

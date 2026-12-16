@@ -39,8 +39,7 @@ COMPUTED = (0, "private")  # the tools marked computed in spec/tools.yaml
 ERROR = (0, "private")  # the error hint, which server._cache_results supplies itself
 
 PINNED = {"terminology": "ncit", "release": "26.06e"}
-NO_REGISTRY_RELEASE = (("cadsr", "get_registry_releases", []),)
-EXPORT = (*NO_REGISTRY_RELEASE, ("cadsr.export_http", "get_text", LISTING))
+EXPORT = (("cadsr.export_http", "get_text", LISTING),)
 
 # Tool: (arguments, upstream answers as (client path, method, value), expected hint).
 SUCCEEDS = {

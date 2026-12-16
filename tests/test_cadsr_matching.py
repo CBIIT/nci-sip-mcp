@@ -273,30 +273,6 @@ class MatchingTest(ServerTestCase):
                 result = self.call(server, "match_value_meanings", values=["Q"])
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
-    def test_matching_pins_fail_before_any_match_and_distinguish_the_capability_gap(self):
-        for operation, args in (
-            ("match_data_elements", {"entities": [{"name": "Q"}]}),
-            ("match_value_meanings", {"values": ["Q"]}),
-        ):
-            for rows, code in (
-                ([], "release_not_available"),
-                (
-                    [{"identifier": "known", "generatedAt": "2026-07-01T22:19"}],
-                    "capability_unavailable",
-                ),
-            ):
-                with self.subTest(operation=operation, code=code):
-                    server = self.serve(reply({"registryReleases": rows}))
-                    result = self.call(server, operation, registryRelease="known", **args)
-                    self.assertEqual(result["error"]["code"], code)
-                    self.assertEqual(server.bodies, [])
-                    self.assertEqual(len(server.seen), 1)
-                    if rows:
-                        self.assertEqual(
-                            result["error"]["details"], {"capability": "pinned matching"}
-                        )
-                        self.assertIn("C-1", result["error"]["message"])
-
     def test_both_matching_timeouts_name_the_matching_setting_and_keep_details(self):
         for operation, args in (
             ("match_data_elements", {"entities": [{"name": "Q"}]}),
@@ -401,14 +377,12 @@ class MatchingBoundariesTest(ServerTestCase):
         server = self.serve()
         for overrides, parameter in cases:
             with self.subTest(overrides=overrides):
-                result = self.call(
-                    server, operation, **(defaults | overrides | {"registryRelease": "unlisted"})
-                )
+                result = self.call(server, operation, **(defaults | overrides))
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertEqual(result["error"]["details"]["parameter"], parameter)
                 self.assertEqual(server.seen, [])
 
-    def test_invalid_entities_are_rejected_before_pinned_registry_discovery(self):
+    def test_invalid_entities_are_rejected_before_any_request(self):
         cases = [
             ({"entities": None}, "entities"),
             ({"entities": "Q"}, "entities"),

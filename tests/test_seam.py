@@ -837,7 +837,7 @@ class StoredValueAndAlignmentTest(unittest.TestCase):
         )
         self.assertEqual(result["confidence"], "asserted")
         self.assertNotIn("provenance", result)
-        self.assertIsNone(read.call_args.kwargs["registry_release"])
+        read.assert_called_once_with()
         self.assert_crosswalk_provenance(result["storedValues"])
 
     def assert_crosswalk_provenance(self, values):
