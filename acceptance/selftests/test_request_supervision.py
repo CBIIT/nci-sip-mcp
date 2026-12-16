@@ -6,6 +6,7 @@ import importlib
 import importlib.util
 import inspect
 import json
+import os
 import select
 import signal
 import sqlite3
@@ -14,11 +15,13 @@ import sys
 import textwrap
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from child_pipe import read_child_lines
 from outward_error import capture_outward_error
 
 import nci_sip_mcp
@@ -34,6 +37,9 @@ from nci_sip_mcp.http_client import RequestPolicyError, _Attempt, _TransportStar
 
 KNOWN_BODY_BYTES = 5
 OBSERVED_FAILURE_COUNT = 2
+# Logical age beyond the production six-second stale window, not a wall-clock wait.
+EXPIRED_HEARTBEAT_AGE = 7.0
+CONTROLLER_MILESTONE_SECONDS = 5
 
 
 def failure_leaves(error):
@@ -291,12 +297,13 @@ def test_stale_refusal_preserves_post_read_receipt(tmp_path, monkeypatch):
     assert summary["observationComplete"] is True
 
 
-def test_live_observer_after_join_timeout_prevents_completed_success(tmp_path, monkeypatch):
+def test_live_observer_after_join_timeout_prevents_completed_success(tmp_path):
     owner = supervisor(tmp_path)
     release = threading.Event()
-    owner._observer = threading.Thread(target=lambda: release.wait(5))
-    monkeypatch.setattr("nci_sip_acceptance.request_supervision.JOIN_SECONDS", 0.05)
-    started = time.monotonic()
+    # Keep the observer held through normal expiry, but let an unbounded join return.
+    owner._observer = threading.Thread(
+        target=release.wait, args=(4 * request_supervision.JOIN_SECONDS,)
+    )
     try:
         with (
             pytest.raises(RequestPolicyError),
@@ -306,7 +313,7 @@ def test_live_observer_after_join_timeout_prevents_completed_success(tmp_path, m
         ):
             lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
             assert lease.read(lambda _maximum: b"hello", KNOWN_BODY_BYTES) == b"hello"
-        assert time.monotonic() - started < 1
+        assert owner._observer.is_alive(), "Shutdown must report the still-held observer"
         summary = json.loads((owner.run.directory / "summary.json").read_text())
         assert summary["state"] == "failed"
         assert summary["observationComplete"] is True
@@ -314,7 +321,8 @@ def test_live_observer_after_join_timeout_prevents_completed_success(tmp_path, m
         assert owner.run.snapshot().pending_receipts == 0
     finally:
         release.set()
-        owner._observer.join(timeout=1)
+        if owner._observer.ident is not None:
+            owner._observer.join(timeout=CONTROLLER_MILESTONE_SECONDS)
         assert not owner._observer.is_alive()
 
 
@@ -590,9 +598,37 @@ threading.Event().wait()
                 controller.wait(timeout=5)
 
 
+def controller_descriptor(controller: subprocess.Popen[bytes]) -> request_budget.RunDescriptor:
+    assert controller.stdout is not None
+    frame = bytearray()
+    read_child_lines([(controller.stdout, frame)], time.monotonic() + CONTROLLER_MILESTONE_SECONDS)
+    assert frame.endswith(b"\n"), "Owned controller did not announce its descriptor"
+    return request_budget.RunDescriptor.from_record(json.loads(frame))
+
+
+def pause_controller(controller: subprocess.Popen[bytes]) -> None:
+    sys.stderr.write(f"{time.monotonic():.6f} parent SIGSTOP\n")
+    controller.send_signal(signal.SIGSTOP)
+    with ThreadPoolExecutor(max_workers=1) as waiter:
+        # WNOWAIT leaves exit status with Popen. Killing on timeout wakes the waiter.
+        stopped = waiter.submit(
+            os.waitid, os.P_PID, controller.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT
+        )
+        try:
+            status = stopped.result(timeout=CONTROLLER_MILESTONE_SECONDS)
+        finally:
+            if not stopped.done():
+                controller.kill()
+    assert status is not None and status.si_code == os.CLD_STOPPED
+
+
+def advance_past_heartbeat(clock):
+    expired = request_budget._clock() + EXPIRED_HEARTBEAT_AGE
+    clock.setattr(request_budget, "_clock", lambda: expired)
+
+
 @pytest.mark.parametrize("owner_state", ["paused", "lost"])
-def test_actual_controller_loss_refuses_attached_participant(tmp_path, owner_state):
-    descriptor = tmp_path / "controller.json"
+def test_actual_controller_loss_refuses_attached_participant(tmp_path, monkeypatch, owner_state):
     roots = [str(Path(filename).parents[1]) for filename in (acceptance_file, nci_sip_mcp.__file__)]
     script = """
 import atexit,faulthandler,sys,json,signal,time
@@ -631,40 +667,32 @@ for name in ('_cleanup', '_join', '_finalize', '_publish'):
     trace(SupervisedRun, name)
 
 auth=Authorization((RequestGrant('GET','http://127.0.0.1:9/probe',()),),Limits(),'a'*64)
-with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
+with SupervisedRun.create(auth,Path(sys.argv[3])) as owner:
     owner.run.authorize_participant('participant')
-    temporary=Path(sys.argv[3]+'.tmp')
-    temporary.write_text(json.dumps(owner.run.descriptor.to_record()))
     stage('stdin:waiting')
-    temporary.replace(sys.argv[3])
+    print(json.dumps(owner.run.descriptor.to_record()), flush=True)
     received = sys.stdin.buffer.read(1)
     stage(f'stdin:read {received!r}; shutdown:begin')
 """
     with subprocess.Popen(  # noqa: S603 - explicit owned controller with injected source roots.
-        [sys.executable, "-I", "-c", script, *roots, str(descriptor), str(tmp_path / "runs")],
+        [sys.executable, "-I", "-c", script, *roots, str(tmp_path / "runs")],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     ) as controller:
-        deadline = time.monotonic() + 5
-        while not descriptor.exists():
-            assert time.monotonic() < deadline and controller.poll() is None
-            time.sleep(0.01)
-        run = request_budget.ControlledRun.attach(
-            request_budget.RunDescriptor.from_record(json.loads(descriptor.read_text())),
-            authorization(),
-            participant="participant",
-        )
-        if owner_state == "paused":
-            sys.stderr.write(f"{time.monotonic():.6f} parent SIGSTOP\n")
-            controller.send_signal(signal.SIGSTOP)
-        else:
-            controller.terminate()
-            controller.wait(timeout=5)
         try:
-            time.sleep(7)  # Independent headroom beyond the declared six-second stale window.
-            with pytest.raises(RequestPolicyError) as caught:
-                run.check_wait(0)
+            run = request_budget.ControlledRun.attach(
+                controller_descriptor(controller), authorization(), participant="participant"
+            )
+            if owner_state == "paused":
+                pause_controller(controller)
+            else:
+                controller.terminate()
+                controller.wait(timeout=CONTROLLER_MILESTONE_SECONDS)
+            with monkeypatch.context() as clock:
+                advance_past_heartbeat(clock)
+                with pytest.raises(RequestPolicyError) as caught:
+                    run.check_wait(0)
             assert caught.value.reason == "accounting"
             assert run.snapshot().logical == 0
             sys.stderr.write(
@@ -672,10 +700,15 @@ with SupervisedRun.create(auth,Path(sys.argv[4])) as owner:
                 f"immediate refusals: {run.immediate_refusals()}\n"
             )
         finally:
-            if owner_state == "paused":
+            if owner_state == "paused" and controller.poll() is None:
                 sys.stderr.write(f"{time.monotonic():.6f} parent SIGCONT\n")
                 controller.send_signal(signal.SIGCONT)
-            finish_controller(controller)
+            try:
+                finish_controller(controller)
+            finally:
+                if controller.poll() is None:
+                    controller.kill()
+                    controller.wait(timeout=CONTROLLER_MILESTONE_SECONDS)
         assert controller.returncode != 0
     expected = "failed" if owner_state == "paused" else "incomplete"
     assert json.loads((run.directory / "summary.json").read_text())["state"] == expected
@@ -979,14 +1012,15 @@ def test_suspended_closure_cannot_keep_renewing_caller_authority(tmp_path, monke
         )
         leaving.set()
         assert closing.wait(3), "The controller did not begin closure"
-        deadline = time.monotonic() + 7
         owner._observer.join(timeout=3)
-        time.sleep(max(0, deadline - time.monotonic()))
-        with (
-            pytest.raises(RequestPolicyError) as refused,
-            caller.logical(authorization().grants[0]),
-        ):
-            pass
+        assert not owner._observer.is_alive(), "The observer was still renewing the heartbeat"
+        with monkeypatch.context() as clock:
+            advance_past_heartbeat(clock)
+            with (
+                pytest.raises(RequestPolicyError) as refused,
+                caller.logical(authorization().grants[0]),
+            ):
+                pass
         assert refused.value.reason == "accounting"
         assert caller.snapshot().logical == 0
     finally:

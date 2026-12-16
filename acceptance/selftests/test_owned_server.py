@@ -15,7 +15,7 @@ import pytest
 from owned_http import SERVES_HEALTH, WAITS_FOR_SIGNAL
 from pdm_launch import pdm_run
 
-from nci_sip_acceptance.client import OwnedServer, server_environment
+from nci_sip_acceptance.client import STOP_SECONDS, OwnedServer, server_environment
 
 # The fixture upstream is never contacted: the tests only start and stop the server.
 UPSTREAM = "http://127.0.0.1:9"
@@ -170,16 +170,28 @@ def test_stop_kills_a_server_that_ignores_termination(tmp_path, monkeypatch):
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         "signal.signal = lambda *_arguments: None\n"
     )
-    monkeypatch.setattr("nci_sip_acceptance.client.STOP_SECONDS", 1)
+    wait = subprocess.Popen.wait
+    term_waits = []
+
+    def expire_term_grace(process, timeout=None):
+        if process.pid == pid and not term_waits:
+            term_waits.append((timeout, process.poll()))
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        return wait(process, timeout=timeout)
+
     environment = server_environment("fixture", tmp_path / "data", UPSTREAM) | {
         "PYTHONPATH": str(hooks)
     }
     server = OwnedServer(
         environment, tmp_path / "server.log", data_dir=tmp_path / "data", require_index=False
     )
-    server.start(settings(tmp_path))
-    pid = int((tmp_path / "child.pid").read_text())
-    server.stop()
+    with server:
+        server.start(settings(tmp_path))
+        pid = int((tmp_path / "child.pid").read_text())
+        with monkeypatch.context() as grace:
+            grace.setattr(subprocess.Popen, "wait", expire_term_grace)
+            server.stop()
+    assert term_waits == [(STOP_SECONDS, None)]
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 

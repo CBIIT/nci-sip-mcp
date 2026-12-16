@@ -134,6 +134,7 @@ def test_refused_ledger(tmp_path):
 
 def test_junit_keeps_initiating_record_after_teardown_failure(pytester):
     for name in (
+        "child_pipe.py",
         "request_failure_observation.py",
         "test_request_transport_children.py",
         "http_receiver.py",

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import sqlite3
 import subprocess
 import sys
@@ -18,7 +19,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
 
+import child_pipe
 import pytest
+from child_pipe import read_child_lines
 from outward_error import capture_outward_error
 
 import nci_sip_acceptance
@@ -145,8 +148,8 @@ for round_number in range(settings.get("rounds", 2)):
     except (CallDeadlineError, UpstreamUnavailableError) as error:
         refused.append(type(error).__name__)
     if round_number == 0 and settings.get("barrier", False):
-        Path(sys.argv[1]).with_suffix(".round1").write_text("finished")
-        milestone("round1-written")
+        print("first round finished", flush=True)
+        milestone("round1-announced")
         sys.stdin.readline()
 print(json.dumps({
     "accepted": accepted, "refused": refused, "interpreter": sys.executable,
@@ -158,6 +161,9 @@ print(json.dumps({
 
 EXPECTED_CONTACTS = 2
 EXPECTED_REFUSALS = 2
+ACTOR_MILESTONE_SECONDS = 10
+FIRST_ROUND = b"first round finished\n"
+READ_PENDING = b"read pending\n"
 
 
 @contextmanager
@@ -214,26 +220,36 @@ def launch_actor(actor, directory, number, settings, run):
     return child
 
 
-def wait_for_first_round(markers):
-    deadline = time.monotonic() + 10
-    while not all(path.is_file() for path in markers):
-        if time.monotonic() >= deadline:
-            raise TimeoutError("Owned actors did not finish their first round")
-        time.sleep(0.01)
+def wait_for_actor(child: subprocess.Popen[bytes], milestone: bytes) -> None:
+    assert child.stdout is not None
+    frame = bytearray()
+    read_child_lines([(child.stdout, frame)], time.monotonic() + ACTOR_MILESTONE_SECONDS)
+    assert frame == milestone, f"Owned actor did not announce {milestone!r}"
 
 
-def observe_first_round(children: list[subprocess.Popen[bytes]], markers: list[Path]) -> None:
+def wait_for_first_round(children: list[subprocess.Popen[bytes]], frames: list[bytearray]) -> None:
+    pipes = []
+    for child, frame in zip(children, frames, strict=True):
+        assert child.stdout is not None
+        pipes.append((child.stdout, frame))
+    read_child_lines(pipes, time.monotonic() + ACTOR_MILESTONE_SECONDS)
+    if any(frame != FIRST_ROUND for frame in frames):
+        raise TimeoutError("Owned actors did not finish their first round")
+
+
+def observe_first_round(children: list[subprocess.Popen[bytes]], frames: list[bytearray]) -> None:
     started = time.monotonic_ns()
     try:
-        wait_for_first_round(markers)
+        wait_for_first_round(children, frames)
     except TimeoutError as error:
         observed = time.monotonic_ns()
         error.add_note(
             f"First-round wait: elapsed={(observed - started) / 1e9:.3f}s, observed_ns={observed}"
         )
-        for number, (child, marker) in enumerate(zip(children, markers, strict=True)):
+        for number, (child, frame) in enumerate(zip(children, frames, strict=True)):
             error.add_note(
-                f"Actor {number} at timeout: exit={child.poll()}, marker={marker.is_file()}"
+                f"Actor {number} at timeout: exit={child.poll()}, "
+                f"first_round={frame == FIRST_ROUND}"
             )
         raise
 
@@ -256,7 +272,7 @@ def actor_cleanup_note(number: int, exit_code: int | None, output: bytes, stderr
     # Use only the actor's fixed phase names and exception class; never publish child bodies.
     text = stderr.decode(errors="replace")
     phases = re.findall(
-        r"^round1 ((?:waiting-for-release|released|attaching|attached|requesting|round1-written)"
+        r"^round1 ((?:waiting-for-release|released|attaching|attached|requesting|round1-announced)"
         r" [0-9]+)$",
         text,
         re.MULTILINE,
@@ -273,13 +289,13 @@ def actor_cleanup_note(number: int, exit_code: int | None, output: bytes, stderr
     )
 
 
-def release_and_collect(children, markers=()):
+def release_and_collect(children, first_round=None):
     # Release both registered children before waiting, so requests genuinely compete.
     for child in children:
         child.stdin.write(b"ready\n")
         child.stdin.flush()
-    if markers:
-        observe_first_round(children, markers)
+    if first_round is not None:
+        observe_first_round(children, first_round)
         for child in children:
             child.stdin.write(b"exhaustion\n")
             child.stdin.flush()
@@ -304,6 +320,7 @@ def test_real_children_share_the_logical_request_ceiling(tmp_path):
         "total_bytes": 16384,
     }
     children, results = [], []
+    first_round = [bytearray(), bytearray()]
     timeout = None
     with FixtureServer(load_fixtures(FIXTURES)) as upstream:
         base = upstream.base_url("evs")
@@ -318,9 +335,8 @@ def test_real_children_share_the_logical_request_ceiling(tmp_path):
             with run_context(base, tmp_path, limits) as run:
                 for number in range(2):
                     children.append(launch_actor(actor, tmp_path, number, settings, run))
-                markers = [tmp_path / f"child-{number}.round1" for number in range(2)]
                 try:
-                    results = release_and_collect(children, markers)
+                    results = release_and_collect(children, first_round)
                 except TimeoutError as error:
                     timeout = error
                     raise
@@ -331,6 +347,8 @@ def test_real_children_share_the_logical_request_ceiling(tmp_path):
             for number, child in enumerate(children):
                 output, stderr = stop_actor(child)
                 if timeout is not None:
+                    if first_round[number] != FIRST_ROUND:
+                        output = bytes(first_round[number]) + output
                     timeout.add_note(actor_cleanup_note(number, child.returncode, output, stderr))
         assert len(upstream.log()) == EXPECTED_CONTACTS
     assert sum(result["accepted"] for result in results) == EXPECTED_CONTACTS
@@ -413,7 +431,7 @@ try:
         lease.transport(_TransportStart(lambda: None, _Attempt(1)), lambda: None)
         with build_opener(ProxyHandler({})).open(grant.url, timeout=2) as response:
             def held_read(maximum):
-                Path(sys.argv[1]).with_suffix(".reading").write_text("pending")
+                print("read pending", flush=True)
                 sys.stdin.readline()
                 return response.read(maximum)
             lease.read(held_read, 6)
@@ -458,7 +476,7 @@ def test_inflight_exhaustion_preserves_admitted_read_receipts(tmp_path):
         try:
             child.stdin.write(b"ready\n")
             child.stdin.flush()
-            wait_for_first_round([tmp_path / "child-0.reading"])
+            wait_for_actor(child, READ_PENDING)
             before = run.snapshot()
             assert (
                 before.active,
@@ -1816,7 +1834,7 @@ def test_children_share_global_and_per_logical_attempt_caps(
             children.append(launch_actor(actor, tmp_path, 1, settings, run))
             children[0].stdin.write(b"ready\n")
             children[0].stdin.flush()
-            wait_for_first_round([tmp_path / "child-0.round1"])
+            wait_for_actor(children[0], FIRST_ROUND)
             second = release_and_collect([children[1]])[0]
             first = release_and_collect([children[0]])[0]
             assert (first["accepted"], second["accepted"]) == expected_accepted
@@ -1847,7 +1865,7 @@ def test_other_process_holds_concurrency_until_its_receipt(tmp_path):
         try:
             child.stdin.write(b"ready\n")
             child.stdin.flush()
-            wait_for_first_round([tmp_path / "child-0.reading"])
+            wait_for_actor(child, READ_PENDING)
             with (
                 pytest.raises(RequestPolicyError) as refused,
                 run.logical(grant) as logical,
@@ -2054,7 +2072,7 @@ def test_reaped_child_does_not_reclaim_unknown_progress(tmp_path):
         try:
             child.stdin.write(b"ready\n")
             child.stdin.flush()
-            wait_for_first_round([tmp_path / "child-0.reading"])
+            wait_for_actor(child, READ_PENDING)
             stop_actor(child)
             assert child.poll() is not None
             run.close()
@@ -3316,6 +3334,37 @@ def test_healthy_run_records_no_refusal(tmp_path):
         assert immediate(run) == NO_REFUSALS
 
 
+def pipe_actor(resources, output):
+    reader, writer = os.pipe()
+    pipe = resources.enter_context(os.fdopen(reader, "rb"))
+    owned_writer = resources.enter_context(os.fdopen(writer, "wb", buffering=0))
+    owned_writer.write(output)
+    return SimpleNamespace(stdout=pipe)
+
+
+def test_actor_barrier_observes_ready_peer_beside_partial_frame(monkeypatch):
+    now = [1000.0]
+    clock = SimpleNamespace(monotonic=lambda: now[0])
+    real_select = select.select
+
+    def select_until_deadline(readers, _writers, _errors, remaining):
+        ready, _, _ = real_select(readers, [], [], 0)
+        if not ready:
+            now[0] += remaining
+        return ready, [], []
+
+    monkeypatch.setattr(sys.modules[__name__], "time", clock)
+    monkeypatch.setattr(child_pipe, "time", clock)
+    monkeypatch.setattr(child_pipe, "select", SimpleNamespace(select=select_until_deadline))
+    with ExitStack() as pipes:
+        partial = b"first round"
+        children = [pipe_actor(pipes, output) for output in (partial, FIRST_ROUND)]
+        frames = [bytearray(), bytearray()]
+        with pytest.raises(TimeoutError, match="did not finish their first round"):
+            wait_for_first_round(children, frames)
+    assert frames == [partial, FIRST_ROUND]
+
+
 def test_actor_barrier_timeout_preserves_sanitized_first_reason(tmp_path, monkeypatch):
     class Actor:
         def __init__(self, exit_code, output, error):
@@ -3336,18 +3385,20 @@ def test_actor_barrier_timeout_preserves_sanitized_first_reason(tmp_path, monkey
             return self.output, self.error
 
     actors = (
-        Actor(0, b'{"accepted": 0, "refused": ["accounting"]}', b"round1 attaching 100\n"),
+        Actor(0, b'"refused": ["accounting"]}', b"round1 attaching 100\n"),
         Actor(
             None,
             b"",
-            b"round1 round1-written 200\nTraceback (most recent call last):\n"
+            b"round1 round1-announced 200\nTraceback (most recent call last):\n"
             b"RuntimeError: PRIVATE_ACTOR_MESSAGE\nPretendError: private\n",
         ),
     )
     original = TimeoutError("Owned actors did not finish their first round")
 
-    def expire(markers):
-        markers[1].touch()
+    def expire(_children, frames):
+        # The pipe reader can already have consumed part of the first refusal.
+        frames[0].extend(b'{"accepted": 0, ')
+        frames[1].extend(FIRST_ROUND)
         raise original
 
     module = sys.modules[__name__]
@@ -3363,14 +3414,14 @@ def test_actor_barrier_timeout_preserves_sanitized_first_reason(tmp_path, monkey
     timing, *notes = evidence
     assert timing.startswith("First-round wait: elapsed=") and ", observed_ns=" in timing
     assert notes == [
-        "Actor 0 at timeout: exit=0, marker=False",
-        "Actor 1 at timeout: exit=None, marker=True",
+        "Actor 0 at timeout: exit=0, first_round=False",
+        "Actor 1 at timeout: exit=None, first_round=True",
         (
             "Actor 0 after cleanup: exit=0, stdout_refusal=accounting, stderr_exception=none, "
             "milestones_ns=[attaching 100]"
         ),
         (
             "Actor 1 after cleanup: exit=-15, stdout_refusal=none, stderr_exception=RuntimeError, "
-            "milestones_ns=[round1-written 200]"
+            "milestones_ns=[round1-announced 200]"
         ),
     ]

@@ -183,13 +183,24 @@ def test_every_upstream_request_of_the_server_under_test_is_recorded(tmp_path):
     assert all(entry["fixture"] is None for entry in log)
 
 
-def test_a_session_lists_and_gets_prompts_and_lists_and_reads_resources(tmp_path, monkeypatch):
-    monkeypatch.setattr(client, "READ_TIMEOUT_SECONDS", 0.001)
+@pytest.mark.parametrize("requested_timeout", [None, 30], ids=["default", "explicit"])
+def test_a_session_lists_and_gets_prompts_and_lists_and_reads_resources(
+    tmp_path, monkeypatch, requested_timeout
+):
+    actual_client = client.Client
+    observed = []
+
+    def sdk_client(*args, **kwargs):
+        observed.append(kwargs["read_timeout_seconds"])
+        return actual_client(*args, **kwargs)
+
+    monkeypatch.setattr(client, "Client", sdk_client)
     command = [sys.executable, str(COMPLIANT_SERVER)]
+    timeout_options = {} if requested_timeout is None else {"timeout": requested_timeout}
     with FixtureServer(FixtureSet({}, {})) as upstream:
         environment = server_environment("fixture", tmp_path, upstream.url)
         environment |= {"COMPLIANT_SERVER_PROFILE": "unified"}
-        with open_session(command, environment, timeout=30) as session:
+        with open_session(command, environment, **timeout_options) as session:
             prompts = session.list_prompts().prompts
             got = session.get_prompt("crdc_model_alignment", {"field": "f", "commons": "GDC"})
             resources = session.list_resources().resources
@@ -197,6 +208,9 @@ def test_a_session_lists_and_gets_prompts_and_lists_and_reads_resources(tmp_path
             # The upstream has no fixture, so the server refuses the read; the refusal arrives.
             with pytest.raises(MCPError, match="upstream_unavailable"):
                 session.read_resource("cadsr://registry/release")
+    assert observed == [
+        client.READ_TIMEOUT_SECONDS if requested_timeout is None else requested_timeout
+    ]
 
     assert sorted(prompt.name for prompt in prompts) == sorted(PROMPTS)
     assert "the commons GDC" in got.messages[0].content.text
@@ -226,17 +240,51 @@ def test_a_session_follows_the_cursor_of_every_list_it_reads_to_the_last_page(tm
     assert prompts.ttl_ms > 0
 
 
-def test_a_server_that_never_answers_ends_the_session_with_a_timeout(monkeypatch, tmp_path):
-    monkeypatch.setattr(client, "READ_TIMEOUT_SECONDS", 1)
-
+def test_a_server_that_never_initializes_times_out_before_session_entry(tmp_path):
+    # A finite silent child lets a lost handshake timeout surface as EOF instead.
     with (
         pytest.raises(ExceptionGroup) as raised,
         open_session(
-            ["sleep", "30"], server_environment("fixture", tmp_path, "http://127.0.0.1:9")
+            ["sleep", "30"],
+            server_environment("fixture", tmp_path, "http://127.0.0.1:9"),
+            timeout=1,
+        ),
+    ):
+        pytest.fail("The silent server must not enter an initialized session")
+
+    assert raised.group_contains(MCPError, match="timed out", depth=None)
+
+
+def test_a_server_that_never_answers_tools_list_ends_the_session_with_a_timeout(tmp_path):
+    # Separate the SDK's handshake wait from the configured tools/list wait.
+    silent_tools = """
+import json, sys, time
+for line in sys.stdin:
+    request = json.loads(line)
+    if request['method'] == 'initialize':
+        result = {
+            'protocolVersion': request['params']['protocolVersion'],
+            'capabilities': {'tools': {}},
+            'serverInfo': {'name': 'silent-tools', 'version': '1'},
+        }
+        print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
+    elif request['method'] == 'tools/list':
+        time.sleep(5)  # Finite no-answer workload; a lost RPC timeout sees EOF instead.
+        break
+"""
+    opened = False
+    with (
+        pytest.raises(ExceptionGroup) as raised,
+        open_session(
+            [sys.executable, "-c", silent_tools],
+            server_environment("fixture", tmp_path, "http://127.0.0.1:9"),
+            timeout=1,
         ) as session,
     ):
+        opened = True
         session.list_tools()
 
+    assert opened, "The session must initialize before the tools/list timeout"
     assert raised.group_contains(MCPError, match="timed out", depth=None)
 
 

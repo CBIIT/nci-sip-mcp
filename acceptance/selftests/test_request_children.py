@@ -256,11 +256,9 @@ def test_zero_http_leases_do_not_settle_an_owned_thread(
 
     call = calls(operation)
     owner = SupervisedRun.create(authorization(), tmp_path)
-    if not release_before_cleanup:
-        monkeypatch.setattr(request_children, "CLEANUP_SECONDS", 0.05)
     expected = nullcontext() if release_before_cleanup else pytest.raises(BaseExceptionGroup)
     try:
-        with expected, owner:
+        with monkeypatch.context() as clock, expected, owner:
             owner.register_completion(call, participant="owned-thread")
             call.start()
             assert entered.wait(1)
@@ -273,6 +271,11 @@ def test_zero_http_leases_do_not_settle_an_owned_thread(
             assert owner.snapshot()["observationComplete"] is False
             if release_before_cleanup:
                 release.set()
+            else:
+                deadline = owner.cleanup_deadline()
+                clock.setattr(
+                    request_children, "time", SimpleNamespace(monotonic=lambda: deadline.end)
+                )
         assert owner.snapshot()["observationComplete"] is release_before_cleanup
         assert owner.pending_owners == (() if release_before_cleanup else (call.name,))
         assert owner.snapshot()["state"] == ("completed" if release_before_cleanup else "failed")
@@ -443,16 +446,17 @@ def test_shutdown_cannot_miss_an_accepted_owner_before_registration_returns(
     call = calls(lambda: "unused")
     accepted, release = threading.Event(), threading.Event()
     original = owner._completions.register
+    safety_seconds = 10
+    registration_waits = []
 
     def register(resource, participant):
         token = original(resource, participant)
         accepted.set()
-        if not release.wait(3):
-            raise TimeoutError("owned registration safety release expired")
+        # A shutdown that starts waiting for this actor must fail, not deadlock.
+        registration_waits.append((safety_seconds, release.wait(safety_seconds)))
         return token
 
     monkeypatch.setattr(owner._completions, "register", register)
-    monkeypatch.setattr(request_children, "CLEANUP_SECONDS", 0.05)
     errors = []
 
     def enroll():
@@ -462,10 +466,13 @@ def test_shutdown_cannot_miss_an_accepted_owner_before_registration_returns(
     actor = threading.Thread(target=enroll, name="owned-registration-actor")
     outward = None
     try:
-        with capture_outward_error() as outward_capture, owner:
+        with monkeypatch.context() as clock, capture_outward_error() as outward_capture, owner:
             actor.start()
             assert accepted.wait(1)
+            deadline = owner.cleanup_deadline()
+            clock.setattr(request_children, "time", SimpleNamespace(monotonic=lambda: deadline.end))
         outward = outward_capture.error
+        assert owner.pending_owners == (call.name,)
         report = json.loads((owner.run.directory / "summary.json").read_text())
         assert report["observationComplete"] is False
         assert report["state"] == "failed" and isinstance(outward, BaseExceptionGroup)
@@ -473,6 +480,7 @@ def test_shutdown_cannot_miss_an_accepted_owner_before_registration_returns(
         release.set()
         actor.join(2)
         assert not actor.is_alive() and errors == []
+    assert registration_waits == [(safety_seconds, True)]
 
 
 def test_clock_failure_still_closes_admission_and_never_restarts_cleanup_time(

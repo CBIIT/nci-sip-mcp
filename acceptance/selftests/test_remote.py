@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import anyio
+import httpx2
 import pytest
 from restart_stub import running_stub
 
@@ -54,8 +55,6 @@ LICENCE_REACHES = (
 )
 # A test that fails with the credential in its message, as a server that echoed it back would.
 USAGE_ERROR = 4
-# Far less than the minute a wait that ignored the timeout it was given would take.
-PROMPTLY_SECONDS = 10
 # TCP endpoints use a nonzero unsigned 16-bit port.
 MAX_TCP_PORT = 65535
 ECHO = """
@@ -684,6 +683,7 @@ def test_a_state_hook_that_fails_fails_the_test_with_what_it_said_less_the_crede
 def test_a_state_hook_that_does_not_return_fails_the_test(stub, tmp_path):
     with (
         pytest.raises(pytest.fail.Exception, match="did not return within 0\\.3 s"),
+        # A finite workload makes the test fail even if the hook timeout is removed.
         hook_for(stub, tmp_path, "sleep 5", timeout=0.3) as hook,
     ):
         hook.apply(("a/one",), {})
@@ -702,28 +702,106 @@ def test_a_server_that_does_not_come_back_fails_the_test(tmp_path):
             hook.apply(("a/one",), {})
 
 
+def observe_remote_budgets(monkeypatch, requested_timeout):
+    budgets, sdk_budgets, http_budgets = [], [], []
+    actual_open, actual_sdk, actual_http = (
+        client.open_remote_session,
+        client.Client,
+        client.create_mcp_http_client,
+    )
+
+    def safe(seconds):
+        return (
+            seconds
+            if seconds is not None and 0 < seconds <= requested_timeout
+            else requested_timeout
+        )
+
+    def observe_budget(url, authorization, *, timeout, statuses):
+        budgets.append(timeout)
+        return actual_open(url, authorization, timeout=safe(timeout), statuses=statuses)
+
+    def sdk_client(*args, read_timeout_seconds, **kwargs):
+        sdk_budgets.append(read_timeout_seconds)
+        return actual_sdk(*args, read_timeout_seconds=safe(read_timeout_seconds), **kwargs)
+
+    def http_client(*, timeout=None, **kwargs):
+        bounds = None if timeout is None else timeout.as_dict()
+        http_budgets.append(bounds)
+        applied = httpx2.Timeout(requested_timeout)
+        if bounds is not None and all(safe(value) == value for value in bounds.values()):
+            applied = timeout
+        return actual_http(timeout=applied, **kwargs)
+
+    monkeypatch.setattr(client, "open_remote_session", observe_budget)
+    monkeypatch.setattr(client, "Client", sdk_client)
+    monkeypatch.setattr(client, "create_mcp_http_client", http_client)
+    return budgets, sdk_budgets, http_budgets
+
+
+def observe_retry_sleeps(monkeypatch, requested_timeout):
+    samples, offers = [], []
+
+    def clock():
+        now = time.monotonic()
+        samples.append(now)
+        return now
+
+    def sleep(offered):
+        deadline = samples[0] + requested_timeout
+        # Compare with the production loop's own time sample, not a later clock read.
+        offers.append((offered, max(0.0, deadline - samples[-1])))
+        time.sleep(max(0.0, min(offered, deadline - time.monotonic())))
+
+    monkeypatch.setattr(client, "time", SimpleNamespace(monotonic=clock, sleep=sleep))
+    return offers
+
+
 def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connection_and_is_silent(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
+    requested_timeout = 1
+    # Clamp only the test's actual connections; keep the raw offers for the assertions.
+    budgets, sdk_budgets, http_budgets = observe_remote_budgets(monkeypatch, requested_timeout)
+    retry_sleeps = observe_retry_sleeps(monkeypatch, requested_timeout)
     with socket.socket() as silent:
         silent.bind(("127.0.0.1", 0))
         silent.listen()
         taking = Stub(f"http://127.0.0.1:{silent.getsockname()[1]}/mcp", 0, {}, tmp_path, tmp_path)
-        started = time.monotonic()
 
         with (
             pytest.raises(pytest.fail.Exception, match="nothing within 1 s\\) after the state"),
-            hook_for(taking, tmp_path, "true", timeout=1) as hook,
+            hook_for(taking, tmp_path, "true", timeout=requested_timeout) as hook,
         ):
             hook.apply(("a/one",), {})
 
-    assert time.monotonic() - started < PROMPTLY_SECONDS
+    assert budgets, "A silent connection did not exercise the configured transport budget"
+    # Assert after the readiness loop, which treats exceptions as "not yet".
+    assert all(0 < budget <= requested_timeout for budget in budgets)
+    assert sdk_budgets == budgets
+    assert http_budgets == [httpx2.Timeout(budget).as_dict() for budget in budgets]
+    assert all(0 <= offered <= remaining for offered, remaining in retry_sleeps)
 
 
 def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_status_only(
-    stub, tmp_path
+    stub, tmp_path, monkeypatch
 ):
-    started = time.monotonic()
+    attempts = []
+    actual_open = client.open_remote_session
+
+    def open_once(url, *args, **kwargs):
+        attempts.append(url)
+        if len(attempts) > 1:
+            pytest.fail("An authorization refusal must not open another session")
+        return actual_open(url, *args, **kwargs)
+
+    def refuse_backoff(_seconds):
+        pytest.fail("An authorization refusal must not retry")
+
+    monkeypatch.setattr(client, "open_remote_session", open_once)
+    monkeypatch.setattr(
+        client, "time", SimpleNamespace(monotonic=time.monotonic, sleep=refuse_backoff)
+    )
 
     with (
         pytest.raises(pytest.fail.Exception) as ended,
@@ -731,10 +809,10 @@ def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_
     ):
         hook.apply(("a/one",), {})
 
+    assert attempts == [stub.url]
     assert ended.value.msg == (
         "the server under test does not answer (HTTP 401) after the state change"
     )
-    assert time.monotonic() - started < PROMPTLY_SECONDS
 
 
 def test_a_session_with_a_server_that_refuses_the_credential_fails(stub):

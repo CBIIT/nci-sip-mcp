@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import os
 import subprocess
 import sys
 import threading
@@ -15,9 +16,9 @@ from outward_error import capture_outward_error
 from test_request_stdio import _reap_for_test, _stop_child_for_test
 from test_request_supervision import authorization, failure_leaves
 
-from nci_sip_acceptance import request_children, request_stdio
+from nci_sip_acceptance import request_children
 from nci_sip_acceptance.client import open_session
-from nci_sip_acceptance.request_stdio import StderrTransfer, StdioOwner
+from nci_sip_acceptance.request_stdio import EXIT_SECONDS, StderrTransfer, StdioOwner
 from nci_sip_acceptance.request_supervision import SupervisedRun
 from nci_sip_mcp.errors import RequestPolicyError
 
@@ -95,20 +96,16 @@ def test_real_pipe_failures_preserve_the_original_error_and_actual_custody(
     tmp_path, monkeypatch, fault
 ):
     owner = SupervisedRun.create(authorization(), tmp_path / "run")
-    marker = tmp_path / "stdin-closed"
     script = {
         "utf8": (
             "import sys;sys.stdout.buffer.write(b'\\xff\\n');"
             "sys.stdout.buffer.flush();sys.stdin.buffer.read()"
         ),
         "broken-stdin": (
-            "import os,sys,time;from pathlib import Path;os.close(0);"
-            "Path(sys.argv[1]).touch();time.sleep(30)"
+            "import os,threading; os.close(0); os.write(1,b'x'); threading.Event().wait()"
         ),
     }.get(fault, "import sys;sys.stdin.buffer.read()")
-    resource = StdioOwner(
-        owner, [sys.executable, "-c", script, str(marker)], {}, io.StringIO(), read_seconds=0.2
-    )
+    resource = StdioOwner(owner, [sys.executable, "-c", script], {}, io.StringIO())
     original_open, spontaneous_exit, missing = (
         anyio.open_process,
         True,
@@ -126,9 +123,7 @@ def test_real_pipe_failures_preserve_the_original_error_and_actual_custody(
             options[fault] = subprocess.DEVNULL  # Real nullable handle; faulted PIPE postcondition.
         process = await original_open(*args, **options)
         if fault == "broken-stdin":
-            with anyio.fail_after(2):
-                while not marker.exists():  # noqa: ASYNC110 - actual child filesystem readiness.
-                    await anyio.sleep(0.01)
+            await closed_stdin_ready(process)
         elif fault == "cancel-read":
             monkeypatch.setattr(process.stdout, "receive", cancel_owned_read)
         return process
@@ -177,28 +172,54 @@ def test_real_pipe_failures_preserve_the_original_error_and_actual_custody(
         anyio.run(_reap_for_test, resource)
 
 
+async def closed_stdin_ready(process):
+    try:
+        with anyio.fail_after(5):
+            assert await process.stdout.receive(1) == b"x"
+    except BaseException:
+        # Until open_process returns, the test owns this handle.
+        with anyio.CancelScope(shield=True):
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.aclose()
+        raise
+
+
+@pytest.fixture
+def decoder_release_pipe():
+    reader, writer = os.pipe()
+    try:
+        yield reader, writer
+    finally:
+        os.close(writer)
+        os.close(reader)
+
+
 @pytest.mark.parametrize("caller_failure", [False, True])
 def test_late_decode_failure_is_preserved_beside_the_callers_error(
-    tmp_path, monkeypatch, caller_failure
+    tmp_path, monkeypatch, caller_failure, decoder_release_pipe
 ):
     owner = SupervisedRun.create(authorization(), tmp_path / "run")
-    marker = tmp_path / "decoder-returned"
+    reader, writer = decoder_release_pipe
     script = (
-        "import sys,time;from pathlib import Path;sys.stdin.buffer.read();"
+        "import os,sys;sys.stdin.buffer.read();"
         "sys.stdout.buffer.write(b'\\xff\\n');sys.stdout.buffer.flush();"
-        "end=time.monotonic()+2\n"
-        "while not Path(sys.argv[1]).exists() and time.monotonic()<end:time.sleep(.01)"
+        "assert os.read(int(sys.argv[1]),1)==b'x'"
     )
-    resource = StdioOwner(owner, [sys.executable, "-c", script, str(marker)], {}, io.StringIO())
-    original_stdout = resource._stdout
+    resource = StdioOwner(owner, [sys.executable, "-c", script, str(reader)], {}, io.StringIO())
+    original_stdout, real_open = resource._stdout, anyio.open_process
     initiating = LookupError("owned caller failure")
+
+    async def open_process(*args, **options):
+        return await real_open(*args, pass_fds=(reader,), **options)
 
     async def stdout():
         try:
             await original_stdout()
         finally:
-            marker.touch()  # Actual decoder unwound; the child can now exit.
+            os.write(writer, b"x")  # The decoder has unwound; the child can exit.
 
+    monkeypatch.setattr(anyio, "open_process", open_process)
     monkeypatch.setattr(resource, "_stdout", stdout)
     try:
         with pytest.raises(BaseException) as outward, owner:
@@ -378,12 +399,16 @@ def test_failed_pipe_close_preserves_initiating_and_cleanup_failures(
 @pytest.fixture
 def cleanup_case(tmp_path, monkeypatch, fault):
     owner = SupervisedRun.create(authorization(), tmp_path / "run")
-    resource = StdioOwner(
-        owner, [sys.executable, "-c", "import time;time.sleep(30)"], {}, io.StringIO()
+    script = (
+        "import threading; threading.Event().wait()"
+        if fault == "signal"
+        else "import sys; sys.stdin.buffer.read()"
     )
+    resource = StdioOwner(owner, [sys.executable, "-c", script], {}, io.StringIO())
     initiating, cleanup = LookupError("owned initiating event"), LookupError("owned cleanup event")
     opened, closed, admission = anyio.open_process, resource._close, owner._close_admission
     attempted = set()
+    exit_waits = []
 
     async def open_process(*args, **options):
         process = await opened(*args, **options)
@@ -402,6 +427,7 @@ def cleanup_case(tmp_path, monkeypatch, fault):
             monkeypatch.setattr(process, "wait", failed_wait)
         if fault == "signal":
             monkeypatch.setattr(process, "terminate", failed_signal)
+            expire_signal_waits(monkeypatch, process, wait, exit_waits)
         return process
 
     async def fail_after_spawn(_portal):
@@ -418,13 +444,12 @@ def cleanup_case(tmp_path, monkeypatch, fault):
             attempted.add("admission")
             raise cleanup
 
-    monkeypatch.setattr(request_stdio, "EXIT_SECONDS", 0.02)
     monkeypatch.setattr(anyio, "open_process", open_process)
     monkeypatch.setattr(resource, "_io_scope", fail_after_spawn)
     monkeypatch.setattr(resource, "_close", close)
     monkeypatch.setattr(owner, "_close_admission", close_admission)
     try:
-        yield owner, resource, initiating, cleanup
+        yield owner, resource, initiating, cleanup, exit_waits
     finally:
         resource._stop.set()
         _stop_child_for_test(resource)
@@ -433,9 +458,25 @@ def cleanup_case(tmp_path, monkeypatch, fault):
         anyio.run(_reap_for_test, resource)
 
 
+def expire_signal_waits(monkeypatch, process, wait, exit_waits):
+    kill = process.kill
+
+    async def pending():
+        remaining = anyio.current_effective_deadline() - anyio.current_time()
+        exit_waits.append((remaining, process.returncode))
+        raise TimeoutError
+
+    def send_kill():
+        monkeypatch.setattr(process, "wait", wait)
+        kill()
+
+    monkeypatch.setattr(process, "wait", pending)
+    monkeypatch.setattr(process, "kill", send_kill)
+
+
 @pytest.mark.parametrize("fault", ["close", "wait", "signal", "admission"])
 def test_cleanup_operation_failures_preserve_their_actual_result(cleanup_case, fault):
-    owner, resource, initiating, cleanup = cleanup_case
+    owner, resource, initiating, cleanup, exit_waits = cleanup_case
     with pytest.raises(BaseExceptionGroup) as outward, owner:
         owner.register_completion(resource, participant="stdio")
         resource.thread.start()
@@ -458,8 +499,31 @@ def test_cleanup_operation_failures_preserve_their_actual_result(cleanup_case, f
     assert leaves[0] is initiating
     if fault == "signal":
         assert leaves[1].reason == "accounting"
+        assert [code for _, code in exit_waits] == [None, None]
+        assert all(0 < remaining <= EXIT_SECONDS for remaining, _ in exit_waits)
     else:
         assert leaves[1] is cleanup
+
+
+def observe_backpressure(monkeypatch, stream):
+    backpressure = anyio.Event()
+    send_nowait = stream.send_nowait
+
+    def observed_send_nowait(message):
+        try:
+            send_nowait(message)
+        except anyio.WouldBlock:
+            backpressure.set()
+            raise
+
+    async def wait_for_backpressure():
+        with anyio.fail_after(5):
+            await backpressure.wait()
+        # The rendezvous send registers before yielding to this waiter.
+        assert stream.statistics().tasks_waiting_send == 1
+
+    monkeypatch.setattr(stream, "send_nowait", observed_send_nowait)
+    return wait_for_backpressure
 
 
 def test_actual_stdout_backpressure_cannot_extend_the_shared_cleanup_deadline(
@@ -498,12 +562,6 @@ def test_actual_stdout_backpressure_cannot_extend_the_shared_cleanup_deadline(
     async def held_consumer(_seconds):
         await anyio.sleep_forever()
 
-    async def wait_for_backpressure():
-        with anyio.fail_after(3):
-            # Public channel statistics expose readiness, but offer no waitable event.
-            while resource._read_send.statistics().tasks_waiting_send != 1:  # noqa: ASYNC110
-                await anyio.sleep(0.01)
-
     def guarded_run(function):
         async def guarded():
             try:
@@ -517,19 +575,20 @@ def test_actual_stdout_backpressure_cannot_extend_the_shared_cleanup_deadline(
         return original_run(guarded)
 
     monkeypatch.setattr(resource, "_client", held_consumer)
+    wait_for_backpressure = observe_backpressure(monkeypatch, resource._read_send)
     monkeypatch.setattr(anyio, "run", guarded_run)
     monkeypatch.setattr(anyio, "open_process", open_process)
-    monkeypatch.setattr(request_children, "CLEANUP_SECONDS", 0.1)
     try:
-        with pytest.raises(BaseExceptionGroup), owner:
+        with monkeypatch.context() as clock, pytest.raises(BaseExceptionGroup), owner:
             owner.register_completion(resource, participant="stdio")
             resource.thread.start()
             portal = resource.portal_ready.result(timeout=3)
             portal.call(wait_for_backpressure)
             assert not marker.exists() and resource.process.returncode is None
+            deadline = owner.cleanup_deadline()
+            clock.setattr(request_children, "time", SimpleNamespace(monotonic=lambda: deadline.end))
         assert owner.pending_owners == (resource.name,)
         assert owner.snapshot()["state"] == "failed" and not owner.snapshot()["observationComplete"]
-        assert owner.cleanup_deadline().remaining() == 0
     finally:
         resource._stop.set()
         # Deadline/refusal observations above precede this independent child stop.

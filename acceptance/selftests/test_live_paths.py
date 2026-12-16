@@ -185,10 +185,10 @@ def test_held_handler_keeps_incomplete_shutdown_visible_and_owner_socket_closed(
 
     def held(_request):
         entered.set()
-        assert release.wait(5)
+        # If finish loses its timeout, let the join return and the test fail.
+        release.wait(4 * denied_surfaces.JOIN_SECONDS)
 
     monkeypatch.setattr(denied_surfaces._Refusal, "handle", held)
-    monkeypatch.setattr(denied_surfaces, "JOIN_SECONDS", 0.01)
     url = denied.__enter__()
     address = ("127.0.0.1", int(url.rsplit(":", 1)[1]))
     try:
