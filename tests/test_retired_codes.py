@@ -157,15 +157,22 @@ class RetiredCodeTest(ServerFixture):
                 )
                 self.assertEqual(opened.call_count, 2)
 
-    def test_history_404_is_an_error_not_an_empty_replacement_list(self):
-        responses = [
-            FakeResponse(json.dumps(self.raw).encode()),
-            http_error(404, b'{"message":"No history"}'),
-        ]
-        with patch("nci_sip_mcp.http_client._open", side_effect=responses):
-            result = self.resolve()
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("replacements", result)
+    def test_history_http_failures_cannot_return_a_partial_result(self):
+        cases = (
+            (404, b'{"message":"No history"}'),
+            (503, b'{"message":"Unavailable"}'),
+        )
+        for status, body in cases:
+            with self.subTest(status=status):
+                responses = [FakeResponse(json.dumps(self.raw).encode()), http_error(status, body)]
+                with patch("nci_sip_mcp.http_client._open", side_effect=responses):
+                    failed, result = self.call(
+                        "resolve_retired_code", terminology="ncit", code="C1", release="26.06e"
+                    )
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertNotIn("active", result)
+                self.assertNotIn("replacements", result)
 
     def test_invalid_history_cannot_be_a_partial_success(self):
         for history in (
@@ -214,16 +221,6 @@ class RetiredCodeTest(ServerFixture):
                 result = self.resolve()
                 self.assertEqual(result["error"]["code"], expected)
                 self.assertNotIn("replacements", result)
-
-    def test_history_outage_cannot_return_a_partial_result(self):
-        replies = [
-            FakeResponse(json.dumps(self.raw).encode()),
-            http_error(503, b'{"message":"Unavailable"}'),
-        ]
-        with patch("nci_sip_mcp.http_client._open", side_effect=replies):
-            result = self.resolve()
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("active", result)
 
     def test_invalid_identifier_is_rejected_without_network(self):
         with patch("nci_sip_mcp.http_client._open") as opened:
