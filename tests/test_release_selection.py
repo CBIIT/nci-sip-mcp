@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-import time
+import threading
 from copy import deepcopy
 from dataclasses import replace
 from unittest.mock import patch
@@ -201,18 +201,52 @@ class ReleaseSelectionTest(ServerFixture):
 
     def test_simultaneous_first_calls_discover_once_and_share_the_release(self):
         discover = self.evs.get_terminologies
+        state = SessionRelease()
+        lock = state.lock
+        discovery_started = threading.Event()
+        contender_arrived = threading.Event()
+        discoveries = []
 
-        def slow_discovery(*args, **kwargs):
-            # Real metadata I/O releases the GIL, letting the other first calls arrive.
-            time.sleep(0.05)
+        def acquire():
+            if discovery_started.is_set():
+                contender_arrived.set()
+            return lock.__enter__()
+
+        def held_discovery(*args, **kwargs):
+            discoveries.append(args)
+            if discovery_started.is_set():
+                contender_arrived.set()
+            discovery_started.set()
+            if not contender_arrived.wait(5):
+                raise TimeoutError("No competing call reached release selection")
             return discover(*args, **kwargs)
 
         async def interact(client):
             args = {"terminology": "ncit", "code": "C3262"}
-            return await asyncio.gather(*(client.call_tool("get_concept", args) for _ in range(8)))
+            first = asyncio.create_task(client.call_tool("get_concept", args))
+            try:
+                self.assertTrue(await asyncio.to_thread(discovery_started.wait, 5))
+                return await asyncio.wait_for(
+                    asyncio.gather(
+                        first, *(client.call_tool("get_concept", args) for _ in range(7))
+                    ),
+                    timeout=10,
+                )
+            finally:
+                if not first.done():
+                    first.cancel()
+                    await asyncio.wait_for(asyncio.gather(first, return_exceptions=True), timeout=5)
 
-        with patch.object(self.evs, "get_terminologies", side_effect=slow_discovery):
+        with (
+            patch("nci_sip_mcp.server.SessionRelease", return_value=state),
+            patch.object(state, "lock") as observed_lock,
+            patch.object(self.evs, "get_terminologies", side_effect=held_discovery),
+        ):
+            observed_lock.__enter__.side_effect = acquire
+            observed_lock.__exit__.side_effect = lock.__exit__
             results = self.session(interact)
+        self.assertTrue(contender_arrived.is_set(), "Discovery never overlapped a competing call")
+        self.assertEqual(len(discoveries), 1, "A competing call performed a second discovery")
         self.assertEqual([version(r.structured_content) for r in results], ["26.06e"] * 8)
         self.assertEqual(sum(c[0] == "get_terminologies" for c in self.evs.calls), 1)
 

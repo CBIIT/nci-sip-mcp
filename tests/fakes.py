@@ -1,19 +1,23 @@
 """Shared test doubles and loopback HTTP fixtures; no upstream network access."""
 
+from __future__ import annotations
+
 import io
 import json
 import logging
 import re
 import socket
 import threading
-import time
 import unittest
+from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 import yaml
@@ -30,9 +34,38 @@ from nci_sip_mcp.evs import (
 from nci_sip_mcp.http_client import HttpClient, UpstreamUnavailableError
 from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
+
+if TYPE_CHECKING:
+    from scripts.portal_jobs import JobController
 from nci_sip_mcp.traffic_identity import product_user_agent
 
 NCIT = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
+
+
+@contextmanager
+def notify_on_job_save(controller: JobController) -> Iterator[None]:
+    save = controller._save
+
+    def save_and_notify() -> None:
+        save()
+        controller.condition.notify_all()
+
+    with patch.object(controller, "_save", save_and_notify):
+        yield
+
+
+def wait_for_saved_job(controller: JobController, run_id: str, state: str) -> dict:
+    path = controller.root / "jobs.json"
+
+    def persisted() -> bool:
+        # get() alone can see a terminal state even if the worker has skipped its save.
+        rows = json.loads(path.read_text())["jobs"]
+        return any(row["run_id"] == run_id and row["state"] == state for row in rows)
+
+    with controller.condition:
+        if not controller.condition.wait_for(persisted, timeout=5):
+            raise AssertionError(f"Job {run_id} did not save state {state}")
+        return controller.get(run_id)
 
 
 @dataclass
@@ -43,7 +76,6 @@ class Reply:
     drop: bool = False
     reason: str | None = None  # the status phrase
     declared_length: int | None = None  # Content-Length, where it is not the body's
-    delay: float = 0
     raw_response: bytes | None = None
 
 
@@ -61,7 +93,6 @@ class Handler(BaseHTTPRequestHandler):
         if reply.drop:
             self.connection.shutdown(socket.SHUT_RDWR)
             return
-        time.sleep(reply.delay)
         self.write_reply(reply)
 
     def write_reply(self, reply):

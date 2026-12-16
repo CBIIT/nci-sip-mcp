@@ -2,7 +2,6 @@
 
 import json
 import threading
-import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -14,6 +13,7 @@ from scripts import portal_jobs
 from scripts.portal_jobs import JobConflictError, JobController, QueueFullError
 from scripts.portal_store import EvidenceStore
 
+from fakes import notify_on_job_save, wait_for_saved_job
 from test_portal_store import run_bundle
 
 
@@ -294,6 +294,7 @@ class PortalJobsTest(unittest.TestCase):
         controller = JobController(
             self.root, execute=self.execute, commit=lambda: "a" * 40, **options
         )
+        self.enterContext(notify_on_job_save(controller))
         self.addCleanup(controller.close)
         return controller
 
@@ -338,13 +339,7 @@ class PortalJobsTest(unittest.TestCase):
         self.assertEqual((self.root / second / "worker.log").read_text(), second)
 
     def wait_for(self, controller, run_id, state):
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
-            row = controller.get(run_id)
-            if row["state"] == state:
-                return row
-            time.sleep(0.01)
-        self.fail(f"Job did not reach {state}: {controller.get(run_id)}")
+        return wait_for_saved_job(controller, run_id, state)
 
     def test_one_worker_two_queued_and_duplicate_submission_returns_original_job(self):
         controller = self.controller()

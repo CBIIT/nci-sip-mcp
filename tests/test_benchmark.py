@@ -256,9 +256,13 @@ class BenchmarkBoundaryTest(unittest.TestCase):
     def test_benchmark_session_uses_its_own_timeout_instead_of_the_harness_default(self):
         with (
             TemporaryDirectory() as directory,
-            patch.object(client, "READ_TIMEOUT_SECONDS", 0.000001),
+            patch.object(client, "Client", wraps=client.Client) as connected,
         ):
             report = benchmark.run("fixture", ["get_concept"], 1, Path(directory) / "report.json")
+        self.assertEqual(
+            [call.kwargs.get("read_timeout_seconds") for call in connected.call_args_list],
+            [300, 300],
+        )
         self.assertTrue(report["complete"])
         result = report["cases"][0]
         self.assertEqual(result["cold"]["summary"]["errorRate"], 0)
