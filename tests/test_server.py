@@ -334,12 +334,17 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
             {"surface": surface, "status": status, "attempts": 1, **detail},
         )
 
-    @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
+    @patch.dict(os.environ, {"no_proxy": "127.0.0.1,private-redirect-host.invalid"})
     def test_cadsr_match_redirect_keeps_target_text_out_of_mcp_and_logs(self):
-        receiver = self.serve()
-        location = f"{receiver.url}/private-path?private-query=yes#private-fragment"
-        response = Reply(307, headers={"Location": location})
-        server = self.serve(response)
+        server = self.serve()
+        target_host = "private-redirect-host.invalid"
+        target_port = 65535
+        if target_port == server.server_port:
+            target_port -= 1
+        location = (
+            f"http://{target_host}:{target_port}/private-path?private-query=yes#private-fragment"
+        )
+        server.script.append(Reply(307, headers={"Location": location}))
         self.upstream(server.url)
 
         with captured() as stream:
@@ -348,8 +353,10 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
         (completion,) = records(stream)
         self.assertEqual(completion["responseCode"], "upstream_unavailable")
         transcript = json.dumps(result) + stream.getvalue()
-        for secret in ("private-path", "private-query", "private-fragment"):
+        for secret in (target_host, "private-path", "private-query", "private-fragment"):
             self.assertNotIn(secret, transcript)
+        # A port is a decimal token, not coincidental digits in hashes or timestamps.
+        self.assertNotRegex(transcript, rf"(?<![\w.]){target_port}(?![\w.])")
         self.assert_redirect_error(result, "cadsr", 307, redirectTarget="different_origin")
 
     def redirect_to(self, origin, location):
