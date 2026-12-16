@@ -269,14 +269,11 @@ class CaDSRClientTest(ServerTestCase):
 
     def test_export_origin_gets_no_authorization_even_with_a_configured_credential(self):
         credential = "fixture:" + uuid4().hex
-        api = self.serve(Reply(404, body=b""))
+        api = self.serve()
         export = self.serve(Reply(body=LISTING.encode()))
         result = self.cadsr(api, export, cadsr_credential=credential).resolve_registry_release()
         self.assertEqual(result.generated_at, "2026-07-01T22:19")
-        self.assertEqual(
-            api.seen[0][1]["authorization"],
-            "Basic " + base64.b64encode(credential.encode()).decode(),
-        )
+        self.assertEqual(api.seen, [])
         self.assertNotIn("authorization", export.seen[0][1])
         self.assertEqual(export.seen[0][0], "/CDE/XML/")
 
@@ -307,50 +304,10 @@ class CaDSRClientTest(ServerTestCase):
             "CADSR request failed for /NCILovAPI/1.0/api/v1/context_names: HTTP 401 Unauthorized",
         )
 
-    def test_published_registry_release_uses_its_own_date_without_reading_export(self):
-        row = {"identifier": "fixture-1", "generatedAt": "2026-08-01T12:30Z", "latest": True}
-        server = self.serve(reply({"registryReleases": [row]}))
-        state = self.cadsr(server).resolve_registry_release()
-        self.assertEqual(state.identifier, "fixture-1")
-        self.assertEqual(state.generated_at, row["generatedAt"])
-        self.assertEqual(len(server.seen), 1)
-        self.assertEqual(
-            state.source_distribution, server.url + "/NCIAPI/1.0/api/registry/releases"
-        )
-
-    def test_ambiguous_or_incomplete_published_registry_metadata_fails_closed(self):
-        row = {"identifier": "fixture-1", "generatedAt": "2026-08-01", "latest": True}
-        for rows in (
-            [row, row],
-            [row | {"latest": False}],
-            [row | {"identifier": None}],
-            [row | {"generatedAt": "unknown"}],
-        ):
-            with self.subTest(rows=rows):
-                server = self.serve(reply({"registryReleases": rows}))
-                with self.assertRaises(RegistryMetadataError):
-                    self.cadsr(server).resolve_registry_release()
-                self.assertEqual(len(server.seen), 1)
-
-    def test_registry_access_failure_does_not_fall_back_to_export(self):
-        server = self.serve(Reply(403))
-        with self.assertRaises(UpstreamRejectedError):
-            self.cadsr(server).resolve_registry_release()
-        self.assertEqual(len(server.seen), 1)
-
-    def test_empty_registry_listing_uses_only_the_export_row(self):
-        api = self.serve(reply({"registryReleases": []}))
-        export = self.serve(Reply(body=LISTING.encode()))
-        state = self.cadsr(api, export).resolve_registry_release()
-        self.assertFalse(state.to_dict()["published"])
-        self.assertIsNone(state.identifier)
-        self.assertEqual(state.generated_at, "2026-07-01T22:19")
-        self.assertEqual(export.seen[0][0], "/CDE/XML/")
-
 
 class ClientBoundaryTest(ServerTestCase):
-    def test_empty_client_errors_never_mean_an_unpublished_registry(self):
-        for status in (400, 401, 403):
+    def test_export_client_errors_are_not_a_registry_state(self):
+        for status in (400, 401, 403, 404):
             with self.subTest(status=status):
                 server = self.serve(Reply(status, body=b""), Reply(body=LISTING.encode()))
                 with self.assertRaises(UpstreamRejectedError) as raised:
@@ -358,7 +315,7 @@ class ClientBoundaryTest(ServerTestCase):
                 self.assertEqual(raised.exception.details["status"], status)
                 self.assertEqual(len(server.seen), 1)
 
-    def test_unreadable_404_body_is_not_an_empty_registry_response(self):
+    def test_unreadable_404_body_is_still_an_export_failure(self):
         client = self.cadsr(self.serve())
         for failure in (OSError("unreadable"), HTTPException("incomplete")):
             error = http_error(404)
@@ -467,14 +424,6 @@ class ClientBoundaryTest(ServerTestCase):
                 operation("123", "1.0a")
         self.assertEqual(server.seen, [])
 
-    def test_published_rows_require_boolean_latest_and_a_nonnull_identifier(self):
-        row = {"identifier": "R1", "generatedAt": "2026-09-28T12:30", "latest": True}
-        for change in ({"latest": "true"}, {"identifier": None}):
-            server = self.serve(reply({"registryReleases": [row | change]}))
-            with self.subTest(change=change), self.assertRaises(RegistryMetadataError):
-                self.cadsr(server).resolve_registry_release()
-            self.assertEqual(len(server.seen), 1)
-
     def test_malformed_search_rows_are_structured_errors(self):
         for body, name, args in (
             ({}, "search_data_elements", ("X", 10)),
@@ -496,18 +445,6 @@ class ClientBoundaryTest(ServerTestCase):
             client.export_http.get_text("/CDE/XML/")
         self.assertEqual(text.exception.details, {"surface": "cadsr", "attempts": 1})
         self.assertIn("not UTF-8", str(text.exception))
-
-    def test_only_the_recorded_empty_404_means_no_registry_listing(self):
-        server = self.serve(Reply(404, body=b""))
-        self.assertEqual(self.cadsr(server).get_registry_releases(), [])
-        for body in (b"<html>Not found</html>", b"{}", b" "):
-            server = self.serve(Reply(404, body=body))
-            with self.subTest(body=body), self.assertRaises(UpstreamRejectedError) as raised:
-                self.cadsr(server).resolve_registry_release()
-            self.assertEqual(
-                raised.exception.details, {"surface": "cadsr", "status": 404, "attempts": 1}
-            )
-            self.assertEqual(len(server.seen), 1)
 
 
 class ListingBoundaryTest(unittest.TestCase):

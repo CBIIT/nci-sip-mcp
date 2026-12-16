@@ -215,8 +215,8 @@ class GroundTest(WorkflowFixture):
         self.assertEqual(result["error"]["code"], "bound_exceeded")
         self.assertEqual(result["error"]["details"]["reached"], 1)
 
-    def test_bad_release_precedes_a_registry_lookup(self):
-        result = self.call(conceptCode="C1", release="../bad", registryRelease="published")
+    def test_bad_release_is_rejected_before_evs_reads(self):
+        result = self.call(conceptCode="C1", release="../bad")
         self.assertEqual(result["error"]["code"], "invalid_request")
         self.assertEqual(result["error"]["details"]["parameter"], "release")
         self.assertEqual(self.evs.calls, [])
@@ -530,26 +530,6 @@ class HarmonizationTest(ServerTestCase):
             [json.loads(body) for body in server.bodies[3:]],
             [[{"name": value} for value in values[:10]], [{"name": values[10]}]],
         )
-
-    def test_unknown_and_published_but_unaddressable_pins_fail_closed(self):
-        for rows, expected in (
-            ([], "release_not_available"),
-            ([{"identifier": "r1", "generatedAt": "2026-07-01T22:19"}], "capability_unavailable"),
-        ):
-            with self.subTest(expected=expected):
-                server = self.serve()
-                context = Context(Settings(data_dir=self.directory, cadsr_base_url=server.url))
-                with patch.object(context.cadsr, "get_registry_releases", return_value=rows):
-                    result = invoke(
-                        context,
-                        "harmonize_data_dictionary",
-                        columns=[{"name": "Q"}],
-                        registryRelease="r1",
-                    )
-                    ground = invoke(context, "ground_value", conceptCode="C1", registryRelease="r1")
-                self.assertEqual(result["error"]["code"], expected)
-                self.assertEqual(ground["error"]["code"], expected)
-                self.assertEqual(server.seen, [])
 
     def test_retry_and_later_matching_share_budget_and_one_audit_completion(self):
         server = self.serve(Reply(503), reply(cde_response("Q", [cde_row()])))

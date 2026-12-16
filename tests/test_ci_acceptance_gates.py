@@ -20,7 +20,6 @@ FIXTURE_STEP = "Run the suite against the fixtures"
 # The permission gates (X-25 to X-28) run only with a security server; without one they are
 # unrun, and an unrun gate leaves every tool INCOMPLETE (#265).
 FIXTURE_ENV = {
-    "NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE": "required",
     "NCI_SIP_ACCEPTANCE_SECURITY_SERVER": "python ../scripts/permissions_fixture.py",
     "NCI_SIP_ACCEPTANCE_PREPARE": (
         'nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")'

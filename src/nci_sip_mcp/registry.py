@@ -197,7 +197,6 @@ SPECS = (
         audit={
             "conceptCode": "plain",
             "release": "plain",
-            "registryRelease": "plain",
             "text": "hash",
             "commons": "hash",
         },
@@ -224,7 +223,7 @@ SPECS = (
         name="harmonize_data_dictionary",
         title="Data dictionary harmonization",
         command="harmonize-data-dictionary",
-        audit={"registryRelease": "plain", "columns": "hash", "filters": "hash"},
+        audit={"columns": "hash", "filters": "hash"},
     ),
     ToolSpec(
         seam.resolve_stored_value,
@@ -294,7 +293,6 @@ SPECS = (
             "keyword": "hash",
             "version": "plain",
             "includeModules": "plain",
-            "registryRelease": "plain",
         },
     ),
     ToolSpec(
@@ -305,7 +303,7 @@ SPECS = (
         name="get_permissible_value",
         title="Permissible value details",
         command="get-permissible-value",
-        audit={"permissibleValueId": "plain", "registryRelease": "plain"},
+        audit={"permissibleValueId": "plain"},
     ),
     ToolSpec(
         cadsr_content.get_code_map,
@@ -321,7 +319,6 @@ SPECS = (
             "dataElementId": "plain",
             "limit": "plain",
             "cursor": "hash",
-            "registryRelease": "plain",
         },
     ),
     ToolSpec(
@@ -344,7 +341,6 @@ SPECS = (
             "modelVariant": "hash",
             "similarityThreshold": "plain",
             "filters": "hash",
-            "registryRelease": "plain",
         },
     ),
     ToolSpec(
@@ -358,7 +354,6 @@ SPECS = (
             "values": "hash",
             "strictness": "plain",
             "terminologyScope": "plain",
-            "registryRelease": "plain",
         },
     ),
     ToolSpec(
@@ -374,7 +369,6 @@ SPECS = (
             "questionText": "hash",
             "version": "plain",
             "include": "plain",
-            "registryRelease": "plain",
         },
     ),
     ToolSpec(
@@ -391,7 +385,6 @@ SPECS = (
             "filters": "hash",
             "cursor": "hash",
             "limit": "plain",
-            "registryRelease": "plain",
         },
     ),
     ToolSpec(
@@ -401,7 +394,7 @@ SPECS = (
         name="list_contexts",
         title="Registry contexts",
         command="list-contexts",
-        audit={"limit": "plain", "cursor": "hash", "registryRelease": "plain"},
+        audit={"limit": "plain", "cursor": "hash"},
     ),
     ToolSpec(
         cadsr_content.list_classification_schemes,
@@ -410,7 +403,7 @@ SPECS = (
         name="list_classification_schemes",
         title="Classification schemes",
         command="list-classification-schemes",
-        audit={"context": "hash", "limit": "plain", "cursor": "hash", "registryRelease": "plain"},
+        audit={"context": "hash", "limit": "plain", "cursor": "hash"},
     ),
     ToolSpec(
         cadsr_content.resolve_registry_release,

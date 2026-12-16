@@ -73,10 +73,9 @@ answers the ordinary forms above.
 CADSR = """\
 ## caDSR: no registry release, and JSON only when asked for
 
-caDSR publishes no registry release (C-1, A3.8.1): every caDSR form below is served without one,
-the path the inventory names for it (OP-C08) answers 404, and the export's date is the registry's
-only content state (A3.8.2). The forms the inventory names with `registryRelease` are crafted in
-`cadsr/with-registry-release`. Every caDSR request names `Accept: application/json`, which the
+caDSR publishes no registry release (A3.8.1). The unsupported path previously listed as OP-C08
+is a historical 404; export state comes from the export folder (A3.8.2). Every caDSR API request
+names `Accept: application/json`, which the
 contracts prescribe (M3.2): without it the API answers HTTP 200 with HTML, recorded for two paths,
 and the fixture naming the most headers a request carries answers it. A refusal of the arguments
 and an unknown data element both come back as HTTP 200, with `apiResponse` saying so (X-15).

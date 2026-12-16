@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from .errors import PlatformError, with_next_step
-from .results import ReleaseSelectionRecord
+from .results import RegistryReleaseResult, ReleaseSelectionRecord
 from .validation import (
     RELEASE_CHANNELS,
     RELEASE_FORM,
@@ -210,43 +210,35 @@ def _current_rows(
 
 @dataclass(frozen=True, slots=True)
 class RegistryState:
-    """The content state of the caDSR registry (A3.8).
+    """The generation date of the caDSR export (A3.8)."""
 
-    The identifier is absent while caDSR publishes no registry release; the export's date
-    is then the most specific provenance available, not a reproducible registry release.
-    """
-
-    identifier: str | None
     generated_at: str
     source_distribution: str
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> RegistryReleaseResult:
         return {
-            "published": self.identifier is not None,
+            "published": False,
             "generatedAt": self.generated_at,
             "sourceDistribution": self.source_distribution,
-            **({"identifier": self.identifier} if self.identifier is not None else {}),
         }
 
 
 class RegistryMetadataError(ValueError):
-    """The registry supplied unusable release metadata, not a missing requested release."""
+    """The registry supplied unusable export metadata."""
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.details = {"surface": "cadsr"}
 
 
-def _generation_date(value: str | None, published: bool) -> str:
+def _generation_date(value: str) -> str:
     """Validate an ISO date; the export listing is local time at minute precision."""
 
     if not isinstance(value, str) or not value.strip():
         raise RegistryMetadataError("The caDSR generation date is missing or not text")
     try:
         parsed = datetime.fromisoformat(value)
-        if not published and (
-            parsed.tzinfo is not None or parsed.isoformat(timespec="minutes") != value
-        ):
+        if parsed.tzinfo is not None or parsed.isoformat(timespec="minutes") != value:
             raise ValueError
         return value
     except ValueError, OverflowError:
@@ -254,27 +246,15 @@ def _generation_date(value: str | None, published: bool) -> str:
 
 
 def registry_state(
-    generation_date: str | None,
-    upstream_identifier: str | None = None,
+    generation_date: str,
     *,
     source_distribution: str,
 ) -> RegistryState:
-    """The registry state from upstream metadata, never an invented identifier or date.
+    """Validate the export folder's local date-time at minute precision and preserve it."""
 
-    Without an identifier, `generation_date` is the export folder's ISO local date-time
-    at minute precision, without an offset. No timezone is assumed or converted.
-    With one, it is that release's own ISO-8601 date, passed through unchanged. The caller
-    names the distribution the date came from (`releasedCDEsXML-OD.zip` today).
-    """
-
-    if upstream_identifier is not None and not (
-        isinstance(upstream_identifier, str) and upstream_identifier.strip()
-    ):
-        raise RegistryMetadataError("The caDSR registry release identifier is blank or not text")
     if not isinstance(source_distribution, str) or not source_distribution.strip():
         raise RegistryMetadataError("The caDSR source distribution is missing or not text")
     return RegistryState(
-        identifier=upstream_identifier,
-        generated_at=_generation_date(generation_date, upstream_identifier is not None),
+        generated_at=_generation_date(generation_date),
         source_distribution=source_distribution,
     )

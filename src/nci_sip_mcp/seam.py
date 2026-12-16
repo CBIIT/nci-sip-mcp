@@ -680,7 +680,7 @@ def _stored_result(
 def _crosswalk(
     context: Context, selected: ReleaseContext, code: str, commons: str, identifier: str | None
 ) -> dict[str, Any]:
-    maps, base = cadsr_content.read_code_maps(context, {"registry": "cadsr"}, None)
+    maps, base = cadsr_content.read_code_maps(context)
     provenance = base | {
         "release": release_ref("ncit", selected.version, selected.date),
         "registry": {"registry": "cadsr"},

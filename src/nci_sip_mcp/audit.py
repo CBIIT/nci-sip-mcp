@@ -194,7 +194,7 @@ class Audit:
             parameters=safe,
             target={key: safe[key] for key in ("terminology", "context") if key in safe},
             release={
-                "requested": safe.get("release", safe.get("registryRelease")),
+                "requested": safe.get("release"),
                 "resolved": _releases(self.result),
                 **(
                     {"selection": self.release_source, "selected": self.selected_release}

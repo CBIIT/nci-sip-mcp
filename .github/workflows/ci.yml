@@ -617,7 +617,6 @@ jobs:
       - name: Run the suite against the fixtures
         env:
           PYTHONPATH: ${{ github.workspace }}
-          NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE: required
           NCI_SIP_ACCEPTANCE_SECURITY_SERVER: python ../scripts/permissions_fixture.py
           # The README's prepare step: it builds the interim NCIt index every server starts from.
           NCI_SIP_ACCEPTANCE_PREPARE: 'nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")'

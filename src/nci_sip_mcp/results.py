@@ -121,8 +121,6 @@ class ReleaseReference(TypedDict):
 
 class RegistryReference(TypedDict):
     registry: Literal["cadsr"]
-    identifier: NotRequired[str]
-    date: NotRequired[str]
 
 
 class _ProvenanceFields(TypedDict):
@@ -205,8 +203,7 @@ class ConceptResult(TypedDict):
 
 
 class RegistryReleaseResult(TypedDict):
-    published: bool
-    identifier: NotRequired[str]
+    published: Literal[False]
     generatedAt: str
     sourceDistribution: str
     provenance: NotRequired[Provenance]

@@ -98,16 +98,6 @@ NcitRelease = Annotated[
         pattern=RELEASE_FORM,
     ),
 ]
-RegistryRelease = Annotated[
-    str | None,
-    Described(
-        "caDSR publishes no registry-level release yet (C-1); leave unset. Once one exists "
-        "it becomes mandatory and a mismatch fails closed, as release does for NCIt. "
-        "Unverifiable received served data is omitted and marked in details.withheld; "
-        "resolve_registry_release returns current "
-        "registry state, not the state of the failed response."
-    ),
-]
 Cursor = Annotated[
     str | None,
     Described(
