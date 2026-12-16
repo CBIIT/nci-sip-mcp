@@ -18,8 +18,7 @@ class LocalVerifyTest(unittest.TestCase):
                     "env -u NCI_SIP_ACCEPTANCE_PREPARE {pdm} run acceptance-selftest",
                     "pre-commit run --all-files",
                     (
-                        "env NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=required "
-                        "NCI_SIP_ACCEPTANCE_SECURITY_SERVER="
+                        "env NCI_SIP_ACCEPTANCE_SECURITY_SERVER="
                         "'python ../scripts/permissions_fixture.py' "
                         "NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample "
                         '$(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")\' '
@@ -28,4 +27,11 @@ class LocalVerifyTest(unittest.TestCase):
                     "acceptance-expected check acceptance/fixture.json",
                 ],
             },
+        )
+        contributing = (ROOT / "CONTRIBUTING.md").read_text()
+        ratchet = contributing.partition("### Complete fixture ratchet\n")[2]
+        documented_command = ratchet.partition("```bash\n")[2].partition("\n```")[0]
+        fixture_step = scripts["verify"]["composite"][3]
+        self.assertEqual(
+            fixture_step.removeprefix("env ").replace("{pdm}", "pdm", 1), documented_command
         )
