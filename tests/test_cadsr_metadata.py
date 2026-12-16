@@ -118,16 +118,6 @@ class DataElementMetadataTest(MetadataFixture):
         self.assertEqual(set(SCALARS) & second.keys(), set())
         self.assertEqual(len(self.paths), 1)
 
-    def test_search_preserves_recorded_metadata_without_a_detail_fetch(self):
-        body = json.loads((FIXTURES / "question-text-sex-of-a-person.json").read_text())[
-            "response"
-        ]["body"]
-        result = self.answer(body, "search_data_elements", query="Sex of a Person")
-
-        item = result.structured_content["results"][0]["dataElement"]
-        self.assertEqual({key: item.get(key) for key in SCALARS}, SCALARS)
-        self.assertEqual(self.paths, ["/NCIAPI/1.0/api/DataElement/search"])
-
 
 FORM_SCALARS = ("definition", "type", "beginDate", "endDate")
 FORM_ARRAYS = ("instructions", "classificationSchemes")
@@ -328,18 +318,6 @@ class RequiredNameAndStatusTest(MetadataFixture):
                         )
 
                         self.assert_refused(result, f"form {field}", FORM_PATH)
-
-    def test_one_search_row_without_its_name_or_status_fails_the_page(self):
-        for field in NAME_AND_STATUS:
-            for value in NOT_TEXT:
-                with self.subTest(field=field, value=value):
-                    rows = [data_element("123"), broken(data_element("456"), field, value)]
-                    result = self.answer({"DataElements": rows}, "search_data_elements", query="Q")
-
-                    self.assert_refused(
-                        result, f"data element {field}", "/NCIAPI/1.0/api/DataElement/search"
-                    )
-                    self.assertNotIn("results", result.structured_content)
 
     def test_one_match_without_its_name_or_status_fails_the_page(self):
         for field in NAME_AND_STATUS:

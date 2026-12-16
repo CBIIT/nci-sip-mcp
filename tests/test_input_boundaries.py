@@ -27,7 +27,6 @@ from test_transport import http_app
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/cadsr-longest-question.json").read_text())
 EXPECTED = {
     "search_concepts": {"query": 1000, "property": 1000, "propertyValue": 1000, "subset": 1000},
-    "search_data_elements": {"query": 1000},
     "get_data_element": {"questionText": 2000},
     "match_data_elements": {
         "entities[].name": 2000,
@@ -303,15 +302,10 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
     def test_text_descriptions_keep_guidance_and_state_limits_on_fields_branches_and_items(self):
         listing = self.session(lambda client: client.list_tools())
         schemas = {tool.name: tool.input_schema for tool in listing.tools}
-        guidance = {
-            (
-                "search_data_elements",
-                "query",
-            ): "Words to search for, for example breast cancer stage.",
-            ("get_data_element", "questionText"): "The preferred question text of the data element",
-        }
-        for (name, path), original in guidance.items():
-            self.assertIn(original, schemas[name]["properties"][path]["description"])
+        self.assertIn(
+            "The preferred question text of the data element",
+            schemas["get_data_element"]["properties"]["questionText"]["description"],
+        )
         for name, fields in EXPECTED.items():
             schema = schemas[name]
             for path, node in text_descriptions(schema, fields):

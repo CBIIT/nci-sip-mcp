@@ -95,7 +95,7 @@ def test_the_table_lists_each_groups_tools_under_their_outcome():
     assert table.endswith(END)
     assert "of the 5 tests" in table
     assert "| EVS tools | 12 | PASS: `resolve_release`, `get_concept`<br>NO TESTS: " in table
-    assert "| caDSR tools | 10 | FAIL: `get_form`<br>NO TESTS: " in table
+    assert "| caDSR tools | 9 | FAIL: `get_form`<br>NO TESTS: " in table
 
 
 def test_only_the_text_between_the_markers_is_replaced():

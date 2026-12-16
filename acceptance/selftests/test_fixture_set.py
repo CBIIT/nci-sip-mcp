@@ -79,7 +79,8 @@ def test_the_crafted_scenarios_are_served_with_no_crafted_file_on_disk(tmp_path)
 
 
 @pytest.mark.parametrize(
-    "name", ["scenarios/release/two-latest/latest.json", "crafted/OP-C03/search-over-cap.json"]
+    "name",
+    ["scenarios/release/two-latest/latest.json", "crafted/OP-M02/vm-match-no-concept.json"],
 )
 def test_a_crafted_name_that_also_lies_on_disk_is_refused(tmp_path, name):
     root = without_crafted(tmp_path)

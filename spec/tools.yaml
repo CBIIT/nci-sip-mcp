@@ -270,25 +270,6 @@ get_data_element:
     retired and draft. valueDomain preserves raw type and referenceTerminology; URI values
     stay unchanged. Request valueDomain alongside permissibleValues: an empty value list
     alone does not distinguish non-enumerated from empty enumerated domains.
-search_data_elements:
-  title: Data element search
-  group: cadsr
-  inputs: (query, mode?, filters?, limit?, cursor?)
-  free_text: [query]
-  text_limits: {query: *query_limit}
-  encoded_target: *encoded_target
-  returns: "{ results[{ dataElement, score?, matchedOn? }], nextCursor?, totalKnown?, truncation }"
-  items: ["results[].dataElement"]
-  values: {mode: [lexical, semantic, hybrid], filters: [context, workflowStatus, registrationStatus, valueDomainType]}
-  bounds: {limit: {default: 10, maximum: 100}}
-  defaults: {mode: lexical}
-  summary: >-
-    Search of data elements, filtered by context, status and value-domain type, a page at a
-    time up to the platform's cap of 1,000 results a query, which truncation reports
-    (upstream_cap). semantic and hybrid are capability_unavailable until the platform serves
-    them (OP-C04).
-    Nonempty filters are unsupported today (OP-C03); registrationStatus is a free string,
-    including Superceded and Superseded unchanged, not a normalized closed set.
 match_data_elements:
   title: Data element candidates
   group: cadsr

@@ -73,7 +73,7 @@ None.
 | [Define release retention and advance withdrawal notice](evs.md#evs-release-retention) | EVS | A3.8.1; OP-E05 |
 | [Distinguish unknown search filters from genuine no-match results](evs.md#evs-unknown-search-filters) | EVS | OP-E08; A2.5; X-15 |
 | [Keep the existing dated caDSR exports](cadsr.md#cadsr-export-retention) | caDSR | C-07; A3.8.2 |
-| [Serve keyword search with named filters and visible caps](cadsr.md#cadsr-search) | caDSR | C-3; OP-C03 |
+| [Data element keyword search is outside the supported API](cadsr.md#cadsr-search) | caDSR | C-3; OP-C03 |
 | [Clarify Engine controls and Match 2.0 compatibility](cadsr.md#cadsr-match-parameters) | caDSR | C-6; OP-M01 |
 | [Provide access for CDE Match and lists of values](cadsr.md#cadsr-access) | caDSR | C-6; OP-M01; OP-C13 |
 | [Reconcile matching request and sentinel semantics](cadsr.md#cadsr-match-wire) | caDSR | C-6; OP-M01; OP-M02 |

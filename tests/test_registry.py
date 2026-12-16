@@ -46,7 +46,6 @@ class RegistryTest(ServerFixture):
         }
         cadsr = {
             "get_data_element",
-            "search_data_elements",
             "list_contexts",
             "list_classification_schemes",
             "resolve_registry_release",

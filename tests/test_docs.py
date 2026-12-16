@@ -772,7 +772,7 @@ class DocumentationTest(unittest.TestCase):
                 f"{DEFAULT_CALL_DEADLINE_SECONDS:g} s default"
             ),
             "HTTP shutdown drain": f"{GRACEFUL_SHUTDOWN_SECONDS:g} s",
-            "`search_concepts.query`, `search_data_elements.query`": f"{MAX_QUERY_TEXT:,}",
+            "`search_concepts.query`": f"{MAX_QUERY_TEXT:,}",
             "`search_concepts.property`, `propertyValue`, `subset`": (
                 f"{MAX_SEARCH_FILTER_TEXT:,} each"
             ),
@@ -885,7 +885,7 @@ class DocumentationTest(unittest.TestCase):
             "get_data_element": {"include": ["permissibleValues", "valueDomain"]},
             "get_form": {"includeModules": False},
             "search_concepts": {"limit": 5},
-            "search_data_elements": {"limit": 5},
+            "find_data_elements_for_concept": {"includePermissibleValues": True},
             "get_code_map": {"limit": 5},
             "expand_value_set": {"count": 5, "offset": 0},
         }

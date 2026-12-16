@@ -728,18 +728,6 @@ UNAVAILABLE = [
             pytest.mark.requirement("list_contexts-1"),
         ],
     ),
-    *[
-        pytest.param(
-            "search_data_elements",
-            {"query": "gender", "mode": mode},
-            id=f"search-{mode}",
-            marks=[
-                pytest.mark.tool("search_data_elements"),
-                pytest.mark.requirement("search_data_elements-1"),
-            ],
-        )
-        for mode in ("semantic", "hybrid")
-    ],
 ]
 
 
@@ -760,42 +748,6 @@ def test_a_question_text_no_data_element_has_is_not_found(tools, recorded):
     result = tools.call("get_data_element", {"questionText": "qqxyzzyqq"})
 
     assert error_code(result) == "not_found", result.content
-
-
-# Crafted (PASS fixture only): no keyword search exists today, and the crafted answer of the
-# inventory's form holds the contract's cap of 1,000 data elements.
-OVER_CAP = "crafted/OP-C03/search-over-cap.json"
-
-
-@pytest.mark.tool("search_data_elements")
-@pytest.mark.requirement("search_data_elements-1")
-def test_a_search_s_page_is_the_limit_given(tools, recorded):
-    capped = len(recorded(OVER_CAP)["response"]["body"]["DataElements"])
-    limit = 25
-    assert limit < capped
-
-    content = _ok(tools.call("search_data_elements", {"query": "patient", "limit": limit}))
-
-    assert len(content.get("results", [])) == limit
-
-
-@pytest.mark.tool("search_data_elements")
-@pytest.mark.requirement("search_data_elements-1")
-def test_a_search_the_platform_caps_reports_the_cap_and_no_total(tools, recorded):
-    capped = len(recorded(OVER_CAP)["response"]["body"]["DataElements"])
-
-    content = _ok(tools.call("search_data_elements", {"query": "patient"}))
-
-    truncation = content.get("truncation") or {}
-    assert (truncation.get("occurred"), truncation.get("bound")) == (True, "upstream_cap")
-    assert (truncation.get("limit"), truncation.get("exact")) == (capped, False)
-    assert truncation.get("omitted", 0) >= 1
-    assert truncation.get("reached") == capped
-    assert "totalKnown" not in content
-    assert (
-        len(content.get("results", []))
-        == TOOLS["search_data_elements"]["bounds"]["limit"]["default"]
-    )
 
 
 # Crafted to the published contracts and fixture-only. Replacement needs verified access

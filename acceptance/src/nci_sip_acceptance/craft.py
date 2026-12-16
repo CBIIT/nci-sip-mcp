@@ -77,12 +77,7 @@ OUTAGE = (
 # caDSR credentials as NCI_SIP_CADSR_CREDENTIAL holds them, user:password, sent as HTTP Basic.
 CADSR_CREDENTIAL = "acceptance:credential"
 CADSR_AUTHORIZATION = "Basic " + base64.b64encode(CADSR_CREDENTIAL.encode()).decode()
-# The record cap of every caDSR list query, by contract: "The maximum number of results per
-# query is 1000."
-CADSR_CAP = 1000
-# The keyword the crafted empty search answers.
-NO_MATCH = "qqxyzzyqq"
-# Synthetic data elements of the over-cap answer use public ids from 99000000 up.
+# Synthetic data elements of the Shared SI overflow answer use public IDs from 99000000 up.
 SYNTHETIC_PUBLIC_ID = 99000000
 # The positions, in the recorded expansion, of the members valueset/inactive-members marks
 # inactive: early, so that a short page shows them.
@@ -1135,44 +1130,6 @@ def ssis_query_rejected(recorded: Recorded) -> Documents:
     }
 
 
-def cadsr_over_cap(_: Recorded) -> Documents:
-    """A keyword search, in the inventory's form (OP-C03), answered with as many data
-    elements as the contract's cap allows and no sign that more exist: the server reports
-    the result truncated at the cap (C-3). Synthetic content, since no keyword search exists
-    today and a capped answer of real elements runs to megabytes."""
-
-    elements = [
-        {
-            "publicId": str(SYNTHETIC_PUBLIC_ID + number),
-            "version": "1",
-            "longName": f"Synthetic data element {number}",
-            "context": "TEST",
-            "workflowStatus": "RELEASED",
-            "registrationStatus": "Standard",
-        }
-        for number in range(CADSR_CAP)
-    ]
-    request = _cadsr_json(
-        "/NCIAPI/1.0/api/DataElement/search",
-        params={"keyword": ["patient"]},
-        ignored={"pageSize": "crafted: the cap answers 1,000 whatever page size is asked"},
-    )
-    body = {"status": None, "message": None, "numRecords": None, "DataElements": elements}
-    nothing = request | {"params": {"keyword": [NO_MATCH]}}
-    return {
-        "crafted/OP-C03/search-no-match.json": crafted(
-            "X-4: a keyword search matching nothing is an empty result",
-            nothing,
-            response={"status": 200, "body": body | {"DataElements": []}},
-        ),
-        "crafted/OP-C03/search-over-cap.json": crafted(
-            'C-3: "The maximum number of results per query is 1000", with no pagination',
-            request,
-            response={"status": 200, "body": body},
-        ),
-    }
-
-
 def cadsr_numeric_versions(recorded: Recorded) -> Documents:
     """Exact version queries reuse recorded bodies, with their original version spelling."""
     documents = {}
@@ -1712,7 +1669,6 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     search_first_not_named,
     cadsr_credentialed,
     cadsr_match_timeout,
-    cadsr_over_cap,
     cadsr_numeric_versions,
     cadsr_primary_inversion,
     cadsr_concept_sources,
