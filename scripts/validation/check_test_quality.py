@@ -13,9 +13,10 @@ it protects, not for a number.
 
 A test or support module is rejected when a directly selected socket port is
 returned from its owning context or used after context exit or explicit close.
-A value computed while the socket is owned is not a returned endpoint. This
-checks direct `socket` constructors and `getsockname()[1]`, not aliases,
-branch-sensitive dataflow, or embedded child code.
+A returned endpoint is checked through binary operators, `str()`, `format()`,
+and a string literal's `.format()` or `.join()`. Other calls count as computed
+while owned. This checks direct `socket` constructors and `getsockname()[1]`,
+not aliases, branch-sensitive dataflow, or embedded child code.
 Only call-free `assert` comparisons are exempt after release, and tracked bindings
 are cleared only by single-name assignments, annotated assignments or `with` targets.
 
@@ -212,16 +213,32 @@ def _port_use(node: ast.AST, socket: str | None, ports: set[str]) -> ast.expr | 
     )
 
 
+def _formats_value(call: ast.Call) -> bool:
+    match call.func:
+        case ast.Name(id="str" | "format"):
+            return True
+        case ast.Attribute(value=ast.Constant(value=str()), attr="format" | "join"):
+            return True
+        case _:
+            return False
+
+
+def _returned_parts(value: ast.expr) -> Iterator[ast.expr]:
+    match value:
+        case ast.FormattedValue(value=part):
+            yield part
+        case ast.Call(args=args, keywords=keywords) if _formats_value(value):
+            yield from args
+            yield from (keyword.value for keyword in keywords)
+        case ast.BinOp() | ast.Tuple() | ast.List() | ast.Set() | ast.Dict() | ast.JoinedStr():
+            yield from (
+                child for child in ast.iter_child_nodes(value) if isinstance(child, ast.expr)
+            )
+
+
 def _returned_port(value: ast.expr, socket: str | None, ports: set[str]) -> bool:
-    if _is_port(value, socket, ports):
-        return True
-    if isinstance(value, ast.FormattedValue):
-        return _returned_port(value.value, socket, ports)
-    if not isinstance(value, ast.Tuple | ast.List | ast.Set | ast.Dict | ast.JoinedStr):
-        return False
-    return any(
-        isinstance(child, ast.expr) and _returned_port(child, socket, ports)
-        for child in ast.iter_child_nodes(value)
+    return _is_port(value, socket, ports) or any(
+        _returned_port(part, socket, ports) for part in _returned_parts(value)
     )
 
 
