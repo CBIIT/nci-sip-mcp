@@ -312,6 +312,8 @@ class TestQualityGateTest(GateTestCase):
             "return a percent-formatted endpoint": "'127.0.0.1:%d' % port",
             "return a string conversion": "str(port)",
             "return a built-in format result": "format(port, 'd')",
+            "return an unpacked port": "*[port],",
+            "return a string conversion of an unpacked argument": "str(*(port,))",
             "return a string format result": "'127.0.0.1:{port}'.format(port=port)",
             "return a joined endpoint": "':'.join(('127.0.0.1', str(port)))",
         }
