@@ -275,11 +275,12 @@ def test_a_cadsr_item_without_a_registry_release_names_the_registry_alone(tools,
 @pytest.mark.parametrize(
     "name", [pytest.param(name, marks=pytest.mark.tool(name)) for name in RETIRED_ARGUMENT_CASES]
 )
-def test_a_cadsr_call_rejects_the_retired_registry_release_argument(tools, name):
+def test_a_cadsr_call_rejects_the_retired_registry_release_argument(tools, upstream, name):
     result = tools.call(name, RETIRED_ARGUMENT_CASES[name] | {"registryRelease": "2026.07.02"})
 
     assert error_code(result) == "invalid_request", result.content
     assert result.content["error"]["details"]["parameter"] == "registryRelease"
+    assert upstream.log() == []
 
 
 @pytest.mark.requirement("X-13")
