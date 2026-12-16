@@ -16,6 +16,8 @@ returned from its owning context or used after context exit or explicit close.
 A value computed while the socket is owned is not a returned endpoint. This
 checks direct `socket` constructors and `getsockname()[1]`, not aliases,
 branch-sensitive dataflow, or embedded child code.
+Only call-free `assert` comparisons are exempt after release, and tracked bindings
+are cleared only by single-name assignments, annotated assignments or `with` targets.
 
 An assertion is an `assert` statement, a `unittest` assertion method
 (`self.assertEqual`, `self.assertRaises`, `self.fail`, ...), `pytest.raises`, or a
