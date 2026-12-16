@@ -92,13 +92,6 @@ fixture_server.FixtureServer = InheritedFixtureServer
 """
 
 
-def free_port() -> int:
-    """Remaining independent probe reservations are tracked by #832."""
-    with socket.socket() as taken:
-        taken.bind(("127.0.0.1", 0))
-        return taken.getsockname()[1]
-
-
 @dataclass(frozen=True)
 class Stub:
     """The compliant server over HTTP, with what it and its restart command are given."""
@@ -463,9 +456,8 @@ def test_the_state_hook_gives_scenario_and_own_server_tests_a_server_of_their_ow
 def test_dependent_tests_fail_when_the_server_does_not_reach_the_fixture_server(
     remote, monkeypatch, stub
 ):
-    monkeypatch.setattr(sys.modules[__name__], "free_port", lambda: stub.fixture_port)
     with socket.socket() as contender, pytest.raises(OSError) as refused:
-        contender.bind(("127.0.0.1", free_port()))
+        contender.bind(("127.0.0.1", stub.fixture_port))
     assert refused.value.errno == errno.EADDRINUSE
     with socket.socket() as connection:
         connection.settimeout(0.2)
@@ -548,7 +540,7 @@ def test_a_server_that_asks_the_fixture_server_while_the_hook_starts_it_passes_t
     remote, monkeypatch
 ):
     # The compliant server keeps asking the fixture server it was given, not this one.
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_FIXTURE_BIND", f"127.0.0.1:{free_port()}")
+    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_FIXTURE_BIND", "127.0.0.1:0")
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_STATE_HOOK", fetches_at_startup("/api/v1/version"))
 
     result, report = remote(TOOLS_LIST)
@@ -861,7 +853,7 @@ def test_what_the_server_asked_while_it_started_counts_as_reaching_the_fixture_s
 
 @pytest.mark.parametrize("stub", ["unreachable"], indirect=True)
 def test_requests_without_a_fixture_while_the_server_started_fail_the_probe(stub):
-    with FixtureServer(FixtureSet({}, {}), ("127.0.0.1", free_port())) as upstream:
+    with FixtureServer(FixtureSet({}, {})) as upstream:
         startup = reached_directly(upstream)
 
         with pytest.raises(pytest.fail.Exception, match="without a fixture while the server star"):

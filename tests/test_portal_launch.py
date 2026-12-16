@@ -2,19 +2,22 @@
 refuses to start without a valid footer table."""
 
 import os
+import select
 import shutil
-import socket
 import subprocess
 import sys
 import time
 import tomllib
 import unittest
-import urllib.error
 import urllib.request
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from scripts.processes import stop
+
 ROOT = Path(__file__).resolve().parents[1]
+# Keep the prior per-path wait budget after switching from retrying to one request.
+PORTAL_WAIT_SECONDS = 15
 FOOTER = """[project.extra.footer]
 contact_url = "https://example.test/contact"
 agencies = [{ label = "Agency", url = "https://example.test/agency" }]
@@ -40,59 +43,50 @@ BROKEN_FOOTERS = {
 }
 
 
-def _free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+def _get(port: int, path: str) -> tuple[int, str, str]:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"http://127.0.0.1:{port}{path}", timeout=PORTAL_WAIT_SECONDS) as response:
+        return response.status, response.headers["Content-Type"], response.read().decode()
 
 
-def _get(port, path):
-    """(status, content type, text), or None while nothing answers."""
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=1) as response:
-            return response.status, response.headers["Content-Type"], response.read().decode()
-    except urllib.error.HTTPError as error:
-        return error.code, error.headers["Content-Type"], ""
-    except OSError:
-        return None
-
-
-def _wait_for(server, port, path):
-    """The answer to `path` once the portal is up; None when it exited or never answered."""
-    deadline = time.monotonic() + 15
-    while server.poll() is None and time.monotonic() < deadline:
-        if answer := _get(port, path):
-            return answer
-        time.sleep(0.1)
-    return None
-
-
-def _portal(root, directory, port=0):
-    return subprocess.Popen(  # noqa: S603 - the interpreter and module are fixed
-        [sys.executable, "-m", "scripts.portal", "serve", "--port", str(port)],
+def _portal(root: Path, directory: str | Path) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        [sys.executable, "-m", "scripts.portal", "serve", "--port", "0"],
         cwd=directory,
         env={**os.environ, "PYTHONPATH": str(root)},
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
     )
 
 
 class PortalLaunchTest(unittest.TestCase):
+    def _bound_port(self, server: subprocess.Popen[bytes]) -> int:
+        if server.stdout is None:
+            self.fail("Portal child had no stdout pipe")
+        self.assertTrue(
+            select.select([server.stdout], [], [], PORTAL_WAIT_SECONDS)[0],
+            "Portal did not report its endpoint",
+        )
+        announced = server.stdout.readline().decode().strip()
+        self.assertRegex(announced, r"\ALocal validation: http://127\.0\.0\.1:[1-9][0-9]*/\Z")
+        port = int(announced.rsplit(":", 1)[1].removesuffix("/"))
+        self.assertLessEqual(port, 65535)
+        return port
+
     def test_styled_page_with_footer_is_served_when_started_from_another_directory(self):
-        port = _free_port()
         project = tomllib.loads((ROOT / "docs/site-assets/zensical.toml").read_text())["project"]
-        with TemporaryDirectory() as directory, _portal(ROOT, directory, port) as server:
+        with TemporaryDirectory() as directory, _portal(ROOT, directory) as server:
             try:
-                page = _wait_for(server, port, "/")
-                styles = [_wait_for(server, port, f"/assets/{n}.css") for n in ("ncids", "portal")]
+                port = self._bound_port(server)
+                page = _get(port, "/")
+                styles = [_get(port, f"/assets/{n}.css") for n in ("ncids", "portal")]
             finally:
-                server.terminate()
+                stop(server)
         self.assertIn("footer", project.get("extra", {}))
         contact = project["extra"]["footer"]["contact_url"]
-        self.assertIn(f'href="{contact}"', page[2] if page else "")
+        self.assertIn(f'href="{contact}"', page[2])
         self.assertEqual(
-            [(style[0], style[1]) if style else None for style in styles],
+            [(status, mime) for status, mime, _ in styles],
             [(200, "text/css; charset=utf-8")] * 2,
         )
 
@@ -123,7 +117,7 @@ class FooterStartupTest(unittest.TestCase):
             for name, server in servers.items():
                 try:
                     _, stderr = server.communicate(timeout=max(0.1, deadline - time.monotonic()))
-                    outcomes[name] = (server.returncode != 0, "zensical.toml" in stderr)
+                    outcomes[name] = (server.returncode != 0, b"zensical.toml" in stderr)
                 except subprocess.TimeoutExpired:
                     server.kill()
                     server.communicate()

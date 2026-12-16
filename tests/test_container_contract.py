@@ -256,7 +256,11 @@ class ImageProbeTest(unittest.TestCase):
                 finally:
                     server.shutdown()
                     thread.join()
-            self.assertNotEqual(self.probe(command, port).returncode, 0)
+            # Own the unreachable endpoint; another process may reuse the server's old port.
+            # The probe's timeout bounds a connection that is not refused immediately.
+            with socket.socket() as refused:
+                refused.bind(("127.0.0.1", 0))
+                self.assertNotEqual(self.probe(command, refused.getsockname()[1]).returncode, 0)
 
     @staticmethod
     def probe(command, port):
