@@ -398,11 +398,11 @@ Errors remain 0/private. Specific behaviours:
 
 ## 7. Workflow module
 
-Three composites (the specification's group `workflow`) reuse the registry tools' content producers with one request `Budget` across the chain. NCIt workflows select one effective `ReleaseContext`; dictionary harmonization resolves one caDSR registry state:
+Three composites (the specification's group `workflow`) reuse the registry tools' content producers with one request `Budget` across the chain. NCIt workflows select one effective `ReleaseContext`:
 
 - `ground_value` — concept provenance keeps normal EVS release selection; graph hops and the result-level envelope report only graph version/date or omit release when the version is absent (X-22); explicit releases must match the graph before graph rows are read. Both graph identities remain required; caDSR is unpinned; truncation from each hop carried through (`perHop`).
 - `expand_cohort` — `codes[]` and `excluded[]`; asserted equal to child `get_concept_hierarchy` to maxDepth plus the start's depth-one `get_concept_neighborhood`. Only the start's exclusions govern the cohort, and each assertion remains present with includeNegative. maxNodes counts returned codes, including the start.
-- `harmonize_data_dictionary` — one match call per column, batched where the upstream allows; shared registry state.
+- `harmonize_data_dictionary` — one match call per column, batched where the upstream allows; each match's provenance names caDSR, not a registry release or a common snapshot across calls.
 
 The four furnished templates in `spec/prompts.yaml` are registered only where every named
 tool is available. Their packaged JSON copy preserves the specified text and arguments,

@@ -386,6 +386,7 @@ and CI. This inventory records why each family is retained, not an invitation to
 | Family | Scripts | Entry point | Depended on by |
 |---|---|---|---|
 | Gates | `validation/check_complexity.py`, `validation/check_test_quality.py`, `dependency_age.py`, `dependency_lock.py` | pre-commit hooks; the `audit` job; `pdm run lock` | every commit, the CI `quality` job; every committed dependency lock; reviewed dependency refreshes |
+| Local Verify | PDM composite in `pyproject.toml` | `pdm run verify <test-path-or-node> ...`; pass the focused test paths or node IDs | contributors running full local Verify; returns the first failing gate's status |
 | Acceptance in CI | `acceptance_http.py`, `permissions_fixture.py`, `upstream_requirements.py`, `ssis_contracts.py` | `pdm run acceptance-http`; the `acceptance` job's environment; a pre-commit hook; `pdm run python -m scripts.ssis_contracts` | the `acceptance` and `acceptance-http` jobs, weekly `Acceptance (live)` Shared SI contracts, `docs/upstream/` |
 | Server container | `container_lock.py`, `container_smoke.py`, `image_scan.py`, `image_publish.py`, `Dockerfile` | the CI `image` job, the Release workflow | the published image |
 | Release notes | `release_notes.py`, `release_ci.py` | the `release.yml` prepare step; `release-notes-preview.yml`; the manual `recover` command; the `publish release` job | every release body, every draft release and its final publication |
@@ -915,7 +916,7 @@ Fixture checks never establish live-service assurance.
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
 | `release/local-installer` | local-installer/prepare and local-installer/local-installer use the same reusable verification; actual release tag identity is checked after tagging. |
 | `release/publish` | ci/test covers the `release_notes publish` checks at the CLI boundary and the exact publish-job contract; privileged mutation: publish the assembled draft only after validated main. |
-| `acceptance-live/acceptance-live` | Live drift exemption: measures real services; exact offline workflow tests run in PR CI, and workflow changes require an owner-authorized green branch dispatch before merge. |
+| `acceptance-live/acceptance-live` | Live drift exemption: measures real services; exact offline workflow tests run in PR CI. For a workflow change, hold merges and run one final-head branch dispatch after required CI passes, Copilot review is clear and the Project Advisor gives clearance. The dispatch must pass before merge; allow one re-dispatch on the then-final head only after recording the cause and meeting the same prerequisites. An owner round is required only when the change alters what the run calls (targets, selection, volume), which secrets it receives or where they flow, its permissions, or its triggers. |
 | `scorecard/analysis` | ci/test exact offline workflow contract; publication never runs on a PR event. |
 
 Scorecard fails on deterministic publication rejection (4xx other than 408/429); network,

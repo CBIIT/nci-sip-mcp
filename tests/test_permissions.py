@@ -21,6 +21,7 @@ from fakes import (
 )
 from nci_sip_mcp import cadsr_content, cadsr_matching, seam, workflows
 from nci_sip_mcp.caching import cache_call
+from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import PlatformError, correlated
 from nci_sip_mcp.permissions import (
     Authority,
@@ -781,20 +782,33 @@ class CompoundPermissionTest(WorkflowFixture):
                 self.assertEqual(self.ssis.calls, [])
 
     def test_match_entities_requires_permission_even_with_no_entities(self):
+        context = Context(replace(self.settings, cadsr_base_url="https://cadsr.example"))
         with (
-            correlated(),
+            correlated("empty-match"),
             patch("nci_sip_mcp.permissions.time", return_value=0),
-            patch.object(self.context.cadsr, "match_data_element") as upstream,
+            patch("nci_sip_mcp.models.utc_now_iso", return_value="2026-10-01T00:00:00Z"),
+            patch.object(context.cadsr, "match_data_element") as upstream,
         ):
             with (
                 authority_scope(authority(expires_at=60)),
                 self.assertRaises(PlatformError) as refused,
             ):
-                cadsr_matching.match_entities(self.context, [], {}, 10)
+                cadsr_matching.match_entities(context, [], {}, 10)
             self.assertEqual(refused.exception.code, "permission_denied")
             with authority_scope(authority("match_data_elements", expires_at=60)):
-                groups, _ = cadsr_matching.match_entities(self.context, [], {}, 10)
+                groups, provenance = cadsr_matching.match_entities(context, [], {}, 10)
             self.assertEqual(groups, [])
+            self.assertEqual(
+                provenance,
+                {
+                    "release": {"registry": "cadsr"},
+                    "source": "cadsr_rest",
+                    "servedBy": "live",
+                    "retrievedAt": "2026-10-01T00:00:00Z",
+                    "correlationId": "empty-match",
+                    "sourceUri": "https://cadsr.example/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch",
+                },
+            )
             upstream.assert_not_called()
 
     def test_direct_workflow_cannot_bypass_dependency_checks(self):

@@ -122,6 +122,23 @@ remain **not newly observed** on the current source.
 licensing, retired content, pinned forms and semantic retrieval. These gaps remain upstream
 questions; successful local handling does not fill them.
 
+**9 December 2026 — property-filtered search use cases ([#852](https://github.com/CBIIT/nci-sip-mcp/issues/852)).**
+The collaborator's gap table is outdated for the three search steps below. All three are
+**supported by the MCP; awaiting use-case evidence**. In lexical and typeahead modes,
+NCIt `search_concepts` accepts an exact `property` and `propertyValue` pair, with optional
+`query` and `subset` filters ([filter contract](../QUICKSTART.md#filter-evs-searches)). The
+[Project Advisor observations](https://github.com/CBIIT/nci-sip-mcp/issues/852#issuecomment-7754283750)
+are dated direct EVS responses, not MCP results.
+
+| Use-case search step | Selectors for `search_concepts` | Observed directly in EVS on 9 December |
+|---|---|---|
+| EVS-03 — ICD-O reverse search | `property: ICD-O-3_Code`, `propertyValue: 8140/3` | Returned `C2852`. |
+| EVS-06 — UNII and subset drug search | `property: FDA_UNII_Code`, `propertyValue: 3C06JJ0Z2O`, `subset: C63923` or `C128784` | Returned only `C116377` with either subset and without a subset. |
+| EVS-09 — semantic-type filter | `query: lung`, `property: Semantic_Type`, `propertyValue: Neoplastic Process` | Reported 704 matches. |
+
+For each follow-up, replace the use-case gap step with a real MCP `search_concepts` call
+against the selected NCIt release. The EVS-06 call must include both UNII and a subset.
+
 ### caDSR metadata, matching and registry state
 
 [caDSR request forms](../acceptance/request-forms/cadsr.md) distinguish original recordings,

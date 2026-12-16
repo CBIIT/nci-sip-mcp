@@ -163,7 +163,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `cadsr.py` | Injectable caDSR client for data elements, forms, context names, matching and registry metadata. JSON contracts govern API shapes. Match POSTs use a separate 45-second transport; only API transports hold Basic auth. Export listing reads are credential-free and parse the exact distribution row without guessing a timezone. | `http_client.py`, `release.py`, `config.py` |
 | `cadsr_content.py` | Seven content/registry tools and their resources: validates selectors, projects upstream element/form/map records, pages retrieved lists with argument- and identity-bound cursors, emits per-item provenance and selects the actual cache class. Unsupported capabilities fail explicitly. | `cadsr.py`, `release.py`, `cursor.py`, `caching.py`, `models.py` |
 | `cadsr_matching.py` | Two matching tools validate all inputs before calls, translate documented bodies/headers and preserve upstream order, identity, rules and optional fields. Computed results use 0/private. Any entity failure fails the whole call. | `cadsr.py`, `cadsr_content.py`, `caching.py`, `validation.py` |
-| `workflows.py` | Ground values through independently bounded hops, expand cohorts from child hierarchy and root exclusions, and harmonize dictionary columns under one registry state. Each chain shares a request budget and effective content states; the fine-grained producers supply the content. | `content.py`, `seam.py`, `cadsr_matching.py`, `bounds.py` |
+| `workflows.py` | Ground values through independently bounded hops, expand cohorts from child hierarchy and root exclusions, and harmonize dictionary columns. Each harmonization match names caDSR in its provenance, not a registry release or a common snapshot across calls. Each chain shares a request budget, and NCIt workflows select an effective NCIt release; the fine-grained producers supply the content. | `content.py`, `seam.py`, `cadsr_matching.py`, `bounds.py` |
 | `ssis.py` | Bounded Shared SI SPARQL client. Fixed templates accept validated identifiers; content queries retain one sentinel row. Both graphs' actual dates and optional versions are returned unchanged. Empty content lists succeed; identity reads require exactly both graphs. Malformed responses and HTTP rejections fail without claiming an unverified cause. | `http_client.py`, `config.py`, `validation.py` |
 | `seam.py` | Four cross-domain handlers: graph uses with one combined page/cap, exact API permissible-value primary resolution at a requested or latest item version, literal GDC/CRDC stored values, and four-dataset release alignment. Explicit graph releases and expansion require graph version alignment. Unpinned exact graph reads bypass EVS selection and report only the graph's version/date, omitting release when its version is absent; graph identities and snapshot bind their cursors. Grounding applies this graph rule separately from its normally pinned EVS concept. Never invents registry releases or stored values. | `ssis.py`, `evs.py`, `cadsr_content.py`, `content.py`, `cursor.py` |
 | `fhir.py` | Reads and verifies the unpinned NCIt value-set expansion, projects members and applies inactive filtering and local offset paging. | `http_client.py`, release, shared models |
@@ -580,10 +580,11 @@ It returns a specification concept record with upstream name, active/status and 
    large contributes no edges, so oversized relations drop every selected
    relation type of that concept, and the other response is still used.
 6. Every node and edge carries a `TraversalProvenance`: the release, `evs_rest` and
-   `live`, the walk's time and correlation identifier, the successful pinned EVS request URL
-   (including its query) that supplied the item, its `depth`, and for any item but a start
-   code the `relationship`, `direction` and `polarity` of the edge that reached it. Polarity
-   is decided by the relationship's code against the NCIt exclusion set, never by its name.
+   `live`, the producing response's time and the walk's correlation identifier, the
+   successful pinned EVS request URL (including its query) that supplied the item, its
+   `depth`, and for any item but a start code the `relationship`, `direction` and `polarity`
+   of the edge that reached it. Polarity is decided by the relationship's code against the
+   NCIt exclusion set, never by its name.
 7. MCP converts the graph to specification concept and edge records, with edges in assertion
    orientation. Hierarchy excludes the seed and pages in breadth-first platform order.
    Its cursor binds the applied arguments and position; each call replays the pinned walk
@@ -627,6 +628,10 @@ then the exact release-pinned concept maps request, filtered to GDC targets. Dir
 resolution refuses more than 1,000 GDC rows; grounding keeps its independent hop truncation.
 Each mapping names the exact maps request and the separately read map-set origin; empty
 grounding also retains that GDC origin in its joined provenance. No term-search paging remains.
+Grounding graph uses, GDC mappings, matching items and traversal records take `retrievedAt`
+after their producing response. Separate reads can have different timestamps; a reused match
+keeps its original timestamp. Traversal records carry that response's URL and timestamp together;
+nodes retain both from their first arrival.
 Each item is given its envelope where it is built: `NcitConcept.provenance` for a
 looked-up or indexed concept, the `_Walk` for traversal nodes and edges, `IndexManifest.to_result`
 for the index (the same record in `index-sample` and in the release report), and the handlers for

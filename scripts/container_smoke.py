@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCKER = shutil.which("docker") or "docker"
 MCP_TOOLS = {spec.name for spec in SPECS if spec.name}
 STARTUP_SECONDS = 180
+MAX_TCP_PORT = 65535  # TCP's 16-bit port field; zero asks the OS to choose, not an endpoint.
 
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -176,15 +177,22 @@ async def surface(port: int, assets: Path) -> None:
             raise RuntimeError("HTTP tool validation did not fail before upstream I/O")
 
 
+def published_port(name: str) -> int:
+    """Read the single loopback endpoint owned by the running container."""
+    output = docker("port", name, "8000/tcp").stdout.strip()
+    match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", output)
+    if match is None or not 1 <= (port := int(match[1])) <= MAX_TCP_PORT:
+        raise RuntimeError("Docker did not report one valid published loopback port")
+    return port
+
+
 def serve(image: str, assets: Path) -> None:
     name = "nci-si-smoke-" + uuid.uuid4().hex
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
     try:
-        command = mounted(image, assets, "--name", name, "-d", "-p", f"127.0.0.1:{port}:8000")
+        command = mounted(image, assets, "--name", name, "-d", "-p", "127.0.0.1::8000")
         command.remove("--rm")
         docker(*command)
+        port = published_port(name)
         wait_ready(port)
         if request(port, "/health") != {"status": "ok"}:
             raise RuntimeError("Health endpoint failed")

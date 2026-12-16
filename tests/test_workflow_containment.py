@@ -198,18 +198,20 @@ class WorkflowContainmentTest(unittest.TestCase):
         threading.Thread(target=evs.serve_forever, daemon=True).start()
         self.addCleanup(evs.server_close)
         self.addCleanup(evs.shutdown)
+        # Keep the refusal endpoint owned without listening until the check finishes.
+        # The existing connect timeout bounds a connection that is not refused immediately.
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             closed = probe.getsockname()[1]
-        # Through the config's own variable names: a renamed variable must not let this unit
-        # test fall back to the production caDSR default.
-        environment = {
-            "no_proxy": "127.0.0.1",
-            "NCI_SIP_UPSTREAM_MODE": "live",
-            BASE_URL_VARIABLES["evs_base_url"]: f"http://127.0.0.1:{evs.server_address[1]}/evs",
-            BASE_URL_VARIABLES["cadsr_base_url"]: f"http://127.0.0.1:{closed}/cadsr",
-        }
-        output = io.StringIO()
-        with patch.dict(os.environ, environment), redirect_stdout(output):
-            code = installer.main(["check", "--target", "local"])
+            # Through the config's own variable names: a renamed variable must not let this
+            # test fall back to the production caDSR default.
+            environment = {
+                "no_proxy": "127.0.0.1",
+                "NCI_SIP_UPSTREAM_MODE": "live",
+                BASE_URL_VARIABLES["evs_base_url"]: f"http://127.0.0.1:{evs.server_address[1]}/evs",
+                BASE_URL_VARIABLES["cadsr_base_url"]: f"http://127.0.0.1:{closed}/cadsr",
+            }
+            output = io.StringIO()
+            with patch.dict(os.environ, environment), redirect_stdout(output):
+                code = installer.main(["check", "--target", "local"])
         self.assertEqual((code, json.loads(output.getvalue())), (1, expected))

@@ -1506,7 +1506,7 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertEqual(start.call_args.kwargs["env"]["NCI_SIP_HTTP_PORT"], "8000")
         opened.assert_called_with("http://127.0.0.1:8000/ready", timeout=5)
 
-    def test_port_probe_matches_a_reusable_listener_after_server_side_close(self):
+    def test_port_probe_requires_address_reuse_and_rejects_an_owned_listener(self):
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind(("127.0.0.1", 0))
@@ -1517,7 +1517,18 @@ class LocalInstallerTest(unittest.TestCase):
                 accepted.close()
                 self.assertEqual(client.recv(1), b"")
             self.assertFalse(installer._port_available(port))
-        self.assertTrue(installer._port_available(port))
+        observed = []
+
+        class ObservedSocket(socket.socket):
+            def bind(self, address):
+                # Inspect the actual kernel option before the real bind, with no released port.
+                enabled = bool(self.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR))
+                observed.append((enabled, address))
+                return super().bind(address)
+
+        with patch.object(installer.socket, "socket", ObservedSocket):
+            self.assertTrue(installer._port_available(0))
+        self.assertEqual(observed, [(True, ("127.0.0.1", 0))])
 
     def test_http_verification_kills_a_transient_process_that_ignores_sigterm(self):
         self.write_distribution()
