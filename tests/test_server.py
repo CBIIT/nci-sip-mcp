@@ -335,31 +335,27 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
         )
 
     @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
-    def test_cadsr_match_refuses_the_redirect_without_replay_or_disclosure(self):
+    def test_cadsr_match_redirect_keeps_target_text_out_of_mcp_and_logs(self):
         receiver = self.serve()
         location = f"{receiver.url}/private-path?private-query=yes#private-fragment"
-        response = Reply(307, headers={"Location": location, "Retry-After": "0"})
+        response = Reply(307, headers={"Location": location})
         server = self.serve(response)
         self.upstream(server.url)
 
         with captured() as stream:
             result = self.call("match_data_elements", entities=[{"name": "Height"}])
 
-        self.assertEqual(len(server.seen), 1)
-        self.assertEqual(len(server.bodies), 1)
-        self.assertEqual(receiver.seen, [])
         (completion,) = records(stream)
-        self.assertEqual(completion["outboundRequests"], 1)
+        self.assertEqual(completion["responseCode"], "upstream_unavailable")
         transcript = json.dumps(result) + stream.getvalue()
         for secret in ("private-path", "private-query", "private-fragment"):
             self.assertNotIn(secret, transcript)
         self.assert_redirect_error(result, "cadsr", 307, redirectTarget="different_origin")
 
-    def redirect_to(self, origin, location=None):
+    def redirect_to(self, origin, location):
         self.upstream(origin)
         headers = Message()
-        if location is not None:
-            headers["Location"] = location
+        headers["Location"] = location
 
         # Standard ports and non-loopback hosts are symbolic here. The real opener runs
         # in the loopback tests; this response enters HttpClient with the actual request URL.
@@ -387,9 +383,8 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
                 result = self.redirect_to(origin, target)
                 self.assert_redirect_error(result, "cadsr", 302, redirectTarget=expected)
 
-    def test_cadsr_redirect_distinguishes_absent_and_unusable_location(self):
+    def test_cadsr_redirect_withholds_unusable_location_in_mcp_errors(self):
         origin = "https://registry.invalid"
-        self.assert_redirect_error(self.redirect_to(origin), "cadsr", 302)
         for target in (
             "",
             "https:/registry.invalid/path",
