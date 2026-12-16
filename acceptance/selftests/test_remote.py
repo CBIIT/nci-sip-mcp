@@ -707,13 +707,15 @@ def test_a_server_that_does_not_come_back_fails_the_test(tmp_path):
 def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connection_and_is_silent(
     tmp_path, monkeypatch
 ):
+    requested_timeout = 1
     budgets = []
     actual_open = client.open_remote_session
 
     def observe_budget(url, authorization, *, timeout, statuses):
         budgets.append(timeout)
-        assert 0 < timeout <= 1
-        return actual_open(url, authorization, timeout=timeout, statuses=statuses)
+        # Bound the real test connection even if the caller passes a bad budget.
+        safe_timeout = timeout if 0 < timeout <= requested_timeout else requested_timeout
+        return actual_open(url, authorization, timeout=safe_timeout, statuses=statuses)
 
     monkeypatch.setattr(client, "open_remote_session", observe_budget)
     with socket.socket() as silent:
@@ -723,11 +725,13 @@ def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connec
 
         with (
             pytest.raises(pytest.fail.Exception, match="nothing within 1 s\\) after the state"),
-            hook_for(taking, tmp_path, "true", timeout=1) as hook,
+            hook_for(taking, tmp_path, "true", timeout=requested_timeout) as hook,
         ):
             hook.apply(("a/one",), {})
 
     assert budgets, "A silent connection did not exercise the configured transport budget"
+    # Assert after the readiness loop, which treats exceptions as "not yet".
+    assert all(0 < budget <= requested_timeout for budget in budgets)
 
 
 def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_status_only(
