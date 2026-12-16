@@ -358,21 +358,11 @@
 - id: registry-capabilities
   title: Recognize registry features that are not available
   goal: As a data steward, I want unavailable capabilities stated explicitly so I do not mistake an unsupported operation for an empty registry.
-  given: Some caDSR lookup, search or classification operations are not provided by the current upstream contract.
+  given: Permissible-value lookup by public ID and standalone classification scheme listing are not provided by the current caDSR contract.
   when: I request each unavailable capability represented by the acceptance cases.
   then: The server reports capability unavailable rather than no matches or fabricated content.
   tests:
-    tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty: Unsupported classification, permissible-value lookup and search options return the required unavailable-capability response.
-
-- id: data-element-search
-  title: Read data-element search pages and recognize an upstream cap
-  goal: As a data steward, I want search pages of the requested size and a clear warning when the source itself limits the results.
-  given: The fixture search endpoint can return more than a page and can stop at its own result cap.
-  when: I request a page or reach that upstream cap.
-  then: The page respects my limit, truncation names the upstream cap, and the tool does not invent an exact total the source did not supply.
-  tests:
-    tests/test_cadsr.py::test_a_search_s_page_is_the_limit_given: A requested page size determines the returned page.
-    tests/test_cadsr.py::test_a_search_the_platform_caps_reports_the_cap_and_no_total: An upstream-capped search reports its cap and at least one omission without a fabricated total.
+    tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty: Unsupported classification listing and permissible-value lookup return the required unavailable-capability response.
 
 - id: matching-candidates
   title: Review matching candidates with their source rules and limitations

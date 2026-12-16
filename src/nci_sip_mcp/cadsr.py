@@ -19,7 +19,6 @@ from .release import RegistryMetadataError, RegistryState, registry_state
 from .validation import (
     ITEM_VERSION_FORM,
     REGISTRY_ID_FORM,
-    bounded,
     validate_identifier,
     validate_text_target,
 )
@@ -176,14 +175,6 @@ def question_request(text: str) -> tuple[str, dict[str, object]]:
     }
 
 
-def search_request(query: str, size: int) -> tuple[str, dict[str, object]]:
-    """Use the same keyword target for admission and the upstream request."""
-    return f"{DATA_API}/DataElement/search", {
-        "keyword": query,
-        "pageSize": size,
-    }
-
-
 def _is_staging(base_url: str) -> bool:
     """Whether `base_url` addresses the staging origin: scheme, host and effective port."""
 
@@ -266,19 +257,6 @@ class CaDSRClient:
     def get_crdc_list(self) -> list[dict[str, Any]]:
         response = self.http.get_json(f"{DATA_API}/DataElements/getCRDCList")
         return _items(response, "CRDCDataElements")
-
-    def search_data_elements(self, query: str, page_size: int) -> dict[str, Any]:
-        """OP-C03 requested operation, not served by caDSR today (C-3).
-
-        Tested against the crafted OP-C03 fixtures. A live type-E answer remains
-        an upstream error; there is no fallback or undocumented filter.
-        """
-        size = bounded(page_size, 1000, "pageSize")
-        path, params = search_request(query, size)
-        validate_text_target(self.http.url(path, params), "query")
-        response = self.http.get_json(path, params)
-        _items(response, "DataElements")
-        return response
 
     def match_data_element(self, entity: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
         """Send one contract apiinput object, with no alternative-body retry."""

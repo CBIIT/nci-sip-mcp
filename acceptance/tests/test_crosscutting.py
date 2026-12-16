@@ -79,8 +79,8 @@ UPSTREAM, EMPTY, TRUNCATING, PAGED = (
 CALLED = _per_tool(CALLS)
 PINNED = _per_tool(PINNED_TOOLS)
 # Successful calls whose historical explicit pin still addresses the requested upstream.
-# FHIR/GDC are unpinned; keyword search needs the crafted OP-C03 capability.
-LIVE_CONTENT = set(CALLS) - {"expand_value_set", "resolve_stored_value", "search_data_elements"}
+# FHIR/GDC are unpinned.
+LIVE_CONTENT = set(CALLS) - {"expand_value_set", "resolve_stored_value"}
 LIVE_CALLED = _per_tool(CALLS, live=LIVE_CONTENT)
 LIVE_PINNED = _per_tool(PINNED_TOOLS, live=LIVE_CONTENT)
 # The release the release/unknown scenario answers 404 for on every content path.

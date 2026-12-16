@@ -152,28 +152,6 @@ class CaDSRClientTest(ServerTestCase):
         server = self.serve(reply({"DataElement": None, "apiResponse": {"type": "I"}}))
         self.assertIsNone(self.cadsr(server).get_data_element("123"))
 
-    def test_requested_search_sends_only_keyword_and_page_size(self):
-        body = {"DataElements": [], "status": None, "message": None, "numRecords": None}
-        server = self.serve(reply(body))
-        query = "λ & context=not-a-filter"
-        self.assertEqual(self.cadsr(server).search_data_elements(query, 7), body)
-        url = urlsplit(server.seen[0][0])
-        self.assertEqual(url.path, "/NCIAPI/1.0/api/DataElement/search")
-        self.assertEqual(parse_qs(url.query), {"keyword": [query], "pageSize": ["7"]})
-
-    def test_unserved_search_error_has_no_fallback(self):
-        server = self.serve(reply({"apiResponse": {"type": "E"}}))
-        with self.assertRaises(PlatformError) as raised:
-            self.cadsr(server).search_data_elements("query", 10)
-        self.assertEqual(raised.exception.code, "upstream_unavailable")
-        self.assertEqual(len(server.seen), 1)
-
-    def test_invalid_search_page_size_never_reaches_the_platform(self):
-        server = self.serve()
-        with self.assertRaises(InputValidationError):
-            self.cadsr(server).search_data_elements("query", 0)
-        self.assertEqual(server.seen, [])
-
     def test_invalid_item_envelopes_never_become_missing_content(self):
         for body in (
             [],
@@ -423,17 +401,6 @@ class ClientBoundaryTest(ServerTestCase):
             with self.assertRaises(InputValidationError):
                 operation("123", "1.0a")
         self.assertEqual(server.seen, [])
-
-    def test_malformed_search_rows_are_structured_errors(self):
-        for body, name, args in (
-            ({}, "search_data_elements", ("X", 10)),
-            ({"DataElements": ["bad"]}, "search_data_elements", ("X", 10)),
-        ):
-            server = self.serve(reply(body))
-            with self.subTest(body=body), self.assertRaises(PlatformError) as raised:
-                getattr(self.cadsr(server), name)(*args)
-            self.assertEqual(raised.exception.code, "upstream_unavailable")
-            self.assertEqual(raised.exception.details, {"surface": "cadsr"})
 
     def test_non_utf8_form_reaches_the_common_parser_and_text_names_its_surface(self):
         server = self.serve(Reply(body=b"\xff"), Reply(body=b"\xff"))

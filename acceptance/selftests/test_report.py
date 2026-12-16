@@ -340,21 +340,21 @@ def live_test(tool, outcome):
 
 
 def test_a_live_failure_is_excused_only_test_by_test():
-    fixture = run({"get_form": "PASS", "search_data_elements": "PASS", "get_concept": "PASS"})
+    fixture = run({"get_form": "PASS", "get_data_element": "PASS", "get_concept": "PASS"})
     live = run(
         {},
         {
             "t.py::form_known": live_test("get_form", "failed"),
             "t.py::form_new": live_test("get_form", "failed"),
-            "t.py::search_known": live_test("search_data_elements", "failed"),
+            "t.py::element_known": live_test("get_data_element", "failed"),
             "t.py::concept": live_test("get_concept", "passed"),
         },
     )
-    limitations = {"t.py::form_known": "C-4", "t.py::search_known": "C-2"}
+    limitations = {"t.py::form_known": "C-4", "t.py::element_known": "C-2"}
 
     combined = combine(fixture, live, limitations)
 
-    assert combined["search_data_elements"] == ("PASS (fixture only)", ["C-2"])
+    assert combined["get_data_element"] == ("PASS (fixture only)", ["C-2"])
     assert combined["get_form"] == ("FAIL", ["C-4"])
     assert combined["get_concept"] == ("PASS", [])
 

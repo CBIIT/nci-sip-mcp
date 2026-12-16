@@ -58,9 +58,9 @@ The other stories remain in the full acceptance suite, outside this experiment:
 `page-and-bound-results`, `registry-state`, `terminology-catalogue`, `batch-concepts`,
 `lexical-search`, `indexed-search`, `search-retired`, `hierarchy`, `value-set`,
 `subsets-and-mappings`, `retired-replacements`, `relationship-catalogue`,
-`data-element-search`, `matching-candidates`, `code-maps`, `registry-contexts`,
+`matching-candidates`, `code-maps`, `registry-contexts`,
 `concept-uses`, `stored-values`, `release-alignment`, `expand-cohort`.
-This selection represents 10 of 41 stories and does not replace the 964-case suite.
+This selection covers ten stories from the [full acceptance catalogue](behavioural-tests.md).
 
 ## Reproduce and interpret
 

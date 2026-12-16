@@ -34,8 +34,6 @@ PINNED, MISMATCHED_RELEASE = "26.09d", "26.08e"
 CONCEPT = "/api/v1/concept/ncit_26.09d"
 # argparse's exit status for arguments it refuses.
 USAGE_ERROR = 2
-# caDSR's cap, stated here, not imported: "The maximum number of results per query is 1000."
-CONTRACT_CAP = 1000
 
 
 @pytest.fixture(scope="module")
@@ -656,14 +654,6 @@ def test_every_crafted_cadsr_form_asks_for_json_as_the_contracts_prescribe():
     assert [
         form["path"] for form in forms if form["headers"].get("Accept") != "application/json"
     ] == []
-
-
-def test_over_cap_answers_the_contract_s_cap_of_distinct_elements_whatever_the_page_size():
-    document = crafted_documents()["crafted/OP-C03/search-over-cap.json"]
-    elements = document["response"]["body"]["DataElements"]
-
-    assert len({element["publicId"] for element in elements}) == len(elements) == CONTRACT_CAP
-    assert "pageSize" in document["request"]["ignored"]
 
 
 def test_match_timeout_answers_as_recorded_but_later_than_the_setting():

@@ -18,7 +18,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Impact.** Normalizing spelling or assuming consistent keys can discard or misattribute upstream metadata.
 
-**Workaround.** Pass raw metadata through; registrationStatus remains a free string passed unchanged as a match header. Nonempty search filters remain unsupported under OP-C03.
+**Workaround.** Pass raw metadata through; registrationStatus remains a free string passed unchanged as a match header.
 
 **Acceptance criteria.** Publish exact accepted spellings and field names, including compatibility expectations; no local normalization or inferred filter support.
 
@@ -92,33 +92,33 @@ Evidence (linked request/response files retain their original form):
 
 ## cadsr-search
 
-**Serve keyword search with named filters and visible caps**
+**Data element keyword search is outside the supported API**
 
 Platform requirement/operation: **C-3; OP-C03**.
-Specification requirements: `search_data_elements-1`, `search_data_elements-2`.
-Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966921102).
+Specification requirements: `get_data_element-2`, `find_data_elements_for_concept-1`.
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/915).
 
-**Observation.** Keyword search is requested OP-C03, not a verified served operation; the capped search answer is crafted. The live benchmark returned upstream_unavailable. Context/workflow/registration/value-domain filter parameter names are absent from that requested form.
+**Observation.** On 10 December 2026 the caDSR federal lead confirmed that data element keyword search is outside the supported API. The historical live benchmark and 2 December collaborator run encountered errors on the requested OP-C03 route. The retired capped and empty keyword-search fixtures were synthetic. The recorded concept and classification filters are separate APIs.
 
-**Reproduction.** Use DataElement/search with keyword and pageSize from the request inventory; compare with public-id lookup. The capped answer crafted/OP-C03/search-over-cap.json is crafted in memory by cadsr_over_cap in acceptance/src/nci_sip_acceptance/craft.py. The recorded malformed-id response illustrates the HTTP-200 error convention, not a recording of keyword search.
+**Reproduction.** Read the historical benchmark and collaborator observation alongside the confirmation in the source issue. No new live probe is required.
 
-**Expected.** A keyword endpoint with explicit filter names, pagination or a machine-readable 1000-result truncation signal. Open question for caDSR: can legitimate preferred-question-text lookup inputs exceed 2,000 Unicode characters or a 7,000-byte encoded URL target? The July 2026 export maximum was 1,011 characters (CDE 6148373 v1), but excludes retired/TEST/TRAINING records; the byte ceiling is conservative server policy, not measured caDSR capacity. No legitimate-input rejection has been observed; broader export and route measurements are needed.
+**Expected.** Keep keyword search documented as unavailable. The preferred-question-text route still has an open capacity question for caDSR about the 2,000 Unicode character and 7,000 encoded byte server limits in the get_data_element specification.
 
-**Impact.** Keyword-based discovery and filtering cannot be relied on live; a capped list cannot be mistaken for a known total.
+**Impact.** Free-text keyword discovery and its requested filters are no longer exposed through MCP or CLI.
 
-**Workaround.** Public-id or preferred-question-text lookup; propagate search failures with capability guidance, no synthetic answer or alternate-route fallback.
+**Workaround.** Use get_data_element by public ID or preferred question text, or find_data_elements_for_concept when the NCIt concept is known.
 
-**Acceptance criteria.** Positive, no-match, filtered and over-cap queries have distinct correct results; every requested filter is honored or explicitly rejected, and continuation/truncation is truthful.
+**Acceptance criteria.** The cited fixture tests cover the supported question-text and concept-linked routes. They establish no keyword, semantic or hybrid search capability.
 
 Evidence (linked request/response files retain their original form):
 
-- [acceptance/fixtures/recorded/cadsr/data-element-refused.json](../../acceptance/fixtures/recorded/cadsr/data-element-refused.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/DataElement/notanumber; SHA-256 `ed10c3eb0e0477fbd90decab2dde6ca9fabb374dd7e9abe822b393b78c8edaaf`.
 - [docs/evidence/phase-5/benchmark-live.json](../../docs/evidence/phase-5/benchmark-live.json) — measurement report; SHA-256 `7c55e576784413ca805d45c9a71e5fefd524188197f1216277958676102dfbbb`.
+- [docs/upstream/collaborator-2026-12-02.md](../../docs/upstream/collaborator-2026-12-02.md) — document; SHA-256 `d324b76afff8e6be3743d0d5627ab9bef7120366d435bd6dcb90edd7632be0eb`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
-| `acceptance/tests/test_cadsr.py::test_a_search_s_page_is_the_limit_given` | 1 passed | 1 not_live |
-| `acceptance/tests/test_cadsr.py::test_a_search_the_platform_caps_reports_the_cap_and_no_total` | 1 passed | 1 not_live |
+| `acceptance/tests/test_cadsr.py::test_a_question_text_one_data_element_has_finds_it` | 1 passed | 1 not_live |
+| `acceptance/tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too` | 2 passed | 2 not_live |
 
 ## cadsr-match-parameters
 
@@ -275,7 +275,7 @@ Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/cadsr/vm-match-male.json](../../acceptance/fixtures/recorded/cadsr/vm-match-male.json) — recorded on 2026-10-03; POST cadsr /vmMatch/v1/vmMatch; SHA-256 `739daa720101c52a2d6749e112dd98ec2097a8faa5b97c46d40d74824403502e`.
 - [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `e247bf348666e9d612c1ec12f0f77caf697bc724005281bd5da777e14387c323`.
-- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `7b5bbc46172bd052f1982c065a25ee641121577e647997ef01e50b88c49336c4`.
+- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `f82d7af6e77c86a0ef21f49847c70a0ae483fb98d4f9e18c52eeae935184f80e`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|

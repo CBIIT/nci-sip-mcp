@@ -656,7 +656,6 @@ class CaDSRProtocolTest(ServerFixture):
         for tool, arguments, code in (
             ("get_data_element", {"publicId": 123}, "invalid_request"),
             ("list_classification_schemes", {"context": "TEST"}, "capability_unavailable"),
-            ("search_data_elements", {"query": "Q", "filters": {"other": "x"}}, "invalid_request"),
         ):
             with self.subTest(tool=tool):
                 result = self.session(
@@ -666,24 +665,15 @@ class CaDSRProtocolTest(ServerFixture):
                 self.assertEqual(result.structured_content["error"]["code"], code)
                 self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (0, "private"))
 
-    def test_cli_uses_kebab_flags_and_parses_filter_objects(self, _):
+    def test_cli_parses_a_kebab_case_public_id_flag(self, _):
         parser = build_parser()
         args = parser.parse_args(["get-data-element", "--public-id", "123"])
         self.assertEqual(args.publicId, "123")
-        search = parser.parse_args(["search-data-elements", "Q", "--filters", '{"context":"TEST"}'])
-        self.assertEqual(search.filters, {"context": "TEST"})
 
 
 def list_cases():
     return (
         ("list_contexts", "list_contexts", {}, "contexts", ["Alpha", "Beta", "Gamma"]),
-        (
-            "search_data_elements",
-            "search_data_elements",
-            {"query": "Q"},
-            "results",
-            [data_element(str(identifier)) for identifier in (101, 102, 103)],
-        ),
         (
             "get_code_map",
             "get_crdc_list",
@@ -694,14 +684,8 @@ def list_cases():
     )
 
 
-def upstream_list(operation, rows):
-    return {"DataElements": rows} if operation == "search_data_elements" else rows
-
-
 def old_cursor(operation):
     arguments = {"tool": operation, "limit": 1, "registryRelease": None}
-    if operation == "search_data_elements":
-        arguments |= {"query": "Q", "mode": "lexical", "filters": {}}
     if operation == "get_code_map":
         arguments |= {"sourceSystem": "CRDC", "targetContext": None, "dataElementId": None}
     record = {"v": 1, "arguments": arguments, "offset": 1}
@@ -710,29 +694,6 @@ def old_cursor(operation):
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRListCursorTest(ServerFixture):
-    def test_search_resumes_a_prior_v1_cursor_with_unicode_and_fractional_version(self, _):
-        # Issued at 7d67777b for the query café after item 101 (version 0.5).
-        previous_cursor = (
-            "eyJ2IjoxLCJvZmZzZXQiOjEsImFyZ3VtZW50c0hhc2giOiIwZTg5MmFlOTg3MTcyZGRhNmNkNzIwMmNmNTcw"
-            "ODBiZTZhOTM5NGQ0OTUxMDJhOGViYWU3ODI5OGMzYzQ4NDc4IiwiZmluZ2VycHJpbnQiOiI2NzBiMjNlZWRk"
-            "MDliYjliN2NkOWExZGFjZmE0NmE2Y2RjNGZiMWVlMmU1OWRmZDNkNmU1YjY0MjQzYzZkNzA0In0="
-        )
-        rows = [data_element("101", version="0.5"), data_element("102")]
-        with patch.object(
-            self.context.cadsr, "search_data_elements", return_value={"DataElements": rows}
-        ):
-            result = self.session(
-                lambda client: client.call_tool(
-                    "search_data_elements", {"query": "café", "limit": 1, "cursor": previous_cursor}
-                )
-            )
-        self.assertFalse(result.is_error, result.structured_content)
-        self.assertEqual(
-            [row["dataElement"]["publicId"] for row in result.structured_content["results"]],
-            ["102"],
-        )
-        self.assertNotIn("nextCursor", result.structured_content)
-
     def test_code_maps_resume_a_prior_v1_cursor(self, _):
         # Encoded with the 0400873d arguments after code map 101 (version 2).
         previous_cursor = (
@@ -771,18 +732,14 @@ class CaDSRListCursorTest(ServerFixture):
         with patch.object(
             self.context.cadsr,
             method,
-            side_effect=[upstream_list(operation, before), upstream_list(operation, after)],
+            side_effect=[before, after],
         ):
             return self.session(calls)
 
     def test_changed_list_is_refused_even_when_the_next_offset_still_exists(self, _):
         # Given page one, changing the full applied list must not silently skip or repeat items.
         for operation, method, arguments, key, rows in list_cases():
-            added = (
-                "Delta"
-                if key == "contexts"
-                else (data_element("104") if key == "results" else code_map("104"))
-            )
+            added = "Delta" if key == "contexts" else code_map("104")
             changes = {
                 "reordered": [rows[1], rows[0], rows[2]],
                 "lengthened": [*rows, added],
@@ -791,9 +748,7 @@ class CaDSRListCursorTest(ServerFixture):
             }
             if key != "contexts":
                 changed_version = deepcopy(rows)
-                changed_version[2]["version" if key == "results" else "Version"] = (
-                    "2.00000000000000000000000000001"
-                )
+                changed_version[2]["Version"] = "2.00000000000000000000000000001"
                 changes["changed unread version"] = changed_version
             for change, after in changes.items():
                 with self.subTest(operation=operation, change=change):
@@ -820,9 +775,7 @@ class CaDSRListCursorTest(ServerFixture):
                         applied |= {"cursor": result.structured_content.get("nextCursor")}
                     return pages
 
-                with patch.object(
-                    self.context.cadsr, method, return_value=upstream_list(operation, rows)
-                ):
+                with patch.object(self.context.cadsr, method, return_value=rows):
                     pages = self.session(calls)
                 self.assertEqual([len(page[key]) for page in pages], [1, 1, 1])
                 items = [page[key][0] for page in pages]
@@ -836,54 +789,43 @@ class CaDSRListCursorTest(ServerFixture):
 
     def test_item_text_edits_are_served_with_each_pages_own_provenance(self, _):
         # Given stable identities/order, page two must serve its current text, not a snapshot.
-        for operation, method, arguments, key, rows in list_cases()[1:]:
-            with self.subTest(operation=operation):
-                after = deepcopy(rows)
-                text_key = "longName" if key == "results" else "CRDC Name"
-                after[1][text_key] = "Edited text"
-                first, second = self.two_pages(operation, method, arguments, rows, after)
-                self.assertFalse(second.is_error, second.content)
-                record = second.structured_content[key][0]
-                item = record["dataElement"] if key == "results" else record
-                self.assertEqual(
-                    item["longName" if key == "results" else "crdcName"], "Edited text"
-                )
-                self.assertEqual(record["dataElement"]["publicId"], "102")
-                first_item = first.structured_content[key][0]
-                first_provenance = (first_item["dataElement"] if key == "results" else first_item)[
-                    "provenance"
-                ]
-                provenance = item["provenance"]
-                self.assertEqual(first_provenance["correlationId"], "page-one")
-                self.assertEqual(provenance["correlationId"], "page-two")
+        operation, method, arguments, key, rows = list_cases()[1]
+        after = deepcopy(rows)
+        after[1]["CRDC Name"] = "Edited text"
+        first, second = self.two_pages(operation, method, arguments, rows, after)
+        self.assertFalse(second.is_error, second.content)
+        record = second.structured_content[key][0]
+        self.assertEqual(record["crdcName"], "Edited text")
+        self.assertEqual(record["dataElement"]["publicId"], "102")
+        first_provenance = first.structured_content[key][0]["provenance"]
+        self.assertEqual(first_provenance["correlationId"], "page-one")
+        self.assertEqual(record["provenance"]["correlationId"], "page-two")
 
     def test_numeric_version_spelling_is_not_a_new_item_identity(self, _):
-        for operation, method, arguments, key, rows in list_cases()[1:]:
-            for spelling in ("2.0", "0002.000"):
-                with self.subTest(operation=operation, spelling=spelling):
-                    after = deepcopy(rows)
-                    after[1]["version" if key == "results" else "Version"] = spelling
-                    _, second = self.two_pages(operation, method, arguments, rows, after)
-                    self.assertFalse(second.is_error, second.content)
-                    self.assertEqual(
-                        second.structured_content[key][0]["dataElement"]["version"], spelling
-                    )
+        operation, method, arguments, key, rows = list_cases()[1]
+        for spelling in ("2.0", "0002.000"):
+            with self.subTest(spelling=spelling):
+                after = deepcopy(rows)
+                after[1]["Version"] = spelling
+                _, second = self.two_pages(operation, method, arguments, rows, after)
+                self.assertFalse(second.is_error, second.content)
+                self.assertEqual(
+                    second.structured_content[key][0]["dataElement"]["version"], spelling
+                )
 
     def test_whole_numeric_version_change_in_an_unread_item_refuses_continuation(self, _):
         # Given page one, 1.0 -> 2.0 in an unread item must not silently keep its identity.
-        for operation, method, arguments, key, rows in list_cases()[1:]:
-            with self.subTest(operation=operation):
-                before = deepcopy(rows)
-                after = deepcopy(rows)
-                version_key = "version" if key == "results" else "Version"
-                before[2][version_key], after[2][version_key] = "1.0", "2.0"
-                _, second = self.two_pages(operation, method, arguments, before, after)
-                self.assertTrue(second.is_error, second.content)
-                error = second.structured_content["error"]
-                self.assertEqual(error["code"], "invalid_request")
-                self.assertEqual(error["details"]["parameter"], "cursor")
-                self.assertIn("The list changed between pages. Restart", error["message"])
-                self.assertNotIn(key, second.structured_content)
+        operation, method, arguments, key, rows = list_cases()[1]
+        before = deepcopy(rows)
+        after = deepcopy(rows)
+        before[2]["Version"], after[2]["Version"] = "1.0", "2.0"
+        _, second = self.two_pages(operation, method, arguments, before, after)
+        self.assertTrue(second.is_error, second.content)
+        error = second.structured_content["error"]
+        self.assertEqual(error["code"], "invalid_request")
+        self.assertEqual(error["details"]["parameter"], "cursor")
+        self.assertIn("The list changed between pages. Restart", error["message"])
+        self.assertNotIn(key, second.structured_content)
 
     def test_malformed_list_fingerprint_requires_restart_before_an_upstream_read(self, _):
         # Given a valid first page, malformed digest text is a local token failure,
@@ -916,9 +858,7 @@ class CaDSRListCursorTest(ServerFixture):
         # Given a v1 pre-change token, refuse it rather than guessing which list it continued.
         for operation, method, arguments, key, rows in list_cases():
             with self.subTest(operation=operation):
-                with patch.object(
-                    self.context.cadsr, method, return_value=upstream_list(operation, rows)
-                ):
+                with patch.object(self.context.cadsr, method, return_value=rows):
                     result = self.session(
                         lambda client, operation=operation, arguments=arguments: client.call_tool(
                             operation, arguments | {"limit": 1, "cursor": old_cursor(operation)}
@@ -962,7 +902,6 @@ class CaDSRCursorCapacityTest(ServerFixture):
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORDS = yaml.safe_load((ROOT / "spec/records.yaml").read_text())
-TOOLS = yaml.safe_load((ROOT / "spec/tools.yaml").read_text())
 RECORD_TYPES = {
     "cited_item": results.CitedItem,
     "data_element_concept": results.DataElementConcept,
@@ -1112,16 +1051,10 @@ class CaDSRRecordSchemaTest(TestCase):
                 RECORDS["provenance"]["fields"]["release"]["forms"]["registry"],
                 0,
             ),
-            (results.DataElementHit, TOOLS["search_data_elements"]["returns"], 0),
         )
         for record, text, occurrence in cases:
             with self.subTest(record=record.__name__):
                 self.assert_fields(record, fields_in(text, occurrence))
-
-    def test_search_envelope_matches_the_tool_contract_and_empty_page_provenance(self):
-        declared = TOOLS["search_data_elements"]["returns"]
-        outer = re.sub(r"\[\{[^{}]*\}\]", "[]", declared)
-        self.assert_fields(results.DataElementSearch, fields_in(outer) | {"provenance": False})
 
     def test_nested_closed_value_sets_remain_closed(self):
         declarations = (
@@ -1181,8 +1114,6 @@ class CaDSRRecordSchemaTest(TestCase):
             results.CodeMapIdentity,
             results.CodeMapValue,
             results.RegistryReference,
-            results.DataElementHit,
-            results.DataElementSearch,
         }
         for record in set(RECORD_TYPES.values()) | set(nullable) | nested:
             for field, declaration in schema(record)["properties"].items():

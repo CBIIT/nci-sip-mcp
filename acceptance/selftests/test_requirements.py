@@ -217,12 +217,12 @@ def test_failed_collection_cannot_replace_the_existing_specification(tmp_path, m
     assert output.read_text(encoding="utf-8") == "existing specification\n"
 
 
-def test_the_required_tools_are_the_twenty_nine_of_four_groups_each_rendered():
+def test_the_required_tool_counts_match_the_four_rendered_groups():
     # A group the document does not name would leave its tools and requirements out of it.
     assert set(GROUPS) == set(REQUIRED_TOOLS.values())
     assert Counter(REQUIRED_TOOLS.values()) == {
         "evs": 12,
-        "cadsr": 10,
+        "cadsr": 9,
         "cross-domain": 4,
         "workflow": 3,
     }

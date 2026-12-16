@@ -490,6 +490,19 @@ class RetrievalProvenanceTest(ServerFixture):
 
 @patch("nci_sip_mcp.server.configure_logging")
 class ServerTest(ServerFixture):
+    def test_retired_data_element_search_returns_unknown_tool(self, _):
+        result = self.session(
+            lambda client: client.call_tool(
+                "search_data_elements", {"query": "stage", "mode": "semantic"}
+            )
+        )
+
+        self.assertEqual(
+            [item.text for item in result.content], ["Unknown tool: search_data_elements"]
+        )
+        self.assertTrue(result.is_error)
+        self.assertIsNone(result.structured_content)
+
     def test_hidden_tool_with_invalid_arguments_keeps_the_unknown_tool_result(self, _):
         self.settings = replace(self.settings, profile="cadsr")
         result = self.session(lambda client: client.call_tool("get_concept", {}))
@@ -522,7 +535,7 @@ class ServerTest(ServerFixture):
     def test_tools_are_registered_with_descriptions_and_closed_value_sets(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
 
-        self.assertEqual(len(tools), 29)
+        self.assertEqual(len(tools), 28)
         # The closed value sets are advertised in the schemas, wherever the
         # schema generator puts them.
         traverse_schema = json.dumps(tools["get_concept_neighborhood"].input_schema)
@@ -677,8 +690,8 @@ class ServerTest(ServerFixture):
             ),
             (("get_concept_subsets", "expand_value_set"), "members of a subset"),
             (
-                ("get_data_element", "search_data_elements", "match_data_elements"),
-                "discovery route",
+                ("get_data_element", "match_data_elements"),
+                "question text.*candidates from a described column or field",
             ),
             (
                 ("find_data_elements_for_concept", "get_data_element", "conceptAssociations"),
@@ -707,7 +720,6 @@ class ServerTest(ServerFixture):
             "get_permissible_value": {"OP-C10"},
             "match_data_elements": {"C-6"},
             "get_data_element": {"OP-C02"},
-            "search_data_elements": {"OP-C03"},
             "list_classification_schemes": {"OP-C13"},
         }
 
@@ -715,7 +727,7 @@ class ServerTest(ServerFixture):
             found = set(re.findall(r"\bOP-[A-Z]\d+\b|\bC-\d+\b", tools[name].description))
             self.assertLessEqual(ids, found, name)
 
-    def test_the_matching_tools_share_a_filters_base_and_only_matching_adds_a_scheme(self, _):
+    def test_the_matching_tools_expose_the_same_filter_keys(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
 
         def served(tool):
@@ -723,13 +735,20 @@ class ServerTest(ServerFixture):
             ref = next(s["$ref"] for s in schema["properties"]["filters"]["anyOf"] if "$ref" in s)
             return ref, schema["$defs"][ref.rpartition("/")[2]]["properties"]
 
-        search_ref, search = served("search_data_elements")
-        self.assertEqual(search_ref, "#/$defs/SearchFilters")
-        self.assertNotIn("classificationScheme", search)
         for tool in ("match_data_elements", "harmonize_data_dictionary"):
             ref, match = served(tool)
             self.assertEqual(ref, "#/$defs/MatchFilters", tool)
-            self.assertEqual(set(match), {*search, "classificationScheme"}, tool)
+            self.assertEqual(
+                set(match),
+                {
+                    "context",
+                    "workflowStatus",
+                    "registrationStatus",
+                    "valueDomainType",
+                    "classificationScheme",
+                },
+                tool,
+            )
 
     def test_expand_value_set_refuses_another_terminology_as_an_invalid_request(self, _):
         failed, result = self.call("expand_value_set", terminology="other", valueSet="C85492")
@@ -738,22 +757,10 @@ class ServerTest(ServerFixture):
         self.assertEqual(result["error"]["code"], "invalid_request")
         self.assertEqual(result["error"]["details"]["parameter"], "terminology")
 
-    def test_search_data_elements_still_refuses_a_classification_scheme_filter(self, _):
-        failed, result = self.call(
-            "search_data_elements",
-            query="stage",
-            filters={"classificationScheme": {"publicId": "1", "version": "1.0"}},
-        )
-
-        self.assertTrue(failed)
-        self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertEqual(result["error"]["details"]["parameter"], "filters")
-
     def test_parameters_the_platform_does_not_serve_yet_name_their_requirement(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
         requirements = {
             ("get_data_element", "longName"): "OP-C02",
-            ("search_data_elements", "filters"): "OP-C03",
             ("get_concept_for_permissible_value", "permissibleValueId"): "OP-C10",
             ("match_data_elements", "modelVariant"): "C-6",
             ("match_data_elements", "similarityThreshold"): "C-6",

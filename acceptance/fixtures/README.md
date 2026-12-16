@@ -14,7 +14,7 @@ service does not produce on demand (and which requirement it stands in for).
   concepts in `recorded/evs/concepts/`.
 - `crafted/<requirement>/`: the form a requirement prescribes where the service does not answer
   it yet, derived from retained recordings (the manifest's `derived`) or crafted outright,
-  in memory, by `craft.py` (for example caDSR's capped keyword search).
+  in memory, by `craft.py` (for example value-meaning matches with no concept).
 - `scenarios/<group>/<name>/`: the fixtures of one scenario, which answer before the ordinary
   ones while a test selects it (`@pytest.mark.scenario("<group>/<name>")`). A `settings.json`
   there holds the `NCI_SIP_*` settings the scenario's server process starts with. Only recorded

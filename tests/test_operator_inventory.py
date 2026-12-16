@@ -61,8 +61,20 @@ class OperatorInventoryTest(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             snapshots = self.snapshots(Path(temporary), "benchmark")
         selection = snapshots["selection"]
-        self.assertEqual(len(selection["cases"]), 10)
-        self.assertIn("harmonize_data_dictionary", [case["tool"] for case in selection["cases"]])
+        self.assertEqual(
+            [case["tool"] for case in selection["cases"]],
+            [
+                "get_concept",
+                "search_concepts",
+                "get_data_element",
+                "get_form",
+                "match_data_elements",
+                "find_data_elements_for_concept",
+                "ground_value",
+                "expand_cohort",
+                "harmonize_data_dictionary",
+            ],
+        )
         self.assertEqual(
             selection["fingerprint"]["workload"], fingerprint_value(selection["cases"])
         )
