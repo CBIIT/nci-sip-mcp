@@ -99,11 +99,11 @@ class PromptStepsTest(ServerFixture):
             self.assertLessEqual(snake, tools, name)
             self.assertEqual([t for t in PROMPTS[name]["tools"] if t not in tools], [], name)
 
-    def test_protocol_authoring_leaves_the_registry_release_unset_and_form_lookup_conditional(self):
+    def test_protocol_authoring_pins_ncit_and_keeps_form_lookup_conditional(self):
         text = self.rendered("protocol_authoring")
 
-        self.assertIn("leave registryRelease unset", text)
-        self.assertIn("(C-1)", text)
+        self.assertIn("caDSR publishes no registry release (A3.8)", text)
+        self.assertNotIn("registryRelease", text)
         self.assertIn(
             "For each candidate, call get_data_element with its publicId and include "
             "permissibleValues, and compare its context, workflow status, registration status "

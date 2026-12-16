@@ -20,10 +20,10 @@ MONTHLY = terminology_row("26.09d", "2026-09-28", monthly="true")
 EXPORT = "releasedCDEsXML-OD.zip"
 
 
-def registry_result(date, identifier=None, distribution=EXPORT):
+def registry_result(date, distribution=EXPORT):
     return call(
         "registry_state",
-        lambda: registry_state(date, identifier, source_distribution=distribution).to_dict(),
+        lambda: registry_state(date, source_distribution=distribution).to_dict(),
     )
 
 
@@ -239,7 +239,7 @@ class RegistryStateTest(unittest.TestCase):
             },
         )
 
-    def test_a_missing_or_invalid_generation_date_fails_closed_in_either_state(self):
+    def test_a_missing_or_invalid_generation_date_fails_closed(self):
         invalid_dates = (
             (None, "missing or not text"),
             ("", "missing or not text"),
@@ -248,7 +248,7 @@ class RegistryStateTest(unittest.TestCase):
             ("last Tuesday", "invalid"),
             ("2026-02-30T14:00", "invalid"),
         )
-        # The export listing promises local time at minute precision, unlike published dates.
+        # The export listing promises local time at minute precision.
         unsupported_export_dates = (
             ("2026-07-01T22:19Z", "invalid"),
             ("2026-07-01T22:19-04:00", "invalid"),
@@ -256,45 +256,15 @@ class RegistryStateTest(unittest.TestCase):
             ("2026-07-01T22:19:00", "invalid"),
             ("Thu, 02 Jul 2026 02:19:40 GMT", "invalid"),
         )
-        for identifier in (None, "R2026.3"):
-            cases = (
-                invalid_dates + unsupported_export_dates if identifier is None else invalid_dates
-            )
-            for date, reason in cases:
-                with self.subTest(identifier=identifier, date=date):
-                    result = registry_result(date, identifier)
-                    self.assertEqual(set(result), {"error"})
-                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                    self.assertEqual(result["error"]["details"], {"surface": "cadsr"})
-                    self.assertIn(f"generation date is {reason}", result["error"]["message"])
-                    self.assertIn("Retry later", result["error"]["message"])
-                    self.assertTrue(result["error"]["correlationId"])
-
-    def test_an_identifier_the_registry_publishes_is_carried_as_it_is(self):
-        state = registry_result("2026-07-01T22:19", " R2026.3 ", "registry-releases.json")
-
-        self.assertEqual(
-            state,
-            {
-                "published": True,
-                "identifier": " R2026.3 ",
-                "generatedAt": "2026-07-01T22:19",
-                "sourceDistribution": "registry-releases.json",
-            },
-        )
-
-    def test_a_published_release_date_keeps_its_precision_and_offset(self):
-        for date in ("2026-09-28", "2026-09-28T16:03:00+02:00", "2026-09-28T14:03:00Z"):
+        for date, reason in invalid_dates + unsupported_export_dates:
             with self.subTest(date=date):
-                self.assertEqual(registry_result(date, "R2026.3")["generatedAt"], date)
-
-    def test_a_published_identifier_that_is_blank_or_not_text_fails_closed(self):
-        for identifier in ("", "  ", 7):
-            with self.subTest(identifier=identifier):
-                error = registry_result("2026-09-28T14:03:00Z", identifier)["error"]
-                self.assertEqual(error["code"], "upstream_unavailable")
-                self.assertEqual(error["details"], {"surface": "cadsr"})
-                self.assertIn("identifier", error["message"])
+                result = registry_result(date)
+                self.assertEqual(set(result), {"error"})
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertEqual(result["error"]["details"], {"surface": "cadsr"})
+                self.assertIn(f"generation date is {reason}", result["error"]["message"])
+                self.assertIn("Retry later", result["error"]["message"])
+                self.assertTrue(result["error"]["correlationId"])
 
     def test_a_missing_source_distribution_is_not_a_registry_state(self):
         for distribution in (None, "", " ", 7):

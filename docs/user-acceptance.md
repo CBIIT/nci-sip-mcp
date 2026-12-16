@@ -25,8 +25,8 @@ The facilitator retains the provider approval reference and recruits the confirm
 no participants or signoffs are recorded yet.
 
 Use the unified profile: all four [specified prompts](../spec/prompts.yaml) need EVS and caDSR.
-Each prompt starts with `resolve_release`; retain its NCIt release for later calls and leave
-`registryRelease` unset while caDSR publishes none. Preserve provenance, absent fields,
+Each prompt starts with `resolve_release`; retain its NCIt release for later calls. Do not send
+the retired `registryRelease` argument to caDSR tools. Preserve provenance, absent fields,
 errors and truncation in the answer. No missing upstream content is inferred or backfilled.
 Credentialed caDSR CDE Match and lists-of-values evidence remains contract-fixture evidence
 until credentials are issued; an upstream or access gap can block a scenario.

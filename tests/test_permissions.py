@@ -172,8 +172,8 @@ class ResourceGrantTest(ServerFixture):
             (
                 "resolve_registry_release",
                 "cadsr://registry/release",
-                ("identifier",),
-                "known",
+                ("generatedAt",),
+                "2026-07-01T22:19",
             ),
             (
                 "get_code_map",
@@ -187,7 +187,7 @@ class ResourceGrantTest(ServerFixture):
             patch.object(
                 self.context.cadsr,
                 "resolve_registry_release",
-                return_value=RegistryState("known", "2026-07-01T22:19", "distribution"),
+                return_value=RegistryState("2026-07-01T22:19", "distribution"),
             ),
             patch.object(self.context.cadsr, "get_crdc_list", return_value=[code_map()]),
         ):
@@ -660,14 +660,12 @@ class CompoundPermissionTest(WorkflowFixture):
         self.assertTrue(self.evs.calls)
         self.assertEqual(requests.call_args_list, [])
 
-    def test_denied_dictionary_child_precedes_registry_pin_discovery(self):
+    def test_denied_dictionary_child_precedes_matching(self):
         with (
             authority_scope(authority("harmonize_data_dictionary")),
-            patch.object(self.context.cadsr, "get_registry_releases", return_value=[]) as reads,
+            patch.object(self.context.cadsr, "match_data_element") as reads,
         ):
-            result = self.call(
-                "harmonize_data_dictionary", columns=[{"name": "Q"}], registryRelease="published"
-            )
+            result = self.call("harmonize_data_dictionary", columns=[{"name": "Q"}])
         self.assertEqual(set(result), {"error"})
         self.assertEqual(result["error"]["code"], "permission_denied")
         self.assertEqual(reads.call_count, 0)
@@ -761,9 +759,9 @@ class CompoundPermissionTest(WorkflowFixture):
 
     def test_reused_producers_deny_before_direct_client_access(self):
         actions = [
-            lambda: cadsr_matching.match_entities(self.context, [{"entity": "stage"}], {}, {}, 10),
-            lambda: cadsr_matching.match_values(self.context, ["II"], {}, {}),
-            lambda: cadsr_content.read_code_maps(self.context, {}, None),
+            lambda: cadsr_matching.match_entities(self.context, [{"entity": "stage"}], {}, 10),
+            lambda: cadsr_matching.match_values(self.context, ["II"], {}),
+            lambda: cadsr_content.read_code_maps(self.context),
             lambda: seam.get_concept_for_permissible_value(
                 self.context, dataElementId="123", value="II"
             ),
@@ -792,12 +790,10 @@ class CompoundPermissionTest(WorkflowFixture):
                 authority_scope(authority(expires_at=60)),
                 self.assertRaises(PlatformError) as refused,
             ):
-                cadsr_matching.match_entities(self.context, [], {}, {"registry": "cadsr"}, 10)
+                cadsr_matching.match_entities(self.context, [], {}, 10)
             self.assertEqual(refused.exception.code, "permission_denied")
             with authority_scope(authority("match_data_elements", expires_at=60)):
-                groups, _ = cadsr_matching.match_entities(
-                    self.context, [], {}, {"registry": "cadsr"}, 10
-                )
+                groups, _ = cadsr_matching.match_entities(self.context, [], {}, 10)
             self.assertEqual(groups, [])
             upstream.assert_not_called()
 

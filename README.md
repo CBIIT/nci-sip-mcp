@@ -53,9 +53,9 @@ pdm run acceptance           # the acceptance suite against it, on recorded upst
 Python 3.14 is the validated development, CI and release baseline; older interpreters are
 outside the supported configuration. [GitHub Releases](https://github.com/CBIIT/nci-sip-mcp/releases)
 are the changelog.
-A plain `pdm run acceptance` skips prepared, secured and optional registry-release checks.
+A plain `pdm run acceptance` skips cases that need a prepared index or secured adapter.
 The [complete fixture command](CONTRIBUTING.md#complete-fixture-ratchet) supplies preparation, the security
-adapter and `NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=required` to run all cases.
+adapter to run all cases.
 
 [QUICKSTART.md](QUICKSTART.md) has the rest: connecting a client, settings, tools and errors.
 Protected live workflow checks need issued [workflow credentials](CONTRIBUTING.md#workflow-credentials);

@@ -1,6 +1,5 @@
 """Crafted error and closure scenarios own their exact input contracts before server execution."""
 
-import copy
 import json
 
 from nci_sip_acceptance import craft
@@ -41,30 +40,6 @@ def test_served_version_scenarios_preserve_the_recorded_content_and_exact_varian
         "NCI_SIP_EVS_LICENSE_KEY": "acceptance-licence-key"
     }
     assert documents == expected
-
-
-def test_registry_scenarios_change_only_the_declared_served_identifier():
-    recorded = craft.Recorded(FIXTURES)
-    source = craft.cadsr_with_registry_release(recorded)
-    prefix = "scenarios/cadsr/with-registry-release/"
-    expected = {}
-    for name, fields in (
-        ("identifier", {"registryRelease": "2026.07.03"}),
-        ("empty", {"registryRelease": ""}),
-        ("credential", {"registryRelease": "acceptance:credential"}),
-        ("absent", {}),
-    ):
-        element = copy.deepcopy(source[prefix + "data-element-2200604.json"])
-        element["response"]["body"].pop("registryRelease", None)
-        element["response"]["body"].update(fields)
-        element["requirement"] = "X-3, X-15, X-21: no invented caDSR served-identifier form"
-        scenario = f"scenarios/error-details/registry-{name}/"
-        expected[scenario + "registry-releases.json"] = source[prefix + "registry-releases.json"]
-        expected[scenario + "data-element-2200604.json"] = element
-    expected["scenarios/error-details/registry-credential/settings.json"] = {
-        "NCI_SIP_CADSR_CREDENTIAL": "acceptance:credential"
-    }
-    assert craft.error_details_registry(recorded) == expected
 
 
 def test_retry_scenarios_supply_terminal_refusals_exact_headers_and_one_attempt_settings():

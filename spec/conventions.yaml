@@ -40,7 +40,7 @@ A3:
     A3.6.3: A release with conflicting or duplicate tags fails closed and is reported in a form fit to send upstream.
     A3.7.1: A query of the Shared SI Service reports the release identity of each graph it touched (owl:versionInfo and dc:date of the NCIt graph, dc:date of the caDSR graph) and the interval between them, and warns rather than fails when the interval exceeds a threshold (get_release_alignment's maxIntervalDays).
     A3.8.1: caDSR publishes no registry release identifier, and none is implied; a data element's version is never presented as the registry's state.
-    A3.8.2: Until a registry release identifier exists, the most specific provenance the platform gives (a generation timestamp) is surfaced, and registry-level reproducibility is documented as not achievable.
+    A3.8.2: The caDSR export's generation timestamp is surfaced as export state only. Live API content is cited by the public ID, version and dateModified of each cited record, where supplied, with retrievedAt. A live answer cannot be reproduced exactly from a registry release identifier.
     A3.8.3: Every data element is returned with its own version and registration status.
   why:
     A3.6.1: On 10 September 2026 the listing flagged two releases latest at once, the newest weekly and the newest monthly, so a client taking the first such row could request one release and receive another without an error.

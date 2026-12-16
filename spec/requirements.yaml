@@ -114,7 +114,7 @@ X-20:
   statement: A call that leaves out an optional argument with a stated default returns what the call that gives the default returns.
   basis: [A5.1, M6.1]
 X-21:
-  statement: A caDSR content call without registryRelease names the registry form of the release with neither identifier nor date; with a registry release caDSR does not publish, it is release_not_available, never answered unpinned; with one caDSR publishes, the release is asked for and named in provenance with its date.
+  statement: caDSR content names the registry as cadsr with neither a release identifier nor a release date. caDSR tools do not take registryRelease; an old call containing it is invalid_request before upstream work. An EVS release argument on combined tools continues to select the NCIt content.
   basis: [A3.8, A3.4, provenance]
 X-22:
   statement: >
@@ -277,7 +277,7 @@ list_terminologies-1:
 
 # caDSR tools.
 resolve_registry_release-1:
-  statement: Without a registry release upstream, published is false, generatedAt is the export's date as the export folder gives it and sourceDistribution the file it dates, with no identifier; with one, published is true and the release is returned; ttlMs 0.
+  statement: Read only the caDSR export folder. Return published false, generatedAt as the export folder gives it (local time at minute precision, no offset), sourceDistribution as the file it dates, no identifier, and ttlMs 0. An unreadable or malformed listing is upstream_unavailable.
   basis: [resolve_registry_release, registry_release, A3.8, M2.2]
 get_data_element-1:
   statement: Each include returns its section, and without include the record's own fields alone; the data element's own version and statuses are surfaced; a version given returns that exact numeric version (4 equals 4.0), preserving the request spelling upstream and the returned version string in content and provenance. Cited items retain their own supplied identity and dates, omitted metadata stays absent and explicit null stays null. dataElementConcept contains only DEC and objectClass/property identities and dates; concepts occur only in conceptAssociations, including representationTerm. API derivations retain source order without deduplication, with primary boolean from explicit Yes/No and optional integer displayOrder, never inferred. Permissible values have own dates but no invented version; provenance is unchanged.
@@ -362,7 +362,7 @@ get_release_alignment-1:
 
 # Workflow tools.
 ground_value-1:
-  statement: The concept keeps normal EVS release selection and fails closed on EVS content of another release. Graph hops and result-level graph provenance report only the graph's supplied NCIt version/date or omit release when its version is absent, independently of any implicit EVS pin (X-22). An explicit release also requires the graph version to match before graph rows are read, release_mismatch on a difference and release_not_available when absent. Both actual graph identities remain present, and the registry is unpinned without registryRelease as X-21 reads it.
+  statement: The concept keeps normal EVS release selection and fails closed on EVS content of another release. Graph hops and result-level graph provenance report only the graph's supplied NCIt version/date or omit release when its version is absent, independently of any implicit EVS pin (X-22). An explicit release also requires the graph version to match before graph rows are read, release_mismatch on a difference and release_not_available when absent. Both actual graph identities remain present, and registry provenance names caDSR alone (X-21).
   basis: [ground_value, provenance, A3.8, A3.4]
 ground_value-2:
   statement: The data elements, the permissible values and, with commons, the stored values are those the surfaces answer for the concept, each hop asked by the concept; without commons there is no storedValues.
@@ -377,7 +377,7 @@ expand_cohort-1:
   statement: The codes are the concept itself and its descendants to maxDepth, less the codes an exclusion role of the concept asserts, each assertion listed in excluded; with includeNegative they stay in codes and are still listed; maxNodes counts the codes, the concept included; the result equals composing get_concept_hierarchy and get_concept_neighborhood.
   basis: [expand_cohort, A5.6]
 harmonize_data_dictionary-1:
-  statement: One upstream match call per column, its description as the entity's user tip; unmatched columns listed by name; each sample value aligned to the value meanings vmMatch gives; more than the provisional ten samples per column is invalid_request naming columns.sampleValues before any upstream call, never truncated, with omitted and empty lists unchanged and vmMatch batching retained; one registry state across all matches; without registryRelease the registry is unpinned, as X-21 reads it.
+  statement: One upstream match call per column, its description as the entity's user tip; unmatched columns listed by name; each sample value aligned to the value meanings vmMatch gives; more than the provisional ten samples per column is invalid_request naming columns.sampleValues before any upstream call, never truncated, with omitted and empty lists unchanged and vmMatch batching retained. All matches name the caDSR registry without a release identifier or date (X-21).
   basis: [harmonize_data_dictionary, data_element_match]
 
 # Approved caller-policy contracts (ADR labels AUTH-1 through AUTH-3).
