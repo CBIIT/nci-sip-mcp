@@ -489,8 +489,9 @@ class DocumentationTest(unittest.TestCase):
             },
         )
         lint = config["tool"]["ruff"]["lint"]
-        self.assertEqual(set(lint), {"select", "ignore", "per-file-ignores"})
+        self.assertEqual(set(lint), {"select", "ignore", "per-file-ignores", "external"})
         self.assertEqual(lint["ignore"], ["PLR0913", "PLR0917", "TC001", "TC002", "TC003"])
+        self.assertEqual(lint["external"], ["V105", "V107"])
 
     def test_ruff_enforces_effective_parameter_spelling_outside_spec_modules(self):
         paths = [

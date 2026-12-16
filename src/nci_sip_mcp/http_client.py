@@ -35,7 +35,15 @@ from http.client import HTTPException, HTTPResponse, IncompleteRead
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import HTTPErrorProcessor, Request, build_opener
+from urllib.request import (
+    HTTPErrorProcessor,
+    HTTPHandler,
+    HTTPSHandler,
+    OpenerDirector,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 from .audit import emit, hashed, requested
 from .bounds import (
@@ -48,6 +56,7 @@ from .bounds import (
 from .errors import PlatformError, current_correlation_id, with_next_step
 from .errors import RequestPolicyError as RequestPolicyError  # noqa: PLC0414 - public export.
 from .errors import UpstreamError as UpstreamError  # noqa: PLC0414 - public export.
+from .http_response import FramedHTTPConnection, FramedHTTPSConnection
 from .request_policy import (
     ControlledRequest,
     Exchange,
@@ -194,7 +203,28 @@ class _RefuseRedirects(HTTPErrorProcessor):
     https_response = http_response
 
 
-_OPENER = build_opener(_RefuseRedirects)
+class _FramedHTTPHandler(HTTPHandler):
+    def http_open(self, req: Request) -> HTTPResponse:  # noqa: V105 - urllib dispatches by scheme.
+        return self.do_open(FramedHTTPConnection, req)
+
+
+class _FramedHTTPSHandler(HTTPSHandler):
+    # Keep the urllib handler's default TLS context and change only its response parser.
+    _context: ssl.SSLContext
+
+    def https_open(self, req: Request) -> HTTPResponse:  # noqa: V105 - urllib dispatches by scheme.
+        return self.do_open(FramedHTTPSConnection, req, context=self._context)
+
+
+def build_upstream_opener(*, proxy: ProxyHandler | None = None) -> OpenerDirector:
+    """Keep urllib's ambient proxy selection unless the caller supplies a handler."""
+    handlers = (_RefuseRedirects, _FramedHTTPHandler, _FramedHTTPSHandler)
+    if proxy is None:
+        return build_opener(*handlers)
+    return build_opener(proxy, *handlers)
+
+
+_OPENER = build_upstream_opener()
 
 
 def _open(request: Request, timeout: float) -> Any:

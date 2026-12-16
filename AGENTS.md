@@ -23,9 +23,9 @@ Read the document that owns the detail rather than copying it here:
 | Acceptance requirements, harness and ratchet | [acceptance/README.md](acceptance/README.md) |
 | Delivery order and owner decisions | [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649) |
 
-`spec/` owns the required tools and behaviour. Edit its conventions, records, tools and
-requirements, then regenerate `docs/specification.md` with `pdm run spec-render`; never edit
-the generated document by hand. Tokens such as `A4.4`, `M2.2` and `X-22` are specification IDs.
+See [Specification and upstream evidence](CONTRIBUTING.md#specification-and-upstream-evidence)
+for what belongs in `spec/` and how to update it. Tokens such as `A4.4`, `M2.2` and `X-22` are
+specification IDs.
 `OP-…` names platform operations, recorded in `acceptance/request-forms/` and `docs/upstream/`.
 [Implementation plan](docs/implementation-plan.md) describes the implementation sequence.
 
@@ -38,7 +38,7 @@ the generated document by hand. Tokens such as `A4.4`, `M2.2` and `X-22` are spe
   cursors, truncation and errors). An omitted upstream field stays absent. Report an upstream
   capability gap to its team and keep it visible; never rebuild it here. Workflows may bundle
   their own upstream results into responses or follow-up arguments, with provenance. Anything
-  else requires a `spec/` decision, not just a code change.
+  else is a caller-visible change and needs an owner decision.
 - **Stay on the stated goal.** No adjacent work. Use the simplest structure that does the job:
   KISS, DRY, thin adapters over the registry, one error path, closed sets in `validation.py`,
   and no abstraction for a single use. Remove unused code, parameters, branches and files in
@@ -65,8 +65,8 @@ changing these paths. Keep these boundaries intact:
 - The core has no dependencies. MCP, NumPy and sentence-transformers stay lazy; `server.py`
   cannot import MCP at module scope because the CLI imports it. Check migration notes and
   private SDK accessors before lifting the MCP bound; keep startup failures and real-SDK guards.
-- Registry signatures own inputs; handler docstrings are the client contract. Update them
-  with behaviour. Profiles select the surface and caller policy can only narrow it.
+- Registry signatures own inputs; handler docstrings describe the tool contract to clients.
+  Update them with behaviour. Profiles select the surface and caller policy can only narrow it.
 - Use the shared deadline, HTTP client, input validation, audit/correlation scope and error
   serializer. A new bound needs a named constant with reason, evidence and remeasurement
   guidance, a spec `why`, an `inputSchema` entry and a QUICKSTART limits row.
@@ -133,6 +133,15 @@ delete an obsolete operational script and its tests only after checking those co
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
+**Product and engineering decisions.** A recorded owner decision is required only to add or remove
+a tool, change what a caller sees, or make a security change. A path under `spec/` or a scope label
+alone does not require an owner decision. Implementers and the Project Advisor settle other product
+and engineering decisions: pass through what upstream returns and report the gap.
+
+This decision rule does not replace security approvals for permissions, repository settings,
+required contexts or rulesets. Existing operational authorizations, code ownership, exact-head
+clearance and [furnished-tag change control](spec/acceptance.md) still apply.
+
 The Coordinator session (Rex pane **Project Coordinator**) assigns Slots A and B from #649,
 schedules gates and merges, and routes reviews to the Project Advisor. Implementers report to
 the Coordinator session, not to the Project Advisor.
@@ -147,8 +156,7 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    permanently before coding and linked from its PR. Compare the issue with `spec/`, follow
    the spec and correct disagreements. Before changing Python, read CONTRIBUTING.md's Typing
    conventions and name the constructs in the issue plan. Identify invariant tests and expected
-   fixture moves. Require a recorded owner answer before coding changes to `spec/`, security
-   invariants, workflow permissions or scope. Settings and rulesets need owner approval.
+   fixture moves. Record any required owner decision before implementation.
    Before building tooling or infrastructure, survey established tools and record the
    build-or-adopt decision in the issue.
 

@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from http.client import HTTPSConnection
 from importlib import import_module, util
 from urllib.error import URLError
-from urllib.request import Request
+from urllib.request import HTTPSHandler, Request
 
 import pytest
 from http_receiver import PRODUCT_USER_AGENT, WireReceiver, tls_certificate
@@ -14,6 +14,7 @@ from http_receiver import PRODUCT_USER_AGENT, WireReceiver, tls_certificate
 from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
 from nci_sip_acceptance.request_supervision import SupervisedRun
 from nci_sip_acceptance.request_transport import TransportCleanupError
+from nci_sip_mcp import http_client
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.http_client import (
     HttpClient,
@@ -401,6 +402,39 @@ def test_tls_verification_precedes_credential_http(
         if accepted:
             assert dict(receiver.requests[0][2])["authorization"] == credential
         assert credential not in caplog.text
+
+
+@pytest.mark.usefixtures("integer_conversion_limit")
+def test_default_https_maps_an_unrepresentable_response_length_after_verified_tls(
+    tmp_path, monkeypatch
+):
+    server_context, certificate = tls_certificate(tmp_path)
+    client_context = ssl.create_default_context(cafile=certificate)
+    assert client_context.check_hostname and client_context.verify_mode == ssl.CERT_REQUIRED
+    handler = next(h for h in http_client._OPENER.handlers if isinstance(h, HTTPSHandler))
+    # The default opener already exists. Replace just its trust roots, not its HTTPS handler.
+    monkeypatch.setattr(handler, "_context", client_context)
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    valid = b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{"ok": true}'
+    malformed = b"HTTP/1.1 200 OK\r\nContent-Length: " + b"9" * 5000 + b'\r\n\r\n{"ok": true}'
+    with WireReceiver((valid, malformed), tls=server_context) as receiver:
+        client = HttpClient(
+            receiver.origin,
+            label="owned",
+            timeout_seconds=5,
+            max_attempts=1,
+            retry_backoff_seconds=0,
+            max_response_bytes=64,
+            size_bound="owned",
+            user_agent=PRODUCT_USER_AGENT,
+        )
+        assert client.get_json("/valid") == {"ok": True}
+        with pytest.raises(UpstreamUnavailableError, match="invalid HTTP response"):
+            client.get_json("/invalid")
+        assert (receiver.contacts, [request[1] for request in receiver.requests]) == (
+            2,
+            ["/valid", "/invalid"],
+        )
 
 
 def test_provider_does_not_retain_raw_tls_verification_exception(tmp_path, monkeypatch):
