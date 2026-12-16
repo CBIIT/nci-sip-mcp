@@ -521,9 +521,9 @@
   goal: As a data steward, I want matching candidates and sample-value alignments for dictionary columns without losing fields the source cannot match.
   given: The fixture dictionary contains Patient Gender and Freezer Shelf Label, with matches only for the first, and sample values with value-meaning matches.
   when: I harmonize the dictionary with its descriptions and sample values.
-  then: Each column is matched once using its description, unmatched columns remain explicitly listed, and value alignments are those supplied by the matching service under the same registry state.
+  then: Each column is matched once using its description, unmatched columns remain explicitly listed, and value alignments come from caDSR without a registry release or common snapshot claim.
   tests:
-    tests/test_workflow.py::test_each_column_is_matched_once_and_the_unmatched_are_listed: Each column is submitted once with its description; Freezer Shelf Label remains unmatched and candidate records retain the registry state.
+    tests/test_workflow.py::test_each_column_is_matched_once_and_the_unmatched_are_listed: Each column is submitted once with its description; Freezer Shelf Label remains unmatched and candidate records name caDSR.
     tests/test_workflow.py::test_a_column_s_sample_values_align_to_the_value_meanings_vmmatch_gives: Patient Gender's sample-value alignments match the source's value-meaning and concept answers.
     tests/test_workflow.py::test_oversized_sample_values_are_refused_before_any_upstream_call: A later column with eleven samples is refused before any upstream call, naming the nested parameter.
 

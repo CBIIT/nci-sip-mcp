@@ -27,7 +27,7 @@ provenance:
     source:
       content: >-
         The surface that supplied the item; cadsr_export is the caDSR export folder's listing,
-        the only source of the registry's content state (A3.8.2)
+        which describes the export, not live API content (A3.8.2)
       values: [evs_rest, evs_fhir, evs_index, cadsr_rest, cadsr_export, ssis_facade, ssis_sparql]
       of: A4.1
     servedBy:
@@ -54,10 +54,9 @@ provenance:
       of: A1.5
     registry:
       content: >-
-        The registry state, { registry, identifier?, date? } as the registry form of release
-        gives it, beside the terminology release when supplied: present exactly where an item of a
-        cross-domain or workflow tool rests on caDSR content, so that the item names both
-        content states
+        The registry reference, { registry: cadsr }, beside the terminology release when supplied.
+        Present exactly where a cross-domain or workflow item rests on caDSR content; carries no
+        registry release identifier or date.
       optional: true
       of: A1.5
     attribution:

@@ -10,8 +10,12 @@ still carries its own citations and retrieval time.
 ## Upgrade
 
 Stop sending `registryRelease` to MCP tools. Calls that include it return
-`invalid_request`. Continue to pass `release` where a tool accepts an NCIt
-release. The acceptance harness no longer needs `NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE`.
+`invalid_request`. Continue to pass `release` where a tool accepts an EVS release.
+
+Remove `--registry-release` from CLI scripts. `get-data-element` reports `unrecognized arguments`
+and exits with status 2 before any upstream call.
+
+The acceptance harness no longer needs `NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE`.
 
 ## Security
 

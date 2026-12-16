@@ -2145,11 +2145,11 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 **When:** I harmonize the dictionary with its descriptions and sample values.
 
-**Then:** Each column is matched once using its description, unmatched columns remain explicitly listed, and value alignments are those supplied by the matching service under the same registry state.
+**Then:** Each column is matched once using its description, unmatched columns remain explicitly listed, and value alignments come from caDSR without a registry release or common snapshot claim.
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Each column is submitted once with its description; Freezer Shelf Label remains unmatched and candidate records retain the registry state. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L335) |
+| Each column is submitted once with its description; Freezer Shelf Label remains unmatched and candidate records name caDSR. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L335) |
 | Patient Gender's sample-value alignments match the source's value-meaning and concept answers. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L370) |
 | A later column with eleven samples is refused before any upstream call, naming the nested parameter. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L355) |
 

@@ -590,8 +590,8 @@ harmonize_data_dictionary:
 
     A data dictionary's columns matched to data elements, one match call per column (its name
     as the entity, its description as entityUserTip), and each column's sample values aligned to
-    value meanings (vmMatch); unmatched names the columns without a match; every match names
-    one registry state.
+    value meanings (vmMatch); unmatched names the columns without a match. Match provenance
+    names caDSR, not a registry release or a common snapshot across calls.
     Each column may supply at most 10 sample values. An oversized nested list is
     invalid_request naming columns.sampleValues before any upstream call, never silently
     truncated; omitted and empty lists retain their meaning.
