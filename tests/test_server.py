@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -11,9 +12,12 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
+from email.message import Message
 from importlib import metadata
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import yaml
 from mcp.client import Client
@@ -26,10 +30,12 @@ from fakes import (
     FakeSSIS,
     Reply,
     ServerTestCase,
+    captured,
     cde_row,
     concept,
     element,
     gdc_map,
+    records,
     release,
     terminology_row,
     vm_row,
@@ -304,6 +310,157 @@ class UpstreamFramingTest(ServerFixture, ServerTestCase):
         self.assertEqual(len(server.seen), 2)
         error = (invalid.structured_content or {}).get("error", {})
         self.assertEqual((invalid.is_error, error.get("code")), (True, "upstream_unavailable"))
+
+
+class RedirectErrorTest(ServerFixture, ServerTestCase):
+    def upstream(self, origin):
+        self.settings = replace(
+            self.settings,
+            cadsr_base_url=origin,
+            cadsr_ftp_url=origin,
+            evs_base_url=origin,
+            evs_fhir_base_url=origin,
+            ssis_sparql_url=origin,
+            cadsr_credential="fixture-user:fixture-password",
+        )
+        self.context = Context(self.settings, embedding_provider=self.context.embedding_provider)
+
+    def assert_redirect_error(self, result, surface, status, **detail):
+        failed, envelope = result
+        self.assertTrue(failed)
+        self.assertEqual(envelope["error"]["code"], "upstream_unavailable")
+        self.assertEqual(
+            envelope["error"]["details"],
+            {"surface": surface, "status": status, "attempts": 1, **detail},
+        )
+
+    @patch.dict(os.environ, {"no_proxy": "127.0.0.1,private-redirect-host.invalid"})
+    def test_cadsr_match_redirect_keeps_target_text_out_of_mcp_and_logs(self):
+        server = self.serve()
+        target_host = "private-redirect-host.invalid"
+        target_port = 65535
+        if target_port == server.server_port:
+            target_port -= 1
+        location = (
+            f"http://{target_host}:{target_port}/private-path?private-query=yes#private-fragment"
+        )
+        server.script.append(Reply(307, headers={"Location": location}))
+        self.upstream(server.url)
+
+        with captured() as stream:
+            result = self.call("match_data_elements", entities=[{"name": "Height"}])
+
+        (completion,) = records(stream)
+        self.assertEqual(completion["responseCode"], "upstream_unavailable")
+        transcript = json.dumps(result) + stream.getvalue()
+        for secret in (target_host, "private-path", "private-query", "private-fragment"):
+            self.assertNotIn(secret, transcript)
+        # A port is a decimal token, not coincidental digits in hashes or timestamps.
+        self.assertNotRegex(transcript, rf"(?<![\w.]){target_port}(?![\w.])")
+        self.assert_redirect_error(result, "cadsr", 307, redirectTarget="different_origin")
+
+    def redirect_to(self, origin, location):
+        self.upstream(origin)
+        headers = Message()
+        headers["Location"] = location
+
+        # Standard ports and non-loopback hosts are symbolic here. The real opener runs
+        # in the loopback tests; this response enters HttpClient with the actual request URL.
+        def redirected(request, _timeout):
+            raise HTTPError(request.full_url, 302, "redirect refused", headers, BytesIO())
+
+        with patch("nci_sip_mcp.http_client._open", side_effect=redirected):
+            return self.call("resolve_registry_release")
+
+    def test_cadsr_redirect_compares_only_the_resolved_origins(self):
+        secure = "https://registry.invalid"
+        cases = (
+            (secure, "../other?a=b#anchor", "same_origin"),
+            (secure, "https://registry.invalid:443/other", "same_origin"),
+            ("http://registry.invalid:80", "http://registry.invalid/other", "same_origin"),
+            (secure, "http://registry.invalid:443/other", "different_origin"),
+            (secure, "https://registry.invalid:444/other", "different_origin"),
+            (secure, "//other.invalid/other", "different_origin"),
+            (secure, "https://REGISTRY.INVALID/other", "same_origin"),
+            ("https://[2001:db8::1]", "https://[2001:0DB8:0:0:0:0:0:1]:443/a", "same_origin"),
+        )
+        for origin, target, expected in cases:
+            with self.subTest(origin=origin, target=target):
+                result = self.redirect_to(origin, target)
+                self.assert_redirect_error(result, "cadsr", 302, redirectTarget=expected)
+
+    def test_cadsr_redirect_withholds_unusable_location_in_mcp_errors(self):
+        origin = "https://registry.invalid"
+        for target in (
+            "",
+            "https:/registry.invalid/path",
+            "https://registry.invalid:65536/path",
+            "https://[::1]suffix/path",
+            "https://registry.invalid/malformed%2",
+            "https://registry.invalid/white space",
+            "ftp://registry.invalid/path",
+            "https://user@registry.invalid/path",
+        ):
+            with self.subTest(target=target):
+                result = self.redirect_to(origin, target)
+                self.assert_redirect_error(result, "cadsr", 302, withheld=["redirectTarget"])
+
+        result = self.redirect_to(
+            "https://xn--bcher-kva.invalid", "https://b%C3%BCcher.invalid/other"
+        )
+        self.assert_redirect_error(result, "cadsr", 302, withheld=["redirectTarget"])
+
+    @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
+    def test_cadsr_redirect_uses_the_ascii_wire_value_without_field_edge_ows(self):
+        withheld = {"withheld": ["redirectTarget"]}
+        for location, details in (
+            (b"/next \t", {"redirectTarget": "same_origin"}),
+            (b"/ne\txt \t", withheld),
+            (b"https://b\xc3\xbccher.invalid/next", withheld),
+            (b"https://b\xfccher.invalid/next", withheld),
+            (b"https://fa%C3%9F.invalid/next", withheld),
+            (b"https://cadsrapi%E2%80%8C.invalid/next", withheld),
+            (b"https://cadsrapi%E2%80%8D.invalid/next", withheld),
+            (b"https://%EF%BD%83adsrapi.invalid/next", withheld),
+        ):
+            with self.subTest(location=location):
+                response = (
+                    b"HTTP/1.1 302 Found\r\nLocation: "
+                    + location
+                    + b"\r\nContent-Length: 0\r\n\r\n"
+                )
+                self.upstream(self.serve(Reply(raw_response=response)).url)
+                self.assert_redirect_error(
+                    self.call("resolve_registry_release"), "cadsr", 302, **details
+                )
+
+    @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
+    def test_duplicate_location_fields_are_withheld_without_selecting_one(self):
+        response = Reply(302, headers={"Location": "/first-private", "location": "/second-private"})
+        server = self.serve(response)
+        self.upstream(server.url)
+
+        with captured() as stream:
+            result = self.call("list_contexts")
+
+        (completion,) = records(stream)
+        self.assertEqual(completion.get("withheld"), ["redirectTarget"])
+        transcript = json.dumps(result) + stream.getvalue()
+        self.assertNotIn("first-private", transcript)
+        self.assertNotIn("second-private", transcript)
+        self.assert_redirect_error(result, "cadsr", 302, withheld=["redirectTarget"])
+
+    @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
+    def test_evs_and_ssis_redirects_keep_status_only_details(self):
+        response = Reply(302, headers={"Location": "/do-not-follow"})
+        for surface, tool, arguments in (
+            ("evs", "resolve_release", {"terminology": "ncit"}),
+            ("ssis_sparql", "find_data_elements_for_concept", {"conceptCode": "C3262"}),
+        ):
+            with self.subTest(surface=surface):
+                self.upstream(self.serve(response).url)
+                result = self.call(tool, **arguments)
+                self.assert_redirect_error(result, surface, 302)
 
 
 class RetrievalProvenanceTest(ServerFixture):

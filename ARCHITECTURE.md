@@ -273,6 +273,11 @@ failures. EVS 404 means "no such concept" only in `get_concept`; other operation
 `_get_existing`, converting it to `EVSResponseError` for a wrong base URL. Unknown-release
 `Terminology not found` is `EVSReleaseNotFoundError`, mapped to `release_not_available`.
 
+After the shared opener refuses a caDSR 3xx, `HttpClient` classifies only its `Location`
+fields without reading the body. `UpstreamRejectedError` carries the origin class or
+the withholding key, never the received target. The controlled exchange path still
+refuses 3xx as a policy denial before the server builds that HTTP error.
+
 The sole Form-by-ID exception is `cadsr._form_absence`: after public-ID validation, only
 HTTP 200 with explicit `form: null` and `apiResponse.type: E` means `not_found`.
 `acceptance/fixtures/recorded/cadsr/form-unknown.json` supplies no other discriminator, so a

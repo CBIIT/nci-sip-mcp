@@ -13,10 +13,12 @@ from .validation import (
     DataElementConceptRole,
     DatasetName,
     EdgeType,
+    ErrorDetailKey,
     GraphConceptRole,
     MatchedItemType,
     Polarity,
     ProvenanceSource,
+    RedirectTarget,
     RelationshipKind,
     ReleaseChannel,
     SearchMode,
@@ -36,6 +38,11 @@ class ErrorRecord(TypedDict):
 
 class ErrorResult(TypedDict):
     error: ErrorRecord
+
+
+class CheckedErrorDetails(TypedDict):
+    redirectTarget: NotRequired[RedirectTarget]
+    withheld: NotRequired[list[ErrorDetailKey]]
 
 
 class CodeMapValue(TypedDict):
