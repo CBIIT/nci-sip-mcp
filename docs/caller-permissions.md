@@ -27,7 +27,7 @@ configured origins, and application permission cannot override upstream authoriz
 
 ## What a permission grants
 
-Each of the 29 MCP tool names is a permission for that operation's intrinsic reads. Resolving
+Each MCP tool name is a permission for that operation's intrinsic reads. Resolving
 a release or obtaining metadata required to validate its content does not require an additional
 discovery permission. Composition requires the separately exposed producers below; all selected
 dependencies are checked before the first read, and reused producers check again before new work.

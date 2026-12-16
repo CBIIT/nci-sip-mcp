@@ -39,8 +39,7 @@ The acceptance suite (section 5) is the measure: a tool is accepted when its tes
   bundles as they were returned. For example, an NCIt call that names no release is pinned to
   the current one, and the result says which.
 - **The MCP layer must not** create, infer, default or backfill content the source system
-  manages, or rebuild a capability the source system lacks. For example, a caDSR search filter
-  that the keyword search does not serve is refused, not applied to the results afterwards.
+  manages, or rebuild a capability the source system lacks.
 - **A gap belongs to the source system.** A missing field, a missing capability, a failure masked
   as a success, or no explicit signal that something is absent is reported to the source system
   and stays visible to the caller; it is not worked around in the layer. For example, caDSR

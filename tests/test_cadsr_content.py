@@ -68,68 +68,6 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertIn("use a publicId from: 123, 456", error["message"])
         self.assertEqual(len(server.seen), 1)
 
-    def test_live_shaped_search_error_gives_fixed_actionable_guidance(self):
-        server = self.serve(reply({"apiResponse": {"type": "E", "message": "untrusted wording"}}))
-        result = self.call(server, "search_data_elements", query="patient")
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertEqual(result["error"]["details"]["surface"], "cadsr")
-        message = result["error"]["message"]
-        self.assertIn("webMethods error envelope", message)
-        self.assertIn("OP-C03", message)
-        self.assertIn("get_data_element", message)
-        self.assertTrue(
-            message.endswith(
-                "if this persists, the cause is likely that, and get_data_element by "
-                "publicId or questionText is available."
-            )
-        )
-        self.assertEqual(len(server.seen), 1)
-
-    def test_unsupported_filters_never_reach_upstream(self):
-        server = self.serve()
-        result = self.call(
-            server, "search_data_elements", query="patient", filters={"context": "TEST"}
-        )
-        self.assertEqual(result["error"]["code"], "capability_unavailable")
-        self.assertEqual(server.seen, [])
-
-    def test_search_failures_keep_their_diagnostic_and_only_the_masked_answer_gets_the_hint(self):
-        for response, arguments, diagnostic in (
-            (Reply(401), {}, "credentials"),
-            (reply({"DataElements": [element()], "numRecords": 0}), {}, "malformed search count"),
-        ):
-            with self.subTest(diagnostic=diagnostic):
-                server = self.serve(response)
-                result = self.call(server, "search_data_elements", query="patient", **arguments)
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertIn(diagnostic, result["error"]["message"])
-                self.assertNotIn("OP-C03", result["error"]["message"])
-                self.assertNotIn("get_data_element", result["error"]["message"])
-                self.assertEqual(len(server.seen), 1)
-
-    def test_capped_search_continues_without_inventing_a_count(self):
-        rows = [element(str(1000 + i)) for i in range(1000)]
-        server = self.serve(reply({"DataElements": rows}), reply({"DataElements": rows}))
-        first = self.call(server, "search_data_elements", query="patient", limit=3)
-        second = self.call(
-            server, "search_data_elements", query="patient", limit=3, cursor=first["nextCursor"]
-        )
-        self.assertEqual(
-            [r["dataElement"]["publicId"] for r in second["results"]], ["1003", "1004", "1005"]
-        )
-        self.assertEqual(
-            first["truncation"],
-            {
-                "occurred": True,
-                "bound": "upstream_cap",
-                "limit": 1000,
-                "reached": 1000,
-                "omitted": 1,
-                "exact": False,
-            },
-        )
-        self.assertNotIn("totalKnown", first)
-
     def test_export_registry_tool_is_uncached_and_keeps_local_time(self):
         server = self.serve(Reply(body=LISTING.encode()))
         result = self.call(server, "resolve_registry_release")
@@ -258,8 +196,6 @@ class CaDSRContentTest(CaDSRFixture):
         for tool, args in (
             ("get_data_element", {"longName": "Name"}),
             ("list_classification_schemes", {"context": "TEST"}),
-            ("search_data_elements", {"query": "Q", "mode": "semantic"}),
-            ("search_data_elements", {"query": "Q", "mode": "hybrid"}),
         ):
             with self.subTest(tool=tool, args=args):
                 server = self.serve()
@@ -315,41 +251,6 @@ class CaDSRContentTest(CaDSRFixture):
                 )
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
-    def test_empty_search_has_provenance_and_only_an_upstream_count(self):
-        for body, counted in (
-            ({"DataElements": []}, False),
-            ({"DataElements": [], "numRecords": 0}, True),
-        ):
-            with self.subTest(counted=counted):
-                result = self.call(self.serve(reply(body)), "search_data_elements", query="none")
-                self.assertEqual(result["results"], [])
-                self.assertEqual(result["provenance"]["release"], {"registry": "cadsr"})
-                self.assertEqual(result["truncation"], {"occurred": False})
-                self.assertEqual("totalKnown" in result, counted)
-                self.assertEqual(self.hint["ttlMs"], 3_600_000)
-
-    def test_malformed_or_incomplete_search_count_fails(self):
-        for count in (True, "1", -1, 2):
-            with self.subTest(count=count):
-                server = self.serve(reply({"DataElements": [element()], "numRecords": count}))
-                result = self.call(server, "search_data_elements", query="Q")
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-
-    def test_search_cursor_binds_query_limit_mode_and_filters(self):
-        server = self.serve(reply({"DataElements": [element(), element("456")]}))
-        first = self.call(server, "search_data_elements", query="Q", limit=1)
-        base = {"query": "Q", "limit": 1, "cursor": first["nextCursor"]}
-        for changed in (
-            {"query": "other"},
-            {"limit": 2},
-            {"mode": "semantic"},
-            {"filters": {"context": "TEST"}},
-        ):
-            with self.subTest(changed=changed):
-                result = self.call(server, "search_data_elements", **(base | changed))
-                self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertEqual(len(server.seen), 1)
-
     def test_context_paging_keeps_names_and_never_adds_definitions(self):
         server = self.serve(
             reply({"contextNames": ["B", "A"]}), reply({"contextNames": ["B", "A"]})
@@ -374,25 +275,6 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(result["contexts"], [])
         self.assertEqual(result["provenance"]["release"], {"registry": "cadsr"})
         self.assertEqual(self.hint["ttlMs"], 3_600_000)
-
-    def test_invalid_search_options_fail_without_a_request(self):
-        for args in (
-            {"query": " "},
-            {"query": "Q", "filters": []},
-            {"query": "Q", "filters": {"context": []}},
-            {"query": "Q", "filters": {"other": "x"}},
-            {"query": "Q", "mode": "other"},
-        ):
-            with self.subTest(args=args):
-                server = self.serve()
-                result = self.call(server, "search_data_elements", **args)
-                self.assertEqual(result["error"]["code"], "invalid_request")
-                self.assertEqual(server.seen, [])
-
-    def test_invalid_search_identity_is_an_upstream_error_not_returned_content(self):
-        server = self.serve(reply({"DataElements": [element(version="wrong")]}))
-        result = self.call(server, "search_data_elements", query="Q")
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
     def test_upstream_attribution_passes_through_without_local_licence_data(self):
         raw = element(licenseText="Fixture attribution supplied by the platform")
@@ -462,9 +344,6 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
             ("get_data_element", {"questionText": 123}, "questionText"),
             ("get_data_element", {"publicId": "123", "version": "1.x"}, "version"),
             ("get_data_element", {"publicId": "123", "include": ["bad"]}, "include"),
-            ("search_data_elements", {"query": "", "mode": "semantic"}, "query"),
-            ("search_data_elements", {"query": "Q", "limit": 0}, "limit"),
-            ("search_data_elements", {"query": "Q", "cursor": "bad"}, "cursor"),
             ("list_contexts", {"limit": 0}, "limit"),
             ("list_contexts", {"cursor": "bad"}, "cursor"),
             ("list_classification_schemes", {"limit": 0}, "limit"),
@@ -566,7 +445,6 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                 {"DataElement": element()},
                 None,
             ),
-            ("search_data_elements", {"query": "Q"}, {"DataElements": [element()]}, "results"),
             ("list_contexts", {}, {"contextNames": ["TEST"]}, "contexts"),
             ("get_code_map", {}, {"CRDCDataElements": [code_map()]}, "codeMaps"),
         )
@@ -575,12 +453,11 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                 server = self.serve(reply(payload))
                 result = self.call(server, tool, **args)
                 item = result if key is None else result[key][0]
-                item = item.get("dataElement", item) if key == "results" else item
                 provenance = item["provenance"]
                 self.assertEqual(provenance["source"], "cadsr_rest")
                 self.assertEqual(provenance["sourceUri"], server.url + server.seen[-1][0])
                 self.assertEqual(provenance["release"], {"registry": "cadsr"})
-                if key in (None, "results"):
+                if key is None:
                     self.assertEqual(
                         provenance["upstream"],
                         {
@@ -604,67 +481,12 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
     def test_capability_details_name_the_unserved_operation(self):
         for tool, args, expected in (
             ("get_data_element", {"longName": "Name"}, "longName lookup (OP-C02)"),
-            (
-                "search_data_elements",
-                {"query": "Q", "mode": "semantic"},
-                "semantic data-element search (OP-C04)",
-            ),
         ):
             with self.subTest(tool=tool):
                 server = self.serve()
                 result = self.call(server, tool, **args)
                 self.assertEqual(result["error"]["code"], "capability_unavailable")
                 self.assertEqual(result["error"]["details"]["capability"], expected)
-
-    def test_search_page_size_caps_at_one_hundred(self):
-        rows = [element(str(i + 1)) for i in range(102)]
-        for limit in (100, 101):
-            with self.subTest(limit=limit):
-                result = self.call(
-                    self.serve(reply({"DataElements": rows})),
-                    "search_data_elements",
-                    query="Q",
-                    limit=limit,
-                )
-                self.assertEqual(len(result["results"]), 100)
-                self.assertIn("nextCursor", result)
-
-    def test_search_cap_boundaries_counts_and_final_page(self):
-        for length, count, capped in ((999, 999, False), (1000, 2500, True), (1001, 2500, True)):
-            with self.subTest(length=length):
-                rows = [element(str(i + 1)) for i in range(length)]
-                response = reply({"DataElements": rows, "numRecords": count})
-                server = self.serve(*[response] * 10)
-                result = self.call(
-                    server,
-                    "search_data_elements",
-                    query="Q",
-                    limit=100,
-                )
-                for _ in range(9):
-                    result = self.call(
-                        server,
-                        "search_data_elements",
-                        query="Q",
-                        limit=100,
-                        cursor=result["nextCursor"],
-                    )
-                self.assertEqual(len(result["results"]), min(length, 1000) - 900)
-                self.assertNotIn("nextCursor", result)
-                self.assertEqual(result["totalKnown"], count)
-                expected = (
-                    {"occurred": False}
-                    if not capped
-                    else {
-                        "occurred": True,
-                        "bound": "upstream_cap",
-                        "limit": 1000,
-                        "reached": 1000,
-                        "omitted": 1500,
-                        "exact": False,
-                    }
-                )
-                self.assertEqual(result["truncation"], expected)
 
     def test_context_page_limit_is_one_thousand_and_cursor_binds_limit(self):
         server = self.serve(reply({"contextNames": [str(i) for i in range(1001)]}))

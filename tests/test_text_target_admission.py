@@ -66,58 +66,40 @@ class GroundTextAdmissionTest(ServerFixture, ServerTestCase):
                         [prefix + query.replace("😀", "%F0%9F%98%80") + suffix],
                     )
 
-    def test_cadsr_routes_admit_exact_target_and_refuse_before_http(self):
-        cases = (
-            (
-                "get_data_element",
-                "questionText",
-                "/NCIAPI/1.0/api/DataElements/ReferenceDocument?documentText=",
-                "&documentType=Preferred+Question+Text&headerOnly=true",
-            ),
-            (
-                "search_data_elements",
-                "query",
-                "/NCIAPI/1.0/api/DataElement/search?keyword=",
-                "&pageSize=1000",
-            ),
-        )
-        for tool, parameter, prefix, suffix in cases:
-            text = "😀" * 570 + "x" * (7000 - len(prefix + suffix) - 570 * 12)
-            for extra in ("x", ""):
-                with self.subTest(tool=tool, extra=extra):
-                    server = self.serve(
-                        reply({"DataElements": [{"publicId": "123"}]})
-                        if tool == "get_data_element"
-                        else reply({"DataElements": []}),
-                        reply({"DataElement": data_element()}),
+    def test_question_lookup_admits_exact_target_and_refuses_before_http(self):
+        prefix = "/NCIAPI/1.0/api/DataElements/ReferenceDocument?documentText="
+        suffix = "&documentType=Preferred+Question+Text&headerOnly=true"
+        text = "😀" * 570 + "x" * (7000 - len(prefix + suffix) - 570 * 12)
+        for extra in ("x", ""):
+            with self.subTest(extra=extra):
+                server = self.serve(
+                    reply({"DataElements": [{"publicId": "123"}]}),
+                    reply({"DataElement": data_element()}),
+                )
+                self.context.cadsr = CaDSRClient(
+                    replace(self.settings, cadsr_base_url=server.url),
+                    user_agent=product_user_agent(),
+                )
+                with patch("nci_sip_mcp.server.configure_logging"):
+                    failed, result = self.call("get_data_element", questionText=text + extra)
+                self.assertEqual(failed, bool(extra), result)
+                if extra:
+                    self.assertEqual(result["error"]["code"], "invalid_request")
+                    self.assertEqual(
+                        result["error"]["details"],
+                        {
+                            "parameter": "questionText",
+                            "reason": "Encoded request target is 7001 bytes; "
+                            "use at most 7000 bytes",
+                        },
                     )
-                    self.context.cadsr = CaDSRClient(
-                        replace(self.settings, cadsr_base_url=server.url),
-                        user_agent=product_user_agent(),
+                    self.assertEqual(server.seen, [])
+                else:
+                    self.assertEqual(result["publicId"], "123")
+                    self.assertEqual(
+                        server.seen[0][0], prefix + text.replace("😀", "%F0%9F%98%80") + suffix
                     )
-                    with patch("nci_sip_mcp.server.configure_logging"):
-                        failed, result = self.call(tool, **{parameter: text + extra})
-                    self.assertEqual(failed, bool(extra), result)
-                    if extra:
-                        self.assertEqual(result["error"]["code"], "invalid_request")
-                        self.assertEqual(
-                            result["error"]["details"],
-                            {
-                                "parameter": parameter,
-                                "reason": "Encoded request target is 7001 bytes; "
-                                "use at most 7000 bytes",
-                            },
-                        )
-                        self.assertEqual(server.seen, [])
-                    else:
-                        self.assertEqual(
-                            result.get("publicId", result.get("results")),
-                            "123" if tool == "get_data_element" else [],
-                        )
-                        self.assertEqual(
-                            server.seen[0][0], prefix + text.replace("😀", "%F0%9F%98%80") + suffix
-                        )
-                        self.assertEqual(len(server.seen), 2 if tool == "get_data_element" else 1)
+                    self.assertEqual(len(server.seen), 2)
 
     def test_emoji_target_is_rejected_by_mcp_before_any_discovery(self):
         # Given legal code-point length but an oversized URL, no source is contacted.
@@ -184,29 +166,20 @@ class ClientTextAdmissionTest(ServerTestCase):
         )
         self.assertEqual(parse_qs(target.query)["term"], [query])
 
-    def test_cadsr_text_routes_check_encoded_target_and_keep_admitted_text(self):
-        # Each owning route rejects excess before HTTP and preserves admitted text verbatim.
-        for operation, parameter, wire_name in (
-            ("get_by_question_text", "questionText", "documentText"),
-            ("search_data_elements", "query", "keyword"),
-        ):
-            with self.subTest(operation=operation):
-                server = self.serve(reply({"DataElements": []}))
-                client = CaDSRClient(
-                    replace(Settings(), cadsr_base_url=server.url + "/gateway"),
-                    user_agent=product_user_agent(),
-                )
-                method = getattr(client, operation)
-                args = (10,) if operation == "search_data_elements" else ()
-                with self.assertRaises(InputValidationError) as raised:
-                    method("😀" * 1000, *args)
-                self.assertEqual(raised.exception.details["parameter"], parameter)
-                self.assertEqual(server.seen, [])
-                response = method("a + 😀", *args)
-                self.assertEqual(response, [] if not args else {"DataElements": []})
-                self.assertEqual(len(server.seen), 1)
-                params = parse_qs(urlsplit(server.seen[0][0]).query)
-                self.assertEqual(params[wire_name], ["a + 😀"])
+    def test_cadsr_question_lookup_checks_encoded_target_and_keeps_admitted_text(self):
+        server = self.serve(reply({"DataElements": []}))
+        client = CaDSRClient(
+            replace(Settings(), cadsr_base_url=server.url + "/gateway"),
+            user_agent=product_user_agent(),
+        )
+        with self.assertRaises(InputValidationError) as raised:
+            client.get_by_question_text("😀" * 1000)
+        self.assertEqual(raised.exception.details["parameter"], "questionText")
+        self.assertEqual(server.seen, [])
+        self.assertEqual(client.get_by_question_text("a + 😀"), [])
+        self.assertEqual(len(server.seen), 1)
+        params = parse_qs(urlsplit(server.seen[0][0]).query)
+        self.assertEqual(params["documentText"], ["a + 😀"])
 
     def test_validator_admits_exactly_7000_ascii_target_characters(self):
         # The authority does not consume request-target bytes; the path and query do.

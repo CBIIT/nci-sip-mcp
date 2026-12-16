@@ -119,31 +119,23 @@ describe_fields(
 )
 
 
-# The one owner of the filter keys search_data_elements takes; the matching tools add a scheme.
-class SearchFilters(TypedDict, total=False):
+class MatchFilters(TypedDict, total=False):
     context: str
     workflowStatus: str
     registrationStatus: str
     valueDomainType: str
-
-
-class MatchFilters(SearchFilters, total=False):
     classificationScheme: SchemeFilter
 
 
-_SEARCH_FILTER_TEXTS = {
-    "context": "Only data elements of this caDSR context, for example NCIP.",
-    "workflowStatus": "Only data elements with this workflow status, for example RELEASED.",
-    "registrationStatus": (
-        "Registration status as a free string, for example Standard, Superceded or Superseded; "
-        "passed unchanged as a match header. Nonempty search filters are unsupported (OP-C03)."
-    ),
-    "valueDomainType": "Only data elements with this value domain type, for example Enumerated.",
-}
-describe_fields(SearchFilters, **_SEARCH_FILTER_TEXTS)
 describe_fields(
     MatchFilters,
-    **_SEARCH_FILTER_TEXTS,
+    context="Only data elements of this caDSR context, for example NCIP.",
+    workflowStatus="Only data elements with this workflow status, for example RELEASED.",
+    registrationStatus=(
+        "Registration status as a free string, for example Standard, Superceded or Superseded; "
+        "passed unchanged as a match header."
+    ),
+    valueDomainType="Only data elements with this value domain type, for example Enumerated.",
     classificationScheme="Only data elements in this classification scheme; give both its "
     "publicId and version.",
 )

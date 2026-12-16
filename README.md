@@ -89,7 +89,7 @@ grouped by user goal, with expected answers, failure cases and links to executab
 
 ## Status
 
-The specification names 29 tools in four groups. [Functional status](docs/functional-status.md)
+The specification names 28 tools in four groups. [Functional status](docs/functional-status.md)
 explains what was tested, against which service and environment, with dated results, limitations
 and evidence. Passing fixtures do not establish current live access or successful retrieval
 for an operation whose correct result is refusal.

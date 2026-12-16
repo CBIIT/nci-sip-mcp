@@ -27,10 +27,6 @@ instead assign VM/Concept/BOTH to matchType and Restricted/Unrestricted to funct
 conflict is recorded in [the #42 requirements package](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011568485).
 There is no alternative-header fallback or matching registry-pin field.
 
-Keyword search is **requested OP-C03**, absent from the published contract. Its test envelope
-follows the crafted `crafted/OP-C03/search-no-match.json` (made in memory by `cadsr_over_cap` in
-`acceptance/src/nci_sip_acceptance/craft.py`); it is not evidence of a live
-search capability. A live type-E response stays an upstream error, with no alternate route.
 
 The listing parser is tested against the existing recorded export-folder fixture, plus
 crafted reordered columns, ambiguous links and invalid dates. It preserves the local date-time

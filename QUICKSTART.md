@@ -243,7 +243,7 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NCI_SIP_PROFILE` | `unified` | `evs`, `cadsr` or `unified`. Selects twelve EVS tools, ten caDSR tools, or all 29 tools including cross-domain and workflows. Unified also exposes four furnished prompts: the templates of `spec/prompts.yaml` with the arguments substituted, which make no content calls. Resources follow their group. CLI commands remain available in every profile |
+| `NCI_SIP_PROFILE` | `unified` | `evs`, `cadsr` or `unified`. Selects twelve EVS tools, nine caDSR tools, or all 28 tools including cross-domain and workflows. Unified also exposes four furnished prompts: the templates of `spec/prompts.yaml` with the arguments substituted, which make no content calls. Resources follow their group. CLI commands remain available in every profile |
 | `NCI_SIP_UPSTREAM_MODE` | `live` | `live` or `fixture`; selects the five base URLs below as a set and the serving label of upstream reads (next paragraph) |
 | `NCI_SIP_EVS_BASE_URL` | `https://api-evsrest.nci.nih.gov` | EVS REST endpoint (`http` or `https`) |
 | `NCI_SIP_EVS_FHIR_BASE_URL` | `https://api-evsrest.nci.nih.gov/fhir/r4` | EVS FHIR endpoint; an operator-set URL must be on the platform that issued the EVS licence key, which is sent to both REST and FHIR |
@@ -348,7 +348,7 @@ never truncated; omitted and empty lists retain their meaning.
 |---|---|---|
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | HTTP shutdown drain | 20 s | Deployment SIGTERM drain policy, not a request timeout; coordinate with the deployment termination grace period ([transport](docs/transport.md#admission-and-readiness)) |
-| `search_concepts.query`, `search_data_elements.query` | 1,000 | Search phrases, with bounded search work; reassess real queries and encoding ([field reasons](spec/tools.yaml)) |
+| `search_concepts.query` | 1,000 | Search phrases, with bounded search work; reassess real queries and encoding ([field reasons](spec/tools.yaml)) |
 | `search_concepts.property`, `propertyValue`, `subset` | 1,000 each | Single-filter input-work bound, aligned with the query allowance, not an EVS maximum; remeasure real names/values and combined encoded URLs ([field reasons](spec/tools.yaml)) |
 | `get_data_element.questionText` | 2,000 | July 2026 preferred-question-text maximum was 1,011 (CDE 6148373 v1); snapshot gaps warrant headroom; remeasure broader exports ([hashes and reason](spec/tools.yaml)) |
 | `ground_value.text`; CDE-match `entities[].name`, `userTip`, `permissibleValues[]`; `match_value_meanings.values[]` | 2,000 each | Short grounding/matching inputs, with bounded body work; reassess legitimate inputs ([field reasons](spec/tools.yaml)) |
@@ -844,7 +844,6 @@ The tools, generated from `spec/tools.yaml` by `pdm run quickstart-tools`:
 | `list_terminologies` | EVS | The terminologies available, with their current releases. |
 | `resolve_registry_release` | caDSR | The caDSR export's generation date and distribution, with published false and no registry release identifier. |
 | `get_data_element` | caDSR | One data element, at its latest version or the version given, with the sections include selects; without include, the record's own fields. questionText finds it by its preferred question text, an invalid request naming the candidates where several have it and not_found where none has; longName is capability_unavailable until the platform serves that lookup (OP-C02). Item versions compare by exact numeric value (4 equals 4.0); request spelling and the upstream version string in content and provenance are preserved. Latest means highest version regardless of workflow or registration status, including retired and draft. valueDomain preserves raw type and referenceTerminology; URI values stay unchanged. Request valueDomain alongside permissibleValues: an empty value list alone does not distinguish non-enumerated from empty enumerated domains. |
-| `search_data_elements` | caDSR | Search of data elements, filtered by context, status and value-domain type, a page at a time up to the platform's cap of 1,000 results a query, which truncation reports (upstream_cap). semantic and hybrid are capability_unavailable until the platform serves them (OP-C04). Nonempty filters are unsupported today (OP-C03); registrationStatus is a free string, including Superceded and Superseded unchanged, not a normalized closed set. |
 | `match_data_elements` | caDSR | caDSR has deprecated the CDE Match operation used for data-element matching; no replacement is available. These calls continue while caDSR serves the operation. Withdrawal is reported as upstream_unavailable. registrationStatus is a free-string match header (Standard, Superceded or Superseded), passed unchanged. Data elements matched to described entities are scored and rule-attributed, at most matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this specification's, the contract stating none. The classificationScheme filter takes both publicId and version. modelVariant and similarityThreshold, which the platform does not take, are an invalid request when given. At most 10 entities a call: the contract states no maximum, and one entity took 28.9 s (10 September 2026) against a match timeout of 45 s. Requires a caDSR credential accepted by the configured endpoint; the credential issued to this project is for caDSR staging and must be paired with the staging address and the NIH VPN. Each entity may supply at most 10 permissible values. An oversized nested list is invalid_request naming entities.permissibleValues before any upstream call, never silently truncated; omitted and empty lists retain their meaning. |
 | `match_value_meanings` | caDSR | Value meanings and concepts matched to values, each naming its exact input `value` and matching rule, with its crosswalk and with the matched item's definition where vmMatch gives one; strictness is vmMatch's matchType, terminologyScope its evsTerminologyCodes. At most 10 values a call: the contract states no maximum, and one value took 15.5 s (10 September 2026) against a match timeout of 45 s. |
 | `get_form` | caDSR | A form or case report form by public id, with its definition, type, dates, instructions and classification schemes as the platform gives them, and its modules and questions; a keyword is an invalid request saying the platform needs an identifier (Form/query takes a public or protocol id only). Item versions compare by exact numeric value (1 equals 1.0); request spelling and the upstream version string in content and provenance are preserved. |
@@ -903,7 +902,8 @@ every present malformed list remains `upstream_unavailable`, never a partial suc
 
 Search first, then read the chosen record: `search_concepts` returns concept summaries
 without definition/synonym sections; pass a hit's code to `get_concept` for those details.
-Likewise, follow `search_data_elements` with `get_data_element` for selected CDE sections.
+For data elements, use `get_data_element` with a preferred `questionText` or
+`find_data_elements_for_concept` with a known NCIt concept.
 `include` on `get_concept`, `get_concepts` and `get_data_element` selects optional sections,
 not a replacement for required fields or provenance. For CDE permissible values, also request
 `valueDomain`: an empty value list alone cannot distinguish a non-enumerated domain from an
@@ -919,7 +919,7 @@ appropriate to your task. These are argument examples, not captured results or s
 | CDE values and domain | `get_data_element` | `{"publicId":"123","include":["permissibleValues","valueDomain"]}` |
 | Form metadata only | `get_form` | `{"publicId":"123","includeModules":false}` |
 | Concept search page | `search_concepts` | `{"terminology":"ncit","release":"26.09d","query":"kinase","limit":5}` |
-| CDE search page | `search_data_elements` | `{"query":"gender","limit":5}` |
+| CDEs and permissible values linked to a concept | `find_data_elements_for_concept` | `{"conceptCode":"C17357","includePermissibleValues":true}` |
 | Code-map page | `get_code_map` | `{"limit":5}` |
 | Subset member page | `expand_value_set` | `{"terminology":"ncit","release":"26.09d","code":"C54443","count":5,"offset":0}` |
 
@@ -934,12 +934,12 @@ until the returned `total` is reached. It has no cursor. `list_relationships` ha
 size or section selector. For exact unpinned graph continuations, leave `release` omitted:
 their cursors bind the original arguments and the graph/content snapshot, not an EVS pin.
 
-caDSR list cursors (`search_data_elements`, `list_contexts`, CRDC `get_code_map`) also bind
+caDSR list cursors (`list_contexts` and CRDC `get_code_map`) also bind
 the ordered identities of the complete applied list. A reordered, lengthened, shortened
 or identity-changed list is `invalid_request`: restart that tool without `cursor`.
 Pre-fingerprint caDSR list cursors require the same one-time restart. Item text may change
 without changing identity or order; the next page serves current text with its own provenance,
-not a full-content snapshot. Context names are their identities; element/map identities are
+not a full-content snapshot. Context names are their identities; code-map identities are
 public IDs and numeric item versions. Returned version spellings stay unchanged.
 
 Paging and truncation are different: `search_concepts` has no `truncation` field, and
@@ -960,9 +960,7 @@ index lifecycle commands (`index-sample`, `index-build`, `index-rebuild`, `index
 index](#build-a-small-local-index).
 
 - `resolve-release ncit --channel monthly`; `list-terminologies`
-- `get-data-element --public-id 2200604`
-- `search-data-elements QUERY`; `--filters` accepts a JSON object, but filters remain unavailable
-  until caDSR serves the keyword route ([cadsr-search](docs/upstream/cadsr.md#cadsr-search))
+- `get-data-element --public-id 2200604`; `get-data-element --question-text 'Sex of a Person'`
 - `list-contexts`; `list-classification-schemes`; `resolve-registry-release`
 - `get-form --public-id 5406471 --no-modules`; `get-permissible-value 9192925`
 - `get-code-map --target-context GDC`

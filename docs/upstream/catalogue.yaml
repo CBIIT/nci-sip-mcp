@@ -15,7 +15,7 @@ entries:
     reproduction: Read the linked anonymous DataElement and Form responses without credentials.
     expected: Document whether Superceded and Superseded are accepted filter spellings and whether publicID and latesetVersionIndicator are intentional, aliases or planned corrections.
     impact: Normalizing spelling or assuming consistent keys can discard or misattribute upstream metadata.
-    workaround: Pass raw metadata through; registrationStatus remains a free string passed unchanged as a match header. Nonempty search filters remain unsupported under OP-C03.
+    workaround: Pass raw metadata through; registrationStatus remains a free string passed unchanged as a match header.
     acceptance: Publish exact accepted spellings and field names, including compatibility expectations; no local normalization or inferred filter support.
   - id: evs-status-metadata
     team: evs
@@ -223,25 +223,18 @@ entries:
 
   - id: cadsr-search
     team: cadsr
-    title: Serve keyword search with named filters and visible caps
+    title: Data element keyword search is outside the supported API
     platform: C-3; OP-C03
-    requirements: [search_data_elements-1, search_data_elements-2]
-    tests: ["tests/test_cadsr.py::test_a_search_s_page_is_the_limit_given", "tests/test_cadsr.py::test_a_search_the_platform_caps_reports_the_cap_and_no_total"]
-    evidence: [acceptance/fixtures/recorded/cadsr/data-element-refused.json, docs/evidence/phase-5/benchmark-live.json]
-    source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966921102
-    observation: Keyword search is requested OP-C03, not a verified served operation; the capped search answer is crafted. The live benchmark returned upstream_unavailable. Context/workflow/registration/value-domain filter parameter names are absent from that requested form.
-    reproduction: Use DataElement/search with keyword and pageSize from the request inventory; compare with public-id lookup. The capped answer crafted/OP-C03/search-over-cap.json is crafted in memory by cadsr_over_cap in acceptance/src/nci_sip_acceptance/craft.py. The recorded malformed-id response illustrates the HTTP-200 error convention, not a recording of keyword search.
-    expected: >-
-      A keyword endpoint with explicit filter names, pagination
-      or a machine-readable 1000-result truncation signal. Open question for caDSR: can
-      legitimate preferred-question-text lookup inputs exceed 2,000 Unicode characters or a
-      7,000-byte encoded URL target? The July 2026 export maximum was
-      1,011 characters (CDE 6148373 v1), but excludes retired/TEST/TRAINING records; the byte
-      ceiling is conservative server policy, not measured caDSR capacity. No legitimate-input
-      rejection has been observed; broader export and route measurements are needed.
-    impact: Keyword-based discovery and filtering cannot be relied on live; a capped list cannot be mistaken for a known total.
-    workaround: Public-id or preferred-question-text lookup; propagate search failures with capability guidance, no synthetic answer or alternate-route fallback.
-    acceptance: Positive, no-match, filtered and over-cap queries have distinct correct results; every requested filter is honored or explicitly rejected, and continuation/truncation is truthful.
+    requirements: [get_data_element-2, find_data_elements_for_concept-1]
+    tests: ["tests/test_cadsr.py::test_a_question_text_one_data_element_has_finds_it", "tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too"]
+    evidence: [docs/evidence/phase-5/benchmark-live.json, docs/upstream/collaborator-2026-12-02.md]
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/915
+    observation: On 10 December 2026 the caDSR federal lead confirmed that data element keyword search is outside the supported API. The historical live benchmark and 2 December collaborator run encountered errors on the requested OP-C03 route. The retired capped and empty keyword-search fixtures were synthetic. The recorded concept and classification filters are separate APIs.
+    reproduction: Read the historical benchmark and collaborator observation alongside the confirmation in the source issue. No new live probe is required.
+    expected: Keep keyword search documented as unavailable. The preferred-question-text route still has an open capacity question for caDSR about the 2,000 Unicode character and 7,000 encoded byte server limits in the get_data_element specification.
+    impact: Free-text keyword discovery and its requested filters are no longer exposed through MCP or CLI.
+    workaround: Use get_data_element by public ID or preferred question text, or find_data_elements_for_concept when the NCIt concept is known.
+    acceptance: The cited fixture tests cover the supported question-text and concept-linked routes. They establish no keyword, semantic or hybrid search capability.
 
   - id: cadsr-match-parameters
     team: cadsr

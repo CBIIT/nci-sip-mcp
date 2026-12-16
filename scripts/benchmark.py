@@ -44,7 +44,6 @@ CASES = (
     "get_data_element",
     "get_form",
     "match_data_elements",
-    "search_data_elements",
     "find_data_elements_for_concept",
     "ground_value",
     "expand_cohort",

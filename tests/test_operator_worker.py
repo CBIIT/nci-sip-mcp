@@ -256,7 +256,7 @@ class OperatorEnvironmentTest(unittest.TestCase):
             self.assertTrue(output.is_file())
             report = json.loads(output.read_text())
             self.assertTrue(report["complete"])
-            self.assertEqual(len(report["cases"]), 10)
+            self.assertEqual(len(report["cases"]), 9)
 
     def test_unrecorded_fixture_request_invalidates_completed_report(self):
         with TemporaryDirectory() as directory:

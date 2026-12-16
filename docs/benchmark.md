@@ -31,7 +31,7 @@ neither access approval nor producer authenticity; HTTP benchmark execution is u
 Run these sequentially. `--case TOOL` selects a case; `--repetitions 1` is an orchestration
 smoke test, not the published measurement. Each run exercises the actual MCP stdio boundary
 with the examples and NCIt pin from `acceptance/tests/calls.yaml` and the fixture manifest.
-The ten scenarios cover EVS lookup and lexical search, caDSR lookup/form/search/matching,
+The nine scenarios cover EVS lookup and lexical search, caDSR lookup, forms and matching,
 a Shared SI join, and all three workflows. Credentialed fixture scenarios apply only in
 fixture mode; live execution is refused rather than receiving synthetic credentials or answers.
 
@@ -159,10 +159,8 @@ retains the fixture PASS verdict when no live test failed. Read that table toget
 the live coverage counts: it is not proof of live content acceptance. The suite identity
 also reads **MODIFIED**, because this is not an approved furnished suite release.
 
-No live acceptance failure was invented to produce a `PASS (fixture only)` row. The known
-upstream dependencies still apply, including C-1 registry releases, C-3 keyword search and
-C-6 matching parameters/access. The [upstream requirements packages](upstream/README.md)
-records their reproduction evidence and affected cases separately; a skipped live test
+No live acceptance failure was invented to produce a `PASS (fixture only)` row. See the
+[upstream requirements packages](upstream/README.md) for gap evidence; a skipped live test
 is never recast as a passed live test. Representative benchmark results supplement the
 acceptance evidence and do not replace its assertions.
 

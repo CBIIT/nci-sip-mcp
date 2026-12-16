@@ -64,11 +64,6 @@ SUCCEEDS = {
         (("cadsr", "get_data_element", data_element()),),
         SHORT,
     ),
-    "search_data_elements": (
-        {"query": "Contract"},
-        (("cadsr", "search_data_elements", {"DataElements": [data_element()]}),),
-        SHORT,
-    ),
     "list_contexts": ({}, (("cadsr", "list_contexts", ["TEST"]),), SHORT),
     "get_form": ({"publicId": "123"}, (("cadsr", "get_form", form()),), SHORT),
     "get_code_map": ({}, (("cadsr", "get_crdc_list", [code_map()]),), SHORT),
