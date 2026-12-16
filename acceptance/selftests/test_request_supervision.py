@@ -300,7 +300,10 @@ def test_stale_refusal_preserves_post_read_receipt(tmp_path, monkeypatch):
 def test_live_observer_after_join_timeout_prevents_completed_success(tmp_path):
     owner = supervisor(tmp_path)
     release = threading.Event()
-    owner._observer = threading.Thread(target=release.wait)
+    # Keep the observer held through normal expiry, but let an unbounded join return.
+    owner._observer = threading.Thread(
+        target=release.wait, args=(4 * request_supervision.JOIN_SECONDS,)
+    )
     try:
         with (
             pytest.raises(RequestPolicyError),
