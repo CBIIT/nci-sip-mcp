@@ -162,6 +162,9 @@ Keep exactly one current wheel in `dist/`. Run
 external, test-only model and a recorded concept. CI builds the same wheel/image and runs
 the same smoke check, including default-auth refusal, explicit local serving and Docker's
 healthy status. This is packaging evidence, not production retrieval calibration.
+Docker assigns the smoke container's loopback host port; the check reads it with
+`docker port` before probing readiness, health and MCP, so no released port reservation
+can race another process.
 
 The image uses a digest-pinned Amazon Linux 2023 base, refreshes OS packages and installs
 its `python3.14` package. The builder creates a virtual environment on the same base and
