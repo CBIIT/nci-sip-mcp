@@ -153,6 +153,17 @@ docs-build = "python -m scripts.docs_site"
 portal = "python -m scripts.portal"
 github-setup = "python -m scripts.github_setup"
 
+[tool.pdm.scripts.verify]
+composite = [
+    "pytest {args}",
+    "env -u NCI_SIP_ACCEPTANCE_PREPARE {pdm} run acceptance-selftest",
+    "pre-commit run --all-files",
+    """env NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py' \
+    NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")' \
+    {pdm} run acceptance -n 4 --dist worksteal --report=fixture.json""",
+    "acceptance-expected check acceptance/fixture.json",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # The gate scripts are imported by their tests.
