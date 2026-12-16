@@ -93,16 +93,10 @@ class UpstreamTimeoutError(UpstreamUnavailableError):
 
 
 class UpstreamRejectedError(UpstreamError):
-    """The platform refused the request with a status that a retry cannot change.
+    """The platform refused the request with a status that a retry cannot change."""
 
-    empty_body is true only when the bounded error-body read succeeded with no bytes.
-    """
-
-    def __init__(
-        self, message: str, /, *, empty_body: bool = False, body_message: str = "", **details: Any
-    ) -> None:
+    def __init__(self, message: str, /, *, body_message: str = "", **details: Any) -> None:
         super().__init__(message, **details)
-        self.empty_body = empty_body
         # Full body prose stays internal; EVS may extract the caller's requested identifier
         # into the existing structured error details, never the full prose into public wording.
         self.body_message = body_message
@@ -208,18 +202,18 @@ def _open(request: Request, timeout: float) -> Any:
     return _OPENER.open(request, timeout=timeout)
 
 
-def _error_detail(exc: HTTPError) -> tuple[str, bool]:
-    """Read body text for internal classification only, and distinguish a proven empty body."""
+def _error_detail(exc: HTTPError) -> str:
+    """Read body text for internal classification only."""
 
     try:
         payload = _read_progress(exc, 4096)
     except OSError, HTTPException:
         check_deadline()
-        return "", False
+        return ""
     return _error_payload(payload)
 
 
-def _error_payload(payload: bytes) -> tuple[str, bool]:
+def _error_payload(payload: bytes) -> str:
     try:
         body = json.loads(payload.decode("utf-8"))
     except RecursionError:
@@ -227,8 +221,8 @@ def _error_payload(payload: bytes) -> tuple[str, bool]:
             "The upstream error body exceeds JSON nesting limits. Retry later."
         ) from None
     except ValueError:
-        return "", not payload
-    return (str(body.get("message") or "") if isinstance(body, dict) else ""), False
+        return ""
+    return str(body.get("message") or "") if isinstance(body, dict) else ""
 
 
 def _read_progress(response: Any, limit: int) -> bytes:
@@ -487,7 +481,7 @@ class HttpClient:
 
         try:
             _require_transport_entry(attempt)
-            detail, empty_body = _error_detail(exc)
+            detail = _error_detail(exc)
         except UpstreamUnavailableError:
             raise UpstreamUnavailableError(
                 "The upstream error body exceeds JSON nesting limits. Retry later.",
@@ -497,9 +491,7 @@ class HttpClient:
             ) from None
         finally:
             exc.close()
-        return self._status_failure(
-            exc.code, exc.headers.get("Retry-After"), path, detail, empty_body, attempt
-        )
+        return self._status_failure(exc.code, exc.headers.get("Retry-After"), path, detail, attempt)
 
     def _status_failure(
         self,
@@ -507,7 +499,6 @@ class HttpClient:
         retry_after: str | None,
         path: str,
         detail: str,
-        empty_body: bool,
         attempt: _Attempt,
     ) -> Exception:
         reason = " ".join(part for part in (f"HTTP {status}", _status_reason(status)) if part)
@@ -516,7 +507,6 @@ class HttpClient:
             return _Transient(message, status=status, retry_after=retry_after)
         return UpstreamRejectedError(
             message,
-            empty_body=empty_body,
             body_message=self._redact(detail),
             surface=self.surface,
             status=status,
@@ -530,10 +520,8 @@ class HttpClient:
         if exchange.status >= HTTPStatus.BAD_REQUEST:
             attempt.failure = "http_status"
             try:
-                detail, empty = (
-                    ("", False)
-                    if exchange.body_state == "unreadable"
-                    else _error_payload(exchange.body)
+                detail = (
+                    "" if exchange.body_state == "unreadable" else _error_payload(exchange.body)
                 )
             except UpstreamUnavailableError:
                 raise UpstreamUnavailableError(
@@ -543,7 +531,7 @@ class HttpClient:
                     attempts=attempt.number,
                 ) from None
             raise self._status_failure(
-                exchange.status, exchange.headers.get("retry-after"), path, detail, empty, attempt
+                exchange.status, exchange.headers.get("retry-after"), path, detail, attempt
             )
         return exchange.body
 

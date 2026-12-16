@@ -9,9 +9,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from mcp.shared.exceptions import MCPError
 
-from fakes import FakeResponse, FakeSSIS, captured, concept, data_element, records, terminology_row
+from fakes import FakeResponse, FakeSSIS, captured, concept, records, terminology_row
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
-from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient, normalize_concept
 from nci_sip_mcp.parameters import Terminology
@@ -230,77 +229,6 @@ class InputContractTest(ServerFixture):
             failed, current = self.call("resolve_release", terminology="ncit")
         self.assertFalse(failed)
         self.assertEqual(current["version"], "26.08d")
-
-    def test_registry_errors_name_a_current_state_lookup(self):
-        self.settings = replace(self.settings, cadsr_base_url="https://example.invalid")
-        self.context.settings = self.settings
-        self.context.cadsr = CaDSRClient(self.settings, user_agent=product_user_agent())
-        listing = {
-            "registryReleases": [
-                {"identifier": "R1", "generatedAt": "2026-07-01T22:19", "latest": True}
-            ]
-        }
-        responses = [
-            FakeResponse(json.dumps(listing).encode()),
-            FakeResponse(
-                json.dumps({"DataElement": data_element(), "registryRelease": "R2"}).encode()
-            ),
-        ]
-        with patch("nci_sip_mcp.http_client._open", side_effect=responses):
-            failed, result = self.call("get_data_element", publicId="123", registryRelease="R1")
-        self.assertTrue(failed)
-        self.assertEqual(result["error"]["code"], "release_mismatch")
-        self.assertNotIn("served", result["error"]["details"])
-        self.assertEqual(
-            result["error"]["details"],
-            {"requested": "R1", "source": "cadsr", "withheld": ["served"]},
-        )
-        self.assertIn("unavailable", result["error"]["message"])
-        self.assertIn("resolve_registry_release", result["error"]["message"])
-        self.assertIn(
-            "current registry state, not the state of the failed response",
-            result["error"]["message"],
-        )
-        responses = [
-            FakeResponse(json.dumps(listing).encode()),
-            FakeResponse(
-                json.dumps({"DataElement": data_element(), "registryRelease": "R1"}).encode()
-            ),
-        ]
-        with patch("nci_sip_mcp.http_client._open", side_effect=responses):
-            failed, result = self.call("get_data_element", publicId="123", registryRelease="R1")
-        self.assertFalse(failed)
-        self.assertEqual(result["provenance"]["release"]["identifier"], "R1")
-        response = FakeResponse(json.dumps(listing).encode())
-        with patch("nci_sip_mcp.http_client._open", return_value=response):
-            failed, current = self.call("resolve_registry_release")
-        self.assertFalse(failed)
-        self.assertEqual(current["identifier"], "R1")
-
-    def test_non_object_registry_responses_cannot_claim_a_served_field_was_withheld(self):
-        # Membership in a list or string is not presence of upstream registry metadata.
-        self.settings = replace(self.settings, cadsr_base_url="https://example.invalid")
-        self.context.settings = self.settings
-        self.context.cadsr = CaDSRClient(self.settings, user_agent=product_user_agent())
-        listing = {
-            "registryReleases": [
-                {"identifier": "R1", "generatedAt": "2026-07-01T22:19", "latest": True}
-            ]
-        }
-        for body in (["registryRelease"], "registryRelease", None, 42):
-            responses = [
-                FakeResponse(json.dumps(listing).encode()),
-                FakeResponse(json.dumps(body).encode()),
-            ]
-            with (
-                self.subTest(body=body),
-                patch("nci_sip_mcp.http_client._open", side_effect=responses),
-            ):
-                failed, result = self.call("get_data_element", publicId="123", registryRelease="R1")
-                self.assertTrue(failed)
-                self.assertEqual(result["error"]["code"], "release_mismatch")
-                self.assertEqual(result["error"]["details"], {"requested": "R1", "source": "cadsr"})
-                self.assertIn("resolve_registry_release", result["error"]["message"])
 
     def test_retry_details_preserve_verified_server_guidance(self):
         key = "synthetic:licence/key"

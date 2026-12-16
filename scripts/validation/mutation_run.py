@@ -241,7 +241,6 @@ DOMAINS = {
 }
 FIXTURE = {
     "NCI_SIP_ACCEPTANCE_MODE": "fixture",
-    "NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE": "required",
     "NCI_SIP_ACCEPTANCE_SECURITY_SERVER": "python ../scripts/permissions_fixture.py",
     "NCI_SIP_ACCEPTANCE_PREPARE": (
         'nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")'

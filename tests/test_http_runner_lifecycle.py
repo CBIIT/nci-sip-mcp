@@ -137,7 +137,6 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
                 environment={
                     "PATH": "controlled-path",
                     "HOME": "isolated-home",
-                    "NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE": "optional",
                     "NCI_SIP_DATA_DIR": "inherited-index",
                 },
             )
@@ -153,7 +152,6 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
                 "NCI_SIP_ACCEPTANCE_URL": "http://127.0.0.1:8000/mcp",
                 "NCI_SIP_ACCEPTANCE_MODE": "fixture",
                 "NCI_SIP_ACCEPTANCE_PREPARED": "1",
-                "NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE": "required",
                 "NCI_SIP_ACCEPTANCE_SECURITY_SERVER": shlex.join(
                     [sys.executable, str(runner.ROOT / "scripts/permissions_fixture.py")]
                 ),

@@ -66,21 +66,19 @@ class GroundTextAdmissionTest(ServerFixture, ServerTestCase):
                         [prefix + query.replace("😀", "%F0%9F%98%80") + suffix],
                     )
 
-    def test_pinned_cadsr_routes_admit_exact_target_and_refuse_before_pin_discovery(self):
-        pin = "fixture-1"
-        row = {"identifier": pin, "generatedAt": "2026-07-01T22:19", "latest": True}
+    def test_cadsr_routes_admit_exact_target_and_refuse_before_http(self):
         cases = (
             (
                 "get_data_element",
                 "questionText",
                 "/NCIAPI/1.0/api/DataElements/ReferenceDocument?documentText=",
-                "&documentType=Preferred+Question+Text&headerOnly=true&registryRelease=" + pin,
+                "&documentType=Preferred+Question+Text&headerOnly=true",
             ),
             (
                 "search_data_elements",
                 "query",
                 "/NCIAPI/1.0/api/DataElement/search?keyword=",
-                "&pageSize=1000&registryRelease=" + pin,
+                "&pageSize=1000",
             ),
         )
         for tool, parameter, prefix, suffix in cases:
@@ -88,20 +86,17 @@ class GroundTextAdmissionTest(ServerFixture, ServerTestCase):
             for extra in ("x", ""):
                 with self.subTest(tool=tool, extra=extra):
                     server = self.serve(
-                        reply({"registryReleases": [row]}),
-                        reply({"DataElements": [{"publicId": "123"}], "registryRelease": pin})
+                        reply({"DataElements": [{"publicId": "123"}]})
                         if tool == "get_data_element"
-                        else reply({"DataElements": [], "registryRelease": pin}),
-                        reply({"DataElement": data_element(), "registryRelease": pin}),
+                        else reply({"DataElements": []}),
+                        reply({"DataElement": data_element()}),
                     )
                     self.context.cadsr = CaDSRClient(
                         replace(self.settings, cadsr_base_url=server.url),
                         user_agent=product_user_agent(),
                     )
                     with patch("nci_sip_mcp.server.configure_logging"):
-                        failed, result = self.call(
-                            tool, **{parameter: text + extra, "registryRelease": pin}
-                        )
+                        failed, result = self.call(tool, **{parameter: text + extra})
                     self.assertEqual(failed, bool(extra), result)
                     if extra:
                         self.assertEqual(result["error"]["code"], "invalid_request")
@@ -119,11 +114,10 @@ class GroundTextAdmissionTest(ServerFixture, ServerTestCase):
                             result.get("publicId", result.get("results")),
                             "123" if tool == "get_data_element" else [],
                         )
-                        self.assertEqual(server.seen[0][0], "/NCIAPI/1.0/api/registry/releases")
                         self.assertEqual(
-                            server.seen[1][0], prefix + text.replace("😀", "%F0%9F%98%80") + suffix
+                            server.seen[0][0], prefix + text.replace("😀", "%F0%9F%98%80") + suffix
                         )
-                        self.assertEqual(len(server.seen), 3 if tool == "get_data_element" else 2)
+                        self.assertEqual(len(server.seen), 2 if tool == "get_data_element" else 1)
 
     def test_emoji_target_is_rejected_by_mcp_before_any_discovery(self):
         # Given legal code-point length but an oversized URL, no source is contacted.
@@ -190,17 +184,14 @@ class ClientTextAdmissionTest(ServerTestCase):
         )
         self.assertEqual(parse_qs(target.query)["term"], [query])
 
-    def test_cadsr_text_routes_check_encoded_target_with_registry_pin(self):
+    def test_cadsr_text_routes_check_encoded_target_and_keep_admitted_text(self):
         # Each owning route rejects excess before HTTP and preserves admitted text verbatim.
         for operation, parameter, wire_name in (
             ("get_by_question_text", "questionText", "documentText"),
             ("search_data_elements", "query", "keyword"),
         ):
             with self.subTest(operation=operation):
-                pin = "r" * 100
-                server = self.serve(
-                    Reply(body=json.dumps({"DataElements": [], "registryRelease": pin}).encode())
-                )
+                server = self.serve(reply({"DataElements": []}))
                 client = CaDSRClient(
                     replace(Settings(), cadsr_base_url=server.url + "/gateway"),
                     user_agent=product_user_agent(),
@@ -208,17 +199,14 @@ class ClientTextAdmissionTest(ServerTestCase):
                 method = getattr(client, operation)
                 args = (10,) if operation == "search_data_elements" else ()
                 with self.assertRaises(InputValidationError) as raised:
-                    method("😀" * 1000, *args, registry_release=pin)
+                    method("😀" * 1000, *args)
                 self.assertEqual(raised.exception.details["parameter"], parameter)
                 self.assertEqual(server.seen, [])
-                response = method("a + 😀", *args, registry_release=pin)
-                self.assertEqual(
-                    response, [] if not args else {"DataElements": [], "registryRelease": pin}
-                )
+                response = method("a + 😀", *args)
+                self.assertEqual(response, [] if not args else {"DataElements": []})
                 self.assertEqual(len(server.seen), 1)
                 params = parse_qs(urlsplit(server.seen[0][0]).query)
                 self.assertEqual(params[wire_name], ["a + 😀"])
-                self.assertEqual(params["registryRelease"], [pin])
 
     def test_validator_admits_exactly_7000_ascii_target_characters(self):
         # The authority does not consume request-target bytes; the path and query do.

@@ -145,7 +145,6 @@ def run_suite(
         "NCI_SIP_ACCEPTANCE_URL": f"http://127.0.0.1:{port}/mcp",
         "NCI_SIP_ACCEPTANCE_MODE": "fixture",
         "NCI_SIP_ACCEPTANCE_PREPARED": "1",
-        "NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE": "required",
         "NCI_SIP_ACCEPTANCE_SECURITY_SERVER": shlex.join(
             [sys.executable, str(ROOT / "scripts/permissions_fixture.py")]
         ),

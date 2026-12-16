@@ -77,8 +77,6 @@ OUTAGE = (
 # caDSR credentials as NCI_SIP_CADSR_CREDENTIAL holds them, user:password, sent as HTTP Basic.
 CADSR_CREDENTIAL = "acceptance:credential"
 CADSR_AUTHORIZATION = "Basic " + base64.b64encode(CADSR_CREDENTIAL.encode()).decode()
-# The registry release cadsr/with-registry-release publishes; caDSR publishes none (C-1).
-REGISTRY_RELEASE = "2026.07.02"
 # The record cap of every caDSR list query, by contract: "The maximum number of results per
 # query is 1000."
 CADSR_CAP = 1000
@@ -658,36 +656,6 @@ def error_details_served(recorded: Recorded) -> Documents:
     return documents
 
 
-def error_details_registry(recorded: Recorded) -> Documents:
-    """A registry pin's content cannot confirm an absent or uncheckable identifier."""
-    source = cadsr_with_registry_release(recorded)
-    documents = {}
-    variants = (("identifier", "2026.07.03"), ("empty", ""), ("credential", CADSR_CREDENTIAL))
-    for name, value in variants:
-        documents |= _registry_error_details(source, name, {"registryRelease": value})
-    documents |= _registry_error_details(source, "absent", {})
-    documents["scenarios/error-details/registry-credential/settings.json"] = {
-        "NCI_SIP_CADSR_CREDENTIAL": CADSR_CREDENTIAL
-    }
-    return documents
-
-
-def _registry_error_details(source: Documents, name: str, fields: dict[str, str]) -> Documents:
-    prefix = "scenarios/cadsr/with-registry-release/"
-    listing = source[f"{prefix}registry-releases.json"]
-    element = copy.deepcopy(source[f"{prefix}data-element-2200604.json"])
-    body = element["response"]["body"]
-    element["response"]["body"] = {
-        key: value for key, value in body.items() if key != "registryRelease"
-    } | fields
-    element["requirement"] = "X-3, X-15, X-21: no invented caDSR served-identifier form"
-    scenario = f"scenarios/error-details/registry-{name}"
-    return {
-        f"{scenario}/registry-releases.json": listing,
-        f"{scenario}/data-element-2200604.json": element,
-    }
-
-
 def error_details_retry_after(recorded: Recorded) -> Documents:
     """Terminal 429 responses preserve exact Retry-After text without real back-off waits."""
     headers = {
@@ -863,46 +831,6 @@ def _cadsr_json(path: str, **request: Any) -> dict[str, Any]:
 
     headers = {"Accept": "application/json"} | request.pop("headers", {})
     return {"surface": "cadsr", "method": "GET", "path": path, "headers": headers} | request
-
-
-def cadsr_with_registry_release(recorded: Recorded) -> Documents:
-    """A registry release published at the path the inventory names (OP-C08), and a data
-    element and CRDC list asked with it, the release echoed in each content answer.
-    The ordinary layer holds the API as it is: that path answers 404."""
-
-    requirement = (
-        "C-1: a published registry release, named in every answer and accepted on every "
-        "content call"
-    )
-    # generatedAt as the export folder dates the export (recorded/cadsr-ftp/cde-xml-listing.json),
-    # in the server's time, which the listing does not name.
-    releases = {
-        "registryReleases": [
-            {"identifier": REGISTRY_RELEASE, "generatedAt": "2026-07-01T22:19", "latest": True}
-        ]
-    }
-    element = recorded("recorded/cadsr/data-element-2200604.json")["response"]
-    pinned = {"publicId": ["2200604"], "registryRelease": [REGISTRY_RELEASE]}
-    crosswalk = recorded("recorded/cadsr/crdc-list.json")
-    scenario = "scenarios/cadsr/with-registry-release"
-    return {
-        f"{scenario}/crdc-list.json": crafted(
-            requirement,
-            crosswalk["request"] | {"params": {"registryRelease": [REGISTRY_RELEASE]}},
-            response=crosswalk["response"]
-            | {"body": crosswalk["response"]["body"] | {"registryRelease": REGISTRY_RELEASE}},
-        ),
-        f"{scenario}/registry-releases.json": crafted(
-            requirement,
-            _cadsr_json("/NCIAPI/1.0/api/registry/releases"),
-            response={"status": 200, "body": releases},
-        ),
-        f"{scenario}/data-element-2200604.json": crafted(
-            requirement,
-            _cadsr_json("/NCIAPI/1.0/api/DataElement", params=pinned),
-            response=element | {"body": element["body"] | {"registryRelease": REGISTRY_RELEASE}},
-        ),
-    }
 
 
 def _contexts(recorded: Recorded) -> list[str]:
@@ -1775,7 +1703,6 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     upstream_unavailable,
     upstream_rate_limited,
     error_details_served,
-    error_details_registry,
     error_details_retry_after,
     license_restricted,
     license_attributed,
@@ -1783,7 +1710,6 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     release_graph_version_missing,
     release_graph_independent,
     search_first_not_named,
-    cadsr_with_registry_release,
     cadsr_credentialed,
     cadsr_match_timeout,
     cadsr_over_cap,

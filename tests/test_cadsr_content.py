@@ -50,24 +50,6 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(self.hint, {"ttlMs": 3_600_000, "cacheScope": "public"})
         self.assertEqual([path for path, _ in server.seen], ["/NCIAPI/1.0/api/DataElement/123"])
 
-    def test_verified_pin_reaches_the_content_request_and_cache_policy(self):
-        row = {"identifier": "2026.07.02", "generatedAt": "2026-07-01T22:19", "latest": True}
-        server = self.serve(
-            reply({"registryReleases": [row]}),
-            reply({"DataElement": element(), "registryRelease": row["identifier"]}),
-        )
-        result = self.call(server, publicId="123", version="2", registryRelease=row["identifier"])
-        self.assertEqual(
-            parse_qs(urlsplit(server.seen[-1][0]).query),
-            {"version": ["2"], "registryRelease": [row["identifier"]], "publicId": ["123"]},
-        )
-        self.assertEqual(urlsplit(server.seen[-1][0]).path, "/NCIAPI/1.0/api/DataElement")
-        self.assertEqual(
-            result["provenance"]["release"],
-            {"registry": "cadsr", "identifier": row["identifier"], "date": row["generatedAt"]},
-        )
-        self.assertEqual(self.hint, {"ttlMs": 86_400_000, "cacheScope": "public"})
-
     def test_question_text_resolves_the_full_item_and_preserves_requested_version(self):
         server = self.serve(
             reply({"DataElements": [{"publicId": "123"}]}), reply({"DataElement": element()})
@@ -112,15 +94,9 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(server.seen, [])
 
     def test_search_failures_keep_their_diagnostic_and_only_the_masked_answer_gets_the_hint(self):
-        row = {"identifier": "known", "generatedAt": "2026-07-01T22:19"}
         for response, arguments, diagnostic in (
             (Reply(401), {}, "credentials"),
             (reply({"DataElements": [element()], "numRecords": 0}), {}, "malformed search count"),
-            (
-                reply({"registryReleases": [row, row]}),
-                {"registryRelease": "known"},
-                "more than once",
-            ),
         ):
             with self.subTest(diagnostic=diagnostic):
                 server = self.serve(response)
@@ -130,36 +106,6 @@ class CaDSRContentTest(CaDSRFixture):
                 self.assertNotIn("OP-C03", result["error"]["message"])
                 self.assertNotIn("get_data_element", result["error"]["message"])
                 self.assertEqual(len(server.seen), 1)
-
-    def test_question_search_and_contexts_require_the_verified_pin_echo(self):
-        row = {"identifier": "known", "generatedAt": "2026-07-01T22:19"}
-        for operation, arguments, payload in (
-            ("get_data_element", {"questionText": "Q"}, {"DataElements": [{"publicId": "123"}]}),
-            ("search_data_elements", {"query": "Q"}, {"DataElements": [element()]}),
-            ("list_contexts", {}, {"contextNames": ["TEST"]}),
-        ):
-            for echo in (
-                {},
-                {"registryRelease": "other"},
-                {"registryRelease": 42},
-                {"registryRelease": ""},
-            ):
-                with self.subTest(operation=operation, echo=echo):
-                    server = self.serve(reply({"registryReleases": [row]}), reply(payload | echo))
-                    result = self.call(server, operation, registryRelease="known", **arguments)
-                    self.assertEqual(result["error"]["code"], "release_mismatch")
-                    self.assertEqual(
-                        result["error"]["details"],
-                        {
-                            "requested": "known",
-                            "source": "cadsr",
-                        }
-                        | ({"withheld": ["served"]} if "registryRelease" in echo else {}),
-                    )
-                    self.assertIn("unavailable", result["error"]["message"])
-                    self.assertIn("resolve_registry_release", result["error"]["message"])
-                    self.assertEqual(set(result), {"error"})
-                    self.assertEqual(len(server.seen), 2)
 
     def test_capped_search_continues_without_inventing_a_count(self):
         rows = [element(str(1000 + i)) for i in range(1000)]
@@ -185,7 +131,7 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertNotIn("totalKnown", first)
 
     def test_export_registry_tool_is_uncached_and_keeps_local_time(self):
-        server = self.serve(Reply(404, body=b""), Reply(body=LISTING.encode()))
+        server = self.serve(Reply(body=LISTING.encode()))
         result = self.call(server, "resolve_registry_release")
         self.assertEqual(
             result,
@@ -369,48 +315,6 @@ class CaDSRContentTest(CaDSRFixture):
                 )
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
-    def test_unlisted_or_duplicate_pins_never_request_content(self):
-        row = {"identifier": "known", "generatedAt": "2026-01-01"}
-        for response, requested, code, details in (
-            (
-                Reply(404, body=b""),
-                "other",
-                "release_not_available",
-                {"requested": "other", "source": "cadsr"},
-            ),
-            (
-                reply({"registryReleases": [row]}),
-                "other",
-                "release_not_available",
-                {"requested": "other", "source": "cadsr"},
-            ),
-            (
-                reply({"registryReleases": [row, row]}),
-                "known",
-                "upstream_unavailable",
-                {"surface": "cadsr"},
-            ),
-        ):
-            with self.subTest(response=response, requested=requested):
-                server = self.serve(response)
-                result = self.call(server, publicId="123", registryRelease=requested)
-                self.assertEqual(result["error"]["code"], code)
-                self.assertEqual(result["error"]["details"], details)
-                self.assertEqual(
-                    [path for path, _ in server.seen], ["/NCIAPI/1.0/api/registry/releases"]
-                )
-
-    def test_a_verified_pin_missing_from_content_is_not_claimed_in_provenance(self):
-        row = {"identifier": "known", "generatedAt": "2026-01-01"}
-        for returned in (None, "different"):
-            with self.subTest(returned=returned):
-                server = self.serve(
-                    reply({"registryReleases": [row]}),
-                    reply({"DataElement": element(), "registryRelease": returned}),
-                )
-                result = self.call(server, publicId="123", registryRelease="known")
-                self.assertEqual(result["error"]["code"], "release_mismatch")
-
     def test_empty_search_has_provenance_and_only_an_upstream_count(self):
         for body, counted in (
             ({"DataElements": []}, False),
@@ -431,7 +335,7 @@ class CaDSRContentTest(CaDSRFixture):
                 result = self.call(server, "search_data_elements", query="Q")
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
-    def test_search_cursor_binds_query_limit_mode_filters_and_pin(self):
+    def test_search_cursor_binds_query_limit_mode_and_filters(self):
         server = self.serve(reply({"DataElements": [element(), element("456")]}))
         first = self.call(server, "search_data_elements", query="Q", limit=1)
         base = {"query": "Q", "limit": 1, "cursor": first["nextCursor"]}
@@ -440,7 +344,6 @@ class CaDSRContentTest(CaDSRFixture):
             {"limit": 2},
             {"mode": "semantic"},
             {"filters": {"context": "TEST"}},
-            {"registryRelease": "known"},
         ):
             with self.subTest(changed=changed):
                 result = self.call(server, "search_data_elements", **(base | changed))
@@ -471,46 +374,6 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(result["contexts"], [])
         self.assertEqual(result["provenance"]["release"], {"registry": "cadsr"})
         self.assertEqual(self.hint["ttlMs"], 3_600_000)
-
-    def test_every_request_of_pinned_question_lookup_names_the_registry(self):
-        row = {"identifier": "known", "generatedAt": "2026-01-01"}
-        server = self.serve(
-            reply({"registryReleases": [row]}),
-            reply({"DataElements": [{"publicId": "123"}], "registryRelease": "known"}),
-            reply({"DataElement": element(), "registryRelease": "known"}),
-        )
-        with self.assertLogs("nci_sip_mcp", level="INFO") as logs:
-            result = self.call(server, questionText="Q", registryRelease="known")
-        self.assertEqual(result["publicId"], "123")
-        self.assertEqual(
-            [parse_qs(urlsplit(path).query)["registryRelease"] for path, _ in server.seen[1:]],
-            [["known"], ["known"]],
-        )
-        completed = next(
-            record.structured
-            for record in logs.records
-            if record.structured["event"] == "call_completed"
-        )
-        self.assertEqual(completed["release"]["requested"], "known")
-        self.assertEqual(completed["outboundRequests"], 3)
-
-    def test_pinned_search_and_context_list_send_and_verify_the_pin(self):
-        row = {"identifier": "known", "generatedAt": "2026-01-01"}
-        for tool, args, body, key in (
-            ("search_data_elements", {"query": "Q"}, {"DataElements": []}, "results"),
-            ("list_contexts", {}, {"contextNames": []}, "contexts"),
-        ):
-            with self.subTest(tool=tool):
-                server = self.serve(
-                    reply({"registryReleases": [row]}), reply(body | {"registryRelease": "known"})
-                )
-                result = self.call(server, tool, **args, registryRelease="known")
-                self.assertEqual(result[key], [])
-                self.assertEqual(result["provenance"]["release"]["identifier"], "known")
-                self.assertEqual(
-                    parse_qs(urlsplit(server.seen[-1][0]).query)["registryRelease"], ["known"]
-                )
-                self.assertEqual(self.hint["ttlMs"], 86_400_000)
 
     def test_invalid_search_options_fail_without_a_request(self):
         for args in (
@@ -579,9 +442,6 @@ class CaDSRContentTest(CaDSRFixture):
                     self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
 
-PIN = {"identifier": "26.1", "generatedAt": "2026-07-01T22:19"}
-
-
 class CaDSRContentBoundaryTest(CaDSRFixture):
     def test_versioned_resource_retrieves_named_version_and_records_its_uri(self):
         server = self.serve(reply({"DataElement": element(version="1.5")}))
@@ -590,7 +450,7 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
         self.assertEqual(server.seen[0][0], "/NCIAPI/1.0/api/DataElement/123?version=1.50")
         self.assertEqual(result["provenance"]["sourceUri"], server.url + server.seen[0][0])
 
-    def test_invalid_arguments_precede_registry_discovery_for_every_content_tool(self):
+    def test_invalid_arguments_precede_requests_for_every_content_tool(self):
         cases = (
             ("get_data_element", {}, "publicId"),
             ("get_data_element", {"publicId": "123", "questionText": "Q"}, "publicId"),
@@ -618,51 +478,20 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
         )
         for tool, args, parameter in cases:
             with self.subTest(tool=tool, args=args):
-                server = self.serve(reply({"registryReleases": []}))
-                result = self.call(server, tool, registryRelease="unlisted", **args)
+                server = self.serve()
+                result = self.call(server, tool, **args)
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertEqual(result["error"]["details"]["parameter"], parameter)
                 self.assertEqual(server.seen, [])
 
-    def test_classification_context_is_validated_before_pin_and_capability(self):
+    def test_classification_context_is_validated_before_reporting_the_capability_gap(self):
         for value in ("", " ", 2, []):
             with self.subTest(value=value):
-                server = self.serve(reply({"registryReleases": []}))
-                result = self.call(
-                    server, "list_classification_schemes", context=value, registryRelease="unknown"
-                )
+                server = self.serve()
+                result = self.call(server, "list_classification_schemes", context=value)
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertEqual(result["error"]["details"]["parameter"], "context")
                 self.assertEqual(server.seen, [])
-
-    def test_unlisted_pin_precedes_unavailable_capability(self):
-        for tool, args in (
-            ("search_data_elements", {"query": "Q", "mode": "semantic"}),
-            ("list_classification_schemes", {"context": "TEST"}),
-        ):
-            with self.subTest(tool=tool):
-                server = self.serve(reply({"registryReleases": []}))
-                result = self.call(server, tool, registryRelease="unlisted", **args)
-                self.assertEqual(result["error"]["code"], "release_not_available")
-                self.assertEqual(len(server.seen), 1)
-
-    def test_blank_and_nontext_pins_are_invalid_without_discovery(self):
-        for pin in ("", 26, []):
-            with self.subTest(pin=pin):
-                server = self.serve(reply({"DataElement": element()}))
-                result = self.call(server, publicId="123", registryRelease=pin)
-                self.assertEqual(result["error"]["code"], "invalid_request")
-                self.assertEqual(result["error"]["details"]["parameter"], "registryRelease")
-                self.assertEqual(server.seen, [])
-
-    def test_pin_identity_is_exact_and_case_sensitive(self):
-        for listed, requested in (("26.1", "26"), ("Release", "release")):
-            with self.subTest(listed=listed):
-                server = self.serve(reply({"registryReleases": [PIN | {"identifier": listed}]}))
-                result = self.call(server, publicId="123", registryRelease=requested)
-                self.assertEqual(result["error"]["code"], "release_not_available")
-                self.assertEqual(result["error"]["details"]["requested"], requested)
-                self.assertEqual(len(server.seen), 1)
 
     def test_question_versions_are_one_candidate_and_text_is_verbatim(self):
         server = self.serve(
@@ -729,7 +558,7 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
         self.assertEqual(result["error"]["details"]["surface"], "cadsr")
 
-    def test_pinned_content_provenance_records_source_uri_and_modified_date(self):
+    def test_content_provenance_records_source_uri_and_modified_date(self):
         cases = (
             (
                 "get_data_element",
@@ -743,19 +572,14 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
         )
         for tool, args, payload, key in cases:
             with self.subTest(tool=tool):
-                server = self.serve(
-                    reply({"registryReleases": [PIN]}),
-                    reply(payload | {"registryRelease": PIN["identifier"]}),
-                )
-                result = self.call(server, tool, registryRelease=PIN["identifier"], **args)
+                server = self.serve(reply(payload))
+                result = self.call(server, tool, **args)
                 item = result if key is None else result[key][0]
                 item = item.get("dataElement", item) if key == "results" else item
                 provenance = item["provenance"]
                 self.assertEqual(provenance["source"], "cadsr_rest")
                 self.assertEqual(provenance["sourceUri"], server.url + server.seen[-1][0])
-                self.assertEqual(
-                    parse_qs(urlsplit(provenance["sourceUri"]).query)["registryRelease"], ["26.1"]
-                )
+                self.assertEqual(provenance["release"], {"registry": "cadsr"})
                 if key in (None, "results"):
                     self.assertEqual(
                         provenance["upstream"],
@@ -769,7 +593,7 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                     self.assertNotIn("provenance", result)
 
     def test_export_resource_provenance_uses_export_folder(self):
-        server = self.serve(reply({"registryReleases": []}))
+        server = self.serve()
         export = self.serve(Reply(body=LISTING.encode()))
         context = self.context(server)
         context.cadsr.export_http.base_url = export.url
@@ -785,29 +609,12 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                 {"query": "Q", "mode": "semantic"},
                 "semantic data-element search (OP-C04)",
             ),
-            ("get_form", {"publicId": "123", "registryRelease": "26.1"}, "pinned form lookup"),
         ):
             with self.subTest(tool=tool):
-                server = self.serve(reply({"registryReleases": [PIN]}))
+                server = self.serve()
                 result = self.call(server, tool, **args)
                 self.assertEqual(result["error"]["code"], "capability_unavailable")
                 self.assertEqual(result["error"]["details"]["capability"], expected)
-
-    def test_every_unpinnable_capability_refuses_a_published_pin_in_one_wording(self):
-        refusals = {}
-        for tool, args in (
-            ("get_form", {"publicId": "123"}),
-            ("match_data_elements", {"entities": [{"name": "Q"}]}),
-            ("match_value_meanings", {"values": ["Q"]}),
-            ("ground_value", {"conceptCode": "C1"}),
-        ):
-            server = self.serve(reply({"registryReleases": [PIN]}))
-            error = self.call(server, tool, registryRelease="26.1", **args)["error"]
-            self.assertEqual(error["code"], "capability_unavailable")
-            refusals[tool] = error["message"].replace(error["details"]["capability"], "<it>")
-        self.assertEqual(len(set(refusals.values())), 1, refusals)
-        self.assertIn("C-1", refusals["get_form"])
-        self.assertIn("Omit registryRelease", refusals["get_form"])
 
     def test_search_page_size_caps_at_one_hundred(self):
         rows = [element(str(i + 1)) for i in range(102)]
@@ -859,18 +666,12 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                 )
                 self.assertEqual(result["truncation"], expected)
 
-    def test_context_page_limit_is_one_thousand_and_cursor_binds_pin_and_limit(self):
+    def test_context_page_limit_is_one_thousand_and_cursor_binds_limit(self):
         server = self.serve(reply({"contextNames": [str(i) for i in range(1001)]}))
         result = self.call(server, "list_contexts", limit=1001)
         self.assertEqual(len(result["contexts"]), 1000)
-        for change in ({"limit": 999}, {"registryRelease": "26.1"}):
-            with self.subTest(change=change):
-                changed = self.call(
-                    server,
-                    "list_contexts",
-                    **({"limit": 1000, "cursor": result["nextCursor"]} | change),
-                )
-                self.assertEqual(changed["error"]["code"], "invalid_request")
+        changed = self.call(server, "list_contexts", limit=999, cursor=result["nextCursor"])
+        self.assertEqual(changed["error"]["code"], "invalid_request")
         self.assertEqual(len(server.seen), 1)
 
     def test_classification_cursor_binds_context_and_clamped_limit(self):
