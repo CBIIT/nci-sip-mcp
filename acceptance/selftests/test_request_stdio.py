@@ -478,14 +478,14 @@ def test_rpc_timeout_retains_actual_caller_until_outside_cleanup(
             before_cleanup["callerAlive"] = _has_live_callers(calls)
             before_cleanup["observationComplete"] = owner.snapshot()["observationComplete"]
             if held_after_portal_exit:
-                expire_after_portal_exit(cleanup, resource, calls[0].thread)
+                expire_after_portal_exit(cleanup, resource, calls, held_schedule)
         assert timeout is not None, failure_leaves(outward.value)
         assert before_cleanup == {
             "deadline": (True, "deadline"),
             "callerAlive": True,
             "observationComplete": False,
         }
-        assert timeout.value in failure_leaves(outward.value)
+        assert_rpc_outward(outward.value, timeout.value, held_after_portal_exit)
         assert owner.pending_owners == ((resource.name,) if held_after_portal_exit else ())
         assert owner.snapshot()["observationComplete"] is (not held_after_portal_exit)
         assert owner.snapshot()["state"] == "failed"
@@ -507,6 +507,14 @@ def test_rpc_timeout_retains_actual_caller_until_outside_cleanup(
             anyio.run(_reap_for_test, resource)
 
 
+def assert_rpc_outward(error, timeout, held_after_portal_exit):
+    leaves = failure_leaves(error)
+    assert timeout in leaves
+    cleanup = [leaf for leaf in leaves if leaf is not timeout]
+    assert all(type(leaf) is RequestPolicyError for leaf in cleanup), cleanup
+    assert [leaf.reason for leaf in cleanup] == (["accounting"] if held_after_portal_exit else [])
+
+
 def expire_rpc_result_after_start(monkeypatch, entered):
     actual_start = request_stdio._PortalCall.start
 
@@ -523,7 +531,8 @@ def expire_rpc_result_after_start(monkeypatch, entered):
     monkeypatch.setattr(request_stdio._PortalCall, "start", start)
 
 
-def expire_after_portal_exit(monkeypatch, resource, caller):
+def expire_after_portal_exit(monkeypatch, resource, calls, operation):
+    caller = next(call.thread for call in calls if call.operation is operation)
     deadline = resource.controller.cleanup_deadline()
 
     def clock():
