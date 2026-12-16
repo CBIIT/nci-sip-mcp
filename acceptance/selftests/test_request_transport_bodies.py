@@ -35,6 +35,7 @@ from nci_sip_mcp.request_policy import using_request_policy
 JSON_BYTES = 12
 # The core's reviewed error-prefix contract is independent of the client success limit.
 ERROR_PREFIX_BYTES = 4096
+UNREPRESENTABLE_LENGTH = b"Content-Length: " + b"9" * 5000 + b"\r\n"
 
 
 def owned_client(receiver, owner, *, limit=64, attempts=1):
@@ -84,7 +85,7 @@ def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, second
             b'c\r\n{"ok": true}\r\n0\r\n\r\n',
             0,
         ),
-        (b"Content-Length: " + b"9" * 5000 + b"\r\n", b'{"ok": true}', 0),
+        (UNREPRESENTABLE_LENGTH, b'{"ok": true}', 0),
     ],
     ids=[
         "truncated-valid-json",
@@ -96,16 +97,23 @@ def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, second
         "unrepresentable-declared-length",
     ],
 )
+@pytest.mark.usefixtures("integer_conversion_limit")
 def test_invalid_framing_cannot_return_success(tmp_path, fields, body, known):
-    with WireReceiver([b"HTTP/1.1 200 OK\r\n" + fields + b"\r\n" + body]) as receiver:
+    unrepresentable = fields == UNREPRESENTABLE_LENGTH
+    reply = b"HTTP/1.1 200 OK\r\n" + fields + b"\r\n" + body
+    # Keep good JSON available on a second contact so a retry cannot masquerade as refusal.
+    recovery = b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{"ok": true}'
+    with WireReceiver([reply, recovery]) as receiver:
         owner = owned_run(tmp_path, receiver)
         with pytest.raises(UpstreamError) as caught, owner:
-            owned_client(receiver, owner).get_json("/owned")
-        if fields.startswith(b"Transfer-Encoding:"):
+            owned_client(receiver, owner, attempts=3 if unrepresentable else 1).get_json("/owned")
+        if unrepresentable or fields.startswith(b"Transfer-Encoding:"):
             assert type(caught.value) is RequestPolicyError
             assert caught.value.reason == "transport"
             assert caught.value.details == {}
         snapshot = owner.run.snapshot()
+        if unrepresentable:
+            assert (snapshot.failure, snapshot.attempts) == ("transport", 1)
         assert receiver.contacts == 1
         assert snapshot.transport_entries == 1
         assert snapshot.consumed_body_bytes == known

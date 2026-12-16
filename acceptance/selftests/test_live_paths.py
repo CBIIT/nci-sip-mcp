@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 import pytest
+from http_receiver import PRODUCT_USER_AGENT, WireReceiver
 
 from conftest import FIXTURES, furnished_child
 from nci_sip_acceptance import denied_surfaces, environments, live_launcher
@@ -296,6 +297,38 @@ def callable_launcher(monkeypatch):
     monkeypatch.setattr(sys, "prefix", str(root / ".venv"))
     monkeypatch.setattr(http_client, "_OPENER", http_client._OPENER)
     return live_launcher.main
+
+
+@pytest.mark.usefixtures("integer_conversion_limit")
+def test_legacy_launcher_preserves_the_upstream_framing_error(monkeypatch, callable_launcher):
+    monkeypatch.delenv(environments.NATIVE_HANDOFF, raising=False)
+    monkeypatch.setattr(sys, "argv", ["launcher", "serve"])
+    valid = b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{"ok": true}'
+    malformed = b"HTTP/1.1 200 OK\r\nContent-Length: " + b"9" * 5000 + b'\r\n\r\n{"ok": true}'
+    with WireReceiver((valid, malformed)) as receiver:
+
+        def dispatched():
+            client = http_client.HttpClient(
+                receiver.origin,
+                label="owned",
+                user_agent=PRODUCT_USER_AGENT,
+                timeout_seconds=5,
+                max_attempts=1,
+                retry_backoff_seconds=0,
+                max_response_bytes=64,
+                size_bound="owned",
+            )
+            assert client.get_json("/valid") == {"ok": True}
+            with pytest.raises(http_client.UpstreamUnavailableError, match="invalid HTTP response"):
+                client.get_json("/invalid")
+            return 0
+
+        monkeypatch.setattr(cli, "main", dispatched)
+        assert callable_launcher() == 0
+        assert (receiver.contacts, [request[1] for request in receiver.requests]) == (
+            2,
+            ["/valid", "/invalid"],
+        )
 
 
 @pytest.mark.parametrize(

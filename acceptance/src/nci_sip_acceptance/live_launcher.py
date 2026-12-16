@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from urllib.request import OpenerDirector, ProxyHandler, build_opener
+from urllib.request import OpenerDirector, ProxyHandler
 
 import nci_sip_acceptance
 from nci_sip_acceptance.request_native import native_policy
@@ -28,7 +28,7 @@ def _run() -> int:
     if not isinstance(http_client._OPENER, OpenerDirector):
         raise ValueError("controlled live transport integration is unavailable")
     # This private adapter is guarded by the real-child regression, including redirects.
-    http_client._OPENER = build_opener(ProxyHandler({}), http_client._RefuseRedirects())
+    http_client._OPENER = http_client.build_upstream_opener(proxy=ProxyHandler({}))
     arguments = sys.argv[1:]
     if arguments == ["serve"]:
         arguments = ["serve", "--transport", "stdio"]
