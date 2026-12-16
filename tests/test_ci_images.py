@@ -57,7 +57,9 @@ class ImageWorkflowTest(unittest.TestCase):
 
     def test_scanner_consumers_keep_exact_commands_and_read_one_full_image_pin(self):
         pin = (ROOT / "container/trivy-image.txt").read_text()
-        self.assertIsNotNone(re.fullmatch(r"docker\.io/aquasec/trivy@sha256:[a-f0-9]{64}\n", pin))
+        self.assertIsNotNone(
+            re.fullmatch(r"ghcr\.io/aquasecurity/trivy@sha256:[a-f0-9]{64}\n", pin)
+        )
         action = yaml.safe_load((ROOT / ".github/actions/image/action.yml").read_text())
         scan = [
             step
