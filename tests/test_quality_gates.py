@@ -386,6 +386,16 @@ class TestQualityGateTest(GateTestCase):
                 ),
                 6,
             ),
+            "an unpacked target leaves the prior port stale": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "with nullcontext((listener.getsockname()[1], listener)) "
+                    "as (other_port, owner):\n"
+                    "    probe(port)\n"
+                ),
+                7,
+            ),
             "a new socket does not refresh the old port": (
                 (
                     "with socket.socket() as sock:\n"
