@@ -348,6 +348,51 @@ class TestQualityGateTest(GateTestCase):
                 ),
                 None,
             ),
+            "consecutive owners reuse both names": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    probe(port)\n"
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    probe(port)\n"
+                ),
+                None,
+            ),
+            "a new socket does not refresh the old port": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "with socket.socket() as sock:\n"
+                    "    probe(port)\n"
+                ),
+                7,
+            ),
+            "return a boolean computed while owned": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    return port > 0\n"
+                ),
+                None,
+            ),
+            "return an endpoint string inside with": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    return f'127.0.0.1:{port}'\n"
+                ),
+                6,
+            ),
+            "probe after close inside with": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    sock.close()\n"
+                    "    probe(port)\n"
+                ),
+                7,
+            ),
             "borrowed listener": ("return listener.getsockname()[1]\n", None),
             "check a recorded port after teardown": (
                 (
