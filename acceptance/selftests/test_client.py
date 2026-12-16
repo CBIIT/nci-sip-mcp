@@ -196,10 +196,11 @@ def test_a_session_lists_and_gets_prompts_and_lists_and_reads_resources(
 
     monkeypatch.setattr(client, "Client", sdk_client)
     command = [sys.executable, str(COMPLIANT_SERVER)]
+    timeout_options = {} if requested_timeout is None else {"timeout": requested_timeout}
     with FixtureServer(FixtureSet({}, {})) as upstream:
         environment = server_environment("fixture", tmp_path, upstream.url)
         environment |= {"COMPLIANT_SERVER_PROFILE": "unified"}
-        with open_session(command, environment, timeout=requested_timeout) as session:
+        with open_session(command, environment, **timeout_options) as session:
             prompts = session.list_prompts().prompts
             got = session.get_prompt("crdc_model_alignment", {"field": "f", "commons": "GDC"})
             resources = session.list_resources().resources
