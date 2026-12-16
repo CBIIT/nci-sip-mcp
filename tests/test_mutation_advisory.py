@@ -691,6 +691,56 @@ class AdvisoryCommandTest(unittest.TestCase):
                     },
                 )
 
+    def test_test_only_diff_checks_functions_executed_by_changed_tests_in_each_domain(self):
+        cases = (
+            ("unit", "", "tests", "core_demo"),
+            ("selftest", "acceptance/", "selftests", "acceptance_demo"),
+        )
+        self.add_changed_test_fixtures(cases, "assert not value()")
+        base = self.commit()
+        self.add_changed_test_fixtures(cases, "assert value() is False")
+        head = self.commit()
+        for domain, _, suite, module in cases:
+            with self.subTest(domain=domain):
+                evidence = self.root / domain
+                result = self.advisory(domain, base, head, evidence)
+                self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual(report["targets"], {f"src/{module}.py": ["value"]})
+                self.assertEqual(report["tests"], [f"{suite}/test_demo.py::test_value"])
+                self.assertEqual(report["status"], "COMPLETE", report)
+                self.assertEqual(report["stock_counts"], {"killed": 1})
+
+    def test_failing_changed_test_has_no_mutant_verdict(self):
+        cases = (("unit", "", "tests", "core_demo"),)
+        self.add_changed_test_fixtures(cases, "assert value() is False")
+        base = self.commit()
+        self.add_changed_test_fixtures(cases, "assert value() is True")
+        head = self.commit()
+        evidence = self.root / "advisory"
+
+        result = self.advisory("unit", base, head, evidence)
+
+        self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "BASELINE_FAILED")
+        self.assertEqual(report["tests"], ["tests/test_demo.py::test_value"])
+        self.assertEqual(report["targets"], {})
+        self.assertFalse((evidence / "results.txt").exists())
+
+    def add_changed_test_fixtures(self, cases, assertion):
+        for _, package, suite, module in cases:
+            self.write(
+                f"{package}src/{module}.py",
+                "def value():\n    return False\n\ndef other():\n    return True\n",
+            )
+            self.write(
+                f"{package}{suite}/test_demo.py",
+                f"from {module} import other, value\n\n"
+                f"def test_value():\n    {assertion}\n\n"
+                "def test_other():\n    assert other() is True\n",
+            )
+
     def test_unit_advisory_deselects_only_the_typing_ratchet_and_reports_collection(self):
         # A replay can prepend the snapshot's validation directory before PYTHONPATH.
         self.write(
