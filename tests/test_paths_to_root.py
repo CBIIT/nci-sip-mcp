@@ -80,29 +80,27 @@ class PathsToRootTest(ServerFixture):
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
         self.assertEqual(opened.call_count, 1)
 
-    def test_malformed_paths_never_become_partial_success(self):
-        for paths in (
-            {},
-            [None],
-            [[]],
-            [[self.root]],
-            [[self.seed, self.seed]],
-            [[self.seed, {"code": 3}]],
-        ):
-            with self.subTest(paths=paths):
+    def test_invalid_paths_never_become_partial_success(self):
+        cases = (
+            ("not a list", {}, "upstream_unavailable"),
+            ("null path", [None], "upstream_unavailable"),
+            ("empty path", [[]], "upstream_unavailable"),
+            ("wrong start", [[self.root]], "upstream_unavailable"),
+            ("repeated seed", [[self.seed, self.seed]], "upstream_unavailable"),
+            ("nontext code", [[self.seed, {"code": 3}]], "upstream_unavailable"),
+            ("wrong release", [[self.seed, self.root | {"version": "other"}]], "release_mismatch"),
+            (
+                "foreign terminology",
+                [[self.seed, self.root | {"terminology": "other"}]],
+                "upstream_unavailable",
+            ),
+            ("null active", [[self.seed, self.root | {"active": None}]], "upstream_unavailable"),
+        )
+        for case, paths, expected in cases:
+            with self.subTest(case=case):
                 result, _ = self.paths_result(paths)
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertNotIn("paths", result)
-
-    def test_every_path_concept_must_belong_to_the_requested_release_and_terminology(self):
-        for changed, expected in (
-            ({"version": "other"}, "release_mismatch"),
-            ({"terminology": "other"}, "upstream_unavailable"),
-            ({"active": None}, "upstream_unavailable"),
-        ):
-            with self.subTest(changed=changed):
-                result, _ = self.paths_result([[self.seed, self.root | changed]])
                 self.assertEqual(result["error"]["code"], expected)
+                self.assertNotIn("paths", result)
 
     def test_unknown_seed_is_not_found_and_no_paths_request_is_made(self):
         with patch(
