@@ -126,13 +126,15 @@ class SubsetsMappingsTest(ServerFixture):
                 result, _ = self.reply("mappings", targetTerminology="does not match")
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("mappings", result)
-        for field in ("relatedCode", "relatedName"):
-            with self.subTest(field=field):
+        self.raw["maps"] = [self.mapping]
+        for field in ("relatedCode", "relatedName", "type"):
+            with self.subTest(kind="subsets", field=field):
                 self.raw["associations"] = [
                     {key: value for key, value in self.subset.items() if key != field}
                 ]
                 result, _ = self.reply("subsets")
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertNotIn("subsets", result)
 
     def test_bad_list_or_member_is_an_error_not_empty_or_partial(self):
         for kind, section in (("subsets", "associations"), ("mappings", "maps")):
@@ -221,12 +223,6 @@ class SubsetsMappingsTest(ServerFixture):
             result, _ = self.reply("mappings", targetTerminology="Other Target")
         self.assertEqual(len(result["mappings"]), 1)
         self.assertEqual(records(stream)[0]["parameters"]["targetTerminology"], "Other Target")
-
-    def test_association_without_type_cannot_disappear_as_a_non_subset(self):
-        self.raw["associations"] = [{"relatedCode": "C2", "relatedName": "Second"}]
-        result, _ = self.reply("subsets")
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("subsets", result)
 
     def test_upstream_errors_are_never_empty_results(self):
         for kind in ("subsets", "mappings"):
