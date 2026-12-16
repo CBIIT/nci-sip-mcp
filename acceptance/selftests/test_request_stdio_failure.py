@@ -18,7 +18,7 @@ from test_request_supervision import authorization, failure_leaves
 
 from nci_sip_acceptance import request_children
 from nci_sip_acceptance.client import open_session
-from nci_sip_acceptance.request_stdio import StderrTransfer, StdioOwner
+from nci_sip_acceptance.request_stdio import EXIT_SECONDS, StderrTransfer, StdioOwner
 from nci_sip_acceptance.request_supervision import SupervisedRun
 from nci_sip_mcp.errors import RequestPolicyError
 
@@ -408,6 +408,7 @@ def cleanup_case(tmp_path, monkeypatch, fault):
     initiating, cleanup = LookupError("owned initiating event"), LookupError("owned cleanup event")
     opened, closed, admission = anyio.open_process, resource._close, owner._close_admission
     attempted = set()
+    exit_waits = []
 
     async def open_process(*args, **options):
         process = await opened(*args, **options)
@@ -426,7 +427,7 @@ def cleanup_case(tmp_path, monkeypatch, fault):
             monkeypatch.setattr(process, "wait", failed_wait)
         if fault == "signal":
             monkeypatch.setattr(process, "terminate", failed_signal)
-            expire_signal_waits(monkeypatch, process, wait)
+            expire_signal_waits(monkeypatch, process, wait, exit_waits)
         return process
 
     async def fail_after_spawn(_portal):
@@ -448,7 +449,7 @@ def cleanup_case(tmp_path, monkeypatch, fault):
     monkeypatch.setattr(resource, "_close", close)
     monkeypatch.setattr(owner, "_close_admission", close_admission)
     try:
-        yield owner, resource, initiating, cleanup
+        yield owner, resource, initiating, cleanup, exit_waits
     finally:
         resource._stop.set()
         _stop_child_for_test(resource)
@@ -457,11 +458,12 @@ def cleanup_case(tmp_path, monkeypatch, fault):
         anyio.run(_reap_for_test, resource)
 
 
-def expire_signal_waits(monkeypatch, process, wait):
+def expire_signal_waits(monkeypatch, process, wait, exit_waits):
     kill = process.kill
 
     async def pending():
-        assert process.returncode is None, "The child must outlive the failed signal"
+        remaining = anyio.current_effective_deadline() - anyio.current_time()
+        exit_waits.append((remaining, process.returncode))
         raise TimeoutError
 
     def send_kill():
@@ -474,7 +476,7 @@ def expire_signal_waits(monkeypatch, process, wait):
 
 @pytest.mark.parametrize("fault", ["close", "wait", "signal", "admission"])
 def test_cleanup_operation_failures_preserve_their_actual_result(cleanup_case, fault):
-    owner, resource, initiating, cleanup = cleanup_case
+    owner, resource, initiating, cleanup, exit_waits = cleanup_case
     with pytest.raises(BaseExceptionGroup) as outward, owner:
         owner.register_completion(resource, participant="stdio")
         resource.thread.start()
@@ -497,6 +499,8 @@ def test_cleanup_operation_failures_preserve_their_actual_result(cleanup_case, f
     assert leaves[0] is initiating
     if fault == "signal":
         assert leaves[1].reason == "accounting"
+        assert [code for _, code in exit_waits] == [None, None]
+        assert all(0 < remaining <= EXIT_SECONDS for remaining, _ in exit_waits)
     else:
         assert leaves[1] is cleanup
 

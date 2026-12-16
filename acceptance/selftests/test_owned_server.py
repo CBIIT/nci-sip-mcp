@@ -15,7 +15,7 @@ import pytest
 from owned_http import SERVES_HEALTH, WAITS_FOR_SIGNAL
 from pdm_launch import pdm_run
 
-from nci_sip_acceptance.client import OwnedServer, server_environment
+from nci_sip_acceptance.client import STOP_SECONDS, OwnedServer, server_environment
 
 # The fixture upstream is never contacted: the tests only start and stop the server.
 UPSTREAM = "http://127.0.0.1:9"
@@ -171,13 +171,11 @@ def test_stop_kills_a_server_that_ignores_termination(tmp_path, monkeypatch):
         "signal.signal = lambda *_arguments: None\n"
     )
     wait = subprocess.Popen.wait
-    term_expired = False
+    term_waits = []
 
     def expire_term_grace(process, timeout=None):
-        nonlocal term_expired
-        if process.pid == pid and not term_expired:
-            assert process.poll() is None, "The owned child must resist TERM"
-            term_expired = True
+        if process.pid == pid and not term_waits:
+            term_waits.append((timeout, process.poll()))
             raise subprocess.TimeoutExpired(process.args, timeout)
         return wait(process, timeout=timeout)
 
@@ -193,7 +191,7 @@ def test_stop_kills_a_server_that_ignores_termination(tmp_path, monkeypatch):
         with monkeypatch.context() as grace:
             grace.setattr(subprocess.Popen, "wait", expire_term_grace)
             server.stop()
-    assert term_expired
+    assert term_waits == [(STOP_SECONDS, None)]
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 
