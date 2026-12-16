@@ -304,15 +304,17 @@ class SelectionMetadataTest(unittest.TestCase):
 
 
 class ServedReleaseIdentityTest(unittest.TestCase):
-    def test_another_terminology_with_the_same_version_is_not_the_requested_release(self):
-        row = terminology_row() | {"terminology": "other"}
-        with self.assertRaises(PlatformError) as raised:
-            served_evs_release([row], "ncit", "26.06e", "monthly")
-        self.assertEqual(raised.exception.code, "release_not_available")
-
-    def test_explicit_release_refuses_a_pin_for_another_terminology(self):
-        row = terminology_row() | {"terminologyVersion": "go_26.06e"}
-        with self.assertRaises(PlatformError) as raised:
-            served_evs_release([row], "ncit", "26.06e", "monthly")
-        self.assertEqual(raised.exception.code, "release_not_available")
-        self.assertEqual(raised.exception.details, {"requested": "ncit", "source": "evs"})
+    def test_explicit_release_refuses_foreign_identity(self):
+        cases = (
+            ({"terminology": "other"}, "26.06e"),
+            ({"terminologyVersion": "go_26.06e"}, "ncit"),
+        )
+        for change, requested in cases:
+            with self.subTest(change=change):
+                row = terminology_row() | change
+                with self.assertRaises(PlatformError) as raised:
+                    served_evs_release([row], "ncit", "26.06e", "monthly")
+                self.assertEqual(raised.exception.code, "release_not_available")
+                self.assertEqual(
+                    raised.exception.details, {"requested": requested, "source": "evs"}
+                )
