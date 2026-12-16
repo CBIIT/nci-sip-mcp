@@ -888,38 +888,55 @@ class TraversalTest(unittest.TestCase):
         )
 
     def test_descendant_edge_and_first_arrival_cite_the_level_limited_read(self):
-        client = complete_graph(star())
+        client = complete_graph(
+            FakeEVS(
+                [concept("C1"), concept("C2")],
+                descendants={
+                    "C1": [descendant("C11", 1), descendant("C21", 2)],
+                    "C2": [descendant("C11", 1), descendant("C22", 2)],
+                },
+            )
+        )
         read = client.get_descendants
-        timestamp = "2026-10-01T00:00:00Z"
+        tick = 0
 
         def receive(code, max_level, release):
-            nonlocal timestamp
+            nonlocal tick
             result = read(code, max_level, release)
-            timestamp = "2026-10-01T00:00:01Z"
+            tick += 1
             return result
 
         with (
             patch.object(client, "get_descendants", side_effect=receive),
             patch("nci_sip_mcp.models.datetime") as clock,
         ):
-            clock.now.side_effect = lambda _: datetime.fromisoformat(timestamp)
-            result = walk(client, max_depth=2, edge_types=["descendant"])
+            clock.now.side_effect = lambda _: datetime.fromisoformat(f"2026-10-01T00:00:{tick:02}Z")
+            result = walk(client, start_codes=["C1", "C2"], max_depth=2, edge_types=["descendant"])
 
-        uri = "https://evs.test/api/v1/concept/ncit_26.06e/C1/descendants?maxLevel=2"
-        origin = (uri, "2026-10-01T00:00:01Z")
+        base = "https://evs.test/api/v1/concept/ncit_26.06e"
+        first = (f"{base}/C1/descendants?maxLevel=2", "2026-10-01T00:00:01Z")
+        second = (f"{base}/C2/descendants?maxLevel=2", "2026-10-01T00:00:02Z")
         self.assertEqual(
             {
-                edge.target_code: (edge.provenance.source_uri, edge.provenance.retrieved_at)
+                (edge.source_code, edge.target_code): (
+                    edge.provenance.source_uri,
+                    edge.provenance.retrieved_at,
+                )
                 for edge in result.edges
             },
-            {"C11": origin, "C21": origin},
+            {
+                ("C1", "C11"): first,
+                ("C1", "C21"): first,
+                ("C2", "C11"): second,
+                ("C2", "C22"): second,
+            },
         )
         self.assertEqual(
             {
                 node.code: (node.provenance.source_uri, node.provenance.retrieved_at)
-                for node in result.nodes[1:]
+                for node in result.nodes[2:]
             },
-            {"C11": origin, "C21": origin},
+            {"C11": first, "C21": first, "C22": second},
         )
 
     def test_outward_walks_fetch_fifty_concepts_per_request(self):
