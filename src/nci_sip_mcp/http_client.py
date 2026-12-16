@@ -35,7 +35,15 @@ from http.client import HTTPException, HTTPResponse, IncompleteRead
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import HTTPErrorProcessor, HTTPHandler, HTTPSHandler, Request, build_opener
+from urllib.request import (
+    HTTPErrorProcessor,
+    HTTPHandler,
+    HTTPSHandler,
+    OpenerDirector,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 from .audit import emit, hashed, requested
 from .bounds import (
@@ -208,7 +216,15 @@ class _FramedHTTPSHandler(HTTPSHandler):
         return self.do_open(FramedHTTPSConnection, req, context=self._context)
 
 
-_OPENER = build_opener(_RefuseRedirects, _FramedHTTPHandler, _FramedHTTPSHandler)
+def build_upstream_opener(*, proxy: ProxyHandler | None = None) -> OpenerDirector:
+    """Keep urllib's ambient proxy selection unless the caller supplies a handler."""
+    handlers = (_RefuseRedirects, _FramedHTTPHandler, _FramedHTTPSHandler)
+    if proxy is None:
+        return build_opener(*handlers)
+    return build_opener(proxy, *handlers)
+
+
+_OPENER = build_upstream_opener()
 
 
 def _open(request: Request, timeout: float) -> Any:
