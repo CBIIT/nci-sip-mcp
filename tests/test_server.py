@@ -285,6 +285,8 @@ class ServerFixture(unittest.TestCase):
 
 class UpstreamFramingTest(ServerFixture, ServerTestCase):
     def test_unrepresentable_upstream_length_returns_a_structured_mcp_error(self):
+        self.addCleanup(sys.set_int_max_str_digits, sys.get_int_max_str_digits())
+        sys.set_int_max_str_digits(1000)
         row = terminology_row()
         body = json.dumps([row]).encode()
         malformed = b"HTTP/1.1 200 OK\r\nContent-Length: " + b"9" * 5000 + b"\r\n\r\n" + body

@@ -404,6 +404,7 @@ def test_tls_verification_precedes_credential_http(
         assert credential not in caplog.text
 
 
+@pytest.mark.usefixtures("integer_conversion_limit")
 def test_default_https_maps_an_unrepresentable_response_length_after_verified_tls(
     tmp_path, monkeypatch
 ):
