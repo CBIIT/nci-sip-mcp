@@ -124,9 +124,9 @@ questions; successful local handling does not fill them.
 
 **9 December 2026 — property-filtered search use cases ([#852](https://github.com/CBIIT/nci-sip-mcp/issues/852)).**
 The collaborator's gap table is outdated for the three search steps below. All three are
-**supported by the MCP; awaiting use-case evidence**. In lexical and typeahead modes,
-NCIt `search_concepts` accepts an exact `property` and `propertyValue` pair, with optional
-`query` and `subset` filters ([filter contract](../QUICKSTART.md#filter-evs-searches)). The
+**supported by the MCP**, with live use-case evidence recorded on 16 December. In lexical and
+typeahead modes, NCIt `search_concepts` accepts an exact `property` and `propertyValue` pair,
+with optional `query` and `subset` filters ([filter contract](../QUICKSTART.md#filter-evs-searches)). The
 [Project Advisor observations](https://github.com/CBIIT/nci-sip-mcp/issues/852#issuecomment-7754283750)
 are dated direct EVS responses, not MCP results.
 
@@ -136,8 +136,12 @@ are dated direct EVS responses, not MCP results.
 | EVS-06 — UNII and subset drug search | `property: FDA_UNII_Code`, `propertyValue: 3C06JJ0Z2O`, `subset: C63923` or `C128784` | Returned only `C116377` with either subset and without a subset. |
 | EVS-09 — semantic-type filter | `query: lung`, `property: Semantic_Type`, `propertyValue: Neoplastic Process` | Reported 704 matches. |
 
-For each follow-up, replace the use-case gap step with a real MCP `search_concepts` call
-against the selected NCIt release. The EVS-06 call must include both UNII and a subset.
+**16 December 2026 UTC — [live MCP results](https://github.com/CBIIT/nci-sip-mcp/issues/852#issuecomment-7759591864).**
+Five serial `search_concepts` calls in one MCP session used the implicit monthly NCIt pin
+`26.11e`. EVS-03 returned `C2852`. EVS-06 returned only `C116377` with subset `C63923`
+(the use-case call), without a subset, and with subset `C128784` (the history controls).
+EVS-09 returned `totalKnown: 704`; only the first page was requested. The evidence records
+the arguments, returned codes, provenance URLs and correlation IDs for all five calls.
 
 ### caDSR metadata, matching and registry state
 
