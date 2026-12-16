@@ -11,7 +11,6 @@ import errno
 import json
 import os
 import runpy
-import shlex
 import socket
 import subprocess
 import sys
@@ -681,12 +680,10 @@ def test_a_state_hook_that_fails_fails_the_test_with_what_it_said_less_the_crede
 
 
 def test_a_state_hook_that_does_not_return_fails_the_test(stub, tmp_path):
-    stuck = "import threading; threading.Event().wait()"
     with (
         pytest.raises(pytest.fail.Exception, match="did not return within 0\\.3 s"),
-        hook_for(
-            stub, tmp_path, f"exec {shlex.quote(sys.executable)} -c '{stuck}'", timeout=0.3
-        ) as hook,
+        # A finite workload makes the test fail even if the hook timeout is removed.
+        hook_for(stub, tmp_path, "sleep 5", timeout=0.3) as hook,
     ):
         hook.apply(("a/one",), {})
 
