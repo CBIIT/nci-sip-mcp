@@ -446,11 +446,14 @@ def test_shutdown_cannot_miss_an_accepted_owner_before_registration_returns(
     call = calls(lambda: "unused")
     accepted, release = threading.Event(), threading.Event()
     original = owner._completions.register
+    safety_seconds = 10
+    registration_waits = []
 
     def register(resource, participant):
         token = original(resource, participant)
         accepted.set()
-        release.wait()
+        # A shutdown that starts waiting for this actor must fail, not deadlock.
+        registration_waits.append((safety_seconds, release.wait(safety_seconds)))
         return token
 
     monkeypatch.setattr(owner._completions, "register", register)
@@ -472,10 +475,12 @@ def test_shutdown_cannot_miss_an_accepted_owner_before_registration_returns(
         report = json.loads((owner.run.directory / "summary.json").read_text())
         assert report["observationComplete"] is False
         assert report["state"] == "failed" and isinstance(outward, BaseExceptionGroup)
+        assert owner.pending_owners == (call.name,)
     finally:
         release.set()
         actor.join(2)
         assert not actor.is_alive() and errors == []
+    assert registration_waits == [(safety_seconds, True)]
 
 
 def test_clock_failure_still_closes_admission_and_never_restarts_cleanup_time(

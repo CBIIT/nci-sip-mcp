@@ -183,12 +183,15 @@ def test_every_upstream_request_of_the_server_under_test_is_recorded(tmp_path):
     assert all(entry["fixture"] is None for entry in log)
 
 
-def test_a_session_lists_and_gets_prompts_and_lists_and_reads_resources(tmp_path, monkeypatch):
+@pytest.mark.parametrize("requested_timeout", [None, 30], ids=["default", "explicit"])
+def test_a_session_lists_and_gets_prompts_and_lists_and_reads_resources(
+    tmp_path, monkeypatch, requested_timeout
+):
     actual_client = client.Client
-    requested_timeout = 30
+    observed = []
 
     def sdk_client(*args, **kwargs):
-        assert kwargs["read_timeout_seconds"] == requested_timeout
+        observed.append(kwargs["read_timeout_seconds"])
         return actual_client(*args, **kwargs)
 
     monkeypatch.setattr(client, "Client", sdk_client)
@@ -204,6 +207,9 @@ def test_a_session_lists_and_gets_prompts_and_lists_and_reads_resources(tmp_path
             # The upstream has no fixture, so the server refuses the read; the refusal arrives.
             with pytest.raises(MCPError, match="upstream_unavailable"):
                 session.read_resource("cadsr://registry/release")
+    assert observed == [
+        client.READ_TIMEOUT_SECONDS if requested_timeout is None else requested_timeout
+    ]
 
     assert sorted(prompt.name for prompt in prompts) == sorted(PROMPTS)
     assert "the commons GDC" in got.messages[0].content.text
@@ -234,11 +240,11 @@ def test_a_session_follows_the_cursor_of_every_list_it_reads_to_the_last_page(tm
 
 
 def test_a_server_that_never_answers_ends_the_session_with_a_timeout(tmp_path):
-    # The owned child cannot respond; this timeout triggers the fault, not a race.
+    # A finite no-answer workload also exits if the one-second timeout is lost.
     with (
         pytest.raises(ExceptionGroup) as raised,
         open_session(
-            [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+            ["sleep", "5"],
             server_environment("fixture", tmp_path, "http://127.0.0.1:9"),
             timeout=1,
         ) as session,

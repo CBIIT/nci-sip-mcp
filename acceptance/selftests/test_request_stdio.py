@@ -349,6 +349,16 @@ def test_cancel_at_first_owned_handle_settles_before_independent_fallback(
     assert owner.snapshot()["state"] == "failed" and owner.pending_owners == ()
 
 
+def record_thread_join(monkeypatch, thread, joins):
+    actual_join = thread.join
+
+    def observe(timeout=None):
+        joins.append(timeout)
+        actual_join(timeout=timeout)
+
+    monkeypatch.setattr(thread, "join", observe)
+
+
 def test_held_stderr_sink_cannot_block_finish_scheduling_past_shared_deadline(
     tmp_path, monkeypatch
 ):
@@ -388,12 +398,14 @@ def test_held_stderr_sink_cannot_block_finish_scheduling_past_shared_deadline(
 
     monkeypatch.setattr(anyio, "run", guarded_run)
     failures = []
+    joins = []
     deadline = None
     blocked_stack = ""
 
     def finish():
         try:
-            with capture_outward_error(failures):
+            with monkeypatch.context() as observing, capture_outward_error(failures):
+                record_thread_join(observing, resource.thread, joins)
                 resource.finish(deadline)
         finally:
             finished.set()
@@ -416,11 +428,12 @@ def test_held_stderr_sink_cannot_block_finish_scheduling_past_shared_deadline(
         _stop_child_for_test(resource)
         if finisher.ident is not None:
             finisher.join(5)
-        resource.thread.join(5)
+        threading.Thread.join(resource.thread, 5)
     assert not finisher.is_alive() and not resource.thread.is_alive()
     assert resource.process.returncode is not None
     assert returned, "finish blocked in portal scheduling beyond shared deadline\n" + blocked_stack
     assert failures, "unproved blocked cleanup cannot report settlement"
+    assert joins == [0.0]
 
 
 def _has_live_callers(calls):
@@ -468,7 +481,7 @@ def test_rpc_timeout_retains_actual_caller_until_outside_cleanup(
             resource = session._resource
             assert session._call(immediate) == "ready"
             with monkeypatch.context() as waiting:
-                expire_rpc_result_after_start(waiting, entered)
+                rpc_waits = expire_rpc_result_after_start(waiting, entered)
                 with pytest.raises(RequestPolicyError) as timeout:
                     resource.call(held_schedule) if held_after_portal_exit else session._call(
                         pending
@@ -485,7 +498,9 @@ def test_rpc_timeout_retains_actual_caller_until_outside_cleanup(
             "callerAlive": True,
             "observationComplete": False,
         }
-        assert_rpc_outward(outward.value, timeout.value, held_after_portal_exit)
+        assert_rpc_outward(
+            outward.value, timeout.value, held_after_portal_exit, rpc_waits, resource.read_seconds
+        )
         assert owner.pending_owners == ((resource.name,) if held_after_portal_exit else ())
         assert owner.snapshot()["observationComplete"] is (not held_after_portal_exit)
         assert owner.snapshot()["state"] == "failed"
@@ -507,28 +522,33 @@ def test_rpc_timeout_retains_actual_caller_until_outside_cleanup(
             anyio.run(_reap_for_test, resource)
 
 
-def assert_rpc_outward(error, timeout, held_after_portal_exit):
+def assert_rpc_outward(error, timeout, held_after_portal_exit, rpc_waits, read_seconds):
     leaves = failure_leaves(error)
     assert timeout in leaves
     cleanup = [leaf for leaf in leaves if leaf is not timeout]
     assert all(type(leaf) is RequestPolicyError for leaf in cleanup), cleanup
     assert [leaf.reason for leaf in cleanup] == (["accounting"] if held_after_portal_exit else [])
+    ((wait, pending),) = rpc_waits
+    assert wait is not None and 0 < wait <= read_seconds
+    assert pending
 
 
 def expire_rpc_result_after_start(monkeypatch, entered):
     actual_start = request_stdio._PortalCall.start
+    waits = []
 
     def start(call):
         actual_start(call)
 
         def expired(timeout=None):
             assert entered.wait(PROCESS_SAFETY_SECONDS), "RPC never reached its held operation"
-            assert timeout is not None and not call.result.done()
+            waits.append((timeout, not call.result.done()))
             raise TimeoutError
 
         monkeypatch.setattr(call.result, "result", expired)
 
     monkeypatch.setattr(request_stdio._PortalCall, "start", start)
+    return waits
 
 
 def expire_after_portal_exit(monkeypatch, resource, calls, operation):

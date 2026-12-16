@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import anyio
+import httpx2
 import pytest
 from restart_stub import running_stub
 
@@ -701,20 +702,49 @@ def test_a_server_that_does_not_come_back_fails_the_test(tmp_path):
             hook.apply(("a/one",), {})
 
 
+def observe_remote_budgets(monkeypatch, requested_timeout):
+    budgets, sdk_budgets, http_budgets = [], [], []
+    actual_open, actual_sdk, actual_http = (
+        client.open_remote_session,
+        client.Client,
+        client.create_mcp_http_client,
+    )
+
+    def safe(seconds):
+        return (
+            seconds
+            if seconds is not None and 0 < seconds <= requested_timeout
+            else requested_timeout
+        )
+
+    def observe_budget(url, authorization, *, timeout, statuses):
+        budgets.append(timeout)
+        return actual_open(url, authorization, timeout=safe(timeout), statuses=statuses)
+
+    def sdk_client(*args, read_timeout_seconds, **kwargs):
+        sdk_budgets.append(read_timeout_seconds)
+        return actual_sdk(*args, read_timeout_seconds=safe(read_timeout_seconds), **kwargs)
+
+    def http_client(*, timeout=None, **kwargs):
+        bounds = None if timeout is None else timeout.as_dict()
+        http_budgets.append(bounds)
+        applied = httpx2.Timeout(requested_timeout)
+        if bounds is not None and all(safe(value) == value for value in bounds.values()):
+            applied = timeout
+        return actual_http(timeout=applied, **kwargs)
+
+    monkeypatch.setattr(client, "open_remote_session", observe_budget)
+    monkeypatch.setattr(client, "Client", sdk_client)
+    monkeypatch.setattr(client, "create_mcp_http_client", http_client)
+    return budgets, sdk_budgets, http_budgets
+
+
 def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connection_and_is_silent(
     tmp_path, monkeypatch
 ):
     requested_timeout = 1
-    budgets = []
-    actual_open = client.open_remote_session
-
-    def observe_budget(url, authorization, *, timeout, statuses):
-        budgets.append(timeout)
-        # Bound the real test connection even if the caller passes a bad budget.
-        safe_timeout = timeout if 0 < timeout <= requested_timeout else requested_timeout
-        return actual_open(url, authorization, timeout=safe_timeout, statuses=statuses)
-
-    monkeypatch.setattr(client, "open_remote_session", observe_budget)
+    # Clamp only the test's actual connections; keep the raw offers for the assertions.
+    budgets, sdk_budgets, http_budgets = observe_remote_budgets(monkeypatch, requested_timeout)
     with socket.socket() as silent:
         silent.bind(("127.0.0.1", 0))
         silent.listen()
@@ -729,6 +759,8 @@ def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connec
     assert budgets, "A silent connection did not exercise the configured transport budget"
     # Assert after the readiness loop, which treats exceptions as "not yet".
     assert all(0 < budget <= requested_timeout for budget in budgets)
+    assert sdk_budgets == budgets
+    assert http_budgets == [httpx2.Timeout(budget).as_dict() for budget in budgets]
 
 
 def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_status_only(
