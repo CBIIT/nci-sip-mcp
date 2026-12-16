@@ -359,6 +359,33 @@ class TestQualityGateTest(GateTestCase):
                 ),
                 None,
             ),
+            "a tuple target rebinds the port": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "with nullcontext((listener.getsockname()[1], listener)) as (port, owner):\n"
+                    "    probe(port)\n"
+                ),
+                None,
+            ),
+            "a list target rebinds the port": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "with nullcontext((listener.getsockname()[1], listener)) as [port, *owners]:\n"
+                    "    probe(port)\n"
+                ),
+                None,
+            ),
+            "a manager uses the stale port before rebinding": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "with nullcontext((port, listener)) as (port, owner):\n"
+                    "    probe(port)\n"
+                ),
+                6,
+            ),
             "a new socket does not refresh the old port": (
                 (
                     "with socket.socket() as sock:\n"
