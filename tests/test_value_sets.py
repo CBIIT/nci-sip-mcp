@@ -155,6 +155,7 @@ class ValueSetTest(ServerFixture):
             {"contains": None},
             {"total": 2, "contains": [member]},
             {"offset": 1, "contains": [member]},
+            {"total": 1, "offset": False, "contains": [member]},
             {"total": True, "contains": [member]},
             {"contains": [member | {"contains": [member]}]},
             {"contains": [None]},
@@ -249,11 +250,6 @@ class ValueSetTest(ServerFixture):
                 self.raw["version"] = version
                 result, _ = self.reply(release="26")
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
-
-    def test_non_integer_upstream_offset_is_not_accepted_as_zero(self):
-        self.raw["expansion"]["offset"] = False
-        result, _ = self.reply()
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
 
 def http_failure():
