@@ -33,6 +33,16 @@ REVIEWED_ORIGINS = {
 SHARD_VARIABLE = "SELFTEST_SHARD"
 
 
+@pytest.fixture
+def integer_conversion_limit() -> Iterator[None]:
+    original = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(1000)
+    try:
+        yield
+    finally:
+        sys.set_int_max_str_digits(original)
+
+
 @contextmanager
 def unreachable_port() -> Iterator[int]:
     """Reserve a loopback endpoint without listening until the caller's check finishes."""

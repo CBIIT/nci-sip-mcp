@@ -532,7 +532,7 @@ class InputContractTest(ServerFixture):
                 self.assertNotIn("withheld", completion)
                 self.assertNotIn("withheld", result["error"]["details"])
 
-    def test_every_published_error_schema_declares_the_withheld_detail_keys(self):
+    def test_every_published_error_schema_declares_withheld_and_redirect_details(self):
         listing = self.session(lambda client: client.list_tools())
         for tool in listing.tools:
             with self.subTest(tool=tool.name):
@@ -556,6 +556,7 @@ class InputContractTest(ServerFixture):
                         "status",
                         "attempts",
                         "retryAfter",
+                        "redirectTarget",
                         "seconds",
                         "bound",
                         "limit",
@@ -567,6 +568,11 @@ class InputContractTest(ServerFixture):
                     },
                 )
                 self.assertNotIn("withheld", schema.get("required", []))
+                self.assertEqual(
+                    schema["properties"].get("redirectTarget"),
+                    {"type": "string", "enum": ["same_origin", "different_origin"]},
+                )
+                self.assertNotIn("redirectTarget", schema.get("required", []))
 
     def test_http_date_leap_seconds_are_preserved_as_retry_metadata(self):
         self.licensed_context("configured-key")

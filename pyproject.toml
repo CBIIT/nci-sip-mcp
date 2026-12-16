@@ -200,6 +200,7 @@ line-length = 100
 src = ["src", "tests", "scripts", "acceptance/src"]
 
 [tool.ruff.lint]
+external = ["V105", "V107"]
 select = [
     "F", "E", "W",  # pyflakes and pycodestyle
     "BLE",          # a broad except that neither passes the exception on nor logs the traceback
@@ -266,7 +267,9 @@ ignore_names = [
     "tenant",
     "row_factory", "built_at", "index_path", "state",
     "evaluation_version", "evaluation_score", "synonyms", "matchedOn", "totalKnown", "builtAt",
+    # MCP TypedDict wire keys are consumed by schema generation and serialization.
     "correlationId", "servedBy", "retrievedAt", "sourceUri", "perKind", "nextCursor",
+    "redirectTarget",
     "semanticType", "sourceCode", "sourceTerminology", "targetCode", "targetTerminology",
     "targetName", "targetTermType", "targetTerminologyVersion",
     "active_index_compatible", "evs_api", "selected_release", "active_index",

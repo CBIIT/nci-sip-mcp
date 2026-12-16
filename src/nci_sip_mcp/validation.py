@@ -28,6 +28,7 @@ type PolicyReason = Literal[
     "transport",
 ]
 type BodyState = Literal["complete", "proven_empty", "unreadable"]
+RedirectTarget = Literal["same_origin", "different_origin"]
 ErrorDetailKey = Literal[
     "parameter",
     "reason",
@@ -40,6 +41,7 @@ ErrorDetailKey = Literal[
     "status",
     "attempts",
     "retryAfter",
+    "redirectTarget",
     "seconds",
     "bound",
     "limit",

@@ -163,14 +163,20 @@ class UpstreamRedirectTest(ServerTestCase):
             with self.subTest(status=status, kind=kind, cross_origin=cross_origin):
                 target = self.serve()
                 location = (target.url if cross_origin else "") + "/private-redirect-target"
-                self.assert_refused(status, kind, location, target)
+                origin = "different_origin" if cross_origin else "same_origin"
+                self.assert_refused(status, kind, location, target, redirectTarget=origin)
 
-    def test_missing_or_unusable_location_does_not_change_the_status_refusal(self) -> None:
-        for location in (None, "http://[private-invalid-host", "file:///private-redirect-target"):
+    def test_missing_location_is_omitted_and_unusable_location_is_withheld(self) -> None:
+        withheld = {"withheld": ["redirectTarget"]}
+        for location, extra in (
+            (None, {}),
+            ("http://[private-invalid-host", withheld),
+            ("file:///private-redirect-target", withheld),
+        ):
             with self.subTest(location=location):
-                self.assert_refused(302, "json", location, self.serve())
+                self.assert_refused(302, "json", location, self.serve(), **extra)
 
-    def assert_refused(self, status: int, kind: str, location: str | None, target) -> None:
+    def assert_refused(self, status: int, kind: str, location: str | None, target, **extra) -> None:
         headers = {} if location is None else {"Location": location}
         source = self.serve(Reply(status, body=b"", headers=headers))
         cadsr = CaDSRClient(
@@ -202,7 +208,9 @@ class UpstreamRedirectTest(ServerTestCase):
 
         self.assertEqual(result.get("error", {}).get("code"), "upstream_unavailable")
         error = result["error"]
-        self.assertEqual(error["details"], {"surface": "cadsr", "status": status, "attempts": 1})
+        self.assertEqual(
+            error["details"], {"surface": "cadsr", "status": status, "attempts": 1, **extra}
+        )
         self.assertTrue(
             error["message"].endswith(
                 "Check the configured base URL and credentials for this upstream."

@@ -158,7 +158,8 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `invocation.py` | Converts expected failures inside the audit correlation context through the single error-code table, preserving declared details and next steps. It words nothing per tool: the raisers own their messages (for example, the matcher's timeout). IndexStorageError uses its safe message and a private typed-file diagnostic, not its exception prose. `error_record` serialises an embedded expected failure without a call_failed warning; storage diagnostics still apply. Unexpected exceptions propagate. | `errors.py`, upstream and domain exceptions |
 | `upstream.py` | Parses an upstream response body as JSON content, and classifies a failure that arrived as a success (an HTML page, a webMethods `apiResponse.type` `E` envelope, a FHIR `OperationOutcome` error, invalid JSON) as `upstream_unavailable` before any caller sees it. | `errors.py` |
 | `request_policy.py` | Explicit HTTP policy protocols, constructor-captured scopes and private immutable raw exchanges. Providers own request snapshots and bounded I/O; this interface activates no transport policy by default. | Python `contextvars`, `dataclasses`, `typing`, `validation.py` |
-| `http_client.py` | The one HTTP client for upstream platforms: supports JSON GET/POST, form POST and explicitly requested bounded export text; sends the call's correlation identifier, its required User-Agent (A6.2b) and the platform's credentials; refuses every 3xx without following Location or retrying, including same-origin redirects, so no redirect target receives credentials or an unaccounted hop; retries 5xx, 429 (after its `Retry-After`) and connection failures except TLS certificate verification, with jittered backoff; counts only entered attempts against the call's request budget; bounds the response size; classifies the response (through `upstream.py`) before returning it; hands one record per entered attempt to a request-log hook (a hook that raises is logged by type and ignored). | Python `urllib`, `request_policy.py`, `upstream.py`, `errors.py` |
+| `http_client.py` | The one HTTP client for upstream platforms: supports JSON GET/POST, form POST and explicitly requested bounded export text; sends the call's correlation identifier, its required User-Agent (A6.2b) and the platform's credentials; refuses every 3xx without following Location or retrying, including same-origin redirects, so no redirect target receives credentials or an unaccounted hop; retries 5xx, 429 (after its `Retry-After`) and connection failures except TLS certificate verification, with jittered backoff; counts only entered attempts against the call's request budget; bounds the response size; classifies the response (through `upstream.py`) before returning it; hands one record per entered attempt to a request-log hook (a hook that raises is logged by type and ignored). | Python `urllib`, `http_response.py`, `request_policy.py`, `upstream.py`, `errors.py` |
+| `http_response.py` | Shares a typed response parser between default and controlled upstream HTTP connections. Rejects decimal content lengths the Python interpreter cannot convert. | Python `http.client`, `sys` |
 | `evs.py` | Calls EVS REST endpoints through the HTTP client, classifies EVS-specific failures (missing concept, unknown release, unusable content and release mismatch) while shared HTTP failures propagate unchanged, reads the terminology listing (optionally one channel's `latest` row), and normalizes EVS payloads. | `http_client.py`, shared models, NCI EVS API |
 | `cadsr.py` | Injectable caDSR client for data elements, forms, context names, matching and registry metadata. JSON contracts govern API shapes. Match POSTs use a separate 45-second transport; only API transports hold Basic auth. Export listing reads are credential-free and parse the exact distribution row without guessing a timezone. | `http_client.py`, `release.py`, `config.py` |
 | `cadsr_content.py` | Seven content/registry tools and their resources: validates selectors, projects upstream element/form/map records, pages retrieved lists with argument- and identity-bound cursors, emits per-item provenance and selects the actual cache class. Unsupported capabilities fail explicitly. | `cadsr.py`, `release.py`, `cursor.py`, `caching.py`, `models.py` |
@@ -262,10 +263,20 @@ New expected failures use a specific mapped type or a `PlatformError` where data
 unmapped exceptions propagate. Empty results are not errors and errors are never empty data.
 
 Every upstream client parses through `HttpClient` and `upstream.parse_upstream_json`.
+Default and controlled upstream connections share a typed `HTTPResponse` adapter. It rejects
+decimal response lengths that exceed CPython's integer conversion limit before reading the
+body, rather than treating them as EOF framing or letting a conversion error escape.
+The controlled transport records this as a terminal framing refusal; known truncation can
+still retry under its own attempt lease.
 Shared `Upstream*` errors reach invocation directly; EVS errors identify only EVS-specific
 failures. EVS 404 means "no such concept" only in `get_concept`; other operations use
 `_get_existing`, converting it to `EVSResponseError` for a wrong base URL. Unknown-release
 `Terminology not found` is `EVSReleaseNotFoundError`, mapped to `release_not_available`.
+
+After the shared opener refuses a caDSR 3xx, `HttpClient` classifies only its `Location`
+fields without reading the body. `UpstreamRejectedError` carries the origin class or
+the withholding key, never the received target. The controlled exchange path still
+refuses 3xx as a policy denial before the server builds that HTTP error.
 
 The sole Form-by-ID exception is `cadsr._form_absence`: after public-ID validation, only
 HTTP 200 with explicit `form: null` and `apiResponse.type: E` means `not_found`.

@@ -32,10 +32,19 @@ from email.utils import parsedate_to_datetime
 from functools import partial
 from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse, IncompleteRead
-from typing import Any
+from ipaddress import IPv6Address
+from typing import TYPE_CHECKING, Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import HTTPErrorProcessor, Request, build_opener
+from urllib.parse import SplitResult, unquote, urlencode, urljoin, urlsplit
+from urllib.request import (
+    HTTPErrorProcessor,
+    HTTPHandler,
+    HTTPSHandler,
+    OpenerDirector,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 from .audit import emit, hashed, requested
 from .bounds import (
@@ -48,6 +57,7 @@ from .bounds import (
 from .errors import PlatformError, current_correlation_id, with_next_step
 from .errors import RequestPolicyError as RequestPolicyError  # noqa: PLC0414 - public export.
 from .errors import UpstreamError as UpstreamError  # noqa: PLC0414 - public export.
+from .http_response import FramedHTTPConnection, FramedHTTPSConnection
 from .request_policy import (
     ControlledRequest,
     Exchange,
@@ -58,6 +68,10 @@ from .request_policy import (
     using_request_policy as _using_request_policy,
 )
 from .upstream import parse_upstream_json
+
+if TYPE_CHECKING:
+    from .results import CheckedErrorDetails
+    from .validation import RedirectTarget
 
 using_request_policy = _using_request_policy
 
@@ -74,6 +88,15 @@ _HTTP_DATE = re.compile(
     rf"[0-9]{{2}}-{_HTTP_MONTH}-[0-9]{{2}} {_HTTP_TIME} GMT"
     rf"|{_HTTP_DAY} {_HTTP_MONTH} [ 0-9][0-9] {_HTTP_TIME} [0-9]{{4}})"
 )
+
+# urlsplit separates fields but does not validate their syntax. Validate the reference
+# before urljoin can repair an invalid absolute target by inheriting the request's host.
+_PCHAR = r"(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})"
+_URI_PATH = re.compile(rf"(?:{_PCHAR}|/)*")
+_URI_QUERY_FRAGMENT = re.compile(rf"(?:{_PCHAR}|[/?])*")
+_HTTP_AUTHORITY = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[^:[\]@]+)(?::[0-9]*)?")
+_REGISTERED_HOST = re.compile(r"[A-Za-z0-9._~!$&'()*+,;=-]+")
+_DEFAULT_HTTP_PORTS = {"http": 80, "https": 443}
 
 # Longest wait before a retry, whatever the backoff setting and attempt number. A platform that
 # asks for a longer wait is not asked again by this call.
@@ -194,12 +217,91 @@ class _RefuseRedirects(HTTPErrorProcessor):
     https_response = http_response
 
 
-_OPENER = build_opener(_RefuseRedirects)
+class _FramedHTTPHandler(HTTPHandler):
+    def http_open(self, req: Request) -> HTTPResponse:  # noqa: V105 - urllib dispatches by scheme.
+        return self.do_open(FramedHTTPConnection, req)
+
+
+class _FramedHTTPSHandler(HTTPSHandler):
+    # Keep the urllib handler's default TLS context and change only its response parser.
+    _context: ssl.SSLContext
+
+    def https_open(self, req: Request) -> HTTPResponse:  # noqa: V105 - urllib dispatches by scheme.
+        return self.do_open(FramedHTTPSConnection, req, context=self._context)
+
+
+def build_upstream_opener(*, proxy: ProxyHandler | None = None) -> OpenerDirector:
+    """Keep urllib's ambient proxy selection unless the caller supplies a handler."""
+    handlers = (_RefuseRedirects, _FramedHTTPHandler, _FramedHTTPSHandler)
+    if proxy is None:
+        return build_opener(*handlers)
+    return build_opener(proxy, *handlers)
+
+
+_OPENER = build_upstream_opener()
 
 
 def _open(request: Request, timeout: float) -> Any:
     # The request is built by `HttpClient`, from an http or https base URL.
     return _OPENER.open(request, timeout=timeout)
+
+
+def _redirect_reference(location: str) -> SplitResult:
+    # http.client decodes header bytes as Latin-1; a URI reference is ASCII on the wire.
+    if re.fullmatch(r"[!-~]+", location) is None:
+        raise ValueError
+    reference = urlsplit(location)
+    if not _URI_PATH.fullmatch(reference.path) or not all(
+        _URI_QUERY_FRAGMENT.fullmatch(part) for part in (reference.query, reference.fragment)
+    ):
+        raise ValueError
+    return reference
+
+
+def _normalized_http_host(host: str) -> str:
+    if host.startswith("["):
+        return IPv6Address(host[1:-1]).compressed
+    # Validate decoded ASCII before folding case; Unicode mappings can collapse different hosts.
+    decoded = unquote(host, errors="strict")
+    if _REGISTERED_HOST.fullmatch(decoded) is None:
+        raise ValueError
+    return decoded.lower()
+
+
+def _http_origin(url: SplitResult) -> tuple[str, str, int]:
+    authority = _HTTP_AUTHORITY.fullmatch(url.netloc)
+    default_port = _DEFAULT_HTTP_PORTS.get(url.scheme)
+    if authority is None or default_port is None:
+        raise ValueError
+    port = url.port
+    if port == 0:
+        raise ValueError
+    return url.scheme, _normalized_http_host(authority[1]), default_port if port is None else port
+
+
+def _redirect_target(request_url: str, location: str) -> RedirectTarget:
+    location = location.strip(" \t")  # Strip HTTP field-edge whitespace only (RFC 9110 §5.5).
+    reference = _redirect_reference(location)
+    if not reference.netloc and (
+        reference.scheme or location.startswith("//") or ":" in reference.path.partition("/")[0]
+    ):
+        raise ValueError
+    target = _http_origin(urlsplit(urljoin(request_url, location)))
+    request = _http_origin(urlsplit(request_url))
+    return "same_origin" if target == request else "different_origin"
+
+
+def _cadsr_redirect_details(exc: HTTPError) -> CheckedErrorDetails:
+    locations = exc.headers.get_all("Location", [])
+    if not locations:
+        return {}
+    if len(locations) == 1:
+        try:
+            return {"redirectTarget": _redirect_target(exc.url, locations[0])}
+        except ValueError:
+            # The parsing error can contain target text. Only the withholding key survives.
+            pass
+    return {"withheld": ["redirectTarget"]}
 
 
 def _error_detail(exc: HTTPError) -> str:
@@ -481,6 +583,13 @@ class HttpClient:
 
         try:
             _require_transport_entry(attempt)
+            if self.surface == "cadsr" and (
+                HTTPStatus.MULTIPLE_CHOICES <= exc.code < HTTPStatus.BAD_REQUEST
+            ):
+                # Only Location is needed for caDSR redirects; never read the redirect body.
+                return self._status_failure(
+                    exc.code, None, path, "", attempt, redirect=_cadsr_redirect_details(exc)
+                )
             detail = _error_detail(exc)
         except UpstreamUnavailableError:
             raise UpstreamUnavailableError(
@@ -500,6 +609,8 @@ class HttpClient:
         path: str,
         detail: str,
         attempt: _Attempt,
+        *,
+        redirect: CheckedErrorDetails | None = None,
     ) -> Exception:
         reason = " ".join(part for part in (f"HTTP {status}", _status_reason(status)) if part)
         message = self._redact(f"{self.label} request failed for {path}: {reason}")
@@ -511,6 +622,7 @@ class HttpClient:
             surface=self.surface,
             status=status,
             attempts=attempt.number,
+            **(redirect or {}),
         )
 
     def _buffered(self, exchange: Exchange, path: str, attempt: _Attempt) -> bytes:
