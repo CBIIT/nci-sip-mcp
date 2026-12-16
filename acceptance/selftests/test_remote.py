@@ -766,9 +766,19 @@ def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connec
 def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_status_only(
     stub, tmp_path, monkeypatch
 ):
+    attempts = []
+    actual_open = client.open_remote_session
+
+    def open_once(url, *args, **kwargs):
+        attempts.append(url)
+        if len(attempts) > 1:
+            pytest.fail("An authorization refusal must not open another session")
+        return actual_open(url, *args, **kwargs)
+
     def refuse_backoff(_seconds):
         pytest.fail("An authorization refusal must not retry")
 
+    monkeypatch.setattr(client, "open_remote_session", open_once)
     monkeypatch.setattr(
         client, "time", SimpleNamespace(monotonic=time.monotonic, sleep=refuse_backoff)
     )
@@ -779,6 +789,7 @@ def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_
     ):
         hook.apply(("a/one",), {})
 
+    assert attempts == [stub.url]
     assert ended.value.msg == (
         "the server under test does not answer (HTTP 401) after the state change"
     )

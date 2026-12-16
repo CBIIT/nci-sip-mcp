@@ -257,6 +257,7 @@ for line in sys.stdin:
         time.sleep(5)  # Finite no-answer workload; a lost RPC timeout sees EOF instead.
         break
 """
+    opened = False
     with (
         pytest.raises(ExceptionGroup) as raised,
         open_session(
@@ -265,8 +266,10 @@ for line in sys.stdin:
             timeout=1,
         ) as session,
     ):
+        opened = True
         session.list_tools()
 
+    assert opened, "The session must initialize before the tools/list timeout"
     assert raised.group_contains(MCPError, match="timed out", depth=None)
 
 
