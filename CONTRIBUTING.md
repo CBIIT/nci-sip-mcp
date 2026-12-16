@@ -660,11 +660,24 @@ during feature-branch cleanup; it is generated publication data.
 7. **Keep the documentation in step, and short.** Update it in the same change. The README
    answers the first questions and links onward; details belong in the deeper documents.
 
+### Specification and upstream evidence
+
+`spec/` holds the tool contract: tool names, public input and output names and shapes, and the core
+rules. Invent nothing, preserve provenance, pin releases, use the closed error set and protect
+credentials. Put upstream observations (routes, upstream field spellings, quirks and dated probes)
+in [docs/upstream/](docs/upstream/README.md) and [fixtures](acceptance/fixtures/README.md), not in
+`spec/`. Write new and changed requirements in contract form. Move upstream observations out of
+existing requirements only when touching them for another reason; keep the testable obligations
+and their requirement IDs in `spec/`.
+
+After editing `spec/`, run `pdm run spec-render` to regenerate `docs/specification.md`; never edit
+the generated document by hand.
+
 ### Adding a tool
 
 1. Specify it in `spec/tools.yaml` first; run `pdm run spec-render` and `pdm run quickstart-tools`.
 2. Write the handler with the `Context` as its first positional parameter, public inputs typed
-   with `parameters.py`, and a docstring that is the client contract.
+   with `parameters.py`, and a docstring that describes the tool contract to clients.
 3. Add its result `TypedDict` to `results.py` and declare a `ToolSpec` in `registry.SPECS`: its
    `group`, `name` and `title` (without a `name` it is not served as a tool), the output union with
    `ErrorResult`, cache `resolution` or a handler-owned cache hint, an `audit` class per
@@ -955,9 +968,10 @@ no environments. Never put a credential in command arguments or shell history.
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
-[AGENTS.md](AGENTS.md#how-work-is-done) defines the one-PR-per-issue flow: issue plan, local
-gates, exact-head CI and five-area review, then clearance. The Coordinator session and the
-Project Advisor record their consensus on the PR for that head; the owner decides if they disagree.
+[AGENTS.md](AGENTS.md#how-work-is-done) defines the product and engineering owner-decision rule
+and the one-PR-per-issue flow: issue plan, local gates, exact-head CI and five-area review, then
+clearance. The Coordinator session and the Project Advisor record their consensus on the PR for
+that head; the owner decides if they disagree.
 A subsequent push needs fresh exact-head clearance after checks and review. The merge window
 keeps only the next unblocked PR updating to current `main` before landing.
 
@@ -989,7 +1003,7 @@ The Coordinator session runs in the Rex pane labelled **Project Coordinator**. F
 then submit it. For example, with `coordinator_pane` set to the pane's full block ID:
 
 ```bash
-rex send -b "$coordinator_pane" 'SLOT A WAITING #123: plan recorded; need owner approval for scope'
+rex send -b "$coordinator_pane" 'SLOT A WAITING #123: plan recorded; need owner decision on a caller-visible output change'
 sleep 2
 rex send-key -b "$coordinator_pane" enter
 ```
