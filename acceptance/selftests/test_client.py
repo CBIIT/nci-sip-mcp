@@ -240,6 +240,21 @@ def test_a_session_follows_the_cursor_of_every_list_it_reads_to_the_last_page(tm
     assert prompts.ttl_ms > 0
 
 
+def test_a_server_that_never_initializes_times_out_before_session_entry(tmp_path):
+    # A finite silent child lets a lost handshake timeout surface as EOF instead.
+    with (
+        pytest.raises(ExceptionGroup) as raised,
+        open_session(
+            ["sleep", "30"],
+            server_environment("fixture", tmp_path, "http://127.0.0.1:9"),
+            timeout=1,
+        ),
+    ):
+        pytest.fail("The silent server must not enter an initialized session")
+
+    assert raised.group_contains(MCPError, match="timed out", depth=None)
+
+
 def test_a_server_that_never_answers_tools_list_ends_the_session_with_a_timeout(tmp_path):
     # Separate the SDK's handshake wait from the configured tools/list wait.
     silent_tools = """

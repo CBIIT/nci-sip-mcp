@@ -739,12 +739,31 @@ def observe_remote_budgets(monkeypatch, requested_timeout):
     return budgets, sdk_budgets, http_budgets
 
 
+def observe_retry_sleeps(monkeypatch, requested_timeout):
+    samples, offers = [], []
+
+    def clock():
+        now = time.monotonic()
+        samples.append(now)
+        return now
+
+    def sleep(offered):
+        deadline = samples[0] + requested_timeout
+        # Compare with the production loop's own time sample, not a later clock read.
+        offers.append((offered, max(0.0, deadline - samples[-1])))
+        time.sleep(max(0.0, min(offered, deadline - time.monotonic())))
+
+    monkeypatch.setattr(client, "time", SimpleNamespace(monotonic=clock, sleep=sleep))
+    return offers
+
+
 def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connection_and_is_silent(
     tmp_path, monkeypatch
 ):
     requested_timeout = 1
     # Clamp only the test's actual connections; keep the raw offers for the assertions.
     budgets, sdk_budgets, http_budgets = observe_remote_budgets(monkeypatch, requested_timeout)
+    retry_sleeps = observe_retry_sleeps(monkeypatch, requested_timeout)
     with socket.socket() as silent:
         silent.bind(("127.0.0.1", 0))
         silent.listen()
@@ -761,6 +780,7 @@ def test_the_configured_timeout_ends_the_wait_for_a_server_that_takes_the_connec
     assert all(0 < budget <= requested_timeout for budget in budgets)
     assert sdk_budgets == budgets
     assert http_budgets == [httpx2.Timeout(budget).as_dict() for budget in budgets]
+    assert all(0 <= offered <= remaining for offered, remaining in retry_sleeps)
 
 
 def test_a_server_that_refuses_the_credential_fails_the_test_at_once_naming_the_status_only(
