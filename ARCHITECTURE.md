@@ -265,6 +265,8 @@ Every upstream client parses through `HttpClient` and `upstream.parse_upstream_j
 Default and controlled upstream connections share a typed `HTTPResponse` adapter. It rejects
 decimal response lengths that exceed CPython's integer conversion limit before reading the
 body, rather than treating them as EOF framing or letting a conversion error escape.
+The controlled transport records this as a terminal framing refusal; known truncation can
+still retry under its own attempt lease.
 Shared `Upstream*` errors reach invocation directly; EVS errors identify only EVS-specific
 failures. EVS 404 means "no such concept" only in `get_concept`; other operations use
 `_get_existing`, converting it to `EVSResponseError` for a wrong base URL. Unknown-release

@@ -4,6 +4,10 @@ import sys
 from http.client import HTTPConnection, HTTPException, HTTPResponse, HTTPSConnection
 
 
+class UnrepresentableContentLength(HTTPException):
+    """The HTTP parser cannot represent the declared decimal length."""
+
+
 class _FramedResponse(HTTPResponse):
     def begin(self) -> None:
         try:
@@ -22,7 +26,7 @@ class _FramedResponse(HTTPResponse):
         length = self.headers.get("Content-Length", "").strip(" \t")
         limit = sys.get_int_max_str_digits()
         if 0 < limit < len(length) and length.isascii() and length.isdecimal():
-            raise HTTPException("Unrepresentable upstream Content-Length.") from None
+            raise UnrepresentableContentLength("Unrepresentable upstream Content-Length.") from None
 
 
 class FramedHTTPConnection(HTTPConnection):
