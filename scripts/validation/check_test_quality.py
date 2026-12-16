@@ -13,8 +13,8 @@ it protects, not for a number.
 
 A test or support module is rejected when a directly selected socket port is
 returned from its owning context or used after context exit or explicit close.
-A returned endpoint is checked through binary operators, `str()`, `format()`,
-and a string literal's `.format()` or `.join()`. Other calls count as computed
+A returned endpoint is checked through unpacking, binary operators, `str()`,
+`format()`, and a string literal's `.format()` or `.join()`. Other calls count as computed
 while owned. This checks direct `socket` constructors and `getsockname()[1]`,
 not aliases, branch-sensitive dataflow, or embedded child code.
 Only call-free `assert` comparisons are exempt after release, and tracked bindings
@@ -225,7 +225,7 @@ def _formats_value(call: ast.Call) -> bool:
 
 def _returned_parts(value: ast.expr) -> Iterator[ast.expr]:
     match value:
-        case ast.FormattedValue(value=part):
+        case ast.FormattedValue(value=part) | ast.Starred(value=part):
             yield part
         case ast.Call(args=args, keywords=keywords) if _formats_value(value):
             yield from args
