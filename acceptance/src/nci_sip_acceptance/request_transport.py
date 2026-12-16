@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http import HTTPStatus
-from http.client import HTTPConnection, HTTPException, HTTPResponse, HTTPSConnection
+from http.client import HTTPConnection, HTTPException, HTTPResponse
 from typing import NoReturn
 from urllib.parse import urlsplit
 from urllib.request import Request
@@ -15,6 +15,7 @@ from nci_sip_acceptance.request_authorization import TRANSPORT_HEADERS, RequestG
 from nci_sip_acceptance.request_budget import AttemptLease, ControlledRun, LogicalRequest
 from nci_sip_mcp.bounds import CallDeadlineError, RequestBudgetError, check_deadline
 from nci_sip_mcp.http_client import RequestPolicyError
+from nci_sip_mcp.http_response import FramedHTTPConnection, FramedHTTPSConnection
 from nci_sip_mcp.request_policy import ControlledRequest, Exchange, TransportStart
 from nci_sip_mcp.validation import PolicyReason
 
@@ -211,7 +212,7 @@ class _Request:
             lease = admission.__enter__()
             cleanup.append(lambda: admission.__exit__(None, None, None))
             scheme, host, port = destination(self.grant.url)
-            connection_type = HTTPSConnection if scheme == "https" else HTTPConnection
+            connection_type = FramedHTTPSConnection if scheme == "https" else FramedHTTPConnection
             connection = connection_type(host, port, timeout=self.run.timeout(timeout_seconds))
             cleanup.append(connection.close)
             response = lease.transport(on_start, lambda: self._open(connection))

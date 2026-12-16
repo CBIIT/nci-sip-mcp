@@ -200,6 +200,7 @@ line-length = 100
 src = ["src", "tests", "scripts", "acceptance/src"]
 
 [tool.ruff.lint]
+external = ["V105", "V107"]
 select = [
     "F", "E", "W",  # pyflakes and pycodestyle
     "BLE",          # a broad except that neither passes the exception on nor logs the traceback

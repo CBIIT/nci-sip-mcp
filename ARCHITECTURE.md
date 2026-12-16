@@ -262,6 +262,9 @@ New expected failures use a specific mapped type or a `PlatformError` where data
 unmapped exceptions propagate. Empty results are not errors and errors are never empty data.
 
 Every upstream client parses through `HttpClient` and `upstream.parse_upstream_json`.
+Default and controlled upstream connections share a typed `HTTPResponse` adapter. It rejects
+decimal response lengths that exceed CPython's integer conversion limit before reading the
+body, rather than treating them as EOF framing or letting a conversion error escape.
 Shared `Upstream*` errors reach invocation directly; EVS errors identify only EVS-specific
 failures. EVS 404 means "no such concept" only in `get_concept`; other operations use
 `_get_existing`, converting it to `EVSResponseError` for a wrong base URL. Unknown-release
