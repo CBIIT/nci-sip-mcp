@@ -142,7 +142,9 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
 
 1. **Plan.** Edit the issue body in place, at most 150 words: Goal, observable Done when,
    Out of scope, Estimate (including tests, review and gates), and Blocked on when applicable.
-   The body is the plan; history retains older wording. Compare the issue with `spec/`, follow
+   The body is the plan; history retains older wording. An umbrella issue body may instead
+   hold its goal and a batch index; each batch plan, with the same fields, is recorded
+   permanently before coding and linked from its PR. Compare the issue with `spec/`, follow
    the spec and correct disagreements. Before changing Python, read CONTRIBUTING.md's Typing
    conventions and name the constructs in the issue plan. Identify invariant tests and expected
    fixture moves. Require a recorded owner answer before coding changes to `spec/`, security
