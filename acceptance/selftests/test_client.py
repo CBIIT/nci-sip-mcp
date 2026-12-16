@@ -239,12 +239,27 @@ def test_a_session_follows_the_cursor_of_every_list_it_reads_to_the_last_page(tm
     assert prompts.ttl_ms > 0
 
 
-def test_a_server_that_never_answers_ends_the_session_with_a_timeout(tmp_path):
-    # A finite no-answer workload also exits if the one-second timeout is lost.
+def test_a_server_that_never_answers_tools_list_ends_the_session_with_a_timeout(tmp_path):
+    # Separate the SDK's handshake wait from the configured tools/list wait.
+    silent_tools = """
+import json, sys, time
+for line in sys.stdin:
+    request = json.loads(line)
+    if request['method'] == 'initialize':
+        result = {
+            'protocolVersion': request['params']['protocolVersion'],
+            'capabilities': {'tools': {}},
+            'serverInfo': {'name': 'silent-tools', 'version': '1'},
+        }
+        print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
+    elif request['method'] == 'tools/list':
+        time.sleep(5)  # Finite no-answer workload; a lost RPC timeout sees EOF instead.
+        break
+"""
     with (
         pytest.raises(ExceptionGroup) as raised,
         open_session(
-            ["sleep", "5"],
+            [sys.executable, "-c", silent_tools],
             server_environment("fixture", tmp_path, "http://127.0.0.1:9"),
             timeout=1,
         ) as session,

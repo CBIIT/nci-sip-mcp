@@ -472,10 +472,10 @@ def test_shutdown_cannot_miss_an_accepted_owner_before_registration_returns(
             deadline = owner.cleanup_deadline()
             clock.setattr(request_children, "time", SimpleNamespace(monotonic=lambda: deadline.end))
         outward = outward_capture.error
+        assert owner.pending_owners == (call.name,)
         report = json.loads((owner.run.directory / "summary.json").read_text())
         assert report["observationComplete"] is False
         assert report["state"] == "failed" and isinstance(outward, BaseExceptionGroup)
-        assert owner.pending_owners == (call.name,)
     finally:
         release.set()
         actor.join(2)
