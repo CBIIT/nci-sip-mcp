@@ -127,7 +127,7 @@ The collaborator's gap table is outdated for the three search steps below. All t
 **supported by the MCP; awaiting use-case evidence**. In lexical and typeahead modes,
 NCIt `search_concepts` accepts an exact `property` and `propertyValue` pair, with optional
 `query` and `subset` filters ([filter contract](../QUICKSTART.md#filter-evs-searches)). The
-[Second Opinion observations](https://github.com/CBIIT/nci-sip-mcp/issues/852#issuecomment-7754283750)
+[Project Advisor observations](https://github.com/CBIIT/nci-sip-mcp/issues/852#issuecomment-7754283750)
 are dated direct EVS responses, not MCP results.
 
 | Use-case search step | Selectors for `search_concepts` | Observed directly in EVS on 9 December |
