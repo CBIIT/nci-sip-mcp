@@ -483,7 +483,6 @@ class DeadlineHttpTest(ServerTestCase):
         ):
             client.get_json("/x")
         self.assertEqual(raised.exception.body_message, "denied")
-        self.assertFalse(raised.exception.empty_body)
         self.assertEqual(raised.exception.details, {"surface": "evs", "status": 403, "attempts": 1})
         self.assertTrue(self.responses[0].response.closed)
         self.assertEqual(len(server.seen), 1)

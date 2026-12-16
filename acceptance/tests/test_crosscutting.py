@@ -241,11 +241,18 @@ def test_a_release_pinned_result_may_be_cached(tools, pinned, name):
     assert result.meta.get("cacheScope") == "public"
 
 
-# The caDSR calls: each takes a registry release, and none gives one (X-21).
-REGISTRY = [name for name in CALLS if "registryRelease" in parameters(name)[0]]
-# A registry release caDSR does not publish: it publishes none (registry-releases.json: 404).
-UNPUBLISHED = "2026.07.02"
-NOT_FOUND = 404
+# Successful caDSR calls and workflows that use them, for provenance and caching (X-21).
+REGISTRY = [
+    name
+    for name in CALLS
+    if TOOLS[name]["group"] == "cadsr" or name in {"ground_value", "harmonize_data_dictionary"}
+]
+RETIRED_ARGUMENT_CASES = {
+    **{name: CALLS[name]["arguments"] for name in REGISTRY},
+    "list_classification_schemes": {},
+    "get_permissible_value": {"permissibleValueId": "9192925"},
+    "resolve_registry_release": {},
+}
 
 
 @pytest.mark.requirement("X-21")
@@ -265,13 +272,15 @@ def test_a_cadsr_item_without_a_registry_release_names_the_registry_alone(tools,
 
 
 @pytest.mark.requirement("X-21")
-@pytest.mark.parametrize("name", _per_tool(REGISTRY))
-def test_a_registry_release_cadsr_does_not_publish_fails_closed(tools, pinned, recorded, name):
-    assert recorded("recorded/cadsr/registry-releases.json")["response"]["status"] == NOT_FOUND
+@pytest.mark.parametrize(
+    "name", [pytest.param(name, marks=pytest.mark.tool(name)) for name in RETIRED_ARGUMENT_CASES]
+)
+def test_a_cadsr_call_rejects_the_retired_registry_release_argument(tools, upstream, name):
+    result = tools.call(name, RETIRED_ARGUMENT_CASES[name] | {"registryRelease": "2026.07.02"})
 
-    result = _call(tools, pinned, name, CALLS[name]["arguments"] | {"registryRelease": UNPUBLISHED})
-
-    assert error_code(result) == "release_not_available", result.content
+    assert error_code(result) == "invalid_request", result.content
+    assert result.content["error"]["details"]["parameter"] == "registryRelease"
+    assert upstream.log() == []
 
 
 @pytest.mark.requirement("X-13")

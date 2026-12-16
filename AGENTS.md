@@ -161,7 +161,13 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    tests before and after. Documentation-only changes need no red commit.
 3. **Verify.** Before pushing, run focused tests, `pdm run acceptance-selftest`,
    `pdm run pre-commit run --all-files` and the prepared fixture ratchet. PR CI is the
-   comprehensive test gate. An extra full suite needs a distinct verification context or
+   comprehensive test gate. A test-only change, where every path in
+   `git diff --name-only --no-renames main...HEAD` is under `tests/`, may leave the acceptance
+   self-test and fixture ratchet to required PR CI: run its focused tests (every test that depends
+   on the changed file when `tests/conftest.py`, `tests/fakes.py` or `tests/fixtures/` changes)
+   and the hooks, and list the paths in the HANDOFF. An acceptance or self-test failure in CI
+   on such a PR suspends this until its cause is found.
+   An extra full suite needs a distinct verification context or
    specific regression and a recorded reason. Server-result changes reach the whole harness
    and fixture ratchet, never just unit tests. Workflow changes need a green branch dispatch
    before merge. Watch exact-head CI with `gh run watch --exit-status`; require its aggregate

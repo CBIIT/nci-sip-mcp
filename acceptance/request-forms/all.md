@@ -31,10 +31,9 @@ content state of its own, named in provenance and not presented as release-verif
 
 ## caDSR: no registry release, and JSON only when asked for
 
-caDSR publishes no registry release (C-1, A3.8.1): every caDSR form below is served without one,
-the path the inventory names for it (OP-C08) answers 404, and the export's date is the registry's
-only content state (A3.8.2). The forms the inventory names with `registryRelease` are crafted in
-`cadsr/with-registry-release`. Every caDSR request names `Accept: application/json`, which the
+caDSR publishes no registry release (A3.8.1). The unsupported path previously listed as OP-C08
+is a historical 404; export state comes from the export folder (A3.8.2). Every caDSR API request
+names `Accept: application/json`, which the
 contracts prescribe (M3.2): without it the API answers HTTP 200 with HTML, recorded for two paths,
 and the fixture naming the most headers a request carries answers it. A refusal of the arguments
 and an unknown data element both come back as HTTP 200, with `apiResponse` saying so (X-15).
@@ -130,7 +129,7 @@ missing argument with HTTP 200 (X-15).
 | OP-M02 | `POST cadsr /vmMatch/v1/vmMatch` with `Accept: application/json`, `Content-Type: application/json`, `matchType: Restricted`, `function: match`, body `[{"name": "Male"}]` | 200 | recorded | Value meanings matched to one value, restricted; answered anonymously. | `recorded/cadsr/vm-match-male.json` |
 | OP-M01 | `POST cadsr /NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch` with `Accept: application/json`, `Content-Type: application/json`, body `[{"entity": "Patient Gender"}]` | 401 | recorded | CDE Match refuses an anonymous caller (401) since 3 October 2026 at the latest; it answered one on 10 September. cadsr/credentialed holds the answer to the contract. | `recorded/cadsr/cde-match-refused.json` |
 | OP-M01 | `POST cadsr /NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch` with `Accept: application/json`, `Content-Type: application/json`, body `{"entity": "Patient Gender"}` | 401 | recorded | CDE Match asked with the contract's body, one apiinput object, refused alike (401). Which form the service takes, the contract's object or the array it answered on 10 September, is asked in #42; the fixtures answer both. | `recorded/cadsr/cde-match-refused-object.json` |
-| OP-C08 | `GET cadsr /NCIAPI/1.0/api/registry/releases` with `Accept: application/json` | 404 | recorded | No registry release is published: the path the inventory names (/registry/releases, placed here under the data element API) answers 404 (C-1). cadsr/with-registry-release crafts one. | `recorded/cadsr/registry-releases.json` |
+| OP-C08 | `GET cadsr /NCIAPI/1.0/api/registry/releases` with `Accept: application/json` | 404 | recorded | Historical probe of the registry-wide endpoint: caDSR returned 404 and confirmed on 10 December 2026 that this path is outside the supported API (#361). | `recorded/cadsr/registry-releases.json` |
 | OP-M01 | `GET cadsr-contracts /pub.swagger:getSwaggerJsonDoc?radName=NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad` | 200 | recorded | The CDE Match 2.0 contract (swagger 2.0, path /cdeMatch, 7 definitions), read anonymously; its body is one apiinput object. | `recorded/cadsr-contracts/cde-match.json` |
 | OP-C13 | `GET cadsr-contracts /pub.swagger:getSwaggerJsonDoc?radName=NCILovAPI.v1_0:LovRad` | 200 | recorded | The lists-of-values 1.0 contract (swagger 2.0, getContextNames among 5 paths, 9 definitions), read anonymously. | `recorded/cadsr-contracts/lists-of-values.json` |
 | C-6 | `GET cadsr-contracts /pub.swagger:getSwaggerJsonDoc?radName=cdeai.api.producer.v2:cdeai_rad` | 200 | recorded | The CDE AI Engine 1.0 Swagger contract, read anonymously on 6 December 2026, declares getEmbeddingVariants and performCDEAIMatch with model and threshold fields. It is distinct from Match 2.0 and is retained for contract evaluation, not adopted as a tool backend. | `recorded/cadsr-contracts/cde-ai-engine.json` |
@@ -1533,22 +1532,6 @@ One mismatched version is checkable, one is not, and one matches the requested p
 
 Three batch versions contain the configured synthetic EVS licence key. Crafted, 3 fixtures, for X-3, X-15: checkable served versions.
 
-### `error-details/registry-identifier`
-
-Published registry-pin content names a different identifier; no caDSR served identifier form is declared. Crafted, 1 fixture, for X-3, X-15, X-21: no invented caDSR served-identifier form. Crafted, 1 fixture, for C-1: a published registry release, named in every answer and accepted on every content call.
-
-### `error-details/registry-empty`
-
-Published registry-pin content supplies an empty registryRelease. Crafted, 1 fixture, for X-3, X-15, X-21: no invented caDSR served-identifier form. Crafted, 1 fixture, for C-1: a published registry release, named in every answer and accepted on every content call.
-
-### `error-details/registry-absent`
-
-Published registry-pin content omits registryRelease. Crafted, 1 fixture, for X-3, X-15, X-21: no invented caDSR served-identifier form. Crafted, 1 fixture, for C-1: a published registry release, named in every answer and accepted on every content call.
-
-### `error-details/registry-credential`
-
-Published registry-pin content names the configured synthetic caDSR credential. Crafted, 1 fixture, for X-3, X-15, X-21: no invented caDSR served-identifier form. Crafted, 1 fixture, for C-1: a published registry release, named in every answer and accepted on every content call.
-
 ### `error-details/retry-absent`
 
 A terminal 429 omits Retry-After; one attempt avoids back-off waits. Crafted, 1 fixture, for X-15: exact RFC 9110 Retry-After or an explicit withheld key.
@@ -1617,13 +1600,9 @@ The lexical search for "ewing sarcoma" with Disease or Disorder (C2991) put firs
 
 The invented licensed content of license/restricted, each concept carrying the terminology's licence text as EVS is asked to send it (#42). Crafted, 11 fixtures, for A7.3, X-19: the licence text given with the content, in `licenseText` on each concept, as asked of EVS (#42).
 
-### `cadsr/with-registry-release`
-
-caDSR publishes a registry release: /registry/releases names one, and a data element asked with it is answered with the release echoed (C-1). Crafted, 3 fixtures, for C-1: a published registry release, named in every answer and accepted on every content call.
-
 ### `cadsr/credentialed`
 
-The server holds caDSR credentials: contexts and CDE Match answer to the contracts, where the API refuses an anonymous caller (401). Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract, which refuses an anonymous caller since 3 October 2026 at the latest (401, recorded/cadsr/cde-match-refused*.json); the array the call of 10 September sent. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract for a second entity; the array the call of 10 September sent. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract for a second entity. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract for an entity no data element matches; the array the call of 10 September sent. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract for an entity no data element matches. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract, which refuses an anonymous caller since 3 October 2026 at the latest (401, recorded/cadsr/cde-match-refused*.json). Crafted, 1 fixture, for OP-C13, A9.3: the context list to the lists-of-values contract, which refuses an anonymous caller (401, recorded/cadsr/context-names-refused.json).
+The server holds caDSR credentials: contexts and CDE Match answer to the contracts, where the API refuses an anonymous caller (401). Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract, which refuses an anonymous caller since 3 October 2026 at the latest (401, recorded/cadsr/cde-match-refused*.json); the array the call of 10 September sent. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract for a second entity; the array the call of 10 September sent. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract for a second entity. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract for an entity no data element matches; the array the call of 10 September sent. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract for an entity no data element matches. Crafted, 1 fixture, for OP-M01, A9.3: CDE Match to its 2.0 contract, which refuses an anonymous caller since 3 October 2026 at the latest (401, recorded/cadsr/cde-match-refused*.json). Crafted, 1 fixture, for OP-C13, A9.3: model access refusal on the v1 path; the recorded anonymous 401 was on the legacy path (recorded/cadsr/context-names-refused.json). Crafted, 1 fixture, for OP-C13, A9.3: the credentialed v1 context list, with the staging response shape.
 
 ### `cadsr/match-timeout`
 

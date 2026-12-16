@@ -10,6 +10,7 @@ from typing import Annotated, Any, NoReturn, get_args
 from . import cursor as cursors
 from .caching import select_cache_hint
 from .cadsr import (
+    CONTEXT_NAMES,
     DATA_API,
     EXPORT_FOLDER,
     FORM_API,
@@ -23,12 +24,10 @@ from .models import Truncation, live_provenance, results_cut, with_attribution
 from .parameters import (
     Cursor,
     Described,
-    RegistryRelease,
     SearchFilters,
     count_bound,
 )
 from .permissions import require
-from .release import RegistryMetadataError, registry_state
 from .upstream import MaskedSuccessError
 from .validation import (
     ITEM_VERSION_FORM,
@@ -107,61 +106,12 @@ def _fields(raw: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
     return result
 
 
-def _pin(context: Context, requested: str | None) -> dict[str, str]:
-    release = {"registry": "cadsr"}
-    if requested is None:
-        return release
-    if not isinstance(requested, str) or not requested.strip():
-        raise InputValidationError("registryRelease must be nonblank text", "registryRelease")
-    row = _registry_row(context, requested)
-    state = registry_state(
-        row.get("generatedAt"),
-        requested,
-        source_distribution=context.cadsr.http.url(f"{DATA_API}/registry/releases"),
-    )
-    return release | {"identifier": requested, "date": state.generated_at}
-
-
-def refuse_pinned(context: Context, pin: str | None, capability: str) -> dict[str, str]:
-    """The registry release of an unpinned call; a published pin is refused (C-1).
-
-    A pin is first checked as the server's own input (a blank or unpublished one is not the
-    capability gap). Then every operation that has no caDSR transport field for it refuses it
-    in one wording, naming the capability.
-    """
-
-    release = _pin(context, pin)
-    if pin is not None:
-        raise PlatformError(
-            "capability_unavailable",
-            f"{capability} is unavailable: no upstream registryRelease field exists for it "
-            "(C-1, docs/upstream/cadsr.md#cadsr-registry). Omit registryRelease until it does.",
-            capability=capability,
-        )
-    return release
-
-
-def _registry_row(context: Context, requested: str) -> dict[str, Any]:
-    rows = [
-        row for row in context.cadsr.get_registry_releases() if row.get("identifier") == requested
-    ]
-    if not rows:
-        raise PlatformError(
-            "release_not_available",
-            "caDSR does not publish that registry release. "
-            "Omit the pin or use a published release.",
-            requested=requested,
-            source="cadsr",
-        )
-    if len(rows) != 1:
-        raise RegistryMetadataError("caDSR lists the requested registry release more than once")
-    return rows[0]
-
-
 def _provenance(
-    context: Context, release: dict[str, str], path: str, params: dict[str, Any] | None = None
+    context: Context, path: str, params: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    return live_provenance(release, "cadsr_rest", uri=context.cadsr.http.url(path, params))
+    return live_provenance(
+        {"registry": "cadsr"}, "cadsr_rest", uri=context.cadsr.http.url(path, params)
+    )
 
 
 def _item_provenance(
@@ -327,8 +277,8 @@ def _lookup_fields(
     return list(dict.fromkeys(include or []))
 
 
-def _question_id(context: Context, text: str, pin: str | None) -> str:
-    rows = context.cadsr.get_by_question_text(text, registry_release=pin)
+def _question_id(context: Context, text: str) -> str:
+    rows = context.cadsr.get_by_question_text(text)
     identifiers = list(dict.fromkeys(_candidate_id(row) for row in rows))
     if not identifiers:
         raise PlatformError(
@@ -393,17 +343,14 @@ def get_data_element(
             "Leave unset for the element's own fields only."
         ),
     ] = None,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Read one caDSR data element by its publicId or its preferred question text.
 
     Text beyond its published maxLength is invalid_request, never shortened. URL-carried
-    text also has a 7,000-byte encoded request-target ceiling including filters and pins;
+    text also has a 7,000-byte encoded request-target ceiling;
     for caDSR that is conservative server policy, not measured platform capacity.
 
-    registryRelease is left unset today (C-1: caDSR publishes no registry release).
-
-    Returns the data element with provenance (the registry alone for unpinned content); nested
+    Returns the data element with registry-only release provenance; nested
     permissible values and schemes carry provenance. Its conceptAssociations section lists the
     concepts behind the element. Association and value-meaning concepts carry terminology
     as exact upstream evsSource: unknown strings pass through, absent stays absent, null stays
@@ -422,8 +369,7 @@ def get_data_element(
 
     not_found when no element has that publicId and version or that question text;
     invalid_request naming the candidates when several have the text. longName is not served by
-    caDSR today and is capability_unavailable (OP-C02). A pin must be published and confirmed
-    upstream, else release_not_available or release_mismatch. upstream_unavailable when caDSR
+    caDSR today and is capability_unavailable (OP-C02). upstream_unavailable when caDSR
     sends the element without its longName, workflowStatus or registrationStatus, or an included
     scheme, scheme item or value meaning without its longName (a scheme also its context), or
     an included API derivation without an explicit Yes/No primaryIndicator or with a supplied
@@ -431,21 +377,15 @@ def get_data_element(
     """
     sections = _lookup_options(publicId, longName, questionText, version, include)
     if questionText is not None:
-        path, params = question_request(questionText, registryRelease)
-        # Refuse the actual target before pin discovery can contact caDSR.
+        path, params = question_request(questionText)
         validate_text_target(
             context.cadsr.http.url(path, params),
             "questionText",
         )
-    release = _pin(context, registryRelease)
     if longName is not None:
         _unavailable("longName lookup (OP-C02)")
-    identifier = (
-        publicId
-        if publicId is not None
-        else _question_id(context, questionText or "", registryRelease)
-    )
-    raw = context.cadsr.get_data_element(identifier, version, registry_release=registryRelease)
+    identifier = publicId if publicId is not None else _question_id(context, questionText or "")
+    raw = context.cadsr.get_data_element(identifier, version)
     if raw is None:
         raise PlatformError(
             "not_found",
@@ -453,9 +393,9 @@ def get_data_element(
             identifiers=[identifier],
         )
     _verify_item(raw, identifier, version)
-    select_cache_hint(resolution=False, unpinned=registryRelease is None)
-    path, params = data_element_request(identifier, version, registryRelease)
-    provenance = _provenance(context, release, path, params)
+    select_cache_hint(resolution=False, unpinned=True)
+    path, params = data_element_request(identifier, version)
+    provenance = _provenance(context, path, params)
     return _element(raw, sections, provenance)
 
 
@@ -489,13 +429,12 @@ def search_data_elements(
     ] = None,
     limit: Annotated[int, count_bound("Most results on a page.", 10, 100)] = 10,
     cursor: Cursor = None,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Search caDSR data elements by keyword, a page at a time; caDSR does not serve this route
     today (OP-C03).
 
     Text beyond its published maxLength is invalid_request, never shortened. URL-carried
-    text also has a 7,000-byte encoded request-target ceiling including filters and pins;
+    text also has a 7,000-byte encoded request-target ceiling;
     for caDSR that is conservative server policy, not measured platform capacity.
 
     semantic and hybrid (OP-C04) and filters (OP-C03) are capability_unavailable until caDSR
@@ -517,8 +456,7 @@ def search_data_elements(
     publicId or question text instead.
     """
     _search_options(query, mode, filters)
-    path, params = search_request(query, _SEARCH_CAP, registryRelease)
-    # Refuse the actual target before pin discovery can contact caDSR.
+    path, params = search_request(query, _SEARCH_CAP)
     validate_text_target(context.cadsr.http.url(path, params), "query")
     size = bounded(limit, 100, "limit")
     args = {
@@ -527,16 +465,16 @@ def search_data_elements(
         "mode": mode,
         "filters": filters or {},
         "limit": size,
-        "registryRelease": registryRelease,
+        # Preserve the argument hash of existing unpinned cursors.
+        "registryRelease": None,
     }
     position = cursors.decode(cursor, args, fingerprinted=True)
-    release = _pin(context, registryRelease)
     if mode != "lexical":
         _unavailable(f"{mode} data-element search (OP-C04)")
     if filters:
         _unavailable("data-element search filters (OP-C03, docs/upstream/cadsr.md#cadsr-search)")
-    response = _search_route(context, query, registryRelease)
-    provenance = _provenance(context, release, path, params)
+    response = _search_route(context, query)
+    provenance = _provenance(context, path, params)
     rows = response["DataElements"]
     records = [{"dataElement": _element(row, [], provenance)} for row in rows[:_SEARCH_CAP]]
     identities = [
@@ -547,17 +485,15 @@ def search_data_elements(
     count = response.get("numRecords")
     if type(count) is int:
         result["totalKnown"] = count
-    select_cache_hint(resolution=False, unpinned=registryRelease is None)
+    select_cache_hint(resolution=False, unpinned=True)
     return result
 
 
-def _search_route(context: Context, query: str, registry_release: str | None) -> dict[str, Any]:
+def _search_route(context: Context, query: str) -> dict[str, Any]:
     """Ask caDSR for the keyword search; its masked error answer is the known missing route."""
 
     try:
-        return context.cadsr.search_data_elements(
-            query, _SEARCH_CAP, registry_release=registry_release
-        )
+        return context.cadsr.search_data_elements(query, _SEARCH_CAP)
     except MaskedSuccessError as exc:
         raise PlatformError(
             exc.code,
@@ -638,7 +574,6 @@ def list_contexts(
     context: Context,
     limit: Annotated[int, count_bound("Most contexts on a page.", 100, 1000)] = 100,
     cursor: Cursor = None,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """List the caDSR contexts, the owner groups under which data elements are registered, by name.
 
@@ -646,32 +581,24 @@ def list_contexts(
     this project is for caDSR staging and must be paired with the staging address and the NIH
     VPN.
 
-    registryRelease is left unset today (C-1).
-
     Returns contexts in platform order, each its name with registry provenance, and nextCursor,
-    bound to the applied limit and pin. caDSR supplies no context definitions, so none are
+    bound to the applied limit. caDSR supplies no context definitions, so none are
     invented.
 
     The cursor also binds the complete ordered context-name list. A renamed, reordered,
     lengthened or shortened list is invalid_request; restart without a cursor. Older
     cursors without a fingerprint also require one restart.
 
-    upstream_unavailable when caDSR cannot answer; release_not_available for a pin that is not
-    published.
+    upstream_unavailable when caDSR cannot answer.
     """
     size = bounded(limit, 1000, "limit")
-    args = {"tool": "list_contexts", "limit": size, "registryRelease": registryRelease}
+    # Preserve the argument hash of existing unpinned cursors.
+    args = {"tool": "list_contexts", "limit": size, "registryRelease": None}
     position = cursors.decode(cursor, args, fingerprinted=True)
-    release = _pin(context, registryRelease)
-    names = context.cadsr.list_contexts(registry_release=registryRelease)
-    provenance = _provenance(
-        context, release, context.cadsr.list_contexts_path, {"registryRelease": registryRelease}
-    )
+    names = context.cadsr.list_contexts()
+    provenance = _provenance(context, CONTEXT_NAMES)
     rows = [{"name": name, "provenance": provenance} for name in names]
-    # False and None give the same cache metadata because cache_hint tests truthiness.
-    # Recheck if cache_hint distinguishes them or if the co-located kills in #906's
-    # frozen verdict (artifact 16579660200) no longer cover the generated mutations.
-    select_cache_hint(resolution=False, unpinned=registryRelease is None)  # pragma: no mutate
+    select_cache_hint(resolution=False, unpinned=True)
     return _page(rows, "contexts", position, size, args, provenance, names)
 
 
@@ -687,7 +614,6 @@ def list_classification_schemes(
     ] = None,
     limit: Annotated[int, count_bound("Most schemes on a page.", 100, 1000)] = 100,
     cursor: Cursor = None,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """List caDSR classification schemes with their nested items; caDSR does not serve this today
     (OP-C13).
@@ -696,8 +622,7 @@ def list_classification_schemes(
     items and nextCursor. No standalone result and no synthetic definition is returned today.
 
     capability_unavailable until caDSR implements the listing (OP-C13); an element's own schemes
-    are still read with its other sections. Invalid input is invalid_request and an unpublished
-    pin release_not_available, both checked first.
+    are still read with its other sections. Invalid input is invalid_request, checked first.
     """
     if context is not None and (not isinstance(context, str) or not context.strip()):
         raise InputValidationError("context must be nonblank text", "context")
@@ -708,55 +633,46 @@ def list_classification_schemes(
             "tool": "list_classification_schemes",
             "context": context,
             "limit": size,
-            "registryRelease": registryRelease,
+            "registryRelease": None,
         },
     )
-    _pin(ctx, registryRelease)
     _unavailable("standalone classification scheme listing (OP-C13)")
 
 
 def resolve_registry_release(context: Context) -> dict[str, Any]:
-    """Report the caDSR registry's content state: its published release, or the export that stands
-    in for one.
+    """Report the generation date of the caDSR export.
 
     No arguments.
 
-    Returns the registry release where caDSR publishes one. While it publishes none (C-1),
-    published is false and the result gives the date of the exact export folder row: local
-    server time without a zone, kept to the minute. No identifier or timezone is invented, and
-    the export date is never a registry release.
+    Returns published false and the date of the exact export folder row: local server time
+    without a zone, kept to the minute. The export date is not a registry release.
 
-    upstream_unavailable when the export folder or registry metadata cannot be read.
+    upstream_unavailable when the export folder or its metadata cannot be read.
     """
     select_cache_hint(resolution=True)
-    return context.cadsr.resolve_registry_release().to_dict()
+    return dict(context.cadsr.resolve_registry_release().to_dict())
 
 
 def data_element_resource(context: Context, publicId: str) -> dict[str, Any]:
-    """A caDSR data element at its latest item version, without a registry pin."""
+    """A caDSR data element at its latest item version."""
     return get_data_element(context, publicId=publicId)
 
 
 def data_element_version_resource(context: Context, publicId: str, version: str) -> dict[str, Any]:
-    """A caDSR data element at the named item version, without a registry pin."""
+    """A caDSR data element at the named item version."""
     return get_data_element(context, publicId=publicId, version=version)
 
 
 def registry_resource(context: Context) -> dict[str, Any]:
     """The registry state, with source provenance and a short public resource TTL."""
     state = context.cadsr.resolve_registry_release()
-    release = {"registry": "cadsr"}
-    if state.identifier is not None:
-        release |= {"identifier": state.identifier, "date": state.generated_at}
-    provenance = live_provenance(
-        release,
-        "cadsr_rest" if state.identifier else "cadsr_export",
-        uri=state.source_distribution
-        if state.identifier
-        else context.cadsr.export_http.url(EXPORT_FOLDER),
-    )
     select_cache_hint(resolution=False, unpinned=True)
-    return state.to_dict() | {"provenance": provenance}
+    return {
+        **state.to_dict(),
+        "provenance": live_provenance(
+            {"registry": "cadsr"}, "cadsr_export", uri=context.cadsr.export_http.url(EXPORT_FOLDER)
+        ),
+    }
 
 
 def get_form(
@@ -787,12 +703,10 @@ def get_form(
             "the form's own fields only."
         ),
     ] = True,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Read one caDSR form or case report form by its publicId, with its modules and questions.
 
-    A keyword is not accepted: the platform needs an identifier. registryRelease is left unset
-    today (C-1).
+    A keyword is not accepted: the platform needs an identifier.
 
     Returns the form with its statuses unchanged (a retired form stays retired), its definition,
     type, dates, instructions and classification schemes as the platform gives them, and, unless
@@ -800,12 +714,10 @@ def get_form(
     numerically (1 equals 1.0); request and upstream version spellings are preserved.
 
     not_found when the platform reports an unknown form; invalid_request for a keyword or a bad
-    id; capability_unavailable for a published registry pin until C-1 defines how forms are
-    pinned, release_not_available for an unpublished one; upstream_unavailable otherwise,
+    id; upstream_unavailable otherwise,
     including a form without its longName, workflowStatus or registrationStatus.
     """
     identifier = _form_options(publicId, keyword, version, includeModules)
-    release = refuse_pinned(context, registryRelease, "pinned form lookup")
     raw = context.cadsr.get_form(identifier, version)
     if raw is None:
         raise PlatformError(
@@ -815,9 +727,7 @@ def get_form(
         )
     item = raw | {"publicId": raw.get("publicID")}
     _verify_item(item, identifier, version)
-    provenance = _provenance(
-        context, release, f"{FORM_API}/Form/{identifier}", {"version": version}
-    )
+    provenance = _provenance(context, f"{FORM_API}/Form/{identifier}", {"version": version})
     _identity(item, "form", _STATUSES)
     result = _fields(item, _OWN + _FORM_TEXT) | {
         # The Form API spells its identifier publicID; the origin is reported as it sent it.
@@ -858,23 +768,20 @@ def get_permissible_value(
             pattern=REGISTRY_ID_FORM,
         ),
     ],
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Read one caDSR permissible value by its identifier; caDSR cannot retrieve one standalone
     today (OP-C10).
 
-    permissibleValueId is the identifier caDSR REST publishes for the value; registryRelease is
-    left unset today (C-1).
+    permissibleValueId is the identifier caDSR REST publishes for the value.
 
     Returns nothing today. caDSR publishes the identifier but has no operation that retrieves a
     value by it.
 
-    capability_unavailable (OP-C10); invalid_request for a malformed identifier and
-    release_not_available for an unpublished pin, both checked first. Read the containing value
+    capability_unavailable (OP-C10); invalid_request for a malformed identifier, checked first.
+    Read the containing value
     domain with the element's permissibleValues section instead.
     """
     validate_identifier(permissibleValueId, REGISTRY_ID_FORM, "permissibleValueId")
-    _pin(context, registryRelease)
     _unavailable("permissible-value retrieval by identifier (OP-C10)")
 
 
@@ -932,14 +839,13 @@ def get_code_map(
     ] = None,
     limit: Annotated[int, count_bound("Most code maps on a page.", 100, 1000)] = 100,
     cursor: Cursor = None,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Page the CRDC code maps that tie a CRDC field to its data element and the values it may
     store, with concept codes.
 
     The only way from a CRDC field name to a data element: page the maps and take the one whose
     crdcName equals the field. targetContext matches its complete name among the comma-split Used
-    By names. registryRelease is left unset today (C-1).
+    By names.
 
     Returns codeMaps, one per data element, each with optional crdcName (absent when omitted
     upstream, null only when supplied as null), usedBy, valueLevelBinding,
@@ -963,13 +869,13 @@ def get_code_map(
         "targetContext": targetContext,
         "dataElementId": dataElementId,
         "limit": size,
-        "registryRelease": registryRelease,
+        # Preserve the argument hash of existing unpinned cursors.
+        "registryRelease": None,
     }
     position = cursors.decode(cursor, args, fingerprinted=True)
-    release = _pin(context, registryRelease)
-    maps, provenance = read_code_maps(context, release, registryRelease)
+    maps, provenance = read_code_maps(context)
     selected = _select_maps(maps, targetContext, dataElementId)
-    select_cache_hint(resolution=False, unpinned=registryRelease is None)
+    select_cache_hint(resolution=False, unpinned=True)
     identities = [
         (row["dataElement"]["publicId"], row["dataElement"]["version"]) for row in selected
     ]
@@ -989,7 +895,7 @@ def _select_maps(
 
 def crosswalk_resource(context: Context) -> dict[str, Any]:
     """The CRDC crosswalk at its 1,000-map maximum, with explicit truncation if larger."""
-    maps, provenance = read_code_maps(context, {"registry": "cadsr"}, None)
+    maps, provenance = read_code_maps(context)
     result: dict[str, Any] = {"codeMaps": maps[:_CODE_MAP_LIMIT]}
     if len(maps) > _CODE_MAP_LIMIT:
         result["truncation"] = results_cut(len(maps), _CODE_MAP_LIMIT, exact=True)
@@ -999,13 +905,9 @@ def crosswalk_resource(context: Context) -> dict[str, Any]:
     return result
 
 
-def read_code_maps(
-    context: Context, release: dict[str, str], pin: str | None
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def read_code_maps(context: Context) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Read and project the crosswalk once, before a caller filters or pages it."""
     require("get_code_map")
-    rows = context.cadsr.get_crdc_list(registry_release=pin)
-    provenance = _provenance(
-        context, release, f"{DATA_API}/DataElements/getCRDCList", {"registryRelease": pin}
-    )
+    rows = context.cadsr.get_crdc_list()
+    provenance = _provenance(context, f"{DATA_API}/DataElements/getCRDCList")
     return [_code_map(row, provenance) for row in rows], provenance

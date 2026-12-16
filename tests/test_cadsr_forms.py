@@ -125,27 +125,13 @@ class FormsTest(CaDSRFixture):
             ("get_form", {"publicId": "bad"}),
             ("get_form", {"publicId": "123", "version": "bad"}),
             ("get_form", {"publicId": "123", "includeModules": "false"}),
-            ("get_permissible_value", {"permissibleValueId": "bad", "registryRelease": "pin"}),
+            ("get_permissible_value", {"permissibleValueId": "bad"}),
         ]
         for operation, args in cases:
             with self.subTest(operation=operation, args=args):
                 result = self.call(server, operation, **args)
                 self.assertEqual(result["error"]["code"], "invalid_request")
         self.assertEqual(server.seen, [])
-
-    def test_form_and_value_pins_fail_closed_before_any_content(self):
-        row = {"identifier": "known", "generatedAt": "2026-07-01T22:19"}
-        for operation, args in (
-            ("get_form", {"publicId": "123"}),
-            ("get_permissible_value", {"permissibleValueId": "456"}),
-        ):
-            for rows, code in (([], "release_not_available"), ([row], "capability_unavailable")):
-                with self.subTest(operation=operation, code=code):
-                    server = self.serve(reply({"registryReleases": rows}))
-                    result = self.call(server, operation, registryRelease="known", **args)
-                    self.assertEqual(result["error"]["code"], code)
-                    self.assertEqual(len(server.seen), 1)
-                    self.assertIn("registry/releases", server.seen[0][0])
 
     def test_permissible_value_refuses_the_missing_operation_not_the_identifier(self):
         server = self.serve()
@@ -193,7 +179,6 @@ class FormsTest(CaDSRFixture):
             {"targetContext": "NCIP"},
             {"dataElementId": "124"},
             {"limit": 2},
-            {"registryRelease": "known"},
         ):
             with self.subTest(change=change):
                 result = self.call(
@@ -231,27 +216,6 @@ class FormsTest(CaDSRFixture):
         raw = code_map(permissibleValues=[{"Permissible Value": "A", "Concept Code": 5}])
         result = self.call(self.serve(reply({"CRDCDataElements": [raw]})), "get_code_map")
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
-
-    def test_verified_map_pin_is_sent_and_confirmed_and_has_long_cache(self):
-        row = {"identifier": "known", "generatedAt": "2026-07-01T22:19"}
-        server = self.serve(
-            reply({"registryReleases": [row]}),
-            reply({"CRDCDataElements": [code_map()], "registryRelease": "known"}),
-        )
-        result = self.call(server, "get_code_map", registryRelease="known")
-        self.assertEqual(
-            parse_qs(urlsplit(server.seen[1][0]).query), {"registryRelease": ["known"]}
-        )
-        self.assertEqual(result["codeMaps"][0]["provenance"]["release"]["identifier"], "known")
-        self.assertEqual(self.hint, {"ttlMs": 86_400_000, "cacheScope": "public"})
-        for pin in (None, "different"):
-            with self.subTest(pin=pin):
-                server = self.serve(
-                    reply({"registryReleases": [row]}),
-                    reply({"CRDCDataElements": [code_map()], "registryRelease": pin}),
-                )
-                result = self.call(server, "get_code_map", registryRelease="known")
-                self.assertEqual(result["error"]["code"], "release_mismatch")
 
 
 class FormAndCodeMapBoundaryTest(CaDSRFixture):

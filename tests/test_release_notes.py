@@ -674,26 +674,23 @@ class ToolBoundaryTest(unittest.TestCase):
     def test_the_body_is_the_block_of_a_successful_run(self):
         self.assertEqual(self.render(0, self.BLOCK), "Body text\n")
 
-    def test_a_failed_run_is_refused_even_with_a_plausible_block(self):
-        with self.assertRaises(release_notes.ReleaseNotesError) as raised:
-            self.render(1, self.BLOCK, stderr="boom")
-
-        self.assertEqual(str(raised.exception), "semantic-release rendered no release notes: boom")
-
-    def test_a_successful_run_without_a_block_is_refused(self):
-        for name, output in (("no file", None), ("no block", "released=true\n")):
-            with self.subTest(name):
+    def test_render_refuses_failed_or_missing_output(self):
+        for name, status, output, stderr in (
+            ("nonzero with notes", 1, self.BLOCK, "boom"),
+            ("no file", 0, None, ""),
+            ("no block", 0, "released=true\n", ""),
+        ):
+            with self.subTest(name=name):
                 with self.assertRaises(release_notes.ReleaseNotesError) as raised:
-                    self.render(0, output)
+                    self.render(status, output, stderr=stderr)
 
                 self.assertEqual(
-                    str(raised.exception), "semantic-release rendered no release notes: "
+                    str(raised.exception), f"semantic-release rendered no release notes: {stderr}"
                 )
 
-    def test_the_candidate_is_the_last_word_of_a_successful_print(self):
+    def test_candidate_version_requires_success_and_uses_last_word(self):
         self.assertEqual(self.candidate(0, "noise\n0.2.0\n"), "0.2.0")
 
-    def test_a_failed_print_is_refused_even_with_a_version_on_stdout(self):
         with self.assertRaises(release_notes.ReleaseNotesError) as raised:
             self.candidate(1, "0.2.0\n")
 

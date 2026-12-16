@@ -125,8 +125,8 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   contracts prescribe (M3.2). Without it the API answers HTTP 200 with HTML: two paths are
   recorded both ways, and the fixture naming the most headers a request carries answers it, so
   a server that leaves the header out gets HTML, as from the live API.
-- **No registry release.** The path the inventory names for it answers 404 (C-1);
-  `cadsr/with-registry-release` crafts one.
+- **No registry-wide endpoint.** The old registry release probe is retained as a historical
+  404. The export-state tool reads only the recorded export folder listing.
 - **Failures inside HTTP 200.** An unknown data element and a refusal of the arguments come
   back as HTTP 200, with `apiResponse` saying so (X-15).
 - **Credentials.** Anonymous requests to the legacy lists-of-values path and CDE Match returned

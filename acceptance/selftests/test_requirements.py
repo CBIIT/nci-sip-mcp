@@ -25,8 +25,6 @@ REQUIREMENTS = {
 
 def collect_suite(pytester, monkeypatch):
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_MODE", "fixture")
-    # Audit the retained full contract, including the interim suspended requirements.
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE", "required")
     # A test that needs the operator's prepare step runs where one is given; collecting runs
     # no command, so any will do.
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_PREPARE", "true")
@@ -178,7 +176,7 @@ def test_the_specification_document_is_what_spec_renders(pytester, monkeypatch):
     assert (
         "the terminology form `{ terminology, identifier, date? }`: the terminology and the"
         " release the call pinned, or the NCIt graph's supplied version/date for graph provenance;"
-        " the registry form `{ registry, identifier?, date? }`:"
+        " the registry form `{ registry }`:"
         " registry is cadsr;" in on_disk
     )
     assert "`entities`: at most 10 a call." in on_disk

@@ -17,7 +17,6 @@ from .http_client import UpstreamTimeoutError
 from .parameters import (
     Described,
     MatchFilters,
-    RegistryRelease,
     count_bound,
     describe_fields,
 )
@@ -121,10 +120,6 @@ def _reject_unsupported(model: str | None, threshold: float | None) -> None:
             )
 
 
-def _matching_release(context: Context, pin: str | None) -> dict[str, str]:
-    return records.refuse_pinned(context, pin, "pinned matching")
-
-
 def _result(matches: list[dict[str, Any]], provenance: dict[str, Any]) -> dict[str, Any]:
     select_cache_hint(resolution=False, computed=True)
     return {"matches": matches} | ({} if matches else {"provenance": provenance})
@@ -199,7 +194,6 @@ def match_data_elements(
             "filter."
         ),
     ] = None,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """caDSR has deprecated the CDE Match operation used for data-element matching;
     no replacement is available. These calls continue while caDSR serves the
@@ -213,7 +207,7 @@ def match_data_elements(
     VPN.
 
     modelVariant and similarityThreshold are invalid_request until the match contract has them
-    (C-6). registryRelease is left unset: published pins cannot yet address matching (C-1).
+    (C-6).
     Each entity name, userTip and permissible value is bounded by its inputSchema maxLength;
     longer input is refused with invalid_request before any upstream work, never shortened.
     Each entity's permissibleValues list is bounded by inputSchema maxItems, a provisional
@@ -226,15 +220,13 @@ def match_data_elements(
     One request goes out per entity and any failure fails the call, never a partial success:
     timeout beyond the match limit (45 seconds by default), upstream_unavailable (also when a
     matched data element lacks its longName, workflowStatus or registrationStatus),
-    capability_unavailable for a published pin (C-1), release_not_available for an unpublished
-    one, invalid_request for bad input.
+    invalid_request for bad input.
     """
     _reject_unsupported(modelVariant, similarityThreshold)
     inputs = [_entity(value) for value in _list(entities, "entities")]
     size = bounded(matchLimit, 100, "matchLimit")
     headers = _headers(filters, size)
-    release = _matching_release(context, registryRelease)
-    groups, provenance = match_entities(context, inputs, headers, release, size)
+    groups, provenance = match_entities(context, inputs, headers, size)
     return _result([match for group in groups for match in group], provenance)
 
 
@@ -255,27 +247,26 @@ def match_entities(
     context: Context,
     inputs: list[dict[str, Any]],
     headers: dict[str, str],
-    release: dict[str, str],
     size: int,
 ) -> tuple[list[list[dict[str, Any]]], dict[str, Any]]:
-    """Read validated entities under the caller's registry state, retaining each group."""
+    """Read validated entities in order, retaining the provenance of each match group."""
     require("match_data_elements")
     groups = []
-    responses: dict[str, list[dict[str, Any]]] = {}
+    matches_by_input: dict[str, list[dict[str, Any]]] = {}
     envelope = None
     for entity in inputs:
         key = json.dumps(entity, sort_keys=True)
-        if key not in responses:
+        if key not in matches_by_input:
             require("match_data_elements")
             response = _timed(context.cadsr.match_data_element, entity, headers)
-            provenance = records._provenance(context, release, CDE_MATCH)
+            provenance = records._provenance(context, CDE_MATCH)
             if envelope is None:
                 envelope = provenance
-            responses[key] = _cde_matches(response, entity["entity"], size, provenance)
-        groups.append(responses[key])
+            matches_by_input[key] = _cde_matches(response, entity["entity"], size, provenance)
+        groups.append(matches_by_input[key])
     if envelope is None:
         # An authorized empty batch has no producing response; retain its call envelope.
-        envelope = records._provenance(context, release, CDE_MATCH)
+        envelope = records._provenance(context, CDE_MATCH)
     return groups, envelope
 
 
@@ -370,12 +361,10 @@ def match_value_meanings(
             "platform's default."
         ),
     ] = None,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Find the caDSR value meanings, with their concepts, that best match given values, such as
     the permissible values of a column.
 
-    registryRelease is left unset: matching cannot yet address published registry releases (C-1).
     Each value is bounded by its inputSchema maxLength; longer input is refused with
     invalid_request before any upstream work, never shortened.
 
@@ -394,23 +383,21 @@ def match_value_meanings(
     with provenance. Other values' matches retain their own value.
 
     Any failure fails the call, never a partial or empty success: timeout beyond the match limit
-    (45 seconds by default), upstream_unavailable, capability_unavailable for a published pin
-    (C-1), release_not_available for an unpublished one, invalid_request for bad input.
+    (45 seconds by default), upstream_unavailable, invalid_request for bad input.
     """
     inputs = [_text(value, "values") for value in _list(values, "values")]
     headers = _vm_headers(strictness, terminologyScope)
-    release = _matching_release(context, registryRelease)
-    matches, provenance = match_values(context, inputs, headers, release)
+    matches, provenance = match_values(context, inputs, headers)
     return _result(matches, provenance)
 
 
 def match_values(
-    context: Context, inputs: list[str], headers: dict[str, str], release: dict[str, str]
+    context: Context, inputs: list[str], headers: dict[str, str]
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Read validated values using the same state as the surrounding workflow."""
+    """Read validated values with their caDSR provenance."""
     require("match_value_meanings")
     response = _timed(
         context.cadsr.match_value_meanings, [{"name": value} for value in inputs], headers
     )
-    provenance = records._provenance(context, release, VM_MATCH)
+    provenance = records._provenance(context, VM_MATCH)
     return _vm_matches(response, inputs, provenance), provenance

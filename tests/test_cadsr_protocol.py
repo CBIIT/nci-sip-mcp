@@ -43,17 +43,54 @@ from test_server import ServerFixture
 
 @patch("nci_sip_mcp.server.configure_logging")
 class CaDSRProtocolTest(ServerFixture):
-    def test_list_contexts_uses_the_configured_origins_route_in_the_call_and_provenance(self, _):
+    def test_retired_registry_release_argument_is_invalid_before_any_upstream_call(self, _):
+        with patch("nci_sip_mcp.http_client._open", return_value=FakeResponse(b"{}")) as upstream:
+            result = self.session(
+                lambda client: client.call_tool(
+                    "get_data_element", {"publicId": "123", "registryRelease": "2026.07.01"}
+                )
+            )
+
+        self.assertTrue(result.is_error, result.structured_content)
+        error = result.structured_content["error"]
+        self.assertEqual(error["code"], "invalid_request")
+        self.assertEqual(error["details"]["parameter"], "registryRelease")
+        upstream.assert_not_called()
+
+    def test_registry_export_state_reads_only_the_export_folder(self, _):
+        listing = b"<a href='releasedCDEsXML-OD.zip'>releasedCDEsXML-OD.zip</a> 2026-07-01 22:19"
+        expected_uri = self.settings.cadsr_ftp_url.rstrip("/") + "/CDE/XML/"
+
+        def replay(request, _timeout):
+            if request.get_method() == "GET" and request.full_url == expected_uri:
+                return FakeResponse(listing, {"Content-Type": "text/html"})
+            raise HTTPError(request.full_url, 404, "Not Found", Message(), io.BytesIO(b"unknown"))
+
+        with patch("nci_sip_mcp.http_client._open", side_effect=replay):
+            result = self.session(lambda client: client.call_tool("resolve_registry_release", {}))
+
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(
+            result.structured_content,
+            {
+                "published": False,
+                "generatedAt": "2026-07-01T22:19",
+                "sourceDistribution": "releasedCDEsXML-OD.zip",
+            },
+        )
+        self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (0, "public"))
+
+    def test_list_contexts_uses_v1_for_the_request_and_provenance_on_both_origins(self, _):
         recording = Path(__file__).parent / "fixtures/cadsr/staging-context-names-2026-12-10.json"
         cases = (
-            ("https://cadsrapi-stage.cancer.gov/rad", "/v1/context_names", recording.read_bytes()),
-            ("https://cadsrapi.cancer.gov/rad", "/getContextNames", b'{"contextNames":["TEST"]}'),
+            ("https://cadsrapi-stage.cancer.gov/rad", recording.read_bytes()),
+            ("https://cadsrapi.cancer.gov/rad", b'{"contextNames":["TEST"]}'),
         )
-        for base_url, route, payload in cases:
+        for base_url, payload in cases:
             with self.subTest(origin=base_url):
                 self.settings = replace(self.settings, cadsr_base_url=base_url)
                 self.context.cadsr = CaDSRClient(self.settings, user_agent="offline-test")
-                expected_uri = f"{base_url}/NCILovAPI/1.0/api{route}"
+                expected_uri = f"{base_url}/NCILovAPI/1.0/api/v1/context_names"
 
                 def replay(request, _timeout, expected_uri=expected_uri, payload=payload):
                     if request.get_method() == "GET" and request.full_url == expected_uri:
@@ -574,7 +611,7 @@ class CaDSRProtocolTest(ServerFixture):
         )
 
     def test_concurrent_calls_keep_the_actual_cache_class_in_protocol_metadata(self, _):
-        state = RegistryState(None, "2026-07-01T22:19", "releasedCDEsXML-OD.zip")
+        state = RegistryState("2026-07-01T22:19", "releasedCDEsXML-OD.zip")
 
         async def calls(client):
             return await asyncio.gather(
@@ -605,38 +642,15 @@ class CaDSRProtocolTest(ServerFixture):
         self.assertEqual(json.loads(latest.contents[0].text)["publicId"], "123")
         self.assertEqual(latest.ttl_ms, 3_600_000)
 
-    def test_verified_pinned_tool_content_is_long_lived_and_public(self, _):
-        row = {"identifier": "known", "generatedAt": "2026-07-01T22:19"}
-        with (
-            patch.object(self.context.cadsr, "get_registry_releases", return_value=[row]),
-            patch.object(self.context.cadsr, "get_data_element", return_value=data_element()),
-        ):
-            result = self.session(
-                lambda client: client.call_tool(
-                    "get_data_element", {"publicId": "123", "registryRelease": "known"}
-                )
-            )
-        self.assertFalse(result.is_error)
-        self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (86_400_000, "public"))
-        self.assertEqual(result.structured_content["provenance"]["release"]["identifier"], "known")
+    def test_registry_resource_names_export_state_without_a_release(self, _):
+        state = RegistryState("2026-07-01T22:19", "distribution")
+        with patch.object(self.context.cadsr, "resolve_registry_release", return_value=state):
+            resource = self.session(lambda client: client.read_resource("cadsr://registry/release"))
 
-    def test_registry_resource_names_only_a_published_release_in_its_provenance(self, _):
-        for identifier in (None, "known"):
-            state = RegistryState(identifier, "2026-07-01T22:19", "distribution")
-            with (
-                self.subTest(identifier=identifier),
-                patch.object(self.context.cadsr, "resolve_registry_release", return_value=state),
-            ):
-                resource = self.session(
-                    lambda client: client.read_resource("cadsr://registry/release")
-                )
-                result = json.loads(resource.contents[0].text)
-                expected = {"registry": "cadsr"}
-                if identifier is not None:
-                    expected |= {"identifier": identifier, "date": state.generated_at}
-                self.assertEqual(result["provenance"]["release"], expected)
-                self.assertEqual(result["published"], identifier is not None)
-                self.assertEqual(resource.ttl_ms, 3_600_000)
+        result = json.loads(resource.contents[0].text)
+        self.assertEqual(result["provenance"]["release"], {"registry": "cadsr"})
+        self.assertFalse(result["published"])
+        self.assertEqual(resource.ttl_ms, 3_600_000)
 
     def test_invalid_and_unavailable_calls_are_uncached_private_protocol_errors(self, _):
         for tool, arguments, code in (
@@ -654,10 +668,8 @@ class CaDSRProtocolTest(ServerFixture):
 
     def test_cli_uses_kebab_flags_and_parses_filter_objects(self, _):
         parser = build_parser()
-        args = parser.parse_args(
-            ["get-data-element", "--public-id", "123", "--registry-release", "known"]
-        )
-        self.assertEqual((args.publicId, args.registryRelease), ("123", "known"))
+        args = parser.parse_args(["get-data-element", "--public-id", "123"])
+        self.assertEqual(args.publicId, "123")
         search = parser.parse_args(["search-data-elements", "Q", "--filters", '{"context":"TEST"}'])
         self.assertEqual(search.filters, {"context": "TEST"})
 
@@ -717,6 +729,28 @@ class CaDSRListCursorTest(ServerFixture):
         self.assertFalse(result.is_error, result.structured_content)
         self.assertEqual(
             [row["dataElement"]["publicId"] for row in result.structured_content["results"]],
+            ["102"],
+        )
+        self.assertNotIn("nextCursor", result.structured_content)
+
+    def test_code_maps_resume_a_prior_v1_cursor(self, _):
+        # Encoded with the 0400873d arguments after code map 101 (version 2).
+        previous_cursor = (
+            "eyJ2IjoxLCJvZmZzZXQiOjEsImFyZ3VtZW50c0hhc2giOiIyN2RlYWQ2OWQyOTIzNzZiNWI2Y2IxZGRmYzgyNj"
+            "U2MTczODBlZmFkYjBmYzgyZThkM2VjYTA1NjBlOGNhMDczIiwiZmluZ2VycHJpbnQiOiJkYjE1NjkzNGI5MDI0"
+            "OWFjZDkxNGU4YmQwYjVkODM5Mjc1N2JjYTU0OGY5NWI5MDllNDJmZjQ0MTQ2ZjUyMjhkIn0="
+        )
+        with patch.object(
+            self.context.cadsr, "get_crdc_list", return_value=[code_map("101"), code_map("102")]
+        ):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "get_code_map", {"limit": 1, "cursor": previous_cursor}
+                )
+            )
+        self.assertFalse(result.is_error, result.structured_content)
+        self.assertEqual(
+            [row["dataElement"]["publicId"] for row in result.structured_content["codeMaps"]],
             ["102"],
         )
         self.assertNotIn("nextCursor", result.structured_content)
@@ -968,7 +1002,7 @@ class CaDSRAdapterBoundaryTest(ServerFixture):
 
     def injected_context(self):
         self.state = registry_state(
-            "1901-02-03T04:05", None, source_distribution="releasedCDEsXML-OD.zip"
+            "1901-02-03T04:05", source_distribution="releasedCDEsXML-OD.zip"
         )
         client = SimpleNamespace(resolve_registry_release=lambda: self.state)
         return Context(

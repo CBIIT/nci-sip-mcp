@@ -37,7 +37,7 @@ timeout or a log level sets it.
 | `NCI_SIP_DATA_DIR` | Always | A directory of the server's own, fresh for each server; a copy of the prepare command's where one is given |
 | `NCI_SIP_EVS_BASE_URL`, `NCI_SIP_EVS_FHIR_BASE_URL`, `NCI_SIP_CADSR_BASE_URL`, `NCI_SIP_CADSR_FTP_URL`, `NCI_SIP_SSIS_SPARQL_URL` | Always | Fixture bases or selected live origins; blocked live surfaces use an owned refusal URL. A base URL, to which the server adds the platform's own paths as it does to the production one (`…/evs` + `/api/v1/…`; `…/cadsr` + `/NCIAPI/1.0/api/…`; `…/ssis-sparql` + `/sparql`) |
 | `NCI_SIP_EVS_LICENSE_KEY` | Live mode, from the operator; the `license/restricted`, `license/attributed`, `error-details/served-credential` and `error-details/retry-credential` scenarios | The key, sent as the `X-EVSRESTAPI-License-Key` header on EVS requests |
-| `NCI_SIP_CADSR_CREDENTIAL` | Fixture `cadsr/credentialed`, `cadsr/match-timeout` and `error-details/registry-credential` scenarios only; refused live | `user:password`, sent as HTTP Basic authentication (`Authorization: Basic` and its base64), as every caDSR contract declares |
+| `NCI_SIP_CADSR_CREDENTIAL` | Fixture `cadsr/credentialed` and `cadsr/match-timeout` scenarios only; refused live | `user:password`, sent as HTTP Basic authentication (`Authorization: Basic` and its base64), as every caDSR contract declares |
 | `NCI_SIP_EVS_MAX_ATTEMPTS` | The `error-details/retry-absent`, `error-details/retry-empty`, `error-details/retry-invalid`, `error-details/retry-ows`, `error-details/retry-digits`, `error-details/retry-imf`, `error-details/retry-rfc850`, `error-details/retry-asctime` and `error-details/retry-credential` scenarios | `1`, so each terminal HTTP failure tests its metadata without retry waits |
 | `NCI_SIP_TIMEOUT_SECONDS` | The `upstream/unavailable` scenario | Seconds an upstream request may take |
 | `NCI_SIP_MATCH_TIMEOUT_SECONDS` | The `cadsr/match-timeout` scenario | Seconds a caDSR match request may take |
@@ -56,7 +56,6 @@ given all of them but the credential, besides the fixture settings and a scenari
 |---|---|
 | `NCI_SIP_ACCEPTANCE_MODE` | `fixture` (default) or local managed `live` |
 | `NCI_SIP_ACCEPTANCE_ENVIRONMENT` | Required live: `evs-only`; incompatible with fixture/remote mode. Policy and provenance: [managed live environments](../acceptance/README.md#managed-live-environments) |
-| `NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE` | `optional` (default) or `required`; other values are rejected |
 | `NCI_SIP_ACCEPTANCE_SERVER` | Fixture command; live accepts only `nci-sip-mcp serve` and uses the furnished isolated launcher |
 | `NCI_SIP_ACCEPTANCE_PROFILE` | Fixture: `evs`, `cadsr` or `unified` (default); live: `unified` only |
 | `NCI_SIP_ACCEPTANCE_PREPARE` | Fixture shell command; live only `nci-sip-mcp index-sample`, with harness-owned validated argv |
@@ -68,26 +67,6 @@ given all of them but the credential, besides the fixture settings and a scenari
 | `NCI_SIP_ACCEPTANCE_STATE_HOOK_TIMEOUT` | Seconds the hook may take to return, and again the endpoint to answer after it (default 60) |
 | `NCI_SIP_ACCEPTANCE_PREPARED` | `1`: the operator has prepared the index of a remote server |
 | `NCI_SIP_ACCEPTANCE_SECURITY_SERVER` | The command that starts the secured fixture adapter, a loopback HTTP server, for the X-25 to X-28 cases; without it they report NOT RUN |
-
-### Interim registry-release selection
-
-The sponsor's decision on `registryRelease`, `resolve_registry_release` and
-`get_release_alignment` is pending. The harness-only setting above changes no server setting.
-`optional` suspends exactly five retained checks in `test_cadsr.py`: export-date discovery,
-published-release discovery, published-pin transport/attribution, and the two registry cursor
-binding cases. Each is an ordinary skip, never `not_live` or a pass, with this reason:
-`registry-release requirement suspended pending sponsor decision (NCI_SIP_ACCEPTANCE_REGISTRY_RELEASE=optional)`.
-`required` runs their existing assertions. Both modes are exercised by deterministic harness
-self-tests in the existing CI selftest jobs; required detects an unpinned response to a pin.
-
-Unpublished/unlisted explicit-pin refusals, registry-only provenance, alignment, Shared SI
-NCIt graph verification and EVS/GDC pinning remain active in both modes. Unsupported explicit
-pins still return `release_not_available`; a listed pin without transport is
-`capability_unavailable`. No identifier is invented or export date attached to newer API content.
-Unpinned caDSR content already works without registry discovery. The 19 October scheduled run
-39214306172 and 25 October run 40178930466 show all 26 inventoried registry/alignment candidates
-as `not_live`, not server release rejections. Measured newly unblocked live tests: none.
-These historical results are retained; no new live probe is part of this change.
 
 **Delivered (#360): cited-item metadata.** CDEs, DEC/object-class/property identities,
 value meanings, permissible values, classification schemes and scheme items retain their

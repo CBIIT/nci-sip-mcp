@@ -5,7 +5,7 @@ from __future__ import annotations
 from itertools import batched
 from typing import Annotated, Any, NotRequired, TypedDict
 
-from . import cadsr_content, cadsr_matching, content, seam
+from . import cadsr_matching, content, seam
 from .bounds import HARD_MAX_EDGES, Budget, budgeted, current_budget
 from .caching import select_cache_hint
 from .catalogue import exclusion_codes, load_catalogue
@@ -17,7 +17,6 @@ from .parameters import (
     Described,
     MatchFilters,
     NcitRelease,
-    RegistryRelease,
     count_bound,
     describe_fields,
 )
@@ -56,10 +55,6 @@ def _ground_options(code: str | None, text: str | None, commons: str | None) -> 
         cadsr_matching._text(text, "text")
     if commons is not None:
         cadsr_matching._text(commons, "commons")
-
-
-def _ground_registry(context: Context, requested: str | None) -> None:
-    cadsr_content.refuse_pinned(context, requested, "pinned grounding")
 
 
 def _text_code(context: Context, text: str, selected: ReleaseContext) -> str:
@@ -162,7 +157,6 @@ def ground_value(
             pattern=RELEASE_FORM,
         ),
     ] = None,
-    registryRelease: RegistryRelease = None,
 ) -> dict[str, Any]:
     """Ground a concept, or a text that names one, in both EVS and caDSR: the concept, the data
     elements and permissible values that use it, and optionally a commons' stored values.
@@ -177,7 +171,6 @@ def ground_value(
     status pair, call get_data_element with that explicit version.
     Representation-term use is not covered by this route, so absence does not establish non-use.
 
-    registryRelease is left unset today (C-1).
     Text is bounded by its inputSchema maxLength; longer input is refused with invalid_request
     before any upstream or index work, never shortened.
 
@@ -192,9 +185,7 @@ def ground_value(
     identity; their request origins remain present even when the stored-value hop is empty.
 
     not_found when text matches no concept (try other text or a conceptCode); invalid_request
-    unless exactly one of the two is given; capability_unavailable for a published registry pin
-    (C-1), release_not_available for an unpublished one; upstream_unavailable when a source
-    cannot be read.
+    unless exactly one of the two is given; upstream_unavailable when a source cannot be read.
     """
     _ground_options(conceptCode, text, commons)
     require_operation("ground_value", {"text": text, "commons": commons})
@@ -203,7 +194,6 @@ def ground_value(
     if text is not None:
         content._search_target(context, "ncit", release, text, "lexical", 10, "text")
     with budgeted(current_budget() or Budget()):
-        _ground_registry(context, registryRelease)
         selected = seam._selected(context, release)
         code = conceptCode if conceptCode is not None else _text_code(context, text or "", selected)
         pin = None if implicit_selection() else selected.version
@@ -228,9 +218,7 @@ def _column(column: DictionaryColumn) -> tuple[dict[str, Any], list[str]]:
     return entity, samples
 
 
-def _align_columns(
-    context: Context, samples: list[list[str]], state: dict[str, str]
-) -> list[list[dict[str, Any]]]:
+def _align_columns(context: Context, samples: list[list[str]]) -> list[list[dict[str, Any]]]:
     headers = cadsr_matching._vm_headers("restricted", None)
     responses: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     aligned = []
@@ -238,9 +226,7 @@ def _align_columns(
         matches = []
         for batch in batched(values, 10, strict=False):
             if batch not in responses:
-                responses[batch], _ = cadsr_matching.match_values(
-                    context, list(batch), headers, state
-                )
+                responses[batch], _ = cadsr_matching.match_values(context, list(batch), headers)
             matches.extend(responses[batch])
         aligned.append(matches)
     return aligned
@@ -257,7 +243,6 @@ def harmonize_data_dictionary(
             max_items=10,
         ),
     ],
-    registryRelease: RegistryRelease = None,
     filters: Annotated[
         MatchFilters | None,
         Described(
@@ -278,7 +263,6 @@ def harmonize_data_dictionary(
     credential issued to this project is for caDSR staging and must be paired with the staging
     address and the NIH VPN.
 
-    registryRelease is left unset today (C-1); every match names the same registry state.
     Each column name, description and sample value is bounded by its inputSchema maxLength;
     longer input is refused with invalid_request before any upstream work, never shortened.
     Each column's sampleValues list is bounded by inputSchema maxItems, a provisional
@@ -293,18 +277,16 @@ def harmonize_data_dictionary(
     numberOfMatches "0" and apiResponse.type "S"; other malformed groups still fail the call.
 
     invalid_request for bad input, before any request. Any failed request fails the whole call
-    and never becomes an empty match: timeout, upstream_unavailable, capability_unavailable for
-    a published pin (C-1), release_not_available for an unpublished one.
+    and never becomes an empty match: timeout or upstream_unavailable.
     """
     prepared = [_column(column) for column in cadsr_matching._list(columns, "columns")]
     headers = cadsr_matching._headers(filters, 10)
     require_operation("harmonize_data_dictionary", {"columns": columns})
     with budgeted(current_budget() or Budget()):
-        state = cadsr_matching._matching_release(context, registryRelease)
         groups, provenance = cadsr_matching.match_entities(
-            context, [entity for entity, _ in prepared], headers, state, 10
+            context, [entity for entity, _ in prepared], headers, 10
         )
-        alignment = _align_columns(context, [samples for _, samples in prepared], state)
+        alignment = _align_columns(context, [samples for _, samples in prepared])
     select_cache_hint(resolution=False, computed=True)
     return _dictionary_result(columns, groups, alignment, provenance)
 

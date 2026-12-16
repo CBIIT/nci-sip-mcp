@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from .audit import secrets
 from .config import CADSR_STAGING_ORIGIN, Settings
 from .errors import PlatformError
-from .http_client import HttpClient, UpstreamRejectedError
+from .http_client import HttpClient
 from .release import RegistryMetadataError, RegistryState, registry_state
 from .validation import (
     ITEM_VERSION_FORM,
@@ -26,6 +26,7 @@ from .validation import (
 
 DATA_API = "/NCIAPI/1.0/api"
 FORM_API = "/NCIFormAPI.v2_0:NciFormApiRad"
+CONTEXT_NAMES = "/NCILovAPI/1.0/api/v1/context_names"
 CDE_MATCH = "/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch"
 VM_MATCH = "/vmMatch/v1/vmMatch"
 EXPORT_FOLDER = "/CDE/XML/"
@@ -162,53 +163,24 @@ def _version_params(version: str | None) -> dict[str, Any]:
     return {"version": version}
 
 
-def _verify_registry_pin(response: Any, requested: str | None) -> None:
-    if requested is None:
-        return
-    actual = response.get("registryRelease") if isinstance(response, dict) else None
-    if actual != requested:
-        raise PlatformError(
-            "release_mismatch",
-            "caDSR did not confirm the requested registry release. "
-            "Served release data is unavailable. Use resolve_registry_release for "
-            "current registry state, not the state of the failed response. "
-            "Retry after the platform fixes its pinning.",
-            requested=requested,
-            source="cadsr",
-            **(
-                {"withheld": ["served"]}
-                if isinstance(response, dict) and "registryRelease" in response
-                else {}
-            ),
-        )
+def data_element_request(public_id: str, version: str | None) -> tuple[str, dict[str, Any]]:
+    return f"{DATA_API}/DataElement/{public_id}", _version_params(version)
 
 
-def data_element_request(
-    public_id: str, version: str | None, registry_release: str | None
-) -> tuple[str, dict[str, Any]]:
-    """C-1's requested pinned route differs from today's public-id path."""
-    params = _version_params(version) | {"registryRelease": registry_release}
-    if registry_release is not None:
-        return f"{DATA_API}/DataElement", params | {"publicId": public_id}
-    return f"{DATA_API}/DataElement/{public_id}", params
-
-
-def question_request(text: str, pin: str | None) -> tuple[str, dict[str, object]]:
+def question_request(text: str) -> tuple[str, dict[str, object]]:
     """Use the same question target for admission and the upstream request."""
     return f"{DATA_API}/DataElements/ReferenceDocument", {
         "documentText": text,
         "documentType": "Preferred Question Text",
         "headerOnly": "true",
-        "registryRelease": pin,
     }
 
 
-def search_request(query: str, size: int, pin: str | None) -> tuple[str, dict[str, object]]:
+def search_request(query: str, size: int) -> tuple[str, dict[str, object]]:
     """Use the same keyword target for admission and the upstream request."""
     return f"{DATA_API}/DataElement/search", {
         "keyword": query,
         "pageSize": size,
-        "registryRelease": pin,
     }
 
 
@@ -237,11 +209,7 @@ class CaDSRClient:
             if credential
             else {}
         )
-        staging = _is_staging(settings.cadsr_base_url)
-        hint = "check the NIH VPN for caDSR staging" if staging else ""
-        # Staging moved to v1; the production transition date is still unconfirmed (#909).
-        context_route = "v1/context_names" if staging else "getContextNames"
-        self.list_contexts_path = f"/NCILovAPI/1.0/api/{context_route}"
+        hint = "check the NIH VPN for caDSR staging" if _is_staging(settings.cadsr_base_url) else ""
         transport = partial(
             HttpClient,
             label="CADSR",
@@ -270,29 +238,20 @@ class CaDSRClient:
             timeout_seconds=settings.timeout_seconds,
         )
 
-    def get_data_element(
-        self, public_id: str, version: str | None = None, *, registry_release: str | None = None
-    ) -> dict[str, Any] | None:
+    def get_data_element(self, public_id: str, version: str | None = None) -> dict[str, Any] | None:
         validate_identifier(public_id, REGISTRY_ID_FORM, "publicId")
-        path, params = data_element_request(public_id, version, registry_release)
+        path, params = data_element_request(public_id, version)
         response = self.http.get_json(path, params)
-        _verify_registry_pin(response, registry_release)
         return _item(response, "DataElement")
 
-    def get_by_question_text(
-        self, text: str, *, registry_release: str | None = None
-    ) -> list[dict[str, Any]]:
-        path, params = question_request(text, registry_release)
+    def get_by_question_text(self, text: str) -> list[dict[str, Any]]:
+        path, params = question_request(text)
         validate_text_target(self.http.url(path, params), "questionText")
         response = self.http.get_json(path, params)
-        _verify_registry_pin(response, registry_release)
         return _items(response, "DataElements")
 
-    def list_contexts(self, *, registry_release: str | None = None) -> list[str]:
-        response = self.http.get_json(
-            self.list_contexts_path, {"registryRelease": registry_release}
-        )
-        _verify_registry_pin(response, registry_release)
+    def list_contexts(self) -> list[str]:
+        response = self.http.get_json(CONTEXT_NAMES)
         return _items(response, "contextNames", str)
 
     def get_form(self, public_id: str, version: str | None = None) -> dict[str, Any] | None:
@@ -304,27 +263,20 @@ class CaDSRClient:
         )
         return _item(response, "form")
 
-    def get_crdc_list(self, *, registry_release: str | None = None) -> list[dict[str, Any]]:
-        response = self.http.get_json(
-            f"{DATA_API}/DataElements/getCRDCList", {"registryRelease": registry_release}
-        )
-        _verify_registry_pin(response, registry_release)
+    def get_crdc_list(self) -> list[dict[str, Any]]:
+        response = self.http.get_json(f"{DATA_API}/DataElements/getCRDCList")
         return _items(response, "CRDCDataElements")
 
-    def search_data_elements(
-        self, query: str, page_size: int, *, registry_release: str | None = None
-    ) -> dict[str, Any]:
+    def search_data_elements(self, query: str, page_size: int) -> dict[str, Any]:
         """OP-C03 requested operation, not served by caDSR today (C-3).
 
         Tested against the crafted OP-C03 fixtures. A live type-E answer remains
-        an upstream error; there is no fallback or undocumented filter. A verified
-        registry pin follows the requested future C-1 contract.
+        an upstream error; there is no fallback or undocumented filter.
         """
         size = bounded(page_size, 1000, "pageSize")
-        path, params = search_request(query, size, registry_release)
+        path, params = search_request(query, size)
         validate_text_target(self.http.url(path, params), "query")
         response = self.http.get_json(path, params)
-        _verify_registry_pin(response, registry_release)
         _items(response, "DataElements")
         return response
 
@@ -358,37 +310,10 @@ class CaDSRClient:
                 )
         return groups
 
-    def get_registry_releases(self) -> list[dict[str, Any]]:
-        """Only the recorded empty 404 denotes the currently unserved release listing.
-
-        A wrong base URL returning the same empty 404 is indistinguishable; nonempty
-        errors remain failures, and no response body is retained in error metadata.
-        """
-        try:
-            response = self.http.get_json(f"{DATA_API}/registry/releases")
-        except UpstreamRejectedError as exc:
-            if exc.details.get("status") != HTTPStatus.NOT_FOUND or not exc.empty_body:
-                raise
-            return []
-        return _items(response, "registryReleases")
-
     def resolve_registry_release(self) -> RegistryState:
-        """Resolve registry state without inventing an identifier or a timezone.
+        """Read the registry's export-date state without assigning a timezone.
 
         The export folder gives local server time without a zone: generatedAt preserves
         its minute precision and carries no offset, never the ZIP's Last-Modified date.
         """
-        releases = self.get_registry_releases()
-        if not releases:
-            return export_state(self.export_http.get_text(EXPORT_FOLDER))
-        latest = [row for row in releases if row.get("latest") is True]
-        if len(latest) != 1:
-            raise RegistryMetadataError("caDSR must name exactly one latest registry release")
-        row = latest[0]
-        if not row.get("identifier"):
-            raise RegistryMetadataError("The caDSR registry release identifier is missing")
-        return registry_state(
-            row.get("generatedAt"),
-            row["identifier"],
-            source_distribution=self.http.url(f"{DATA_API}/registry/releases"),
-        )
+        return export_state(self.export_http.get_text(EXPORT_FOLDER))

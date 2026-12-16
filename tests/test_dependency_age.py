@@ -338,35 +338,33 @@ class DependencyAgeTest(unittest.TestCase):
                 )
                 self.assertEqual(output.getvalue(), "")
 
-    def test_unverifiable_release_fails_closed(self):
+    def test_invalid_or_unavailable_registry_metadata_yields_exact_findings(self):
         module = checker()
-        cases = (
-            ({"urls": []}, "has no distribution upload time"),
-            ({"urls": [{"upload_time_iso_8601": "bad"}]}, "has an invalid upload time"),
-            ({"time": {}}, "has no release upload time"),
-        )
-        packages = (
-            module.Package("pypi", "empty", "1"),
-            module.Package("pypi", "bad", "1"),
-            module.Package("npm", "missing", "1"),
-        )
-        for package, (metadata, reason) in zip(packages, cases, strict=True):
-            with self.subTest(package=package.name):
+        for ecosystem, name, metadata, reason in (
+            ("pypi", "empty", {"urls": []}, "has no distribution upload time"),
+            ("pypi", "bad", pypi("bad"), "has an invalid upload time"),
+            ("npm", "missing", {"time": {}}, "has no release upload time"),
+            ("pypi", "bad-body", [], "has malformed registry metadata"),
+            ("pypi", "bad-list", {"urls": "not-a-list"}, "has malformed registry metadata"),
+            ("pypi", "bad-row", {"urls": ["not-an-object"]}, "has malformed registry metadata"),
+            ("pypi", "naive", pypi("2026-10-01T00:00:00"), "has an invalid upload time"),
+            ("npm", "bad-time", {"time": []}, "has malformed registry metadata"),
+        ):
+            package = module.Package(ecosystem, name, "1")
+            with self.subTest(package=name):
                 self.assertEqual(
-                    module.age_findings([package], NOW, lambda _url, metadata=metadata: metadata),
-                    [f"{package.ecosystem}:{package.name}==1 {reason}"],
+                    module.age_findings([package], NOW, lambda _url, data=metadata: data),
+                    [f"{ecosystem}:{name}==1 {reason}"],
                 )
-
-    def test_fetch_failure_is_a_finding_without_package_index_content(self):
-        module = checker()
 
         def unavailable(_url):
             raise OSError("PRIVATE RESPONSE")
 
-        self.assertEqual(
-            module.age_findings([module.Package("pypi", "demo", "1")], NOW, unavailable),
-            ["pypi:demo==1 metadata could not be verified (OSError)"],
-        )
+        with self.subTest(package="unavailable index"):
+            self.assertEqual(
+                module.age_findings([module.Package("pypi", "demo", "1")], NOW, unavailable),
+                ["pypi:demo==1 metadata could not be verified (OSError)"],
+            )
 
     def test_any_too_new_distribution_rejects_the_release(self):
         module = checker()
@@ -442,32 +440,6 @@ class DependencyAgeTest(unittest.TestCase):
                 self.assertEqual(
                     module.parse_exceptions({"demo": {"version": "1", "advisory": advisory}}),
                     {"demo": module.SecurityException("1", advisory)},
-                )
-
-    def test_malformed_and_naive_registry_metadata_fail_closed(self):
-        module = checker()
-        cases = (
-            ([], "has malformed registry metadata"),
-            ({"urls": "not-a-list"}, "has malformed registry metadata"),
-            ({"urls": ["not-an-object"]}, "has malformed registry metadata"),
-            (
-                {"urls": [{"upload_time_iso_8601": "2026-10-01T00:00:00"}]},
-                "has an invalid upload time",
-            ),
-            ({"time": []}, "has malformed registry metadata"),
-        )
-        packages = (
-            module.Package("pypi", "bad-body", "1"),
-            module.Package("pypi", "bad-list", "1"),
-            module.Package("pypi", "bad-row", "1"),
-            module.Package("pypi", "naive", "1"),
-            module.Package("npm", "bad-time", "1"),
-        )
-        for package, (metadata, reason) in zip(packages, cases, strict=True):
-            with self.subTest(package=package.name):
-                self.assertEqual(
-                    module.age_findings([package], NOW, lambda _, data=metadata: data),
-                    [f"{package.ecosystem}:{package.name}==1 {reason}"],
                 )
 
     def test_cli_prints_each_finding_and_fails(self):

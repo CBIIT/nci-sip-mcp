@@ -138,7 +138,7 @@ def _tool_guidance_references(name):
         "ground_value": {"get_data_element"},
         "search_concepts": {"get_concept", "get_concept_subsets", "expand_value_set"},
     }.get(name, set())
-    resolvers = {"release": "resolve_release", "registryRelease": "resolve_registry_release"}
+    resolvers = {"release": "resolve_release"}
     return direct | {
         tool
         for argument, tool in resolvers.items()
@@ -648,8 +648,7 @@ class ServerTest(ServerFixture):
         stated = {
             "get_concept_for_permissible_value": {"OP-C10"},
             "get_permissible_value": {"OP-C10"},
-            "match_data_elements": {"C-1", "C-6"},
-            "match_value_meanings": {"C-1"},
+            "match_data_elements": {"C-6"},
             "get_data_element": {"OP-C02"},
             "search_data_elements": {"OP-C03"},
             "list_classification_schemes": {"OP-C13"},
@@ -696,7 +695,6 @@ class ServerTest(ServerFixture):
     def test_parameters_the_platform_does_not_serve_yet_name_their_requirement(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
         requirements = {
-            ("get_data_element", "registryRelease"): "C-1",
             ("get_data_element", "longName"): "OP-C02",
             ("search_data_elements", "filters"): "OP-C03",
             ("get_concept_for_permissible_value", "permissibleValueId"): "OP-C10",
