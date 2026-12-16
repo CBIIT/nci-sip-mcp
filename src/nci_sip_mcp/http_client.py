@@ -247,7 +247,8 @@ def _open(request: Request, timeout: float) -> Any:
 
 
 def _redirect_reference(location: str) -> SplitResult:
-    if not location or not location.isprintable() or " " in location:
+    # http.client decodes header bytes as Latin-1; a URI reference is ASCII on the wire.
+    if re.fullmatch(r"[!-~]+", location) is None:
         raise ValueError
     reference = urlsplit(location)
     if not _URI_PATH.fullmatch(reference.path) or not all(
@@ -278,6 +279,7 @@ def _http_origin(url: SplitResult) -> tuple[str, str, int]:
 
 
 def _redirect_target(request_url: str, location: str) -> RedirectTarget:
+    location = location.strip(" \t")  # Strip HTTP field-edge whitespace only (RFC 9110 §5.5).
     reference = _redirect_reference(location)
     if not reference.netloc and (
         reference.scheme or location.startswith("//") or ":" in reference.path.partition("/")[0]

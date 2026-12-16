@@ -1129,9 +1129,11 @@ forms and leap seconds. Surrounding whitespace is not part of those forms and is
 No retry time is converted for the error record; retry scheduling is unchanged.
 
 A refused caDSR API, Match, or export redirect returns `upstream_unavailable` and can report
-`details.redirectTarget`. A single valid HTTP(S) `Location` is resolved against the request URL and classified
-as `same_origin` or `different_origin` by scheme, normalized host and effective port. A missing
-`Location` leaves the detail absent. An invalid, ambiguous, unsupported, or userinfo-bearing
+`details.redirectTarget`. The server strips spaces and tabs from the ends of the `Location`
+field value and withholds raw non-ASCII targets. A single valid HTTP(S) `Location` is resolved
+against the request URL and classified as `same_origin` or `different_origin` by scheme,
+normalized host and effective port. A missing `Location` leaves the detail absent. An invalid,
+ambiguous, unsupported, or userinfo-bearing
 value leaves it absent and lists `redirectTarget` in `details.withheld`. No redirect is followed
 or retried, and errors and logs never carry target text. Other upstream surfaces do not get this
 detail. The controlled request transport still reports a policy refusal, not this detail.
