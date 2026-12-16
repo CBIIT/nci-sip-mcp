@@ -307,7 +307,26 @@ class TestQualityGateTest(GateTestCase):
         self.assertEqual(check_test_quality.findings(path), [])
 
     def test_selected_socket_ports_cannot_escape_a_released_listener(self):
+        formatted_endpoints = {
+            "return a concatenated endpoint": "'127.0.0.1:' + str(port)",
+            "return a percent-formatted endpoint": "'127.0.0.1:%d' % port",
+            "return a string conversion": "str(port)",
+            "return a built-in format result": "format(port, 'd')",
+            "return a string format result": "'127.0.0.1:{port}'.format(port=port)",
+            "return a joined endpoint": "':'.join(('127.0.0.1', str(port)))",
+        }
         cases = {
+            **{
+                case: (
+                    (
+                        "with socket.socket() as sock:\n"
+                        "    port = sock.getsockname()[1]\n"
+                        f"    return {expression}\n"
+                    ),
+                    6,
+                )
+                for case, expression in formatted_endpoints.items()
+            },
             "return inside with": (
                 (
                     "with socket.socket() as sock:\n"
@@ -410,6 +429,14 @@ class TestQualityGateTest(GateTestCase):
                     "with socket.socket() as sock:\n"
                     "    port = sock.getsockname()[1]\n"
                     "    return port > 0\n"
+                ),
+                None,
+            ),
+            "return the result of an in-context probe": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    return probe(port)\n"
                 ),
                 None,
             ),
