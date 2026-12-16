@@ -751,9 +751,8 @@ for indexing.
   with the field count; vectors are processed in chunks and never cached as a full matrix.
 - On 10 December 2026 the staging-only caDSR credential worked over the NIH VPN for MCP CDE Match
   and a direct v1 context-names GET ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
-- Keyword search remains a requested upstream operation; type-E responses retain
-  upstream_unavailable with fixed per-tool guidance. Search filters, semantic/hybrid search
-  and standalone classifications are unavailable.
+- Data-element keyword search is outside the supported caDSR API. Standalone classification
+  scheme listing is unavailable (OP-C13).
 - Standalone permissible-value retrieval is unavailable (OP-C10), although REST publishes an id.
   Code maps use the CRDC list alone. caDSR content is cited by item version and retrieval time;
   `resolve_registry_release` reports the export's date separately.

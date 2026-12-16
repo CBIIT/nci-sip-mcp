@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 INSTRUCTIONS = (
     "NCI Thesaurus (NCIt) lookup and relationship traversal against live NCI EVS, "
     "plus local indexed search and caDSR data-element lookup, matching and registry discovery. "
-    "caDSR keyword search is a requested upstream capability not served today. Every item a tool "
+    "Every item a tool "
     "returns carries a provenance record that names its supplied terminology release or "
     "registry state, "
     "the surface that supplied it and the call's correlationId. A failed tool "
