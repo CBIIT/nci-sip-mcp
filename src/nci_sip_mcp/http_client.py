@@ -95,7 +95,7 @@ _PCHAR = r"(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})"
 _URI_PATH = re.compile(rf"(?:{_PCHAR}|/)*")
 _URI_QUERY_FRAGMENT = re.compile(rf"(?:{_PCHAR}|[/?])*")
 _HTTP_AUTHORITY = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[^:[\]@]+)(?::[0-9]*)?")
-_REGISTERED_HOST = re.compile(r"[a-z0-9._~!$&'()*+,;=-]+")
+_REGISTERED_HOST = re.compile(r"[A-Za-z0-9._~!$&'()*+,;=-]+")
 _DEFAULT_HTTP_PORTS = {"http": 80, "https": 443}
 
 # Longest wait before a retry, whatever the backoff setting and attempt number. A platform that
@@ -261,10 +261,11 @@ def _redirect_reference(location: str) -> SplitResult:
 def _normalized_http_host(host: str) -> str:
     if host.startswith("["):
         return IPv6Address(host[1:-1]).compressed
-    canonical = unquote(host, errors="strict").encode("idna").decode("ascii").lower()
-    if _REGISTERED_HOST.fullmatch(canonical) is None:
+    # Validate decoded ASCII before folding case; Unicode mappings can collapse different hosts.
+    decoded = unquote(host, errors="strict")
+    if _REGISTERED_HOST.fullmatch(decoded) is None:
         raise ValueError
-    return canonical
+    return decoded.lower()
 
 
 def _http_origin(url: SplitResult) -> tuple[str, str, int]:

@@ -1099,11 +1099,12 @@ error:
         or different_origin for one valid HTTP(S) Location. Remove leading and trailing SP
         and HTAB from the field value; an empty field value counts as invalid, as does a
         URI reference containing raw non-ASCII bytes. Resolve a relative reference against the
-        request URL and compare scheme,
-        normalized host and effective port locally (default 80 for HTTP and 443 for HTTPS).
-        Omit an absent Location without a marker. If received but invalid, ambiguous
-        (including multiple Location fields),
-        unsupported or bearing userinfo, omit redirectTarget and name it in withheld.
+        request URL and compare scheme, normalized host and effective port locally (default 80
+        for HTTP and 443 for HTTPS). After strict percent-decoding, the normalized host must be
+        ASCII and is compared case-insensitively; normalize IPv6 literals as addresses.
+        Omit an absent Location without a marker. For a received value with a non-ASCII decoded
+        host, or one that is invalid, ambiguous (including multiple Location fields), unsupported
+        or bearing userinfo, omit redirectTarget and name it in withheld.
         Never follow or retry the redirect, expose target text in errors or logs, or
         capture the raw response. Other surfaces and controlled transport refusals do not
         return this detail

@@ -1132,11 +1132,13 @@ A refused caDSR API, Match, or export redirect returns `upstream_unavailable` an
 `details.redirectTarget`. The server strips spaces and tabs from the ends of the `Location`
 field value and withholds raw non-ASCII targets. A single valid HTTP(S) `Location` is resolved
 against the request URL and classified as `same_origin` or `different_origin` by scheme,
-normalized host and effective port. A missing `Location` leaves the detail absent. An empty,
-invalid, ambiguous, unsupported, or userinfo-bearing value leaves it absent and lists
-`redirectTarget` in `details.withheld`. No redirect is followed
-or retried, and errors and logs never carry target text. Other upstream surfaces do not get this
-detail. The controlled request transport still reports a policy refusal, not this detail.
+normalized host and effective port. After strict percent-decoding, the host must be ASCII
+and is compared case-insensitively. IPv6 literals are normalized as addresses. A missing
+`Location` leaves the detail absent. An empty, invalid, ambiguous, unsupported, or
+userinfo-bearing value, or a target with a non-ASCII decoded host, leaves it absent and lists
+`redirectTarget` in `details.withheld`. No redirect is followed or retried, and errors and logs
+never carry target text. Other upstream surfaces do not get this detail. The controlled request
+transport still reports a policy refusal, not this detail.
 
 Each message ends with the caller's next step. A query that matches nothing is
 not an error: it returns its normal shape with an empty list. An answer that
