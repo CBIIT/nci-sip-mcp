@@ -20,14 +20,29 @@ from mcp.client import Client
 from mcp.server.session import ServerSession
 from mcp.shared.exceptions import MCPError
 
-from fakes import NCIT, FakeEVS, FakeSSIS, cde_row, concept, element, gdc_map, release, vm_row
+from fakes import (
+    NCIT,
+    FakeEVS,
+    FakeSSIS,
+    Reply,
+    ServerTestCase,
+    cde_row,
+    concept,
+    element,
+    gdc_map,
+    release,
+    terminology_row,
+    vm_row,
+)
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import correlated
+from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamTooLargeError, UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.server import INSTRUCTIONS, create_mcp
+from nci_sip_mcp.traffic_identity import product_user_agent
 from ncit_index.embeddings import HashingEmbeddingProvider
 from ncit_index.index import LocalIndex
 from test_docs import QUICKSTART, bullet_names, section
@@ -266,6 +281,27 @@ class ServerFixture(unittest.TestCase):
             raise result
         self.assertEqual(result.contents[0].mime_type, "application/json")
         return json.loads(result.contents[0].text)
+
+
+class UpstreamFramingTest(ServerFixture, ServerTestCase):
+    def test_unrepresentable_upstream_length_returns_a_structured_mcp_error(self):
+        row = terminology_row()
+        body = json.dumps([row]).encode()
+        malformed = b"HTTP/1.1 200 OK\r\nContent-Length: " + b"9" * 5000 + b"\r\n\r\n" + body
+        server = self.serve(Reply(body=body), Reply(raw_response=malformed))
+        self.context.evs = EVSClient(server.url, max_attempts=1, user_agent=product_user_agent())
+
+        async def interact(client):
+            valid = await client.call_tool("list_terminologies", {})
+            invalid = await client.call_tool("list_terminologies", {})
+            return valid, invalid
+
+        valid, invalid = self.session(interact)
+        self.assertFalse(valid.is_error)
+        self.assertEqual(valid.structured_content["terminologies"][0]["release"], row["version"])
+        self.assertEqual(len(server.seen), 2)
+        error = (invalid.structured_content or {}).get("error", {})
+        self.assertEqual((invalid.is_error, error.get("code")), (True, "upstream_unavailable"))
 
 
 class RetrievalProvenanceTest(ServerFixture):
