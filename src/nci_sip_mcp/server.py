@@ -19,7 +19,7 @@ from .parameters import Described
 from .permissions import AuthorityResolver
 from .registry import SPECS, ToolSpec, invoke, servable_prompts
 from .release_selection import SessionRelease, session_scope
-from .validation import ErrorDetailKey
+from .results import CheckedErrorDetails
 
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
@@ -105,7 +105,7 @@ def create_mcp(
         from mcp.server.mcpserver.exceptions import ResourceError
         from mcp.server.session import ServerSession
         from mcp.types import CallToolResult, TextContent, ToolAnnotations
-        from pydantic import Field, RootModel
+        from pydantic import Field, RootModel, TypeAdapter
     except ImportError as exc:
         raise RuntimeError(
             "The MCP server needs the 'server' extra, which installs mcp>=2,<3 "
@@ -118,6 +118,9 @@ def create_mcp(
     context = context or Context(resolved_settings)
     from .server_permissions import authorization
 
+    error_detail_properties = _drop_titles(TypeAdapter(CheckedErrorDetails).json_schema())[
+        "properties"
+    ]
     protected = authority_resolver is not None or auth is not None
     mcp = MCPServer(
         "nci-sip-mcp",
@@ -181,7 +184,7 @@ def create_mcp(
                 meta={"group": spec.group},
                 structured_output=True,
             )
-            _serve_schemas(mcp, spec.name)
+            _serve_schemas(mcp, spec.name, error_detail_properties)
         if spec.uri and spec.visible_in(resolved_settings.profile):
             fn = _callback(spec, resource_call)
             mcp.resource(spec.uri, mime_type="application/json")(fn)
@@ -192,7 +195,7 @@ def create_mcp(
     return mcp
 
 
-def _serve_schemas(mcp: Any, name: str) -> None:
+def _serve_schemas(mcp: Any, name: str, error_detail_properties: dict[str, object]) -> None:
     """Replace the schemas the SDK derived for tool `name` with the ones the server publishes.
 
     pydantic's generated titles carry no meaning for a caller, so both schemas lose them; the
@@ -204,15 +207,9 @@ def _serve_schemas(mcp: Any, name: str) -> None:
     tool.parameters = _served_input_schema(_drop_titles(tool.parameters))
     metadata = tool.fn_metadata
     metadata.output_schema = {"title": f"{name} result", **_drop_titles(metadata.output_schema)}
-    # Keep arbitrary existing detail values as dictionaries, including on Python 3.14;
-    # the shared omission marker alone has a newly declared, closed value shape.
+    # Keep the open details dictionary on Python 3.14 while publishing its closed fields.
     if record := metadata.output_schema.get("$defs", {}).get("ErrorRecord"):
-        record["properties"]["details"]["properties"] = {
-            "withheld": {
-                "type": "array",
-                "items": {"type": "string", "enum": list(get_args(ErrorDetailKey))},
-            }
-        }
+        record["properties"]["details"]["properties"] = error_detail_properties
 
 
 def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:

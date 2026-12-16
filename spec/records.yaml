@@ -1094,6 +1094,16 @@ error:
         matches RFC 9110 Retry-After: 1*DIGIT or HTTP-date (including the two obsolete date
         forms). A received value not returned is marked retryAfter in withheld; no retry
         time is converted or invented
+      redirectTarget: >-
+        Only for a 3xx refused by the caDSR API, Match or export HTTP client: same_origin
+        or different_origin for one valid HTTP(S) Location. Resolve a relative reference
+        against the request URL and compare scheme, normalized host and effective port
+        locally (default 80 for HTTP and 443 for HTTPS). Omit an absent Location without a
+        marker. If received but invalid, ambiguous (including multiple Location fields),
+        unsupported or bearing userinfo, omit redirectTarget and name it in withheld.
+        Never follow or retry the redirect, expose target text in errors or logs, or
+        capture the raw response. Other surfaces and controlled transport refusals do not
+        return this detail
     timeout:
       surface: The platform that did not answer, such as evs
       seconds: The seconds waited for each attempt
