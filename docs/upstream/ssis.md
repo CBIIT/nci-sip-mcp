@@ -12,13 +12,17 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Observation.** The missing-dec_pub_id recording is HTTP 200 with informational apiResponse type I and No data found, not a masked error; the team's response relayed on 8 October 2026 treats HTTP 400 for that invalid request as a backlog design improvement. with_concept_id takes a DEC public id, not an NCIt code. The Person query is capped at 1000. The issue reports 2088 graph rows, missing hierarchy graphs in discovery, resources/graph_name?resource_name=caDSR returning 500, and a listed empty NCIm graph; these latter probes are issue evidence, not fixture assertions. See team-responses-2026-10-08.md for the team's maintenance constraints and alternative endpoint guidance.
 
+`descendant-closure` — **Gap.** Q11/Q12 (`/terminologies/subclasses_of_concept`) is an **unverified** candidate: Swagger documents a subclass list and a transitive-closure flag and says the start should be included. Its cap is unknown. The documentation does not establish a complete, distinct, release-aligned transitive closure including the start, or a count that preserves refusal before any join when the work bound is exceeded.
+
+**Mapping evidence.** One anonymous GET of the [documentation page](https://cadsrapi.cancer.gov/SSISAdvQueries/) at 2026-12-16 18:02:44 UTC returned HTTP 200 with Swagger embedded in HTML. The extracted JSON object had SHA-256 `bc1c4c5b540c7bf1260687bf34a570694b8831a7a95b2100b7a4096156c11b28` before normalizing line endings and adding a final newline to the retained snapshot. It differs from the [14 December reported digest](https://github.com/CBIIT/nci-sip-mcp/issues/1022#issuecomment-7713801349), `1e6df122366fe3c2faf0673288b2f176520ec4f9320bef571b8222a896816667`. The repository does not have the earlier bytes or extraction method, so the digest difference cannot establish contract drift. No operation was called; documentation access does not verify operation access or parity.
+
 **Reproduction.** Use the linked graph_names and Person requests, compare the graph count, and repeat the issue's resource-name/NCIm probes without interpreting listed graphs as populated.
 
 **Expected.** Signal truncation or paginate; list all loaded graphs with their roles; fix/document resource-name lookup; remove or populate empty advertised graphs; use 400 JSON for invalid arguments and default to JSON.
 
 **Impact.** Consumers may accept incomplete joins, miss the complete hierarchy, or mistake a bad request for no data.
 
-**Workaround.** Use bounded SPARQL with a maximum-plus-one sentinel, explicit graph identities, Accept JSON, validated inputs and central masked-error handling.
+**Workaround.** Use bounded SPARQL with a maximum-plus-one sentinel, explicit graph identities, Accept JSON, validated inputs and central masked-error handling. Under the [#1022 owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/1022#issuecomment-7779983510), keep all fixed queries and their errors until owner-approved replacements preserve results, provenance and bounds. None of the documented candidates is an equivalent replacement.
 
 **Acceptance criteria.** A query above 1000 either pages to the true count or explicitly marks its cap; discovery identifies the complete hierarchy and resource errors are distinct from empty results.
 
@@ -29,6 +33,7 @@ Evidence (linked request/response files retain their original form):
 - [acceptance/fixtures/recorded/ssis/data-elements-without-dec.json](../../acceptance/fixtures/recorded/ssis/data-elements-without-dec.json) — recorded on 2026-10-03; GET ssis /si-api/v1/data_elements/with_concept_id; SHA-256 `4868c3f1a8266d80412e865b7277673e2e81b30c9730aadd233565ba9840be9f`.
 - [acceptance/fixtures/recorded/ssis/data-elements-of-object-class-c25190.json](../../acceptance/fixtures/recorded/ssis/data-elements-of-object-class-c25190.json) — recorded on 2026-10-03; GET ssis /si-api/v1/data_elements/with_specific_object_class; SHA-256 `d2db65446b18e1e0719b7e9a9a025d7c148fdede4761261630cde8b7068f50c8`.
 - [acceptance/fixtures/recorded/ssis/graph-names-html.json](../../acceptance/fixtures/recorded/ssis/graph-names-html.json) — recorded on 2026-10-03; GET ssis /si-api/v1/database/graph_names; SHA-256 `e14ffcdc747aa7cc444c3e184347776cfef70e2a42955478a08d32b7bcb33a27`.
+- [docs/upstream/ssis-2026-12-16.swagger](../../docs/upstream/ssis-2026-12-16.swagger) — document; SHA-256 `65bc29fb8baf80d4e5240f53f1ad8ca9688e25403ed8c1008974895dcf7896f0`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
@@ -73,6 +78,8 @@ Specification requirements: `find_data_elements_for_concept-3`, `get_release_ali
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5968943275).
 
 **Observation.** The historical recording has NCIt version 26.09d and an untyped September 28, 2026 date; caDSR has untyped 2026-07-01 and no version, an 89-day interval. The bounded O5 MCP call on 7 December 2026 returned NCIt version 26.11e dated November 30, 2026 and caDSR dated 2026-07-01 with version absent, a 152-day interval. O5 retained parsed graph fields, not raw HTTP bodies or RDF datatypes. Neither interval proves synchronized content or current registry reproducibility.
+
+`graph-identities` — **Gap.** Q5 (`/resources/graph_properties`), Q6 (`/resources/common_properties`) and Q7 (`/resources/common_property`) remain **unverified** candidates. The [mapping evidence](#ssis-facade) does not establish a bounded read of both actual graph identities and dates, with the NCIt graph's version when supplied. A property listing does not establish those provenance guarantees.
 
 **Reproduction.** Read both graph identity rows from the linked query, requiring both graphs; inspect datatype and version rather than substituting today's date.
 
@@ -196,7 +203,22 @@ Platform requirement/operation: **S-3; S-5**.
 Specification requirements: `find_data_elements_for_concept-1`, `find_data_elements_for_concept-2`, `find_data_elements_for_concept-5`, `ground_value-2`.
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/367).
 
-**Observation.** Reported live on 25 October 2026 in issue 367, not retained as a new recording: cadsr:DE2008092 merges CDE versions, associating Tis, TX and T0 with version 1 although only version 2 lists them. Value-node main/minor roles can invert the API's primary concept; display_order is a string with a leading space. The retained bounded Disease captures contain 1001 rows but only 981 exact-code or 998 descendant public IDs, not complete distinct answers. The recorded graph dates differ by 89 days, not evidence of current lag.
+**Observation.** Reported live on 25 October 2026 in issue 367, not retained as a new recording:
+cadsr:DE2008092 merges CDE versions, associating Tis, TX and T0 with version 1 although
+only version 2 lists them. Value-node main/minor roles can invert the API's primary
+concept; display_order is a string with a leading space. The retained bounded Disease
+captures contain 1001 rows but only 981 exact-code or 998 descendant public IDs, not
+complete distinct answers. The recorded graph dates differ by 89 days, not evidence
+of current lag.
+
+Fixed query mappings ([evidence](#ssis-facade)):
+
+- `elements-exact` — **Gap.** Q18 (`/data_elements/with_specific_object_class`) is **narrower**: primary object class only, with a documented 1,000-result cap. Q19 (`/data_elements/with_concept_id`) is **narrower**: it requires a DEC public ID rather than an NCIt code, with a documented 100-result cap. Neither establishes the object-class, property and value-meaning associations of the fixed query. [#864](https://github.com/CBIIT/nci-sip-mcp/issues/864) proposes only a separate, unpinned caDSR REST exact-code CDE candidate lookup, not a Shared SI equivalent.
+- `elements-descendants` — **Gap.** Neither Q18 nor Q19 establishes the same associations for the complete, verified NCIt descendant closure. #864 does not cover descendants.
+- `values-exact` — **Gap.** Q17 (`/data_elements/permissible_values`) is **narrower**: it lists one data element's values, not the reverse associations from an NCIt code to the CDEs and values using that code in their value meanings.
+- `values-descendants` — **Gap.** Q17 also does not establish reverse value associations for the complete, verified NCIt descendant closure.
+
+Replacements for these association queries would need graph provenance and the existing bound: distinct CDE public IDs or distinct public ID/value/concept tuples before the maximum-plus-one sentinel. The catalogue cap alone does not establish that behavior.
 
 **Reproduction.** Inspect all version assertions and permissible values on DE2008092 against the API's individual versions; compare value meaning primaryIndicator with main/minor and the raw display_order datatype. Inspect the retained queries and both graph metadata rows separately.
 
