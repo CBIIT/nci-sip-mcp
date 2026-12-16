@@ -14,8 +14,6 @@ from nci_sip_mcp.bounds import (
     MAX_TRAVERSAL_REQUESTS,
     Budget,
     budgeted,
-    clamp_edge_limit,
-    clamp_limits,
 )
 from nci_sip_mcp.config import DEFAULT_EXCLUSION_ROLE_CODES
 from nci_sip_mcp.errors import InputValidationError, correlated
@@ -218,12 +216,6 @@ class TraversalTest(unittest.TestCase):
         # The provenance of an item carries the identifier of the call that read it.
         self.enterContext(correlated("call-1"))
 
-    def test_clamp_limits_enforces_hard_caps(self):
-        self.assertEqual(clamp_limits(99, 99999), (HARD_MAX_DEPTH, HARD_MAX_NODES))
-        self.assertEqual(clamp_limits(-1, 0), (0, 1))
-        self.assertEqual(clamp_edge_limit(99999), HARD_MAX_EDGES)
-        self.assertEqual(clamp_edge_limit(0), 1)
-
     def test_each_level_is_one_request_pinned_to_the_release(self):
         client = chain()
 
@@ -303,7 +295,6 @@ class TraversalTest(unittest.TestCase):
                 result = walk(chain(), max_depth=depth)
                 self.assertEqual(pairs(result), edges)
                 self.assertEqual(result.truncation.occurred, depth < leaf_depth)
-        self.assertEqual(walk(chain(), max_depth=99).max_depth, HARD_MAX_DEPTH)
 
     def test_depth_zero_still_names_and_checks_the_start_codes(self):
         client = chain()
@@ -351,12 +342,14 @@ class TraversalTest(unittest.TestCase):
         self.assertFalse(result.truncation.occurred)
 
     def test_result_reports_the_effective_limits(self):
-        result = walk(chain(), max_depth=99, max_nodes=99999, max_edges=99999)
-
-        self.assertEqual(
-            (result.max_depth, result.max_nodes, result.max_edges),
-            (HARD_MAX_DEPTH, HARD_MAX_NODES, HARD_MAX_EDGES),
+        cases = (
+            ((99, 99999, 99999), (HARD_MAX_DEPTH, HARD_MAX_NODES, HARD_MAX_EDGES)),
+            ((-1, 0, 0), (0, 1, 1)),
         )
+        for (depth, nodes, edges), expected in cases:
+            with self.subTest(depth=depth, nodes=nodes, edges=edges):
+                result = walk(chain(), max_depth=depth, max_nodes=nodes, max_edges=edges)
+                self.assertEqual((result.max_depth, result.max_nodes, result.max_edges), expected)
 
     def test_edge_limit_stops_the_walk_and_reports_truncation(self):
         client = FakeEVS(
