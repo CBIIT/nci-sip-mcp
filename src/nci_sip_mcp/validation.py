@@ -99,7 +99,6 @@ DataElementInclude = Literal[
     "referenceDocuments",
     "dataElementConcept",
 ]
-RegistrySearchMode = Literal["lexical", IndexedSearchMode]
 DataElementConceptRole = Literal["objectClass", "property", "representationTerm"]
 GraphConceptRole = Literal["objectClass", "property", "valueMeaning"]
 GRAPH_CONCEPT_ROLES = frozenset(get_args(GraphConceptRole))

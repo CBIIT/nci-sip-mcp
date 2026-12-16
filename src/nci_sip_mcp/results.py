@@ -299,20 +299,6 @@ class DataElement(RegistryItemIdentity):
     dataElementConcept: NotRequired[DataElementConcept]
 
 
-class DataElementHit(TypedDict):
-    dataElement: DataElement
-    score: NotRequired[float]
-    matchedOn: NotRequired[str]
-
-
-class DataElementSearch(TypedDict):
-    results: list[DataElementHit]
-    nextCursor: NotRequired[str]
-    totalKnown: NotRequired[int]
-    truncation: Truncation
-    provenance: NotRequired[Provenance]
-
-
 class RegistryContext(TypedDict):
     name: str
     provenance: Provenance

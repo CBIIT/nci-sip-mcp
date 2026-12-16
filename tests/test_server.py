@@ -10,6 +10,7 @@ import unittest
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
+from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 from unittest.mock import patch
@@ -19,11 +20,11 @@ from mcp.client import Client
 from mcp.server.session import ServerSession
 from mcp.shared.exceptions import MCPError
 
-from fakes import FakeEVS, concept, release
+from fakes import NCIT, FakeEVS, FakeSSIS, cde_row, concept, element, gdc_map, release, vm_row
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.http_client import UpstreamUnavailableError
+from nci_sip_mcp.http_client import UpstreamTooLargeError, UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.server import INSTRUCTIONS, create_mcp
@@ -267,8 +268,184 @@ class ServerFixture(unittest.TestCase):
         return json.loads(result.contents[0].text)
 
 
+class RetrievalProvenanceTest(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        self.tick = 0
+        clock = self.enterContext(patch("nci_sip_mcp.models.datetime"))
+        clock.now.side_effect = lambda _: datetime.fromisoformat(self.now())
+
+    @staticmethod
+    def time(tick):
+        return f"2026-10-01T00:00:{tick:02}Z"
+
+    def now(self):
+        return self.time(self.tick)
+
+    def received(self, value):
+        self.tick += 1
+        return value
+
+    def test_graph_grounding_dates_each_hop_after_its_own_response(self):
+        ssis = FakeSSIS(self.settings)
+        self.context.ssis = ssis
+        with (
+            patch.object(
+                ssis,
+                "find_data_elements",
+                side_effect=lambda *a, **k: self.received([element("1")]),
+            ),
+            patch.object(
+                ssis,
+                "find_permissible_values",
+                side_effect=lambda *a, **k: self.received(
+                    [{"id": "1", "value": "literal", "concept": NCIT + "C3262"}]
+                ),
+            ),
+        ):
+            error, result = self.call("ground_value", conceptCode="C3262", release="26.06e")
+
+        self.assertFalse(error, result)
+        self.assertEqual(result["dataElements"][0]["provenance"]["retrievedAt"], self.time(1))
+        self.assertEqual(result["permissibleValues"][0]["provenance"]["retrievedAt"], self.time(2))
+        self.assertEqual(result["provenance"]["retrievedAt"], self.time(2))
+
+    def test_gdc_stored_value_is_dated_after_the_maps_response(self):
+        with (
+            patch.object(
+                self.evs,
+                "get_gdc_mapset",
+                create=True,
+                side_effect=lambda *a: self.received(
+                    {"code": "NCIt_Maps_To_GDC", "version": "26.06e"}
+                ),
+            ),
+            patch.object(
+                self.evs,
+                "get_gdc_maps",
+                create=True,
+                side_effect=lambda *a: self.received([gdc_map("C3262")]),
+            ),
+        ):
+            error, result = self.call(
+                "resolve_stored_value", conceptCode="C3262", commons="GDC", release="26.06e"
+            )
+
+        self.assertFalse(error, result)
+        self.assertEqual(result["storedValues"][0]["provenance"]["retrievedAt"], self.time(2))
+
+    def test_harmonization_keeps_the_times_of_later_and_reused_matches(self):
+        def entity_response(entity, _headers):
+            return self.received({"entity": entity["entity"], "matches": [cde_row()]})
+
+        def value_response(entities, _headers):
+            return self.received(
+                [{"name": item["name"], "matches": [vm_row()]} for item in entities]
+            )
+
+        with (
+            patch.object(self.context.cadsr, "match_data_element", side_effect=entity_response),
+            patch.object(self.context.cadsr, "match_value_meanings", side_effect=value_response),
+        ):
+            error, result = self.call(
+                "harmonize_data_dictionary",
+                columns=[
+                    {"name": "First", "sampleValues": ["Male"]},
+                    {"name": "Second", "sampleValues": ["Female"]},
+                    {"name": "First", "sampleValues": ["Male"]},
+                ],
+            )
+
+        self.assertFalse(error, result)
+        self.assertEqual(
+            [
+                (
+                    col["matches"][0]["dataElement"]["provenance"]["retrievedAt"],
+                    col["permissibleValueAlignment"][0]["item"]["provenance"]["retrievedAt"],
+                )
+                for col in result["columns"]
+            ],
+            [
+                (self.time(1), self.time(3)),
+                (self.time(2), self.time(4)),
+                (self.time(1), self.time(3)),
+            ],
+        )
+        self.assertEqual(result["provenance"]["retrievedAt"], self.time(1))
+
+    def test_cohort_dates_child_batches_and_exclusions_at_their_responses(self):
+        self.evs.concepts = {
+            row["code"]: row
+            for row in (
+                concept(
+                    "C1",
+                    active=True,
+                    children=[{"code": "C2"}, {"code": "C3"}],
+                    roles=[{"code": "R135", "type": "Excludes", "relatedCode": "C2"}],
+                ),
+                concept("C2", active=True, children=[{"code": "C4"}]),
+                concept("C3", active=True),
+                concept("C4", active=True),
+            )
+        }
+        original = self.evs.get_concepts_by_codes
+        stamps = {}
+
+        def batch_response(codes, release, include):
+            if list(codes) == ["C2", "C3"]:
+                raise UpstreamTooLargeError("Split this fixture response")
+            rows = self.received(original(codes, release, include))
+            stamps[tuple(codes), include] = self.now()
+            return rows
+
+        with patch.object(self.evs, "get_concepts_by_codes", side_effect=batch_response):
+            error, result = self.call(
+                "expand_cohort", conceptCode="C1", maxDepth=2, includeNegative=True
+            )
+
+        self.assertFalse(error, result)
+        root = stamps[("C1",), "minimal,children"]
+        lower = stamps[("C2",), "minimal,children"]
+        excluded = stamps[("C1",), "minimal,roles"]
+        base = "https://evs.test/api/v1/concept/ncit_26.06e"
+        root_read = (f"{base}?list=C1&include=minimal%2Cchildren", root)
+        lower_read = (f"{base}?list=C2&include=minimal%2Cchildren", lower)
+        role_read = (f"{base}?list=C1&include=minimal%2Croles", excluded)
+
+        def producing_read(provenance):
+            return provenance["sourceUri"], provenance["retrievedAt"]
+
+        self.assertNotEqual(root, lower)
+        self.assertEqual(producing_read(result["provenance"]), root_read)
+        self.assertEqual(
+            {
+                (edge["sourceCode"], edge["targetCode"]): producing_read(edge["provenance"])
+                for edge in result["edges"]
+                if edge["provenance"]["relationship"]["kind"] == "child"
+            },
+            {("C2", "C1"): root_read, ("C3", "C1"): root_read, ("C4", "C2"): lower_read},
+        )
+        self.assertEqual(
+            [producing_read(row["provenance"]) for row in result["excluded"]],
+            [role_read],
+        )
+
+
 @patch("nci_sip_mcp.server.configure_logging")
 class ServerTest(ServerFixture):
+    def test_retired_data_element_search_returns_unknown_tool(self, _):
+        result = self.session(
+            lambda client: client.call_tool(
+                "search_data_elements", {"query": "stage", "mode": "semantic"}
+            )
+        )
+
+        self.assertEqual(
+            [item.text for item in result.content], ["Unknown tool: search_data_elements"]
+        )
+        self.assertTrue(result.is_error)
+        self.assertIsNone(result.structured_content)
+
     def test_hidden_tool_with_invalid_arguments_keeps_the_unknown_tool_result(self, _):
         self.settings = replace(self.settings, profile="cadsr")
         result = self.session(lambda client: client.call_tool("get_concept", {}))
@@ -301,7 +478,7 @@ class ServerTest(ServerFixture):
     def test_tools_are_registered_with_descriptions_and_closed_value_sets(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
 
-        self.assertEqual(len(tools), 29)
+        self.assertEqual(len(tools), 28)
         # The closed value sets are advertised in the schemas, wherever the
         # schema generator puts them.
         traverse_schema = json.dumps(tools["get_concept_neighborhood"].input_schema)
@@ -456,8 +633,8 @@ class ServerTest(ServerFixture):
             ),
             (("get_concept_subsets", "expand_value_set"), "members of a subset"),
             (
-                ("get_data_element", "search_data_elements", "match_data_elements"),
-                "discovery route",
+                ("get_data_element", "match_data_elements"),
+                "question text.*candidates from a described column or field",
             ),
             (
                 ("find_data_elements_for_concept", "get_data_element", "conceptAssociations"),
@@ -486,7 +663,6 @@ class ServerTest(ServerFixture):
             "get_permissible_value": {"OP-C10"},
             "match_data_elements": {"C-6"},
             "get_data_element": {"OP-C02"},
-            "search_data_elements": {"OP-C03"},
             "list_classification_schemes": {"OP-C13"},
         }
 
@@ -494,7 +670,7 @@ class ServerTest(ServerFixture):
             found = set(re.findall(r"\bOP-[A-Z]\d+\b|\bC-\d+\b", tools[name].description))
             self.assertLessEqual(ids, found, name)
 
-    def test_the_matching_tools_share_a_filters_base_and_only_matching_adds_a_scheme(self, _):
+    def test_the_matching_tools_expose_the_same_filter_keys(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
 
         def served(tool):
@@ -502,13 +678,20 @@ class ServerTest(ServerFixture):
             ref = next(s["$ref"] for s in schema["properties"]["filters"]["anyOf"] if "$ref" in s)
             return ref, schema["$defs"][ref.rpartition("/")[2]]["properties"]
 
-        search_ref, search = served("search_data_elements")
-        self.assertEqual(search_ref, "#/$defs/SearchFilters")
-        self.assertNotIn("classificationScheme", search)
         for tool in ("match_data_elements", "harmonize_data_dictionary"):
             ref, match = served(tool)
             self.assertEqual(ref, "#/$defs/MatchFilters", tool)
-            self.assertEqual(set(match), {*search, "classificationScheme"}, tool)
+            self.assertEqual(
+                set(match),
+                {
+                    "context",
+                    "workflowStatus",
+                    "registrationStatus",
+                    "valueDomainType",
+                    "classificationScheme",
+                },
+                tool,
+            )
 
     def test_expand_value_set_refuses_another_terminology_as_an_invalid_request(self, _):
         failed, result = self.call("expand_value_set", terminology="other", valueSet="C85492")
@@ -517,22 +700,10 @@ class ServerTest(ServerFixture):
         self.assertEqual(result["error"]["code"], "invalid_request")
         self.assertEqual(result["error"]["details"]["parameter"], "terminology")
 
-    def test_search_data_elements_still_refuses_a_classification_scheme_filter(self, _):
-        failed, result = self.call(
-            "search_data_elements",
-            query="stage",
-            filters={"classificationScheme": {"publicId": "1", "version": "1.0"}},
-        )
-
-        self.assertTrue(failed)
-        self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertEqual(result["error"]["details"]["parameter"], "filters")
-
     def test_parameters_the_platform_does_not_serve_yet_name_their_requirement(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
         requirements = {
             ("get_data_element", "longName"): "OP-C02",
-            ("search_data_elements", "filters"): "OP-C03",
             ("get_concept_for_permissible_value", "permissibleValueId"): "OP-C10",
             ("match_data_elements", "modelVariant"): "C-6",
             ("match_data_elements", "similarityThreshold"): "C-6",

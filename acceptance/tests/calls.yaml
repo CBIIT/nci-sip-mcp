@@ -94,15 +94,6 @@ get_code_map:
   paged:
     - arguments: {limit: 40}
       changed: [{limit: 41}, {targetContext: GDC}, {dataElementId: "88"}]
-# Crafted: no keyword search exists today, and the crafted answer of its form is the
-# contract's cap of 1,000 data elements (crafted/OP-C03/search-over-cap.json, made by craft.py).
-search_data_elements:
-  arguments: {query: patient}
-  empty: {query: qqxyzzyqq}
-  truncating: {arguments: {}, bound: upstream_cap, limit: 1000}   # the contract's cap
-  paged:
-    - arguments: {}
-      changed: [{limit: 11}, {query: gender}]
 # Crafted to the contracts the APIs publish, which refuse an anonymous caller.
 match_data_elements:
   arguments: {entities: [{name: Patient Gender}]}

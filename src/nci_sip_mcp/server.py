@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 INSTRUCTIONS = (
     "NCI Thesaurus (NCIt) lookup and relationship traversal against live NCI EVS, "
     "plus local indexed search and caDSR data-element lookup, matching and registry discovery. "
-    "caDSR keyword search is a requested upstream capability not served today. Every item a tool "
+    "Every item a tool "
     "returns carries a provenance record that names its supplied terminology release or "
     "registry state, "
     "the surface that supplied it and the call's correlationId. A failed tool "
@@ -59,8 +59,7 @@ INSTRUCTIONS = (
     "- Subsets: get_concept_subsets for the subsets a concept belongs to; expand_value_set "
     "for the members of a subset.\n"
     "- A data element: get_data_element by publicId or question text; match_data_elements "
-    "from a described column or field, the discovery route while search_data_elements is not "
-    "served; match_value_meanings for values.\n"
+    "for candidates from a described column or field; match_value_meanings for values.\n"
     "- Concept to data elements: find_data_elements_for_concept. Data element to concepts: "
     "get_data_element with include conceptAssociations. A permissible value to its concept: "
     "get_concept_for_permissible_value.\n"

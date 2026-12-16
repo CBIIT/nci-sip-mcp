@@ -16,25 +16,17 @@ from .cadsr import (
     FORM_API,
     data_element_request,
     question_request,
-    search_request,
 )
 from .context import Context
 from .errors import InputValidationError, PlatformError
-from .models import Truncation, live_provenance, results_cut, with_attribution
-from .parameters import (
-    Cursor,
-    Described,
-    SearchFilters,
-    count_bound,
-)
+from .models import live_provenance, results_cut, with_attribution
+from .parameters import Cursor, Described, count_bound
 from .permissions import require
-from .upstream import MaskedSuccessError
 from .validation import (
     ITEM_VERSION_FORM,
     REGISTRY_ID_FORM,
     CodeMapSource,
     DataElementInclude,
-    RegistrySearchMode,
     bounded,
     validate_choice,
     validate_identifier,
@@ -65,7 +57,6 @@ _ELEMENT = (
     "endDate",
     "origin",
 )
-_SEARCH_CAP = 1000
 _CODE_MAP_LIMIT = 1000
 
 
@@ -405,140 +396,6 @@ def _verify_item(raw: dict[str, Any], identifier: str, version: str | None) -> N
         _malformed("data element identity (different from the public id requested)")
     if version is not None and Decimal(raw["version"]) != Decimal(version):
         _malformed("data element version (different from the item version requested)")
-
-
-def search_data_elements(
-    context: Context,
-    query: Annotated[str, Described("Words to search for, for example breast cancer stage.")],
-    mode: Annotated[
-        RegistrySearchMode,
-        Described(
-            "How to search: lexical, the default. semantic and hybrid are requested from "
-            "caDSR (OP-C04) and are refused with capability_unavailable until it serves "
-            "them."
-        ),
-    ] = "lexical",
-    filters: Annotated[
-        SearchFilters | None,
-        Described(
-            "Required by the specification (filtering by context, workflow status, "
-            "registration status and value domain type); the keyword route does not serve "
-            "filters yet (OP-C03), so a value is refused with capability_unavailable. "
-            "Leave unset until it does."
-        ),
-    ] = None,
-    limit: Annotated[int, count_bound("Most results on a page.", 10, 100)] = 10,
-    cursor: Cursor = None,
-) -> dict[str, Any]:
-    """Search caDSR data elements by keyword, a page at a time; caDSR does not serve this route
-    today (OP-C03).
-
-    Text beyond its published maxLength is invalid_request, never shortened. URL-carried
-    text also has a 7,000-byte encoded request-target ceiling;
-    for caDSR that is conservative server policy, not measured platform capacity.
-
-    semantic and hybrid (OP-C04) and filters (OP-C03) are capability_unavailable until caDSR
-    serves them.
-
-    Returns results, each a dataElement in platform order, with truncation and nextCursor. A
-    list of 1,000 rows reports upstream_cap, omitted at least one and exact false. totalKnown
-    appears only when the platform gives a count.
-
-    The cursor binds the applied list's ordered publicId/numeric-version identities, not
-    item text. A changed identity, order or length is invalid_request; restart without a
-    cursor. Older cursors without a fingerprint also require one restart. Text edits keep
-    their current content and each page's own provenance.
-
-    upstream_unavailable when the route fails, or when any of the up to 1,000 rows it returned
-    lacks its longName, workflowStatus or registrationStatus (the whole call fails, even for a
-    row beyond the requested page); when caDSR answers with its
-    error envelope the message adds that keyword search is not served, so read an element by
-    publicId or question text instead.
-    """
-    _search_options(query, mode, filters)
-    path, params = search_request(query, _SEARCH_CAP)
-    validate_text_target(context.cadsr.http.url(path, params), "query")
-    size = bounded(limit, 100, "limit")
-    args = {
-        "tool": "search_data_elements",
-        "query": query,
-        "mode": mode,
-        "filters": filters or {},
-        "limit": size,
-        # Preserve the argument hash of existing unpinned cursors.
-        "registryRelease": None,
-    }
-    position = cursors.decode(cursor, args, fingerprinted=True)
-    if mode != "lexical":
-        _unavailable(f"{mode} data-element search (OP-C04)")
-    if filters:
-        _unavailable("data-element search filters (OP-C03, docs/upstream/cadsr.md#cadsr-search)")
-    response = _search_route(context, query)
-    provenance = _provenance(context, path, params)
-    rows = response["DataElements"]
-    records = [{"dataElement": _element(row, [], provenance)} for row in rows[:_SEARCH_CAP]]
-    identities = [
-        (row["dataElement"]["publicId"], row["dataElement"]["version"]) for row in records
-    ]
-    result = _page(records, "results", position, size, args, provenance, identities)
-    result["truncation"] = _search_truncation(len(rows), response.get("numRecords"))
-    count = response.get("numRecords")
-    if type(count) is int:
-        result["totalKnown"] = count
-    select_cache_hint(resolution=False, unpinned=True)
-    return result
-
-
-def _search_route(context: Context, query: str) -> dict[str, Any]:
-    """Ask caDSR for the keyword search; its masked error answer is the known missing route."""
-
-    try:
-        return context.cadsr.search_data_elements(query, _SEARCH_CAP)
-    except MaskedSuccessError as exc:
-        raise PlatformError(
-            exc.code,
-            exc.message + " caDSR does not yet serve keyword search (OP-C03, C-3); if this "
-            "persists, the cause is likely that, and get_data_element by publicId or "
-            "questionText is available.",
-            **exc.details,
-        ) from None
-
-
-def _search_options(query: str, mode: str, filters: SearchFilters | None) -> None:
-    if not isinstance(query, str) or not query.strip():
-        raise InputValidationError("query must be nonblank text", "query")
-    validate_choice(mode, get_args(RegistrySearchMode), "mode")
-    _search_filters(filters)
-
-
-def _search_filters(filters: SearchFilters | None) -> None:
-    if filters is not None and not isinstance(filters, dict):
-        raise InputValidationError("filters must be an object", "filters")
-    for key, value in (filters or {}).items():
-        validate_choice(key, tuple(SearchFilters.__annotations__), "filters")
-        if not isinstance(value, str):
-            raise InputValidationError("filter values must be text", "filters")
-
-
-def _search_truncation(length: int, count: Any) -> dict[str, Any]:
-    _validate_count(length, count)
-    if length >= _SEARCH_CAP:
-        return Truncation(
-            occurred=True,
-            bound="upstream_cap",
-            limit=_SEARCH_CAP,
-            reached=_SEARCH_CAP,
-            omitted=max(1, (count or length) - _SEARCH_CAP),
-            exact=False,
-        ).to_dict()
-    return Truncation(False).to_dict()
-
-
-def _validate_count(length: int, count: Any) -> None:
-    if count is not None and (type(count) is not int or count < length):
-        _malformed("search count")
-    if count is not None and count > length and length < _SEARCH_CAP:
-        _malformed("search response (count exceeds an incomplete list below its cap)")
 
 
 def _page(

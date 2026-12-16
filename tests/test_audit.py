@@ -555,7 +555,6 @@ HASHED = {
     "match_data_elements": {"entities", "modelVariant", "filters"},
     "match_value_meanings": {"values"},
     "get_data_element": {"longName", "questionText"},
-    "search_data_elements": {"query", "filters", "cursor"},
     "list_contexts": {"cursor"},
     "list_classification_schemes": {"context", "cursor"},
     "resolve_registry_release": set(),

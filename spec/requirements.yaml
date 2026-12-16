@@ -285,13 +285,6 @@ get_data_element-1:
 get_data_element-2:
   statement: questionText finds the data element whose preferred question text it is; where several have it, the call is an invalid request naming their public ids, and where none has it, not_found; longName is capability_unavailable until the platform serves that lookup (OP-C02), never an empty result.
   basis: [get_data_element, M1.2, A9.3]
-search_data_elements-1:
-  statement: A lexical search the platform answers with its cap of 1,000 results reports truncation with bound upstream_cap, limit 1000, omitted at least 1 and exact false; totalKnown only where the platform counts; semantic and hybrid are capability_unavailable until the platform serves them (OP-C04).
-  basis: [search_data_elements, truncation, A5.4, M1.2, M6.1]
-search_data_elements-2:
-  statement: Filters by context, workflow status, registration status and value-domain type apply. The platform's search form names no parameter for them yet (OP-C03), a platform dependency (A9.3).
-  basis: [search_data_elements, A9.3]
-  planned: "#698"
 match_data_elements-1:
   statement: Matches are scored and rule-attributed, at most matchLimit for an entity; modelVariant and similarityThreshold are refused as an invalid request, never ignored; more entities than the tool's maximum is an invalid request; more than the provisional ten permissible values per entity is invalid_request naming entities.permissibleValues before any upstream call, never truncated, with omitted and empty lists unchanged; a platform slower than the match timeout is a timeout error, never an empty result.
   basis: [match_data_elements, data_element_match, A5.2, A2.5]

@@ -34,7 +34,6 @@ GROUPS = (
             "registry-state",
             "data-element",
             "registry-capabilities",
-            "data-element-search",
             "matching-candidates",
             "forms",
             "code-maps",

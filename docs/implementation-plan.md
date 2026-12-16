@@ -26,7 +26,7 @@ The specification of the required tools and their behaviour is the source of rec
 | **Workflow** | 3 composite tools | `nci_si_mcp.workflows` |
 | **Acceptance suite** | Harness, fixture server, fixture set, direct tool dispatch, per-tool tests | `acceptance/` (separate package in this repository, separately versioned) |
 
-Twenty-nine tools in total, named and typed exactly as in the specification (`spec/tools.yaml`). Three profiles: `evs`, `cadsr`, `unified`. A profile selects the tools, resources and prompts the server serves (M1.5, M1.6); the surface within a profile is static (M1.2).
+Twenty-eight tools in total, named and typed exactly as in the specification (`spec/tools.yaml`). Three profiles: `evs`, `cadsr`, `unified`. A profile selects the tools, resources and prompts the server serves (M1.5, M1.6); the surface within a profile is static (M1.2).
 
 ### 1.2 Baseline
 
@@ -195,8 +195,8 @@ Unit tests render `tools/list` in every configured profile, validate every schem
 success/error results, and reject malformed records. They assert byte-identical listings
 across release channels, upstream modes, calls and upstream failure (M1.2), and check rendered
 descriptions for unfinished text and unsupported values against behavior (A2.3, A2.4).
-Profiles select the current inventory: twelve tools for `evs`, ten for `cadsr`, and all
-twenty-nine for `unified`, including four cross-domain and three workflow tools. The legacy MCP names and caDSR stub are removed. An input schema states no
+Profiles select the current inventory: twelve tools for `evs`, nine for `cadsr`, and all
+twenty-eight for `unified`, including four cross-domain and three workflow tools. The legacy MCP names and caDSR stub are removed. An input schema states no
 `maximum` for a bounded argument: a value above it is applied as the maximum (the tools'
 `bounds` in `spec/tools.yaml`), and the argument's description states its default and maximum.
 
@@ -342,7 +342,7 @@ only those needed by this phase are implemented, and requested upstream operatio
 | data element by public id | `GET /rad/NCIAPI/1.0/api/DataElement/{id}` | `version` is the **item's** version, exposed as such |
 | data elements by concept | `GET /rad/NCIAPI/1.0/api/DataElements/Concept?conceptCode=&headerOnly=true` | single concept only; 9.7–20 s measured — tool declares a 30 s timeout |
 | CRDC crosswalk | `GET …/DataElements/getCRDCList` | filters and paging apply locally; short public hint when unpinned, with no export date on content provenance or server-side cache |
-| data element search | `GET …/DataElement/search?keyword={q}&pageSize={n}` | **Requested OP-C03, not served today (C-3).** Tested against crafted OP-C03 fixtures; no filter parameters, fallback route or synthetic result. Failures retain their original details and code. Only when caDSR answers with its masked type-E error envelope does the message add that keyword search is not served and point to data-element lookup by public id or question text; every other failure keeps its own message and may recover on retry. The 1,000 cap belongs to the documented filtered list paths, not a served search. |
+| data element keyword search | — | [Outside the supported caDSR API](upstream/cadsr.md#cadsr-search) (OP-C03). Use preferred question text with `get_data_element` or concept-linked discovery with `find_data_elements_for_concept`. |
 | contexts, item types, workflow statuses | `GET /rad/NCILovAPI/1.0/api/v1/context_names` etc. | enumerations; definitions are absent upstream and the result says so |
 | classification schemes | from the data-element payload's `ClassificationSchemes[]` with nested items | first-class objects |
 | forms | `GET /rad/NCIFormAPI.v2_0:NciFormApiRad/Form/{publicId}` and `/Form/query` | keyword search requires `publicId` or `protocolId` upstream; a keyword-only request is `invalid_request` with that stated |
@@ -356,7 +356,7 @@ Matching credentials stay server-side. CDE Match sends one `apiinput` object per
 
 ### 5.2 Tools (`cadsr_content.py`, `cadsr_matching.py`)
 
-All ten caDSR tools are registered through the shared registry, alongside data-element,
+All nine caDSR tools are registered through the shared registry, alongside data-element,
 registry-state and CRDC crosswalk resources. Unsupported platform capabilities return explicit
 errors; they never substitute empty or fabricated content. Signatures are in the specification
 (group `cadsr`).
@@ -370,7 +370,6 @@ Errors remain 0/private. Specific behaviours:
 
 - `resolve_registry_release` → `{published: false, generatedAt, sourceDistribution}` from the export listing (§3.3); `ttlMs` 0.
 - `get_data_element` → exactly one selector; preferred-question lookup resolves a unique public id to the full record, none to not_found and several to invalid_request naming candidates. Long-name lookup is unavailable (OP-C02). Only the requested sections accompany the record's own fields; permissible values and schemes have per-item provenance, and value meanings retain concept primary flags. Item versions and statuses are unchanged.
-- `search_data_elements` → the requested lexical route only, with local paging of its returned list, limit 10/100, no invented score or count. A cap of 1,000 reports upstream_cap, omitted at least 1, exact false. An explicit upstream count becomes totalKnown; a contradictory count fails. Semantic/hybrid are capability_unavailable (OP-C04). Nonempty filters are capability_unavailable until #42 supplies their upstream parameter contract; no filter is ignored or sent speculatively.
 - `match_data_elements` and `match_value_meanings` are implemented in `cadsr_matching.py` (#34): 1–10 inputs, caller/platform order, upstream identities and rules, required CDE scores, optional VM scores, and 0/private caching. `modelVariant` and `similarityThreshold` are **rejected with `invalid_request`** naming the parameter and citing C-6. CDE Match sends one apiinput object per entity; matchLimit defaults to 10 and caps at 100 per entity. Filters map to documented headers, with classificationScheme requiring both publicId and version. Any entity failure fails the complete call. VM Match sends the values array, matchType Restricted/Unrestricted and function=match, following spec/ and the successful recorded request; conflicting published OpenAPI descriptions are recorded on #42, without a fallback. CDE Match requires a numeric score. VM Match omits missing or null scores and concepts, and empty/NA crosswalks. The dedicated 45-second matching timeout and credential isolation remain in the shared client.
 - `get_form` → by public id and optional item version, preserving modules/questions when included (default true) and all statuses. Keyword search is invalid_request. Only the validated Form-by-ID operation interprets HTTP 200 with explicit form:null and type E as not_found, following recorded/cadsr/form-unknown.json; the residual ambiguity with a genuine failure in exactly that shape is documented and raised on #42. Other shapes/statuses/operations keep X-15.
 - `get_permissible_value` → validates the REST permissibleValueId, then capability_unavailable (OP-C10). REST supplies an id; the missing capability is retrieval by it, distinct from Shared SI blank nodes (S-3).
@@ -399,11 +398,11 @@ Errors remain 0/private. Specific behaviours:
 
 ## 7. Workflow module
 
-Three composites (the specification's group `workflow`) reuse the registry tools' content producers with one request `Budget` across the chain. NCIt workflows select one effective `ReleaseContext`; dictionary harmonization resolves one caDSR registry state:
+Three composites (the specification's group `workflow`) reuse the registry tools' content producers with one request `Budget` across the chain. NCIt workflows select one effective `ReleaseContext`:
 
 - `ground_value` — concept provenance keeps normal EVS release selection; graph hops and the result-level envelope report only graph version/date or omit release when the version is absent (X-22); explicit releases must match the graph before graph rows are read. Both graph identities remain required; caDSR is unpinned; truncation from each hop carried through (`perHop`).
 - `expand_cohort` — `codes[]` and `excluded[]`; asserted equal to child `get_concept_hierarchy` to maxDepth plus the start's depth-one `get_concept_neighborhood`. Only the start's exclusions govern the cohort, and each assertion remains present with includeNegative. maxNodes counts returned codes, including the start.
-- `harmonize_data_dictionary` — one match call per column, batched where the upstream allows; shared registry state.
+- `harmonize_data_dictionary` — one match call per column, batched where the upstream allows; each match's provenance names caDSR, not a registry release or a common snapshot across calls.
 
 The four furnished templates in `spec/prompts.yaml` are registered only where every named
 tool is available. Their packaged JSON copy preserves the specified text and arguments,
@@ -526,7 +525,7 @@ and upstream error details.
 
 The baseline package contains the specification, the acceptance suite with its fixture set, and the server: the shared platform, the EVS module and the caDSR client, with the tools and tests completed when it is cut.
 
-The suite is therefore completed first, for all twenty-nine tools, so that it is complete at whatever point the package is cut. A tool the server lacks is a valid NOT IMPLEMENTED row; a required tool without tests is a defect in the package. The phases then make the tools pass their tests, in the order of the table below.
+The suite is therefore completed first for all required tools, so that it is complete at whatever point the package is cut. A tool the server lacks is a valid NOT IMPLEMENTED row; a required tool without tests is a defect in the package. The phases then make the tools pass their tests, in the order of the table below.
 
 Each phase ends with the unit suite green, the acceptance suite's expected outcomes updated for every test whose outcome changed, and a `vX.Y.Z` release where a merged `feat`, `fix` or `perf` pull request cuts one.
 

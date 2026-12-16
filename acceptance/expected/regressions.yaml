@@ -108,3 +108,153 @@ approvals:
   after: absent
   reason: The approved retirement removes the registry pin, its upstream endpoint and its synthetic cases.
   reference: https://github.com/CBIIT/nci-sip-mcp/issues/361#issuecomment-7602696402
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[search-hybrid]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[search-semantic]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_cadsr.py::test_a_search_s_page_is_the_limit_given
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_cadsr.py::test_a_search_the_platform_caps_reports_the_cap_and_no_total
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_bound_reached_is_reported_with_how_much_was_left_out[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_bounded_argument_below_one_is_an_invalid_request[-1-search_data_elements-limit]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_bounded_argument_below_one_is_an_invalid_request[0-search_data_elements-limit]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_cadsr_call_rejects_the_retired_registry_release_argument[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_cadsr_item_without_a_registry_release_names_the_registry_alone[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_cadsr_result_is_cached_as_what_it_holds_says[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_cursor_continues_with_the_next_items_of_the_same_release[search_data_elements-0]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_cursor_with_a_given_default_left_out_continues[search_data_elements-0]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_cursor_with_a_left_out_argument_given_as_its_default_continues[search_data_elements-0]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_cursor_with_another_argument_is_an_invalid_request[search_data_elements-0-limit]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_cursor_with_another_argument_is_an_invalid_request[search_data_elements-0-query]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_left_out_argument_is_its_stated_default[search_data_elements-0]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_query_that_matches_nothing_is_an_empty_result_with_provenance[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_result_is_an_object[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_a_result_validates_against_the_declared_output_schema[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_an_error_validates_against_the_declared_output_schema[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_an_unavailable_platform_is_an_upstream_error[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_codes_are_bare_with_their_terminology_beside_them[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_every_item_carries_its_provenance[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_free_text_reaches_the_platform_as_one_value_equal_to_it[search_data_elements-query]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
+- base_sha: c871ef1f0d8e247b66ef4d4915c2b2e66e9f5e59
+  test: tests/test_crosscutting.py::test_no_upstream_request_is_repeated_within_a_call[search_data_elements]
+  before: passed
+  after: absent
+  reason: The approved retirement removes unsupported keyword search and its fixture cases.
+  reference: https://github.com/CBIIT/nci-sip-mcp/issues/915#issuecomment-7756642441
