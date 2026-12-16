@@ -16,8 +16,11 @@ from urllib.error import HTTPError
 from fakes import terminology_row
 from nci_sip_acceptance.spec import RECORDS
 from nci_sip_mcp import invocation as invocation_module
+from nci_sip_mcp.cadsr import CaDSRClient
+from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import ErrorCode
 from nci_sip_mcp.evs import EVSClient, verify_release
+from nci_sip_mcp.http_client import UpstreamError
 from nci_sip_mcp.permissions import authority_scope
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
@@ -98,6 +101,7 @@ class DetailKeysTest(HandlerTestCase):
             self.missing_exclusions(),
             from_the_client(http_error(429, {"Retry-After": "30"})),
             from_the_client(http_error(403)),
+            self.cadsr_redirect(),
             from_the_client(http_error(404), lambda client: client.get_concept("C1", release())),
             from_the_client(TimeoutError("timed out")),
             from_the_client(FakeResponse(b'{"a": 1}')),
@@ -105,6 +109,20 @@ class DetailKeysTest(HandlerTestCase):
                 FakeResponse(b"{}", {"Content-Length": "6"}), lambda c: c.get_api_version()
             ),
         ]
+
+    def cadsr_redirect(self):
+        client = CaDSRClient(
+            Settings(cadsr_ftp_url="https://example.invalid"), user_agent=product_user_agent()
+        )
+        with (
+            patch(
+                "nci_sip_mcp.http_client._open",
+                side_effect=http_error(302, {"Location": "/other"}),
+            ),
+            self.assertRaises(UpstreamError) as raised,
+        ):
+            client.resolve_registry_release()
+        return from_the_exception(raised.exception)
 
     def unresolved_release(self):
         self.evs.rows = [terminology_row(), terminology_row("26.07d")]
