@@ -306,6 +306,95 @@ class TestQualityGateTest(GateTestCase):
 
         self.assertEqual(check_test_quality.findings(path), [])
 
+    def test_selected_socket_ports_cannot_escape_a_released_listener(self):
+        cases = {
+            "return inside with": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    sock.bind(('127.0.0.1', 0))\n"
+                    "    return sock.getsockname()[1]\n"
+                ),
+                6,
+            ),
+            "return a selected port inside with": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    return port\n"
+                ),
+                6,
+            ),
+            "use after with": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "launch(f'127.0.0.1:{port}')\n"
+                ),
+                6,
+            ),
+            "use after close": (
+                "sock = socket.socket()\nport = sock.getsockname()[1]\nsock.close()\nreturn port\n",
+                7,
+            ),
+            "yield while owned": (
+                "with socket.socket() as sock:\n    yield sock.getsockname()[1]\n",
+                None,
+            ),
+            "probe while owned": (
+                (
+                    "with socket.create_server(('127.0.0.1', 0)) as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    probe(port)\n"
+                ),
+                None,
+            ),
+            "borrowed listener": ("return listener.getsockname()[1]\n", None),
+            "check a recorded port after teardown": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "    evidence = probe(port)\n"
+                    "assert evidence['assigned_port'] == port\n"
+                ),
+                None,
+            ),
+            "probe in an assertion after teardown": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "assert probe(port) == 'ready'\n"
+                ),
+                6,
+            ),
+            "mock with socket attributes": (
+                "with fake.socket() as sock:\n    return sock.getsockname()[1]\n",
+                None,
+            ),
+            "rebound port": (
+                (
+                    "with socket.socket() as sock:\n"
+                    "    port = sock.getsockname()[1]\n"
+                    "port = listener.getsockname()[1]\n"
+                    "return port\n"
+                ),
+                None,
+            ),
+        }
+        for case, (body, line) in cases.items():
+            with self.subTest(case=case):
+                source = "import socket\n\ndef helper(listener, fake):\n"
+                path = self.write(source + textwrap.indent(body, "    "), "support.py")
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    code = check_test_quality.main([str(path)])
+                expected = (
+                    "Tests that cannot catch a regression:\n"
+                    f"{path}:{line}: selected port escapes its socket; keep the listener owned\n"
+                )
+                self.assertEqual(
+                    (code, output.getvalue()), (0, "") if line is None else (1, expected)
+                )
+
     def test_exit_code_and_report(self):
         good = self.write("def test_a():\n    assert 1 + 1 == 2\n", "test_good.py")
         bad = self.write("def test_b():\n    pass\n", "test_bad.py")
