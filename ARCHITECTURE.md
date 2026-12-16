@@ -581,10 +581,11 @@ It returns a specification concept record with upstream name, active/status and 
    large contributes no edges, so oversized relations drop every selected
    relation type of that concept, and the other response is still used.
 6. Every node and edge carries a `TraversalProvenance`: the release, `evs_rest` and
-   `live`, the walk's time and correlation identifier, the successful pinned EVS request URL
-   (including its query) that supplied the item, its `depth`, and for any item but a start
-   code the `relationship`, `direction` and `polarity` of the edge that reached it. Polarity
-   is decided by the relationship's code against the NCIt exclusion set, never by its name.
+   `live`, the producing response's time and the walk's correlation identifier, the
+   successful pinned EVS request URL (including its query) that supplied the item, its
+   `depth`, and for any item but a start code the `relationship`, `direction` and `polarity`
+   of the edge that reached it. Polarity is decided by the relationship's code against the
+   NCIt exclusion set, never by its name.
 7. MCP converts the graph to specification concept and edge records, with edges in assertion
    orientation. Hierarchy excludes the seed and pages in breadth-first platform order.
    Its cursor binds the applied arguments and position; each call replays the pinned walk
@@ -628,6 +629,10 @@ then the exact release-pinned concept maps request, filtered to GDC targets. Dir
 resolution refuses more than 1,000 GDC rows; grounding keeps its independent hop truncation.
 Each mapping names the exact maps request and the separately read map-set origin; empty
 grounding also retains that GDC origin in its joined provenance. No term-search paging remains.
+Grounding graph uses, GDC mappings, matching items and traversal records take `retrievedAt`
+after their producing response. Separate reads can have different timestamps; a reused match
+keeps its original timestamp. Traversal records carry that response's URL and timestamp together;
+nodes retain both from their first arrival.
 Each item is given its envelope where it is built: `NcitConcept.provenance` for a
 looked-up or indexed concept, the `_Walk` for traversal nodes and edges, `IndexManifest.to_result`
 for the index (the same record in `index-sample` and in the release report), and the handlers for

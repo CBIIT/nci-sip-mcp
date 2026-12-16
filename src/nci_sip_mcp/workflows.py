@@ -85,11 +85,12 @@ def _ground_hops(
 ) -> dict[str, Any]:
     require("find_data_elements_for_concept")
     graphs, _ = seam._graph_state(context, requested_release, False)
-    provenance = seam._provenance(context, graphs)
     elements = context.ssis.find_data_elements(code, maximum=seam.MAX_RESULTS)
+    element_provenance = seam._provenance(context, graphs)
     values = context.ssis.find_permissible_values(code, maximum=seam.MAX_RESULTS)
+    provenance = seam._provenance(context, graphs)
     hops = {
-        "dataElements": [seam._element_use(row, provenance) for row in elements],
+        "dataElements": [seam._element_use(row, element_provenance) for row in elements],
         "permissibleValues": [seam._value_use(row, provenance) for row in values],
     }
     if commons is not None:

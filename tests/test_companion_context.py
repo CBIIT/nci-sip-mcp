@@ -3,11 +3,10 @@
 import ast
 import json
 import os
+import select
 import shutil
-import socket
 import subprocess
 import sys
-import time
 import unittest
 import urllib.request
 from pathlib import Path
@@ -16,6 +15,7 @@ from unittest.mock import patch
 
 from scripts.companion_context import prepare_context
 from scripts.operator_source import head_commit
+from scripts.processes import stop
 
 
 class CompanionContextTest(unittest.TestCase):
@@ -168,46 +168,49 @@ def _dockerfile_lines(keyword):
     ]
 
 
-def _free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
-def _locally(argument, image, port):
+def _locally(argument: str, image: Path) -> str:
     """One entrypoint argument as it runs outside the image: paths under `image`."""
     if argument == "python3.14":
         return sys.executable
     if argument.startswith("/"):
         return str(image / argument.lstrip("/"))
-    return {"0.0.0.0": "127.0.0.1", "8080": str(port)}.get(argument, argument)  # noqa: S104
-
-
-def _health(image, port):
-    arguments = json.loads(_dockerfile_lines("ENTRYPOINT")[0])
-    command = [_locally(argument, image, port) for argument in arguments]
-    workdir = image / (_dockerfile_lines("WORKDIR") or ["/"])[0].lstrip("/")
-    with subprocess.Popen(  # noqa: S603 - the interpreter and entrypoint are fixed above
-        command,
-        cwd=workdir,
-        env={"PATH": os.environ["PATH"]},
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ) as server:
-        try:
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline and server.poll() is None:
-                try:
-                    url = f"http://127.0.0.1:{port}/health"
-                    return urllib.request.urlopen(url, timeout=1).read()
-                except OSError:
-                    time.sleep(0.1)
-            return b""
-        finally:
-            server.terminate()
+    return {"0.0.0.0": "127.0.0.1", "8080": "0"}.get(argument, argument)  # noqa: S104
 
 
 class DocsImageTest(unittest.TestCase):
+    def _health(self, image: Path) -> bytes:
+        arguments = json.loads(_dockerfile_lines("ENTRYPOINT")[0])
+        command = [_locally(argument, image) for argument in arguments]
+        workdir = image / (_dockerfile_lines("WORKDIR") or ["/"])[0].lstrip("/")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with subprocess.Popen(  # noqa: S603 - the interpreter and entrypoint are fixed above
+            command,
+            cwd=workdir,
+            env={"PATH": os.environ["PATH"]},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        ) as server:
+            try:
+                if server.stdout is None:
+                    self.fail("Documentation child had no stdout pipe")
+                self.assertTrue(
+                    select.select([server.stdout], [], [], 10)[0],
+                    "Documentation child did not report its bound endpoint",
+                )
+                started = json.loads(server.stdout.readline())
+                port = started["port"]
+                self.assertIs(type(port), int)
+                self.assertGreaterEqual(port, 1)
+                self.assertLessEqual(port, 65535)
+                self.assertEqual(
+                    started,
+                    {"event": "documentation_listening", "host": "127.0.0.1", "port": port},
+                )
+                with opener.open(f"http://127.0.0.1:{port}/health", timeout=3) as reply:
+                    return reply.read()
+            finally:
+                stop(server)
+
     def test_docs_dockerfile_ships_the_scripts_package_and_runs_the_module(self):
         self.assertEqual(_dockerfile_lines("COPY"), ["site /site", "scripts /app/scripts"])
         self.assertEqual(_dockerfile_lines("WORKDIR"), ["/app"])
@@ -257,9 +260,7 @@ class DocsImageTest(unittest.TestCase):
                     shutil.copytree(origin, destination)
                 else:
                     shutil.copyfile(origin, destination)
-            self.assertEqual(
-                _health(image, _free_port()), b'{"status":"ok","service":"documentation"}'
-            )
+            self.assertEqual(self._health(image), b'{"status":"ok","service":"documentation"}')
 
 
 class AdminImageTest(unittest.TestCase):
