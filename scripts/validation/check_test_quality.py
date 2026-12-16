@@ -13,8 +13,9 @@ it protects, not for a number.
 
 A test or support module is rejected when a directly selected socket port is
 returned from its owning context or used after context exit or explicit close.
-This checks direct `socket` constructors and `getsockname()[1]` in statement
-suites, not aliases, inter-suite dataflow, or embedded child code.
+A value computed while the socket is owned is not a returned endpoint. This
+checks direct `socket` constructors and `getsockname()[1]`, not aliases,
+branch-sensitive dataflow, or embedded child code.
 
 An assertion is an `assert` statement, a `unittest` assertion method
 (`self.assertEqual`, `self.assertRaises`, `self.fail`, ...), `pytest.raises`, or a
@@ -192,24 +193,73 @@ def _receipt_comparison(node: ast.AST) -> bool:
     )
 
 
+def _is_port(node: ast.expr, socket: str | None, ports: set[str]) -> bool:
+    return _port_read(node, socket) or (
+        isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in ports
+    )
+
+
 def _port_use(node: ast.AST, socket: str | None, ports: set[str]) -> ast.expr | None:
-    for child in _local_nodes(node):
-        if not isinstance(child, ast.expr):
-            continue
-        if _port_read(child, socket) or (
-            isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load) and child.id in ports
+    return next(
+        (
+            child
+            for child in _local_nodes(node)
+            if isinstance(child, ast.expr) and _is_port(child, socket, ports)
+        ),
+        None,
+    )
+
+
+def _returned_port(value: ast.expr, socket: str | None, ports: set[str]) -> bool:
+    if _is_port(value, socket, ports):
+        return True
+    if isinstance(value, ast.FormattedValue):
+        return _returned_port(value.value, socket, ports)
+    if not isinstance(value, ast.Tuple | ast.List | ast.Set | ast.Dict | ast.JoinedStr):
+        return False
+    return any(
+        isinstance(child, ast.expr) and _returned_port(child, socket, ports)
+        for child in ast.iter_child_nodes(value)
+    )
+
+
+def _return_escape(statement: ast.stmt, socket: str | None, ports: set[str]) -> int | None:
+    for node in _local_nodes(statement):
+        # A returned endpoint outlives __exit__; a yield leaves the context open.
+        if (
+            isinstance(node, ast.Return)
+            and node.value is not None
+            and _returned_port(node.value, socket, ports)
         ):
-            return child
+            return node.lineno
     return None
+
+
+def _after_context(statements: list[ast.stmt]) -> Iterator[ast.stmt | ast.expr]:
+    for statement in statements:
+        if not isinstance(statement, ast.With | ast.AsyncWith):
+            yield statement
+            continue
+        # The next context evaluates each manager before binding its target and entering its body.
+        for item in statement.items:
+            yield item.context_expr
+            if item.optional_vars is not None:
+                yield item.optional_vars
+        yield from _after_context(statement.body)
 
 
 def _used_after_release(
     statements: list[ast.stmt], socket: str | None, ports: set[str]
 ) -> int | None:
-    for statement in statements:
-        if use := _port_use(statement, socket, ports):
+    for step in _after_context(statements):
+        if use := _port_use(step, socket, ports):
             return use.lineno
-        socket = _remember_port(statement, socket, ports)
+        if isinstance(step, ast.stmt):
+            socket = _remember_port(step, socket, ports)
+        elif isinstance(step, ast.Name) and isinstance(step.ctx, ast.Store):
+            ports.discard(step.id)
+            if step.id == socket:
+                socket = None
     return None
 
 
@@ -217,23 +267,13 @@ def _escape_line(
     owned: list[ast.stmt], after: list[ast.stmt], socket: str | None, *, context: bool
 ) -> int | None:
     ports: set[str] = set()
-    for statement in owned:
-        socket = _remember_port(statement, socket, ports)
-        if context:
-            for node in _local_nodes(statement):
-                # Returning runs __exit__ before the caller can use the port. Yielding does not.
-                if isinstance(node, ast.Return) and _port_use(node, socket, ports) is not None:
-                    return node.lineno
-    return _used_after_release(after, socket, ports)
-
-
-def _explicit_escape(statements: list[ast.stmt], socket: str) -> int | None:
-    for index, statement in enumerate(statements):
+    for index, statement in enumerate(owned):
         if isinstance(statement, ast.Expr) and _named_call(statement.value, socket, "close"):
-            return _escape_line(statements[:index], statements[index + 1 :], socket, context=False)
-        if (binding := _assignment(statement)) and binding[0] == socket:
-            break
-    return None
+            return _used_after_release(owned[index + 1 :] + after, socket, ports)
+        socket = _remember_port(statement, socket, ports)
+        if context and (line := _return_escape(statement, socket, ports)) is not None:
+            return line
+    return _used_after_release(after, socket, ports)
 
 
 def _context_escapes(statement: ast.With, after: list[ast.stmt]) -> Iterator[int]:
@@ -251,7 +291,8 @@ def _socket_escapes(statements: list[ast.stmt]) -> Iterator[int]:
         elif (
             (binding := _assignment(statement))
             and _socket(binding[1])
-            and (line := _explicit_escape(statements[index + 1 :], binding[0])) is not None
+            and (line := _escape_line(statements[index + 1 :], [], binding[0], context=False))
+            is not None
         ):
             yield line
 
