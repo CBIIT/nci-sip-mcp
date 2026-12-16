@@ -286,6 +286,63 @@ class RetrievalProvenanceTest(ServerFixture):
         self.tick += 1
         return value
 
+    def _clock_concept_lookup(self):
+        ssis = FakeSSIS(self.settings)
+        self.context.ssis = ssis
+        self.enterContext(
+            patch.object(
+                ssis,
+                "find_data_elements",
+                side_effect=lambda *a, **k: self.received([element("1")]),
+            )
+        )
+        self.enterContext(
+            patch.object(
+                ssis,
+                "find_permissible_values",
+                side_effect=lambda *a, **k: self.received(
+                    [{"id": "1", "value": "literal", "concept": NCIT + "C3262"}]
+                ),
+            )
+        )
+
+    def test_concept_lookup_dates_each_group_after_its_own_response(self):
+        self._clock_concept_lookup()
+
+        error, result = self.call(
+            "find_data_elements_for_concept", conceptCode="C3262", includePermissibleValues=True
+        )
+
+        self.assertFalse(error, result)
+        self.assertEqual(
+            [
+                result[group][0]["provenance"]["retrievedAt"]
+                for group in ("dataElements", "permissibleValues")
+            ],
+            [self.time(1), self.time(2)],
+        )
+
+    def test_concept_lookup_cursor_survives_new_read_times_for_the_same_rows(self):
+        self._clock_concept_lookup()
+        arguments = {"conceptCode": "C3262", "includePermissibleValues": True, "limit": 1}
+        error, first = self.call("find_data_elements_for_concept", **arguments)
+        self.assertFalse(error, first)
+
+        error, second = self.call(
+            "find_data_elements_for_concept", **arguments, cursor=first["nextCursor"]
+        )
+
+        self.assertFalse(error, second)
+        self.assertEqual(second["dataElements"], [])
+        self.assertEqual(
+            [
+                (row["value"], row["provenance"]["retrievedAt"])
+                for row in second["permissibleValues"]
+            ],
+            [("literal", self.time(4))],
+        )
+        self.assertNotIn("nextCursor", second)
+
     def test_graph_grounding_dates_each_hop_after_its_own_response(self):
         ssis = FakeSSIS(self.settings)
         self.context.ssis = ssis
