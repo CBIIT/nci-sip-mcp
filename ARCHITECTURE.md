@@ -628,10 +628,11 @@ then the exact release-pinned concept maps request, filtered to GDC targets. Dir
 resolution refuses more than 1,000 GDC rows; grounding keeps its independent hop truncation.
 Each mapping names the exact maps request and the separately read map-set origin; empty
 grounding also retains that GDC origin in its joined provenance. No term-search paging remains.
-Grounding graph uses, GDC mappings, matching items and traversal records take `retrievedAt`
-after their producing response. Separate reads can have different timestamps; a reused match
-keeps its original timestamp. Traversal records carry that response's URL and timestamp together;
-nodes retain both from their first arrival.
+Standalone concept lookup and grounding graph uses, GDC mappings, matching items and traversal
+records take `retrievedAt` after their producing response. Separate reads can have different
+timestamps; a reused match keeps its original timestamp. Standalone lookup cursors exclude
+read times from their content identity. Traversal records carry the response URL and timestamp
+together; nodes retain both from their first arrival.
 Each item is given its envelope where it is built: `NcitConcept.provenance` for a
 looked-up or indexed concept, the `_Walk` for traversal nodes and edges, `IndexManifest.to_result`
 for the index (the same record in `index-sample` and in the release report), and the handlers for

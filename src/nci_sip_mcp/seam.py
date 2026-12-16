@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, NoReturn
 
@@ -21,6 +22,7 @@ from .models import (
     live_provenance,
     release_ref,
     results_cut,
+    utc_now_iso,
     with_attribution,
 )
 from .parameters import (
@@ -208,9 +210,16 @@ def _find_options(code: str, terminology: str, expand: bool, values: bool) -> No
             raise InputValidationError(f"{name} must be boolean", name)
 
 
-def _find_rows(
-    context: Context, arguments: dict[str, Any]
-) -> tuple[list[dict[str, str]], list[dict[str, str]], bool]:
+@dataclass(frozen=True, slots=True)
+class _FindRows:
+    elements: list[dict[str, str]]
+    values: list[dict[str, str]]
+    skipped_values: bool
+    elements_retrieved_at: str
+    values_retrieved_at: str | None
+
+
+def _find_rows(context: Context, arguments: dict[str, Any]) -> _FindRows:
     if arguments["expandDescendants"]:
         _check_descendant_closure(context, arguments["conceptCode"])
     elements = context.ssis.find_data_elements(
@@ -218,7 +227,9 @@ def _find_rows(
         expand_descendants=arguments["expandDescendants"],
         maximum=MAX_RESULTS,
     )
+    elements_retrieved_at = utc_now_iso()
     values: list[dict[str, str]] = []
+    values_retrieved_at = None
     skipped = arguments["includePermissibleValues"] and len(elements) >= MAX_RESULTS
     if arguments["includePermissibleValues"] and not skipped:
         values = context.ssis.find_permissible_values(
@@ -226,7 +237,8 @@ def _find_rows(
             expand_descendants=arguments["expandDescendants"],
             maximum=MAX_RESULTS - len(elements),
         )
-    return elements, values, skipped
+        values_retrieved_at = utc_now_iso()
+    return _FindRows(elements, values, skipped, elements_retrieved_at, values_retrieved_at)
 
 
 def _check_descendant_closure(context: Context, code: str) -> None:
@@ -246,13 +258,14 @@ def _page(
     arguments: dict[str, Any],
     token: str | None,
     graphs: list[GraphIdentity],
-    rows: tuple[list[dict[str, str]], list[dict[str, str]], bool],
+    rows: _FindRows,
     provenance: dict[str, Any],
 ) -> dict[str, Any]:
-    elements, values, skipped = rows
-    # Reuse the opaque cursor content-identity slot for this retrieved snapshot.
+    elements, values = rows.elements, rows.values
+    # Keep the cursor tied to graph content, not to this replay's read times.
+    content = (elements, values, rows.skipped_values)
     digest = hashlib.sha256(
-        json.dumps([sorted(graphs, key=lambda row: row["graph"]), rows], sort_keys=True).encode()
+        json.dumps([sorted(graphs, key=lambda row: row["graph"]), content], sort_keys=True).encode()
     ).hexdigest()[:32]
     position = cursors.decode(token, arguments, indexed=True)
     if token and position.build_id != digest:
@@ -262,9 +275,9 @@ def _page(
         raise InputValidationError("The cursor is past the result", "cursor")
     end = min(position.offset + arguments["limit"], size)
     result = _page_items(
-        elements, values, position.offset, end, arguments["includePermissibleValues"], provenance
+        rows, position.offset, end, arguments["includePermissibleValues"], provenance
     )
-    result["truncation"] = _truncation(len(elements) + len(values), skipped)
+    result["truncation"] = _truncation(len(elements) + len(values), rows.skipped_values)
     if end < size:
         result["nextCursor"] = cursors.encode(arguments, end, digest)
     return result
@@ -275,18 +288,22 @@ def _truncation(count: int, skipped: bool) -> dict[str, Any]:
 
 
 def _page_items(
-    elements: list[dict[str, str]],
-    values: list[dict[str, str]],
+    rows: _FindRows,
     start: int,
     end: int,
     include: bool,
     provenance: dict[str, Any],
 ) -> dict[str, Any]:
-    data = [_element_use(row, provenance) for row in elements[start:end]]
-    uses = [
-        _value_use(row, provenance)
-        for row in values[max(0, start - len(elements)) : max(0, end - len(elements))]
-    ]
+    element_provenance = provenance | {"retrievedAt": rows.elements_retrieved_at}
+    data = [_element_use(row, element_provenance) for row in rows.elements[start:end]]
+    uses = []
+    if rows.values_retrieved_at is not None:
+        value_provenance = provenance | {"retrievedAt": rows.values_retrieved_at}
+        size = len(rows.elements)
+        uses = [
+            _value_use(row, value_provenance)
+            for row in rows.values[max(0, start - size) : max(0, end - size)]
+        ]
     result: dict[str, Any] = {"dataElements": data}
     if include:
         result["permissibleValues"] = uses
@@ -358,6 +375,8 @@ def find_data_elements_for_concept(
     with truncation and nextCursor. One page limit and one 1000-result cap cover data-element
     uses first, then value uses. Exceeding the cap or skipping requested value uses because
     elements fill it is inexact truncation; exactly the cap can be complete. Paging is not a cut.
+    Each returned use carries the retrieval time of its own graph response. Cursor identity
+    depends on the joined content, not on the time of each replay.
 
     An explicit release must match the Shared SI NCIt graph, even without expansion:
     release_mismatch on a difference, release_not_available when its version is absent.

@@ -187,7 +187,8 @@ class CommitHookTest(unittest.TestCase):
                     "id": "test-quality",
                     "name": "tests that can catch a regression",
                     "entry": "pdm run python scripts/validation/check_test_quality.py",
-                    "files": "^(tests|acceptance/(tests|selftests))/test_.*\\.py$",
+                    "files": r"^(?:(?:tests|test_support|acceptance/(?:tests|selftests))/.*\.py"
+                    r"|scripts/container_smoke\.py)$",
                 },
                 common
                 | {
