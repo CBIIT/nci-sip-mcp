@@ -598,10 +598,7 @@ def list_contexts(
     names = context.cadsr.list_contexts()
     provenance = _provenance(context, CONTEXT_NAMES)
     rows = [{"name": name, "provenance": provenance} for name in names]
-    # False and None give the same cache metadata because cache_hint tests truthiness.
-    # Recheck if cache_hint distinguishes them or if the co-located kills in #906's
-    # frozen verdict (artifact 16579660200) no longer cover the generated mutations.
-    select_cache_hint(resolution=False, unpinned=True)  # pragma: no mutate
+    select_cache_hint(resolution=False, unpinned=True)
     return _page(rows, "contexts", position, size, args, provenance, names)
 
 
