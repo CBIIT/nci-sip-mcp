@@ -640,6 +640,7 @@ class ConfigTableTest(unittest.TestCase):
         project.git("switch", "-q", "-c", "feature")
         head = project.commit("feat: add", files={"release-notes/new.md": fragment("New")})
 
+        project.env["RELEASE_PREVIEW_TITLE"] = "feat: add"
         result = project.notes_tool(
             "preview", "--base", base, "--head", head, "--repository-url", REPOSITORY_URL
         )
