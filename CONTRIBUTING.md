@@ -711,8 +711,8 @@ their recorded counts in the same commit.
 
 ## The gates
 
-The commit hook runs file and project gates, and CI runs the same hooks on all files. Run focused
-tests for the change before pushing and follow the local gates in [AGENTS.md](AGENTS.md#how-work-is-done).
+The commit hook runs file and project gates, and CI runs the same hooks on all files. Follow the
+[pre-PR Verify and post-PR push rules](AGENTS.md#how-work-is-done) for local gates.
 PR CI is the comprehensive test gate. Give any extra full-suite run a distinct verification context
 or a specific regression reason. Fix a failing gate; never use `--no-verify` or `SKIP=` to skip it.
 
@@ -866,7 +866,7 @@ settings; those settings have not been read back here, and
 [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956) owns the project decision on counting them. A
 Copilot approval is never project clearance. Its comments are review threads, so the
 thread-resolution rule holds the merge until each is dispositioned and resolved. Follow the
-[Copilot review and HANDOFF rules](AGENTS.md#how-work-is-done) for each pushed head.
+[review and HANDOFF rules](AGENTS.md#how-work-is-done) for the pre-PR branch and subsequent PR heads.
 
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint

@@ -169,14 +169,14 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    commit change red tests only for required renames; preserve both commits on the PR branch.
    For pure refactors, state "no behaviour change" in the plan and commit body and run existing
    tests before and after. Documentation-only changes need no red commit.
-3. **Verify.** Before pushing, run focused tests, `pdm run acceptance-selftest`,
-   `pdm run pre-commit run --all-files` and the prepared fixture ratchet. PR CI is the
-   comprehensive test gate. A test-only change, where every path in
-   `git diff --name-only --no-renames main...HEAD` is under `tests/`, may leave the acceptance
-   self-test and fixture ratchet to required PR CI: run its focused tests (every test that depends
-   on the changed file when `tests/conftest.py`, `tests/fakes.py` or `tests/fixtures/` changes)
-   and the hooks, and list the paths in the HANDOFF. An acceptance or self-test failure in CI
-   on such a PR suspends this until its cause is found.
+3. **Verify.** Before the first HANDOFF, every PR, including test-only changes, runs full
+   `pdm run verify <paths-or-nodes>` on its local head under the shared machine lock. Verify
+   runs focused tests, the acceptance self-tests, all-file hooks and the prepared fixture ratchet.
+   This supersedes [#1074](https://github.com/CBIIT/nci-sip-mcp/issues/1074).
+
+   After the PR opens, push only to fix verified Copilot findings or required-check failures,
+   or to refresh under step 5. Run focused tests and all-file hooks before each such push;
+   do not repeat full Verify unless the refresh rule requires it. PR CI is the comprehensive gate.
    An extra full suite needs a distinct verification context or
    specific regression and a recorded reason. Server-result changes reach the whole harness
    and fixture ratchet, never just unit tests. Workflow changes need a green branch dispatch
@@ -191,24 +191,39 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
 4. **Review.** Review the diff once across code, silent failures, tests, types, and comments
    and documentation. In the type review, check the diff against the Typing conventions in
    CONTRIBUTING.md. Check red evidence against the [outside-in rules](#outside-in-test-design-and-review).
-   Post one PR table: area, finding, resolution. Fix real findings in one round; repeat the
-   full review only if fixes expose a new finding. Use focused checks for specific findings.
+   Complete this review on the local head before opening the PR. Put one table (area, finding,
+   resolution) in the issue's pre-PR HANDOFF. Fix real findings in one round; repeat the full
+   review only if fixes expose a new finding. Use focused checks for specific findings.
    GitHub's Copilot code review adds an advisory review to each ready PR into `main` and each
    new push. It replaces neither this review, CI nor clearance; a Copilot approval is never
-   project clearance. After each push and before HANDOFF, read all threads via GraphQL
-   `reviewThreads` and the latest Copilot review at the exact head. Check findings against the
-   change: fix verified findings in the same PR; reply on the thread with evidence otherwise.
+   project clearance. On an open PR, after each push and before the PR HANDOFF, read all threads
+   via GraphQL `reviewThreads` and the latest Copilot review at the exact head, except that a
+   non-overlap refresh may carry the prior review under step 5. Check findings against the change:
+   fix verified findings in the same PR; reply on the thread with evidence otherwise.
    Resolve only after the fix is pushed or the evidence is posted. Link every thread and its verdict
    in HANDOFF with `unresolved=0`; record evidence in [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956).
    The Coordinator session repeats the thread and exact-head review check before asking the
    Project Advisor or merging. Zero unresolved threads is a merge precondition.
-5. **Land.** Open a Conventional Commit PR into `main`. After required CI and review pass,
-   record full consensus between the Coordinator session and the Project Advisor as clearance on
-   the PR, naming the exact head. Ask the owner for a clearance decision only if they disagree.
-   A push needs fresh exact-head checks, review and clearance. Keep one PR in the merge window:
-   update only the next unblocked PR to green `main`, once for its window, and verify its landing before
-   updating another. If a required test flakes, fix it first; nothing else merges until that
-   fix lands and `main` is green.
+5. **Land.** After local Verify and five-area review, push the branch, not a PR, and post the
+   pre-PR HANDOFF on the issue. The Project Advisor runs the pre-PR controls on that exact head.
+   After HANDOFF, make changes only by adding commits; never force-push. If the head changes
+   before opening, complete the pre-PR cycle on the new head. On PASS, open a Conventional Commit
+   PR into `main` at exactly the controlled SHA and link the HANDOFF in the PR body.
+
+   After required CI and review pass, record clearance on the PR by consensus between the
+   Coordinator session and Project Advisor, naming the exact head. Ask the owner only if they
+   disagree. Before merging, require fresh checks and clearance for the pushed head. Keep one PR
+   in the merge window: refresh only the next unblocked PR to green `main`, once for its window,
+   and verify its landing before refreshing another.
+
+   When `main` moves, skip a new full local Verify only if the before-and-after `main...head`
+   digests (using the HANDOFF command) match and the delta on `main` since the PR's last full
+   Verify touches neither the PR's files nor `pdm.lock`, `pyproject.toml`, `.pre-commit-config.yaml`,
+   `tests/conftest.py`, `tests/fakes.py`, `tests/fixtures/` or `acceptance/`. The prior Copilot review
+   carries in that case; focused tests, all-file hooks and PR CI still apply. Otherwise run one
+   full locked Verify on the refreshed head. Hosted CI runs CPython 3.14.10; local Verify covers
+   CPython 3.14.11. If a required test flakes, fix it first; nothing else merges until that fix
+   lands and `main` is green.
    Use `gh pr merge N --squash --subject "<title>" --body "" --match-head-commit <sha>`.
    Confirm CI, Audit, CodeQL and Release on the landing commit, release outcome and issue
    closure. Only then does the creator remove its branches, worktrees and processes.
@@ -219,18 +234,38 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    Send the Coordinator session a direct one-line [slot status](CONTRIBUTING.md#send-a-slot-status)
    at each state transition and before ending a turn: `SLOT <A|B> <TYPE> #N: state; next step`.
    Replace `<TYPE>` with `HANDOFF`, `QUESTION`, `DONE`, `IDLE`, `WAITING`, `BLOCKED` or `EMPTY`.
-   `HANDOFF #PR` follows a ready-PR `HANDOFF` comment with exact head, issue link, done-when
-   evidence, gates, thread verdicts and open questions. `QUESTION #N` gives a recommendation
+   Pre-PR `HANDOFF #N` follows an issue comment naming the pushed branch, full base and head SHAs,
+   the output digest of `git diff --full-index --no-renames <base>...<head> | shasum -a 256`,
+   `pdm run python -VV`, Verify counts and the five-area table. After opening, `HANDOFF #PR`
+   follows a PR comment with exact head, issue link, done-when evidence, gates, thread verdicts
+   and open questions. `QUESTION #N` gives a recommendation
    and goes on the issue too. `DONE` means closure without a PR; `IDLE`, no next assignment;
    `WAITING`, a named approval or GO; `BLOCKED`, a missing input; `EMPTY`, no workable issue
    (omit `#N`). A message in the slot's own pane does not count. The Coordinator session may
    retry a status request once. GO covers the task through HANDOFF unless a named stop condition occurs.
 7. **Queue.** Order lives only in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649).
-   One implementer, one issue in flight. Skip blocked entries; `blocked` names an external
-   wait, `decision` an owner answer, `later` deferred work. Record estimates and target weeks;
-   waiting work has no delivery date. Edit slips in place with a one-line reason. The four-line
+   At most one open PR or pre-PR HANDOFF per slot. A slot may start its next cleared issue in a
+   separate worktree from current `main` only if it shares no files with and does not depend on
+   the in-review work. Otherwise it waits. Do not open a PR or send a pre-PR HANDOFF for the next
+   issue before the earlier work merges. Fixes, refresh and HANDOFF for the in-review work come
+   first, including its Verify ahead of the next issue's Verify. Skip blocked entries; `blocked`
+   names an external wait, `decision` an owner answer, `later` deferred work. Record estimates and
+   target weeks; waiting work has no delivery date. Edit slips in place with a one-line reason. The four-line
    weekly scorecard records user-visible capabilities shipped, successful live MCP calls and
    sources, open issues/net change, and review findings closed.
+
+### Periodic full review
+
+Every two weeks during active development and monthly otherwise, run one full locked Verify on
+current `main` with the local interpreter and review everything merged since the last full review
+across the same five areas. Record the full `main` SHA, `pdm run python -VV` and the merged range.
+File findings as issues at normal priority. First run: 30 December 2026.
+
+Owner records (16 December 2026): [pre-PR review](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789879115),
+[parallel work](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789912210),
+[refresh](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789933694),
+[periodic review](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789947399) and
+[post-PR pushes and test-only Verify](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7790033483).
 
 ### Acceptance and releases
 
