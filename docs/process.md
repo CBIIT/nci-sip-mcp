@@ -38,9 +38,9 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    disagreements. Before changing Python, read CONTRIBUTING.md's Typing conventions and name the
    constructs in the issue plan. Identify gates, HANDOFF evidence, invariant tests and expected
    fixture moves. Record required owner decisions before implementation. Survey established tools
-   before building infrastructure or tooling; record build-or-adopt on the issue. Search open
-   and closed issues by behaviour, module and upstream request; update matches, split with
-   sub-issues, and link related issues checked.
+   before building infrastructure or tooling; record build-or-adopt on the issue. Before opening
+   an issue, search open and closed issues by behaviour, module and upstream request. Update
+   matches, split with sub-issues, and link related issues checked.
 2. **Implement.** Create `issue/<n>-<slug>` in a separate worktree from current `main`. For
    behaviour changes, commit `test(<scope>): … (red)` first: tests only; quote the exact failing
    node and behavioural assertion from `pdm run pytest <node>`, not a setup error. Keep red and green
@@ -76,7 +76,8 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    commits thereafter; never force-push. Changed pre-PR head: focused tests, all-file hooks,
    HANDOFF delta, Advisor delta recheck and full Verify only if the refresh rule requires it.
    The Advisor runs controls on the pushed head. On PASS, open a Conventional Commit PR into
-   `main` at the controlled SHA and link HANDOFF in the PR body.
+   `main` at the controlled SHA and link HANDOFF in the PR body. Use one PR per issue, except
+   an umbrella issue may use one PR per indexed batch plan.
 
    Post-PR pushes are only for verified Copilot findings, required-check failures or refresh.
    Run focused tests and all-file hooks per push; PR CI stays comprehensive. Repeat full Verify
@@ -89,8 +90,10 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    After required checks and review, Coordinator and Advisor record exact-head clearance on the
    PR by consensus; only disagreements go to the owner. Each push needs fresh checks, review and clearance.
    One merge window: refresh only the next unblocked PR to green `main`, once; verify its landing
-   before refreshing another. A required-test flake stops normal merges: preserve the first failure,
-   report to the Coordinator, and do not rerun. Resume only after the fix lands and `main` is green.
+   before refreshing another. The first unforced, unexplained required-test failure (including in
+   locked Verify or a required dispatch), or any known flake recurrence, stops normal merges immediately.
+   Preserve the first failed attempt, report to the Coordinator to assign recovery, and do not
+   rerun. Resume only after the fix lands and `main` is green.
 
    Use `gh pr merge N --squash --subject "<title>" --body "" --match-head-commit <sha>`.
    Confirm landing CI, Audit, CodeQL, Release, release outcome and issue closure before the creator

@@ -790,8 +790,8 @@ Pages-only; npm failure of the overall Audit workflow does not override a clean 
 At A, the branch-dispatched `advisory-policy` twin uses real Git change sets and fixed reports
 for finding/clean/error × dependency-changing/unrelated cases. It has read-only authority,
 exercises the normal gate interfaces and publishes nothing. No ledger, schedule or automatic
-issue creation is added. The Audit npm job remains unrequired, but every PR workflow must still
-succeed before clearance.
+issue creation is added. The Audit npm job remains unrequired. Follow the project process for
+[required checks and clearance](docs/process.md#how-work-is-done).
 
 The [`$/` self-repository syntax](https://github.blog/changelog/2026-07-30-reference-same-repository-actions-with-self-repository-syntax/)
 resolves local actions and reusable workflows at the running commit without a checkout.
