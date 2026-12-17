@@ -712,7 +712,7 @@ their recorded counts in the same commit.
 ## The gates
 
 The commit hook runs file and project gates, and CI runs the same hooks on all files. Follow the
-[pre-PR Verify and post-PR push rules](AGENTS.md#how-work-is-done) for local gates.
+[pre-PR Verify and post-PR push rules](docs/process.md#how-work-is-done) for local gates.
 PR CI is the comprehensive test gate. Give any extra full-suite run a distinct verification context
 or a specific regression reason. Fix a failing gate; never use `--no-verify` or `SKIP=` to skip it.
 
@@ -866,7 +866,7 @@ settings; those settings have not been read back here, and
 [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956) owns the project decision on counting them. A
 Copilot approval is never project clearance. Its comments are review threads, so the
 thread-resolution rule holds the merge until each is dispositioned and resolved. Follow the
-[review and HANDOFF rules](AGENTS.md#how-work-is-done) for the pre-PR branch and subsequent PR heads.
+[review and HANDOFF rules](docs/process.md#how-work-is-done) for the pre-PR branch and subsequent PR heads.
 
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint
@@ -885,7 +885,7 @@ secrets and requires scanning to finish
 ([settings receipt and limits](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7289194889)).
 Readback establishes configuration, not an end-to-end blocked-merge experiment. A resolved
 thread is not approval or permission to ignore an open Code Quality remark.
-[Delivery and clearance](AGENTS.md#how-work-is-done) govern merging; strict checks still
+[Delivery and clearance](docs/process.md#how-work-is-done) govern merging; strict checks still
 require the branch to be current.
 
 ### Public documentation site
@@ -968,7 +968,7 @@ no environments. Never put a credential in command arguments or shell history.
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
-Follow [AGENTS.md](AGENTS.md#how-work-is-done) for owner decisions, pre-PR Verify and review,
+Follow the [project work process](docs/process.md#how-work-is-done) for owner decisions, pre-PR Verify and review,
 post-PR pushes, and the gates and exact-head clearance required to merge.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
@@ -995,7 +995,7 @@ the merge dialog.
 ### Send a slot status
 
 The Coordinator session runs in the Rex pane labelled **Project Coordinator**. Find it with
-`rex block ls --json`. Send the [slot status](AGENTS.md#how-work-is-done) directly to that pane,
+`rex block ls --json`. Send the [slot status](docs/process.md#how-work-is-done) directly to that pane,
 then submit it. For example, with `coordinator_pane` set to the pane's full block ID:
 
 ```bash
