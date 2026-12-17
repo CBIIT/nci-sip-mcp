@@ -308,22 +308,33 @@ def isolated_checkout(source: Path, commits: list[str], tags: list[str]) -> None
     git("checkout", "-q", "-B", "main", commits[0])
 
 
-def preview(base: str, head: str, repository_url: str) -> str:
+def preview(base: str, head: str, repository_url: str, title: str) -> str:
+    if not title.strip() or title.splitlines() != [title]:
+        raise ReleaseNotesError("RELEASE_PREVIEW_TITLE must be a nonblank single line")
     source = Path.cwd()
     tags = git("tag", "--list").split()
     with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
         isolated_checkout(source, [base, head], tags)
-        merged = run("git", *_PREVIEW_IDENTITY, "merge", "--no-ff", "--no-edit", head)
+        merged = run("git", *_PREVIEW_IDENTITY, "merge", "--squash", head)
         if merged.returncode:
             diagnostic = (merged.stderr + merged.stdout).strip()
             raise ReleaseNotesError(
                 f"merge failed between {base} and {head} (exit {merged.returncode}): {diagnostic}"
             )
+        git(
+            *_PREVIEW_IDENTITY,
+            "commit",
+            "--allow-empty",
+            "--no-gpg-sign",
+            "--cleanup=verbatim",
+            "--file=-",
+            stdin=f"{title}\n",
+        )
         plan = prepare(repository_url)
         due = f"yes (`{plan.tag}`)" if plan.due else "no"
         report = (
             f"## Release notes preview\n\n- base: `{base}`\n- head: `{head}`\n"
-            f"- merge: `{git('rev-parse', 'HEAD')}`\n- release due: {due}\n"
+            f"- squash: `{git('rev-parse', 'HEAD')}`\n- release due: {due}\n"
         )
         return report + (f"\n{tool_notes()}" if plan.due else "")
 
@@ -565,7 +576,11 @@ def main(argv: list[str]) -> int:
     show = commands.add_parser("preview")
     for name in ("--base", "--head", "--repository-url"):
         show.add_argument(name, required=True)
-    show.set_defaults(act=lambda a: sys.stdout.write(preview(a.base, a.head, a.repository_url)))
+    show.set_defaults(
+        act=lambda a: sys.stdout.write(
+            preview(a.base, a.head, a.repository_url, os.environ.get("RELEASE_PREVIEW_TITLE", ""))
+        )
+    )
     # Internal to `recover`; see `run_tool_as_of` (a semantic-release 10.7.0 dependency).
     clock = commands.add_parser("tool-as-of")
     clock.add_argument("moment")

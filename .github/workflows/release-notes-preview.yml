@@ -2,13 +2,19 @@ name: Release notes preview
 
 # Shows, without publishing anything, the release notes a pull request (or a dispatched
 # commit) would produce once merged: the same selection, validation and rendering as the
-# Release workflow, run on a local merge of the candidate onto main in a throwaway checkout.
+# Release workflow, run on a local squash of the candidate onto main in a throwaway checkout.
 # It has a read-only token, no secret, no tag, release, image or installer step.
 
 on:
   pull_request:
+    types: [opened, edited, reopened, synchronize]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      title:
+        description: Title of the squash commit (body is blank)
+        required: true
+        type: string
 
 concurrency:
   group: release-notes-preview-${{ github.event.pull_request.number || github.ref }}
@@ -39,6 +45,7 @@ jobs:
       - name: Preview the release notes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RELEASE_PREVIEW_TITLE: ${{ github.event.pull_request.title || inputs.title }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail

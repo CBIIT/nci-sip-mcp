@@ -1379,25 +1379,26 @@ class PreviewTest(unittest.TestCase):
         self.assertIn("- release due: no\n", nonreleasing.stdout)
         self.assertEqual(releasing.returncode, 1, releasing.stdout)
         self.assertIn("v0.1.1", releasing.stderr)
-        self.assertIn("no release-note fragment", releasing.stderr)
+        self.assertIn("no pending release note", releasing.stderr)
 
     def feature(self, project):
         project.commit("chore: start", files={"release-notes/old.md": fragment("Old note")})
         project.git("tag", "v0.1.0")
-        base = project.commit("docs: main moves", files={"unrelated.txt": "x"})
+        base = project.commit("fix: main moves", files={"unrelated.txt": "x"})
         project.git("switch", "-q", "-c", "feature", "v0.1.0")
         head = project.commit(
-            "feat: add the thing", files={"release-notes/new.md": fragment("New note")}
+            "feat!: branch-only subject", files={"release-notes/new.md": fragment("New note")}
         )
         project.git("switch", "-q", "--detach", head)
         return (base, head)
 
     def preview(self, project, base, head):
+        project.env.setdefault("RELEASE_PREVIEW_TITLE", "feat: add the thing")
         return project.notes_tool(
             "preview", "--base", base, "--head", head, "--repository-url", REPOSITORY_URL
         )
 
-    def test_the_preview_reports_the_merge_and_the_body_without_touching_the_checkout(self):
+    def test_the_preview_reports_the_squash_and_the_body_without_touching_the_checkout(self):
         project = Scratch(self, origin=False)
         base, head = self.feature(project)
         before = (project.git("rev-parse", "HEAD"), project.tags(), project.git("branch", "--list"))
@@ -1406,11 +1407,14 @@ class PreviewTest(unittest.TestCase):
         self.assertRegex(
             result.stdout,
             rf"\A## Release notes preview\n\n- base: `{base}`\n- head: `{head}`\n"
-            r"- merge: `[0-9a-f]{40}`\n- release due: yes \(`v0\.2\.0`\)\n\n"
+            r"- squash: `[0-9a-f]{40}`\n- release due: yes \(`v0\.2\.0`\)\n\n"
             r"## Release summary\n\n",
         )
         self.assertIn(section("New note"), result.stdout)
         self.assertIn(GENERATED, result.stdout)
+        self.assertIn("\n- Add the thing (", result.stdout)
+        self.assertIn("\n- Main moves (", result.stdout)
+        self.assertNotIn("\n- Branch-only subject (", result.stdout)
         self.assertEqual(
             (project.git("rev-parse", "HEAD"), project.tags(), project.git("branch", "--list")),
             before,
@@ -1425,6 +1429,7 @@ class PreviewTest(unittest.TestCase):
         base = project.git("rev-parse", "HEAD")
         project.git("switch", "-q", "-c", "feature")
         head = project.commit("docs: explain")
+        project.env["RELEASE_PREVIEW_TITLE"] = "docs: explain"
 
         result = self.preview(project, base, head)
 
@@ -1432,8 +1437,25 @@ class PreviewTest(unittest.TestCase):
         self.assertRegex(
             result.stdout,
             rf"\A## Release notes preview\n\n- base: `{base}`\n- head: `{head}`\n"
-            r"- merge: `[0-9a-f]{40}`\n- release due: no\n\Z",
+            r"- squash: `[0-9a-f]{40}`\n- release due: no\n\Z",
         )
+
+    def test_preview_refuses_missing_blank_and_multiline_titles(self):
+        project = Scratch(self, origin=False)
+        base = project.commit("chore: start")
+        for title in (None, " \t", "test: exercise it\n\nBREAKING CHANGE: hidden body"):
+            with self.subTest(title=title):
+                project.env.pop("RELEASE_PREVIEW_TITLE", None)
+                if title is not None:
+                    project.env["RELEASE_PREVIEW_TITLE"] = title
+                result = project.notes_tool(
+                    "preview", "--base", base, "--head", base, "--repository-url", REPOSITORY_URL
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertEqual(
+                    result.stderr,
+                    "release notes: RELEASE_PREVIEW_TITLE must be a nonblank single line\n",
+                )
 
     def test_an_unknown_base_fails_on_the_fetch_and_changes_nothing(self):
         project = Scratch(self, origin=False)
