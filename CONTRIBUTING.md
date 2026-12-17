@@ -946,6 +946,7 @@ for MCP CDE Match (three matches) and a direct v1 context-names GET (54 names)
 ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). The 2 December
 collaborator results do not identify that credential
 ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
+
 | Secret | Purpose | Workflow |
 | --- | --- | --- |
 | `NCI_SIP_EVS_LICENSE_KEY` | Issued EVS licence key for restricted live checks | Acceptance (live) |
