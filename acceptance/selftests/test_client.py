@@ -240,43 +240,70 @@ def test_a_session_follows_the_cursor_of_every_list_it_reads_to_the_last_page(tm
     assert prompts.ttl_ms > 0
 
 
-def test_a_server_that_never_initializes_times_out_before_session_entry(tmp_path):
-    # A finite silent child lets a lost handshake timeout surface as EOF instead.
+SILENT_STDIO = """
+import json, select, sys
+from pathlib import Path
+
+silent_at, received = sys.argv[1:]
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request['method']
+    if method == silent_at:
+        Path(received).write_text(method, encoding='utf-8')
+        # Wait for the owner's cancellation or stdin close, with an independent escape.
+        select.select([sys.stdin], [], [], 5)
+        break
+    if method == 'server/discover':
+        reply = {'error': {'code': -32601, 'message': 'Method not found'}}
+    elif method == 'initialize':
+        reply = {'result': {
+            'protocolVersion': request['params']['protocolVersion'],
+            'capabilities': {'tools': {}},
+            'serverInfo': {'name': 'silent-stdio', 'version': '1'},
+        }}
+    else:
+        continue
+    print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], **reply}), flush=True)
+"""
+
+
+def test_a_server_that_never_initializes_times_out_before_session_entry(tmp_path, monkeypatch):
+    received = tmp_path / "received"
+    requested = 1
+    offered: list[float | None] = []
+    actual = client.Client
+
+    def bounded_client(*args, read_timeout_seconds: float | None = None, **kwargs):
+        # Observe the offer before bounding a broken harness so the witness stays finite.
+        offered.append(read_timeout_seconds)
+        seconds = (
+            requested if read_timeout_seconds is None else min(read_timeout_seconds, requested)
+        )
+        return actual(*args, read_timeout_seconds=seconds, **kwargs)
+
+    monkeypatch.setattr(client, "Client", bounded_client)
     with (
         pytest.raises(ExceptionGroup) as raised,
         open_session(
-            ["sleep", "30"],
+            [sys.executable, "-c", SILENT_STDIO, "initialize", str(received)],
             server_environment("fixture", tmp_path, "http://127.0.0.1:9"),
-            timeout=1,
+            timeout=requested,
         ),
     ):
         pytest.fail("The silent server must not enter an initialized session")
 
+    assert received.read_text(encoding="utf-8") == "initialize"
+    assert offered == [requested], "The handshake must use the requested read deadline"
     assert raised.group_contains(MCPError, match="timed out", depth=None)
 
 
 def test_a_server_that_never_answers_tools_list_ends_the_session_with_a_timeout(tmp_path):
-    # Separate the SDK's handshake wait from the configured tools/list wait.
-    silent_tools = """
-import json, sys, time
-for line in sys.stdin:
-    request = json.loads(line)
-    if request['method'] == 'initialize':
-        result = {
-            'protocolVersion': request['params']['protocolVersion'],
-            'capabilities': {'tools': {}},
-            'serverInfo': {'name': 'silent-tools', 'version': '1'},
-        }
-        print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
-    elif request['method'] == 'tools/list':
-        time.sleep(5)  # Finite no-answer workload; a lost RPC timeout sees EOF instead.
-        break
-"""
+    received = tmp_path / "received"
     opened = False
     with (
         pytest.raises(ExceptionGroup) as raised,
         open_session(
-            [sys.executable, "-c", silent_tools],
+            [sys.executable, "-c", SILENT_STDIO, "tools/list", str(received)],
             server_environment("fixture", tmp_path, "http://127.0.0.1:9"),
             timeout=1,
         ) as session,
@@ -285,7 +312,8 @@ for line in sys.stdin:
         session.list_tools()
 
     assert opened, "The session must initialize before the tools/list timeout"
-    assert raised.group_contains(MCPError, match="timed out", depth=None)
+    assert received.read_text(encoding="utf-8") == "tools/list"
+    assert raised.group_contains(MCPError, match="timed out", depth=None), raised.value
 
 
 ENDPOINT = "https://server.example/mcp"
