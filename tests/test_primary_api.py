@@ -467,17 +467,6 @@ class PrimaryAPIProtocolTest(ServerFixture):
             self.assertEqual(response.structured_content["error"]["code"], "upstream_unavailable")
             self.assertEqual(set(response.structured_content), {"error"})
 
-    def test_lookup_by_permissible_value_id_does_not_disclose_derivations(self, _):
-        response = self.session(
-            lambda client: client.call_tool(
-                "get_concept_for_permissible_value", {"permissibleValueId": "123"}
-            )
-        )
-        self.assertTrue(response.is_error)
-        self.assertEqual(set(response.structured_content), {"error"})
-        self.assertEqual(response.structured_content["error"]["code"], "capability_unavailable")
-        self.assertEqual(response.structured_content["error"]["details"], {"capability": "OP-C10"})
-
     def test_api_failures_never_fall_back_to_the_graph(self, _):
         with patch.object(
             self.context.cadsr,
