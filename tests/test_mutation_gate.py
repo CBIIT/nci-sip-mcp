@@ -17,7 +17,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
-from mutation_timing import ordinary_grace
 from pdm_launch import pdm_run
 from scripts.processes import stop, wait_until
 from scripts.validation import mutation_gate
@@ -896,6 +895,9 @@ class MutationExecutionTest(unittest.TestCase):
     def test_declared_scheduler_call_allows_real_nested_worker_cleanup(self):
         # The production scheduler call, not its name, must enable the longer
         # grace needed for a worker's separate-session TERM-ignoring runner.
+        # The isolated baseline copies the module prefix for its command helper.
+        from mutation_timing import ordinary_grace  # noqa: PLC0415
+
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             ready, cleaned = root / "ready", root / "cleaned"
