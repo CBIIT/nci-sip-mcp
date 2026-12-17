@@ -82,7 +82,21 @@ class PreviewWorkflowTest(unittest.TestCase):
             load("release-notes-preview.yml"),
             {
                 "name": "Release notes preview",
-                True: {"pull_request": {"branches": ["main"]}, "workflow_dispatch": None},
+                True: {
+                    "pull_request": {
+                        "types": ["opened", "edited", "reopened", "synchronize"],
+                        "branches": ["main"],
+                    },
+                    "workflow_dispatch": {
+                        "inputs": {
+                            "title": {
+                                "description": "Title of the squash commit (body is blank)",
+                                "required": True,
+                                "type": "string",
+                            }
+                        }
+                    },
+                },
                 "concurrency": {
                     "group": GROUP,
                     "cancel-in-progress": True,
@@ -113,6 +127,9 @@ class PreviewWorkflowTest(unittest.TestCase):
                                 "name": "Preview the release notes",
                                 "env": {
                                     "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+                                    "RELEASE_PREVIEW_TITLE": (
+                                        "${{ github.event.pull_request.title || inputs.title }}"
+                                    ),
                                     "REPOSITORY": "${{ github.repository }}",
                                 },
                                 "run": PREVIEW_SCRIPT,
