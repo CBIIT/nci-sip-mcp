@@ -207,8 +207,10 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
 5. **Land.** After local Verify and five-area review, push the branch, not a PR, and post the
    pre-PR HANDOFF on the issue. The Project Advisor runs the pre-PR controls on that exact head.
    After HANDOFF, make changes only by adding commits; never force-push. If the head changes
-   before opening, complete the pre-PR cycle on the new head. On PASS, open a Conventional Commit
-   PR into `main` at exactly the controlled SHA and link the HANDOFF in the PR body.
+   before opening, run focused tests and all-file hooks, post a HANDOFF delta, and the Project
+   Advisor rechecks the delta; repeat full Verify only when the refresh rule would require it.
+   On PASS, open a Conventional Commit PR into `main` at exactly the controlled SHA and link the
+   HANDOFF in the PR body.
 
    After required CI and review pass, record clearance on the PR by consensus between the
    Coordinator session and Project Advisor, naming the exact head. Ask the owner only if they
@@ -221,9 +223,12 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
    Verify touches neither the PR's files nor `pdm.lock`, `pyproject.toml`, `.pre-commit-config.yaml`,
    `tests/conftest.py`, `tests/fakes.py`, `tests/fixtures/` or `acceptance/`. The prior Copilot review
    carries in that case; focused tests, all-file hooks and PR CI still apply. Otherwise run one
-   full locked Verify on the refreshed head. Hosted CI runs CPython 3.14.10; local Verify covers
-   CPython 3.14.11. If a required test flakes, fix it first; nothing else merges until that fix
-   lands and `main` is green.
+   full locked Verify on the refreshed head. Hosted CI ran CPython 3.14.10 and local Verify
+   3.14.11 on 16 December 2026; local Verify covers the local interpreter.
+
+   If a required test flakes, fix it first; nothing else merges until that fix lands and `main`
+   is green.
+
    Use `gh pr merge N --squash --subject "<title>" --body "" --match-head-commit <sha>`.
    Confirm CI, Audit, CodeQL and Release on the landing commit, release outcome and issue
    closure. Only then does the creator remove its branches, worktrees and processes.
@@ -259,7 +264,9 @@ the red test first for behaviour changes, and identify the gates and HANDOFF evi
 Every two weeks during active development and monthly otherwise, run one full locked Verify on
 current `main` with the local interpreter and review everything merged since the last full review
 across the same five areas. Record the full `main` SHA, `pdm run python -VV` and the merged range.
-File findings as issues at normal priority. First run: 30 December 2026.
+The next range starts at the recorded SHA; the first run covers `f5796da1..main`. The Coordinator
+schedules each run in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649). File findings as
+issues at normal priority. First run: 30 December 2026.
 
 Owner records (16 December 2026): [pre-PR review](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789879115),
 [parallel work](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789912210),
