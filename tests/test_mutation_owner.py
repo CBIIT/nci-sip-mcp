@@ -330,9 +330,12 @@ class ProgramOwnershipTest(unittest.TestCase):
     def _cancellation_window(self, sig, stage):
         # Given a ready TERM-ignoring child, real cancellation at each ownership
         # boundary must remain diagnostic only after final KILL and parent reap.
-        children, cancelled = [], []
-        popen = subprocess.Popen
+        children, cancelled, sent = [], [], []
+        popen, killpg = subprocess.Popen, os.killpg
+        clock_offset = 0.0
+        inspection_stall = 0.25
         cleanup, terminal_group = runner._cleanup_process, runner._terminal_group
+        grace_complete = runner._grace_complete
         previous = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
         sentinel = popen([sys.executable, "-c", "import signal; signal.pause()"])
         with TemporaryDirectory() as directory:
@@ -362,27 +365,42 @@ class ProgramOwnershipTest(unittest.TestCase):
                 return cleanup(*args)
 
             def inspect(owner, deadline):
+                nonlocal clock_offset
                 if stage == "grace" and not cancelled:
                     cancel()
+                clock_offset += inspection_stall
                 return terminal_group(owner, deadline)
+
+            def advance_grace(owner, deadline, grace):
+                # The inspection advances only the grace loop. KILL and the
+                # parent wait keep their real production clock and deadline.
+                with patch.object(
+                    runner, "monotonic", side_effect=lambda: grace - inspection_stall + clock_offset
+                ):
+                    return grace_complete(owner, deadline, grace)
+
+            def deliver(pid, delivered):
+                killpg(pid, delivered)
+                sent.append(delivered)
 
             try:
                 with (
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
+                    patch.object(runner.os, "killpg", side_effect=deliver),
                     patch.object(runner, "_cleanup_process", side_effect=enter_cleanup),
                     patch.object(runner, "_terminal_group", side_effect=inspect),
-                    patch.object(runner, "STOP_SECONDS", 0.1),
+                    patch.object(runner, "_grace_complete", side_effect=advance_grace),
                     self.assertRaises(BaseException) as raised,
                 ):
                     runner.program(
                         [sys.executable, "-c", script], root, dict(os.environ), 0, root / "log"
                     )
                 status = children[0].returncode
-                self.assertEqual(status, -signal.SIGKILL)
+                errors = [type(e) for e in exception_leaves(raised.exception)]
+                self.assertEqual(status, -signal.SIGKILL, (sent, errors))
+                self.assertEqual(sent, [signal.SIGTERM, signal.SIGKILL])
                 self.assertEqual(cancelled, [sig])
-                self.assertEqual(
-                    [type(e) for e in exception_leaves(raised.exception)], [KeyboardInterrupt]
-                )
+                self.assertEqual(errors, [KeyboardInterrupt])
                 with self.assertRaises(ChildProcessError):
                     os.waitpid(children[0].pid, os.WNOHANG)
                 self.assertIsNone(sentinel.poll())

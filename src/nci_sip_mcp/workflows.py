@@ -158,7 +158,9 @@ def ground_value(
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """Ground a concept, or a text that names one, in both EVS and caDSR: the concept, the data
+    """Use these results as candidates for curator review, not as approved mappings.
+
+    Ground a concept, or a text that names one, in both EVS and caDSR: the concept, the data
     elements and permissible values that use it, and optionally a commons' stored values.
     Data element uses name every graph role and actual matching conceptCode, with optional
     integer displayOrder; the graph gives no primary flag, so use get_data_element for
@@ -255,6 +257,8 @@ def harmonize_data_dictionary(
     """caDSR has deprecated the CDE Match operation used for data-element matching;
     no replacement is available. These calls continue while caDSR serves the
     operation. Withdrawal is reported as upstream_unavailable.
+
+    Use these results as candidates for curator review, not as approved mappings.
 
     Match the columns of a data dictionary to caDSR data elements, aligning their sample values,
     in one call.
