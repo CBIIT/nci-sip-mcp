@@ -55,8 +55,8 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    or specific regression as the reason for extra full suites. Workflow changes need a green
    branch dispatch before merge. Watch exact-head CI with `gh run watch --exit-status`; its
    aggregate and all required checks must pass.
-   [Mutation is advisory](../CONTRIBUTING.md#mutation-advisory): review new or incomplete findings;
-   it does not gate merges or require a per-test kill. Never weaken security or critical-feature
+   [Mutation is advisory](../CONTRIBUTING.md#mutation-advisory): it does not gate merges or require
+   a per-test kill. Unchecked keys are not survivors. Never weaken security or critical-feature
    testing via the allowlist; kill such survivors with a test in the same or a tracked follow-up PR.
    Until [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist, record
    other additions' exact keys and reasons on the issue after Coordinator–Advisor consensus; the
@@ -67,6 +67,15 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    Does changed spec text state the caller contract? See
    [spec guidance](../CONTRIBUTING.md#specification-and-upstream-evidence).
    Fix real findings in one round; check fixes narrowly unless they expose a new finding.
+
+   Before the **PR HANDOFF**, the PR author records available new or incomplete Mutmut findings
+   on the owning issue. If a run is still pending, link it in the PR HANDOFF. Do not wait for
+   advisory results to hand off or merge. The Coordinator reviews and routes late PR findings,
+   main-only or manual-only findings, and unresolved evidence before the artifacts expire. For each,
+   the Coordinator records the responsible role and next action on the owning issue. For each
+   confirmed survivor, the assigned role records a caller-visible test that kills it, explains
+   contract equivalence, or removes dead code. The stricter security and critical-feature rule
+   above still applies.
 
    Copilot advises on ready PRs into `main` and new pushes; it substitutes for neither this review,
    CI nor clearance. After each PR push and before PR HANDOFF, read all GraphQL `reviewThreads`
