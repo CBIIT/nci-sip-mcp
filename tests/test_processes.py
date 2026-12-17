@@ -238,18 +238,17 @@ except KeyboardInterrupt:
             cwd=Path(__file__).parents[1],
         )
         try:
-            ready = read_output(child)
-            self.assertEqual(ready, b"ready\n")
+            # Release the pending TERM without waiting for output that requires the release.
+            # Read the whole transcript; several markers can arrive in one pipe read.
             try:
-                cleaning = read_output(child)
-            except TimeoutError as error:
-                error.add_note(
-                    "ready received; first SIGTERM pending behind gate; no second SIGTERM"
+                output, error = child.communicate(input=b"r", timeout=10)
+            except subprocess.TimeoutExpired as timeout:
+                timeout.add_note(
+                    f"Before fallback reap: stdout={timeout.output!r}; stderr={timeout.stderr!r}"
                 )
                 raise
-            output, error = child.communicate(input=b"r", timeout=10)
             self.assertEqual(
-                (ready + cleaning + output, child.returncode, error),
+                (output, child.returncode, error),
                 (b"ready\ncleaning\ncleaned\n", 0, b""),
             )
         finally:
