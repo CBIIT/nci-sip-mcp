@@ -46,17 +46,13 @@ class CoveragePolicyTest(unittest.TestCase):
             },
         )
         self.assertEqual(
-            {
-                name: project["pdm"]["scripts"][name]
-                for name in ("test", "acceptance-selftest", "github-setup")
-            },
+            {name: project["pdm"]["scripts"][name] for name in ("test", "acceptance-selftest")},
             {
                 "test": "pytest -n auto --dist worksteal --cov --cov-report=term-missing",
                 "acceptance-selftest": {
                     "cmd": "pytest selftests -n auto --dist worksteal --cov --cov-report=term-missing",
                     "working_dir": "acceptance",
                 },
-                "github-setup": "python -m scripts.github_setup",
             },
         )
 

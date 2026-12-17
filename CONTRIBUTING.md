@@ -43,7 +43,6 @@ a diagnosis of the underlying TLS failure.
 | `pdm run mutation-gate` | Legacy local sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the separate Mutation advisory workflow uses stock Mutmut |
 | `pdm run fmt` | Format with Ruff |
 | `pdm run lock` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
-| `pdm run github-setup` | Create missing workflow credential names with safe placeholders; never overwrite existing names |
 | `pdm run pre-commit run --all-files` | Every commit-stage hook, as the CI `quality` job runs them |
 | `pdm run acceptance` | The acceptance suite against the server ([acceptance/README.md](acceptance/README.md)) |
 | `pdm run acceptance-http` | Real HTTP fixture suite, managed restarts and explicit remote-contract skips ([transport details](docs/transport.md)) |
@@ -398,7 +397,6 @@ and CI. This inventory records why each family is retained, not an invitation to
 | Test wheel builds | `exact_tree_wheel.py` | imported by the identity wheel smoke tests | `tests/test_traffic_identity_cli.py`, `acceptance/selftests/test_traffic_identity_cli.py` (a wheel of the exact working tree, uncommitted edits included) |
 | README badges | `coverage_badges.py` | the CI `coverage-badges` job | the README |
 | Test reports | `junit_summary.py` | CI unit and self-test report steps | per-run summaries and JUnit artifacts |
-| Workflow setup | `github_setup.py` | `pdm run github-setup` | repository maintainers; the live workflow's credential inventory |
 
 ## Test levels
 
@@ -924,7 +922,6 @@ Fixture checks never establish live-service assurance.
 | `ci/pages-deploy` | ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main. |
 | `ci/pages-deploy-schedule` | ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing. |
 | `ci/advisory-policy` | ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing. |
-| `branch-cleanup/cleanup` | ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks. |
 | `release/release` | ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main. |
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
 | `release/local-installer` | local-installer/prepare and local-installer/local-installer use the same reusable verification; actual release tag identity is checked after tagging. |
@@ -941,28 +938,27 @@ immutable container digest.
 ## Workflow credentials
 
 The EVS-only live workflow may use an issued EVS licence key. Anonymous Shared SI checks and
-fixture CI need no credentials. A maintainer may run `pdm run github-setup` after authenticating `gh`;
-it creates missing
-names with `NCI_SIP_CONFIGURE_ME`, never overwrites an existing name, and never reads secret values.
-The live workflow treats the placeholder as absent and lists absent names in its summary.
-Existing names may still contain dummy values: setup cannot inspect them. Unreferenced existing
-secrets are not deleted or changed. The caDSR credential is issued for staging only and is no
+fixture CI need no credentials. The live workflow treats empty values and the legacy
+`NCI_SIP_CONFIGURE_ME` placeholder as absent and lists absent names in its summary.
+The caDSR credential is issued for staging only and is no
 longer a workflow input. On 10 December 2026, the reactivated credential worked over the NIH VPN
 for MCP CDE Match (three matches) and a direct v1 context-names GET (54 names)
 ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). The 2 December
 collaborator results do not identify that credential
 ([dated evidence](docs/upstream/collaborator-2026-12-02.md)).
-Setup can create a placeholder only when a currently referenced secret name is missing.
-
 | Secret | Purpose | Workflow |
 | --- | --- | --- |
 | `NCI_SIP_EVS_LICENSE_KEY` | Issued EVS licence key for restricted live checks | Acceptance (live) |
 
-Maintainer: run gh secret set NCI_SIP_EVS_LICENSE_KEY --repo CBIIT/nci-sip-mcp in your own terminal; it prompts for the value.
+To set or intentionally rotate the issued key, authenticate `gh` and run this in your own terminal:
 
-`GITHUB_TOKEN` is automatic and is never created by setup. No repository Actions variables are
-required. INT, UAT and Production environments remain deferred to the AWS phases; setup creates
-no environments. Never put a credential in command arguments or shell history.
+```bash
+gh secret set NCI_SIP_EVS_LICENSE_KEY --repo CBIIT/nci-sip-mcp
+```
+
+Enter the value at the prompt. Never put a credential in command arguments or shell history.
+`GITHUB_TOKEN` is automatic. No repository Actions variables are required.
+INT, UAT and Production environments remain deferred to the AWS phases.
 
 ## Pull requests and releases
 

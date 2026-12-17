@@ -268,7 +268,3 @@ class WorkflowHygieneTest(unittest.TestCase):
                 "publish": {"contents": "write"},
             },
         )
-        self.assertEqual(workflow("branch-cleanup")["permissions"], {})
-        self.assertEqual(
-            workflow("branch-cleanup")["jobs"]["cleanup"]["permissions"], {"contents": "write"}
-        )

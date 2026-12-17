@@ -116,7 +116,10 @@ class DeveloperEnvironmentTest(unittest.TestCase):
                     sys.executable,
                     "-m",
                     "pytest",
-                    "tests/test_branch_cleanup.py",
+                    (
+                        "tests/test_ci_images.py::ImageSelectionTest::"
+                        "test_whole_event_range_not_only_last_commit_selects_inputs"
+                    ),
                     "-p",
                     "no:cacheprovider",
                     "-q",
