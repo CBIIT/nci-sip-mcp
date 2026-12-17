@@ -199,6 +199,8 @@ def match_data_elements(
     no replacement is available. These calls continue while caDSR serves the
     operation. Withdrawal is reported as upstream_unavailable.
 
+    Use these results as candidates for curator review, not as approved mappings.
+
     Find the caDSR data elements that best match described entities, such as the columns of a
     data dictionary.
 
@@ -362,7 +364,9 @@ def match_value_meanings(
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """Find the caDSR value meanings, with their concepts, that best match given values, such as
+    """Use these results as candidates for curator review, not as approved mappings.
+
+    Find the caDSR value meanings, with their concepts, that best match given values, such as
     the permissible values of a column.
 
     Each value is bounded by its inputSchema maxLength; longer input is refused with

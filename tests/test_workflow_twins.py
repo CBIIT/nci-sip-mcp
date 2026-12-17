@@ -104,7 +104,7 @@ class WorkflowTwinsTest(unittest.TestCase):
         self.assertIn(
             "No verification runs only after merge: provide a pull-request twin or an explicit "
             "tested exemption; publishing remains post-merge.",
-            (ROOT / "AGENTS.md").read_text(),
+            (ROOT / "docs/process.md").read_text(),
         )
 
     def test_unknown_conditions_and_unclassified_postmerge_jobs_cannot_pass(self):
