@@ -155,7 +155,7 @@ github-setup = "python -m scripts.github_setup"
 
 [tool.pdm.scripts.verify]
 composite = [
-    "pytest {args}",
+    "pytest -n auto --dist worksteal",
     "env -u NCI_SIP_ACCEPTANCE_PREPARE {pdm} run acceptance-selftest",
     "pre-commit run --all-files",
     """env NCI_SIP_ACCEPTANCE_SECURITY_SERVER='python ../scripts/permissions_fixture.py' \

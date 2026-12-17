@@ -46,9 +46,11 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    node and behavioural assertion from `pdm run pytest <node>`, not a setup error. Keep red and green
    commits; edit red tests in green only for required renames. Refactors: state "no behaviour
    change" in plan and commit body; test before and after. Docs need no red commit.
-3. **Verify.** Every PR, including test-only changes, runs full locked `pdm run verify <paths-or-nodes>`
+3. **Verify.** Every PR, including test-only changes, runs full locked `pdm run verify` without selectors
    before its first HANDOFF, on that local head ([supersedes #1074](https://github.com/CBIIT/nci-sip-mcp/issues/1074)).
-   This runs focused tests, acceptance self-tests, all-file hooks and the prepared fixture ratchet.
+   The first step runs the whole unit suite with `pytest -n auto --dist worksteal`, without coverage.
+   CI still checks coverage. Acceptance self-tests, all-file hooks and the prepared fixture ratchet follow.
+   The whole-unit requirement applies to Verifies started after [#1138](https://github.com/CBIIT/nci-sip-mcp/issues/1138) lands.
    Server-result changes require the whole harness and fixture ratchet. Record a distinct context
    or specific regression as the reason for extra full suites. Workflow changes need a green
    branch dispatch before merge. Watch exact-head CI with `gh run watch --exit-status`; its
