@@ -11,6 +11,7 @@ from threading import Event, current_thread
 import pytest
 from http_receiver import PRODUCT_USER_AGENT, WireReceiver
 
+from nci_sip_acceptance import request_budget
 from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
 from nci_sip_acceptance.request_budget import AttemptLease
 from nci_sip_acceptance.request_supervision import SupervisedRun
@@ -37,6 +38,13 @@ JSON_BYTES = 12
 ERROR_PREFIX_BYTES = 4096
 UNREPRESENTABLE_LENGTH = b"Content-Length: " + b"9" * 5000 + b"\r\n"
 DUPLICATE_TRANSFER = b"Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n"
+
+
+@pytest.fixture(autouse=True)
+def pin_ledger_clock(monkeypatch):
+    # Observerless transport tests must not age out while retaining real SQLite waits
+    # and core call deadlines. Supervision timing belongs to its own self-tests.
+    monkeypatch.setattr(request_budget, "_clock", lambda: 1_000.0)
 
 
 def owned_client(receiver, owner, *, limit=64, attempts=1):
