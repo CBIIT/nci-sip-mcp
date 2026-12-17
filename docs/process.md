@@ -72,7 +72,10 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    on the owning issue. If a run is still pending, link it in the PR HANDOFF. Do not wait for
    advisory results to hand off or merge. The Coordinator reviews and routes late PR findings,
    main-only or manual-only findings, and unresolved evidence before the artifacts expire. For each,
-   the Coordinator records the responsible role and next action on the owning issue.
+   the Coordinator records the responsible role and next action on the owning issue. For each
+   confirmed survivor, the assigned role records a caller-visible test that kills it, explains
+   contract equivalence, or removes dead code. The stricter security and critical-feature rule
+   above still applies.
 
    Copilot advises on ready PRs into `main` and new pushes; it substitutes for neither this review,
    CI nor clearance. After each PR push and before PR HANDOFF, read all GraphQL `reviewThreads`
