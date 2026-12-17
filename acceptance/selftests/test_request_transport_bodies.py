@@ -2,7 +2,7 @@
 
 import sqlite3
 import traceback
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException, HTTPResponse
 from pathlib import Path
@@ -11,6 +11,7 @@ from threading import Event, current_thread
 import pytest
 from http_receiver import PRODUCT_USER_AGENT, WireReceiver
 
+from nci_sip_acceptance import request_budget
 from nci_sip_acceptance.request_authorization import Authorization, Limits, RequestGrant
 from nci_sip_acceptance.request_budget import AttemptLease
 from nci_sip_acceptance.request_supervision import SupervisedRun
@@ -36,6 +37,14 @@ JSON_BYTES = 12
 # The core's reviewed error-prefix contract is independent of the client success limit.
 ERROR_PREFIX_BYTES = 4096
 UNREPRESENTABLE_LENGTH = b"Content-Length: " + b"9" * 5000 + b"\r\n"
+DUPLICATE_TRANSFER = b"Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n"
+
+
+@pytest.fixture(autouse=True)
+def pin_ledger_clock(monkeypatch):
+    # Observerless transport tests must not age out while retaining real SQLite waits
+    # and core call deadlines. Supervision timing belongs to its own self-tests.
+    monkeypatch.setattr(request_budget, "_clock", lambda: 1_000.0)
 
 
 def owned_client(receiver, owner, *, limit=64, attempts=1):
@@ -52,13 +61,18 @@ def owned_client(receiver, owner, *, limit=64, attempts=1):
     )
 
 
+class TransportTestRun(SupervisedRun):
+    def _start_observer(self) -> None:
+        """Keep supervision's summaries and cleanup without an unrelated ledger writer."""
+
+
 def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, seconds=300):
     grant = RequestGrant(
         "GET",
         receiver.origin + "/owned",
         (("accept", "application/json"), ("user-agent", PRODUCT_USER_AGENT)),
     )
-    return SupervisedRun.create(
+    return TransportTestRun.create(
         Authorization(
             (grant,),
             Limits(response_bytes=response_bytes, total_bytes=total_bytes, seconds=seconds),
@@ -66,6 +80,49 @@ def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, second
         ),
         tmp_path,
     )
+
+
+@contextmanager
+def stall_observer_at_refusal(owner, monkeypatch):
+    refusing, held, release, finished = Event(), Event(), Event(), Event()
+    pulse, guard, refuse = owner._pulse, owner.run._guard, owner.run.refuse
+
+    def pulse_after_entry():
+        assert refusing.wait(10), "The framing check did not reach refusal"
+        if not release.is_set():
+            try:
+                pulse()
+            finally:
+                finished.set()
+
+    def hold_heartbeat(connection, delay=0):
+        if current_thread() is owner._observer:
+            # The heartbeat already owns BEGIN IMMEDIATE here.
+            held.set()
+            assert release.wait(10), "The framing refusal did not release the writer"
+        return guard(connection, delay)
+
+    def refuse_during_heartbeat(reason):
+        if owner._observer.ident is None:
+            return refuse(reason)
+        refusing.set()
+        try:
+            assert held.wait(10), "The heartbeat did not acquire its write transaction"
+            return refuse(reason)
+        finally:
+            # Release before transport cleanup needs another ledger transaction.
+            release.set()
+            assert finished.wait(10), "The heartbeat did not leave its write transaction"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, "_pulse", pulse_after_entry)
+        patch.setattr(owner.run, "_guard", hold_heartbeat)
+        patch.setattr(owner.run, "refuse", refuse_during_heartbeat)
+        try:
+            yield
+        finally:
+            release.set()
+            refusing.set()
 
 
 @pytest.mark.parametrize(
@@ -80,11 +137,7 @@ def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, second
         ),
         (b"Content-Encoding: gzip\r\nContent-Length: 12\r\n", b'{"ok": true}', 0),
         (b"Transfer-Encoding: gzip\r\n", b'{"ok": true}', 0),
-        (
-            b"Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n",
-            b'c\r\n{"ok": true}\r\n0\r\n\r\n',
-            0,
-        ),
+        (DUPLICATE_TRANSFER, b'c\r\n{"ok": true}\r\n0\r\n\r\n', 0),
         (UNREPRESENTABLE_LENGTH, b'{"ok": true}', 0),
     ],
     ids=[
@@ -98,18 +151,25 @@ def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, second
     ],
 )
 @pytest.mark.usefixtures("integer_conversion_limit")
-def test_invalid_framing_cannot_return_success(tmp_path, fields, body, known):
+def test_invalid_framing_cannot_return_success(tmp_path, monkeypatch, fields, body, known):
     unrepresentable = fields == UNREPRESENTABLE_LENGTH
     reply = b"HTTP/1.1 200 OK\r\n" + fields + b"\r\n" + body
     # Keep good JSON available on a second contact so a retry cannot masquerade as refusal.
     recovery = b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{"ok": true}'
     with WireReceiver([reply, recovery]) as receiver:
         owner = owned_run(tmp_path, receiver)
-        with pytest.raises(UpstreamError) as caught, owner:
+        stall = (
+            stall_observer_at_refusal(owner, monkeypatch)
+            if fields == DUPLICATE_TRANSFER
+            else nullcontext()
+        )
+        with pytest.raises(UpstreamError) as caught, owner, stall:
             owned_client(receiver, owner, attempts=3 if unrepresentable else 1).get_json("/owned")
         if unrepresentable or fields.startswith(b"Transfer-Encoding:"):
             assert type(caught.value) is RequestPolicyError
-            assert caught.value.reason == "transport"
+            assert caught.value.reason == "transport", (
+                f"contacts={receiver.contacts}; notes={getattr(caught.value, '__notes__', ())!r}"
+            )
             assert caught.value.details == {}
         snapshot = owner.run.snapshot()
         if unrepresentable:
@@ -121,6 +181,51 @@ def test_invalid_framing_cannot_return_success(tmp_path, fields, body, known):
         assert snapshot.active == 0
         assert snapshot.observation_complete is True
         assert owner.snapshot()["state"] == "failed"
+
+
+def test_framing_refusal_reports_accounting_when_its_writer_is_blocked(tmp_path, monkeypatch):
+    reply = b"HTTP/1.1 200 OK\r\n" + DUPLICATE_TRANSFER + b'\r\nc\r\n{"ok": true}\r\n0\r\n\r\n'
+    with WireReceiver([reply]) as receiver:
+        owner = owned_run(tmp_path, receiver)
+        refuse = owner.run.refuse
+
+        def refuse_behind_writer(reason):
+            assert reason == "transport"
+            # Hold a real second connection through refusal, then release before cleanup.
+            with closing(sqlite3.connect(owner.run.directory / "ledger.sqlite")) as writer:
+                writer.execute("BEGIN IMMEDIATE")
+                return refuse(reason)
+
+        with pytest.raises(RequestPolicyError) as caught, owner, monkeypatch.context() as patch:
+            patch.setattr(owner.run, "refuse", refuse_behind_writer)
+            owned_client(receiver, owner, attempts=3).get_json("/owned")
+        assert type(caught.value) is RequestPolicyError
+        assert caught.value.reason == "accounting"
+        records = owner.run.immediate_refusals()
+        assert records["dropped"] == 0
+        assert [(record["stage"], record["caught"]) for record in records["records"]] == [
+            (
+                "begin",
+                {
+                    "category": "sqlite",
+                    "sqlite_errorcode": sqlite3.SQLITE_BUSY,
+                    "sqlite_errorname": "SQLITE_BUSY",
+                },
+            )
+        ]
+        with pytest.raises(RequestPolicyError) as later:
+            owner.run.refuse("transport")
+        assert later.value.reason == "accounting"
+        with pytest.raises(RequestPolicyError) as denied:
+            owned_client(receiver, owner).get_json("/owned")
+        assert denied.value.reason == "closed"
+        snapshot = owner.run.snapshot()
+        assert (snapshot.failure, snapshot.active, snapshot.pending_receipts) == (
+            "accounting",
+            0,
+            0,
+        )
+        assert (receiver.contacts, snapshot.transport_entries) == (1, 1)
 
 
 @pytest.mark.parametrize(
