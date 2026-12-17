@@ -491,7 +491,11 @@ class PrimaryAPIProtocolTest(ServerFixture):
                 patch.object(self.context.cadsr, "get_data_element", return_value=raw),
             ):
                 response = self.lookup(value=value)
-            self.assertTrue(response.is_error)
-            self.assertEqual(response.structured_content["error"]["code"], "not_found")
-            self.assertEqual(set(response.structured_content), {"error"})
+                self.assertTrue(response.is_error)
+                self.assertEqual(set(response.structured_content), {"error"})
+                error = response.structured_content["error"]
+                self.assertEqual(error["code"], "not_found")
+                message = error["message"]
+                self.assertIsInstance(message, str)
+                self.assertTrue(message.strip(), "not_found needs a nonblank message")
         self.assertEqual(self.context.ssis.calls, [])
