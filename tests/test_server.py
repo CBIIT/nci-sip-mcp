@@ -789,6 +789,33 @@ class ServerTest(ServerFixture):
                 with self.subTest(tool=name, surface=surface):
                     self.assertEqual(" ".join(description.split("\n\n")[0].split()), expected)
 
+    def test_only_matching_and_grounding_descriptions_guide_curator_review(self, _):
+        sentence = "Use these results as candidates for curator review, not as approved mappings."
+        positions = {
+            "match_data_elements": 1,
+            "match_value_meanings": 0,
+            "harmonize_data_dictionary": 1,
+            "ground_value": 0,
+        }
+        tools = self.session(lambda client: client.list_tools()).tools
+        for surface, descriptions in (
+            ("MCP", {tool.name: tool.description for tool in tools}),
+            ("specification", {name: tool["summary"] for name, tool in TOOLS.items()}),
+        ):
+            with self.subTest(surface=surface):
+                self.assertEqual(
+                    {
+                        name
+                        for name, text in descriptions.items()
+                        if sentence in " ".join(text.split())
+                    },
+                    set(positions),
+                )
+            for name, position in positions.items():
+                with self.subTest(tool=name, surface=surface):
+                    paragraph = descriptions[name].split("\n\n")[position]
+                    self.assertEqual(" ".join(paragraph.split()), sentence)
+
     def test_tool_titles_follow_the_specification_in_each_profile(self, _):
         for profile in ("evs", "cadsr", "unified"):
             self.settings = replace(self.settings, profile=profile)
