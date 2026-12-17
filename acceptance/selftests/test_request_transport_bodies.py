@@ -53,13 +53,18 @@ def owned_client(receiver, owner, *, limit=64, attempts=1):
     )
 
 
+class TransportTestRun(SupervisedRun):
+    def _start_observer(self) -> None:
+        """Keep supervision's summaries and cleanup without an unrelated ledger writer."""
+
+
 def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, seconds=300):
     grant = RequestGrant(
         "GET",
         receiver.origin + "/owned",
         (("accept", "application/json"), ("user-agent", PRODUCT_USER_AGENT)),
     )
-    return SupervisedRun.create(
+    return TransportTestRun.create(
         Authorization(
             (grant,),
             Limits(response_bytes=response_bytes, total_bytes=total_bytes, seconds=seconds),
@@ -168,6 +173,51 @@ def test_invalid_framing_cannot_return_success(tmp_path, monkeypatch, fields, bo
         assert snapshot.active == 0
         assert snapshot.observation_complete is True
         assert owner.snapshot()["state"] == "failed"
+
+
+def test_framing_refusal_reports_accounting_when_its_writer_is_blocked(tmp_path, monkeypatch):
+    reply = b"HTTP/1.1 200 OK\r\n" + DUPLICATE_TRANSFER + b'\r\nc\r\n{"ok": true}\r\n0\r\n\r\n'
+    with WireReceiver([reply]) as receiver:
+        owner = owned_run(tmp_path, receiver)
+        refuse = owner.run.refuse
+
+        def refuse_behind_writer(reason):
+            assert reason == "transport"
+            # Hold a real second connection through refusal, then release before cleanup.
+            with closing(sqlite3.connect(owner.run.directory / "ledger.sqlite")) as writer:
+                writer.execute("BEGIN IMMEDIATE")
+                return refuse(reason)
+
+        with pytest.raises(RequestPolicyError) as caught, owner, monkeypatch.context() as patch:
+            patch.setattr(owner.run, "refuse", refuse_behind_writer)
+            owned_client(receiver, owner, attempts=3).get_json("/owned")
+        assert type(caught.value) is RequestPolicyError
+        assert caught.value.reason == "accounting"
+        records = owner.run.immediate_refusals()
+        assert records["dropped"] == 0
+        assert [(record["stage"], record["caught"]) for record in records["records"]] == [
+            (
+                "begin",
+                {
+                    "category": "sqlite",
+                    "sqlite_errorcode": sqlite3.SQLITE_BUSY,
+                    "sqlite_errorname": "SQLITE_BUSY",
+                },
+            )
+        ]
+        with pytest.raises(RequestPolicyError) as later:
+            owner.run.refuse("transport")
+        assert later.value.reason == "accounting"
+        with pytest.raises(RequestPolicyError) as denied:
+            owned_client(receiver, owner).get_json("/owned")
+        assert denied.value.reason == "closed"
+        snapshot = owner.run.snapshot()
+        assert (snapshot.failure, snapshot.active, snapshot.pending_receipts) == (
+            "accounting",
+            0,
+            0,
+        )
+        assert (receiver.contacts, snapshot.transport_entries) == (1, 1)
 
 
 @pytest.mark.parametrize(
