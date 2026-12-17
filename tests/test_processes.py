@@ -207,16 +207,29 @@ class ExitOnSigtermTest(unittest.TestCase):
             self.assertEqual(marker.read_text(), "cleaned")
 
     def test_a_second_sigterm_during_cleanup_does_not_interrupt_unwinding(self):
-        script = (
-            "import os,select,sys,threading; "
-            "from scripts.processes import exit_on_sigterm; exit_on_sigterm()\n"
-            "try:\n    print('ready',flush=True)\n    threading.Event().wait(90)\n"
-            "except KeyboardInterrupt:\n"
-            "    print('cleaning',flush=True)\n"
-            "    assert select.select([sys.stdin], [], [], 15)[0]\n"
-            "    assert os.read(0, 1) == b'f'\n"
-            "    print('cleaned',flush=True)\n"
-        )
+        script = """
+import os
+import signal
+
+from scripts.processes import exit_on_sigterm
+
+exit_on_sigterm()
+term = {signal.SIGTERM}
+signal.pthread_sigmask(signal.SIG_BLOCK, term)
+try:
+    signal.raise_signal(signal.SIGTERM)
+    assert signal.SIGTERM in signal.sigpending()
+    print('ready', flush=True)
+    # Do not let the pending TERM start unwinding until the parent opens the gate.
+    assert os.read(0, 1) == b'r'
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, term)
+    raise AssertionError('first SIGTERM did not unwind')
+except KeyboardInterrupt:
+    print('cleaning', flush=True)
+    # This TERM is unmasked and arrives before cleanup can finish.
+    signal.raise_signal(signal.SIGTERM)
+    print('cleaned', flush=True)
+"""
         child = subprocess.Popen(  # noqa: S603 - fixed test child, reaped below
             [sys.executable, "-c", script],
             stdin=subprocess.PIPE,
@@ -225,16 +238,19 @@ class ExitOnSigtermTest(unittest.TestCase):
             cwd=Path(__file__).parents[1],
         )
         try:
-            self.assertEqual(read_output(child), b"ready\n")
-            child.send_signal(signal.SIGTERM)
-            self.assertEqual(read_output(child), b"cleaning\n")
-            child.send_signal(signal.SIGTERM)
-            child.stdin.write(b"f")
-            child.stdin.flush()
-            output, error = child.communicate(timeout=10)
-            self.assertEqual(child.returncode, 0)
-            self.assertEqual(output, b"cleaned\n")
-            self.assertEqual(error, b"")
+            # Release the pending TERM without waiting for output that requires the release.
+            # Read the whole transcript; several markers can arrive in one pipe read.
+            try:
+                output, error = child.communicate(input=b"r", timeout=10)
+            except subprocess.TimeoutExpired as timeout:
+                timeout.add_note(
+                    f"Before fallback reap: stdout={timeout.output!r}; stderr={timeout.stderr!r}"
+                )
+                raise
+            self.assertEqual(
+                (output, child.returncode, error),
+                (b"ready\ncleaning\ncleaned\n", 0, b""),
+            )
         finally:
             reap(child)
             child.stdin.close()
