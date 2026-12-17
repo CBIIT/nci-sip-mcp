@@ -383,6 +383,7 @@ class RedirectErrorTest(ServerFixture, ServerTestCase):
             (secure, "//other.invalid/other", "different_origin"),
             (secure, "https://REGISTRY.INVALID/other", "same_origin"),
             ("https://[2001:db8::1]", "https://[2001:0DB8:0:0:0:0:0:1]:443/a", "same_origin"),
+            ("https://[2001:db8::1]", "https://[3001:db8::1]/a", "different_origin"),
         )
         for origin, target, expected in cases:
             with self.subTest(origin=origin, target=target):
