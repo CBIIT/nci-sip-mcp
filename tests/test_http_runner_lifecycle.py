@@ -19,6 +19,7 @@ from unittest.mock import Mock, patch
 from scripts import acceptance_http as runner
 
 SIGNAL_TEST_SECONDS = 10
+EXPIRED_WAIT = b"wait slice expired\n"
 MASKED_WAIT = b"masked\n"
 PENDING_TERM = b"pending TERM\n"
 HELD_SUITE = """\
@@ -30,14 +31,23 @@ with socket.socket(fileno=0) as hold:
 """
 
 
-def _defer_term_in_first_wait(wait: Callable[[float | None], int]) -> Callable[[float | None], int]:
-    first = True
+def _defer_term_in_wait(
+    wait: Callable[[float | None], int], *, after_expiry: bool
+) -> Callable[[float | None], int]:
+    deferred = False
 
     def wait_with_deferred_term(timeout: float | None = None) -> int:
-        nonlocal first
-        if not first:
+        nonlocal after_expiry, deferred
+        if deferred:
             return wait(timeout)
-        first = False
+        if after_expiry:
+            try:
+                return wait(timeout)
+            except subprocess.TimeoutExpired:
+                after_expiry = False
+                os.write(sys.stdout.fileno(), EXPIRED_WAIT)
+                raise
+        deferred = True
         mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
         try:
             os.write(sys.stdout.fileno(), MASKED_WAIT)
@@ -52,7 +62,7 @@ def _defer_term_in_first_wait(wait: Callable[[float | None], int]) -> Callable[[
     return wait_with_deferred_term
 
 
-def _drive_deferred_term(report: Path, held_fd: int) -> None:
+def _drive_deferred_term(report: Path, held_fd: int, *, after_expiry: bool) -> None:
     runner.exit_on_sigterm()
     # Spawn before masking TERM so the held suite keeps its default TERM disposition.
     with os.fdopen(held_fd, "rb") as hold:
@@ -62,7 +72,7 @@ def _drive_deferred_term(report: Path, held_fd: int) -> None:
     try:
         with (
             patch.object(runner.subprocess, "Popen", return_value=suite),
-            patch.object(suite, "wait", _defer_term_in_first_wait(suite.wait)),
+            patch.object(suite, "wait", _defer_term_in_wait(suite.wait, after_expiry=after_expiry)),
         ):
             runner.run_suite(8000, report.parent / "control", report=report)
     except KeyboardInterrupt:
@@ -232,6 +242,11 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
         )
 
     def test_one_deferred_sigterm_reaps_the_suite_before_propagating(self):
+        for after_expiry in (False, True):
+            with self.subTest(after_expiry=after_expiry):
+                self._assert_deferred_term_reaps_suite(after_expiry=after_expiry)
+
+    def _assert_deferred_term_reaps_suite(self, *, after_expiry: bool) -> None:
         keeper, held = socket.socketpair()
         with keeper, held:
             keeper.settimeout(SIGNAL_TEST_SECONDS)
@@ -242,11 +257,12 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
                     (
                         "import runpy, sys; from pathlib import Path; "
                         f"runpy.run_path(sys.argv[1])[{_drive_deferred_term.__name__!r}]"
-                        "(Path(sys.argv[2]), int(sys.argv[3]))"
+                        "(Path(sys.argv[2]), int(sys.argv[3]), after_expiry=sys.argv[4] == '1')"
                     ),
                     str(Path(__file__).resolve()),
                     str(self.report),
                     str(held.fileno()),
+                    str(int(after_expiry)),
                 ],
                 cwd=runner.ROOT,
                 stdin=subprocess.PIPE,
@@ -259,11 +275,13 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
                 self._assert_held_suite_is_live(keeper)
                 if driver.stdout is None:
                     self.fail("runner stdout was not captured")
-                self.assertTrue(
-                    select.select([driver.stdout], [], [], SIGNAL_TEST_SECONDS)[0],
-                    "runner did not reach the masked wait",
-                )
-                self.assertEqual(os.read(driver.stdout.fileno(), len(MASKED_WAIT)), MASKED_WAIT)
+                markers = (EXPIRED_WAIT, MASKED_WAIT) if after_expiry else (MASKED_WAIT,)
+                for marker in markers:
+                    self.assertTrue(
+                        select.select([driver.stdout], [], [], SIGNAL_TEST_SECONDS)[0],
+                        f"runner did not publish {marker!r}",
+                    )
+                    self.assertEqual(os.read(driver.stdout.fileno(), len(marker)), marker)
                 driver.send_signal(signal.SIGTERM)
                 output, error = self._reap_receipt(driver, keeper)
                 self.assertEqual((driver.returncode, error), (0, b""), error)
