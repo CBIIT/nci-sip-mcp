@@ -24,7 +24,6 @@ CONDITIONS = {
     "needs.release.outputs.image_tag != ''": True,
     "github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&\n github.event.workflow_run.event == 'push' &&\n github.event.workflow_run.head_branch == 'main')": False,
     "github.event_name == 'workflow_dispatch'": False,
-    "github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'milestone/') && github.event.pull_request.head.repo.full_name == github.repository": False,
 }
 ROWS = {
     "scorecard/analysis": "ci/test exact offline workflow contract; publication never runs on a PR event.",
@@ -32,7 +31,6 @@ ROWS = {
     "ci/pages-deploy": "ci/pages-package; privileged mutation: deploy the same-run validated site only on fresh main.",
     "ci/pages-deploy-schedule": "ci/pages-deploy configuration test; read-only scheduling twin, run by branch dispatch, publishes nothing.",
     "ci/advisory-policy": "ci/test checks exact conditions, read-only permissions and real CLI report/error contracts; the fixture policy twin runs by branch dispatch before merge, publishes nothing.",
-    "branch-cleanup/cleanup": "ci/test; privileged mutation: legacy cleanup after a milestone PR merges. Issue branch creators clean up after the main checks.",
     "release/release": "ci/test and pr-title/conventional; privileged mutation: create real tags and releases only after validated main.",
     "release/image": "ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest.",
     "release/local-installer": "local-installer/prepare and local-installer/local-installer use the same reusable verification; actual release tag identity is checked after tagging.",

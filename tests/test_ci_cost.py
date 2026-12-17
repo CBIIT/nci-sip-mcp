@@ -45,6 +45,7 @@ class CiCostTest(unittest.TestCase):
         )
 
     def test_every_workflow_job_has_its_exact_runner(self):
+        self.maxDiff = None
         runners = {
             path.name: {
                 name: job.get("runs-on")
@@ -62,7 +63,6 @@ class CiCostTest(unittest.TestCase):
                     "dependency-review": "ubuntu-24.04",
                     "npm-audit": "ubuntu-24.04",
                 },
-                "branch-cleanup.yml": {"cleanup": "ubuntu-24.04"},
                 "ci.yml": {
                     "advisory-policy": "ubuntu-24.04",
                     "required": "ubuntu-24.04",

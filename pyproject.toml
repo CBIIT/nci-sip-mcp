@@ -151,7 +151,6 @@ acceptance-index-codes = "python -m nci_sip_acceptance.suite"
 spec-render = "python -m nci_sip_acceptance.document"
 docs-build = "python -m scripts.docs_site"
 portal = "python -m scripts.portal"
-github-setup = "python -m scripts.github_setup"
 
 [tool.pdm.scripts.verify]
 composite = [

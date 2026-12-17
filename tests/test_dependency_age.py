@@ -66,7 +66,7 @@ class DependencyAgeTest(unittest.TestCase):
         module = checker()
         wheels = [
             package
-            for package in module.locked_packages()
+            for package in module.inventories(ROOT)["container/requirements-amd64.txt"]
             if isinstance(package, module.DirectWheel)
         ]
         lock = (ROOT / "container/requirements-amd64.txt").read_text().replace("\\\n", " ")
@@ -101,7 +101,7 @@ class DependencyAgeTest(unittest.TestCase):
             )
             (wheel,) = [
                 package
-                for package in module.locked_packages(root)
+                for package in module.inventories(root)["container/requirements-amd64.txt"]
                 if isinstance(package, module.DirectWheel)
             ]
             path = root / "container/requirements-amd64.txt"
@@ -217,13 +217,22 @@ class DependencyAgeTest(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            self.assertEqual(
-                module.locked_packages(root),
+            seen = []
+
+            def fetch(url):
+                seen.append(url)
+                if urlsplit(url).hostname == "pypi.org":
+                    return pypi("2026-10-01T00:00:00Z")
+                return {"time": {"3.0": "2026-10-01T00:00:00Z"}}
+
+            self.assertEqual(module.check(root, {}, NOW, fetch), 0)
+            self.assertCountEqual(
+                seen,
                 [
-                    module.Package("npm", "@scope/tool", "3.0"),
-                    module.Package("pypi", "bootstrap-pkg", "3.0"),
-                    module.Package("pypi", "other-pkg", "2.0"),
-                    module.Package("pypi", "shared-name", "1.0"),
+                    "https://registry.npmjs.org/%40scope%2Ftool",
+                    "https://pypi.org/pypi/bootstrap-pkg/3.0/json",
+                    "https://pypi.org/pypi/other-pkg/2.0/json",
+                    "https://pypi.org/pypi/shared-name/1.0/json",
                 ],
             )
 

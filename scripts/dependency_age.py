@@ -107,15 +107,6 @@ def _npm_package(path: Path, key: str, row: dict[str, Any]) -> Package:
     return Package("npm", row.get("name", key.rsplit("node_modules/", 1)[1]), row["version"])
 
 
-def locked_packages(root: Path = ROOT) -> list[Dependency]:
-    """Unique registry releases and direct wheels in every committed dependency lock."""
-
-    return sorted(
-        {package for packages in inventories(root).values() for package in packages},
-        key=_package_label,
-    )
-
-
 def inventories(root: Path) -> dict[str, list[Dependency]]:
     parsers = {
         Path("pdm.lock"): _pdm_packages,
@@ -180,7 +171,7 @@ def _checked_times(values: list[object], missing: str) -> tuple[list[datetime], 
     return [value for value in times if value is not None], ""
 
 
-def _pypi_times(package: Package, metadata: dict[str, Any]) -> tuple[list[datetime], str]:
+def _pypi_times(metadata: dict[str, Any]) -> tuple[list[datetime], str]:
     rows = metadata.get("urls", [])
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         return [], "has malformed registry metadata"
@@ -315,11 +306,7 @@ def _release_times(package: Dependency, fetch: MetadataFetch) -> tuple[list[date
         return _wheel_times(package, metadata)
     if not isinstance(metadata, dict):
         return [], "has malformed registry metadata"
-    return (
-        _pypi_times(package, metadata)
-        if package.ecosystem == "pypi"
-        else _npm_times(package, metadata)
-    )
+    return _pypi_times(metadata) if package.ecosystem == "pypi" else _npm_times(package, metadata)
 
 
 def release_upload_time(package: Package, fetch: Fetch) -> datetime:

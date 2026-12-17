@@ -3,6 +3,7 @@ parallel run steals work."""
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -11,11 +12,12 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts import github_setup as module
-
 from fakes import workflow_yaml
 
-WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / ".github/workflows"
+EVS_LICENSE_NAME = "NCI_SIP_EVS_LICENSE_KEY"
+CREDENTIAL_PLACEHOLDER = "NCI_SIP_CONFIGURE_ME"
 FIXTURE_STEP = "Run the suite against the fixtures"
 # The permission gates (X-25 to X-28) run only with a security server; without one they are
 # unrun, and an unrun gate leaves every tool INCOMPLETE (#265).
@@ -56,6 +58,37 @@ def suite_line(workflow, job, name):
 
 
 class AcceptanceGateWorkflowTest(unittest.TestCase):
+    def test_workflow_names_match_documented_credential_inventory(self):
+        names = {"secrets": set(), "vars": set()}
+        for path in [*WORKFLOWS.glob("*.y*ml"), *WORKFLOWS.parent.glob("actions/**/action.y*ml")]:
+            text = path.read_text(encoding="utf-8")
+            for kind, name in re.findall(r"\b(secrets|vars)\.([A-Za-z_][A-Za-z_0-9]*)", text):
+                names[kind].add(name)
+            self.assertNotRegex(text, r"\b(?:secrets|vars)\[")
+        self.assertEqual(names, {"secrets": {EVS_LICENSE_NAME, "GITHUB_TOKEN"}, "vars": set()})
+
+        contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        inventory = contributing.split("## Workflow credentials\n", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(
+            re.findall(r"^\| `([^`]+)` \| ([^|]+) \| ([^|]+) \|$", inventory, re.MULTILINE),
+            [
+                (
+                    EVS_LICENSE_NAME,
+                    "Issued EVS licence key for restricted live checks",
+                    "Acceptance (live)",
+                )
+            ],
+        )
+        self.assertIn(f"gh secret set {EVS_LICENSE_NAME} --repo CBIIT/nci-sip-mcp", inventory)
+        self.assertIn(
+            "`GITHUB_TOKEN` is automatic. No repository Actions variables are required.",
+            " ".join(inventory.split()),
+        )
+        self.assertIn(
+            "[workflow credentials](CONTRIBUTING.md#workflow-credentials)",
+            (ROOT / "README.md").read_text(encoding="utf-8"),
+        )
+
     def test_weekly_live_workflow_keeps_the_schedule_and_bounded_serial_job(self):
         workflow = workflow_yaml((WORKFLOWS / "acceptance-live.yml").read_text())
         self.assertEqual(
@@ -295,7 +328,7 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                     "NCI_SIP_ACCEPTANCE_MODE": "live",
                     "NCI_SIP_ACCEPTANCE_ENVIRONMENT": "evs-only",
                     "NCI_SIP_EVS_LICENSE_KEY": "${{ secrets.NCI_SIP_EVS_LICENSE_KEY }}",
-                    "CREDENTIAL_PLACEHOLDER": "NCI_SIP_CONFIGURE_ME",
+                    "CREDENTIAL_PLACEHOLDER": CREDENTIAL_PLACEHOLDER,
                 },
                 "run": "unset NCI_SIP_CADSR_CREDENTIAL\n"
                 'env -u LD_LIBRARY_PATH -u LD_PRELOAD "${pythonLocation}/bin/python" '
@@ -325,10 +358,10 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
         )
         for supplied in (
             ("", ""),
-            (module.PLACEHOLDER, module.PLACEHOLDER),
+            (CREDENTIAL_PLACEHOLDER, CREDENTIAL_PLACEHOLDER),
             ("PRIVATE-LIVE-EVS-CANARY", "PRIVATE-LIVE-CADSR-CANARY"),
-            (module.PLACEHOLDER, "PRIVATE-LIVE-CADSR-CANARY"),
-            ("PRIVATE-LIVE-EVS-CANARY", module.PLACEHOLDER),
+            (CREDENTIAL_PLACEHOLDER, "PRIVATE-LIVE-CADSR-CANARY"),
+            ("PRIVATE-LIVE-EVS-CANARY", CREDENTIAL_PLACEHOLDER),
         ):
             with self.subTest(supplied=supplied), TemporaryDirectory() as directory:
                 self.assert_live_environment(Path(directory), live, supplied)
@@ -400,7 +433,7 @@ if sys.argv[1:3] == ["run", "acceptance"]:
         expected = {
             name: value
             for name, value in zip(names, supplied[:1], strict=True)
-            if value not in ("", module.PLACEHOLDER)
+            if value not in ("", CREDENTIAL_PLACEHOLDER)
         }
         self.assertEqual(json.loads(root.joinpath("seen.json").read_text()), expected)
         summary = root.joinpath("summary").read_text()
