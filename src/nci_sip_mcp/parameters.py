@@ -130,10 +130,14 @@ class MatchFilters(TypedDict, total=False):
 describe_fields(
     MatchFilters,
     context="Only data elements of this caDSR context, for example NCIP.",
-    workflowStatus="Only data elements with this workflow status, for example RELEASED.",
+    workflowStatus=(
+        "Workflow status, for example RELEASED; passed unchanged as a match header. "
+        "The server does not compare returned workflow statuses with this filter."
+    ),
     registrationStatus=(
         "Registration status as a free string, for example Standard, Superceded or Superseded; "
-        "passed unchanged as a match header."
+        "passed unchanged as a match header. The server does not compare returned registration "
+        "statuses with this filter."
     ),
     valueDomainType="Only data elements with this value domain type, for example Enumerated.",
     classificationScheme="Only data elements in this classification scheme; give both its "
