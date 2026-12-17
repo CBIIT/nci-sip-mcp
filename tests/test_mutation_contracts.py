@@ -2106,6 +2106,58 @@ class MutationSourceContractsTest(unittest.TestCase):
                 except OSError as error:
                     self.fail(f"Snapshot lost source while a cache file was published: {error}")
 
+    @staticmethod
+    @contextmanager
+    def _change_after_listing(directory, change):
+        scan = os.scandir
+
+        @contextmanager
+        def scan_then_change(path):
+            with scan(path) as entries:
+                listed = list(entries)
+            if isinstance(path, (str, os.PathLike)) and Path(path) == directory:
+                change()
+            yield iter(listed)
+
+        with patch.object(os, "scandir", scan_then_change):
+            yield
+
+    def test_snapshot_ignores_pytest_staging_renamed_after_acceptance_listing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            acceptance = root / "acceptance"
+            staging = acceptance / "pytest-cache-files-ky_19q1k"
+            staging.mkdir(parents=True)
+            (staging / "README.md").write_text("pytest cache\n")
+            (acceptance / "source.py").write_bytes(b"flag = True\n")
+            published = acceptance / ".pytest_cache"
+
+            with self._change_after_listing(acceptance, lambda: staging.rename(published)):
+                try:
+                    with runner.snapshot(root) as scratch:
+                        copied = scratch / "acceptance"
+                        self.assertEqual((copied / "source.py").read_bytes(), b"flag = True\n")
+                        self.assertFalse((copied / staging.name).exists())
+                except shutil.Error as error:
+                    self.fail(f"Pytest cache publication must not abort the snapshot: {error}")
+            self.assertTrue(published.is_dir())
+
+    def test_snapshot_fails_on_source_removed_after_acceptance_listing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            acceptance = root / "acceptance"
+            acceptance.mkdir()
+            source_file = acceptance / "source.py"
+            source_file.write_bytes(b"flag = True\n")
+
+            with (
+                self._change_after_listing(acceptance, source_file.unlink),
+                self.assertRaises(shutil.Error) as failure,
+                runner.snapshot(root),
+            ):
+                self.fail("Snapshot yielded after losing ordinary source")
+            self.assertEqual([entry[0] for entry in failure.exception.args[0]], [str(source_file)])
+
     def test_snapshot_git_failures_keep_cli_output_structured(self):
         real_git = shutil.which("git")
         with tempfile.TemporaryDirectory() as directory:
