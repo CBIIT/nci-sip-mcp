@@ -633,7 +633,10 @@ class DocumentationTest(unittest.TestCase):
     def test_uat_records_provider_approval_and_configuration_without_claiming_execution(self):
         document = read("docs/user-acceptance.md")
         for statement in (
-            "Status: planned; UAT has not run.",
+            (
+                "Status: first participant judgment recorded; "
+                "the four planned UAT journeys have not run."
+            ),
             (
                 "Owner clarification, 25 October 2026: NCI/NIH approves model providers. "
                 "Any MCP-capable client\n"
@@ -703,9 +706,10 @@ class DocumentationTest(unittest.TestCase):
                 "with provenance."
             ),
             "[Domain-user stories and UAT plan](docs/user-acceptance.md)",
+            "UAT runs in any MCP-capable client that uses an NCI-approved model provider.",
             (
-                "UAT runs in any MCP-capable client that uses an NCI-approved model provider; "
-                "none has run yet."
+                "The first participant rated the API-equivalence task usable; "
+                "the four planned journeys have not run."
             ),
         ):
             self.assertIn(statement, readme)

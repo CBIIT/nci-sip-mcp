@@ -65,7 +65,8 @@ The client model holds the conversation and selects tool calls; the prompts guid
 The tools are deterministic; the server runs no LLM.
 Workflow tools also bundle their own upstream calls deterministically, with provenance.
 [Domain-user stories and UAT plan](docs/user-acceptance.md) describe four proposed journeys.
-UAT runs in any MCP-capable client that uses an NCI-approved model provider; none has run yet.
+UAT runs in any MCP-capable client that uses an NCI-approved model provider.
+The first participant rated the API-equivalence task usable; the four planned journeys have not run.
 
 ## How the pieces fit
 
@@ -105,7 +106,7 @@ checkpoints before any live diagnostic.
 
 The [milestones](https://github.com/CBIIT/nci-sip-mcp/milestones) track open work;
 [deployment guidance](docs/deployment.md) describes the trusted-local default and disabled
-UAT/PROD administration. UAT has not run.
+UAT/PROD administration.
 
 ## Start here
 
