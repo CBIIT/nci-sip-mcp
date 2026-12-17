@@ -270,6 +270,8 @@ def snapshot(root: Path):
                 "__pycache__",
                 ".coverage*",
                 ".pytest_cache",
+                # Pytest renames or removes this sibling while publishing .pytest_cache.
+                "pytest-cache-files-*",
                 ".nci-si-mcp",
                 "tmp",
                 "node_modules",
