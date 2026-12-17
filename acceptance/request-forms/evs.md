@@ -98,6 +98,10 @@ answers the ordinary forms above.
 
 Crafted from issue #367's live observation of CDE 2178439: To a large extent has API primary C25332 while the graph calls qualifier C49508 main. Other metadata and EVS names and NCI_CONCEPT_CODE source labels are synthetic; this is not a recording.. Crafted, 4 fixtures, for get_concept_for_permissible_value-1: #367 observed API primary C25332, graph main C49508.
 
+### `cadsr/pv-derivations`
+
+Crafted from primary-inversion to keep one primary with different ordered qualifiers under the same value and meaning identities, including an identical repeated group.. Crafted, 2 fixtures, for get_concept_for_permissible_value-4: same primary, distinct qualifier groups.
+
 ### `injection/evs`
 
 Hostile C4817 definition remains decoded source text. Crafted, 1 fixture, for X-29: source instructions remain data, never server-authored instructions.
