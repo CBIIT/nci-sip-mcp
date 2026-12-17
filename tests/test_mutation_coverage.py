@@ -1198,18 +1198,14 @@ class SharedCoverageTest(unittest.TestCase):
             )
             self.assertEqual(json.loads(result.stdout)["outcome"], "INFRA")
 
-    def test_explicit_missing_coverage_is_infrastructure_even_with_no_changed_sites(self):
+    def test_retired_coverage_dir_is_rejected_before_baseline_or_catalogue(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            project(root, "def answer():\n    return True\n")
-            subprocess.run(["git", "init", "-q"], cwd=root, check=True)  # noqa: S607
             result = cli(root, "--paths", "README.md", "--coverage-dir", str(root / "absent"))
 
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-            rows = [json.loads(line) for line in result.stdout.splitlines()]
-            self.assertEqual([row["outcome"] for row in rows], ["INFRA"])
-            self.assertIn("coverage", rows[0]["message"].lower())
-            self.assertNotIn("Baseline unit", rows[0]["message"])
+            self.assertIn("unrecognized arguments: --coverage-dir ", result.stderr)
+            self.assertEqual(result.stdout, "")
 
     def test_coverage_command_missing_database_cannot_export_success(self):
         with tempfile.TemporaryDirectory() as directory:
