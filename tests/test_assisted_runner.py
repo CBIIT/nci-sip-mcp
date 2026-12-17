@@ -98,16 +98,37 @@ class AssistedRunnerTest(unittest.TestCase):
         self.assertEqual(len(client.calls), 1)
 
     def test_runner_enforces_deadline_when_the_tool_does_not_raise_timeout(self):
-        async def delayed_response(*args):
-            await asyncio.sleep(0.03)
-            return SimpleNamespace(is_error=False, structured_content={"code": "C1"})
+        async def scenario():
+            release = asyncio.Event()
 
-        client = SimpleNamespace(call_tool=AsyncMock(side_effect=delayed_response))
-        case = task() | {"calls": task()["calls"] * 2}
-        record = asyncio.run(execute(client, case, "deterministic", 0.001))
+            async def held_response(*args):
+                await release.wait()
+                return SimpleNamespace(is_error=False, structured_content={"code": "C1"})
+
+            client = SimpleNamespace(call_tool=AsyncMock(side_effect=held_response))
+            case = task() | {"calls": task()["calls"] * 2}
+            with patch(
+                "scripts.assisted_evaluation.asyncio",
+                wraps=asyncio,
+                CancelledError=asyncio.CancelledError,
+            ) as runner_asyncio:
+                runner_asyncio.timeout.side_effect = lambda _offer: asyncio.timeout(0)
+                run = asyncio.create_task(execute(client, case, "deterministic", 0.001))
+                try:
+                    done, _ = await asyncio.wait({run}, timeout=5)
+                    self.assertEqual(
+                        [offer.args for offer in runner_asyncio.timeout.call_args_list], [(0.001,)]
+                    )
+                    self.assertIn(run, done, "The deadline did not finish the held call")
+                    return run.result(), client.call_tool.await_count
+                finally:
+                    release.set()
+                    await asyncio.wait_for(run, timeout=5)
+
+        record, calls = asyncio.run(scenario())
         self.assertEqual(record["status"], "timeout")
         self.assertEqual(record["results"], [])
-        self.assertEqual(client.call_tool.await_count, 1)
+        self.assertEqual(calls, 1)
 
     def test_schedule_keeps_every_task_arm_and_repetition(self):
         plan = {

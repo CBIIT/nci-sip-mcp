@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import os
 import select
 import signal
 import subprocess
@@ -14,20 +15,37 @@ from unittest.mock import patch
 from scripts.processes import SERVER_LOG_TAIL_BYTES, print_server_log_tail, stop, wait_until
 
 IGNORES_TERMINATION = (
-    "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); "
-    "print('ready',flush=True); time.sleep(300)"
+    "import signal,threading; signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+    "print('ready',flush=True); threading.Event().wait(90)"
 )
 
 
-def spawn(script: str, **options) -> subprocess.Popen[str]:
-    process = subprocess.Popen(  # noqa: S603 - fixed test child, reaped by the caller
-        [sys.executable, "-c", script], stdout=subprocess.PIPE, text=True, **options
-    )
+def read_output(process):
+    # Each child publishes a short record in a single write. Read available bytes, not a
+    # line that might never be finished, and bound the observation even when output is absent.
     if not select.select([process.stdout], [], [], 5)[0]:
+        raise TimeoutError("Test child did not publish output or close its pipe")
+    return os.read(process.stdout.fileno(), 64)
+
+
+def reap(process):
+    if process.poll() is None:
         process.kill()
-        raise TimeoutError("Test child did not start")
-    process.stdout.readline()
-    return process
+    process.wait(timeout=5)
+
+
+@contextlib.contextmanager
+def spawn(script: str):
+    process = subprocess.Popen(  # noqa: S603 - fixed test child, reaped by the caller
+        [sys.executable, "-c", script], stdout=subprocess.PIPE
+    )
+    try:
+        if read_output(process) != b"ready\n":
+            raise RuntimeError("Test child did not publish readiness")
+        yield process
+    finally:
+        reap(process)
+        process.stdout.close()
 
 
 class SlowToExit:
@@ -59,17 +77,26 @@ class SlowToExit:
 
 class StopTest(unittest.TestCase):
     def test_a_child_that_ignores_termination_is_killed_and_reaped(self):
-        process = spawn(IGNORES_TERMINATION)
-        wait = process.wait
-        try:
-            with patch.object(process, "wait", side_effect=lambda timeout: wait(timeout=0.1)):
+        with spawn(IGNORES_TERMINATION) as process:
+            wait = process.wait
+            offers = []
+            stopped = False
+
+            def observe_wait(timeout=None):
+                offers.append(timeout)
+                # The ready child demonstrably ignores TERM. Expire only its grace wait;
+                # the final wait still has the full reap budget even under a bound mutation.
+                return wait(timeout=0 if len(offers) == 1 else 10)
+
+            with (
+                patch.object(process, "wait", observe_wait),
+                contextlib.suppress(subprocess.TimeoutExpired),
+            ):
                 stop(process)
+                stopped = True
+            self.assertEqual(offers, [10, 10])
             self.assertEqual(process.returncode, -signal.SIGKILL)
-        finally:
-            if process.poll() is None:
-                process.kill()
-            wait(timeout=5)
-            process.stdout.close()
+            self.assertTrue(stopped)
 
     def test_a_slow_child_gets_its_full_grace_period_before_it_is_killed(self):
         # Exits by itself, but only if it is allowed to wait at least ten seconds after SIGTERM.
@@ -84,59 +111,52 @@ class StopTest(unittest.TestCase):
         self.assertEqual(process.returncode, -signal.SIGKILL)
 
     def test_a_cooperative_child_is_terminated(self):
-        process = spawn("import time; print('ready',flush=True); time.sleep(300)")
-        try:
+        code = "import threading; print('ready',flush=True); threading.Event().wait(90)"
+        with spawn(code) as process:
             stop(process)
             self.assertEqual(process.returncode, -signal.SIGTERM)
-        finally:
-            process.stdout.close()
 
     def test_a_finished_child_is_left_alone(self):
-        process = spawn("print('ready',flush=True)")
-        process.wait(timeout=5)
-        try:
+        with spawn("print('ready',flush=True)") as process:
+            process.wait(timeout=5)
             stop(process)
             self.assertEqual(process.returncode, 0)
-        finally:
-            process.stdout.close()
 
     def test_group_stop_kills_a_descendant_that_outlives_its_leader(self):
-        grandchild = (
-            "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); "
-            "print('ready',flush=True); time.sleep(300)"
-        )
+        # The descendant keeps stderr (the observed pipe) open; its separate stdout
+        # lets the leader acknowledge readiness only after SIGTERM is ignored.
         script = (
-            "import subprocess,sys; "
-            f"child = subprocess.Popen([sys.executable, '-c', {grandchild!r}], "
-            "stdout=subprocess.PIPE, text=True); child.stdout.readline(); "
+            "import os,select,subprocess,sys; "
+            f"child = subprocess.Popen([sys.executable, '-c', {IGNORES_TERMINATION!r}], "
+            "stdout=subprocess.PIPE, stderr=sys.stdout); "
+            "assert select.select([child.stdout], [], [], 5)[0]; "
+            "assert os.read(child.stdout.fileno(), 64) == b'ready\\n'; "
             "print(child.pid, flush=True)"
         )
         leader = subprocess.Popen(  # noqa: S603 - fixed test leader, reaped by stop
             [sys.executable, "-c", script],
             stdout=subprocess.PIPE,
-            text=True,
             start_new_session=True,
         )
+        descendant = None
+        pipe_closed = False
         try:
-            descendant = int(leader.stdout.readline())
+            descendant = int(read_output(leader))
+            self.assertGreater(descendant, 0)
             leader.wait(timeout=5)
             stop(leader, group=True)
             self.assertTrue(
-                wait_until(lambda: not _alive(descendant), 5, interval=0.05),
+                select.select([leader.stdout], [], [], 5)[0],
                 "The descendant survived the group stop",
             )
+            self.assertEqual(os.read(leader.stdout.fileno(), 1), b"")
+            pipe_closed = True
         finally:
+            if descendant is not None and descendant > 0 and not pipe_closed:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(descendant, signal.SIGKILL)
+            reap(leader)
             leader.stdout.close()
-
-
-def _alive(pid: int) -> bool:
-    try:
-        # Reaped by init once its parent is gone; a zombie still answers signal 0.
-        return subprocess.run(  # noqa: S603 - fixed argv
-            ["/bin/ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
-        ).stdout.strip() not in ("", "Z")
-    except OSError:
-        return False
 
 
 class WaitUntilTest(unittest.TestCase):
@@ -167,35 +187,34 @@ class ExitOnSigtermTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             marker = Path(directory) / "cleaned"
             script = (
-                "import sys,time; from pathlib import Path; "
+                "import sys,threading; from pathlib import Path; "
                 "from scripts.processes import exit_on_sigterm; exit_on_sigterm()\n"
-                "try:\n    print('ready',flush=True)\n    time.sleep(300)\n"
+                "try:\n    print('ready',flush=True)\n    threading.Event().wait(90)\n"
                 "except KeyboardInterrupt:\n    Path(sys.argv[1]).write_text('cleaned')\n"
             )
             child = subprocess.Popen(  # noqa: S603 - fixed test child
                 [sys.executable, "-c", script, str(marker)],
                 stdout=subprocess.PIPE,
-                text=True,
                 cwd=Path(__file__).parents[1],
             )
             try:
-                self.assertEqual(child.stdout.readline().strip(), "ready")
+                self.assertEqual(read_output(child), b"ready\n")
                 child.send_signal(signal.SIGTERM)
                 self.assertEqual(child.wait(timeout=10), 0)
             finally:
-                if child.poll() is None:
-                    child.kill()
-                    child.wait(timeout=5)
+                reap(child)
                 child.stdout.close()
             self.assertEqual(marker.read_text(), "cleaned")
 
     def test_a_second_sigterm_during_cleanup_does_not_interrupt_unwinding(self):
         script = (
-            "import sys,time; from scripts.processes import exit_on_sigterm; exit_on_sigterm()\n"
-            "try:\n    print('ready',flush=True)\n    time.sleep(300)\n"
+            "import os,select,sys,threading; "
+            "from scripts.processes import exit_on_sigterm; exit_on_sigterm()\n"
+            "try:\n    print('ready',flush=True)\n    threading.Event().wait(90)\n"
             "except KeyboardInterrupt:\n"
             "    print('cleaning',flush=True)\n"
-            "    sys.stdin.readline()\n"
+            "    assert select.select([sys.stdin], [], [], 15)[0]\n"
+            "    assert os.read(0, 1) == b'f'\n"
             "    print('cleaned',flush=True)\n"
         )
         child = subprocess.Popen(  # noqa: S603 - fixed test child, reaped below
@@ -203,23 +222,21 @@ class ExitOnSigtermTest(unittest.TestCase):
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
             cwd=Path(__file__).parents[1],
         )
         try:
-            self.assertEqual(child.stdout.readline().strip(), "ready")
+            self.assertEqual(read_output(child), b"ready\n")
             child.send_signal(signal.SIGTERM)
-            self.assertEqual(child.stdout.readline().strip(), "cleaning")
+            self.assertEqual(read_output(child), b"cleaning\n")
             child.send_signal(signal.SIGTERM)
-            child.stdin.write("finish\n")
+            child.stdin.write(b"f")
             child.stdin.flush()
-            self.assertEqual(child.wait(timeout=10), 0)
-            self.assertEqual(child.stdout.readline().strip(), "cleaned")
-            self.assertEqual(child.stderr.read(), "")
+            output, error = child.communicate(timeout=10)
+            self.assertEqual(child.returncode, 0)
+            self.assertEqual(output, b"cleaned\n")
+            self.assertEqual(error, b"")
         finally:
-            if child.poll() is None:
-                child.kill()
-                child.wait(timeout=5)
+            reap(child)
             child.stdin.close()
             child.stdout.close()
             child.stderr.close()

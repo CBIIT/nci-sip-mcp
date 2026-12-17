@@ -191,7 +191,7 @@ class EvidenceCollectionTest(unittest.TestCase):
 
 
 SWAP_THEN_WAIT = """
-import os, pathlib, time
+import os, pathlib, threading
 root = pathlib.Path(os.environ["PDM_PROJECT_ROOT"])
 (root / ".pdm-python").unlink()
 (root / ".pdm-python").mkdir()
@@ -199,10 +199,24 @@ pathlib.Path({pid!r}).write_text(str(os.getpid()))
 print("ready", flush=True)
 os.close(1)
 os.close(2)
-release = pathlib.Path({release!r})
-while not release.exists():
-    time.sleep(0.05)
+# The launcher owns termination. This separate escape is later than either test observation.
+threading.Event().wait(45)
 """
+
+
+def launch_and_record_communication(command, work):
+    offered = []
+
+    class ObservedLaunch(subprocess.Popen):
+        def communicate(self, input=None, timeout=None):
+            offered.append(timeout)
+            # Bound even the omitted/inflated first offer and an unexpected pipe held at drain.
+            limit = 10 if len(offered) == 1 else 5
+            return super().communicate(input, timeout=limit)
+
+    with patch.object(subprocess, "Popen", ObservedLaunch):
+        outcome, text = launch_with_evidence("python", "-c", command, cwd=work, timeout=10)
+    return outcome, text, offered
 
 
 def alive(pid):
@@ -237,17 +251,17 @@ class ProcessQueryTest(unittest.TestCase):
 
 class OwnedCleanupTest(unittest.TestCase):
     def test_timeout_stops_the_launched_process_not_only_the_launcher(self):
-        # The child closes its pipes and waits for a release file, so a launcher-only kill ends
-        # the launch with the child still alive; the release file is containment, not the oracle.
+        # A launcher-only kill can drain its pipes but leaves the recorded child alive.
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
             outer = outer_stand_in(base)
             before = tree(outer)
             work = create_project(base / "work", pyproject=SUBJECT)
-            pid_file, release = base / "pid", base / "release"
-            code = SWAP_THEN_WAIT.format(pid=str(pid_file), release=str(release))
+            pid_file = base / "pid"
+            code = SWAP_THEN_WAIT.format(pid=str(pid_file))
             try:
-                error, text = launch_with_evidence("python", "-c", code, cwd=work, timeout=10)
+                error, text, offered = launch_and_record_communication(code, work)
+                self.assertEqual(offered, [10, None])
                 self.assertTrue(pid_file.exists(), "the child never started: " + text)
                 self.assertIsInstance(error, TimeoutExpired, text)
                 pid = int(pid_file.read_text())
@@ -256,7 +270,6 @@ class OwnedCleanupTest(unittest.TestCase):
                     "the launched process outlived the launch",
                 )
             finally:
-                release.touch()
                 if pid_file.exists():
                     with contextlib.suppress(ProcessLookupError):
                         os.kill(int(pid_file.read_text()), signal.SIGKILL)

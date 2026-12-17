@@ -3,7 +3,6 @@
 import socket
 import sys
 import threading
-import time
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
@@ -15,6 +14,8 @@ from scripts.operator_worker import clean_environment
 from scripts.portal_http import create_server
 from scripts.portal_jobs import JobController
 from scripts.portal_store import EvidenceStore
+
+from fakes import notify_on_job_save, wait_for_saved_job
 
 
 class PortalActionsTest(unittest.TestCase):
@@ -181,8 +182,8 @@ class WorkerLogPageTest(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
-        self.finished = threading.Event()
         self.jobs = JobController(root / "jobs", execute=self.execute, commit=lambda: "a" * 40)
+        self.enterContext(notify_on_job_save(self.jobs))
         self.addCleanup(self.jobs.close)
         self.server = create_server(EvidenceStore(root / "store.sqlite"), port=0, jobs=self.jobs)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -214,16 +215,11 @@ class WorkerLogPageTest(unittest.TestCase):
                 seconds=30,
                 cancelled=threading.Event(),
             )
-        self.finished.set()
         return {"state": "failed", "exit_code": 1, "reason": "worker_failed"}
 
     def run_job(self, run_id):
-        self.finished.clear()
         self.jobs.submit(run_id, "benchmark-http-fixture")
-        self.assertTrue(self.finished.wait(5))
-        deadline = time.monotonic() + 5
-        while self.jobs.get(run_id)["state"] != "failed" and time.monotonic() < deadline:
-            time.sleep(0.01)
+        wait_for_saved_job(self.jobs, run_id, "failed")
 
     def test_the_job_page_links_the_worker_log_which_is_served_as_plain_text(self):
         self.run_job("1" * 32)

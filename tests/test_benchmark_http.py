@@ -6,12 +6,11 @@ import json
 import socket
 import sys
 import threading
-import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import uvicorn
 from scripts.benchmark_http import run_http
@@ -26,18 +25,27 @@ from test_server import ServerFixture, pinned
 
 @asynccontextmanager
 async def serving(settings, context):
+    startup_returned = asyncio.Event()
+
+    class FixtureServer(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            try:
+                await super().startup(sockets=sockets)
+            finally:
+                startup_returned.set()
+
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         app = create_http_app(
             replace(settings, http_allowed_hosts=(f"127.0.0.1:{port}",)), context=context
         )
-        server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
+        server = FixtureServer(uvicorn.Config(app, log_config=None, access_log=False))
         task = asyncio.create_task(server.serve(sockets=[listener]))
         try:
-            async with asyncio.timeout(5):
-                while not server.started:  # noqa: ASYNC110 - Uvicorn exposes a flag, not an event
-                    await asyncio.sleep(0.01)
+            await asyncio.wait_for(startup_returned.wait(), timeout=5)
+            if not server.started:
+                raise AssertionError("Fixture HTTP server returned without listening")
             yield f"http://127.0.0.1:{port}/mcp"
         finally:
             server.should_exit = True
@@ -191,47 +199,61 @@ class HTTPBenchmarkTest(ServerFixture):
 
     def test_cancel_during_a_slow_call_retains_partial_state_and_starts_no_more_calls(self):
         cancelled = threading.Event()
+        release = threading.Event()
         original = self.evs.get_concept
         observed = []
 
         def slow(*args, **kwargs):
             observed.append(args)
             cancelled.set()
-            time.sleep(0.15)
+            if not release.wait(20):
+                raise TimeoutError("Test did not release the in-flight tool")
             return original(*args, **kwargs)
 
         async def scenario():
             async with serving(self.settings, self.context) as url:
-                return await run_http(
-                    url,
-                    (url,),
-                    [self.case],
-                    Limits(repetitions=3),
-                    self.output,
-                    fixture=True,
-                    cancelled=cancelled,
+                campaign = asyncio.create_task(
+                    run_http(
+                        url,
+                        (url,),
+                        [self.case],
+                        Limits(repetitions=3),
+                        self.output,
+                        fixture=True,
+                        cancelled=cancelled,
+                    )
                 )
+                try:
+                    done, _ = await asyncio.wait({campaign}, timeout=5)
+                    self.assertIn(campaign, done, "Watcher did not cancel the held tool")
+                    return campaign.result()
+                finally:
+                    release.set()
+                    if not campaign.done():
+                        campaign.cancel()
+                        await asyncio.wait_for(
+                            asyncio.gather(campaign, return_exceptions=True), timeout=5
+                        )
 
         with patch.object(self.evs, "get_concept", side_effect=slow):
             report = asyncio.run(scenario())
         self.assertEqual(report["state"], "cancelled")
         self.assertFalse(report["complete"])
+        self.assertEqual(report["cases"][0]["cold"]["samples"], [])
         self.assertEqual(len(observed), 1)
 
     def test_timed_out_tool_call_is_retained_as_an_error_and_stops_further_work(self):
-        async def blocked(*args, **kwargs):
-            await asyncio.Event().wait()
-
         async def scenario():
-            async with serving(self.settings, self.context) as url:
-                return await run_http(
-                    url, (url,), [self.case], Limits(timeout=1), self.output, fixture=True
-                )
+            release = asyncio.Event()
 
-        # Block only the measured call so its real timeout expires after initialization.
-        with patch("scripts.benchmark_http.Client.call_tool", side_effect=blocked) as call:
-            report = asyncio.run(scenario())
-        self.assertEqual(call.await_count, 1)
+            async def blocked(*args, **kwargs):
+                await release.wait()
+
+            async with serving(self.settings, self.context) as url:
+                return await self.measure_held_tool(url, blocked, release)
+
+        report, calls = asyncio.run(scenario())
+        self.assertEqual(calls, 1)
         self.assertEqual(json.loads(self.output.read_text()), report)
         self.assertEqual(report["state"], "failed")
         self.assertFalse(report["complete"])
@@ -244,6 +266,33 @@ class HTTPBenchmarkTest(ServerFixture):
         self.assertEqual(len(phase["samples"]), 1)
         self.assertEqual(case["warmups"]["samples"], [])
         self.assertEqual(case["warm"]["samples"], [])
+
+    async def measure_held_tool(self, url, blocked, release):
+        # Observe the tool deadline separately from the SDK and the watchdog.
+        with (
+            patch("scripts.benchmark_http.Client.call_tool", side_effect=blocked) as tool,
+            patch(
+                "scripts.benchmark_http.asyncio",
+                wraps=asyncio,
+                CancelledError=asyncio.CancelledError,
+            ) as benchmark_asyncio,
+        ):
+            benchmark_asyncio.timeout.side_effect = lambda _offer: asyncio.timeout(1)
+            campaign = asyncio.create_task(
+                run_http(url, (url,), [self.case], Limits(timeout=1), self.output, fixture=True)
+            )
+            try:
+                done, _ = await asyncio.wait({campaign}, timeout=5)
+                self.assertEqual(benchmark_asyncio.timeout.call_args_list, [call(1)])
+                self.assertIn(campaign, done, "Measured-call deadline did not finish the held tool")
+                return campaign.result(), tool.await_count
+            finally:
+                release.set()
+                if not campaign.done():
+                    campaign.cancel()
+                    await asyncio.wait_for(
+                        asyncio.gather(campaign, return_exceptions=True), timeout=5
+                    )
 
     def test_unexpected_grouped_bug_is_not_hidden_by_an_expected_budget_failure(self):
         failure = ExceptionGroup("both", [RunStoppedError("request_budget"), AssertionError("bug")])

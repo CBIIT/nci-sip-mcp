@@ -4,14 +4,15 @@ import json
 import logging
 import os
 import re
+import select
 import signal
+import socket
 import subprocess
 import sys
 import threading
-import time
 import unittest
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from concurrent.futures import Future
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -19,28 +20,158 @@ from unittest.mock import patch
 
 from scripts.operator_process import LIFELINE, MAX_REPORT_BYTES, _wait, run_owned
 from scripts.operator_worker import clean_environment
+from scripts.processes import wait_until
+
+WAIT_IN_CHILD = "import threading; threading.Event().wait(90)"
+
+
+@contextmanager
+def worker_connection():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(10)
+        yield listener
+
+
+def connect_to(listener):
+    return (
+        "import socket; ready = socket.socket(); ready.settimeout(90); "
+        f"ready.connect({listener.getsockname()!r}); "
+    )
+
+
+def start_call(call, *args, **kwargs):
+    # A broken teardown must not make executor shutdown wait beyond the hang guard.
+    result = Future()
+
+    def run():
+        try:
+            value = call(*args, **kwargs)
+        except BaseException as error:  # noqa: BLE001 - forward to the waiting test
+            result.set_exception(error)
+        else:
+            result.set_result(value)
+
+    threading.Thread(target=run, daemon=True).start()
+    return result
+
+
+@contextmanager
+def record_workers():
+    started = []
+    recorded = threading.Event()
+
+    class Recording(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            started.append(self)
+            recorded.set()
+
+    try:
+        with patch("scripts.operator_process.subprocess.Popen", Recording):
+            yield started, recorded
+    finally:
+        for process in started:
+            if process.poll() is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=5)
+
+
+@contextmanager
+def observe_log_copy(byte_count):
+    processed = threading.Event()
+    real_read = os.read
+    received = 0
+
+    def read(descriptor, size):
+        nonlocal received
+        if threading.current_thread().name != "validation-worker-log":
+            return real_read(descriptor, size)
+        # A new read means the copier has processed the previous chunk. This notification
+        # still happens if the copier forgets to flush; the test reads the actual file.
+        if received >= byte_count:
+            processed.set()
+        chunk = real_read(descriptor, size)
+        received += len(chunk)
+        return chunk
+
+    with patch("scripts.operator_process.os", SimpleNamespace(**(vars(os) | {"read": read}))):
+        yield processed
+
+
+@contextmanager
+def observe_log_join(*, drain=False):
+    offers = []
+    copiers = []
+    real_join = threading.Thread.join
+
+    def join(thread, timeout=None):
+        if thread.name != "validation-worker-log":
+            return real_join(thread, timeout)
+        offers.append(timeout)
+        copiers.append(thread)
+        # The holder has acknowledged readiness before the leader exits. Expire this one
+        # wait deterministically while the real copier remains blocked on the held pipe.
+        return real_join(thread, 0)
+
+    try:
+        with patch.object(threading.Thread, "join", join):
+            yield offers
+    finally:
+        if drain:
+            for thread in copiers:
+                real_join(thread, 5)
+
+
+def leader_with_descendant(holder, *, detached, child_code):
+    # The descendant inherits the worker's stderr (the log pipe). Its private stdout
+    # acknowledges readiness to the leader without releasing the held pipe.
+    return (
+        "import os,select,subprocess,sys; from pathlib import Path; "
+        f"child = subprocess.Popen([sys.executable, '-c', {child_code!r}], "
+        f"stdout=subprocess.PIPE, start_new_session={detached}); "
+        f"Path({str(holder)!r}).write_text(str(child.pid)); "
+        "assert select.select([child.stdout], [], [], 10)[0]; "
+        "assert os.read(child.stdout.fileno(), 64) == b'ready\\n'"
+    )
+
+
+@contextmanager
+def detached_log_holder(directory):
+    holder = directory / "holder"
+    with worker_connection() as listener:
+        code = leader_with_descendant(
+            holder,
+            detached=True,
+            child_code=f"{connect_to(listener)}print('ready', flush=True); ready.recv(1)",
+        )
+        try:
+            yield code, listener
+        finally:
+            if holder.exists():
+                with suppress(ProcessLookupError):
+                    os.kill(int(holder.read_text()), signal.SIGKILL)
 
 
 class OperatorProcessTest(unittest.TestCase):
-    # The reap is this test's claim; the length of the grace between SIGTERM and SIGKILL is
-    # owned by tests/test_processes.py, so a resistant worker is not waited out for 10 s.
-    @patch("scripts.processes.STOP_SECONDS", 0.5)
     def test_running_cancellation_reaps_normal_and_sigterm_resistant_workers(self):
         for resistant in (False, True):
             with self.subTest(resistant=resistant), TemporaryDirectory() as temporary:
                 directory = Path(temporary)
-                ready = directory / "ready"
                 late = directory / "late"
                 handler = "signal.SIG_IGN" if resistant else "signal.SIG_DFL"
-                code = (
-                    "import os,signal,time; "
-                    f"signal.signal(signal.SIGTERM, {handler}); "
-                    f"open({str(ready)!r},'w').write(str(os.getpid())); time.sleep(300); "
-                    f"open({str(late)!r},'w').write('unexpected')"
-                )
                 cancelled = threading.Event()
-                with ThreadPoolExecutor(max_workers=1) as pool:
-                    future = pool.submit(
+                with worker_connection() as listener, record_workers() as recording:
+                    started, recorded = recording
+                    code = (
+                        "import signal; "
+                        f"signal.signal(signal.SIGTERM, {handler}); {connect_to(listener)}"
+                        "ready.recv(1); "
+                        f"open({str(late)!r},'w').write('unexpected')"
+                    )
+                    future = start_call(
                         run_owned,
                         [sys.executable, "-c", code],
                         directory=directory,
@@ -49,18 +180,33 @@ class OperatorProcessTest(unittest.TestCase):
                         cancelled=cancelled,
                     )
                     try:
-                        deadline = time.monotonic() + 5
-                        while not ready.exists() and time.monotonic() < deadline:
-                            time.sleep(0.01)
-                        self.assertTrue(ready.exists())
+                        connection, _ = listener.accept()
+                        with connection:
+                            self.assertTrue(recorded.wait(5))
+                            self.assert_running_cancellation(
+                                future, started[0], cancelled, resistant
+                            )
+                            self.assertFalse(late.exists())
                     finally:
                         cancelled.set()
-                    result = future.result(timeout=15)
-                self.assertEqual((result["state"], result["reason"]), ("cancelled", "cancelled"))
-                self.assertNotEqual(result["exit_code"], 0)
-                with self.assertRaises(ProcessLookupError):
-                    os.kill(int(ready.read_text()), 0)
-                self.assertFalse(late.exists())
+
+    def assert_running_cancellation(self, future, process, cancelled, resistant):
+        offers = []
+        wait = process.wait
+
+        def observe_wait(timeout=None):
+            offers.append(timeout)
+            # Only the ready, TERM-resistant worker gets an injected grace expiry.
+            return wait(timeout=0 if resistant and len(offers) == 1 else 10)
+
+        with patch.object(process, "wait", observe_wait):
+            cancelled.set()
+            result = future.result(timeout=30)
+        self.assertEqual(offers, [10, 10] if resistant else [10])
+        self.assertEqual((result["state"], result["reason"]), ("cancelled", "cancelled"))
+        self.assertNotEqual(result["exit_code"], 0)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(process.pid, 0)
 
     def test_successful_worker_cannot_bypass_report_size_or_symlink_checks(self):
         for linked, reason in ((False, "output_limit"), (True, "invalid_evidence")):
@@ -108,95 +254,90 @@ class OperatorProcessTest(unittest.TestCase):
     def test_normal_worker_exit_stops_a_descendant_that_ignores_termination(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            marker = directory / "child.json"
-            child_code = (
-                "import os,signal,time,json; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                f"open({str(marker)!r},'w').write(json.dumps(os.getpid())); time.sleep(300)"
-            )
-            leader_code = (
-                "import subprocess,sys,time,pathlib; "
-                f"subprocess.Popen([sys.executable,'-c',{child_code!r}]); "
-                f"marker=pathlib.Path({str(marker)!r}); "
-                "\nwhile not marker.exists(): time.sleep(.01)"
-            )
-            result = run_owned(
-                [sys.executable, "-c", leader_code],
-                directory=directory,
-                environment=clean_environment(directory),
-                seconds=5,
-                cancelled=threading.Event(),
-            )
-            pid = json.loads(marker.read_text())
-            try:
-                deadline = time.monotonic() + 3
-                while time.monotonic() < deadline:
-                    try:
-                        os.kill(pid, 0)
-                    except ProcessLookupError:
-                        break
-                    time.sleep(0.01)
-                else:
-                    self.fail("Owned descendant survived normal worker completion")
-            finally:
-                with suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGKILL)
-        self.assertEqual(result["state"], "completed")
+            with worker_connection() as listener, record_workers():
+                child_code = (
+                    "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                    f"{connect_to(listener)}print('ready', flush=True); ready.recv(1)"
+                )
+                leader_code = leader_with_descendant(
+                    directory / "child.pid", detached=False, child_code=child_code
+                )
+                future = start_call(
+                    run_owned,
+                    [sys.executable, "-c", leader_code],
+                    directory=directory,
+                    environment=clean_environment(directory),
+                    seconds=15,
+                    cancelled=threading.Event(),
+                )
+                connection, _ = listener.accept()
+                with connection:
+                    self.assertEqual(future.result(timeout=30)["state"], "completed")
+                    self.assertTrue(
+                        select.select([connection], [], [], 5)[0],
+                        "Owned descendant survived normal worker completion",
+                    )
+                    connection.settimeout(5)
+                    self.assertEqual(connection.recv(1), b"")
 
     def test_lost_parent_pipe_stops_the_owned_worker_without_a_pid_file(self):
         read_fd, write_fd = os.pipe()
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            marker = directory / "ready"
             code = (
-                "from scripts.operator_process import watch_parent; import time,signal; "
+                "from scripts.operator_process import watch_parent; import signal; "
                 "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                f"watch_parent(); open({str(marker)!r},'w').write('ready'); time.sleep(300)"
+                f"watch_parent(); print('ready', flush=True); {WAIT_IN_CHILD}"
             )
             child = subprocess.Popen(  # noqa: S603 - owned lifeline test worker
                 [sys.executable, "-c", code],
                 pass_fds=(read_fd,),
                 start_new_session=True,
                 env=clean_environment(directory) | {LIFELINE: str(read_fd)},
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
             os.close(read_fd)
             try:
-                deadline = time.monotonic() + 5
-                while not marker.exists() and time.monotonic() < deadline:
-                    time.sleep(0.01)
-                self.assertTrue(marker.exists())
+                self.assertTrue(select.select([child.stdout], [], [], 5)[0])
+                self.assertEqual(os.read(child.stdout.fileno(), 64), b"ready\n")
                 os.close(write_fd)
                 write_fd = -1
-                self.assertEqual(child.wait(timeout=5), -signal.SIGKILL)
+                with suppress(subprocess.TimeoutExpired):
+                    child.wait(timeout=5)
+                self.assertEqual(child.returncode, -signal.SIGKILL)
             finally:
                 if write_fd >= 0:
                     os.close(write_fd)
                 if child.poll() is None:
                     child.kill()
                 child.wait(timeout=5)
+                child.stdout.close()
 
     def test_deadline_reaps_owned_worker_and_does_not_claim_success(self):
-        # The worker's identity comes from the real launch, so the proof does not depend on how
-        # quickly a new interpreter starts (#660; it once failed waiting for a child-written PID).
-        started = []
-
-        class Recording(subprocess.Popen):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs)
-                started.append(self)
-
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            try:
-                with patch("scripts.operator_process.subprocess.Popen", Recording):
+            with worker_connection() as listener, record_workers() as recording:
+                started, _ = recording
+                offers = []
+
+                def expire_after_readiness(predicate, seconds, *, interval):
+                    offers.append(seconds)
+                    connection, _ = listener.accept()
+                    connection.close()
+                    # Check the real predicate once with an already-expired deadline.
+                    return wait_until(predicate, 0, interval=interval)
+
+                code = f"{connect_to(listener)}{WAIT_IN_CHILD}"
+                with patch("scripts.operator_process.wait_until", expire_after_readiness):
                     result = run_owned(
-                        [sys.executable, "-c", "import time; time.sleep(300)"],
+                        [sys.executable, "-c", code],
                         directory=directory,
                         environment=clean_environment(directory),
                         seconds=1,
                         cancelled=threading.Event(),
                     )
+                self.assertEqual(offers, [1])
                 self.assertEqual(result["state"], "failed")
                 self.assertEqual(result["reason"], "deadline")
                 self.assertNotEqual(result["exit_code"], 0)
@@ -205,11 +346,6 @@ class OperatorProcessTest(unittest.TestCase):
                 self.assertIsNotNone(started[0].returncode)
                 with self.assertRaises(ProcessLookupError):
                     os.kill(started[0].pid, 0)
-            finally:
-                for process in started:
-                    if process.poll() is None:
-                        process.kill()
-                        process.wait()
 
     def test_already_cancelled_job_starts_no_process(self):
         cancelled = threading.Event()
@@ -284,32 +420,34 @@ class WorkerLogTest(unittest.TestCase):
     def test_a_cancelled_worker_flooding_its_output_is_reaped_and_its_log_kept(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            ready = directory / "ready"
             log = directory / "worker.log"
-            code = (
-                "import os,sys; "
-                f"sys.stdout.buffer.write(b'x' * {3 * self.PART}); sys.stdout.flush(); "
-                f"open({str(ready)!r},'w').write(str(os.getpid()))\n"
-                "while True: sys.stdout.buffer.write(b'x' * 65536); sys.stdout.flush()"
-            )
             cancelled = threading.Event()
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(self.run_worker, directory, code, cancelled=cancelled)
+            with (
+                worker_connection() as listener,
+                observe_log_copy(self.PART) as processed,
+                record_workers() as recording,
+            ):
+                started, recorded = recording
+                code = (
+                    "import signal,sys; signal.alarm(90); "
+                    f"sys.stdout.buffer.write(b'x' * {3 * self.PART}); sys.stdout.flush(); "
+                    f"{connect_to(listener)}\n"
+                    "while True: sys.stdout.buffer.write(b'x' * 65536); sys.stdout.flush()"
+                )
+                future = start_call(self.run_worker, directory, code, cancelled=cancelled)
                 try:
-                    # Readiness follows a flushed payload beyond the head+tail bound;
-                    # cancellation cannot leave the valid untruncated middle-size case.
-                    deadline = time.monotonic() + 10
-                    while time.monotonic() < deadline and not (
-                        ready.exists() and log.exists() and log.stat().st_size > 4 * 65536
-                    ):
-                        time.sleep(0.01)
-                    self.assertTrue(log.is_file() and log.stat().st_size > 4 * 65536)
+                    connection, _ = listener.accept()
+                    with connection:
+                        # The worker announced more output than the head and tail can hold.
+                        self.assertTrue(processed.wait(5))
+                        self.assertTrue(log.is_file() and log.stat().st_size > 4 * 65536)
+                        self.assertTrue(recorded.wait(5))
                 finally:
                     cancelled.set()
-                result = future.result(timeout=15)
-            self.assertEqual((result["state"], result["reason"]), ("cancelled", "cancelled"))
-            with self.assertRaises(ProcessLookupError):
-                os.kill(int(ready.read_text()), 0)
+                result = future.result(timeout=30)
+                self.assertEqual((result["state"], result["reason"]), ("cancelled", "cancelled"))
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(started[0].pid, 0)
             parts = re.split(rb"\n\[worker\.log: \d+ bytes omitted\]\n", log.read_bytes())
             self.assertEqual(len(parts), 2)
             for part in parts:
@@ -324,32 +462,27 @@ class WorkerLogTest(unittest.TestCase):
             result = self.run_worker(directory, code, seconds=30)
             self.assertEqual(result, {"state": "completed", "exit_code": 0, "reason": None})
 
-    @patch("scripts.operator_process.LOG_JOIN_SECONDS", 0.2)
     def test_a_pipe_held_outside_the_stopped_group_ends_the_run_with_a_diagnostic(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            holder = directory / "holder"
-            # The holder leaves the worker's group, so stopping the group leaves the pipe open.
-            code = (
-                "import subprocess,sys,pathlib; "
-                "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(300)'], "
-                "start_new_session=True); "
-                f"pathlib.Path({str(holder)!r}).write_text(str(p.pid))"
-            )
-            pool = ThreadPoolExecutor(max_workers=1)
-            try:
+            with (
+                observe_log_join(drain=True) as offers,
+                detached_log_holder(directory) as holder,
+                record_workers(),
+            ):
+                code, listener = holder
                 with self.assertLogs("scripts.operator_process", logging.ERROR) as logs:
-                    result = pool.submit(self.run_worker, directory, code).result(timeout=30)
+                    run = start_call(self.run_worker, directory, code)
+                    connection, _ = listener.accept()
+                    with connection:
+                        result = run.result(timeout=30)
+                        self.assertFalse(select.select([connection], [], [], 0)[0])
+                self.assertEqual(offers, [10])
                 self.assertEqual(result, {"state": "completed", "exit_code": 0, "reason": None})
                 self.assertEqual(
                     [json.loads(line.split(":", 2)[2])["event"] for line in logs.output],
                     ["worker_log_open"],
                 )
-            finally:
-                if holder.exists():
-                    with suppress(ProcessLookupError):
-                        os.kill(int(holder.read_text()), signal.SIGKILL)
-                pool.shutdown()
 
     def test_a_log_that_cannot_be_written_is_diagnosed_by_its_error_type(self):
         with TemporaryDirectory() as temporary:
@@ -366,25 +499,20 @@ class WorkerLogTest(unittest.TestCase):
     def test_the_log_holds_the_output_so_far_while_the_worker_still_runs(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            release = directory / "release"
             log = directory / "worker.log"
-            code = (
-                "import sys,time,pathlib; sys.stdout.write('MARKER\\n'); sys.stdout.flush()\n"
-                f"while not pathlib.Path({str(release)!r}).exists(): time.sleep(.01)"
-            )
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(self.run_worker, directory, code)
-                try:
-                    # Polling is a hang guard; the claim is the content seen before the exit.
-                    deadline = time.monotonic() + 15
-                    while time.monotonic() < deadline:
-                        if log.is_file() and log.read_bytes() == b"MARKER\n":
-                            break
-                        time.sleep(0.01)
+            marker = b"MARKER\n"
+            with (
+                worker_connection() as listener,
+                observe_log_copy(len(marker)) as processed,
+                record_workers(),
+            ):
+                code = f"{connect_to(listener)}print('MARKER', flush=True); ready.recv(1)"
+                future = start_call(self.run_worker, directory, code)
+                connection, _ = listener.accept()
+                with connection:
+                    self.assertTrue(processed.wait(5), "The copier did not process the marker")
                     self.assertFalse(future.done())
-                    self.assertEqual(log.read_bytes(), b"MARKER\n")
-                finally:
-                    release.write_text("go")
+                    self.assertEqual(log.read_bytes(), marker)
                 result = future.result(timeout=30)
             self.assertEqual(result["state"], "completed")
 
@@ -441,9 +569,7 @@ class DescriptorHygieneTest(unittest.TestCase):
                     patch("scripts.operator_process.subprocess.Popen", Recording),
                     self.assertRaisesRegex(RuntimeError, "can't start new thread"),
                 ):
-                    self.run_worker(
-                        directory, [sys.executable, "-c", "import time; time.sleep(300)"]
-                    )
+                    self.run_worker(directory, [sys.executable, "-c", WAIT_IN_CHILD])
                 self.assertEqual(_open_descriptors(), before)
                 self.assertEqual(len(started), 1)
                 # Reaped by the cleanup: a worker still running has no return code.
@@ -451,7 +577,7 @@ class DescriptorHygieneTest(unittest.TestCase):
             finally:
                 for process in started:
                     process.kill()
-                    process.wait()
+                    process.wait(timeout=5)
 
     def test_the_copier_thread_never_keeps_an_exited_interpreter_alive(self):
         # A holder in another session keeps the pipe open past the run; the interpreter that
@@ -459,34 +585,54 @@ class DescriptorHygieneTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            holder = directory / "holder"
-            worker = (
-                "import subprocess,sys,pathlib; "
-                "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(300)'], "
-                "start_new_session=True); "
-                f"pathlib.Path({str(holder)!r}).write_text(str(p.pid))"
-            )
-            driver = (
-                "import sys, threading; from pathlib import Path\n"
-                "import scripts.operator_process as op\n"
-                "op.LOG_JOIN_SECONDS = 0.2\n"
-                "from scripts.operator_worker import clean_environment\n"
-                f"d = Path({str(directory)!r})\n"
-                f"r = op.run_owned([sys.executable, '-c', {worker!r}], directory=d,\n"
-                "    environment=clean_environment(d), seconds=30, cancelled=threading.Event())\n"
-                "print(r['state'])\n"
-            )
-            try:
-                done = subprocess.run(  # noqa: S603 - a fixed driver of this test
-                    [sys.executable, "-c", driver],
-                    cwd=root,
-                    env=clean_environment(directory) | {"PYTHONPATH": str(root)},
-                    capture_output=True,
-                    timeout=120,  # a hang guard only
-                    check=False,
+            with detached_log_holder(directory) as holder, worker_connection() as listener:
+                worker, holder_listener = holder
+                offers_file = directory / "join-offers.json"
+                driver = (
+                    "import json,sys,threading; from pathlib import Path\n"
+                    "from scripts.operator_process import run_owned\n"
+                    "from scripts.operator_worker import clean_environment\n"
+                    "from test_operator_process import observe_log_join\n"
+                    f"d = Path({str(directory)!r})\n"
+                    "with observe_log_join() as offers:\n"
+                    f"    r = run_owned([sys.executable, '-c', {worker!r}], directory=d,\n"
+                    "        environment=clean_environment(d), seconds=30, "
+                    "cancelled=threading.Event())\n"
+                    f"Path({str(offers_file)!r}).write_text(json.dumps(offers))\n"
+                    "print(r['state'], flush=True)\n"
+                    f"{connect_to(listener)}ready.close()\n"
                 )
-            finally:
-                if holder.exists():
-                    with suppress(ProcessLookupError):
-                        os.kill(int(holder.read_text()), signal.SIGKILL)
-            self.assertEqual((done.returncode, done.stdout.strip()), (0, b"completed"))
+                self.assert_driver_exits(
+                    root, directory, driver, listener, holder_listener, offers_file
+                )
+
+    def assert_driver_exits(self, root, directory, driver, listener, holder_listener, offers_file):
+        process = subprocess.Popen(  # noqa: S603 - a fixed driver of this test
+            [sys.executable, "-c", driver],
+            cwd=root,
+            env=clean_environment(directory)
+            | {"PYTHONPATH": os.pathsep.join(map(str, (root, root / "tests")))},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            listener.settimeout(30)
+            connection, _ = listener.accept()
+            connection.close()
+            self.assertEqual(json.loads(offers_file.read_text()), [10])
+            # The driver has returned from run_owned. The holder remains live throughout
+            # this observation, so only interpreter shutdown can produce a return code.
+            holder, _ = holder_listener.accept()
+            with holder:
+                with suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=10)
+                self.assertFalse(select.select([holder], [], [], 0)[0], "The log holder exited")
+            self.assertEqual(process.returncode, 0, "The copier kept the interpreter alive")
+            output, _ = process.communicate(timeout=5)
+            self.assertEqual(output.strip(), b"completed")
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+            process.stdout.close()
+            process.stderr.close()
