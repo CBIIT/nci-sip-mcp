@@ -136,10 +136,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
-      # Pull requests and manual runs install their selected commit through a synthetic local
-      # v0.0.0 tag. Only workflow_call verifies a released tag/ref pair.
+      # A call from Release inherits its event. Only PRs and direct dispatches without a release
+      # ref use the synthetic v0.0.0 tag and local Git origins.
       - name: Prepare unreleased source (CI only)
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: inputs.ref == '' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
         env:
           INSTALL_REF: ${{ needs.prepare.outputs.ref }}
           INSTALL_TAG: ${{ needs.prepare.outputs.tag }}

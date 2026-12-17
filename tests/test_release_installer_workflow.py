@@ -66,7 +66,7 @@ steps:
     uses: actions/setup-python@PIN
     with: {python-version: '3.14'}
   - name: Prepare unreleased source (CI only)
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: inputs.ref == '' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     env:
       INSTALL_REF: ${{ needs.prepare.outputs.ref }}
       INSTALL_TAG: ${{ needs.prepare.outputs.tag }}
