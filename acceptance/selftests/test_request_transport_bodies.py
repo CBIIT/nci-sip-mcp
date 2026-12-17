@@ -109,7 +109,9 @@ def test_invalid_framing_cannot_return_success(tmp_path, fields, body, known):
             owned_client(receiver, owner, attempts=3 if unrepresentable else 1).get_json("/owned")
         if unrepresentable or fields.startswith(b"Transfer-Encoding:"):
             assert type(caught.value) is RequestPolicyError
-            assert caught.value.reason == "transport"
+            assert caught.value.reason == "transport", (
+                f"contacts={receiver.contacts}; notes={getattr(caught.value, '__notes__', ())!r}"
+            )
             assert caught.value.details == {}
         snapshot = owner.run.snapshot()
         if unrepresentable:
