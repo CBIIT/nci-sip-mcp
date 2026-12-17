@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
+from mutation_timing import ordinary_grace
 from pdm_launch import pdm_run
 from scripts.processes import stop, wait_until
 from scripts.validation import mutation_gate
@@ -906,7 +907,7 @@ class MutationExecutionTest(unittest.TestCase):
             worker = (
                 "import os,sys; from pathlib import Path\n"
                 "from scripts.validation import mutation_run as r\n"
-                "r.STOP_SECONDS=0.1; r.WORKER_CLEANUP_SECONDS=0.5; r.OWNED_CLEANUP_SECONDS=0.7\n"
+                "from test_support.mutation_timing import ordinary_grace\n"
                 "children=[]; launch=r.subprocess.Popen\n"
                 "def capture(*args,**kwargs):\n"
                 "    child=launch(*args,**kwargs)\n"
@@ -914,7 +915,8 @@ class MutationExecutionTest(unittest.TestCase):
                 "    return child\n"
                 "r.subprocess.Popen=capture\n"
                 "try:\n"
-                f"    r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
+                "    with ordinary_grace(0.1):\n"
+                f"        r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
                 f"dict(os.environ),10,Path({str(root / 'nested.log')!r}))\n"
                 "finally:\n"
                 f"    if children: Path({str(cleaned)!r}).write_text(str(children[0].returncode))\n"
@@ -933,7 +935,7 @@ class MutationExecutionTest(unittest.TestCase):
             try:
                 with (
                     patch.object(mutation_gate, "program", side_effect=launch_worker),
-                    patch.object(runner, "STOP_SECONDS", 0.1),
+                    ordinary_grace(0.02),
                     patch.object(runner, "WORKER_CLEANUP_SECONDS", 0.5),
                     patch.object(runner, "OWNED_CLEANUP_SECONDS", 0.7),
                     patch.object(runner, "_wait_exit", side_effect=cancel_ready),

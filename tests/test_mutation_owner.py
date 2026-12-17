@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from mutation_timing import ordinary_grace
 from outward_error import capture_outward_error
 from scripts.processes import wait_until
 from scripts.validation import mutation_run as runner
@@ -174,7 +175,7 @@ class ProgramOwnershipTest(unittest.TestCase):
             try:
                 with (
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
-                    patch.object(runner, "STOP_SECONDS", 0.1),
+                    ordinary_grace(0.1),
                     self.assertRaises(BaseException) as raised,
                 ):
                     sys.settrace(signal_transition)
@@ -298,7 +299,7 @@ class ProgramOwnershipTest(unittest.TestCase):
                 with (
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
                     patch.object(runner, "_wait_exit", side_effect=cancel_wait),
-                    patch.object(runner, "STOP_SECONDS", 0.1),
+                    ordinary_grace(0.1),
                     self.assertRaises(BaseException) as raised,
                 ):
                     sys.settrace(repeat_during_exception)
@@ -425,13 +426,14 @@ class ProgramOwnershipTest(unittest.TestCase):
             worker = (
                 "import os,sys; from pathlib import Path\n"
                 "from scripts.validation import mutation_run as r\n"
-                "r.STOP_SECONDS=0.15\n"
+                "from test_support.mutation_timing import ordinary_grace\n"
                 "children=[]; launch=r.subprocess.Popen\n"
                 "def capture(*args,**kwargs):\n"
                 "    child=launch(*args,**kwargs); children.append(child); return child\n"
                 "r.subprocess.Popen=capture\n"
                 "try:\n"
-                f"    r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
+                "    with ordinary_grace(0.15):\n"
+                f"        r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
                 f"dict(os.environ),10,Path({str(root / 'nested.log')!r}))\n"
                 "finally:\n"
                 f"    Path({str(cleaned)!r}).write_text(str(children[0].returncode))\n"
@@ -506,7 +508,7 @@ class ProgramOwnershipTest(unittest.TestCase):
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
                     patch.object(runner.os, "killpg", side_effect=deliver),
                     patch.object(runner, "_terminal_group", side_effect=cancel_in_grace),
-                    patch.object(runner, "STOP_SECONDS", 0.25),
+                    ordinary_grace(0.25),
                     self.assertRaises(BaseException) as raised,
                 ):
                     runner.program(
@@ -564,13 +566,14 @@ class ProgramOwnershipTest(unittest.TestCase):
             worker = (
                 "import os,sys; from pathlib import Path\n"
                 "from scripts.validation import mutation_run as r\n"
-                "r.STOP_SECONDS=0.1; r.WORKER_CLEANUP_SECONDS=0.5; r.OWNED_CLEANUP_SECONDS=0.7\n"
+                "from test_support.mutation_timing import ordinary_grace\n"
                 "children=[]; launch=r.subprocess.Popen\n"
                 "def capture(*args,**kwargs):\n"
                 "    child=launch(*args,**kwargs); children.append(child); return child\n"
                 "r.subprocess.Popen=capture\n"
                 "try:\n"
-                f"    r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
+                "    with ordinary_grace(0.1):\n"
+                f"        r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
                 f"dict(os.environ),10,Path({str(root / 'nested.log')!r}))\n"
                 "finally:\n"
                 f"    Path({str(cleaned)!r}).write_text(str(children[0].returncode))\n"
@@ -585,7 +588,7 @@ class ProgramOwnershipTest(unittest.TestCase):
 
             try:
                 with (
-                    patch.object(runner, "STOP_SECONDS", 0.1),
+                    ordinary_grace(0.02),
                     patch.object(runner, "WORKER_CLEANUP_SECONDS", 0.5),
                     patch.object(runner, "OWNED_CLEANUP_SECONDS", 0.7),
                     patch.object(runner, "_wait_exit", side_effect=cancel_ready),
@@ -639,7 +642,7 @@ class ProgramOwnershipTest(unittest.TestCase):
             try:
                 with (
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
-                    patch.object(runner, "STOP_SECONDS", 0.25),
+                    ordinary_grace(0.25),
                     patch.object(runner, "_terminal_group", side_effect=inspection),
                     self.assertRaises(BaseException) as raised,
                 ):
@@ -670,7 +673,7 @@ class ProgramOwnershipTest(unittest.TestCase):
             try:
                 with (
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
-                    patch.object(runner, "STOP_SECONDS", 0.25),
+                    ordinary_grace(0.25),
                     self.assertRaises(KeyboardInterrupt),
                 ):
                     runner.program(
@@ -719,7 +722,7 @@ class ProgramOwnershipTest(unittest.TestCase):
                     patch.object(runner, "_wait_exit", side_effect=interruption),
                     patch.object(runner, "_terminal_group", side_effect=inspection),
                     patch.object(runner.os, "killpg", side_effect=deliver),
-                    patch.object(runner, "STOP_SECONDS", 0.25),
+                    ordinary_grace(0.25),
                     self.assertRaises(BaseExceptionGroup) as raised,
                 ):
                     runner.program(
@@ -901,7 +904,7 @@ class ProgramOwnershipTest(unittest.TestCase):
                 with (
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
                     patch.object(runner, "_wait_exit", side_effect=timeout_after_ready),
-                    patch.object(runner, "STOP_SECONDS", 0.25),
+                    ordinary_grace(0.25),
                     patch.object(runner.os, "killpg", side_effect=owned_signal),
                 ):
                     result = runner.program(
