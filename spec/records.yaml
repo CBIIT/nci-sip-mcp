@@ -1117,19 +1117,20 @@ error:
         forms). A received value not returned is marked retryAfter in withheld; no retry
         time is converted or invented
       redirectTarget: >-
-        Only for a 3xx refused by the caDSR API, Match or export HTTP client: same_origin
-        or different_origin for one valid HTTP(S) Location. Remove leading and trailing SP
-        and HTAB from the field value; an empty field value counts as invalid, as does a
-        URI reference containing raw non-ASCII bytes. Resolve a relative reference against the
-        request URL and compare scheme, normalized host and effective port locally (default 80
-        for HTTP and 443 for HTTPS). After strict percent-decoding, the normalized host must be
-        ASCII and is compared case-insensitively; normalize IPv6 literals as addresses.
-        Omit an absent Location without a marker. For a received value with a non-ASCII decoded
-        host, or one that is invalid, ambiguous (including multiple Location fields), unsupported
-        or bearing userinfo, omit redirectTarget and name it in withheld.
-        Never follow or retry the redirect, expose target text in errors or logs, or
-        capture the raw response. Other surfaces and controlled transport refusals do not
-        return this detail
+        Applies only to a 3xx refused by the caDSR API, Match or export HTTP client, not to
+        other surfaces or controlled transport refusals. An absent `Location` leaves
+        `redirectTarget` absent without a `withheld` marker.
+        For a single valid HTTP(S) `Location`, classify the target locally. Relative references
+        are interpreted against the request URL. Report `same_origin` when the scheme, host and
+        effective port match the request's, or `different_origin` otherwise. Decoded ASCII host
+        names compare case-insensitively, IPv6 literals compare by address, and an omitted port
+        is equivalent to 80 for HTTP or 443 for HTTPS.
+        Leading and trailing SP and HTAB are insignificant. Multiple `Location` fields, an empty
+        value, raw non-ASCII bytes, a non-ASCII decoded host, userinfo, or any other invalid,
+        ambiguous or unsupported value require omission of `redirectTarget` and listing it in
+        `withheld`.
+        Never follow or retry the redirect, expose target text in errors or logs, or capture
+        the raw response. See [parsing mechanics](../ARCHITECTURE.md#one-error-path)
     timeout:
       surface: The platform that did not answer, such as evs
       seconds: The seconds waited for each attempt

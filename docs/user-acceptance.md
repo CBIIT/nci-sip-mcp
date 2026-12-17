@@ -1,11 +1,27 @@
 # Domain-user stories and user acceptance plan
 
-Status: planned; UAT has not run.
+Status: first participant judgment recorded; the four planned UAT journeys have not run.
 
 These four proposed journeys need confirmation by domain users. The existing
 [behavioral stories](behavioural-tests.md) include curator and analyst roles and document
 automated operation contracts; they do not establish that users completed these journeys.
 Delivering this plan does not establish user acceptance.
+
+## First domain-user judgment
+
+- **Source:** [Participant judgment relayed by the owner on 16 December 2026](https://github.com/CBIIT/nci-sip-mcp/issues/637#issuecomment-7793281774).
+- **Participant:** Technical project manager, who liaises with the platform team and was the
+  first user to install the server locally.
+- **Task and result:** Compare MCP tool answers with manual calls to the upstream APIs. The
+  participant reported adequate MCP answers for every call that currently works.
+- **Outcome:** Usable for this equivalence task. This is not signoff for the four planned
+  journeys or for calls that do not currently work.
+- **Most-wanted change:** Unknown.
+- **Client configuration:** Unknown.
+
+Related tracking: [CDE Match no-match handling (#638)](https://github.com/CBIIT/nci-sip-mcp/issues/638),
+[the CDE Match contract answer (#639)](https://github.com/CBIIT/nci-sip-mcp/issues/639) and
+[Shared SI descendant expansion (#391)](https://github.com/CBIIT/nci-sip-mcp/issues/391).
 
 ## Client and readiness
 
@@ -21,8 +37,8 @@ record the client separately from its provider and model.
 Before each session, confirm and record that the model provider is NCI-approved, the model
 name and version, the client name and version, and the transport. An unapproved provider is
 not a valid UAT environment; missing confirmation or configuration details block the session.
-The facilitator retains the provider approval reference and recruits the confirming roles below;
-no participants or signoffs are recorded yet.
+The facilitator retains the provider approval reference and recruits the confirming roles below.
+No signoff is recorded for the four planned journeys.
 
 Use the unified profile: all four [specified prompts](../spec/prompts.yaml) need EVS and caDSR.
 Each prompt starts with `resolve_release`; retain its NCIt release for later calls. Do not send
