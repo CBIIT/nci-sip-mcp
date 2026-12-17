@@ -895,6 +895,9 @@ class MutationExecutionTest(unittest.TestCase):
     def test_declared_scheduler_call_allows_real_nested_worker_cleanup(self):
         # The production scheduler call, not its name, must enable the longer
         # grace needed for a worker's separate-session TERM-ignoring runner.
+        # The isolated baseline copies the module prefix for its command helper.
+        from mutation_timing import ordinary_grace  # noqa: PLC0415
+
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             ready, cleaned = root / "ready", root / "cleaned"
@@ -906,12 +909,19 @@ class MutationExecutionTest(unittest.TestCase):
             worker = (
                 "import os,sys; from pathlib import Path\n"
                 "from scripts.validation import mutation_run as r\n"
-                "r.STOP_SECONDS=0.1; r.WORKER_CLEANUP_SECONDS=0.5; r.OWNED_CLEANUP_SECONDS=0.7\n"
+                "from test_support.mutation_timing import ordinary_grace\n"
+                "children=[]; launch=r.subprocess.Popen\n"
+                "def capture(*args,**kwargs):\n"
+                "    child=launch(*args,**kwargs)\n"
+                "    if kwargs.get('start_new_session'): children.append(child)\n"
+                "    return child\n"
+                "r.subprocess.Popen=capture\n"
                 "try:\n"
-                f"    r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
+                "    with ordinary_grace(0.1):\n"
+                f"        r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
                 f"dict(os.environ),10,Path({str(root / 'nested.log')!r}))\n"
                 "finally:\n"
-                f"    Path({str(cleaned)!r}).touch()\n"
+                f"    if children: Path({str(cleaned)!r}).write_text(str(children[0].returncode))\n"
             )
             wait_exit = runner._wait_exit
 
@@ -927,7 +937,7 @@ class MutationExecutionTest(unittest.TestCase):
             try:
                 with (
                     patch.object(mutation_gate, "program", side_effect=launch_worker),
-                    patch.object(runner, "STOP_SECONDS", 0.1),
+                    ordinary_grace(0.02),
                     patch.object(runner, "WORKER_CLEANUP_SECONDS", 0.5),
                     patch.object(runner, "OWNED_CLEANUP_SECONDS", 0.7),
                     patch.object(runner, "_wait_exit", side_effect=cancel_ready),
@@ -937,6 +947,7 @@ class MutationExecutionTest(unittest.TestCase):
                     )
                 self.assertIsNone(status)
                 self.assertTrue(cleaned.exists(), "declared scheduler call cut off worker cleanup")
+                self.assertEqual(cleaned.read_text(), str(-signal.SIGKILL))
                 self.assertFalse(self.process_exists(int(ready.read_text())))
             finally:
                 self.kill_marked_group(ready)
