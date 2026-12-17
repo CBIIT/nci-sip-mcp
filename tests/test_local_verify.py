@@ -14,7 +14,7 @@ class LocalVerifyTest(unittest.TestCase):
             scripts.get("verify"),
             {
                 "composite": [
-                    "pytest {args}",
+                    "pytest -n auto --dist worksteal",
                     "env -u NCI_SIP_ACCEPTANCE_PREPARE {pdm} run acceptance-selftest",
                     "pre-commit run --all-files",
                     (
