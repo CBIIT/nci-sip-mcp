@@ -907,11 +907,17 @@ class MutationExecutionTest(unittest.TestCase):
                 "import os,sys; from pathlib import Path\n"
                 "from scripts.validation import mutation_run as r\n"
                 "r.STOP_SECONDS=0.1; r.WORKER_CLEANUP_SECONDS=0.5; r.OWNED_CLEANUP_SECONDS=0.7\n"
+                "children=[]; launch=r.subprocess.Popen\n"
+                "def capture(*args,**kwargs):\n"
+                "    child=launch(*args,**kwargs)\n"
+                "    if kwargs.get('start_new_session'): children.append(child)\n"
+                "    return child\n"
+                "r.subprocess.Popen=capture\n"
                 "try:\n"
                 f"    r.program([sys.executable,'-c',{nested!r}],Path({str(root)!r}),"
                 f"dict(os.environ),10,Path({str(root / 'nested.log')!r}))\n"
                 "finally:\n"
-                f"    Path({str(cleaned)!r}).touch()\n"
+                f"    if children: Path({str(cleaned)!r}).write_text(str(children[0].returncode))\n"
             )
             wait_exit = runner._wait_exit
 
@@ -937,6 +943,7 @@ class MutationExecutionTest(unittest.TestCase):
                     )
                 self.assertIsNone(status)
                 self.assertTrue(cleaned.exists(), "declared scheduler call cut off worker cleanup")
+                self.assertEqual(cleaned.read_text(), str(-signal.SIGKILL))
                 self.assertFalse(self.process_exists(int(ready.read_text())))
             finally:
                 self.kill_marked_group(ready)

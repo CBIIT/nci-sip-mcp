@@ -866,13 +866,19 @@ class ProgramOwnershipTest(unittest.TestCase):
 
     def test_timeout_kills_uncooperative_child_reaps_it_and_leaves_sentinel_alive(self):
         sentinel = subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"])
-        observed = []
+        children, observed = [], []
         sent = []
         wait_exit = runner._wait_exit
-        killpg = os.killpg
+        popen, killpg = subprocess.Popen, os.killpg
         with TemporaryDirectory() as directory:
             root = Path(directory)
             ready = root / "ready"
+
+            def launch(*args, **kwargs):
+                child = popen(*args, **kwargs)
+                if kwargs.get("start_new_session"):
+                    children.append(child)
+                return child
 
             def timeout_after_ready(pid, deadline, cancel=None):
                 if not observed:
@@ -893,6 +899,7 @@ class ProgramOwnershipTest(unittest.TestCase):
             )
             try:
                 with (
+                    patch.object(runner.subprocess, "Popen", side_effect=launch),
                     patch.object(runner, "_wait_exit", side_effect=timeout_after_ready),
                     patch.object(runner, "STOP_SECONDS", 0.25),
                     patch.object(runner.os, "killpg", side_effect=owned_signal),
@@ -902,12 +909,12 @@ class ProgramOwnershipTest(unittest.TestCase):
                     )
                 self.assertIsNone(result)
                 self.assertEqual(sent, [signal.SIGTERM, signal.SIGKILL])
+                self.assertEqual(children[0].returncode, -signal.SIGKILL)
                 with self.assertRaises(ChildProcessError):
                     os.waitpid(observed[0], os.WNOHANG)
                 self.assertIsNone(sentinel.poll())
             finally:
-                sentinel.kill()
-                sentinel.wait(timeout=5)
+                reap_remaining([*children, sentinel])
 
     def test_expired_execution_deadline_returns_timeout_after_cleanup(self):
         with TemporaryDirectory() as directory:
