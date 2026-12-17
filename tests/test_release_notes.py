@@ -1364,6 +1364,23 @@ class PublishTest(unittest.TestCase):
 
 
 class PreviewTest(unittest.TestCase):
+    def test_only_the_pr_title_decides_if_the_same_head_needs_a_fragment(self):
+        project = Scratch(self, origin=False)
+        base = project.commit("chore: start")
+        project.git("tag", "v0.1.0")
+        head = project.commit("fix: branch-only fix", files={"changed.txt": "change"})
+
+        project.env["RELEASE_PREVIEW_TITLE"] = "test: exercise the change"
+        nonreleasing = self.preview(project, base, head)
+        project.env["RELEASE_PREVIEW_TITLE"] = "fix: ship the change"
+        releasing = self.preview(project, base, head)
+
+        self.assertEqual(nonreleasing.returncode, 0, nonreleasing.stderr)
+        self.assertIn("- release due: no\n", nonreleasing.stdout)
+        self.assertEqual(releasing.returncode, 1, releasing.stdout)
+        self.assertIn("v0.1.1", releasing.stderr)
+        self.assertIn("no release-note fragment", releasing.stderr)
+
     def feature(self, project):
         project.commit("chore: start", files={"release-notes/old.md": fragment("Old note")})
         project.git("tag", "v0.1.0")
