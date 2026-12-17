@@ -5,6 +5,7 @@ runs the self-tests in several jobs at once."""
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -230,7 +231,9 @@ def compliant(pytester, monkeypatch):
     ):
         (tests / name).write_text((SUITE / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_MODE", "fixture")
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_SERVER", f"{sys.executable} {COMPLIANT_SERVER}")
+    monkeypatch.setenv(
+        "NCI_SIP_ACCEPTANCE_SERVER", shlex.join([sys.executable, str(COMPLIANT_SERVER)])
+    )
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_PROFILE", "evs")
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_PREPARE", "true")
     monkeypatch.delenv("COMPLIANT_SERVER_DEFECT", raising=False)
