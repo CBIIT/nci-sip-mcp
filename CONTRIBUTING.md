@@ -711,8 +711,8 @@ their recorded counts in the same commit.
 
 ## The gates
 
-The commit hook runs file and project gates, and CI runs the same hooks on all files. Run focused
-tests for the change before pushing and follow the local gates in [AGENTS.md](AGENTS.md#how-work-is-done).
+The commit hook runs file and project gates, and CI runs the same hooks on all files. Follow the
+[pre-PR Verify and post-PR push rules](docs/process.md#how-work-is-done) for local gates.
 PR CI is the comprehensive test gate. Give any extra full-suite run a distinct verification context
 or a specific regression reason. Fix a failing gate; never use `--no-verify` or `SKIP=` to skip it.
 
@@ -790,8 +790,8 @@ Pages-only; npm failure of the overall Audit workflow does not override a clean 
 At A, the branch-dispatched `advisory-policy` twin uses real Git change sets and fixed reports
 for finding/clean/error × dependency-changing/unrelated cases. It has read-only authority,
 exercises the normal gate interfaces and publishes nothing. No ledger, schedule or automatic
-issue creation is added. The Audit npm job remains unrequired, but every PR workflow must still
-succeed before clearance.
+issue creation is added. The Audit npm job remains unrequired. Follow the project process for
+[required checks and clearance](docs/process.md#how-work-is-done).
 
 The [`$/` self-repository syntax](https://github.blog/changelog/2026-07-30-reference-same-repository-actions-with-self-repository-syntax/)
 resolves local actions and reusable workflows at the running commit without a checkout.
@@ -866,7 +866,7 @@ settings; those settings have not been read back here, and
 [#956](https://github.com/CBIIT/nci-sip-mcp/issues/956) owns the project decision on counting them. A
 Copilot approval is never project clearance. Its comments are review threads, so the
 thread-resolution rule holds the merge until each is dispositioned and resolved. Follow the
-[Copilot review and HANDOFF rules](AGENTS.md#how-work-is-done) for each pushed head.
+[review and HANDOFF rules](docs/process.md#how-work-is-done) for the pre-PR branch and subsequent PR heads.
 
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint
@@ -885,7 +885,7 @@ secrets and requires scanning to finish
 ([settings receipt and limits](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7289194889)).
 Readback establishes configuration, not an end-to-end blocked-merge experiment. A resolved
 thread is not approval or permission to ignore an open Code Quality remark.
-[Delivery and clearance](AGENTS.md#how-work-is-done) govern merging; strict checks still
+[Delivery and clearance](docs/process.md#how-work-is-done) govern merging; strict checks still
 require the branch to be current.
 
 ### Public documentation site
@@ -968,12 +968,8 @@ no environments. Never put a credential in command arguments or shell history.
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
-[AGENTS.md](AGENTS.md#how-work-is-done) defines the product and engineering owner-decision rule
-and the one-PR-per-issue flow: issue plan, local gates, exact-head CI and five-area review, then
-clearance. The Coordinator session and the Project Advisor record their consensus on the PR for
-that head; the owner decides if they disagree.
-A subsequent push needs fresh exact-head clearance after checks and review. The merge window
-keeps only the next unblocked PR updating to current `main` before landing.
+Follow the [project work process](docs/process.md#how-work-is-done) for owner decisions, pre-PR Verify and review,
+post-PR pushes, and the gates and exact-head clearance required to merge.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
 body. The title must be a
@@ -999,7 +995,7 @@ the merge dialog.
 ### Send a slot status
 
 The Coordinator session runs in the Rex pane labelled **Project Coordinator**. Find it with
-`rex block ls --json`. Send the [slot status](AGENTS.md#how-work-is-done) directly to that pane,
+`rex block ls --json`. Send the [slot status](docs/process.md#how-work-is-done) directly to that pane,
 then submit it. For example, with `coordinator_pane` set to the pane's full block ID:
 
 ```bash

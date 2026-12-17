@@ -1,7 +1,7 @@
 <!-- Use a Conventional Commit title, such as `fix(evs): ...`; squash with a blank commit body.
-Post one review table in the PR after CI: area, finding and resolution (see AGENTS.md).
-Merge only after all triggered workflows pass and the exact PR head has clearance under AGENTS.md:
-https://github.com/CBIIT/nci-sip-mcp/blob/main/AGENTS.md#how-work-is-done -->
+Link the issue's pre-PR HANDOFF in the PR body.
+Follow the project work process for required gates, review and exact-head clearance:
+https://github.com/CBIIT/nci-sip-mcp/blob/main/docs/process.md#how-work-is-done -->
 
 ## What changes
 
@@ -20,4 +20,4 @@ or "No outcome moved". Explain any expected moves that did not occur.
 ## Mutation allowlist
 
 For a legacy allowlist addition, link the issue record required by
-[AGENTS.md](https://github.com/CBIIT/nci-sip-mcp/blob/main/AGENTS.md#how-work-is-done).
+[the project work process](https://github.com/CBIIT/nci-sip-mcp/blob/main/docs/process.md#how-work-is-done).
