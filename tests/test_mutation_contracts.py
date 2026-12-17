@@ -30,7 +30,6 @@ from scripts.validation import mutation_gate as gate
 from scripts.validation import mutation_probe as probe
 from scripts.validation import mutation_run as runner
 from scripts.validation import mutation_source as source
-from scripts.validation.mutation_coverage import SHARDS, export
 
 from test_mutation_gate import cli, command, project
 
@@ -185,26 +184,6 @@ def changed_report_project(root, *, documentation=False):
     return base
 
 
-def changed_report_fragments(root):
-    output = root / "coverage"
-    output.mkdir()
-    contexts = {
-        "unit": ["tests/test_example.py::test_true", "tests/test_example.py::test_false"],
-        "selftest": ["selftests/test_harness.py::test_harness"],
-        "fixture": ["tests/test_contract.py::test_contract"],
-    }
-    for domain, count in SHARDS.items():
-        for index in range(1, count + 1):
-            data_file = root / f".coverage-{domain}-{index}"
-            data = CoverageData(basename=str(data_file))
-            for node in contexts[domain]:
-                data.set_context(node + "|run")
-                data.add_lines({str(root / "src/example.py"): {2}})
-            data.write()
-            export(root, data_file, domain, f"{index}/{count}", output / f"{domain}-{index}.json")
-    return output
-
-
 def documentation_only_project(root):
     changed_report_project(root)
     base = git(root, "rev-parse", "HEAD")
@@ -215,7 +194,7 @@ def documentation_only_project(root):
     )
     git(root, "add", ".")
     git(root, "commit", "-qm", "test: documentation only")
-    return base, changed_report_fragments(root)
+    return base
 
 
 class ChangedTestReportContractsTest(unittest.TestCase):
@@ -227,9 +206,8 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             base = changed_report_project(root)
-            coverage = changed_report_fragments(root)
 
-            result = cli(root, "--base", base, "--head", "HEAD", "--coverage-dir", str(coverage))
+            result = cli(root, "--base", base, "--head", "HEAD")
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             rows = [json.loads(line) for line in result.stdout.splitlines()]
@@ -261,9 +239,8 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             base = changed_report_project(root, documentation=True)
-            coverage = changed_report_fragments(root)
 
-            result = cli(root, "--base", base, "--head", "HEAD", "--coverage-dir", str(coverage))
+            result = cli(root, "--base", base, "--head", "HEAD")
 
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             reports = [json.loads(line) for line in result.stdout.splitlines()]
@@ -298,7 +275,6 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             base = changed_report_project(root, documentation=True)
-            coverage = changed_report_fragments(root)
 
             # The test launcher intentionally strips ambient mutation settings. Pass the
             # public input explicitly, rather than relax its environment allowlist.
@@ -314,8 +290,6 @@ class ChangedTestReportContractsTest(unittest.TestCase):
                 base,
                 "--head",
                 "HEAD",
-                "--coverage-dir",
-                str(coverage),
                 cwd=Path(gate.__file__).resolve().parents[2],
                 timeout=180,
             )
@@ -515,8 +489,7 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             base = changed_report_project(root)
-            coverage = changed_report_fragments(root)
-            result = cli(root, "--base", base, "--head", "HEAD", "--coverage-dir", str(coverage))
+            result = cli(root, "--base", base, "--head", "HEAD")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             mutants, _ = source.candidates("src/example.py", (root / "src/example.py").read_bytes())
             catalogue = root / "catalogue.json"
@@ -611,8 +584,7 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             base = changed_report_project(root)
-            coverage = changed_report_fragments(root)
-            executed = cli(root, "--base", base, "--head", "HEAD", "--coverage-dir", str(coverage))
+            executed = cli(root, "--base", base, "--head", "HEAD")
             self.assertEqual(executed.returncode, 0, executed.stdout + executed.stderr)
             mutants, _ = source.candidates("src/example.py", (root / "src/example.py").read_bytes())
             catalogue = root / "catalogue.json"
@@ -674,8 +646,7 @@ class ChangedTestReportContractsTest(unittest.TestCase):
             target.write_text(target.read_text() + "\nif __name__ == '__main__':\n    pass\n")
             git(root, "add", ".")
             git(root, "commit", "-qm", "test: entry guard")
-            coverage = changed_report_fragments(root)
-            executed = cli(root, "--base", base, "--coverage-dir", str(coverage))
+            executed = cli(root, "--base", base)
             self.assertEqual(executed.returncode, 0, executed.stdout + executed.stderr)
             rows = [json.loads(line) for line in executed.stdout.splitlines()]
             self.assertEqual(
@@ -710,8 +681,7 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             base = changed_report_project(root, documentation=True)
-            coverage = changed_report_fragments(root)
-            executed = cli(root, "--base", base, "--coverage-dir", str(coverage))
+            executed = cli(root, "--base", base)
             self.assertEqual(executed.returncode, 1, executed.stdout + executed.stderr)
             mutants, _ = source.candidates("src/example.py", (root / "src/example.py").read_bytes())
             catalogue = root / "catalogue.json"
@@ -920,7 +890,7 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         # execution mode still has its own caller-visible catalogue and report contract.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            base, coverage = documentation_only_project(root)
+            base = documentation_only_project(root)
             node = "tests/test_example.py::test_documentation"
             frozen = root / "catalogue.json"
             catalogue = {
@@ -931,20 +901,18 @@ class ChangedTestReportContractsTest(unittest.TestCase):
             }
             shard = {"shard": "1/2", "full_mutants": 0, "shard_mutants": 0}
             failed = {"outcome": "TEST_REPORT", "test": node, "kills": [], "status": "failed"}
-            imported = ("--coverage-dir", str(coverage))
             cases = (
                 (("--catalogue-only",), 0, [{**catalogue, "coverage_required": True}]),
                 (
-                    (*imported, "--catalogue-only", "--catalogue-output", str(frozen)),
-                    0,
-                    [catalogue],
+                    ("--catalogue-output", str(frozen)),
+                    1,
+                    [catalogue, failed],
                 ),
                 (
-                    (*imported, "--shard", "1/2"),
+                    ("--shard", "1/2"),
                     0,
                     [{"outcome": "CATALOGUE", **shard}, {**catalogue, **shard}],
                 ),
-                (imported, 1, [catalogue, failed]),
                 (
                     ("--catalogue-only", "--catalogue-output", str(frozen)),
                     2,
@@ -975,7 +943,7 @@ class ChangedTestReportContractsTest(unittest.TestCase):
         # caller. The final report needs no native directory when the frozen key list is empty.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            base, coverage = documentation_only_project(root)
+            base = documentation_only_project(root)
             node = "tests/test_example.py::test_documentation"
             reason = "documentation-consistency: exact note.txt value"
             body = "<!-- mutation-test-reasons\n" + json.dumps({node: reason}) + "\n-->"
@@ -989,8 +957,6 @@ class ChangedTestReportContractsTest(unittest.TestCase):
                 str(root),
                 "--base",
                 base,
-                "--coverage-dir",
-                str(coverage),
                 cwd=Path(gate.__file__).parents[2],
                 timeout=30,
             )

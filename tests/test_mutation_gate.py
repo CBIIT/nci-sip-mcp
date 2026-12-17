@@ -601,7 +601,7 @@ class MutationExecutionTest(unittest.TestCase):
 
         output = io.StringIO()
         with (
-            patch.object(mutation_gate, "imported_coverage", return_value={}),
+            patch.object(mutation_gate, "resolve_coverage", return_value={}),
             patch.object(mutation_gate, "run_scheduler", side_effect=scheduler),
             contextlib.redirect_stdout(output),
         ):
@@ -767,7 +767,7 @@ class MutationExecutionTest(unittest.TestCase):
 
                 output = io.StringIO()
                 with (
-                    patch.object(mutation_gate, "imported_coverage", return_value={}),
+                    patch.object(mutation_gate, "resolve_coverage", return_value={}),
                     patch.object(mutation_gate, "run_scheduler", side_effect=scheduler),
                     contextlib.redirect_stdout(output),
                 ):
@@ -843,7 +843,7 @@ class MutationExecutionTest(unittest.TestCase):
         output = io.StringIO()
         with (
             patch.object(mutation_gate, "collect", return_value=(mutants, [])),
-            patch.object(mutation_gate, "imported_coverage", return_value={}),
+            patch.object(mutation_gate, "resolve_coverage", return_value={}),
             patch.object(mutation_gate.random.Random, "shuffle"),
             patch.object(mutation_gate, "run_scheduler", side_effect=scheduler),
             contextlib.redirect_stdout(output),
@@ -1155,7 +1155,7 @@ class MutationExecutionTest(unittest.TestCase):
             "    (root / 'work').write_text(str(cwd))\n"
             "    return original(command, cwd, env, timeout, log, **kwargs)\n"
             "with patch.object(gate, 'collect', return_value=(mutants, [])), "
-            f"patch.object(gate, 'imported_coverage', return_value={mapping!r}), "
+            f"patch.object(gate, 'resolve_coverage', return_value={mapping!r}), "
             "patch.object(gate.random.Random, 'shuffle'), patch.object(gate, 'program', run), "
             "patch.object(run_module, '_finish_owned', "
             f"denied_cleanup if {cleanup_denied!r} else finish_owned):\n"

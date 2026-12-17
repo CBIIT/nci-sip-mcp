@@ -1,22 +1,18 @@
-"""Shared CI baselines retain local routes and reject unusable inputs at the CLI."""
+"""Local coverage and changed-test selection retain their execution contracts."""
 
 import ast
-import json
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
-from copy import deepcopy
 from pathlib import Path
-from types import SimpleNamespace
 
 from coverage import CoverageData
 from pdm_launch import create_project, pdm_run
-from scripts.validation.mutation_coverage import SHARDS, export, identity, load
-from scripts.validation.mutation_gate import schedule
-from scripts.validation.mutation_run import baseline, environment, run_domain, selection
-from scripts.validation.mutation_source import candidates
+from scripts.validation.mutation_gate import collect_union
+from scripts.validation.mutation_run import environment
+from scripts.validation.mutation_source import scope
 from scripts.validation.mutation_test_scope import changed_tests
 
 from test_mutation_gate import ROOT, cli, project
@@ -42,126 +38,10 @@ def repository(root):
     )
 
 
-def fragments(root, directory):
-    directory.mkdir()
-    for domain, count in SHARDS.items():
-        node = {
-            "unit": "tests/test_example.py",
-            "selftest": "selftests/test_harness.py",
-            "fixture": "tests/test_contract.py",
-        }[domain]
-        for index in range(1, count + 1):
-            data_file = root / f".coverage-{domain}-{index}"
-            data = CoverageData(basename=str(data_file))
-            data.set_context(f"{node}::test_value|run")
-            data.add_lines({str(root / "src/example.py"): {2}})
-            data.write()
-            export(
-                root, data_file, domain, f"{index}/{count}", directory / f"{domain}-{index}.json"
-            )
-
-
 FOLDERS = {"unit": "tests", "selftest": "acceptance/selftests", "fixture": "acceptance/tests"}
 
 
-def partition_project(root):
-    repository(root)
-    for domain, count in SHARDS.items():
-        folder = root / FOLDERS[domain]
-        for path in folder.glob("test_*.py"):
-            path.unlink()
-        (folder / "test_value.py").write_text(
-            "import example\n"
-            + "".join(
-                f"def test_{index}():\n    assert example.answer() is True\n"
-                for index in range(1, count + 1)
-            )
-        )
-    subprocess.run(["git", "add", "-A"], cwd=root, check=True)  # noqa: S607
-    subprocess.run(
-        [  # noqa: S607 - fixed fixture commit
-            "git",
-            "-c",
-            "user.name=Test role",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "-qm",
-            "test: partition fixtures",
-        ],
-        cwd=root,
-        check=True,
-    )
-
-
-def expected_nodes():
-    return {
-        domain: sorted(
-            [
-                f"{Path(FOLDERS[domain]).name}/test_value.py::test_{index}"
-                for index in range(1, count + 1)
-            ]
-        )
-        for domain, count in SHARDS.items()
-    }
-
-
 CHILD_SOURCE = "def answer():\n    return True\n\n\ndef child():\n    return 'child-only'\n"
-CHILD_TEST = (
-    "import subprocess, sys, tempfile\n"
-    "def test_child():\n"
-    "    with tempfile.TemporaryDirectory() as elsewhere:\n"
-    "        done = subprocess.run(\n"
-    "            [sys.executable, '-c', 'import example; example.child()'], cwd=elsewhere\n"
-    "        )\n"
-    "    assert done.returncode == 0\n"
-)
-
-
-def coverage_command(*arguments, timeout=30):
-    return pdm_run(
-        "python",
-        "-m",
-        "scripts.validation.mutation_coverage",
-        *arguments,
-        cwd=ROOT,
-        timeout=timeout,
-    )
-
-
-def coverage_cli(*arguments):
-    return coverage_command(*arguments, timeout=60)
-
-
-def produce(root, config, *tests):
-    """Run a real producer as CI does: subject probe, shared config, child coverage startup."""
-    env = environment(root, root / "tmp")  # drops inherited COVERAGE_* settings
-    env["COVERAGE_PROCESS_START"] = str(config)
-    return subprocess.run(  # noqa: S603 - the CI producer command, owned paths
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-p",
-            "scripts.validation.mutation_probe",
-            "-p",
-            "no:cacheprovider",
-            "-n",
-            "0",
-            "--cov",
-            f"--cov-config={config}",
-            "--cov-context=test",
-            "--cov-fail-under=0",
-            "--cov-report=",
-            *tests,
-        ],
-        cwd=root,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
 
 
 def ordinary_coverage_project(root):
@@ -227,7 +107,33 @@ class NestedSchedulerCoverageTest(unittest.TestCase):
                 f"data_file = {root / '.coverage'}\n"
                 f"source =\n    {ROOT / 'scripts'}\n    {root / 'src'}\n"
             )
-            result = produce(root, config, "tests/test_nested.py")
+            env = environment(root, root / "tmp")
+            env["COVERAGE_PROCESS_START"] = str(config)
+            result = subprocess.run(  # noqa: S603 - real local coverage with owned fixture paths
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    "-p",
+                    "scripts.validation.mutation_probe",
+                    "-p",
+                    "no:cacheprovider",
+                    "-n",
+                    "0",
+                    "--cov",
+                    f"--cov-config={config}",
+                    "--cov-context=test",
+                    "--cov-fail-under=0",
+                    "--cov-report=",
+                    "tests/test_nested.py",
+                ],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             data = CoverageData(basename=str(root / ".coverage"))
             data.read()
@@ -315,15 +221,6 @@ class OrdinaryCoverageTest(unittest.TestCase):
                 )
 
 
-def verdict_rows(rows):
-    return [(row["outcome"], row.get("node"), row.get("kind")) for row in rows]
-
-
-def cli_mutants(result):
-    rows = [json.loads(line) for line in result.stdout.splitlines()]
-    return [row for row in rows if "site" in row]
-
-
 SCOPE_SOURCE = (
     "def answer():\n    return True\n\n\n"
     "def unrelated(value):\n    return value == 1\n\n\n"
@@ -377,24 +274,6 @@ def scope_project(root, source=SCOPE_SOURCE):
     (root / "src/example.py").write_text(source)
     (root / "tests/test_example.py").write_text(SCOPE_TESTS)
     return scope_commit(root)
-
-
-def scope_fragments(root, mapping):
-    """Keep the real thirteen-shard contract, with distinct unchanged-test coverage."""
-    output = root / "coverage"
-    fragments(root, output)
-    defaults = {
-        "unit": "tests/test_example.py::test_untouched",
-        "selftest": "selftests/test_harness.py::test_harness",
-        "fixture": "tests/test_contract.py::test_contract",
-    }
-    for path in output.glob("*.json"):
-        record = json.loads(path.read_text())
-        domain = record["domain"]
-        record["mapping"] = mapping.get(
-            domain, {"src/example.py": {"6": [f"{defaults[domain]}|run"]}}
-        )
-        path.write_text(json.dumps(record))
 
 
 def scope_domain_project(root):
@@ -521,21 +400,13 @@ class ChangedTestIdentityTest(unittest.TestCase):
 
 
 class ChangedTestCatalogueTest(unittest.TestCase):
-    def catalogue(self, root, base):
-        result = cli(
-            root,
-            "--base",
-            base,
-            "--head",
-            "HEAD",
-            "--coverage-dir",
-            str(root / "coverage"),
-            "--catalogue-only",
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        rows = [json.loads(line) for line in result.stdout.splitlines()]
-        self.assertFalse((root / "tmp/mutation-runs").exists())
-        return rows[-1]["outcome"], rows[-1]["mutants"]
+    def select(self, root, base, mapping):
+        changed = changed_tests(root, base, "HEAD")
+        return collect_union(root, scope(root, [], base, "HEAD"), mapping, changed)
+
+    def assert_site_count(self, root, base, mapping, count):
+        mutants, _ = self.select(root, base, mapping)
+        self.assertEqual(len(mutants), count)
 
     def test_added_or_strengthened_tests_select_only_the_production_they_cover(self):
         # Given unchanged production and distinct unchanged-test coverage, when a test is
@@ -555,19 +426,16 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                         SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
                     )
                 scope_commit(root)
-                scope_fragments(
-                    root,
-                    {
-                        "unit": {
-                            "src/example.py": {
-                                "2": [f"{path.relative_to(root)}::test_changed|run"],
-                                "6": ["tests/test_example.py::test_untouched|run"],
-                            }
+                mapping = {
+                    "unit": {
+                        "src/example.py": {
+                            "2": [f"{path.relative_to(root)}::test_changed|run"],
+                            "6": ["tests/test_example.py::test_untouched|run"],
                         }
-                    },
-                )
+                    }
+                }
 
-                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+                self.assert_site_count(root, base, mapping, 3)
 
     def test_test_coverage_is_unioned_with_changed_production_without_duplicate_sites(self):
         # Given a production edit and a strengthened test covering both edited and unchanged
@@ -582,24 +450,21 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                 SCOPE_TESTS.replace("example.answer()", "example.answer() is False")
             )
             scope_commit(root)
-            scope_fragments(
-                root,
-                {
-                    "unit": {
-                        "src/example.py": {
-                            "2": ["tests/test_example.py::test_changed|run"],
-                            "6": ["tests/test_example.py::test_untouched|run"],
-                            "10": ["tests/test_example.py::test_changed|run"],
-                        }
+            mapping = {
+                "unit": {
+                    "src/example.py": {
+                        "2": ["tests/test_example.py::test_changed|run"],
+                        "6": ["tests/test_example.py::test_untouched|run"],
+                        "10": ["tests/test_example.py::test_changed|run"],
                     }
-                },
-            )
+                }
+            }
 
-            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 6))
+            self.assert_site_count(root, base, mapping, 6)
 
-    def test_test_only_catalogue_diagnostics_exclude_unchanged_test_files(self):
+    def test_test_only_diagnostics_exclude_unchanged_test_files(self):
         # Given coverage from changed and unchanged tests in separate production files,
-        # when the CLI discovers test-only work, then diagnostics stay in the changed scope.
+        # when selecting test-only work, then diagnostics stay in the changed scope.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             scope_project(root)
@@ -609,23 +474,17 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                 SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
             )
             scope_commit(root)
-            scope_fragments(
-                root,
-                {
-                    "unit": {
-                        "src/example.py": {"2": ["tests/test_example.py::test_changed|run"]},
-                        "src/untouched.py": {"2": ["tests/test_example.py::test_untouched|run"]},
-                    }
-                },
-            )
+            mapping = {
+                "unit": {
+                    "src/example.py": {"2": ["tests/test_example.py::test_changed|run"]},
+                    "src/untouched.py": {"2": ["tests/test_example.py::test_untouched|run"]},
+                }
+            }
 
-            result = cli(
-                root, "--base", base, "--coverage-dir", str(root / "coverage"), "--catalogue-only"
-            )
+            _, diagnostics = self.select(root, base, mapping)
 
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(
-                [json.loads(line) for line in result.stderr.splitlines()],
+                diagnostics,
                 [
                     {
                         "file": "src/example.py",
@@ -659,26 +518,22 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                     SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
                 )
                 scope_commit(root)
-                scope_fragments(
-                    root,
-                    {
-                        "unit": {
-                            name: {"2": ["tests/test_example.py::test_changed|run"]}
-                            for name in names
-                        }
-                    },
-                )
+                mapping = {
+                    "unit": {
+                        name: {"2": ["tests/test_example.py::test_changed|run"]} for name in names
+                    }
+                }
 
-                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+                self.assert_site_count(root, base, mapping, 3)
 
     def test_class_and_parameter_nodes_keep_their_repository_domain_identity(self):
         # Given matching class/method names in all domains, when one changes, then domain
         # prefixes and parameter suffixes identify only that test's production coverage.
-        for domain in SHARDS:
+        for domain, folder in FOLDERS.items():
             with self.subTest(domain=domain), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
                 base = scope_domain_project(root)
-                path = root / FOLDERS[domain] / "test_scope.py"
+                path = root / folder / "test_scope.py"
                 changed = SCOPE_UNIT_CLASS.replace(
                     "assertTrue(example.answer())", "assertIs(example.answer(), True)"
                 )
@@ -686,9 +541,9 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                     changed = SCOPE_PARAMETER_CLASS.replace("[True]", "[True, False]")
                 path.write_text(changed)
                 scope_commit(root)
-                scope_fragments(root, scope_domain_mapping(domain))
+                mapping = scope_domain_mapping(domain)
 
-                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+                self.assert_site_count(root, base, mapping, 3)
 
     def test_deleting_an_assertion_inside_a_surviving_test_changes_its_scope(self):
         # Given two assertions in a surviving test, when one is deleted with no added lines,
@@ -705,12 +560,11 @@ class ChangedTestCatalogueTest(unittest.TestCase):
             base = scope_commit(root)
             path.write_text(before.replace("    assert example.answer()\n", ""))
             scope_commit(root)
-            scope_fragments(
-                root,
-                {"unit": {"src/example.py": {"2": ["tests/test_example.py::test_changed|run"]}}},
-            )
+            mapping = {
+                "unit": {"src/example.py": {"2": ["tests/test_example.py::test_changed|run"]}}
+            }
 
-            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+            self.assert_site_count(root, base, mapping, 3)
 
     def test_removed_tests_do_not_mark_the_next_surviving_test_as_changed(self):
         # Given a removed test immediately before an unchanged survivor, when another test
@@ -728,19 +582,16 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                 SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
             )
             scope_commit(root)
-            scope_fragments(
-                root,
-                {
-                    "unit": {
-                        "src/example.py": {
-                            "2": ["tests/test_example.py::test_changed|run"],
-                            "6": ["tests/test_removed.py::test_survivor|run"],
-                        }
+            mapping = {
+                "unit": {
+                    "src/example.py": {
+                        "2": ["tests/test_example.py::test_changed|run"],
+                        "6": ["tests/test_removed.py::test_survivor|run"],
                     }
-                },
-            )
+                }
+            }
 
-            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+            self.assert_site_count(root, base, mapping, 3)
 
     def test_changed_tests_retain_the_untraced_default_argument_body_fallback(self):
         # Given an untraced default and per-test coverage only on its function body, when
@@ -753,12 +604,11 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                 SCOPE_TESTS.replace("example.answer()", "example.answer() is True")
             )
             scope_commit(root)
-            scope_fragments(
-                root,
-                {"unit": {"src/example.py": {"4": ["tests/test_example.py::test_changed|run"]}}},
-            )
+            mapping = {
+                "unit": {"src/example.py": {"4": ["tests/test_example.py::test_changed|run"]}}
+            }
 
-            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 4))
+            self.assert_site_count(root, base, mapping, 4)
 
     def test_changed_shared_constants_or_helpers_select_all_surviving_module_tests(self):
         # Given unchanged tests using a shared expected value, when that constant or helper
@@ -782,19 +632,16 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                 base = scope_commit(root)
                 path.write_text(before.replace(original, replacement))
                 scope_commit(root)
-                scope_fragments(
-                    root,
-                    {
-                        "unit": {
-                            "src/example.py": {
-                                "2": ["tests/test_shared.py::test_answer|run"],
-                                "6": ["tests/test_shared.py::test_unrelated|run"],
-                            }
+                mapping = {
+                    "unit": {
+                        "src/example.py": {
+                            "2": ["tests/test_shared.py::test_answer|run"],
+                            "6": ["tests/test_shared.py::test_unrelated|run"],
                         }
-                    },
-                )
+                    }
+                }
 
-                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 10))
+                self.assert_site_count(root, base, mapping, 10)
 
     def test_isolated_new_helper_and_constant_do_not_select_unchanged_legacy_tests(self):
         # Given an unchanged legacy test, when a new caller adds an explicit support import,
@@ -815,19 +662,16 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                 + "\ndef test_added():\n    assert isfinite(1) and example.answer() is expected()\n"
             )
             scope_commit(root)
-            scope_fragments(
-                root,
-                {
-                    "unit": {
-                        "src/example.py": {
-                            "2": ["tests/test_isolated.py::test_added|run"],
-                            "6": ["tests/test_isolated.py::test_legacy|run"],
-                        }
+            mapping = {
+                "unit": {
+                    "src/example.py": {
+                        "2": ["tests/test_isolated.py::test_added|run"],
+                        "6": ["tests/test_isolated.py::test_legacy|run"],
                     }
-                },
-            )
+                }
+            }
 
-            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+            self.assert_site_count(root, base, mapping, 3)
 
     def test_isolated_additions_do_not_select_legacy_tests_using_owned_exec_namespaces(self):
         # Executing an expression in an explicit private mapping does not inspect the test
@@ -849,18 +693,15 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                 + "\ndef test_added():\n    assert example.answer() is EXPECTED\n"
             )
             scope_commit(root)
-            scope_fragments(
-                root,
-                {
-                    "unit": {
-                        "src/example.py": {
-                            "2": ["tests/test_namespace.py::test_added|run"],
-                            "6": ["tests/test_namespace.py::test_legacy|run"],
-                        }
+            mapping = {
+                "unit": {
+                    "src/example.py": {
+                        "2": ["tests/test_namespace.py::test_added|run"],
+                        "6": ["tests/test_namespace.py::test_legacy|run"],
                     }
-                },
-            )
-            self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 3))
+                }
+            }
+            self.assert_site_count(root, base, mapping, 3)
 
     def test_added_pytest_or_unittest_module_hooks_select_all_surviving_tests(self):
         # These named hooks are executed by the test framework, not isolated support helpers.
@@ -885,319 +726,18 @@ class ChangedTestCatalogueTest(unittest.TestCase):
                 base = scope_commit(root)
                 target.write_text(before + f"\ndef {hook}(*args):\n    example.state = True\n")
                 scope_commit(root)
-                scope_fragments(
-                    root,
-                    {
-                        "unit": {
-                            "src/example.py": {
-                                "2": ["tests/test_hooks.py::test_answer|run"],
-                                "6": ["tests/test_hooks.py::test_other|run"],
-                            }
-                        }
-                    },
-                )
-                self.assertEqual(self.catalogue(root, base), ("CATALOGUE", 10))
-
-
-class SharedCoverageTest(unittest.TestCase):
-    def test_fragment_counts_match_the_real_ci_matrix_independently(self):
-        self.assertEqual(SHARDS, {"unit": 4, "selftest": 8, "fixture": 1})
-
-    def test_export_rejects_bad_shards_and_unattributed_data_without_creating_fragments(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            repository(root)
-            data_file = root / ".coverage"
-            data = CoverageData(basename=str(data_file))
-            data.set_context("tests/test_example.py::test_value|run")
-            data.add_lines({str(root / "src/example.py"): {2}})
-            data.write()
-            for shard in ("1/3", "0/4", "5/4"):
-                with self.subTest(shard=shard):
-                    with self.assertRaisesRegex(ValueError, "shard membership"):
-                        export(root, data_file, "unit", shard, root / "bad.json")
-                    self.assertFalse((root / "bad.json").exists())
-            output = root / "nested/deeper/piece.json"
-            export(root, data_file, "unit", "1/4", output)
-            export(root, data_file, "unit", "1/4", output)
-            self.assertTrue(output.is_file())
-            data.erase()
-            data.set_context("")
-            data.add_lines({str(root / "src/example.py"): {2}})
-            data.write()
-            with self.assertRaisesRegex(ValueError, "no per-test call contexts"):
-                export(root, data_file, "unit", "1/4", root / "unattributed.json")
-            self.assertFalse((root / "unattributed.json").exists())
-
-    def test_export_requires_each_argument_and_output_path_at_the_cli(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for missing in ("--data", "--shard", "--output"):
-                arguments = {
-                    "--data": str(root / "data"),
-                    "--shard": "1/4",
-                    "--output": str(root / "out"),
-                }
-                arguments.pop(missing)
-                command = ["export", "unit", *[part for pair in arguments.items() for part in pair]]
-                result = coverage_command(*command)
-                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-                if missing == "--output":
-                    self.assertIn("--output", result.stderr)
-                else:
-                    self.assertEqual(
-                        json.loads(result.stdout),
-                        {
-                            "outcome": "INFRA",
-                            "message": "Coverage export requires --data and --shard",
-                        },
-                    )
-
-    def test_configure_writes_the_shared_child_context_contract(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "nested/config"
-            result = coverage_command("configure", "unit", "--output", str(output))
-            self.assertTrue((output / ".coveragerc").is_file(), result.stdout + result.stderr)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn(
-                "context = ${MUTATION_COVERAGE_CONTEXT-}", (output / ".coveragerc").read_text()
-            )
-            repeated = coverage_command("configure", "unit", "--output", str(output))
-            self.assertEqual(repeated.returncode, 0, repeated.stdout + repeated.stderr)
-
-    def test_each_producer_configuration_names_its_own_absolute_data_file(self):
-        # Unit writes beside the repository; self-test and fixture producers run in separate
-        # jobs, each writing acceptance/.coverage in its own workspace.
-        with tempfile.TemporaryDirectory(prefix="producer root ") as directory:
-            root = Path(directory).resolve()
-            for domain, folder in (
-                ("unit", ""),
-                ("selftest", "acceptance/"),
-                ("fixture", "acceptance/"),
-            ):
-                with self.subTest(domain=domain):
-                    output = root / f"config {domain}"
-                    result = coverage_cli(
-                        "configure", domain, "--root", str(root), "--output", str(output)
-                    )
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertEqual(
-                        (output / ".coveragerc").read_text(),
-                        "[run]\nbranch = True\ncore = ctrace\npatch = subprocess\n"
-                        "context = ${MUTATION_COVERAGE_CONTEXT-}\n"
-                        f"source =\n    {root}/src\n    {root}/scripts\n    {root}/acceptance/src\n"
-                        f"data_file = {root}/{folder}.coverage\n",
-                    )
-
-    def test_a_producer_keeps_coverage_of_children_started_in_another_directory(self):
-        # Given a test whose child process runs from another temporary directory, the
-        # producer's exported mapping must still credit that test with the child's line.
-        with tempfile.TemporaryDirectory(prefix="producer root ") as directory:
-            root = Path(directory).resolve()
-            repository(root)
-            (root / "src/example.py").write_text(CHILD_SOURCE)
-            (root / "tests/test_child.py").write_text(CHILD_TEST)
-            config = root / "tmp/mutation-config"
-            configured = coverage_cli(
-                "configure", "unit", "--root", str(root), "--output", str(config)
-            )
-            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
-            produced = produce(
-                root, config / ".coveragerc", "tests/test_example.py", "tests/test_child.py"
-            )
-            self.assertEqual(produced.returncode, 0, produced.stdout + produced.stderr)
-            exported = coverage_cli(
-                "export",
-                "unit",
-                "--root",
-                str(root),
-                "--data",
-                str(root / ".coverage"),
-                "--shard",
-                "1/4",
-                "--output",
-                str(root / "unit.json"),
-            )
-            self.assertEqual(exported.returncode, 0, exported.stdout + exported.stderr)
-            lines = json.loads((root / "unit.json").read_text())["mapping"]["src/example.py"]
-            self.assertEqual(lines.get("6"), ["tests/test_child.py::test_child|run"])
-            self.assertFalse((root / "acceptance/.coverage").exists())
-
-    def test_check_reports_missing_producer_data_as_structured_infrastructure(self):
-        with tempfile.TemporaryDirectory() as directory:
-            result = coverage_command("check", "unit", "--output", str(Path(directory) / "absent"))
-            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-            self.assertTrue(result.stdout.strip(), "Missing structured INFRA result")
-            record = json.loads(result.stdout)
-            self.assertEqual(set(record), {"outcome", "message"})
-            self.assertEqual(record["outcome"], "INFRA")
-            self.assertIn("Missing coverage directory", record["message"])
-
-    def test_real_sharded_coverage_matches_local_routes_and_mutant_verdict(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            partition_project(root)
-            local = baseline(root, 30)
-            output = root / "coverage"
-            for domain, count in SHARDS.items():
-                prefix = Path(FOLDERS[domain]).name
-                for index in range(1, count + 1):
-                    outcome, data = run_domain(
-                        root, domain, [f"{prefix}/test_value.py::test_{index}"], 30, baseline=True
-                    )
-                    self.assertEqual(outcome["outcome"], "SURVIVED", outcome)
-                    export(
-                        root, data, domain, f"{index}/{count}", output / f"{domain}-{index}.json"
-                    )
-            imported = load(root, output)
-            expected = expected_nodes()
-            self.assertEqual(selection(local, "src/example.py", 2, 2), expected)
-            self.assertEqual(selection(imported, "src/example.py", 2, 2), expected)
-            mutants, _ = candidates("src/example.py", (root / "src/example.py").read_bytes())
-            args = SimpleNamespace(timeout=30, workers=1)
-            results = [schedule(root, mutants, mapping, args) for mapping in (local, imported)]
-            outcomes = [verdict_rows(rows) for rows in results]
-            self.assertEqual(outcomes[0], outcomes[1])
-            self.assertEqual(
-                outcomes[0], [("KILLED", "tests/test_value.py::test_1", "assertion")] * 3
-            )
-            invoked = cli(root, "--paths", "src/example.py", "--coverage-dir", str(output))
-            self.assertEqual(invoked.returncode, 0, invoked.stdout + invoked.stderr)
-            self.assertEqual(verdict_rows(cli_mutants(invoked)), outcomes[0])
-
-    def test_fragment_membership_and_corruption_fail_before_selection(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            repository(root)
-            fragments(root, root / "coverage")
-            path = root / "coverage/unit-1.json"
-            original = path.read_text()
-            for content in ("{", "[]", "null", original.replace('"version": 1', '"version": true')):
-                with self.subTest(content=content[:20]):
-                    path.write_text(content)
-                    result = cli(
-                        root,
-                        "--base",
-                        "HEAD",
-                        "--head",
-                        "HEAD",
-                        "--coverage-dir",
-                        str(root / "coverage"),
-                    )
-                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-                    self.assertEqual(json.loads(result.stdout)["outcome"], "INFRA")
-            path.write_text(original)
-            path.rename(root / "missing.json")
-            with self.assertRaisesRegex(ValueError, "Missing coverage shards"):
-                load(root, root / "coverage")
-            path.write_text(original)
-            (root / "coverage/duplicate.json").write_text(original)
-            with self.assertRaisesRegex(ValueError, "Duplicate"):
-                load(root, root / "coverage")
-
-    def test_complete_domain_fragments_merge_routes_without_recomputing_a_baseline(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            repository(root)
-            fragments(root, root / "coverage")
-            mapping = load(root, root / "coverage")
-            cli_output = root / "exported.json"
-            exported = coverage_command(
-                "export",
-                "unit",
-                "--root",
-                str(root),
-                "--data",
-                str(root / ".coverage-unit-1"),
-                "--shard",
-                "1/4",
-                "--output",
-                str(cli_output),
-            )
-            self.assertTrue(cli_output.is_file(), exported.stdout + exported.stderr)
-            self.assertEqual(exported.returncode, 0, exported.stdout + exported.stderr)
-            self.assertEqual(
-                json.loads(cli_output.read_text()),
-                json.loads((root / "coverage/unit-1.json").read_text()),
-            )
-            self.assertEqual(
-                selection(mapping, "src/example.py", 2, 2),
-                {
-                    "unit": ["tests/test_example.py::test_value"],
-                    "selftest": ["selftests/test_harness.py::test_value"],
-                    "fixture": ["tests/test_contract.py::test_value"],
-                },
-            )
-            # An empty catalogue still validates the explicit import, then exits without baselines.
-            result = cli(
-                root, "--base", "HEAD", "--head", "HEAD", "--coverage-dir", str(root / "coverage")
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(json.loads(result.stdout)["outcome"], "EMPTY")
-
-    def test_invalid_fragment_contracts_are_infrastructure_not_silent_fallback(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            repository(root)
-            fragments(root, root / "coverage")
-            path = root / "coverage/unit-1.json"
-            original = json.loads(path.read_text())
-            invalid = [
-                {"version": 2},
-                {"sha": "other"},
-                {"inputs": "other"},
-                {"domain": []},
-                {"domain": "unknown"},
-                {"shard": "8/4"},
-                {"shard": []},
-                {"mapping": {}},
-                {"mapping": ["not a mapping"]},
-                {"extra": "unexpected"},
-                {"mapping": {"../outside.py": {"2": ["tests/t.py::test_x|run"]}}},
-                {"mapping": {"/absolute.py": {"2": ["tests/t.py::test_x|run"]}}},
-                {"mapping": {"src//example.py": {"2": ["tests/t.py::test_x|run"]}}},
-                {"mapping": {"src/example.py": ["not lines"]}},
-                {"mapping": {"src/example.py": {"0": ["tests/t.py::test_x|run"]}}},
-                {"mapping": {"src/example.py": {"not-a-line": ["tests/t.py::test_x|run"]}}},
-                {"mapping": {"src/example.py": {"+2": ["tests/t.py::test_x|run"]}}},
-                {"mapping": {"src/example.py": {"2": [3]}}},
-                {"mapping": {"src/example.py": {"2": {"tests/t.py::test_x|run": True}}}},
-                {"mapping": {"src/example.py": {"2": ["tests/t.py::test_x|bad"]}}},
-                {"mapping": {"src/example.py": {"2": ["tests/t.py::test_x|invalid"]}}},
-                {
-                    "mapping": {
+                mapping = {
+                    "unit": {
                         "src/example.py": {
-                            "2": ["tests/t.py::test_x|run", "tests/t.py::test_x|invalid"]
+                            "2": ["tests/test_hooks.py::test_answer|run"],
+                            "6": ["tests/test_hooks.py::test_other|run"],
                         }
                     }
-                },
-                {"mapping": {"src/example.py": {"2": ["tests/../t.py::test_x|run"]}}},
-                {"mapping": {"src/example.py": {"2": ["selftests/t.py::test_x|run"]}}},
-                {"mapping": {"src/example.py": {"2": [""]}}},
-            ]
-            for change in invalid:
-                with self.subTest(change=change):
-                    path.write_text(json.dumps(original | deepcopy(change)))
-                    result = cli(
-                        root,
-                        "--base",
-                        "HEAD",
-                        "--head",
-                        "HEAD",
-                        "--coverage-dir",
-                        str(root / "coverage"),
-                    )
-                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-                    self.assertEqual(json.loads(result.stdout)["outcome"], "INFRA")
-            path.write_text(json.dumps(original))
-            before = identity(root)
-            (root / "src/example.py").write_text("def answer():\n    return False\n")
-            self.assertNotEqual(identity(root), before)
-            result = cli(
-                root, "--base", "HEAD", "--head", "HEAD", "--coverage-dir", str(root / "coverage")
-            )
-            self.assertEqual(json.loads(result.stdout)["outcome"], "INFRA")
+                }
+                self.assert_site_count(root, base, mapping, 10)
 
+
+class MutationCoverageCliTest(unittest.TestCase):
     def test_retired_coverage_dir_is_rejected_before_baseline_or_catalogue(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1206,22 +746,3 @@ class SharedCoverageTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn("unrecognized arguments: --coverage-dir ", result.stderr)
             self.assertEqual(result.stdout, "")
-
-    def test_coverage_command_missing_database_cannot_export_success(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            result = coverage_command(
-                "export",
-                "unit",
-                "--root",
-                str(root),
-                "--data",
-                str(root / "absent"),
-                "--shard",
-                "1/4",
-                "--output",
-                str(root / "piece.json"),
-            )
-            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-            self.assertEqual(json.loads(result.stdout)["outcome"], "INFRA")
-            self.assertFalse((root / "piece.json").exists())

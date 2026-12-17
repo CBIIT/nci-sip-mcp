@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -12,9 +13,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
-from scripts.validation.mutation_coverage import identity
 from scripts.validation.mutation_run import DOMAINS
-from scripts.validation.mutation_source import Mutant
+from scripts.validation.mutation_source import Mutant, git
 from scripts.validation.mutation_test_scope import canonical_test, changed_tests
 from scripts.vocabulary import (
     MUTATION_METADATA_OUTCOMES,
@@ -196,12 +196,26 @@ def print_reports(
     return any(row["status"] == "failed" for row in found)
 
 
+def catalogue_identity(root: Path) -> tuple[str, str]:
+    """Bind saved results to the commit and the actual bytes of every tracked input."""
+    digest = hashlib.sha256()
+    paths = subprocess.check_output(
+        ["git", "ls-files", "-z"],  # noqa: S607 - fixed Git read of owned checkout
+        cwd=root,
+        stderr=subprocess.PIPE,
+    )
+    names = paths.decode().split("\0")
+    for name in sorted(filter(None, names)):
+        digest.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
+    return git(root, "rev-parse", "HEAD").strip(), digest.hexdigest()
+
+
 def write_catalogue(root: Path, path: Path, tests: set[str], mutants: list[Mutant]) -> None:
-    tree = identity(root)
+    sha, inputs = catalogue_identity(root)
     record: CatalogueReport = {
         "version": 1,
-        "sha": tree["sha"],
-        "inputs": tree["inputs"],
+        "sha": sha,
+        "inputs": inputs,
         "tests": sorted(tests),
         "mutants": [mutant.key() for mutant in mutants],
     }
@@ -220,8 +234,7 @@ def read_catalogue(root: Path, path: Path) -> tuple[set[str], list[dict[str, str
         raise ValueError("Invalid resolved mutation catalogue")
     if (type(value["version"]), value["version"]) != (int, 1):
         raise ValueError("Invalid resolved catalogue version")
-    tree = identity(root)
-    if (value["sha"], value["inputs"]) != (tree["sha"], tree["inputs"]):
+    if (value["sha"], value["inputs"]) != catalogue_identity(root):
         raise ValueError("Resolved mutation catalogue has another tree identity")
     tests = strings(value["tests"], "Changed tests")
     if len(tests) != len(set(tests)):
