@@ -298,8 +298,10 @@ match_data_elements:
     no replacement is available. These calls continue while caDSR serves the
     operation. Withdrawal is reported as upstream_unavailable.
 
-    registrationStatus is a free-string match header (Standard, Superceded or Superseded),
-    passed unchanged. Data elements matched to described entities are scored and rule-attributed, at most
+    The server passes workflowStatus and registrationStatus (a free string, for example Standard,
+    Superceded or Superseded) unchanged as CDE Match headers and does not compare returned
+    statuses with those filters.
+    Data elements matched to described entities are scored and rule-attributed, at most
     matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this
     specification's, the contract stating none. The classificationScheme filter takes both
     publicId and version. modelVariant and similarityThreshold, which the
@@ -573,6 +575,8 @@ harmonize_data_dictionary:
     as the entity, its description as entityUserTip), and each column's sample values aligned to
     value meanings (vmMatch); unmatched names the columns without a match. Match provenance
     names caDSR, not a registry release or a common snapshot across calls.
+    The server passes workflowStatus and registrationStatus unchanged as CDE Match headers
+    and does not compare returned statuses with those filters.
     Each column may supply at most 10 sample values. An oversized nested list is
     invalid_request naming columns.sampleValues before any upstream call, never silently
     truncated; omitted and empty lists retain their meaning.
