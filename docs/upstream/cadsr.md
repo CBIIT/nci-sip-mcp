@@ -274,8 +274,8 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/cadsr/vm-match-male.json](../../acceptance/fixtures/recorded/cadsr/vm-match-male.json) — recorded on 2026-10-03; POST cadsr /vmMatch/v1/vmMatch; SHA-256 `739daa720101c52a2d6749e112dd98ec2097a8faa5b97c46d40d74824403502e`.
-- [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `e247bf348666e9d612c1ec12f0f77caf697bc724005281bd5da777e14387c323`.
-- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `06ed0e9553ceba8e8802fe9bc9c3acd6dfea52c89616a79176bb3168b8ff5a85`.
+- [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `52263522685c11e5d3179e33230a5a9cfd88a3f0a06b6dde38c5c31216449c80`.
+- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `46869365f54a5be8ee970ca18daf9a4fd2ca0de58b0e20796bc4e4d7e2d38a9b`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
@@ -431,7 +431,7 @@ Evidence (linked request/response files retain their original form):
 - [acceptance/fixtures/recorded/cadsr/permissible-values.json](../../acceptance/fixtures/recorded/cadsr/permissible-values.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/DataElement/2200604/permissibleValues; SHA-256 `997cf0b7cd6993fbb17387defd88d5cebcecef3376d2215001bfadb018a7037c`.
 - [acceptance/fixtures/recorded/cadsr/permissible-value-9192925.json](../../acceptance/fixtures/recorded/cadsr/permissible-value-9192925.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/permissibleValues/9192925; SHA-256 `1926a89787f0f0f5d2f2d4446622056cbf2e07812938993bb29d25d207981b06`.
 - [acceptance/fixtures/recorded/cadsr/classification-3685569.json](../../acceptance/fixtures/recorded/cadsr/classification-3685569.json) — recorded on 2026-10-03; GET cadsr /NCIAPI/1.0/api/DataElements/Classification; SHA-256 `3b53e54ff1f9f6ef5a1ccd80e1df43bcce7a4ca3903e046f2534e5f10d746d19`.
-- [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `e247bf348666e9d612c1ec12f0f77caf697bc724005281bd5da777e14387c323`.
+- [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `52263522685c11e5d3179e33230a5a9cfd88a3f0a06b6dde38c5c31216449c80`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|

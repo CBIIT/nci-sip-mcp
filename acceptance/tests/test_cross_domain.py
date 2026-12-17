@@ -431,6 +431,35 @@ def test_the_api_primary_is_not_the_graphs_main_qualifier(tools, pinned):
 
 
 @pytest.mark.tool(PERMISSIBLE)
+@pytest.mark.requirement("get_concept_for_permissible_value-4")
+@pytest.mark.scenario("cadsr/pv-derivations")
+def test_pv_derivations_keep_distinct_groups_with_the_same_primary(tools, pinned):
+    content = _ok(
+        tools.call(
+            PERMISSIBLE,
+            {
+                "dataElementId": "2178439",
+                "value": "To a large extent",
+                "release": pinned["release"],
+            },
+        )
+    )
+    group = {
+        "permissibleValue": {"publicId": "99000001", "value": "To a large extent"},
+        "valueMeaning": {"publicId": "99000002", "version": "1"},
+    }
+    source = {"terminology": "NCI_CONCEPT_CODE"}
+    primary = source | {"conceptCode": "C25332", "primary": True, "displayOrder": 0}
+    first = source | {"conceptCode": "C49508", "primary": False, "displayOrder": 1}
+    second = source | {"conceptCode": "C65107", "primary": False, "displayOrder": 2}
+    assert content["code"] == "C25332"
+    assert content["derivations"] == [
+        group | {"concepts": [first, primary, second]},
+        group | {"concepts": [primary, second]},
+    ]
+
+
+@pytest.mark.tool(PERMISSIBLE)
 @pytest.mark.requirement("get_concept_for_permissible_value-1")
 @pytest.mark.parametrize("version", ["1", "4.0"])
 def test_a_requested_api_item_version_keeps_its_own_values_and_spelling(
@@ -479,6 +508,13 @@ def test_non_ncit_references_are_successful_without_invented_concepts(
     )
     assert {key: item for key, item in content.items() if key != "provenance"} == {
         "conceptReference": {"conceptCode": code, "terminology": source},
+        "derivations": [
+            {
+                "permissibleValue": {"publicId": "99000001", "value": value},
+                "valueMeaning": {"publicId": "99000002", "version": "1"},
+                "concepts": [{"conceptCode": code, "terminology": source, "primary": True}],
+            }
+        ],
         "unresolvedReason": reason,
         "permissibleValue": {
             "dataElement": {"publicId": identifier, "version": "2"},

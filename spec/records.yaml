@@ -595,6 +595,25 @@ api_concept:
       optional: true
       nullable: true
       of: A1.2
+pv_derivation:
+  title: The permissible value derivation group
+  about: >-
+    A caDSR exact-value row, not a resolved EVS concept. Both successful lookup results
+    require derivations. Groups keep source order and collapse only when both identities
+    and the ordered concept list, including optional field presence, agree.
+  fields:
+    permissibleValue:
+      content: "The row's own { publicId, value }"
+      of: A1.2
+    valueMeaning:
+      content: "The row's source value meaning { publicId, version }, preserving version spelling"
+      of: A1.2
+    concepts:
+      content: >-
+        caDSR API concept references with explicit boolean primary and optional integer
+        displayOrder, as in permissible_value.valueMeaning. Preserve field presence, nulls,
+        source order and duplicate concepts; do not resolve qualifiers.
+      of: get_concept_for_permissible_value-4
 unresolved_pv_concept:
   title: The unresolved permissible value concept result
   about: >-
@@ -613,6 +632,9 @@ unresolved_pv_concept:
     permissibleValue:
       content: "{ dataElement { publicId, version }, value }, preserving API version spelling"
       of: A1.2
+    derivations:
+      content: The ordered list of pv_derivation groups from the existing caDSR read
+      of: get_concept_for_permissible_value-4
     provenance:
       content: The producing caDSR read only, with registry release and actual upstream origin
       of: A4.4

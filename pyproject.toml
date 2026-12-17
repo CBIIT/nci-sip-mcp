@@ -270,6 +270,7 @@ ignore_names = [
     # MCP TypedDict wire keys are consumed by schema generation and serialization.
     "correlationId", "servedBy", "retrievedAt", "sourceUri", "perKind", "nextCursor",
     "redirectTarget",
+    "derivations",
     "semanticType", "sourceCode", "sourceTerminology", "targetCode", "targetTerminology",
     "targetName", "targetTermType", "targetTerminologyVersion",
     "active_index_compatible", "evs_api", "selected_release", "active_index",

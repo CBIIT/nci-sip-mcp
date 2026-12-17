@@ -19,6 +19,14 @@ def sourced_primary(code, **fields):
     return {"conceptCode": code, "primaryIndicator": "Yes"} | fields
 
 
+def derivation(*concepts):
+    return {
+        "permissibleValue": {"publicId": "123", "value": "To a large extent"},
+        "valueMeaning": {"publicId": "456", "version": "1"},
+        "concepts": list(concepts),
+    }
+
+
 @patch("nci_sip_mcp.server.configure_logging")
 class PrimaryAPIProtocolTest(ServerFixture):
     def setUp(self):
@@ -43,6 +51,78 @@ class PrimaryAPIProtocolTest(ServerFixture):
                 {"dataElementId": "2178439", "value": "To a large extent", "release": "26.06e"}
                 | arguments,
             )
+        )
+
+    def test_resolved_lookup_keeps_distinct_exact_row_derivations_in_source_order(self, _):
+        primary = sourced_primary("C25332", evsSource="NCI_CONCEPT_CODE")
+        first = {"conceptCode": "C65107", "primaryIndicator": "No", "displayOrder": "2"}
+        second = {"conceptCode": "C49508", "primaryIndicator": "No", "evsSource": None}
+        raw = primary_element(codes=[first, primary, first])
+        rows = raw["ValueDomain"]["PermissibleValues"]
+        other = primary_element(codes=[primary, second])["ValueDomain"]["PermissibleValues"][0]
+        rows.extend([other, rows[0], other | {"value": "to a large extent"}])
+        with patch.object(self.context.cadsr, "get_data_element", return_value=raw) as read:
+            response = self.lookup()
+        self.assertFalse(response.is_error, response.content)
+        result = response.structured_content
+        self.assertEqual(result["code"], "C25332")
+        read.assert_called_once_with("2178439", None)
+        lead = {"conceptCode": "C25332", "primary": True, "terminology": "NCI_CONCEPT_CODE"}
+        qualifier = {"conceptCode": "C65107", "primary": False, "displayOrder": 2}
+        self.assertEqual(
+            result.get("derivations"),
+            [
+                derivation(qualifier, lead, qualifier),
+                derivation(lead, {"conceptCode": "C49508", "primary": False, "terminology": None}),
+            ],
+        )
+
+    def test_unresolved_lookup_discloses_omitted_and_null_sources_without_evs_lookup(self, _):
+        primary = sourced_primary("C25332", evsSource=None)
+        qualifier = {"conceptCode": "C65107", "primaryIndicator": "No"}
+        raw = primary_element(codes=[primary, qualifier])
+        rows = raw["ValueDomain"]["PermissibleValues"]
+        other = primary_element(codes=[primary, qualifier | {"evsSource": None}])
+        rows.extend(other["ValueDomain"]["PermissibleValues"])
+        with patch.object(self.context.cadsr, "get_data_element", return_value=raw):
+            response = self.lookup()
+        self.assertFalse(response.is_error, response.content)
+        result = response.structured_content
+        self.assertEqual(result["unresolvedReason"], "missing_source")
+        self.assertEqual(self.context.evs.calls, [("get_terminologies", None, (False, None))])
+        lead = {"conceptCode": "C25332", "primary": True, "terminology": None}
+        tail = {"conceptCode": "C65107", "primary": False}
+        self.assertEqual(
+            result.get("derivations"),
+            [derivation(lead, tail), derivation(lead, tail | {"terminology": None})],
+        )
+
+    def test_resolved_lookup_keeps_groups_that_differ_only_in_row_identity(self, _):
+        source = "NCI_CONCEPT_CODE"
+        raw = primary_element(codes=[sourced_primary("C25332", evsSource=source)])
+        rows = raw["ValueDomain"]["PermissibleValues"]
+        row = rows[0]
+        meaning = row["ValueMeaning"]
+        rows.extend(
+            [
+                row | {"publicId": "124"},
+                row | {"ValueMeaning": meaning | {"publicId": "457"}},
+                row | {"ValueMeaning": meaning | {"version": "1.0"}},
+                row,
+            ]
+        )
+        with patch.object(self.context.cadsr, "get_data_element", return_value=raw):
+            response = self.lookup()
+        self.assertFalse(response.is_error, response.content)
+        group = derivation({"conceptCode": "C25332", "primary": True, "terminology": source})
+        self.assertEqual(
+            response.structured_content.get("derivations"),
+            [
+                group,
+                group | {"permissibleValue": {"publicId": "124", "value": "To a large extent"}},
+                group | {"valueMeaning": {"publicId": "457", "version": "1"}},
+                group | {"valueMeaning": {"publicId": "456", "version": "1.0"}},
+            ],
         )
 
     def test_invalid_version_refuses_before_any_upstream_request(self, _):
@@ -131,6 +211,7 @@ class PrimaryAPIProtocolTest(ServerFixture):
                 {key: value for key, value in result.items() if key != "provenance"},
                 {
                     "conceptReference": reference,
+                    "derivations": [derivation(reference | {"primary": True})],
                     "unresolvedReason": reason,
                     "permissibleValue": {
                         "dataElement": {"publicId": "2178439", "version": "2"},
@@ -384,6 +465,7 @@ class PrimaryAPIProtocolTest(ServerFixture):
                 response = self.lookup()
             self.assertTrue(response.is_error)
             self.assertEqual(response.structured_content["error"]["code"], "upstream_unavailable")
+            self.assertEqual(set(response.structured_content), {"error"})
 
     def test_api_failures_never_fall_back_to_the_graph(self, _):
         with patch.object(
@@ -411,4 +493,5 @@ class PrimaryAPIProtocolTest(ServerFixture):
                 response = self.lookup(value=value)
             self.assertTrue(response.is_error)
             self.assertEqual(response.structured_content["error"]["code"], "not_found")
+            self.assertEqual(set(response.structured_content), {"error"})
         self.assertEqual(self.context.ssis.calls, [])
