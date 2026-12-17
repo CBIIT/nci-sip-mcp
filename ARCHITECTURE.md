@@ -278,6 +278,16 @@ fields without reading the body. `UpstreamRejectedError` carries the origin clas
 the withholding key, never the received target. The controlled exchange path still
 refuses 3xx as a policy denial before the server builds that HTTP error.
 
+`http_client._cadsr_redirect_details` reads all `Location` field values and passes only a
+singleton to `_redirect_target`. That helper strips SP and HTAB from the field edges and
+validates the URI reference before resolving it against the request URL with `urljoin`.
+`_http_origin` builds a `(scheme, host, port)` tuple for each URL, taking the parsed port when
+present and looking up the scheme's default otherwise. `_normalized_http_host` strictly
+percent-decodes registered host names and validates their ASCII syntax before folding case.
+For IPv6 literals it uses the compressed `IPv6Address` representation. `_redirect_target`
+compares the two tuples locally; `_cadsr_redirect_details` discards parsing errors rather than
+retaining their text.
+
 The sole Form-by-ID exception is `cadsr._form_absence`: after public-ID validation, only
 HTTP 200 with explicit `form: null` and `apiResponse.type: E` means `not_found`.
 `acceptance/fixtures/recorded/cadsr/form-unknown.json` supplies no other discriminator, so a
