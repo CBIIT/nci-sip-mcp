@@ -88,6 +88,7 @@
   "tests/test_cross_domain.py::test_non_ncit_references_are_successful_without_invented_concepts[compound]": "passed",
   "tests/test_cross_domain.py::test_oversized_closure_refuses_before_any_data_element_join[False]": "passed",
   "tests/test_cross_domain.py::test_oversized_closure_refuses_before_any_data_element_join[True]": "passed",
+  "tests/test_cross_domain.py::test_pv_derivations_keep_distinct_groups_with_the_same_primary": "passed",
   "tests/test_cross_domain.py::test_the_api_primary_is_not_the_graphs_main_qualifier": "passed",
   "tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too[False-data-elements-c17357]": "passed",
   "tests/test_cross_domain.py::test_the_data_elements_are_the_concept_s_and_with_expansion_its_descendants_too[True-data-elements-c17357-descendants]": "passed",

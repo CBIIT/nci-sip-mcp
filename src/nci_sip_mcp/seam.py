@@ -35,6 +35,7 @@ from .parameters import (
 from .permissions import require, require_operation
 from .release import ReleaseContext, resolve_evs_release, served_evs_release
 from .release_selection import implicit_selection, select
+from .results import PermissibleValue, PermissibleValueDerivation, ValueMeaning
 from .ssis import NCIT_GRAPH, STATUS_FIELDS, GraphIdentity, graph_roles, graph_statuses
 from .validation import (
     ITEM_VERSION_FORM,
@@ -441,29 +442,46 @@ def _value_options(
 
 
 def _meaning_primaries(
-    meaning: dict[str, Any],
+    meaning: ValueMeaning,
 ) -> dict[tuple[str, bool, str | None], dict[str, Any]]:
     return {
-        (concept["conceptCode"], "terminology" in concept, concept.get("terminology")): concept
+        (concept["conceptCode"], "terminology" in concept, concept.get("terminology")): dict(
+            concept
+        )
         for concept in meaning["concepts"]
         if concept["primary"]
     }
 
 
-def _primary_reference(rows: list[dict[str, Any]], value: str) -> dict[str, Any]:
-    meanings = [row["valueMeaning"] for row in rows if row["value"] == value]
-    if not meanings:
+def _exact_values(rows: list[PermissibleValue], value: str) -> list[PermissibleValue]:
+    matches = [row for row in rows if row["value"] == value]
+    if not matches:
         raise PlatformError(
             "not_found",
             "The data element has no such exact permissible value. Check its spelling or version.",
         )
-    return _one_primary([_meaning_primaries(meaning) for meaning in meanings])
+    return matches
 
 
-def _one_primary(
-    primaries: list[dict[tuple[str, bool, str | None], dict[str, Any]]],
-) -> dict[str, Any]:
-    references = {key: value for primary in primaries for key, value in primary.items()}
+def _derivations(rows: list[PermissibleValue]) -> list[PermissibleValueDerivation]:
+    groups: dict[str, PermissibleValueDerivation] = {}
+    for row in rows:
+        meaning = row["valueMeaning"]
+        group: PermissibleValueDerivation = {
+            "permissibleValue": {"publicId": row["publicId"], "value": row["value"]},
+            "valueMeaning": {"publicId": meaning["publicId"], "version": meaning["version"]},
+            "concepts": meaning["concepts"],
+        }
+        # Canonicalize mapping keys for equality only; neither list is sorted.
+        groups.setdefault(json.dumps(group, sort_keys=True), group)
+    return list(groups.values())
+
+
+def _one_primary(rows: list[PermissibleValue]) -> dict[str, Any]:
+    primaries = [_meaning_primaries(row["valueMeaning"]) for row in rows]
+    references = primaries[0].copy()
+    for primary in primaries[1:]:
+        references.update(primary)
     if {len(primary) for primary in primaries} != {1} or len(references) != 1:
         raise PlatformError(
             "upstream_unavailable",
@@ -539,6 +557,9 @@ def get_concept_for_permissible_value(
     provenance. Reasons in precedence order: compound_code, missing_source, non_ncit_source.
     Codes and sources remain unchanged, including code::value and explicit null sources.
     Unresolved references make no NCIt concept request, but may perform release discovery.
+    Both results include caDSR derivations grouped by permissible value and value meaning.
+    Identical groups collapse; different ordered concept lists stay separate. Derivations
+    do not resolve qualifiers or change the primary-only EVS concept.
 
     not_found when the selected version has no such value; upstream_unavailable when primary
     evidence is missing, invalid or conflicting; identical code/source presence/value collapse.
@@ -555,8 +576,10 @@ def get_concept_for_permissible_value(
         data = cadsr_content.get_data_element(
             context, publicId=element, version=version, include=["permissibleValues"]
         )
-        reference = _primary_reference(data["permissibleValues"], value)
+        rows = _exact_values(data["permissibleValues"], value)
+        reference = _one_primary(rows)
         require("get_concept")
+        derivations = _derivations(rows)
         identity = {
             "dataElement": {"publicId": element, "version": data["version"]},
             "value": value,
@@ -568,6 +591,7 @@ def get_concept_for_permissible_value(
                 "conceptReference": reference,
                 "unresolvedReason": reason,
                 "permissibleValue": identity,
+                "derivations": derivations,
                 "provenance": data["provenance"],
             }
         code = reference["conceptCode"]
@@ -588,6 +612,7 @@ def get_concept_for_permissible_value(
             },
         }
         result["permissibleValue"] = identity
+        result["derivations"] = derivations
     _mixed_cache()
     return result
 

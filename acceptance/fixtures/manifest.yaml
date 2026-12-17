@@ -64,6 +64,9 @@ scenarios:
     Crafted from issue #367's live observation of CDE 2178439: To a large extent has
     API primary C25332 while the graph calls qualifier C49508 main. Other metadata and
     EVS names and NCI_CONCEPT_CODE source labels are synthetic; this is not a recording.
+  cadsr/pv-derivations: >-
+    Crafted from primary-inversion to keep one primary with different ordered qualifiers
+    under the same value and meaning identities, including an identical repeated group.
   cadsr/concept-sources: >-
     Contract-crafted from issue #368's live source/code observations (LOINC, UMLS and
     compound NCIt); all surrounding metadata, UMLS public id and stored compound value
@@ -2073,4 +2076,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:94e254bc66dee61e72080e2e7fdc451f4958ff53178fff61bf9b710dee48fea9
+crafted: sha256:dc4933fa8641f3d5f80ba1dad9013143e1d7909cdafc14b2dd903575b3299b4a

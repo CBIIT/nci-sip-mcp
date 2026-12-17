@@ -14,6 +14,9 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- #1023 (`get_concept_for_permissible_value-4`): require caDSR derivation groups on both
+  successful result shapes without resolving qualifiers. [Owner decision 7779984179](https://github.com/CBIIT/nci-sip-mcp/issues/1023#issuecomment-7779984179).
+  The new crafted scenario is expected to pass; existing outcomes stay unchanged.
 - #294 (search_concepts-9/-10/-11, X-7, X-17, X-24, P-11): scalar property/propertyValue
   and NCIt subset selectors extend lexical/typeahead search, with query optional only for a
   complete property pair. Every property call checks the pinned EVS catalogue without caching

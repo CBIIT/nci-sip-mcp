@@ -387,16 +387,29 @@ class PermissibleValueIdentity(TypedDict):
     value: str
 
 
+class DerivationValueIdentity(TypedDict):
+    publicId: str
+    value: str
+
+
+class PermissibleValueDerivation(TypedDict):
+    permissibleValue: DerivationValueIdentity
+    valueMeaning: CodeMapIdentity
+    concepts: list[ValueMeaningConcept]
+
+
 class PermissibleValueConcept(Concept):
     """Pinned EVS concept; upstream.cadsr retains the producing API item's provenance."""
 
     permissibleValue: PermissibleValueIdentity
+    derivations: list[PermissibleValueDerivation]
 
 
 class UnresolvedPermissibleValueConcept(TypedDict):
     conceptReference: APIConcept
     unresolvedReason: UnresolvedConceptReason
     permissibleValue: PermissibleValueIdentity
+    derivations: list[PermissibleValueDerivation]
     provenance: Provenance
 
 

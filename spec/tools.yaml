@@ -439,7 +439,7 @@ get_concept_for_permissible_value:
   group: cross-domain
   inputs: "(permissibleValueId | { dataElementId, value }, release?, version?)"
   patterns: {release: *release, version: *registry_version, dataElementId: *registry_id, permissibleValueId: *registry_id}
-  returns: "concept with permissibleValue { dataElement { publicId, version }, value }, or unresolved_pv_concept"
+  returns: "concept with permissibleValue { dataElement { publicId, version }, value } and derivations[pv_derivation], or unresolved_pv_concept"
   items: ["."]
   summary: >-
     The concept a permissible value stands for, named by its data element and value, as the
@@ -452,6 +452,9 @@ get_concept_for_permissible_value:
     provenance; compound_code, missing_source and non_ncit_source apply in that precedence.
     Unresolved results make no NCIt concept request but may perform release discovery;
     release selection and both child permissions remain unchanged.
+    Both successful results include caDSR derivations from the exact-value rows, preserving
+    distinct groups and source order. The EVS concept still represents only the primary;
+    qualifiers are not resolved.
     Only primaryIndicator Yes identifies the value meaning's primary concept;
     missing, invalid or conflicting evidence is upstream_unavailable, identical primary
     assertions of the same code and source presence/value may collapse. Neither array order,

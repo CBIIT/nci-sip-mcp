@@ -1229,6 +1229,25 @@ def cadsr_primary_inversion(recorded: Recorded) -> Documents:
     return documents
 
 
+def cadsr_pv_derivations(recorded: Recorded) -> Documents:
+    """Craft exact-value rows with one primary but distinct ordered qualifiers."""
+    scenario = "cadsr/pv-derivations"
+    requirement = "get_concept_for_permissible_value-4: same primary, distinct qualifier groups"
+    template = cadsr_primary_inversion(recorded)["scenarios/cadsr/primary-inversion/element.json"]
+    raw = template["response"]["body"]["DataElement"]
+    rows = raw["ValueDomain"]["PermissibleValues"]
+    first = rows[0]
+    meaning = first["ValueMeaning"]
+    _, primary, qualifier = meaning["Concepts"]
+    second = first | {"ValueMeaning": meaning | {"Concepts": [primary, qualifier]}}
+    rows.extend([second, first])
+    return {
+        f"scenarios/{scenario}/element.json": crafted(
+            requirement, template["request"], response=template["response"]
+        )
+    } | recording(scenario, requirement, concept("C25332", "Crafted C25332"))
+
+
 def cadsr_concept_sources(recorded: Recorded) -> Documents:
     """Contract-crafted #368 observations; all surrounding metadata is synthetic."""
     template = cadsr_primary_inversion(recorded)["scenarios/cadsr/primary-inversion/element.json"]
@@ -1671,6 +1690,7 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     cadsr_match_timeout,
     cadsr_numeric_versions,
     cadsr_primary_inversion,
+    cadsr_pv_derivations,
     cadsr_concept_sources,
     cadsr_html_for_json,
     cadsr_match_without_a_concept,
