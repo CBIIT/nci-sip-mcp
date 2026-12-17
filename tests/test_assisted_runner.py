@@ -113,11 +113,11 @@ class AssistedRunnerTest(unittest.TestCase):
                 CancelledError=asyncio.CancelledError,
             ) as runner_asyncio:
                 runner_asyncio.timeout.side_effect = lambda _offer: asyncio.timeout(0)
-                run = asyncio.create_task(execute(client, case, "deterministic", 0))
+                run = asyncio.create_task(execute(client, case, "deterministic", 0.001))
                 try:
                     done, _ = await asyncio.wait({run}, timeout=5)
                     self.assertEqual(
-                        [offer.args for offer in runner_asyncio.timeout.call_args_list], [(0,)]
+                        [offer.args for offer in runner_asyncio.timeout.call_args_list], [(0.001,)]
                     )
                     self.assertIn(run, done, "The deadline did not finish the held call")
                     return run.result(), client.call_tool.await_count
