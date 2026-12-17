@@ -968,12 +968,8 @@ no environments. Never put a credential in command arguments or shell history.
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
-[AGENTS.md](AGENTS.md#how-work-is-done) defines the product and engineering owner-decision rule
-and the one-PR-per-issue flow: issue plan, local gates, exact-head CI and five-area review, then
-clearance. The Coordinator session and the Project Advisor record their consensus on the PR for
-that head; the owner decides if they disagree.
-A subsequent push needs fresh exact-head clearance after checks and review. The merge window
-keeps only the next unblocked PR updating to current `main` before landing.
+Follow [AGENTS.md](AGENTS.md#how-work-is-done) for owner decisions, pre-PR Verify and review,
+post-PR pushes, and the gates and exact-head clearance required to merge.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
 body. The title must be a
