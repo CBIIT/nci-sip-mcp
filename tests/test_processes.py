@@ -181,29 +181,61 @@ class WaitUntilTest(unittest.TestCase):
 
 
 class ExitOnSigtermTest(unittest.TestCase):
-    # A parent can signal as soon as it reads ready, before the child's print returns.
-    # Publish that marker only after entering the region that catches the interruption.
     def test_sigterm_raises_keyboard_interrupt(self):
         with TemporaryDirectory() as directory:
             marker = Path(directory) / "cleaned"
-            script = (
-                "import sys,threading; from pathlib import Path; "
-                "from scripts.processes import exit_on_sigterm; exit_on_sigterm()\n"
-                "try:\n    print('ready',flush=True)\n    threading.Event().wait(90)\n"
-                "except KeyboardInterrupt:\n    Path(sys.argv[1]).write_text('cleaned')\n"
-            )
+            script = """
+import os
+import signal
+import sys
+from pathlib import Path
+
+from scripts.processes import exit_on_sigterm
+
+exit_on_sigterm()
+term = {signal.SIGTERM}
+signal.pthread_sigmask(signal.SIG_BLOCK, term)
+try:
+    print('ready', flush=True)
+    assert os.read(0, 1) == b'p'
+    assert signal.SIGTERM in signal.sigpending()
+    print('pending', flush=True)
+    assert os.read(0, 1) == b'r'
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, term)
+    raise AssertionError('pending SIGTERM did not interrupt')
+except KeyboardInterrupt:
+    print('interrupted', flush=True)
+    Path(sys.argv[1]).write_text('cleaned')
+"""
             child = subprocess.Popen(  # noqa: S603 - fixed test child
                 [sys.executable, "-c", script, str(marker)],
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 cwd=Path(__file__).parents[1],
             )
             try:
                 self.assertEqual(read_output(child), b"ready\n")
                 child.send_signal(signal.SIGTERM)
-                self.assertEqual(child.wait(timeout=10), 0)
+                child.stdin.write(b"p")
+                child.stdin.flush()
+                self.assertEqual(read_output(child), b"pending\n")
+                try:
+                    # Preserve wait-before-release ordering without closing the gate on EOF.
+                    with os.fdopen(os.dup(child.stdin.fileno()), "wb"):
+                        output, error = child.communicate(timeout=10)
+                except subprocess.TimeoutExpired as timeout:
+                    timeout.add_note(
+                        f"Before fallback reap after pending TERM: stdout={timeout.output!r}; "
+                        f"stderr={timeout.stderr!r}; cleaned file exists={marker.exists()}"
+                    )
+                    raise
+                self.assertEqual((output, child.returncode, error), (b"interrupted\n", 0, b""))
             finally:
                 reap(child)
+                child.stdin.close()
                 child.stdout.close()
+                child.stderr.close()
             self.assertEqual(marker.read_text(), "cleaned")
 
     def test_a_second_sigterm_during_cleanup_does_not_interrupt_unwinding(self):
