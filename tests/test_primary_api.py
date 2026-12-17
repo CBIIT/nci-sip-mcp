@@ -97,6 +97,34 @@ class PrimaryAPIProtocolTest(ServerFixture):
             [derivation(lead, tail), derivation(lead, tail | {"terminology": None})],
         )
 
+    def test_resolved_lookup_keeps_groups_that_differ_only_in_row_identity(self, _):
+        source = "NCI_CONCEPT_CODE"
+        raw = primary_element(codes=[sourced_primary("C25332", evsSource=source)])
+        rows = raw["ValueDomain"]["PermissibleValues"]
+        row = rows[0]
+        meaning = row["ValueMeaning"]
+        rows.extend(
+            [
+                row | {"publicId": "124"},
+                row | {"ValueMeaning": meaning | {"publicId": "457"}},
+                row | {"ValueMeaning": meaning | {"version": "1.0"}},
+                row,
+            ]
+        )
+        with patch.object(self.context.cadsr, "get_data_element", return_value=raw):
+            response = self.lookup()
+        self.assertFalse(response.is_error, response.content)
+        group = derivation({"conceptCode": "C25332", "primary": True, "terminology": source})
+        self.assertEqual(
+            response.structured_content.get("derivations"),
+            [
+                group,
+                group | {"permissibleValue": {"publicId": "124", "value": "To a large extent"}},
+                group | {"valueMeaning": {"publicId": "457", "version": "1"}},
+                group | {"valueMeaning": {"publicId": "456", "version": "1.0"}},
+            ],
+        )
+
     def test_invalid_version_refuses_before_any_upstream_request(self, _):
         terminologies = self.context.evs.get_terminologies()
         self.context.evs = EVSClient(self.settings.evs_base_url, user_agent=product_user_agent())
