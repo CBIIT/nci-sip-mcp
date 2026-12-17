@@ -28,7 +28,7 @@ MapsetSource: [mapset version, ""]
 MapsetStoredValue: [value field provenance source, ""]
 Neighborhood: [nodes truncation edges, provenance paths nextCursor]
 PermissibleValueConcept:
-  - code terminology name active provenance permissibleValue
+  - code terminology name active provenance permissibleValue derivations
   - status leaf synonyms definitions properties semanticType
 PermissibleValueIdentity: [dataElement value, ""]
 RegistryItemIdentity: [publicId version longName, ""]
