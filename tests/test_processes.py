@@ -221,9 +221,8 @@ except KeyboardInterrupt:
                 child.stdin.flush()
                 self.assertEqual(read_output(child), b"pending\n")
                 try:
-                    # Preserve wait-before-release ordering without closing the gate on EOF.
-                    with os.fdopen(os.dup(child.stdin.fileno()), "wb"):
-                        output, error = child.communicate(timeout=10)
+                    # Open the gate before waiting for the handler and cleanup.
+                    output, error = child.communicate(input=b"r", timeout=10)
                 except subprocess.TimeoutExpired as timeout:
                     timeout.add_note(
                         f"Before fallback reap after pending TERM: stdout={timeout.output!r}; "
