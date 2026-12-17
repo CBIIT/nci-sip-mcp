@@ -298,6 +298,8 @@ match_data_elements:
     no replacement is available. These calls continue while caDSR serves the
     operation. Withdrawal is reported as upstream_unavailable.
 
+    Use these results as candidates for curator review, not as approved mappings.
+
     The server passes workflowStatus and registrationStatus (a free string, for example Standard,
     Superceded or Superseded) unchanged as CDE Match headers and does not compare returned
     statuses with those filters.
@@ -327,6 +329,9 @@ match_value_meanings:
   lists: {values: 10}
   computed: true
   summary: >-
+    Use these results as candidates for curator review, not as approved mappings.
+
+
     Value meanings and concepts matched to values, each naming its exact input `value`
     and matching rule, with its crosswalk and
     with the matched item's definition where vmMatch gives one; strictness is vmMatch's matchType, terminologyScope its evsTerminologyCodes. At most 10
@@ -503,6 +508,9 @@ ground_value:
   returns: "{ concept, dataElements[data_element_use], permissibleValues[value_use], storedValues[stored_value]?, provenance, truncation }"
   items: ["concept", "dataElements[]", "permissibleValues[]", "storedValues[]"]
   summary: >-
+    Use these results as candidates for curator review, not as approved mappings.
+
+
     For a concept: the data elements that use it, the permissible values that stand for it,
     and, with commons, the stored values a commons uses for it, each asked by the concept, under
     a graph provenance envelope naming the actual graph states and registry.
@@ -570,6 +578,8 @@ harmonize_data_dictionary:
     caDSR has deprecated the CDE Match operation used for data-element matching;
     no replacement is available. These calls continue while caDSR serves the
     operation. Withdrawal is reported as upstream_unavailable.
+
+    Use these results as candidates for curator review, not as approved mappings.
 
     A data dictionary's columns matched to data elements, one match call per column (its name
     as the entity, its description as entityUserTip), and each column's sample values aligned to
