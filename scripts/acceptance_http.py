@@ -32,6 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ACCEPTANCE = ROOT / "acceptance"
 FIXTURES = ACCEPTANCE / "fixtures"
 REPORT = ACCEPTANCE / "http-fixture.json"
+# Keep a short interval for Python to dispatch a pending TERM while the suite is idle.
+# This is not a suite deadline; remeasure cancellation latency before changing the interval.
+SUITE_WAIT_SLICE_SECONDS = 0.1
 # The remote contract deliberately cannot remove the operator's prepared index.
 UNPREPARED = {
     f"tests/test_evs.py::{function}[{argument}]"
@@ -159,7 +162,12 @@ def run_suite(
         cwd=ACCEPTANCE,
     )
     try:
-        status = suite.wait()
+        while True:
+            try:
+                status = suite.wait(timeout=SUITE_WAIT_SLICE_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                continue
     finally:
         stop(suite)
     return _judge(status, output)
