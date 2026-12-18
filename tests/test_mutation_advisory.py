@@ -2,6 +2,7 @@
 
 # ruff: noqa: E501 - exact workflow commands and event expressions are contracts.
 
+import errno
 import json
 import os
 import subprocess
@@ -12,8 +13,9 @@ from contextlib import chdir, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
+from scripts.processes import wait_until
 from scripts.validation.mutation_advisory import (
     Workspace,
     changed_owners,
@@ -237,6 +239,100 @@ class AdvisoryCollectionTest(unittest.TestCase):
         self.evidence.mkdir()
         self.patterns = ["demo.x_value__mutmut_*"]
 
+    def test_terminal_stock_group_does_not_hide_timeout_or_survivors(self):
+        # A capped run still owes the caller its confirmed results and a reaped leader.
+        survivor = "demo.x_value__mutmut_1"
+        unchecked = "demo.x_value__mutmut_2"
+        raw = json.dumps(
+            {"exit_code_by_key": {survivor: 0, unchecked: None}, "source_span_by_key": {}}
+        )
+        (self.work.mirror / "src/demo.py.meta").write_text(raw)
+        stock = self.work.project / "mutmut"
+        stock.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = run ]; then\n'
+            "    IFS= read -r release < stock-release\n"
+            "    printf 'stock child exited\\n'\n"
+            "else\n"
+            f"    printf '%s\\n' '{survivor}: survived' '{unchecked}: not checked'\n"
+            "fi\n"
+        )
+        stock.chmod(0o700)
+        os.mkfifo(self.work.project / "stock-release")
+        modes = ("injected", "native") if sys.platform == "darwin" else ("injected",)
+        for mode in modes:
+            with self.subTest(mode=mode):
+                evidence = self.evidence / mode
+                evidence.mkdir()
+                report, pid = self.collect_with_terminal_stock_group(
+                    evidence, inject=mode == "injected"
+                )
+                self.assertEqual(report["status"], "INCOMPLETE")
+                self.assertEqual(report["timeouts"], {"run": 0})
+                self.assertEqual(report["survivors"], [survivor])
+                self.assertEqual(report["unchecked_keys"], [unchecked])
+                self.assertEqual((evidence / "run.log").read_text(), "stock child exited\n")
+                self.assertEqual((evidence / "raw/src/demo.py.meta").read_text(), raw)
+                with self.assertRaises(ChildProcessError):
+                    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+
+    def collect_with_terminal_stock_group(self, evidence, *, inject):
+        real_killpg = os.killpg
+        release = os.open(self.work.project / "stock-release", os.O_RDWR | os.O_NONBLOCK)
+        leaders = []
+
+        def signal_group(group, signum):
+            first = not leaders
+            if first:
+                leaders.append(group)
+                os.write(release, b"exit\n")
+                self.assertTrue(
+                    wait_until(
+                        lambda: (
+                            os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                            is not None
+                        ),
+                        5,
+                        interval=0.01,
+                    ),
+                    "owned child did not reach terminal state",
+                )
+            states = self.stock_group_states(group)
+            # Independently census the group; an empty group must take the real ESRCH path.
+            terminal = bool(states) and all(state.startswith("Z") for state in states)
+            if first:
+                self.assertTrue(terminal, (group, states))
+            if inject and terminal:
+                raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+            return real_killpg(group, signum)
+
+        try:
+            with (
+                patch.object(sys, "executable", str(self.work.project / "python")),
+                patch.object(os, "killpg", side_effect=signal_group),
+            ):
+                report = collect(
+                    self.work, evidence, self.patterns, sources=["src/demo.py"], run_seconds=0
+                )
+        finally:
+            os.close(release)
+        return report, leaders[0]
+
+    @staticmethod
+    def stock_group_states(group):
+        result = subprocess.run(
+            ["/bin/ps", "-ax", "-o", "pgid=,state="],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return [
+            state
+            for pgid, state in map(str.split, result.stdout.splitlines())
+            if int(pgid) == group
+        ]
+
     def test_no_tests_does_not_hide_a_pytest_internal_error(self):
         error_key = "demo.x_value__mutmut_1"
         no_tests_key = "demo.x_value__mutmut_2"
@@ -261,6 +357,8 @@ class AdvisoryCollectionTest(unittest.TestCase):
                 "pytest_internal_errors": [error_key],
                 "timeouts": {},
                 "stock_counts": {"killed": 1, "no tests": 1},
+                "survivors": [],
+                "unchecked_keys": [no_tests_key],
                 "zero_key_patterns": [],
             },
         )
@@ -291,14 +389,13 @@ class AdvisoryCollectionTest(unittest.TestCase):
                     *_args,
                     result_line=result_line,
                     phase=phase,
-                    seconds=seconds,
                     **_kwargs,
                 ):
                     log.write_text(
                         partial + result_line if command == "results" else "Ran some tests\n"
                     )
                     if command == phase:
-                        raise subprocess.TimeoutExpired(["mutmut", command], seconds)
+                        return None
                     return 0
 
                 with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
@@ -313,6 +410,8 @@ class AdvisoryCollectionTest(unittest.TestCase):
                         "stock_counts": {"survived": 1, "killed": 1}
                         if phase == "run"
                         else {"survived": 1},
+                        "survivors": ["demo.x_value__mutmut_1"],
+                        "unchecked_keys": [] if phase == "run" else ["demo.x_value__mutmut_2"],
                     },
                 )
                 self.assertEqual((evidence / "results.txt").read_text(), partial + result_line)
@@ -324,7 +423,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
 
         def stock(_mutmut, _project, _env, log, command, *_args, **_kwargs):
             if command == "run":
-                raise subprocess.TimeoutExpired(["mutmut", "run"], 1)
+                return None
             log.write_text("")
             return 1
 
@@ -512,29 +611,21 @@ class AdvisoryCommandTest(unittest.TestCase):
 
     def assert_stock_timeouts(self, base, head, event, domain, seconds):
         evidence = self.root / "reports" / event / domain
-        real_popen = subprocess.Popen
-        stock_process = MagicMock()
-        stock_process.__enter__.return_value = stock_process
 
-        def wait(*, timeout):
-            raise subprocess.TimeoutExpired("mutmut", timeout)
+        def capped(_mutmut, _project, _env, log, *_args, timeout) -> None:
+            log.write_text(f"{timeout}\n")
 
-        def start(command, **kwargs):
-            if Path(command[0]).name == "mutmut":
-                return stock_process
-            return real_popen(command, **kwargs)
-
-        stock_process.wait.side_effect = wait
         with (
             patch.dict(os.environ, GITHUB_EVENT_NAME=event),
-            patch("scripts.validation.mutation_advisory.subprocess.Popen", side_effect=start),
-            patch("scripts.validation.mutation_advisory.stop"),
+            patch("scripts.validation.mutation_advisory.run_stock", side_effect=capped),
         ):
             exit_code, _, _ = self.invoke_with_fixture(base, head, evidence, domain=domain)
         self.assertEqual(exit_code, 0)
         report = json.loads((evidence / "summary.json").read_text())
         self.assertEqual(report["timeouts"], {"run": seconds, "results": 30})
         self.assertEqual(report["stock_run_limit_seconds"], seconds)
+        self.assertEqual((evidence / "run.log").read_text(), f"{seconds}\n")
+        self.assertEqual((evidence / "results.txt").read_text(), "30\n")
 
     def test_documentation_change_reports_no_scope_without_running_mutmut(self):
         base = self.commit()
@@ -690,6 +781,197 @@ class AdvisoryCommandTest(unittest.TestCase):
                         f"{module}.x_other__mutmut_1: not checked",
                     },
                 )
+
+    def test_test_only_diff_checks_functions_executed_by_changed_tests_in_each_domain(self):
+        cases = (
+            ("unit", "", "tests", "core_demo"),
+            ("selftest", "acceptance/", "selftests", "acceptance_demo"),
+        )
+        self.add_changed_test_fixtures(cases, "assert not value()")
+        base = self.commit()
+        self.add_changed_test_fixtures(cases, "assert value() is False")
+        head = self.commit()
+        for domain, _, suite, module in cases:
+            with self.subTest(domain=domain):
+                evidence = self.root / domain
+                result = self.advisory(domain, base, head, evidence)
+                self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual(report["targets"], {f"src/{module}.py": ["value"]})
+                self.assertEqual(report["tests"], [f"{suite}/test_demo.py::test_value"])
+                self.assertEqual(report["status"], "COMPLETE", report)
+                self.assertEqual(report["stock_counts"], {"killed": 1})
+
+    def test_failing_changed_test_has_no_mutant_verdict(self):
+        cases = (("unit", "", "tests", "core_demo"),)
+        self.add_changed_test_fixtures(cases, "assert value() is False")
+        base = self.commit()
+        self.add_changed_test_fixtures(cases, "assert value() is True")
+        head = self.commit()
+        evidence = self.root / "advisory"
+
+        result = self.advisory("unit", base, head, evidence)
+
+        self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "BASELINE_FAILED")
+        self.assertEqual(report["tests"], ["tests/test_demo.py::test_value"])
+        self.assertEqual(report["targets"], {})
+        self.assertFalse((evidence / "results.txt").exists())
+
+    def add_changed_test_fixtures(self, cases, assertion):
+        for _, package, suite, module in cases:
+            self.write(
+                f"{package}src/{module}.py",
+                "def value():\n    return False\n\ndef other():\n    return True\n",
+            )
+            self.write(
+                f"{package}{suite}/test_demo.py",
+                f"from {module} import other, value\n\n"
+                f"def test_value():\n    {assertion}\n\n"
+                "def test_other():\n    assert other() is True\n",
+            )
+
+    def test_import_only_and_removed_tests_do_not_widen_scope(self):
+        # A default may execute on an inline body line without calling that body.
+        # Keep import-only defaults out of the selected file: stock trampolines can change them.
+        self.write(
+            "src/imported_only.py",
+            "def unused(): return True\n\n"
+            "def unused_multiline(\n"
+            "    value=int('0')): raise AssertionError('body ran')\n",
+        )
+        self.write(
+            "src/demo.py",
+            "def used_multiline(\n    value: bool,\n) -> bool:\n    return not value\n",
+        )
+        self.write("tests/test_removed.py", "def test_removed():\n    assert True\n")
+        base = self.commit()
+        (self.root / "tests/test_removed.py").unlink()
+        rows = []
+        for case, call, targets in (
+            ("import-only", "", {}),
+            (
+                "called-body",
+                "    assert used_multiline(False) is True\n",
+                {"src/demo.py": ["used_multiline"]},
+            ),
+        ):
+            self.write(
+                "tests/test_demo.py",
+                "from demo import used_multiline\n"
+                "from imported_only import unused, unused_multiline\n\n"
+                "def test_import():\n"
+                "    assert unused.__name__ == 'unused'\n"
+                "    assert unused_multiline.__defaults__ == (0,)\n" + call,
+            )
+            rows.append((case, self.commit(), targets))
+
+        for case, head, targets in rows:
+            with self.subTest(case=case):
+                evidence = self.root / case
+                result = self.advisory("unit", base, head, evidence)
+                self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual(report["targets"], targets)
+                self.assertEqual(report["tests"], ["tests/test_demo.py::test_import"])
+                self.assertEqual(set(report["omissions"]), {"tests/test_removed.py"})
+                self.assertEqual(report["status"], "INCOMPLETE")
+                self.assertEqual((evidence / "results.txt").exists(), bool(targets))
+
+    def test_changed_test_coverage_timeout_keeps_no_mutant_verdict(self):
+        cases = (("unit", "", "tests", "core_demo"),)
+        self.add_changed_test_fixtures(cases, "assert not value()")
+        base = self.commit()
+        self.add_changed_test_fixtures(cases, "assert value() is False")
+        head = self.commit()
+        evidence = self.root / "advisory"
+        with patch("scripts.validation.mutation_advisory.program", return_value=None):
+            exit_code, _, _ = self.invoke_with_fixture(base, head, evidence)
+
+        self.assertEqual(exit_code, 0)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertIs(report["incomplete"], True)
+        self.assertEqual(report["timeouts"], {"test_coverage": 600})
+        self.assertEqual(report["tests"], ["tests/test_demo.py::test_value"])
+        self.assertEqual(report["targets"], {})
+        self.assertNotIn("survivors", report)
+        self.assertFalse((evidence / "results.txt").exists())
+
+    def test_test_only_coverage_time_reduces_the_stock_timeout(self):
+        cases = (("selftest", "acceptance/", "selftests", "acceptance_demo"),)
+        self.add_changed_test_fixtures(cases, "assert not value()")
+        base = self.commit()
+        self.add_changed_test_fixtures(cases, "assert value() is False")
+        head = self.commit()
+        targets = {"src/acceptance_demo.py": ["value"]}
+
+        def stock(_mutmut, _project, _env, log, command, *_args, timeout):
+            if command == "run":
+                log.write_text(f"{timeout}\n")
+                return None
+            log.write_text("")
+            return 0
+
+        for label, event, elapsed, charged, remaining in (
+            ("ordinary", "pull_request", 263.25, 264, 1836),
+            ("extended", "workflow_dispatch", 263.25, 264, 5136),
+            ("exhausted", "pull_request", 2100, 2100, 0),
+        ):
+            with (
+                self.subTest(case=label),
+                patch.dict(os.environ, GITHUB_EVENT_NAME=event),
+                patch("scripts.validation.mutation_advisory.program", return_value=0),
+                patch(
+                    "scripts.validation.mutation_advisory.covered_functions", return_value=targets
+                ),
+                patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock),
+                patch(
+                    "scripts.validation.mutation_advisory.monotonic",
+                    side_effect=(1000, 1000 + elapsed),
+                ),
+            ):
+                evidence = self.root / label
+                exit_code, _, _ = self.invoke_with_fixture(base, head, evidence, domain="selftest")
+                self.assertEqual(exit_code, 0)
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual(report["status"], "INCOMPLETE")
+                self.assertEqual(report["targets"], targets)
+                self.assertEqual(report["test_coverage_elapsed_seconds"], charged)
+                self.assertEqual(report["stock_run_limit_seconds"], remaining)
+                if remaining:
+                    self.assertEqual(report["timeouts"], {"run": remaining})
+                    self.assertEqual((evidence / "run.log").read_text(), f"{remaining}\n")
+                else:
+                    self.assertEqual(report["reason"], "coverage used the run budget")
+                    self.assertFalse((evidence / "results.txt").exists())
+
+    def test_scoped_run_reports_the_exact_deselected_parameter_case(self):
+        suite = "selftests/test_native_controlled.py"
+        name = "test_native_serial_node_shares_controller_release_and_budget"
+        template = (
+            "import pytest\nfrom demo import value\n\n"
+            "@pytest.mark.parametrize('worker', [None, 7])\n"
+            f"def {name}(worker):\n"
+            "    assert {assertion}\n"
+        )
+        self.write("acceptance/src/demo.py", "def value():\n    return False\n")
+        self.write(f"acceptance/{suite}", template.format(assertion="not value()"))
+        base = self.commit()
+        self.write(f"acceptance/{suite}", template.format(assertion="value() is False"))
+        head = self.commit()
+        evidence = self.root / "advisory"
+
+        result = self.advisory("selftest", base, head, evidence)
+
+        self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+        report = json.loads((evidence / "summary.json").read_text())
+        node = f"{suite}::{name}[None]"
+        self.assertEqual(report["omissions"], {node: expected_deselections()[node]})
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertIs(report["incomplete"], True)
+        self.assertEqual(report["stock_counts"], {"killed": 1})
 
     def test_unit_advisory_deselects_only_the_typing_ratchet_and_reports_collection(self):
         # A replay can prepend the snapshot's validation directory before PYTHONPATH.

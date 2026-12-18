@@ -54,15 +54,31 @@ class ExportListingTest(unittest.TestCase):
             },
         )
 
-    def test_reordered_and_padded_columns_keep_the_distribution_date(self):
-        for listing in (
-            '<pre>116M  2026-07-01   22:19  <a href="releasedCDEsXML-OD.zip">x</a>\n</pre>',
+    def test_layout_and_row_boundaries_keep_the_distribution_date(self):
+        anchor = '<a href="releasedCDEsXML-OD.zip">file</a> 2026-07-01 22:19'
+        for layout, listing in (
             (
-                "<table><tr>\n<td>2026-07-01 22:19</td><td>116M</td>\n"
-                '<td><a href="releasedCDEsXML-OD.zip">x</a></td></tr></table>'
+                "reordered-pre",
+                '<pre>116M  2026-07-01   22:19  <a href="releasedCDEsXML-OD.zip">x</a>\n</pre>',
+            ),
+            (
+                "padded-table",
+                (
+                    "<table><tr>\n<td>2026-07-01 22:19</td><td>116M</td>\n"
+                    '<td><a href="releasedCDEsXML-OD.zip">x</a></td></tr></table>'
+                ),
+            ),
+            (
+                "heading-before-table",
+                "1999-01-01 01:01<table><tr><td>" + anchor + "</td></tr></table>",
+            ),
+            ("unterminated-pre", "<pre>" + anchor + "</pre>"),
+            (
+                "heading-after-table",
+                "<table><tr>heading</tr></table>\n1999-01-01 01:01\n<pre>" + anchor + "</pre>",
             ),
         ):
-            with self.subTest(listing=listing):
+            with self.subTest(layout=layout):
                 self.assertEqual(export_state(listing).generated_at, "2026-07-01T22:19")
 
     def test_missing_duplicate_or_invalid_distribution_metadata_fails_closed(self):
@@ -75,10 +91,14 @@ class ExportListingTest(unittest.TestCase):
             LISTING.replace("22:19", "22:19+04:00"),
             LISTING.replace("116M", "2026-07-02 02:19"),
             LISTING.replace("download", '<a href="releasedCDEsXML-OD.zip">again</a>'),
+            LISTING.replace('href="released', 'href="old-released'),
+            LISTING.replace("2026-07-01", "x2026-07-01"),
+            LISTING.replace("2026-07-01 22:19", "2026-07-0122:19"),
         ):
-            with self.subTest(listing=listing), self.assertRaises(RegistryMetadataError) as raised:
-                export_state(listing)
-            self.assertEqual(raised.exception.details, {"surface": "cadsr"})
+            with self.subTest(listing=listing):
+                with self.assertRaises(RegistryMetadataError) as raised:
+                    export_state(listing)
+                self.assertEqual(raised.exception.details, {"surface": "cadsr"})
 
 
 class CaDSRClientTest(ServerTestCase):
@@ -412,27 +432,6 @@ class ClientBoundaryTest(ServerTestCase):
             client.export_http.get_text("/CDE/XML/")
         self.assertEqual(text.exception.details, {"surface": "cadsr", "attempts": 1})
         self.assertIn("not UTF-8", str(text.exception))
-
-
-class ListingBoundaryTest(unittest.TestCase):
-    def test_lookalike_distribution_and_joined_dates_are_not_metadata(self):
-        for listing in (
-            LISTING.replace('href="released', 'href="old-released'),
-            LISTING.replace("2026-07-01", "x2026-07-01"),
-            LISTING.replace("2026-07-01 22:19", "2026-07-0122:19"),
-        ):
-            with self.subTest(listing=listing), self.assertRaises(RegistryMetadataError):
-                export_state(listing)
-
-    def test_row_boundaries_exclude_heading_dates_and_keep_unterminated_rows(self):
-        anchor = '<a href="releasedCDEsXML-OD.zip">file</a> 2026-07-01 22:19'
-        for listing in (
-            "1999-01-01 01:01<table><tr><td>" + anchor + "</td></tr></table>",
-            "<pre>" + anchor + "</pre>",
-            "<table><tr>heading</tr></table>\n1999-01-01 01:01\n<pre>" + anchor + "</pre>",
-        ):
-            with self.subTest(listing=listing):
-                self.assertEqual(export_state(listing).generated_at, "2026-07-01T22:19")
 
 
 STAGING = "https://cadsrapi-stage.cancer.gov"

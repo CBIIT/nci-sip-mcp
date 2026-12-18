@@ -66,16 +66,45 @@ a diagnosis of the underlying TLS failure.
 [Mutation advisory](.github/workflows/mutation-monitor.yml) is separate from required CI. It uses
 the pinned stock Mutmut on touched functions in `src/` with unit tests and `acceptance/src/`
 with acceptance self-tests. Changes inside a surviving function count even when they only
-remove lines. A diff with no touched functions reports `NO_SCOPE`. PRs and main pushes use
-their event's base and head; a manual dispatch takes an explicit `base_sha`.
+remove lines. For a diff wholly under `tests/` and/or `acceptance/selftests/`, the advisory instead
+runs the selected changed tests serially with coverage on a clean copy of the exact head, capped
+at 600 seconds per domain. It selects functions whose body lines ran in that domain's `src/` and runs
+stock Mutmut against the selected tests. The artifact lists selectors, targets, verified survivor
+keys, unchecked keys and omissions. A changed file with no surviving selected test and exact
+deselected cases are omissions, not grounds to run the whole suite. Coverage can miss child
+processes and cannot tell whether a function header or its inline body ran on a shared line,
+including the last line of a multiline header. Selection ignores that shared line but can use
+later body lines. Coverage shows execution, not assertion strength. Failed or timed-out coverage
+does not start Mutmut. Without either scope
+the report is `NO_SCOPE`. PRs and main pushes use their event's base and head; a manual dispatch
+takes an explicit `base_sha`.
 The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
 advisory job.
 
-| Advisory leg on standard Ubuntu | Stock `mutmut run` cap | Actions job cap |
+Run the local advisory on a committed candidate before stability rounds and Verify. Use
+`--domain unit` for `tests/`, `--domain selftest` for `acceptance/selftests/`, or both in separate
+commands with separate evidence directories for a mixed test-only diff:
+
+```bash
+pdm run python -m scripts.validation.mutation_advisory --base origin/main --head HEAD \
+  --domain unit --evidence tmp/advisory-unit
+```
+
+Neither advisory completion nor a clean verdict gates progress. Link new or incomplete findings
+in the owning issue. Fix a verified regression introduced by the diff, including lost proof.
+
+| Advisory leg on standard Ubuntu | Coverage + `mutmut run` budget | Actions job cap |
 | --- | ---: | ---: |
 | PR or main push, either domain | 35 min | 45 min |
 | Manual dispatch, unit | 35 min | 45 min |
 | Manual dispatch, self-test | 90 min | 100 min |
+
+For test-only diffs, deduct elapsed coverage time (rounded up to a whole second) from the run
+budget before starting stock Mutmut. Production diffs have no coverage phase and retain the full
+stock budget. The [#1092 replay estimate](https://github.com/CBIIT/nci-sip-mcp/issues/1100#issuecomment-7845648318)
+uses 263 seconds of CI JUnit case times for 518 cases and projects about 320 seconds locally from
+the partial replay. Remeasure that exact serial selection on CI and locally before changing the
+coverage cap.
 
 The manual self-test caps are experimental ceilings, not an Ubuntu runtime forecast.
 The [matched 35-minute run](https://github.com/CBIIT/nci-sip-mcp/issues/1010#issuecomment-7706358512)
@@ -106,6 +135,8 @@ interruption reasons and omits unexamined fields.
 Runner failures can also carry incomplete evidence. The report lists any mutant keys with pytest
 internal errors and any stock command timeouts by phase and limit. After a run timeout it still
 attempts to export results, counts only complete stock output rows, and retains the raw files.
+Stock commands use the same owned-session runner as coverage. It preserves the timeout when
+macOS refuses a signal to a verified zombie-only group; a denial for a live group remains an error.
 When both stock commands succeed and the export is not cut off, the report lists `zero_key_patterns`
 if every selected source file has a usable stock `.meta` inventory and no selected result key is
 absent from that inventory.

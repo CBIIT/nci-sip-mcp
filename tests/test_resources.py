@@ -52,12 +52,15 @@ class ResourceTest(ServerFixture):
             "nci-si://release/ncit/26.06e",
             "nci-si://index/ncit/26.06e/manifest",
             "ncit://concept/C3262",
-            "ncit://release/current",
-            "ncit://release/latest",
             "ncit://index/manifest/active",
         ):
             with self.subTest(uri=uri), self.assertRaises(MCPError):
                 self.read(uri)
+        for alias in ("monthly", "monthly-latest", "current", "latest"):
+            with self.subTest(alias=alias):
+                error = self.error(f"ncit://release/{alias}")
+                self.assertEqual(error["code"], "release_not_available")
+                self.assertEqual(error["details"], {"requested": alias, "source": "evs"})
 
     def test_concept_read_pins_requested_release_and_returns_every_section(self, _):
         self.evs.concepts["C3262"] = concept(
@@ -147,5 +150,6 @@ class ResourceTest(ServerFixture):
         self.local_index.activate(candidate.build_id)
         result = self.read("ncit://index/manifest/25.12e")
         self.assertEqual(result["version"], "25.12e")
+        self.assertEqual(result["concepts"], 1)
         self.assertEqual(result["provenance"]["source"], "evs_index")
         self.assertEqual(result["provenance"]["servedBy"], "index")
