@@ -464,8 +464,12 @@ class PrimaryAPIProtocolTest(ServerFixture):
             ):
                 response = self.lookup()
             self.assertTrue(response.is_error)
-            self.assertEqual(response.structured_content["error"]["code"], "upstream_unavailable")
+            error = response.structured_content["error"]
+            self.assertEqual(error["code"], "upstream_unavailable")
             self.assertEqual(set(response.structured_content), {"error"})
+            message = error["message"]
+            self.assertIsInstance(message, str)
+            self.assertTrue(message.strip())
 
     def test_api_failures_never_fall_back_to_the_graph(self, _):
         with patch.object(
