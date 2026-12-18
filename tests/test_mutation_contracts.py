@@ -1179,7 +1179,7 @@ class MutationCliContractsTest(unittest.TestCase):
             # Only the child from the private fixture may supply a process group for cleanup.
             proof = secrets.token_hex(16).encode() + b"\n"
             (root / "tests/test_example.py").write_text(
-                "import json, os, signal, socket\nfrom pathlib import Path\ndef test_value():\n"
+                "import json, os, socket, time\nfrom pathlib import Path\ndef test_value():\n"
                 f"    marker = Path({str(marker)!r})\n"
                 "    pending = marker.with_suffix('.tmp')\n"
                 "    payload = json.dumps({'pid': os.getpid(), 'group': os.getpgrp(), "
@@ -1191,7 +1191,7 @@ class MutationCliContractsTest(unittest.TestCase):
                 "        assert peer.recv(1) == b'1'\n"
                 "        stream.write(payload)\n"
                 "    pending.replace(marker)\n"
-                "    signal.pause()\n"
+                "    while True:\n        time.sleep(0.1)\n"
             )
             env = dict(os.environ)
             with (root / "controller.log").open("w") as log:

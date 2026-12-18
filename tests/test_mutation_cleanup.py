@@ -17,8 +17,9 @@ from scripts.validation.mutation_gate import execute_job
 from scripts.validation.mutation_source import candidates
 
 SOURCE = "def answer():\n    return True\n"
-WRITER = """import json, os, sys
+WRITER = """import json, os, signal, sys
 from pathlib import Path
+signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 control, data = map(Path, sys.argv[1:])
 def publish(name, value):
     temporary = control / (name + '.partial')
@@ -33,20 +34,31 @@ data.mkdir(parents=True, exist_ok=True)
 (data / 'late-write').write_text('child finished')
 publish('written', {})
 """
-NATIVE_TEST = """import os, signal, sys
+NATIVE_TEST = """import os, signal, sys, time
 from pathlib import Path
+import anyio
 import pytest
 from anyio.from_thread import start_blocking_portal
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from scripts.processes import wait_until
 
 CONTROL = Path({control!r})
 WRITER = {writer!r}
 
 @pytest.fixture
-def server(tmp_path_factory):
+def server(tmp_path_factory, monkeypatch):
     data = tmp_path_factory.mktemp('child-data')
     parameters = StdioServerParameters(
         command=sys.executable, args=['-c', WRITER, str(CONTROL), str(data)])
+    children = []
+    open_process = anyio.open_process
+
+    async def open_writer(*args, **kwargs):
+        process = await open_process(*args, **kwargs)
+        children.append(process)
+        return process
+
+    monkeypatch.setattr(anyio, 'open_process', open_writer)
     with (CONTROL / 'stderr').open('w') as errlog, start_blocking_portal() as portal:
         with portal.wrap_async_context_manager(stdio_client(parameters, errlog=errlog)):
             try:
@@ -54,11 +66,22 @@ def server(tmp_path_factory):
             finally:
                 with (CONTROL / 'go.fifo').open('wb', buffering=0) as pipe:
                     pipe.write(b'g')
-        (CONTROL / 'reaped').touch()
+        (CONTROL / 'reaped').write_text(str(children[0].returncode))
 
 def test_wait(server):
+    term = {{signal.SIGTERM}}
+    assert term <= signal.pthread_sigmask(signal.SIG_BLOCK, set())
     (CONTROL / 'ready').touch()
-    signal.pause()
+    assert wait_until((CONTROL / 'term-sent').exists, 10, interval=0.01)
+    assert term <= signal.sigpending()
+    (CONTROL / 'term-pending').touch()
+    while True:
+        try:
+            time.sleep(0.1)
+        finally:
+            if term:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, term)
+                term.clear()
     assert False, 'Only runner cancellation ends this deliberate wait'
 """
 
@@ -100,6 +123,14 @@ class LateWriter:
         self.removals: list[bool] = []
         self.signals: list[signal.Signals] = []
         self.killpg = os.killpg
+        self.environment = mutation_run.environment
+
+    def runner_environment(self, scratch: Path, work: Path) -> dict[str, str]:
+        # Mask before pytest can start threads. Masking only the test thread lets
+        # another thread take the group TERM and makes sigpending() nondeterministic.
+        env = self.environment(scratch, work)
+        env["PYTHONPATH"] = str(self.control) + os.pathsep + env["PYTHONPATH"]
+        return env
 
     def wait_for(self, name: str) -> None:
         if not wait_until((self.control / name).exists, 20, interval=0.01):
@@ -118,7 +149,9 @@ class LateWriter:
 
     def signal_group(self, group, sig):
         self.signals.append(sig)
-        return self.killpg(group, sig)
+        self.killpg(group, sig)
+        if sig == signal.SIGTERM:
+            (self.control / "term-sent").touch()
 
     def remove(self, path, *args, **kwargs):
         if Path(path).name == "pytest-tmp":
@@ -140,6 +173,9 @@ class NativeTimeoutCleanupTest(unittest.TestCase):
             root = Path(temporary).resolve()
             control = root / "control"
             control.mkdir()
+            (control / "sitecustomize.py").write_text(
+                "import signal\nsignal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})\n"
+            )
             os.mkfifo(control / "go.fifo")
             release = os.open(control / "go.fifo", os.O_RDWR | os.O_NONBLOCK)
             owner = LateWriter(control, release)
@@ -147,6 +183,7 @@ class NativeTimeoutCleanupTest(unittest.TestCase):
             try:
                 with (
                     patch.object(mutation_run, "_wait_exit", side_effect=owner.expire_when_ready),
+                    patch.object(mutation_run, "environment", side_effect=owner.runner_environment),
                     patch.object(os, "rmdir", side_effect=owner.remove),
                     patch.object(os, "killpg", side_effect=owner.signal_group),
                 ):
@@ -155,10 +192,12 @@ class NativeTimeoutCleanupTest(unittest.TestCase):
                 os.write(release, b"g")
                 os.close(release)
             row = json.loads((root / "result-0.json").read_text())
-            self.assertEqual(row["outcome"], "TIMEOUT", row)
+            self.assertTrue((control / "term-pending").exists(), row)
+            self.assertEqual(row["outcome"], "TIMEOUT", (row, owner.signals, owner.removals))
             self.assertTrue(row["restored"])
             self.assertEqual(owner.removals, [True])
             self.assertEqual(owner.signals, [signal.SIGTERM])
+            self.assertEqual((control / "reaped").read_text(), "0")
             self.assertTrue((control / "written").exists())
             self.assertEqual((root / "project/src/example.py").read_text(), SOURCE)
 

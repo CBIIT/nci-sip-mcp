@@ -848,13 +848,13 @@ class ProgramOwnershipTest(unittest.TestCase):
             root = Path(directory)
             cleaned = root / "cleaned"
             worker = (
-                "import os,signal; from pathlib import Path\n"
+                "import os,signal,time; from pathlib import Path\n"
                 "def finish(signum,frame):\n"
                 f"    Path({str(cleaned)!r}).write_text(str(os.getpgrp()))\n"
                 "    raise SystemExit(0)\n"
                 "signal.signal(signal.SIGTERM,finish)\n"
                 "print('ready',flush=True)\n"
-                "signal.pause()\n"
+                "while True:\n    time.sleep(0.1)\n"
             )
             leader = (
                 "import os,subprocess,sys; "
