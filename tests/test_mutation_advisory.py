@@ -2,6 +2,7 @@
 
 # ruff: noqa: E501 - exact workflow commands and event expressions are contracts.
 
+import errno
 import json
 import os
 import subprocess
@@ -14,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
+from scripts.processes import wait_until
 from scripts.validation.mutation_advisory import (
     Workspace,
     changed_owners,
@@ -236,6 +238,100 @@ class AdvisoryCollectionTest(unittest.TestCase):
         self.evidence = scratch / "evidence"
         self.evidence.mkdir()
         self.patterns = ["demo.x_value__mutmut_*"]
+
+    def test_terminal_stock_group_does_not_hide_timeout_or_survivors(self):
+        # A capped run still owes the caller its confirmed results and a reaped leader.
+        survivor = "demo.x_value__mutmut_1"
+        unchecked = "demo.x_value__mutmut_2"
+        raw = json.dumps(
+            {"exit_code_by_key": {survivor: 0, unchecked: None}, "source_span_by_key": {}}
+        )
+        (self.work.mirror / "src/demo.py.meta").write_text(raw)
+        stock = self.work.project / "mutmut"
+        stock.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = run ]; then\n'
+            "    IFS= read -r release < stock-release\n"
+            "    printf 'stock child exited\\n'\n"
+            "else\n"
+            f"    printf '%s\\n' '{survivor}: survived' '{unchecked}: not checked'\n"
+            "fi\n"
+        )
+        stock.chmod(0o700)
+        os.mkfifo(self.work.project / "stock-release")
+        modes = ("injected", "native") if sys.platform == "darwin" else ("injected",)
+        for mode in modes:
+            with self.subTest(mode=mode):
+                evidence = self.evidence / mode
+                evidence.mkdir()
+                report, pid = self.collect_with_terminal_stock_group(
+                    evidence, inject=mode == "injected"
+                )
+                self.assertEqual(report["status"], "INCOMPLETE")
+                self.assertEqual(report["timeouts"], {"run": 0})
+                self.assertEqual(report["survivors"], [survivor])
+                self.assertEqual(report["unchecked_keys"], [unchecked])
+                self.assertEqual((evidence / "run.log").read_text(), "stock child exited\n")
+                self.assertEqual((evidence / "raw/src/demo.py.meta").read_text(), raw)
+                with self.assertRaises(ChildProcessError):
+                    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+
+    def collect_with_terminal_stock_group(self, evidence, *, inject):
+        real_killpg = os.killpg
+        release = os.open(self.work.project / "stock-release", os.O_RDWR | os.O_NONBLOCK)
+        leaders = []
+
+        def signal_group(group, signum):
+            first = not leaders
+            if first:
+                leaders.append(group)
+                os.write(release, b"exit\n")
+                self.assertTrue(
+                    wait_until(
+                        lambda: (
+                            os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                            is not None
+                        ),
+                        5,
+                        interval=0.01,
+                    ),
+                    "owned child did not reach terminal state",
+                )
+            states = self.stock_group_states(group)
+            # Independently census the group; an empty group must take the real ESRCH path.
+            terminal = bool(states) and all(state.startswith("Z") for state in states)
+            if first:
+                self.assertTrue(terminal, (group, states))
+            if inject and terminal:
+                raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+            return real_killpg(group, signum)
+
+        try:
+            with (
+                patch.object(sys, "executable", str(self.work.project / "python")),
+                patch.object(os, "killpg", side_effect=signal_group),
+            ):
+                report = collect(
+                    self.work, evidence, self.patterns, sources=["src/demo.py"], run_seconds=0
+                )
+        finally:
+            os.close(release)
+        return report, leaders[0]
+
+    @staticmethod
+    def stock_group_states(group):
+        result = subprocess.run(
+            ["/bin/ps", "-ax", "-o", "pgid=,state="],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return [
+            state
+            for pgid, state in map(str.split, result.stdout.splitlines())
+            if int(pgid) == group
+        ]
 
     def test_no_tests_does_not_hide_a_pytest_internal_error(self):
         error_key = "demo.x_value__mutmut_1"
