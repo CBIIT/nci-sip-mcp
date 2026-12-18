@@ -781,11 +781,57 @@ class AdvisoryCommandTest(unittest.TestCase):
         report = json.loads((evidence / "summary.json").read_text())
         self.assertEqual(report["status"], "INCOMPLETE")
         self.assertIs(report["incomplete"], True)
-        self.assertEqual(report["timeouts"], {"test_coverage": 180})
+        self.assertEqual(report["timeouts"], {"test_coverage": 600})
         self.assertEqual(report["tests"], ["tests/test_demo.py::test_value"])
         self.assertEqual(report["targets"], {})
         self.assertNotIn("survivors", report)
         self.assertFalse((evidence / "results.txt").exists())
+
+    def test_test_only_coverage_time_reduces_the_stock_timeout(self):
+        cases = (("selftest", "acceptance/", "selftests", "acceptance_demo"),)
+        self.add_changed_test_fixtures(cases, "assert not value()")
+        base = self.commit()
+        self.add_changed_test_fixtures(cases, "assert value() is False")
+        head = self.commit()
+        targets = {"src/acceptance_demo.py": ["value"]}
+
+        def stock(_mutmut, _project, _env, log, command, *_args, timeout):
+            if command == "run":
+                raise subprocess.TimeoutExpired(["mutmut", command], timeout)
+            log.write_text("")
+            return 0
+
+        for label, event, elapsed, charged, remaining in (
+            ("ordinary", "pull_request", 263.25, 264, 1836),
+            ("extended", "workflow_dispatch", 263.25, 264, 5136),
+            ("exhausted", "pull_request", 2100, 2100, 0),
+        ):
+            with (
+                self.subTest(case=label),
+                patch.dict(os.environ, GITHUB_EVENT_NAME=event),
+                patch("scripts.validation.mutation_advisory.program", return_value=0),
+                patch(
+                    "scripts.validation.mutation_advisory.covered_functions", return_value=targets
+                ),
+                patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock),
+                patch(
+                    "scripts.validation.mutation_advisory.monotonic",
+                    side_effect=(1000, 1000 + elapsed),
+                ),
+            ):
+                evidence = self.root / label
+                exit_code, _, _ = self.invoke_with_fixture(base, head, evidence, domain="selftest")
+                self.assertEqual(exit_code, 0)
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual(report["status"], "INCOMPLETE")
+                self.assertEqual(report["targets"], targets)
+                self.assertEqual(report["test_coverage_elapsed_seconds"], charged)
+                self.assertEqual(report["stock_run_limit_seconds"], remaining)
+                if remaining:
+                    self.assertEqual(report["timeouts"], {"run": remaining})
+                else:
+                    self.assertEqual(report["reason"], "coverage used the run budget")
+                    self.assertFalse((evidence / "results.txt").exists())
 
     def test_scoped_run_reports_the_exact_deselected_parameter_case(self):
         suite = "selftests/test_native_controlled.py"

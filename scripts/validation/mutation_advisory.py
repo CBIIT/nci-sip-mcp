@@ -22,8 +22,10 @@ from difflib import SequenceMatcher
 from fnmatch import fnmatchcase
 from glob import escape
 from importlib.metadata import PackageNotFoundError, version
+from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, get_args
 
 import tomli_w
@@ -133,9 +135,10 @@ RUN_SECONDS = 35 * 60  # leave time for setup and evidence upload in the Actions
 # Experimental ceiling after the matched Ubuntu run hit the cap in stats (#1010).
 # Use the matched dispatch's phase evidence before reconsidering the limit.
 MANUAL_SELFTEST_RUN_SECONDS = 90 * 60
-# Keep clean selection within the hosted job's setup/export margin. Re-measure
-# against the #1092 replay and the available margin before changing this cap.
-TEST_COVERAGE_SECONDS = 180
+# #1100: CI JUnit totals 263 s for the 518 cases in the exact #1092 selection;
+# the partial local replay projects about 320 s. Remeasure that serial selection
+# on CI and locally before changing this cap; keep the job's setup/export margin.
+TEST_COVERAGE_SECONDS = 600
 RESULTS_SECONDS = 30
 PYTEST_INTERNAL_ERROR = 3
 TERMINAL_STOCK_VERDICTS = {0: "survived", 1: "killed", PYTEST_INTERNAL_ERROR: "killed"}
@@ -725,9 +728,20 @@ def run_test_advisory(
     with TemporaryDirectory(prefix="mutation-advisory-") as temporary:
         scratch = Path(temporary).resolve()
         work = prepare(root, head, domain, scratch)
+        started = monotonic()
         targets = select_covered(work, scratch, scope, evidence, report)
+        coverage_seconds = ceil(monotonic() - started)
+        report["test_coverage_elapsed_seconds"] = coverage_seconds
         if targets:
-            observe_stock(work, domain, evidence, targets, scope.tests, report)
+            observe_stock(
+                work,
+                domain,
+                evidence,
+                targets,
+                scope.tests,
+                report,
+                coverage_seconds=coverage_seconds,
+            )
             if scope.omissions:
                 report["incomplete"] = True
                 if report["status"] == "COMPLETE":
@@ -741,14 +755,20 @@ def observe_stock(
     targets: dict[str, list[str]],
     tests: list[str],
     report: dict[str, object],
+    *,
+    coverage_seconds: int = 0,
 ) -> None:
-    run_seconds = (
+    budget = (
         MANUAL_SELFTEST_RUN_SECONDS
         if (os.environ.get("GITHUB_EVENT_NAME"), domain) == ("workflow_dispatch", "selftest")
         else RUN_SECONDS
     )
+    run_seconds = max(0, budget - coverage_seconds)
     patterns = mutant_patterns(targets)
     report.update(targets=targets, patterns=patterns, stock_run_limit_seconds=run_seconds)
+    if not run_seconds:
+        report.update(status="INCOMPLETE", incomplete=True, reason="coverage used the run budget")
+        return
     configure_stock(work, targets, tests)
     try:
         report.update(collect(work, evidence, patterns, sources=targets, run_seconds=run_seconds))
