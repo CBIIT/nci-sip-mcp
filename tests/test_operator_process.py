@@ -115,7 +115,8 @@ def record_workers():
             recorded.set()
 
     try:
-        with patch("scripts.operator_process.subprocess.Popen", Recording):
+        # Record the worker launch, not a later diagnostic ps subprocess.
+        with patch("scripts.operator_process.Popen", Recording):
             yield started, recorded
     finally:
         for process in started:
@@ -277,19 +278,20 @@ class OperatorProcessTest(unittest.TestCase):
 
     def assert_running_cancellation(self, future, process, cancelled, resistant):
         offers = []
-        wait = process.wait
 
-        def observe_wait(timeout=None):
-            offers.append(timeout)
+        def observe_grace(predicate, seconds, *, interval):
+            offers.append(seconds)
             # Only the ready, TERM-resistant worker gets an injected grace expiry.
-            return wait(timeout=0 if resistant and len(offers) == 1 else 10)
+            return wait_until(predicate, 0 if resistant else seconds, interval=interval)
 
-        with patch.object(process, "wait", observe_wait):
+        with patch("scripts.processes.wait_until", side_effect=observe_grace):
             cancelled.set()
             result = future.result(timeout=30)
-        self.assertEqual(offers, [10, 10] if resistant else [10])
+        self.assertEqual(offers, [10])
         self.assertEqual((result["state"], result["reason"]), ("cancelled", "cancelled"))
-        self.assertNotEqual(result["exit_code"], 0)
+        self.assertEqual(
+            result["exit_code"], 128 + (signal.SIGKILL if resistant else signal.SIGTERM)
+        )
         with self.assertRaises(ProcessLookupError):
             os.kill(process.pid, 0)
 
@@ -326,14 +328,14 @@ class OperatorProcessTest(unittest.TestCase):
             (directory / "private").write_text("PRIVATE-CANARY")
             answers = [None, 0]
 
-            def poll():
+            def observe(_pid):
                 answer = answers.pop(0)
                 if answer is not None:
                     (directory / "bundle/report.json").symlink_to(directory / "private")
                 return answer
 
-            process = SimpleNamespace(poll=poll)
-            reason = _wait(process, directory, 5, threading.Event())
+            with patch("scripts.operator_process.observe_exit", side_effect=observe):
+                reason = _wait(SimpleNamespace(pid=123), directory, 5, threading.Event())
         self.assertEqual(reason, "invalid_evidence")
 
     def test_normal_worker_exit_stops_a_descendant_that_ignores_termination(self):
@@ -681,7 +683,7 @@ class DescriptorHygieneTest(unittest.TestCase):
             try:
                 with (
                     patch.object(threading.Thread, "start", start),
-                    patch("scripts.operator_process.subprocess.Popen", Recording),
+                    patch("scripts.operator_process.Popen", Recording),
                     self.assertRaisesRegex(RuntimeError, "can't start new thread"),
                 ):
                     self.run_worker(directory, [sys.executable, "-c", WAIT_IN_CHILD])

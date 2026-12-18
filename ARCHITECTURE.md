@@ -183,10 +183,12 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `errors.py` | Defines validation errors, `PlatformError` with the specification's closed error-code set, correlation and `serialise`. Index exceptions belong to the package and are mapped by `invocation._ERROR_CODES`. | Python standard library |
 
 The scripts share `scripts/processes.py` for ordinary bounded stop/wait operations, SIGTERM
-unwinding and log tails. Mutation execution has a dedicated owner in
-`scripts/validation/mutation_run.py`: `program()` retains an unreaped session/group leader
-through exit observation and bounded group cleanup, then reaps its direct child. Read-only
-Darwin/Linux process snapshots can justify stopping signals, never signalling discovered PIDs
+unwinding and log tails. Companion worker shutdown and mutation execution observe the owned
+session leader without reaping it, then reap it after group cleanup. The Companion waits for
+the leader between TERM and a final KILL sweep. It inspects the group with `ps` only when
+`killpg` is denied; ordinary Admin container jobs do not need `ps`. Mutation execution in
+`scripts/validation/mutation_run.py` still uses group snapshots during its scheduler grace period.
+Read-only Darwin/Linux snapshots can justify stopping signals, never signalling discovered PIDs
 or claiming durable containment. The scheduler retains candidate evidence and combined failure
 traces; [Mutation gate](CONTRIBUTING.md#mutation-gate) documents budgets and evidence inspection.
 

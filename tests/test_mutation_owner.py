@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from mutation_timing import ordinary_grace
 from outward_error import capture_outward_error
+from scripts import processes
 from scripts.processes import wait_until
 from scripts.validation import mutation_run as runner
 
@@ -445,7 +446,7 @@ class ProgramOwnershipTest(unittest.TestCase):
             )
             try:
                 with (
-                    patch.object(runner, "_group_snapshot", side_effect=inspection),
+                    patch.object(processes, "_group_snapshot", side_effect=inspection),
                     patch.object(runner, "WORKER_CLEANUP_SECONDS", 0.6),
                     patch.object(runner, "OWNED_CLEANUP_SECONDS", 1),
                     self.assertRaises(BaseException) as raised,
@@ -527,7 +528,7 @@ class ProgramOwnershipTest(unittest.TestCase):
                 reap_remaining([*children, sentinel])
 
     def test_normal_completion_cleanup_cancellation_is_not_lost_when_group_is_terminal(self):
-        terminal_group = runner._terminal_group
+        terminal_group = processes.terminal_group
         previous = signal.getsignal(signal.SIGTERM)
         cancelled = []
 
@@ -542,6 +543,7 @@ class ProgramOwnershipTest(unittest.TestCase):
             root = Path(directory)
             with (
                 patch.object(runner, "_terminal_group", side_effect=cancel_terminal),
+                patch.object(processes, "terminal_group", side_effect=cancel_terminal),
                 self.assertRaises(KeyboardInterrupt),
             ):
                 runner.program(
@@ -745,11 +747,11 @@ class ProgramOwnershipTest(unittest.TestCase):
             self.assertEqual(os.getpgid(child.pid), child.pid)
             child.stdin.close()
             self.assertEqual(runner._wait_exit(child.pid, runner.monotonic() + 5), 23)
-            self.assertEqual(runner._observe(child.pid), 23)
+            self.assertEqual(processes.observe_exit(child.pid), 23)
             self.assertIsNone(child.returncode)
             self.assertEqual(child.wait(timeout=5), 23)
             with self.assertRaises(ChildProcessError):
-                runner._observe(child.pid)
+                processes.observe_exit(child.pid)
         finally:
             child.stdin.close()
             child.wait(timeout=5)
@@ -816,8 +818,8 @@ class ProgramOwnershipTest(unittest.TestCase):
             niceness = int(child.stdout.readline())
             if lowered:
                 self.assertGreater(niceness, 0)
-            owner = runner._Owner(child.pid, os.geteuid(), os.getuid())
-            rows = runner._group_snapshot(owner, runner.monotonic() + 5)
+            owner = processes.OwnedGroup(child.pid, os.geteuid(), os.getuid())
+            rows = processes._group_snapshot(owner, runner.monotonic() + 5)
             self.assertEqual(len(rows), 1)
             self.assertEqual(
                 (
@@ -960,9 +962,9 @@ class InjectedInspectionTest(unittest.TestCase):
             raise denial
 
         with (
-            patch.object(runner, "_observe", return_value=None),
+            patch.object(processes, "observe_exit", return_value=None),
             patch.object(runner.os, "killpg", side_effect=deny),
-            patch.object(runner, "_terminal_group", side_effect=inspection),
+            patch.object(processes, "terminal_group", side_effect=inspection),
             self.assertRaises(PermissionError) as raised,
         ):
             runner._cleanup_group(runner._Owner(123, 501, 502), runner.monotonic() + 5, 1)
@@ -973,30 +975,32 @@ class InjectedInspectionTest(unittest.TestCase):
     def test_platform_queries_are_scoped_to_original_owned_group_or_session(self):
         with patch.object(runner.sys, "platform", "darwin"):
             self.assertEqual(
-                runner._inspection_command(123),
+                processes._inspection_command(123),
                 (["/bin/ps", "-g", "123", "-o", "pid=,ppid=,pgid=,uid=,ruid=,state="], False),
             )
         with patch.object(runner.sys, "platform", "linux"):
             self.assertEqual(
-                runner._inspection_command(123),
+                processes._inspection_command(123),
                 (["/bin/ps", "-s", "123", "-o", "pid=,ppid=,pgid=,sid=,uid=,ruid=,state="], True),
             )
 
     def test_consumed_anchor_prevents_any_further_group_signal(self):
         sent = []
         with (
-            patch.object(runner, "_observe", side_effect=ChildProcessError("consumed anchor")),
+            patch.object(
+                processes, "observe_exit", side_effect=ChildProcessError("consumed anchor")
+            ),
             patch.object(runner.os, "killpg", side_effect=lambda *args: sent.append(args)),
             self.assertRaisesRegex(ChildProcessError, "consumed anchor"),
         ):
-            runner._signal_owned(
-                runner._Owner(123, 501, 502), signal.SIGKILL, runner.monotonic() + 5
+            processes.signal_owned(
+                processes.OwnedGroup(123, 501, 502), signal.SIGKILL, runner.monotonic() + 5
             )
         self.assertEqual(sent, [])
 
     def test_inspection_consumes_the_same_cleanup_deadline(self):
         with (
-            patch.object(runner, "monotonic", side_effect=(5, 6)),
+            patch.object(processes, "monotonic", side_effect=(5, 6)),
             patch.object(
                 runner.subprocess,
                 "run",
@@ -1004,10 +1008,10 @@ class InjectedInspectionTest(unittest.TestCase):
             ),
             self.assertRaisesRegex(TimeoutError, "cleanup deadline exhausted"),
         ):
-            runner._group_snapshot(runner._Owner(123, 501, 502), 6)
+            processes._group_snapshot(processes.OwnedGroup(123, 501, 502), 6)
 
     def test_only_complete_expected_owner_zombies_allow_suppressing_injected_eperm(self):
-        owner = runner._Owner(123, 501, 502)
+        owner = processes.OwnedGroup(123, 501, 502)
         cases = (
             ("terminal", "123 99 123 501 502 Z\n", True),
             ("live", "123 99 123 501 502 S\n", False),
@@ -1025,21 +1029,21 @@ class InjectedInspectionTest(unittest.TestCase):
                 with (
                     patch.object(runner.sys, "platform", "darwin"),
                     patch.object(runner.os, "getpid", return_value=99),
-                    patch.object(runner, "_observe", return_value=0),
+                    patch.object(processes, "observe_exit", return_value=0),
                     patch.object(runner.os, "killpg", side_effect=denial),
                     patch.object(runner.subprocess, "run", return_value=result),
                 ):
                     if allowed:
                         self.assertFalse(
-                            runner._signal_owned(owner, signal.SIGKILL, runner.monotonic() + 5)
+                            processes.signal_owned(owner, signal.SIGKILL, runner.monotonic() + 5)
                         )
                     else:
                         with self.assertRaises(PermissionError) as raised:
-                            runner._signal_owned(owner, signal.SIGKILL, runner.monotonic() + 5)
+                            processes.signal_owned(owner, signal.SIGKILL, runner.monotonic() + 5)
                         self.assertIs(raised.exception, denial)
 
     def test_macos_state_modifiers_follow_the_state_letter_when_classifying_terminal(self):
-        owner = runner._Owner(123, 501, 502)
+        owner = processes.OwnedGroup(123, 501, 502)
         cases = (
             ("niced zombie", "123 99 123 501 502 ZN\n", True),
             ("foreground zombie", "123 99 123 501 502 Z+\n", True),
@@ -1061,7 +1065,7 @@ class InjectedInspectionTest(unittest.TestCase):
                 with (
                     patch.object(runner.sys, "platform", "darwin"),
                     patch.object(runner.os, "getpid", return_value=99),
-                    patch.object(runner, "_observe", return_value=0),
+                    patch.object(processes, "observe_exit", return_value=0),
                     patch.object(runner.os, "killpg", side_effect=denial),
                     patch.object(
                         runner.subprocess,
@@ -1071,11 +1075,11 @@ class InjectedInspectionTest(unittest.TestCase):
                 ):
                     if allowed:
                         self.assertFalse(
-                            runner._signal_owned(owner, signal.SIGTERM, runner.monotonic() + 5)
+                            processes.signal_owned(owner, signal.SIGTERM, runner.monotonic() + 5)
                         )
                     else:
                         with self.assertRaises(PermissionError) as raised:
-                            runner._signal_owned(owner, signal.SIGTERM, runner.monotonic() + 5)
+                            processes.signal_owned(owner, signal.SIGTERM, runner.monotonic() + 5)
                         self.assertIs(raised.exception, denial)
 
     def test_incomplete_or_failed_injected_inspection_retains_denial_with_diagnostic(self):
@@ -1094,7 +1098,7 @@ class InjectedInspectionTest(unittest.TestCase):
                 with (
                     patch.object(runner.sys, "platform", "darwin"),
                     patch.object(runner.os, "getpid", return_value=99),
-                    patch.object(runner, "_observe", return_value=0),
+                    patch.object(processes, "observe_exit", return_value=0),
                     patch.object(runner.os, "killpg", side_effect=denial),
                     patch.object(
                         runner.subprocess,
@@ -1103,21 +1107,21 @@ class InjectedInspectionTest(unittest.TestCase):
                     ),
                     self.assertRaises(PermissionError) as raised,
                 ):
-                    runner._signal_owned(
-                        runner._Owner(123, 501, 502), signal.SIGTERM, runner.monotonic() + 5
+                    processes.signal_owned(
+                        processes.OwnedGroup(123, 501, 502), signal.SIGTERM, runner.monotonic() + 5
                     )
                 self.assertIs(raised.exception, denial)
                 self.assertIsNotNone(raised.exception.__cause__)
 
     def test_injected_linux_snapshot_filters_other_groups_and_rejects_foreign_sid(self):
-        owner = runner._Owner(123, 501, 502)
+        owner = processes.OwnedGroup(123, 501, 502)
         for sid, terminal in ((123, True), (999, False)):
             with self.subTest(sid=sid):
                 output = f"123 99 123 {sid} 501 502 Z\n124 99 124 123 501 502 S\n"
                 with (
                     patch.object(runner.sys, "platform", "linux"),
                     patch.object(runner.os, "getpid", return_value=99),
-                    patch.object(runner, "_observe", return_value=0),
+                    patch.object(processes, "observe_exit", return_value=0),
                     patch.object(
                         runner.subprocess,
                         "run",
@@ -1125,7 +1129,7 @@ class InjectedInspectionTest(unittest.TestCase):
                     ),
                 ):
                     self.assertEqual(
-                        runner._terminal_group(owner, runner.monotonic() + 5), terminal
+                        processes.terminal_group(owner, runner.monotonic() + 5), terminal
                     )
 
     def test_injected_inspection_timeout_or_nonzero_retains_original_permission_error(self):
@@ -1137,13 +1141,13 @@ class InjectedInspectionTest(unittest.TestCase):
             with self.subTest(error=type(inspection).__name__):
                 denial = PermissionError("injected inspection failure")
                 with (
-                    patch.object(runner, "_observe", return_value=0),
+                    patch.object(processes, "observe_exit", return_value=0),
                     patch.object(runner.os, "killpg", side_effect=denial),
                     patch.object(runner.subprocess, "run", side_effect=inspection),
                     self.assertRaises(PermissionError) as raised,
                 ):
-                    runner._signal_owned(
-                        runner._Owner(123, 501, 502), signal.SIGTERM, runner.monotonic() + 5
+                    processes.signal_owned(
+                        processes.OwnedGroup(123, 501, 502), signal.SIGTERM, runner.monotonic() + 5
                     )
                 self.assertIs(raised.exception, denial)
                 self.assertIs(raised.exception.__cause__, inspection)

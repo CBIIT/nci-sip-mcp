@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 import os
 import signal
-import subprocess
 import threading
 from pathlib import Path
+from subprocess import DEVNULL, Popen
 from typing import BinaryIO
 
 from scripts.evidence_envelope import MAX_REPORT_BYTES
-from scripts.processes import stop, wait_until
+from scripts.processes import observe_exit, stop_owned_group, wait_until
 from scripts.vocabulary import JobOutcome, JobReason
 
 from nci_sip_mcp.audit import emit
@@ -89,7 +89,7 @@ def _output_problem(directory: Path) -> JobReason | None:
 
 
 def _wait(
-    process: subprocess.Popen[bytes],
+    process: Popen[bytes],
     directory: Path,
     seconds: float,
     cancelled: threading.Event,
@@ -98,7 +98,8 @@ def _wait(
 
     def settled() -> bool:
         nonlocal reason
-        if process.poll() is not None:
+        # Group cleanup still needs the direct child's unreaped PID/PGID anchor.
+        if observe_exit(process.pid) is not None:
             return True
         reason = "cancelled" if cancelled.is_set() else _output_problem(directory)
         return reason is not None
@@ -110,14 +111,14 @@ def _wait(
 
 def _start(
     command: list[str], environment: dict[str, str], lifeline: int, log: Path
-) -> tuple[subprocess.Popen[bytes], _LogCopy]:
+) -> tuple[Popen[bytes], _LogCopy]:
     output, log_input = os.pipe()
     try:
-        process = subprocess.Popen(  # noqa: S603 - caller supplies only fixed reviewed worker commands
+        process = Popen(  # noqa: S603 - caller supplies only fixed reviewed worker commands
             command,
             cwd=Path(__file__).resolve().parents[1],
             env=environment | {LIFELINE: str(lifeline)},
-            stdin=subprocess.DEVNULL,
+            stdin=DEVNULL,
             stdout=log_input,
             stderr=log_input,
             start_new_session=True,
@@ -132,8 +133,10 @@ def _start(
         return process, _LogCopy(output, log)
     except BaseException:
         # Without its copier the worker must not outlive this call (a thread that cannot start).
-        stop(process, group=True)
-        os.close(output)
+        try:
+            stop_owned_group(process)
+        finally:
+            os.close(output)
         raise
 
 
@@ -153,8 +156,10 @@ def run_owned(
         try:
             reason = _wait(process, directory, seconds, cancelled)
         finally:
-            stop(process, group=True)
-            log.join()
+            try:
+                stop_owned_group(process)
+            finally:
+                log.join()
     code = process.returncode if process.returncode >= 0 else 128 - process.returncode
     if reason is not None:
         return {

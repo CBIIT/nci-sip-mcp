@@ -19,7 +19,11 @@ from types import FrameType
 
 from coverage import CoverageData
 from pytest import ExitCode
-from scripts.processes import STOP_SECONDS, stop
+from scripts.processes import OBSERVE_INTERVAL, STOP_SECONDS, reap_owned, stop
+from scripts.processes import OwnedGroup as _Owner
+from scripts.processes import observe_exit as _observe
+from scripts.processes import signal_owned as _signal_owned
+from scripts.processes import terminal_group as _terminal_group
 
 # An ordinary runner has STOP_SECONDS of grace plus STOP_SECONDS for final KILL/reap.
 # A scheduler must let that entire nested cleanup finish before its own final KILL.
@@ -27,41 +31,11 @@ from scripts.processes import STOP_SECONDS, stop
 WORKER_CLEANUP_SECONDS = 2 * STOP_SECONDS + 1
 # Reserve a final bounded KILL/reap interval after nested workers' cleanup grace.
 OWNED_CLEANUP_SECONDS = WORKER_CLEANUP_SECONDS + STOP_SECONDS
-# ps is diagnostic, never allowed to consume the whole remaining cleanup budget.
-INSPECTION_SECONDS = 1.0
-# Responsive cancellation without busy-waiting; remeasure for much larger worker counts.
-OBSERVE_INTERVAL = 0.01
-
-
-@dataclass(frozen=True, slots=True)
-class _Owner:
-    pid: int
-    uid: int
-    ruid: int
 
 
 @dataclass(slots=True)
 class _Cancellation:
     requested: KeyboardInterrupt | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _Member:
-    pid: int
-    ppid: int
-    pgid: int
-    sid: int | None
-    uid: int
-    ruid: int
-    state: str
-
-
-def _observe(pid: int) -> int | None:
-    """Observe without consuming the PID/PGID anchor or losing signal status."""
-    row = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-    if row is None:
-        return None
-    return row.si_status if row.si_code == os.CLD_EXITED else -row.si_status
 
 
 def _wait_exit(
@@ -74,102 +48,6 @@ def _wait_exit(
         if status is not None or monotonic() >= deadline:
             return status
         sleep(min(OBSERVE_INTERVAL, max(0, deadline - monotonic())))
-
-
-def _remaining(deadline: float) -> float:
-    remaining = deadline - monotonic()
-    if remaining <= 0:
-        raise TimeoutError("Owned process cleanup deadline exhausted")
-    return remaining
-
-
-def _member(line: str, *, linux: bool) -> _Member:
-    fields = line.split()
-    if len(fields) != (7 if linux else 6):
-        raise ValueError(f"Incomplete owned-group process row: {line!r}")
-    numbers = fields[:-1]
-    if not all(value.isascii() and value.isdecimal() for value in numbers):
-        raise ValueError(f"Invalid owned-group process identity: {line!r}")
-    pid, ppid, pgid = map(int, numbers[:3])
-    uid, ruid = map(int, numbers[-2:])
-    sid = int(numbers[3]) if linux else None
-    return _Member(pid, ppid, pgid, sid, uid, ruid, fields[-1])
-
-
-def _inspection_command(pid: int) -> tuple[list[str], bool]:
-    linux = sys.platform.startswith("linux")
-    if sys.platform != "darwin" and not linux:
-        raise ValueError("Owned-group inspection requires Darwin or Linux ps")
-    fields = "pid=,ppid=,pgid=," + ("sid=," if linux else "") + "uid=,ruid=,state="
-    return ["/bin/ps", "-s" if linux else "-g", str(pid), "-o", fields], linux
-
-
-def _group_snapshot(owner: _Owner, deadline: float) -> list[_Member]:
-    command, linux = _inspection_command(owner.pid)
-    # Darwin uid is effective (ps(1)); Linux uid aliases euid (procps ps(1)).
-    # LC_ALL stabilizes numeric output; COMMAND_MODE excludes Darwin legacy -g.
-    result = subprocess.run(  # noqa: S603 - fixed read-only ps, original owned identity only
-        command,
-        capture_output=True,
-        text=True,
-        timeout=min(INSPECTION_SECONDS, _remaining(deadline)),
-        check=True,
-        env={**os.environ, "LC_ALL": "C", "COMMAND_MODE": "unix2003"},
-    )
-    _remaining(deadline)
-    if result.stderr or not result.stdout.endswith("\n"):
-        raise ValueError("Owned-group inspection has stderr or incomplete output")
-    rows = [_member(line, linux=linux) for line in result.stdout.splitlines()]
-    if linux:
-        rows = [row for row in rows if row.pgid == owner.pid]
-    return rows
-
-
-def _validate_anchor(rows: list[_Member], owner: _Owner) -> None:
-    anchors = [row for row in rows if row.pid == owner.pid]
-    if len(anchors) != 1 or anchors[0].ppid != os.getpid():
-        raise ChildProcessError(f"Missing owned-group anchor {owner.pid}")
-    if len({row.pid for row in rows}) != len(rows):
-        raise ValueError("Duplicate owned-group process identities")
-
-
-def _terminal_group(owner: _Owner, deadline: float) -> bool:
-    # A live anchor proves nonterminal state without spawning ps every 10ms.
-    # Only early leader exit needs a snapshot to distinguish live descendants.
-    if _observe(owner.pid) is None:
-        return False
-    rows = _group_snapshot(owner, deadline)
-    _validate_anchor(rows, owner)
-    return all(_terminal_member(row, owner) for row in rows)
-
-
-def _terminal_member(row: _Member, owner: _Owner) -> bool:
-    # An unreaped session leader reserves PID/PGID; POSIX groups cannot cross
-    # sessions. Darwin zombie SID is unavailable, so the exact anchored PGID
-    # binds membership. ps is non-atomic: this proves only that signals may stop,
-    # never durable containment or that every descendant has been reaped.
-    # ps appends modifier flags (N niced, + foreground) after the state letter.
-    return (
-        (row.pgid, row.uid, row.ruid) == (owner.pid, owner.uid, owner.ruid)
-        and row.sid in (None, owner.pid)
-        and row.state[:1] == "Z"
-    )
-
-
-def _signal_owned(owner: _Owner, sig: signal.Signals, deadline: float) -> bool:
-    _observe(owner.pid)
-    _remaining(deadline)
-    try:
-        os.killpg(owner.pid, sig)
-    except PermissionError as denial:
-        try:
-            terminal = _terminal_group(owner, deadline)
-        except (OSError, ValueError, subprocess.SubprocessError) as inspection:
-            raise denial from inspection
-        if not terminal:
-            raise
-        return False
-    return True
 
 
 def _grace_complete(owner: _Owner, deadline: float, grace: float) -> bool:
@@ -221,17 +99,7 @@ def _finish_owned(
         _cleanup_group(owner, deadline, grace)
     except BaseException as error:  # noqa: BLE001 - retain cleanup failure through actual-parent reap
         failure = error
-    try:
-        # The sole consuming operation: no Popen poll/send_signal before here.
-        process.wait(timeout=max(0, deadline - monotonic()))
-    except BaseException as reap_error:
-        if failure is not None:
-            raise BaseExceptionGroup(
-                "Owned cleanup and reap failed", [failure, reap_error]
-            ) from None
-        raise
-    if failure is not None:
-        raise failure
+    reap_owned(process, deadline, failure)
 
 
 DOMAINS = {
