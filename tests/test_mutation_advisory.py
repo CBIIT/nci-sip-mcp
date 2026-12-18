@@ -833,36 +833,50 @@ class AdvisoryCommandTest(unittest.TestCase):
             )
 
     def test_import_only_and_removed_tests_do_not_widen_scope(self):
-        # Both imports leave their bodies uncalled, even when the default executes on the
-        # same physical line as the second body.
+        # A default may execute on an inline body line without calling that body.
+        # A multiline header above a separately executed body still earns a target.
         self.write(
             "src/demo.py",
             "def unused(): return True\n\n"
             "def unused_multiline(\n"
-            "    value=int('0')): raise AssertionError('body ran')\n",
+            "    value=int('0')): raise AssertionError('body ran')\n\n"
+            "def used_multiline(\n"
+            "    value: bool,\n"
+            ") -> bool:\n"
+            "    return not value\n",
         )
         self.write("tests/test_removed.py", "def test_removed():\n    assert True\n")
         base = self.commit()
         (self.root / "tests/test_removed.py").unlink()
-        self.write(
-            "tests/test_demo.py",
-            "from demo import unused, unused_multiline\n\n"
-            "def test_import():\n"
-            "    assert unused.__name__ == 'unused'\n"
-            "    assert unused_multiline.__defaults__ == (0,)\n",
-        )
-        head = self.commit()
-        evidence = self.root / "advisory"
+        rows = []
+        for case, call, targets in (
+            ("import-only", "", {}),
+            (
+                "called-body",
+                "    assert used_multiline(False) is True\n",
+                {"src/demo.py": ["used_multiline"]},
+            ),
+        ):
+            self.write(
+                "tests/test_demo.py",
+                "from demo import unused, unused_multiline, used_multiline\n\n"
+                "def test_import():\n"
+                "    assert unused.__name__ == 'unused'\n"
+                "    assert unused_multiline.__defaults__ == (0,)\n" + call,
+            )
+            rows.append((case, self.commit(), targets))
 
-        result = self.advisory("unit", base, head, evidence)
-
-        self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
-        report = json.loads((evidence / "summary.json").read_text())
-        self.assertEqual(report["targets"], {})
-        self.assertEqual(report["tests"], ["tests/test_demo.py::test_import"])
-        self.assertEqual(set(report["omissions"]), {"tests/test_removed.py"})
-        self.assertEqual(report["status"], "INCOMPLETE")
-        self.assertFalse((evidence / "results.txt").exists())
+        for case, head, targets in rows:
+            with self.subTest(case=case):
+                evidence = self.root / case
+                result = self.advisory("unit", base, head, evidence)
+                self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+                report = json.loads((evidence / "summary.json").read_text())
+                self.assertEqual(report["targets"], targets)
+                self.assertEqual(report["tests"], ["tests/test_demo.py::test_import"])
+                self.assertEqual(set(report["omissions"]), {"tests/test_removed.py"})
+                self.assertEqual(report["status"], "INCOMPLETE")
+                self.assertEqual((evidence / "results.txt").exists(), bool(targets))
 
     def test_changed_test_coverage_timeout_keeps_no_mutant_verdict(self):
         cases = (("unit", "", "tests", "core_demo"),)
