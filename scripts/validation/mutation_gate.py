@@ -616,7 +616,6 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("-n", "--workers", type=int, default=1)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--shard", type=shard_argument, metavar="K/N")
-    parser.add_argument("--coverage-dir", type=Path)
     parser.add_argument("--catalogue-output", type=Path)
     parser.add_argument(
         "--catalogue-only", action="store_true", help="Count sites without baselines or mutants"
@@ -662,12 +661,15 @@ def infra_record(error: Exception) -> dict:
 
 
 def prepare_catalogue(root: Path, args) -> tuple[list[Mutant], dict | None, list[dict]]:
-    mapping = imported_coverage(root, args.coverage_dir)
     exemptions = allowlist(root, root / args.allowlist)
     args.changed_tests = changed_tests(root, args.base, args.head) if not args.paths else set()
     validate_reason_scope(args.changed_tests)
     args.baseline_domains = []
-    mapping = test_coverage(root, mapping, args)
+    mapping = (
+        resolve_coverage(root, None, args)
+        if args.changed_tests and not args.catalogue_only
+        else None
+    )
     mutants, diagnostics = collect_union(
         root,
         scope(root, args.paths, args.base, args.head),
@@ -684,12 +686,6 @@ def validate_reason_scope(changed: set[str]) -> None:
     reasons = parse_reasons(reason_body())
     if set(reasons) - changed:
         raise ValueError("A mutation-test reason does not name an added or changed test")
-
-
-def test_coverage(root: Path, mapping: dict | None, args) -> dict | None:
-    if args.changed_tests and not args.catalogue_only:
-        return resolve_coverage(root, mapping, args)
-    return mapping
 
 
 def freeze_catalogue(root: Path, mutants: list[Mutant], mapping: dict | None, args) -> None:
@@ -724,14 +720,6 @@ def test_catalogue_fields(args, mapping: dict | None) -> dict:
     if not args.changed_tests:
         return {}
     return {"tests": len(args.changed_tests), "coverage_required": mapping is None}
-
-
-def imported_coverage(root: Path, directory: Path | None) -> dict | None:
-    if directory is None:
-        return None
-    from scripts.validation.mutation_coverage import load  # noqa: PLC0415 - optional CI input
-
-    return load(root, directory)
 
 
 def resolve_coverage(root: Path, mapping: dict | None, args) -> dict:
