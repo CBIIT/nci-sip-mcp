@@ -120,10 +120,10 @@ an audit failure, including a registry/network error, blocks Pages but not the C
 release. Audit's separate `npm audit` job fails visibly; the
 [merge-clearance rule](../CONTRIBUTING.md#the-gates) still applies. These are snapshot checks,
 not continuous scanning, removal of an already served site or a vulnerability-free guarantee.
-The identity record labels the installed full Chromium executable as inventory. The
-supported `pw:browser` diagnostics in the named browser test log record the actual launch
-executable; the unchanged default-headless journeys use the separately pinned headless shell.
-No private browser-selection accessor or channel override is used.
+The identity record labels the installed full Chromium executable as inventory. All journeys
+select bundled full Chromium in headless mode through Playwright's public `chromium` channel,
+not the separate headless shell or a host browser. The supported `pw:browser` diagnostics in
+the browser test log record the executable that actually ran.
 The dashboard imports synthetic, validated evidence into a temporary store. The run/cancel
 journey injects a controlled executor through the existing worker interface; it proves browser
 form admission, navigation, cancellation feedback and absence of invented successful evidence.
