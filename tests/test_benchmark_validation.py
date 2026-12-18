@@ -73,6 +73,7 @@ class BenchmarkValidationTest(unittest.TestCase):
     def test_condition_suite_and_header_fields_are_strict(self):
         for build, path, value in (
             (http_report, ("conditions", "concurrency"), True),
+            (http_report, ("conditions", "concurrency"), 2),
             (http_report, ("conditions", "cold"), ""),
             (http_report, ("conditions", "cold"), "x" * 513),
             (benchmark, ("suite", "version"), 5),
