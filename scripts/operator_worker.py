@@ -94,7 +94,7 @@ def _measure(
     settings |= upstream.fixtures.settings_of(scenarios)
     with _server(directory, settings) as target:
         report = asyncio.run(
-            run_http(target, (target,), selected, limits, output, fixture=True, cancelled=cancelled)
+            run_http(target, (target,), selected, limits, output, cancelled=cancelled)
         )
     if unmatched_requests(upstream.log()):
         report.update(complete=False, state="failed", stopReason=run_stop("runner_error"))

@@ -26,7 +26,7 @@ and exact policy-byte hash. Imports validate these fields, bind their canonical 
 reject comparisons across different policies. Historical omission stays absent and unknown;
 explicit null or malformed/private/unknown fields are refused without echoing their values.
 Other unknown comparison dimensions remain unknown. Recorded configuration and hashes establish
-neither access approval nor producer authenticity; HTTP benchmark execution is unchanged.
+neither access approval nor producer authenticity.
 
 Run these sequentially. `--case TOOL` selects a case; `--repetitions 1` is an orchestration
 smoke test, not the published measurement. Each run exercises the actual MCP stdio boundary
@@ -87,9 +87,9 @@ These processes use loopback, not an OS network sandbox: the network-isolated wo
 in #195 must deny external egress and publish no fixture ports. Do not deploy this local worker
 as a production administration endpoint.
 
-Historical remote measurements remain evidence of what was observed, not live conformance
-or proof of the release served remotely. The benchmark command and companion run profiles now
-offer only fixture HTTP measurements.
+Historical remote measurements remain importable evidence of what was observed, not live
+conformance or proof of the release served remotely. The HTTP benchmark runner accepts only
+literal loopback HTTP targets and does not forward credentials.
 
 | HTTP measurement | Meaning |
 | --- | --- |

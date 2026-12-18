@@ -66,13 +66,13 @@ class HTTPBenchmarkTest(ServerFixture):
         self.output.symlink_to(original)
         url = "http://127.0.0.1:8000/mcp"
         with self.assertRaisesRegex(ValueError, "symlink"):
-            asyncio.run(run_http(url, (url,), [self.case], Limits(), self.output, fixture=True))
+            asyncio.run(run_http(url, (url,), [self.case], Limits(), self.output))
         self.assertEqual(original.read_text(), "keep")
 
     def test_invalid_protocol_measurement_is_retained_as_failure_without_response_content(self):
         async def scenario():
             async with serving(self.settings, self.context) as url:
-                return await run_http(url, (url,), [self.case], Limits(), self.output, fixture=True)
+                return await run_http(url, (url,), [self.case], Limits(), self.output)
 
         with patch("scripts.benchmark_http.measure_reply", side_effect=MeasurementError("private")):
             report = asyncio.run(scenario())
@@ -89,9 +89,7 @@ class HTTPBenchmarkTest(ServerFixture):
             # kernel gives up after about 7.8 s. The one-second timeout bounds both; the report
             # names the refusal "transport_error" and the unanswered connect "timeout".
             url = f"http://127.0.0.1:{port}/mcp"
-            report = asyncio.run(
-                run_http(url, (url,), [self.case], Limits(timeout=1), self.output, fixture=True)
-            )
+            report = asyncio.run(run_http(url, (url,), [self.case], Limits(timeout=1), self.output))
         expected = "timeout" if sys.platform == "darwin" else "transport_error"
         self.assertEqual(report["stopReason"], expected)
         self.assertFalse(report["complete"])
@@ -107,25 +105,7 @@ class HTTPBenchmarkTest(ServerFixture):
             [self.case | {"scenario": 7}],
         ):
             with self.subTest(selected=selected), self.assertRaises(ValueError):
-                asyncio.run(run_http(url, (url,), selected, Limits(), self.output, fixture=True))
-        self.assertFalse(self.output.exists())
-
-    def test_invalid_authorization_is_rejected_before_any_work_without_echoing_it(self):
-        url = "http://127.0.0.1:8000/mcp"
-        for value in ("PRIVATE-CANARY\r\nHeader: value", "Bearer café"):
-            with self.subTest(value=value), self.assertRaises(ValueError) as caught:
-                asyncio.run(
-                    run_http(
-                        url,
-                        (url,),
-                        [self.case],
-                        Limits(),
-                        self.output,
-                        fixture=True,
-                        authorization=value,
-                    )
-                )
-            self.assertNotIn(value, str(caught.exception))
+                asyncio.run(run_http(url, (url,), selected, Limits(), self.output))
         self.assertFalse(self.output.exists())
 
     def test_caller_cancellation_is_propagated_after_saving_partial_evidence(self):
@@ -137,7 +117,7 @@ class HTTPBenchmarkTest(ServerFixture):
             patch("scripts.benchmark_http._Campaign.execute", side_effect=cancelled),
             self.assertRaises(asyncio.CancelledError),
         ):
-            asyncio.run(run_http(url, (url,), [self.case], Limits(), self.output, fixture=True))
+            asyncio.run(run_http(url, (url,), [self.case], Limits(), self.output))
         report = json.loads(self.output.read_text())
         self.assertEqual(report["state"], "cancelled")
         self.assertFalse(report["complete"])
@@ -145,14 +125,13 @@ class HTTPBenchmarkTest(ServerFixture):
     def test_real_http_first_and_warmed_calls_keep_server_telemetry_unknown(self):
         async def scenario():
             async with serving(self.settings, self.context) as url:
-                return await run_http(
-                    url, (url,), [self.case], Limits(repetitions=2), self.output, fixture=True
-                )
+                return await run_http(url, (url,), [self.case], Limits(repetitions=2), self.output)
 
         report = asyncio.run(scenario())
         self.assertEqual(json.loads(self.output.read_text()), report)
         self.assertTrue(report["complete"])
         self.assertEqual(report["transport"], "streamable-http")
+        self.assertEqual(report["mode"], "fixture")
         self.assertIn("not a cold server", report["conditions"]["cold"])
         self.assertGreater(report["httpRequests"], 4)
         case = report["cases"][0]
@@ -174,28 +153,13 @@ class HTTPBenchmarkTest(ServerFixture):
 
         async def scenario():
             async with serving(self.settings, self.context) as url:
-                return await run_http(
-                    url, (url,), [self.case], Limits(max_requests=1), self.output, fixture=True
-                )
+                return await run_http(url, (url,), [self.case], Limits(max_requests=1), self.output)
 
         report = asyncio.run(scenario())
         self.assertFalse(report["complete"])
         self.assertEqual(report["stopReason"], "request_budget")
         self.assertEqual(report["httpRequests"], 1)
         self.assertEqual(json.loads(self.output.read_text())["state"], "failed")
-
-    def test_remote_probe_requires_explicit_opt_in_before_any_work(self):
-        with self.assertRaises(ValueError):
-            asyncio.run(
-                run_http(
-                    "https://example.org/mcp",
-                    ("https://example.org/mcp",),
-                    [self.case],
-                    Limits(),
-                    self.output,
-                )
-            )
-        self.assertFalse(self.output.exists())
 
     def test_cancel_during_a_slow_call_retains_partial_state_and_starts_no_more_calls(self):
         cancelled = threading.Event()
@@ -219,7 +183,6 @@ class HTTPBenchmarkTest(ServerFixture):
                         [self.case],
                         Limits(repetitions=3),
                         self.output,
-                        fixture=True,
                         cancelled=cancelled,
                     )
                 )
@@ -279,7 +242,7 @@ class HTTPBenchmarkTest(ServerFixture):
         ):
             benchmark_asyncio.timeout.side_effect = lambda _offer: asyncio.timeout(1)
             campaign = asyncio.create_task(
-                run_http(url, (url,), [self.case], Limits(timeout=1), self.output, fixture=True)
+                run_http(url, (url,), [self.case], Limits(timeout=1), self.output)
             )
             try:
                 done, _ = await asyncio.wait({campaign}, timeout=5)
@@ -301,7 +264,7 @@ class HTTPBenchmarkTest(ServerFixture):
             patch("scripts.benchmark_http._Campaign.execute", side_effect=failure),
             self.assertRaises(ExceptionGroup),
         ):
-            asyncio.run(run_http(url, (url,), [self.case], Limits(), self.output, fixture=True))
+            asyncio.run(run_http(url, (url,), [self.case], Limits(), self.output))
         report = json.loads(self.output.read_text())
         self.assertFalse(report["complete"])
         self.assertEqual(report["stopReason"], "runner_error")

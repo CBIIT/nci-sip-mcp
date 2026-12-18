@@ -1,4 +1,4 @@
-"""Bounded client-observed MCP HTTP measurements; remote probes are explicitly opt-in."""
+"""Bounded client-observed MCP HTTP measurements against owned loopback fixtures."""
 
 from __future__ import annotations
 
@@ -75,19 +75,12 @@ class _Campaign:
         cases: list[dict[str, Any]],
         budget: Budget,
         output: Path,
-        fixture: bool,
-        authorization: str | None,
     ) -> None:
-        self.target, self.budget, self.output, self.authorization = (
-            target,
-            budget,
-            output,
-            authorization,
-        )
+        self.target, self.budget, self.output = target, budget, output
         self.report = Report(
             schema=1,
             transport="streamable-http",
-            mode="fixture" if fixture else "live",
+            mode="fixture",
             createdAt=datetime.now(UTC).isoformat(),
             state="running",
             complete=False,
@@ -113,7 +106,7 @@ class _Campaign:
     async def session(self) -> AsyncIterator[Client]:
         self.budget.remaining()
         async with (
-            http_client(self.target, self.budget, authorization=self.authorization) as http,
+            http_client(self.target, self.budget) as http,
             Client(
                 streamable_http_client(self.target, http_client=http),
                 cache=None,
@@ -227,18 +220,9 @@ async def run_http(
     limits: Limits,
     output: Path,
     *,
-    fixture: bool = False,
-    allow_remote: bool = False,
-    authorization: str | None = None,
     cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
-    if not fixture and not allow_remote:
-        raise ValueError("Remote read-only probes require explicit operator opt-in")
-    if authorization is not None and not (authorization.isascii() and authorization.isprintable()):
-        raise ValueError("Authorization must be a printable ASCII header value")
-    target = approved_target(target, allowed, fixture=fixture)
+    target = approved_target(target, allowed)
     _validate_cases(cases)
-    campaign = _Campaign(
-        target, cases, Budget(limits, cancelled=cancelled), output, fixture, authorization
-    )
+    campaign = _Campaign(target, cases, Budget(limits, cancelled=cancelled), output)
     return await _run(campaign)

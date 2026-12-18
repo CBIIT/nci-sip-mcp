@@ -35,54 +35,58 @@ class BenchmarkLimitsTest(unittest.TestCase):
         self.assertIsNotNone(documented)
         self.assertEqual(Limits().max_requests, int(documented.group(1)))
 
-    def test_remote_target_requires_exact_normalized_https_origin_and_path(self):
-        allowed = ("https://EXAMPLE.ORG:443/mcp",)
-        self.assertEqual(
-            approved_target("https://example.org/mcp", allowed), "https://example.org/mcp"
-        )
+    def test_fixture_target_requires_exact_normalized_loopback_origin_and_path(self):
+        allowed = ("http://127.0.0.1:80/mcp",)
+        self.assertEqual(approved_target("http://127.0.0.1/mcp", allowed), "http://127.0.0.1/mcp")
         for url in (
-            "https://example.org/other",
-            "https://other.example/mcp",
-            "https://example.org:444/mcp",
-            "http://example.org/mcp",
+            "http://127.0.0.1/other",
+            "http://[::1]/mcp",
+            "http://127.0.0.1:8000/mcp",
         ):
-            with self.subTest(url=url), self.assertRaises(ValueError):
+            with (
+                self.subTest(url=url),
+                self.assertRaisesRegex(ValueError, "exact operator allowlist"),
+            ):
                 approved_target(url, allowed)
 
     def test_credentials_queries_fragments_and_ambiguous_paths_are_never_admitted(self):
         for url in (
-            "https://user:secret@example.org/mcp",
-            "https://example.org/mcp?key=secret",
-            "https://example.org/mcp#fragment",
-            "https://example.org/a/../mcp",
-            "https://example.org/%6dcp",
-            "https://example.org/mcp\n",
-            "https://example.org:invalid/mcp",
-            "https://example.org\\evil/mcp",
+            "http://user:secret@127.0.0.1/mcp",
+            "http://127.0.0.1/mcp?key=secret",
+            "http://127.0.0.1/mcp#fragment",
+            "http://127.0.0.1/a/../mcp",
+            "http://127.0.0.1/%6dcp",
+            "http://127.0.0.1/mcp\n",
+            "http://127.0.0.1:invalid/mcp",
+            "http://127.0.0.1/mcp\\evil",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 approved_target(url, (url,))
 
-    def test_plain_http_is_only_an_explicit_literal_loopback_fixture(self):
+    def test_fixture_targets_reject_https_non_loopback_and_hostnames(self):
         url = "http://127.0.0.1:8000/mcp"
-        self.assertEqual(approved_target(url, (url,), fixture=True), url)
-        with self.assertRaises(ValueError):
-            approved_target(url, (url,))
-        for host in ("localhost", "0.0.0.0", "127.0.0.1.evil", "10.0.0.1"):  # noqa: S104 - rejected
-            target = f"http://{host}:8000/mcp"
-            with self.subTest(host=host), self.assertRaises(ValueError):
-                approved_target(target, (target,), fixture=True)
+        self.assertEqual(approved_target(url, (url,)), url)
+        for target in (
+            "http://localhost:8000/mcp",
+            "http://0.0.0.0:8000/mcp",
+            "http://127.0.0.1.evil:8000/mcp",
+            "http://10.0.0.1:8000/mcp",
+            "https://example.org/mcp",
+            "https://127.0.0.1/mcp",
+        ):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "loopback"):
+                approved_target(target, (target,))
 
     def test_root_and_ipv6_loopback_targets_normalize_without_loosening_allowlist(self):
         self.assertEqual(
-            approved_target("https://example.org", ("https://example.org/",)),
-            "https://example.org/",
+            approved_target("http://127.0.0.1", ("http://127.0.0.1/",)),
+            "http://127.0.0.1/",
         )
         self.assertEqual(
-            approved_target("http://[::1]:80/mcp", ("http://[::1]/mcp",), fixture=True),
+            approved_target("http://[::1]:80/mcp", ("http://[::1]/mcp",)),
             "http://[::1]/mcp",
         )
-        for url in ("https:///mcp", "https://bad_host/mcp"):
+        for url in ("http:///mcp", "http://bad_host/mcp"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 approved_target(url, (url,))
 
