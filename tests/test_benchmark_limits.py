@@ -35,20 +35,6 @@ class BenchmarkLimitsTest(unittest.TestCase):
         self.assertIsNotNone(documented)
         self.assertEqual(Limits().max_requests, int(documented.group(1)))
 
-    def test_fixture_target_requires_exact_normalized_loopback_origin_and_path(self):
-        allowed = ("http://127.0.0.1:80/mcp",)
-        self.assertEqual(approved_target("http://127.0.0.1/mcp", allowed), "http://127.0.0.1/mcp")
-        for url in (
-            "http://127.0.0.1/other",
-            "http://[::1]/mcp",
-            "http://127.0.0.1:8000/mcp",
-        ):
-            with (
-                self.subTest(url=url),
-                self.assertRaisesRegex(ValueError, "exact operator allowlist"),
-            ):
-                approved_target(url, allowed)
-
     def test_credentials_queries_fragments_and_ambiguous_paths_are_never_admitted(self):
         for url in (
             "http://user:secret@127.0.0.1/mcp",
@@ -61,11 +47,11 @@ class BenchmarkLimitsTest(unittest.TestCase):
             "http://127.0.0.1/mcp\\evil",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
-                approved_target(url, (url,))
+                approved_target(url)
 
     def test_fixture_targets_reject_https_non_loopback_and_hostnames(self):
         url = "http://127.0.0.1:8000/mcp"
-        self.assertEqual(approved_target(url, (url,)), url)
+        self.assertEqual(approved_target(url), url)
         for target in (
             "http://localhost:8000/mcp",
             "http://0.0.0.0:8000/mcp",
@@ -75,20 +61,20 @@ class BenchmarkLimitsTest(unittest.TestCase):
             "https://127.0.0.1/mcp",
         ):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "loopback"):
-                approved_target(target, (target,))
+                approved_target(target)
 
-    def test_root_and_ipv6_loopback_targets_normalize_without_loosening_allowlist(self):
+    def test_loopback_targets_normalize_the_root_path_and_default_ipv6_port(self):
         self.assertEqual(
-            approved_target("http://127.0.0.1", ("http://127.0.0.1/",)),
+            approved_target("http://127.0.0.1"),
             "http://127.0.0.1/",
         )
         self.assertEqual(
-            approved_target("http://[::1]:80/mcp", ("http://[::1]/mcp",)),
+            approved_target("http://[::1]:80/mcp"),
             "http://[::1]/mcp",
         )
         for url in ("http:///mcp", "http://bad_host/mcp"):
             with self.subTest(url=url), self.assertRaises(ValueError):
-                approved_target(url, (url,))
+                approved_target(url)
 
     def test_request_budget_counts_every_admission_including_handshakes(self):
         budget = Budget(Limits(max_requests=2), clock=lambda: 10)

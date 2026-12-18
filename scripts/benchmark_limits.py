@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -46,7 +46,8 @@ def _path(path: str) -> str:
     return path
 
 
-def _normalized(url: str) -> str:
+def approved_target(url: str) -> str:
+    """Validate and normalize the owned loopback HTTP endpoint."""
     _url_syntax(url)
     parts = urlsplit(url)
     if parts.username is not None or parts.password is not None:
@@ -58,13 +59,6 @@ def _normalized(url: str) -> str:
     if port not in (None, 80):
         authority += f":{port}"
     return urlunsplit(("http", authority, _path(parts.path), "", ""))
-
-
-def approved_target(url: str, allowed: Sequence[str]) -> str:
-    target = _normalized(url)
-    if target not in {_normalized(item) for item in allowed}:
-        raise ValueError("Target is not in the exact operator allowlist")
-    return target
 
 
 @dataclass(frozen=True)

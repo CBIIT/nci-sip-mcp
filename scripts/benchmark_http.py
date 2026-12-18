@@ -7,7 +7,7 @@ import hashlib
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -215,14 +215,13 @@ def _failure(campaign: _Campaign, error: Exception) -> None:
 
 async def run_http(
     target: str,
-    allowed: Sequence[str],
     cases: list[dict[str, Any]],
     limits: Limits,
     output: Path,
     *,
     cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
-    target = approved_target(target, allowed)
+    target = approved_target(target)
     _validate_cases(cases)
     campaign = _Campaign(target, cases, Budget(limits, cancelled=cancelled), output)
     return await _run(campaign)

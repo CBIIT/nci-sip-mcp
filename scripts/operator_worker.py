@@ -93,9 +93,7 @@ def _measure(
     settings = {key: value for key, value in generated.items() if key.startswith("NCI_SIP_")}
     settings |= upstream.fixtures.settings_of(scenarios)
     with _server(directory, settings) as target:
-        report = asyncio.run(
-            run_http(target, (target,), selected, limits, output, cancelled=cancelled)
-        )
+        report = asyncio.run(run_http(target, selected, limits, output, cancelled=cancelled))
     if unmatched_requests(upstream.log()):
         report.update(complete=False, state="failed", stopReason=run_stop("runner_error"))
         write_json(output, report, form="report")
