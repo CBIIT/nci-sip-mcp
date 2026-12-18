@@ -66,10 +66,30 @@ a diagnosis of the underlying TLS failure.
 [Mutation advisory](.github/workflows/mutation-monitor.yml) is separate from required CI. It uses
 the pinned stock Mutmut on touched functions in `src/` with unit tests and `acceptance/src/`
 with acceptance self-tests. Changes inside a surviving function count even when they only
-remove lines. A diff with no touched functions reports `NO_SCOPE`. PRs and main pushes use
-their event's base and head; a manual dispatch takes an explicit `base_sha`.
+remove lines. For a diff wholly under `tests/` and/or `acceptance/selftests/`, the advisory instead
+runs the selected changed tests with coverage on a clean copy of the exact head, capped at three
+minutes per domain. It selects functions whose body lines ran in that domain's `src/` and runs
+stock Mutmut against the selected tests. The artifact lists selectors, targets, verified survivor
+keys, unchecked keys and omissions. A changed file with no surviving selected test and exact
+deselected cases are omissions, not grounds to run the whole suite. Coverage can miss child
+processes and cannot attribute a hit on a definition line to an inline body. It shows execution,
+not assertion strength. Failed or timed-out coverage does not start Mutmut. Without either scope
+the report is `NO_SCOPE`. PRs and main pushes use their event's base and head; a manual dispatch
+takes an explicit `base_sha`.
 The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
 advisory job.
+
+Run the local advisory on a committed candidate before stability rounds and Verify. Use
+`--domain unit` for `tests/`, `--domain selftest` for `acceptance/selftests/`, or both in separate
+commands with separate evidence directories for a mixed test-only diff:
+
+```bash
+pdm run python -m scripts.validation.mutation_advisory --base origin/main --head HEAD \
+  --domain unit --evidence tmp/advisory-unit
+```
+
+Neither advisory completion nor a clean verdict gates progress. Link new or incomplete findings
+in the owning issue. Fix a verified regression introduced by the diff, including lost proof.
 
 | Advisory leg on standard Ubuntu | Stock `mutmut run` cap | Actions job cap |
 | --- | ---: | ---: |

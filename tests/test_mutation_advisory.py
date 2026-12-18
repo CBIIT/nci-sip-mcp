@@ -261,6 +261,8 @@ class AdvisoryCollectionTest(unittest.TestCase):
                 "pytest_internal_errors": [error_key],
                 "timeouts": {},
                 "stock_counts": {"killed": 1, "no tests": 1},
+                "survivors": [],
+                "unchecked_keys": [no_tests_key],
                 "zero_key_patterns": [],
             },
         )
@@ -313,6 +315,8 @@ class AdvisoryCollectionTest(unittest.TestCase):
                         "stock_counts": {"survived": 1, "killed": 1}
                         if phase == "run"
                         else {"survived": 1},
+                        "survivors": ["demo.x_value__mutmut_1"],
+                        "unchecked_keys": [] if phase == "run" else ["demo.x_value__mutmut_2"],
                     },
                 )
                 self.assertEqual((evidence / "results.txt").read_text(), partial + result_line)
@@ -740,6 +744,74 @@ class AdvisoryCommandTest(unittest.TestCase):
                 f"def test_value():\n    {assertion}\n\n"
                 "def test_other():\n    assert other() is True\n",
             )
+
+    def test_import_only_and_removed_tests_do_not_widen_scope(self):
+        self.write("src/demo.py", "def unused(): return True\n")
+        self.write("tests/test_removed.py", "def test_removed():\n    assert True\n")
+        base = self.commit()
+        (self.root / "tests/test_removed.py").unlink()
+        self.write(
+            "tests/test_demo.py",
+            "from demo import unused\n\ndef test_import():\n    assert unused\n",
+        )
+        head = self.commit()
+        evidence = self.root / "advisory"
+
+        result = self.advisory("unit", base, head, evidence)
+
+        self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["targets"], {})
+        self.assertEqual(report["tests"], ["tests/test_demo.py::test_import"])
+        self.assertEqual(set(report["omissions"]), {"tests/test_removed.py"})
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertFalse((evidence / "results.txt").exists())
+
+    def test_changed_test_coverage_timeout_keeps_no_mutant_verdict(self):
+        cases = (("unit", "", "tests", "core_demo"),)
+        self.add_changed_test_fixtures(cases, "assert not value()")
+        base = self.commit()
+        self.add_changed_test_fixtures(cases, "assert value() is False")
+        head = self.commit()
+        evidence = self.root / "advisory"
+        with patch("scripts.validation.mutation_advisory.program", return_value=None):
+            exit_code, _, _ = self.invoke_with_fixture(base, head, evidence)
+
+        self.assertEqual(exit_code, 0)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertIs(report["incomplete"], True)
+        self.assertEqual(report["timeouts"], {"test_coverage": 180})
+        self.assertEqual(report["tests"], ["tests/test_demo.py::test_value"])
+        self.assertEqual(report["targets"], {})
+        self.assertNotIn("survivors", report)
+        self.assertFalse((evidence / "results.txt").exists())
+
+    def test_scoped_run_reports_the_exact_deselected_parameter_case(self):
+        suite = "selftests/test_native_controlled.py"
+        name = "test_native_serial_node_shares_controller_release_and_budget"
+        template = (
+            "import pytest\nfrom demo import value\n\n"
+            "@pytest.mark.parametrize('worker', [None, 7])\n"
+            f"def {name}(worker):\n"
+            "    assert {assertion}\n"
+        )
+        self.write("acceptance/src/demo.py", "def value():\n    return False\n")
+        self.write(f"acceptance/{suite}", template.format(assertion="not value()"))
+        base = self.commit()
+        self.write(f"acceptance/{suite}", template.format(assertion="value() is False"))
+        head = self.commit()
+        evidence = self.root / "advisory"
+
+        result = self.advisory("selftest", base, head, evidence)
+
+        self.assertEqual(result.returncode, 0, f"{result.stderr}\n{result.stdout}")
+        report = json.loads((evidence / "summary.json").read_text())
+        node = f"{suite}::{name}[None]"
+        self.assertEqual(report["omissions"], {node: expected_deselections()[node]})
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertIs(report["incomplete"], True)
+        self.assertEqual(report["stock_counts"], {"killed": 1})
 
     def test_unit_advisory_deselects_only_the_typing_ratchet_and_reports_collection(self):
         # A replay can prepend the snapshot's validation directory before PYTHONPATH.
