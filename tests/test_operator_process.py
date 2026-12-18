@@ -1,5 +1,6 @@
 """Cancellation and deadlines terminate only the worker process group created for this job."""
 
+import errno
 import json
 import logging
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import threading
 import unittest
+from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -23,6 +25,50 @@ from scripts.operator_worker import clean_environment
 from scripts.processes import wait_until
 
 WAIT_IN_CHILD = "import threading; threading.Event().wait(90)"
+OBSERVE_EXIT = os.WEXITED | os.WNOHANG | os.WNOWAIT
+
+
+def assert_terminal_worker_group(pid: int) -> None:
+    if not wait_until(lambda: os.waitid(os.P_PID, pid, OBSERVE_EXIT) is not None, 5, interval=0.01):
+        raise AssertionError("Owned worker did not exit before TERM")
+    # This census is independent of the production anchor and state classifier.
+    snapshot = subprocess.run(
+        ["/bin/ps", "-ax", "-o", "pgid=,state="],
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=5,
+    )
+    states = [
+        state for group, state in map(str.split, snapshot.stdout.splitlines()) if int(group) == pid
+    ]
+    if not states or not all(state.startswith("Z") for state in states):
+        raise AssertionError(f"Expected a nonempty zombie-only group, found {states}")
+
+
+def stop_at_terminal_term(
+    owned_pid: Callable[[], int], release: Callable[[], None], *, inject: bool
+):
+    killpg = os.killpg
+
+    def signal_group(pgid: int, sig: int) -> None:
+        if sig == signal.SIGTERM and pgid == owned_pid():
+            release()
+            assert_terminal_worker_group(pgid)
+            if inject:
+                raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+        killpg(pgid, sig)
+
+    return patch.object(os, "killpg", side_effect=signal_group)
+
+
+def reap_test_worker(pid: int) -> None:
+    # If run_owned failed before reaping, retain ownership while cleaning up the test child.
+    with suppress(ChildProcessError):
+        if os.waitid(os.P_PID, pid, OBSERVE_EXIT) is None:
+            os.kill(pid, signal.SIGKILL)
+        if not wait_until(lambda: os.waitpid(pid, os.WNOHANG)[0] == pid, 5, interval=0.01):
+            raise AssertionError("Test worker remained unreaped")
 
 
 @contextmanager
@@ -156,6 +202,45 @@ def detached_log_holder(directory):
 
 
 class OperatorProcessTest(unittest.TestCase):
+    def test_terminal_group_stop_keeps_cancellation_and_reaps_the_worker(self):
+        for inject in (True, False):
+            with self.subTest(inject=inject), TemporaryDirectory() as temporary:
+                self.assert_terminal_cancellation(Path(temporary), inject=inject)
+
+    def assert_terminal_cancellation(self, directory: Path, *, inject: bool) -> None:
+        cancelled = threading.Event()
+        with worker_connection() as listener:
+            code = (
+                f"import os; {connect_to(listener)}"
+                "ready.sendall(f'{os.getpid()}\\n'.encode()); ready.recv(1); raise SystemExit(7)"
+            )
+            result = start_call(
+                run_owned,
+                [sys.executable, "-c", code],
+                directory=directory,
+                environment=clean_environment(directory),
+                seconds=60,
+                cancelled=cancelled,
+            )
+            connection, _ = listener.accept()
+            with connection, connection.makefile("rb") as stream:
+                connection.settimeout(5)
+                pid = int(stream.readline())
+                try:
+                    with stop_at_terminal_term(
+                        lambda: pid, lambda: connection.sendall(b"x"), inject=inject
+                    ):
+                        cancelled.set()
+                        outcome = result.result(timeout=30)
+                    self.assertEqual(
+                        outcome, {"state": "cancelled", "exit_code": 7, "reason": "cancelled"}
+                    )
+                    with self.assertRaises(ChildProcessError):
+                        os.waitid(os.P_PID, pid, OBSERVE_EXIT)
+                finally:
+                    if result.done():
+                        reap_test_worker(pid)
+
     def test_running_cancellation_reaps_normal_and_sigterm_resistant_workers(self):
         for resistant in (False, True):
             with self.subTest(resistant=resistant), TemporaryDirectory() as temporary:
@@ -545,6 +630,36 @@ class DescriptorHygieneTest(unittest.TestCase):
                 else:
                     self.assertEqual(self.run_worker(directory, command)["state"], "completed")
                 self.assertEqual(_open_descriptors(), before)
+
+    def test_a_terminal_worker_does_not_mask_copier_startup_failure(self):
+        worker: list[int] = []
+        readers: list[int] = []
+
+        def fail_copier(source: int, _log: Path) -> None:
+            readers.append(source)
+            self.assertTrue(select.select([source], [], [], 5)[0])
+            worker.append(int(os.read(source, 64)))
+            raise RuntimeError("copier could not start")
+
+        with TemporaryDirectory() as temporary:
+            before = _open_descriptors()
+            command = [sys.executable, "-c", "import os; print(os.getpid(), flush=True)"]
+            try:
+                with (
+                    patch("scripts.operator_process._LogCopy", side_effect=fail_copier),
+                    stop_at_terminal_term(lambda: worker[0], lambda: None, inject=True),
+                    self.assertRaisesRegex(RuntimeError, "copier could not start"),
+                ):
+                    self.run_worker(Path(temporary), command)
+                with self.assertRaises(ChildProcessError):
+                    os.waitid(os.P_PID, worker[0], OBSERVE_EXIT)
+                self.assertEqual(_open_descriptors(), before)
+            finally:
+                for pid in worker:
+                    reap_test_worker(pid)
+                for descriptor in readers:
+                    with suppress(OSError):
+                        os.close(descriptor)
 
     def test_a_copier_that_cannot_start_leaves_neither_worker_nor_descriptor(self):
         real_start = threading.Thread.start
