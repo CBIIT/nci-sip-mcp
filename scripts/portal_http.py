@@ -12,8 +12,6 @@ from urllib.parse import SplitResult, parse_qs, urlsplit
 from scripts.formats import JOB_ID
 from scripts.operator_process import WORKER_LOG
 from scripts.portal_actions import form_length, perform, same_origin
-from scripts.portal_configuration import ConfigurationConflictError, LocalConfiguration
-from scripts.portal_configuration_views import configuration_page, propose
 from scripts.portal_help import help_page
 from scripts.portal_job_views import job_page, jobs_page
 from scripts.portal_jobs import JobConflictError, JobController, QueueFullError
@@ -45,7 +43,6 @@ def _route(
     store: EvidenceStore,
     target: str,
     jobs: JobController | None = None,
-    configuration: LocalConfiguration | None = None,
 ) -> tuple[int, str, str | bytes]:
     parts = _target(target)
     if parts.path == "/health":
@@ -54,10 +51,6 @@ def _route(
         return 200, "text/html", history_page(store.history())
     if parts.path == "/help":
         return 200, "text/html", help_page()
-    if parts.path == "/configuration":
-        _query(parts.query, set())
-        status, content = configuration_page(configuration or LocalConfiguration(None))
-        return status, "text/html", content
     if parts.path.startswith("/jobs"):
         return _job_route(store, jobs, parts.path, parts.query)
     return _result_route(store, parts.path, parts.query)
@@ -75,7 +68,7 @@ def _job_route(
             page("Run controls unavailable", "<p>This listener is read-only.</p>"),
         )
     if path == "/jobs":
-        return 200, "text/html", jobs_page(jobs.history(), jobs.profiles)
+        return 200, "text/html", jobs_page(jobs.history())
     return _job(store, jobs, path)
 
 
@@ -163,15 +156,12 @@ def create_server(
     port: int = 8081,
     host: str = "127.0.0.1",
     jobs: JobController | None = None,
-    configuration: LocalConfiguration | None = None,
 ) -> HTTPServer:
     """Default to loopback; the local container entry binds its isolated network interface."""
-    return HTTPServer((host, port), _handler(store, jobs, configuration))
+    return HTTPServer((host, port), _handler(store, jobs))
 
 
-def _handler(
-    store: EvidenceStore, jobs: JobController | None, configuration: LocalConfiguration | None
-) -> type[BaseHTTPRequestHandler]:
+def _handler(store: EvidenceStore, jobs: JobController | None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         timeout = 5
 
@@ -180,7 +170,7 @@ def _handler(
                 self._respond(403, "text/html", page("Forbidden", "<p>Local host required.</p>"))
                 return
             try:
-                status, media, content = _route(store, self.path, jobs, configuration)
+                status, media, content = _route(store, self.path, jobs)
             except EvidenceNotFoundError:
                 status, media, content = (
                     404,
@@ -207,35 +197,12 @@ def _handler(
             return len(hosts) == 1 and hosts[0] in {f"127.0.0.1:{port}", f"localhost:{port}"}
 
         def do_POST(self) -> None:
-            if self.path == "/configuration/proposals":
-                self._propose()
-                return
             if jobs is not None:
                 self._mutate(jobs)
                 return
             self._respond(
                 405, "text/html", page("Read-only", "<p>Run controls are not enabled.</p>")
             )
-
-        def _propose(self) -> None:
-            port = cast("HTTPServer", self.server).server_port
-            if not same_origin(self.headers, port):
-                self._respond(
-                    403, "text/html", page("Forbidden", "<p>Same-origin local form required.</p>")
-                )
-                return
-            try:
-                content = propose(configuration or LocalConfiguration(None), self._form_body())
-                status = 200
-            except (ValueError, OSError) as error:
-                status = _action_status(error)
-                content = page(
-                    "Proposal not accepted",
-                    "<p>Check the selected snapshot, setting and value. The target or revision "
-                    'may have changed; <a href="/configuration">reload configuration</a> '
-                    "before retrying. Nothing was applied.</p>",
-                )
-            self._respond(status, "text/html", content)
 
         def _form_body(self) -> bytes:
             length = form_length(self.headers)
@@ -304,7 +271,6 @@ def _action_status(error: Exception) -> int:
     codes = (
         (QueueFullError, 429),
         (JobConflictError, 409),
-        (ConfigurationConflictError, 409),
         (KeyError, 404),
         (OSError, 503),
     )

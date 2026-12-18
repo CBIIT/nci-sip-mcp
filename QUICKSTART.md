@@ -9,10 +9,10 @@ installs and operates the local server only.
 See also: the same instructions and diagrams as a searchable website
 ([local documentation preview](docs/documentation-site.md#build-and-preview)); the documentation
 and validation dashboard in [local companion containers](docs/companion-containers.md); the
-[validation guide](docs/local-validation.md) for `pdm run portal serve`, runs, results and
-configuration proposals, including startup-settings snapshots
+[validation guide](docs/local-validation.md) for `pdm run portal serve`, runs and results.
+The serving MCP can also write a startup-settings snapshot
 (`nci-sip-mcp serve --configuration-snapshot PATH`,
-[configuration evidence](docs/local-validation.md#configuration-evidence-and-proposals)). The
+[configuration evidence](docs/local-validation.md#server-startup-snapshot)). The
 [request identification guide](docs/request-identification.md) covers local identity provisioning;
 the server labels its platform requests with it; acceptance traffic sends the product label
 without an installation identity.

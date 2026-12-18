@@ -64,7 +64,7 @@ def _envelope(job: dict[str, Any], result: JobOutcome, bundle: dict[str, bytes])
             state=state,
             exit_code=result["exit_code"],
             report_sha256=digest(report) if report is not None else None,
-            server_commit=None if job["profile"] == "benchmark-http-remote" else job["commit"],
+            server_commit=job["commit"],
         )
     )
 

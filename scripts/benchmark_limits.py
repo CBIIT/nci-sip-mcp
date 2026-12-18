@@ -1,12 +1,11 @@
-"""Closed operator limits and exact targets for single-concurrency HTTP measurements."""
+"""Closed operator limits and exact loopback targets for HTTP fixture measurements."""
 
 from __future__ import annotations
 
 import math
-import re
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -47,34 +46,19 @@ def _path(path: str) -> str:
     return path
 
 
-def _normalized(url: str, fixture: bool) -> str:
+def approved_target(url: str) -> str:
+    """Validate and normalize the owned loopback HTTP endpoint."""
     _url_syntax(url)
     parts = urlsplit(url)
     if parts.username is not None or parts.password is not None:
         raise ValueError("Target must not contain credentials")
     host, port = parts.hostname, parts.port
-    _authority(parts.scheme, host, fixture)
-    authority = f"[{host}]" if host == "::1" else str(host)
-    default_port = 443 if parts.scheme == "https" else 80
-    if port is not None and port != default_port:
+    if parts.scheme != "http" or host not in {"127.0.0.1", "::1"}:
+        raise ValueError("Target must use HTTP on a literal loopback address")
+    authority = "[::1]" if host == "::1" else "127.0.0.1"
+    if port not in (None, 80):
         authority += f":{port}"
-    return urlunsplit((parts.scheme, authority, _path(parts.path), "", ""))
-
-
-def _authority(scheme: str, host: str | None, fixture: bool) -> None:
-    if not host or not re.fullmatch(r"[a-zA-Z0-9.-]+|::1", host):
-        raise ValueError("Target needs an explicit supported host")
-    if scheme == "https":
-        return
-    if scheme != "http" or not fixture or host not in {"127.0.0.1", "::1"}:
-        raise ValueError("Remote targets require HTTPS; HTTP is only for owned loopback fixtures")
-
-
-def approved_target(url: str, allowed: Sequence[str], *, fixture: bool = False) -> str:
-    target = _normalized(url, fixture)
-    if target not in {_normalized(item, fixture) for item in allowed}:
-        raise ValueError("Target is not in the exact operator allowlist")
-    return target
+    return urlunsplit(("http", authority, _path(parts.path), "", ""))
 
 
 @dataclass(frozen=True)

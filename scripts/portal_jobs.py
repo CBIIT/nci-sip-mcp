@@ -15,7 +15,7 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, cast, get_args
+from typing import Any, Literal, TypeIs, cast, get_args
 
 from scripts.evidence_envelope import MAX_EXIT_CODE
 from scripts.formats import JOB_ID, SHA1_HEX
@@ -34,12 +34,18 @@ from scripts.vocabulary import (
 
 from nci_sip_mcp.audit import emit
 
-Profile = Literal["acceptance-http-fixture", "benchmark-http-fixture", "benchmark-http-remote"]
-PROFILES = get_args(Profile)
+RunnableProfile = Literal["acceptance-http-fixture", "benchmark-http-fixture"]
+PersistedProfile = Literal[RunnableProfile, "benchmark-http-remote"]
+RUNNABLE_PROFILES = get_args(RunnableProfile)
+PERSISTED_PROFILES = get_args(PersistedProfile)
 MAX_ADMITTED = 3
 MAX_STATE_BYTES = 2 * 1024 * 1024
 MAX_TIMESTAMP_LENGTH = 40
 Executor = Callable[[dict[str, Any], Path, threading.Event], JobOutcome]
+
+
+def is_runnable_profile(value: object) -> TypeIs[RunnableProfile]:
+    return value in RUNNABLE_PROFILES
 
 
 class JobRecordError(ValueError):
@@ -62,7 +68,7 @@ def _shape(value: Any, record: type, path: str) -> None:
 @dataclass(frozen=True)
 class Job:
     run_id: str
-    profile: Profile
+    profile: PersistedProfile
     state: ActiveJobState | TerminalJobState
     sequence: int
     commit: str
@@ -76,7 +82,7 @@ class Job:
     def from_dict(cls, value: Any, path: str) -> Job:
         _shape(value, cls, path)
         _format(value["run_id"], JOB_ID, f"{path}.run_id")
-        _require(value["profile"] in PROFILES, f"{path}.profile")
+        _require(value["profile"] in PERSISTED_PROFILES, f"{path}.profile")
         _require(
             isinstance(value["state"], str) and value["state"] in ACTIVE | TERMINAL, f"{path}.state"
         )
@@ -187,7 +193,6 @@ class JobController:
         *,
         execute: Executor,
         commit: Callable[[], str],
-        remote: bool = False,
         retention: int = 100,
     ) -> None:
         if type(retention) is not int or not 1 <= retention <= MAX_RETENTION:
@@ -196,7 +201,6 @@ class JobController:
             raise ValueError("Job workspace cannot be a symlink")
         root.mkdir(parents=True, exist_ok=True)
         self.root, self.execute, self.commit, self.retention = root, execute, commit, retention
-        self.profiles = PROFILES if remote else PROFILES[:2]
         self.condition = threading.Condition()
         self.cancelled = threading.Event()
         self.stopping = False
@@ -284,7 +288,7 @@ class JobController:
 
     def submit(self, run_id: str, profile: str) -> dict[str, Any]:
         _identifier(run_id)
-        if profile not in self.profiles:
+        if not is_runnable_profile(profile):
             raise ValueError("Choose an enabled reviewed profile")
         with self.condition:
             self._available()
@@ -300,13 +304,13 @@ class JobController:
             raise JobConflictError("Submission ID already names another profile")
         return deepcopy(row)
 
-    def _admit(self, run_id: str, profile: str) -> dict[str, Any]:
+    def _admit(self, run_id: str, profile: RunnableProfile) -> dict[str, Any]:
         if sum(row["state"] in ACTIVE for row in self.state["jobs"]) >= MAX_ADMITTED:
             raise QueueFullError("One worker and two queued jobs are already admitted")
         row = asdict(
             Job(
                 run_id=run_id,
-                profile=cast("Profile", profile),
+                profile=profile,
                 state="pending",
                 commit=self.commit(),
                 sequence=self.state["next"],

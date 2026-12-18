@@ -1,4 +1,4 @@
-"""HTTP transport guards shared by all requests of an operator benchmark campaign."""
+"""HTTP transport guards for an owned fixture benchmark campaign."""
 
 from __future__ import annotations
 
@@ -68,15 +68,11 @@ def http_client(
     target: str,
     budget: Budget,
     *,
-    authorization: str | None = None,
     max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> httpx2.AsyncClient:
     """Create a client for an already approved target; no proxy, redirect or implicit retry."""
-    headers = {"Accept-Encoding": "identity"}
-    if authorization is not None:
-        headers["Authorization"] = authorization
     return httpx2.AsyncClient(
-        headers=headers,
+        headers={"Accept-Encoding": "identity"},
         transport=_GuardedTransport(target, budget, max_bytes),
         timeout=budget.limits.timeout,
         follow_redirects=False,

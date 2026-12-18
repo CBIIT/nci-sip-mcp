@@ -70,7 +70,7 @@ latency claims. Browser uploads are not enabled.
 
 ## Run and cancel checks
 
-Choose **Run checks**, a validation profile, then **Start validation run**. The default profiles
+Choose **Run checks**, a validation profile, then **Start validation run**. Both profiles
 run HTTP acceptance checks or representative HTTP benchmarks against disposable fixture services.
 One worker runs at a time, with at most two queued jobs. Acceptance workers have a **900-second**
 deadline; benchmarks have **240 seconds**, including setup. Worker console output is kept in the
@@ -85,34 +85,23 @@ use separate fixture indexes and do not reconfigure the serving MCP.
 
 Use **Refresh status** to inspect progress and **Cancel this run** to stop queued or owned work.
 Available reports remain evidence, including failures and partial results. Missing results are
-unknown. Cancellation does not establish that an in-flight remote request stopped. After a
-restart, abandoned jobs are marked interrupted and never automatically retried. Repeating the
+unknown. After a restart, abandoned jobs are marked interrupted and never automatically retried. Repeating the
 same retained form submission returns its existing job; a fresh form creates a new attempt.
 After owned processes stop, the parent removes disposable source and worker scratch directories,
 including those left by cancellation, while retaining the original evidence bundle and the
 worker log. Both are removed when the job is pruned.
 
-Remote probes require explicit local startup configuration:
+Past remote jobs remain readable in history and detail, with their original profile label.
+They cannot be submitted again or replayed. The browser cannot supply targets, credentials or
+commands.
 
-```bash
-pdm run portal serve --allow-remote --remote-target https://approved.example/mcp
-```
+## Server startup snapshot
 
-Replace the example with the exact approved HTTPS endpoint. If needed, provide its authorization
-header through `NCI_SIP_BENCHMARK_AUTHORIZATION`, never through a URL or command argument. It is
-passed only to the explicitly enabled remote worker, not fixture workers or inventory collection.
-The browser cannot supply targets, credentials, commands or state-changing hooks. This enables
-a local operator to probe that endpoint; it does not enable deployed UAT/PROD administration.
-See the [profile limits](benchmark.md#bounded-http-measurements) before measuring a remote service.
-
-## Configuration evidence and proposals
-
-The **Configuration** page reads an explicitly selected local target's startup snapshot.
-Start the target and companion in separate terminals, using the same **new** file:
+The serving MCP can optionally write a startup snapshot to a **new** file. The companion does
+not read this file or offer configuration proposals.
 
 ```bash
 pdm run nci-sip-mcp serve --configuration-snapshot tmp/local-target.json
-pdm run portal serve --configuration-snapshot tmp/local-target.json
 ```
 
 The parent directory must already exist. Add `--transport streamable-http` to the target command
@@ -122,28 +111,14 @@ target cannot overwrite it. An abrupt termination can leave an old snapshot: ins
 and capture time, confirm the process has stopped, then remove that owned file before restarting.
 
 Values are **recorded startup settings**, not a live health check or remote configuration discovery.
-The page identifies the target instance, UTC capture time, package version and content revision.
-Default/environment/CLI labels describe where the target obtained each setting; the companion's
-own environment supplies no target values. Missing or malformed evidence stays unavailable.
+The snapshot identifies the target instance, UTC capture time, package version and content revision.
+Default/environment/CLI labels describe where the target obtained each setting.
 Historical snapshots do not establish freshness or that a target still exists.
 
 The allowlist exposes profile, upstream mode, release channel, transport/session mode,
 index-required state, timeouts, retry limits/backoff, response-size limit, index batch size and
 log level. Credentials and their presence, paths, endpoints, model/provider settings and identity
 or trust-policy configuration are excluded. New settings default to excluded.
-
-Choose a tuning setting and **Preview proposal** to see the recorded before/after values.
-Timeouts, attempts, backoff, response bytes, batch size and log level are proposable; server
-validation checks their types and ranges. The form names the observed instance and revision,
-so a replaced snapshot or stale form returns a conflict instead of preparing a proposal for a
-different target. **Nothing is applied or saved**: the proposal page is an advisory review aid.
-It changes neither the snapshot nor process settings or environment. Copy the reviewed change
-into the deployment owner's normal change process. Environment/IaC remains authoritative;
-restart, coordinated replica rollout and rollback are outside this interface. Recheck the actual
-deployment before implementing any historical proposal.
-
-No local account is required. Same-origin forms and fixed fields prevent browser-supplied paths,
-commands or arbitrary environment changes. UAT/PROD exposure remains disabled ([deployment.md](deployment.md)).
 
 ## Interpret results
 
@@ -162,7 +137,7 @@ commands or arbitrary environment changes. UAT/PROD exposure remains disabled ([
 HTTP benchmark views label first calls in new client sessions, warmed calls and warm-ups
 separately. A new session does not establish a cold server. Client timeouts retain their elapsed
 time and error status with an unknown result size. See [bounded HTTP profiles](benchmark.md#bounded-http-measurements)
-for the fixed local commands, remote opt-in and measurement limits.
+for the fixed fixture commands and measurement limits.
 
 ## Storage and retention
 

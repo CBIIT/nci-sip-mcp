@@ -136,7 +136,7 @@ failure diagnostics under `tmp/browser-results/` are local test artifacts.
 
 | Check | Procedure | Responsible role |
 |---|---|---|
-| Native assistive technology | With VoiceOver/Safari and the deployment-supported screen reader/browser, complete search → story → requirement; results → filter; run → cancel; configuration → invalid/valid proposal. Check reading order, labels, table navigation, errors and focus return | Accessibility tester |
+| Native assistive technology | With VoiceOver/Safari and the deployment-supported screen reader/browser, complete search → story → requirement; results → filter; and run → cancel. Check reading order, labels, table navigation, errors and focus return | Accessibility tester |
 | Text enlargement and zoom | Enlarge text to 200%; at a 1280px viewport zoom to 400%. Complete the same journeys, including open menus and validation errors; check clipping, obscured focus and permitted two-dimensional table scrolling | Accessibility tester |
 | Complete keyboard-only journey | Repeat every journey using Tab/Shift+Tab, Enter, Space, arrows and Escape, without pointer assistance; include native selects and search dialog focus return | Accessibility tester |
 | All states and devices | Check native controls, error/disabled/hover/focus states, forced colors, reduced motion and supported mobile browsers; verify alternatives for every published diagram | Accessibility tester / documentation maintainer |
@@ -153,8 +153,9 @@ Public documentation serves local assets and a browser-side search index. No ana
 survey, account or runtime font CDN is added. External reference/policy links navigate only
 when followed. Admin pages render without client scripting; forms submit to the same local
 origin. Original run bundles and bounded queue history stay in the selected local evidence
-directory/volume; filtered HTML uses `no-store`. Safe configuration snapshots are opt-in local
-files and proposals are previews, not target writes. The public build never reads these stores.
+directory/volume; filtered HTML uses `no-store`. The serving MCP can write an opt-in safe
+startup snapshot to a local file; the Admin companion does not read it. The public build
+never reads the companion evidence store or the MCP snapshot.
 Container diagnostics go to stdout; raw reports, request query strings and credentials are
 not application diagnostics. Platform access logs and retention need a deployment-specific
 review and are not configured by this repository.

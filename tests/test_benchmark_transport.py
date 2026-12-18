@@ -1,4 +1,4 @@
-"""Real HTTP guard tests: credentials stay on the approved endpoint and work is bounded."""
+"""Real HTTP fixture requests stay on the approved endpoint and work is bounded."""
 
 import asyncio
 import threading
@@ -18,7 +18,7 @@ class BenchmarkTransportTest(unittest.TestCase):
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                owner.requests.append((self.path, self.headers.get("Authorization")))
+                owner.requests.append(self.path)
                 status, headers, body = owner.response
                 self.send_response(status)
                 for name, value in headers.items():
@@ -42,25 +42,22 @@ class BenchmarkTransportTest(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=2)
 
-    def get(
-        self, *, url=None, budget=None, max_bytes=1024, authorization="Bearer test-only-canary"
-    ):
+    def get(self, *, url=None, budget=None, max_bytes=1024):
         async def scenario():
             async with http_client(
                 self.url,
                 budget or Budget(Limits()),
-                authorization=authorization,
                 max_bytes=max_bytes,
             ) as client:
                 return await client.get(url or self.url)
 
         return asyncio.run(scenario())
 
-    def test_actual_response_and_authorization_are_bound_to_exact_endpoint(self):
+    def test_actual_response_and_request_budget_at_the_exact_endpoint(self):
         budget = Budget(Limits())
         response = self.get(budget=budget)
         self.assertEqual(response.json(), {"ok": True})
-        self.assertEqual(self.requests, [("/mcp", "Bearer test-only-canary")])
+        self.assertEqual(self.requests, ["/mcp"])
         self.assertEqual(budget.requests, 1)
 
     def test_different_path_is_rejected_before_any_request(self):
@@ -72,8 +69,7 @@ class BenchmarkTransportTest(unittest.TestCase):
         self.response = (307, {"Location": self.url + "/elsewhere"}, b"")
         with self.assertRaisesRegex(RunStoppedError, "redirect"):
             self.get()
-        self.assertEqual(len(self.requests), 1)
-        self.assertEqual(self.requests[0][0], "/mcp")
+        self.assertEqual(self.requests, ["/mcp"])
 
     def test_response_size_and_compressed_content_fail_before_decoding(self):
         self.response = (200, {}, b"x" * 100)
@@ -98,10 +94,10 @@ class BenchmarkTransportTest(unittest.TestCase):
         self.content_length = False
         self.response = (200, {}, b"x" * 100)
         with self.assertRaisesRegex(RunStoppedError, "response_limit"):
-            self.get(max_bytes=32, authorization=None)
-        self.assertEqual(self.requests, [("/mcp", None)])
+            self.get(max_bytes=32)
+        self.assertEqual(self.requests, ["/mcp"])
 
-    def test_auth_refusal_reports_status_without_consuming_or_exposing_error_body(self):
+    def test_http_refusal_reports_status_without_consuming_or_exposing_error_body(self):
         self.response = (403, {}, b"PRIVATE-CANARY")
         with self.assertRaisesRegex(RunStoppedError, "http_403") as failure:
             self.get()
