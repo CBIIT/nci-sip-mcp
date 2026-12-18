@@ -1,5 +1,6 @@
 import logging
 import os
+import string
 import sys
 import unittest
 from dataclasses import replace
@@ -7,6 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import yaml
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from nci_sip_mcp.config import (
     DEFAULT_EVS_BASE_URL,
@@ -214,6 +217,32 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(
                     settings_from(NCI_SIP_EVS_BASE_URL=url).evs_base_url, url.rstrip("/")
                 )
+
+    @settings(max_examples=64)
+    @given(
+        scheme=st.sampled_from(("http", "https")),
+        label=st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=16),
+        port=st.integers(1, 65535),
+    )
+    def test_base_urls_keep_plain_http_targets_and_refuse_invalid_components(
+        self, scheme, label, port
+    ):
+        host = f"{label}.example.test"
+        target = f"{host}:{port}/gateway"
+        usable = f"{scheme}://{target}"
+        self.assertEqual(Settings(evs_base_url=usable).evs_base_url, usable)
+        for invalid in (
+            f"ftp://{target}",
+            f"{scheme}:///gateway",
+            f"{scheme}://{host}:0/gateway",
+            f"{scheme}://{host}:65536/gateway",
+            f"{scheme}://user@{target}",
+            usable + "?text=value",
+            usable + "#fragment",
+            usable + "\t",
+        ):
+            with self.assertRaisesRegex(ValueError, "NCI_SIP_EVS_BASE_URL must be a plain"):
+                Settings(evs_base_url=invalid)
 
     def test_data_dir_expands_the_home_directory(self):
         settings = settings_from(NCI_SIP_DATA_DIR="~/nci-index", HOME="/home/someone")
