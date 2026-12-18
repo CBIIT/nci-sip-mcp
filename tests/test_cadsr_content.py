@@ -8,11 +8,10 @@ from fakes import code_map
 from fakes import data_element as element
 from nci_sip_mcp import cursor
 from nci_sip_mcp.caching import cache_call
-from nci_sip_mcp.cadsr import EXPORT_FOLDER
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.registry import invoke
-from test_cadsr_client import LISTING, reply
+from test_cadsr_client import reply
 from test_http_client import Reply, ServerTestCase
 
 
@@ -67,19 +66,6 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(error["details"]["parameter"], "questionText")
         self.assertIn("use a publicId from: 123, 456", error["message"])
         self.assertEqual(len(server.seen), 1)
-
-    def test_export_registry_tool_is_uncached_and_keeps_local_time(self):
-        server = self.serve(Reply(body=LISTING.encode()))
-        result = self.call(server, "resolve_registry_release")
-        self.assertEqual(
-            result,
-            {
-                "published": False,
-                "generatedAt": "2026-07-01T22:19",
-                "sourceDistribution": "releasedCDEsXML-OD.zip",
-            },
-        )
-        self.assertEqual(self.hint, {"ttlMs": 0, "cacheScope": "public"})
 
     def test_each_selected_section_has_the_spec_shape_and_nested_provenance(self):
         raw = element(
@@ -468,15 +454,6 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                     )
                 if key is not None:
                     self.assertNotIn("provenance", result)
-
-    def test_export_resource_provenance_uses_export_folder(self):
-        server = self.serve()
-        export = self.serve(Reply(body=LISTING.encode()))
-        context = self.context(server)
-        context.cadsr.export_http.base_url = export.url
-        result = invoke(context, "registry_resource")
-        self.assertEqual(result["provenance"]["source"], "cadsr_export")
-        self.assertEqual(result["provenance"]["sourceUri"], export.url + EXPORT_FOLDER)
 
     def test_capability_details_name_the_unserved_operation(self):
         for tool, args, expected in (

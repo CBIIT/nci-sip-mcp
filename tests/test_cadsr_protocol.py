@@ -648,7 +648,12 @@ class CaDSRProtocolTest(ServerFixture):
             resource = self.session(lambda client: client.read_resource("cadsr://registry/release"))
 
         result = json.loads(resource.contents[0].text)
-        self.assertEqual(result["provenance"]["release"], {"registry": "cadsr"})
+        provenance = result["provenance"]
+        self.assertEqual(provenance["release"], {"registry": "cadsr"})
+        self.assertEqual(provenance["source"], "cadsr_export")
+        self.assertEqual(
+            provenance["sourceUri"], self.settings.cadsr_ftp_url.rstrip("/") + "/CDE/XML/"
+        )
         self.assertFalse(result["published"])
         self.assertEqual(resource.ttl_ms, 3_600_000)
 
