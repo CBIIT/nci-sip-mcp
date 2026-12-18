@@ -42,19 +42,28 @@ class CursorValidationTest(ServerFixture):
             patch.object(self.evs, "search_concepts", return_value=(0, []), create=True)
         )
         for tool in ("search_concepts", "get_concept_hierarchy"):
+            arguments = self.arguments(tool)
             record = {"v": 1, "arguments": self.encoded_arguments(tool), "offset": 1}
-            for invalid in (
-                "bad",
-                token(record | {"v": 2}),
-                token(record | {"offset": 0}),
-                token(record | {"offset": True}),
-                token(record | {"build": "a" * 32}),
-                token(record | {"arguments": record["arguments"] | {"limit": 9}}),
-                token(record | {"arguments": record["arguments"] | {"release": None}}),
-            ):
-                with self.subTest(tool=tool, cursor=invalid):
+            cases = [
+                (arguments, invalid)
+                for invalid in (
+                    "bad",
+                    token(record | {"v": 2}),
+                    token(record | {"offset": 0}),
+                    token(record | {"offset": True}),
+                    token(record | {"build": "a" * 32}),
+                    token(record | {"arguments": record["arguments"] | {"limit": 9}}),
+                    token(record | {"arguments": record["arguments"] | {"release": None}}),
+                )
+            ]
+            if tool == "get_concept_hierarchy":
+                explicit = arguments | {"release": "26.06e"}
+                raw_tokens = ("", "broken", "e30=", "W10=", "x" * 9000)
+                cases.extend((explicit, invalid) for invalid in raw_tokens)
+            for applied, invalid in cases:
+                with self.subTest(tool=tool, release=applied.get("release"), cursor=invalid):
                     self.evs.calls.clear()
-                    result = invoke(self.context, tool, **self.arguments(tool), cursor=invalid)
+                    result = invoke(self.context, tool, **applied, cursor=invalid)
                     self.assertEqual(self.evs.calls, [])
                     self.assertEqual(result["error"]["code"], "invalid_request")
                     self.assertEqual(result["error"]["details"]["parameter"], "cursor")

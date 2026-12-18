@@ -67,18 +67,17 @@ class HierarchyPagingTest(ServerFixture):
             {"code": "C2"},
             {"direction": "parent"},
             {"release": "new"},
+            {"terminology": "other"},
         ):
             with self.subTest(changed=changed):
+                if "terminology" in changed:
+                    for raw in self.evs.concepts.values():
+                        raw["terminology"] = changed["terminology"]
                 self.evs.calls.clear()
                 result = self.page(cursor=first["nextCursor"], **changed)
-                self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertEqual(self.evs.calls, [])
-
-    def test_malformed_cursors_are_invalid_requests(self):
-        for cursor in ("", "broken", "e30=", "W10=", "x" * 9000):
-            with self.subTest(cursor=cursor[:20]):
-                self.assertEqual(self.page(cursor=cursor)["error"]["code"], "invalid_request")
-        self.assertEqual(self.evs.calls, [])
+                self.assertEqual(result["error"]["code"], "invalid_request")
+                self.assertEqual(result["error"]["details"]["parameter"], "cursor")
 
     def test_invalid_positions_cannot_be_used_to_claim_an_empty_last_page(self):
         arguments = {
@@ -95,7 +94,7 @@ class HierarchyPagingTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertNotIn("nodes", result)
 
-    def test_partial_replay_exhaustion_does_not_return_a_short_page(self):
+    def test_replay_exhaustion_before_or_after_seed_refuses_the_page(self):
         first = self.page()
         fetch = self.evs.get_concepts_by_codes
 
@@ -103,13 +102,23 @@ class HierarchyPagingTest(ServerFixture):
             current_budget().request()
             return fetch(*args, **kwargs)
 
-        with (
-            patch("nci_sip_mcp.content.Budget", return_value=Budget(requests=1, paged=True)),
-            patch.object(self.evs, "get_concepts_by_codes", side_effect=counted),
+        for phase, budget in (
+            ("before-seed", Budget(paged=True)),
+            ("partial-replay", Budget(requests=1, paged=True)),
         ):
-            result = self.page(cursor=first["nextCursor"])
-        self.assertEqual(result["error"]["code"], "bound_exceeded")
-        self.assertNotIn("nodes", result)
+            if phase == "before-seed":
+                budget.attempts = budget.requests
+            with (
+                self.subTest(phase=phase),
+                patch("nci_sip_mcp.content.Budget", return_value=budget),
+                patch.object(self.evs, "get_concepts_by_codes", side_effect=counted),
+            ):
+                result = self.page(cursor=first["nextCursor"])
+                self.assertIn("error", result)
+                self.assertEqual(result["error"]["code"], "bound_exceeded")
+                self.assertEqual(result["error"]["details"]["bound"], "requests")
+                self.assertIn("narrow", result["error"]["message"].lower())
+                self.assertNotIn("nodes", result)
 
     def test_other_terminology_codes_survive_cursor_and_provenance_encoding(self):
         children = ["B/C?", "name #2"]
@@ -127,32 +136,6 @@ class HierarchyPagingTest(ServerFixture):
             ["https://evs.test/api/v1/concept/other_26.06e?list=A%2FB&include=minimal%2Cchildren"]
             * 2,
         )
-
-    def test_replay_exhaustion_is_not_a_last_page(self):
-        first = self.page()
-        fetch = self.evs.get_concepts_by_codes
-
-        def exhausted(*args, **kwargs):
-            budget = current_budget()
-            budget.attempts = budget.requests
-            budget.request()
-            return fetch(*args, **kwargs)
-
-        with patch.object(self.evs, "get_concepts_by_codes", side_effect=exhausted):
-            result = self.page(cursor=first["nextCursor"])
-        self.assertEqual(result["error"]["code"], "bound_exceeded")
-        self.assertEqual(result["error"]["details"]["bound"], "requests")
-        self.assertIn("narrow", result["error"]["message"].lower())
-
-    def test_more_than_one_thousand_nodes_can_be_paged(self):
-        children = [concept(f"C{i}", active=True) for i in range(2, 1003)]
-        self.evs.concepts.update({item["code"]: item for item in children})
-        self.evs.concepts["C1"]["children"] = children
-        first = self.page(limit=1000)
-        second = self.page(limit=1000, cursor=first["nextCursor"])
-        self.assertEqual([len(page["nodes"]) for page in (first, second)], [1000, 1])
-        self.assertEqual(second["nodes"][0]["code"], "C1002")
-        self.assertNotIn("nextCursor", second)
 
     def test_page_window_does_not_hide_a_later_upstream_cap(self):
         self.context.evs = HubEVS(list(self.evs.concepts.values()))
@@ -174,24 +157,31 @@ class HierarchyPagingTest(ServerFixture):
         )
         self.assertNotIn("nextCursor", second)
 
-    def test_hierarchy_clamps_page_limit_for_both_directions(self):
-        for direction, relation in (("child", "children"), ("parent", "parents")):
-            with self.subTest(direction=direction):
+    def test_large_hierarchy_clamps_both_directions_and_continues_at_the_limit(self):
+        page_limit = 1000
+        for direction, relation, limit, pinned_release in (
+            ("child", "children", 1001, None),
+            ("parent", "parents", 1001, None),
+            ("child", "children", page_limit, "26.06e"),
+        ):
+            with self.subTest(direction=direction, limit=limit):
                 children = [f"C{i}" for i in range(2, 1003)]
                 self.evs.concepts = {code: concept(code, active=True) for code in children}
                 self.evs.concepts["C1"] = concept(
                     "C1", active=True, **{relation: [{"code": code} for code in children]}
                 )
-                result = invoke(
-                    self.context,
-                    "get_concept_hierarchy",
-                    terminology="ncit",
-                    code="C1",
-                    direction=direction,
-                    limit=1001,
-                )
-                self.assertEqual(len(result["nodes"]), 1000)
-                self.assertIn("nextCursor", result)
+                first = self.page(direction=direction, limit=limit, release=pinned_release)
+                self.assertEqual(len(first["nodes"]), page_limit)
+                self.assertIn("nextCursor", first)
+                if limit == page_limit:
+                    last = self.page(
+                        direction=direction,
+                        limit=limit,
+                        release=pinned_release,
+                        cursor=first["nextCursor"],
+                    )
+                    self.assertEqual([node["code"] for node in last["nodes"]], ["C1002"])
+                    self.assertNotIn("nextCursor", last)
 
     def test_cursor_binds_the_applied_depth_for_both_directions(self):
         for direction, relation in (("child", "children"), ("parent", "parents")):
@@ -231,16 +221,6 @@ class HierarchyContinuationTest(ServerFixture):
             "get_concept_hierarchy",
             **({"code": "C1", "direction": "child", "limit": 1} | arguments),
         )
-
-    def test_hierarchy_cursor_binds_terminology(self):
-        self.evs.concepts["C1"]["children"].append({"code": "C3"})
-        self.evs.concepts["C3"] = concept("C3", active=True)
-        first = self.hierarchy()
-        for raw in self.evs.concepts.values():
-            raw["terminology"] = "other"
-        result = self.hierarchy(cursor=first["nextCursor"], terminology="other")
-        self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertEqual(result["error"]["details"]["parameter"], "cursor")
 
     def test_hierarchy_cursor_at_total_is_invalid(self):
         self.evs.concepts["C1"]["children"].append({"code": "C3"})
