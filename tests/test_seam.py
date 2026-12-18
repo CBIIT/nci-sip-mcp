@@ -20,7 +20,7 @@ from fakes import (
     release,
     terminology_row,
 )
-from nci_sip_mcp.bounds import Budget
+from nci_sip_mcp.bounds import Budget, budgeted
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.cadsr import EXPORT_FOLDER
 from nci_sip_mcp.config import Settings
@@ -673,6 +673,7 @@ class CrossDomainQueryBoundaryTest(unittest.TestCase):
         )
         with patch.object(self.evs, "get_concept", return_value=concept("C2", active=True)):
             result = self.resolve()
+        self.assertEqual(set(result), {"error"})
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
         self.assertEqual(result["error"]["details"], {"surface": "evs"})
 
@@ -710,19 +711,56 @@ class CrossDomainQueryBoundaryTest(unittest.TestCase):
         self.assertEqual(result["unresolvedReason"], "non_ncit_source")
         self.assertEqual(self.hint, {"ttlMs": 3_600_000, "cacheScope": "public"})
 
-    def test_pv_identifier_rejects_either_other_selector_before_upstream(self):
-        for extra in ({"dataElementId": "123"}, {"value": "Male"}):
+    def test_pv_identifier_validates_the_request_before_capability_refusal(self):
+        for extra, parameter in (
+            ({"dataElementId": "123"}, "permissibleValueId"),
+            ({"value": "Male"}, "permissibleValueId"),
+            ({"release": "invalid/release"}, "release"),
+        ):
             with self.subTest(extra=extra):
                 result = self.call(
                     "get_concept_for_permissible_value", permissibleValueId="456", **extra
                 )
                 self.assertEqual(result["error"]["code"], "invalid_request")
-                self.assertEqual(result["error"]["details"]["parameter"], "permissibleValueId")
+                self.assertEqual(result["error"]["details"]["parameter"], parameter)
         unsupported = self.call("get_concept_for_permissible_value", permissibleValueId="456")
         self.assertEqual(unsupported["error"]["code"], "capability_unavailable")
         self.assertEqual(unsupported["error"]["details"], {"capability": "OP-C10"})
         self.assertEqual(self.ssis.calls, [])
         self.assertEqual(self.evs.calls, [])
+
+    def test_pv_discovery_spends_the_inherited_request_budget_before_cadsr(self):
+        self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
+        element_row = primary_element(
+            publicId="123",
+            value="Male",
+            codes=[
+                {"conceptCode": "C1", "evsSource": "NCI_CONCEPT_CODE", "primaryIndicator": "Yes"}
+            ],
+        )
+        replies = ([terminology_row()], {"DataElement": element_row}, concept("C1", active=True))
+        with (
+            budgeted(Budget(requests=1)),
+            patch(
+                "nci_sip_mcp.http_client._open",
+                side_effect=[FakeResponse(json.dumps(reply).encode()) for reply in replies],
+            ) as opened,
+        ):
+            result = self.call(
+                "get_concept_for_permissible_value",
+                dataElementId="123",
+                value="Male",
+                release="26.06e",
+            )
+        self.assertEqual(set(result), {"error"})
+        self.assertEqual(result["error"]["code"], "bound_exceeded")
+        self.assertEqual(
+            result["error"]["details"], {"bound": "requests", "limit": 1, "reached": 1}
+        )
+        self.assertEqual(
+            [call.args[0].full_url for call in opened.call_args_list],
+            ["https://evs.test/api/v1/metadata/terminologies"],
+        )
 
     def test_pv_malformed_version_is_a_structured_upstream_failure(self):
         self.api_element = primary_element(publicId="123", version="1.2.3")

@@ -602,7 +602,7 @@ def get_concept_for_permissible_value(
         provenance = result["provenance"]
         result["provenance"] = provenance | {
             "registry": data["provenance"]["release"],
-            "upstream": provenance.get("upstream", {})
+            "upstream": provenance["upstream"]
             | {
                 "cadsr": {
                     key: origin
