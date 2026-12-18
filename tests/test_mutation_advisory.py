@@ -13,7 +13,7 @@ from contextlib import chdir, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from scripts.processes import wait_until
 from scripts.validation.mutation_advisory import (
@@ -389,14 +389,13 @@ class AdvisoryCollectionTest(unittest.TestCase):
                     *_args,
                     result_line=result_line,
                     phase=phase,
-                    seconds=seconds,
                     **_kwargs,
                 ):
                     log.write_text(
                         partial + result_line if command == "results" else "Ran some tests\n"
                     )
                     if command == phase:
-                        raise subprocess.TimeoutExpired(["mutmut", command], seconds)
+                        return None
                     return 0
 
                 with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
@@ -424,7 +423,7 @@ class AdvisoryCollectionTest(unittest.TestCase):
 
         def stock(_mutmut, _project, _env, log, command, *_args, **_kwargs):
             if command == "run":
-                raise subprocess.TimeoutExpired(["mutmut", "run"], 1)
+                return None
             log.write_text("")
             return 1
 
@@ -612,29 +611,21 @@ class AdvisoryCommandTest(unittest.TestCase):
 
     def assert_stock_timeouts(self, base, head, event, domain, seconds):
         evidence = self.root / "reports" / event / domain
-        real_popen = subprocess.Popen
-        stock_process = MagicMock()
-        stock_process.__enter__.return_value = stock_process
 
-        def wait(*, timeout):
-            raise subprocess.TimeoutExpired("mutmut", timeout)
+        def capped(_mutmut, _project, _env, log, *_args, timeout) -> None:
+            log.write_text(f"{timeout}\n")
 
-        def start(command, **kwargs):
-            if Path(command[0]).name == "mutmut":
-                return stock_process
-            return real_popen(command, **kwargs)
-
-        stock_process.wait.side_effect = wait
         with (
             patch.dict(os.environ, GITHUB_EVENT_NAME=event),
-            patch("scripts.validation.mutation_advisory.subprocess.Popen", side_effect=start),
-            patch("scripts.validation.mutation_advisory.stop"),
+            patch("scripts.validation.mutation_advisory.run_stock", side_effect=capped),
         ):
             exit_code, _, _ = self.invoke_with_fixture(base, head, evidence, domain=domain)
         self.assertEqual(exit_code, 0)
         report = json.loads((evidence / "summary.json").read_text())
         self.assertEqual(report["timeouts"], {"run": seconds, "results": 30})
         self.assertEqual(report["stock_run_limit_seconds"], seconds)
+        self.assertEqual((evidence / "run.log").read_text(), f"{seconds}\n")
+        self.assertEqual((evidence / "results.txt").read_text(), "30\n")
 
     def test_documentation_change_reports_no_scope_without_running_mutmut(self):
         base = self.commit()
@@ -893,7 +884,8 @@ class AdvisoryCommandTest(unittest.TestCase):
 
         def stock(_mutmut, _project, _env, log, command, *_args, timeout):
             if command == "run":
-                raise subprocess.TimeoutExpired(["mutmut", command], timeout)
+                log.write_text(f"{timeout}\n")
+                return None
             log.write_text("")
             return 0
 
@@ -925,6 +917,7 @@ class AdvisoryCommandTest(unittest.TestCase):
                 self.assertEqual(report["stock_run_limit_seconds"], remaining)
                 if remaining:
                     self.assertEqual(report["timeouts"], {"run": remaining})
+                    self.assertEqual((evidence / "run.log").read_text(), f"{remaining}\n")
                 else:
                     self.assertEqual(report["reason"], "coverage used the run budget")
                     self.assertFalse((evidence / "results.txt").exists())

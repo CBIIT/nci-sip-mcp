@@ -133,6 +133,8 @@ interruption reasons and omits unexamined fields.
 Runner failures can also carry incomplete evidence. The report lists any mutant keys with pytest
 internal errors and any stock command timeouts by phase and limit. After a run timeout it still
 attempts to export results, counts only complete stock output rows, and retains the raw files.
+Stock commands use the same owned-session runner as coverage. It preserves the timeout when
+macOS refuses a signal to a verified zombie-only group; a denial for a live group remains an error.
 When both stock commands succeed and the export is not cut off, the report lists `zero_key_patterns`
 if every selected source file has a usable stock `.meta` inventory and no selected result key is
 absent from that inventory.

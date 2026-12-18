@@ -32,7 +32,7 @@ import tomli_w
 from coverage import CoverageData
 from coverage.exceptions import DataError
 from scripts.operator_files import write_json
-from scripts.processes import exit_on_sigterm, stop
+from scripts.processes import exit_on_sigterm
 from scripts.validation.mutation_run import program
 from scripts.validation.mutation_source import eligible, git
 from scripts.validation.mutation_test_scope import TEST_DIRECTORIES, changed_tests
@@ -294,23 +294,8 @@ def module_name(file: str) -> str:
 
 def run_stock(
     mutmut: Path, project: Path, env: dict[str, str], log: Path, *args: str, timeout: int
-) -> int:
-    with (
-        log.open("wb") as stream,
-        subprocess.Popen(  # noqa: S603 - pinned executable; no shell, fixed arguments and function globs
-            [mutmut, *args],
-            cwd=project,
-            env=env,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        ) as process,
-    ):
-        try:
-            return process.wait(timeout=timeout)
-        except KeyboardInterrupt, subprocess.TimeoutExpired:
-            stop(process, group=True)
-            raise
+) -> int | None:
+    return program([str(mutmut), *args], project, env, timeout, log)
 
 
 def read_stock_results(results: str, patterns: list[str]) -> dict[str, str]:
@@ -452,6 +437,8 @@ def measure_tests(work: Workspace, scratch: Path, tests: list[str], evidence: Pa
     ]
     config = scratch / ".coveragerc"
     source = work.project / "src"
+    # #1092 includes proofs against a child pytest harness. Capture its executed
+    # bodies even when stock Mutmut cannot attribute them to individual tests.
     config.write_text(f"[run]\npatch = subprocess\nsource = {source}\n")
     env = {key: value for key, value in work.env.items() if not key.startswith("COVERAGE_")}
     env.update(
@@ -480,10 +467,8 @@ def measure_tests(work: Workspace, scratch: Path, tests: list[str], evidence: Pa
 
 def stock_phase(work: Workspace, log: Path, timeout: int, *args: str) -> tuple[int, float | None]:
     mutmut = Path(sys.executable).with_name("mutmut")
-    try:
-        return run_stock(mutmut, work.project, work.env, log, *args, timeout=timeout), None
-    except subprocess.TimeoutExpired as error:
-        return 1, error.timeout
+    exit_code = run_stock(mutmut, work.project, work.env, log, *args, timeout=timeout)
+    return (1, timeout) if exit_code is None else (exit_code, None)
 
 
 def collect(
