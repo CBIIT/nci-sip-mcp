@@ -2,7 +2,6 @@
 
 import importlib.util
 import io
-import re
 import subprocess
 import tomllib
 import unittest
@@ -73,11 +72,10 @@ class DependencyLockPolicyTest(unittest.TestCase):
         with patch("scripts.dependency_age.MINIMUM_AGE", timedelta(days=7)):
             self.assertEqual(module.command(ROOT), ["pdm", "lock", "--exclude-newer", "7d"])
 
-    def test_lock_command_uses_only_the_relative_five_day_cutoff(self):
+    def test_native_lock_keeps_all_groups_without_a_script_alias(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
         scripts = project["tool"]["pdm"]["scripts"]
 
-        self.assertEqual(scripts["lock"], "python -m scripts.dependency_lock")
         self.assertEqual(
             project["tool"]["pdm"]["options"],
             {
@@ -86,9 +84,7 @@ class DependencyLockPolicyTest(unittest.TestCase):
                 "lock": ["-G", ":all"],
             },
         )
-        self.assertIsNone(re.search(r"20\d\d-\d\d-\d\d|T\d\d:", scripts["lock"]))
-        self.assertEqual(lock_script().read_exceptions(ROOT), {})
-        self.assertEqual(lock_script().command(ROOT), ["pdm", "lock", "--exclude-newer", "5d"])
+        self.assertIsNone(scripts.get("lock"))
 
     def test_security_exception_uses_the_latest_distribution_upload_cutoff(self):
         def metadata(url):
