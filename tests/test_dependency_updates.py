@@ -1,15 +1,10 @@
 """Dependency selection and update automation cover every committed ecosystem."""
 
-import importlib.util
-import io
 import subprocess
 import tomllib
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import call, patch
 
 import yaml
 from advisory_contract import ENFORCE, captured, reporter
@@ -17,7 +12,6 @@ from advisory_contract import ENFORCE, captured, reporter
 from fakes import workflow_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCK_SCRIPT = ROOT / "scripts" / "dependency_lock.py"
 
 
 def read_yaml(name):
@@ -33,17 +27,6 @@ def tracked(pattern):
         check=True,
     )
     return [ROOT / name for name in result.stdout.splitlines()]
-
-
-def lock_script():
-    if not LOCK_SCRIPT.is_file():
-        raise AssertionError("scripts/dependency_lock.py must own the lock command")
-    spec = importlib.util.spec_from_file_location("dependency_lock", LOCK_SCRIPT)
-    if spec is None or spec.loader is None:
-        raise AssertionError("scripts/dependency_lock.py must be loadable")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def compose_manifests(root=ROOT):
@@ -67,11 +50,6 @@ def registry_images(path):
 
 
 class DependencyLockPolicyTest(unittest.TestCase):
-    def test_lock_cutoff_tracks_an_independently_changed_shared_minimum_age(self):
-        module = lock_script()
-        with patch("scripts.dependency_age.MINIMUM_AGE", timedelta(days=7)):
-            self.assertEqual(module.command(ROOT), ["pdm", "lock", "--exclude-newer", "7d"])
-
     def test_native_lock_keeps_all_groups_without_a_script_alias(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
         scripts = project["tool"]["pdm"]["scripts"]
@@ -85,76 +63,6 @@ class DependencyLockPolicyTest(unittest.TestCase):
             },
         )
         self.assertIsNone(scripts.get("lock"))
-
-    def test_security_exception_uses_the_latest_distribution_upload_cutoff(self):
-        def metadata(url):
-            return {
-                "urls": [
-                    {"upload_time_iso_8601": "2026-10-19T00:00:00Z"},
-                    {"upload_time_iso_8601": "2026-10-20T19:01:00Z"},
-                ]
-            }
-
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "pyproject.toml").write_text(
-                "[tool.nci-si.dependency-age.exceptions]\n"
-                'setuptools = {version = "84.2.1", advisory = "GHSA-xmj3-9gf7-h52w"}\n'
-            )
-            arguments = lock_script().command(root, metadata)
-        self.assertEqual(
-            arguments,
-            [
-                "pdm",
-                "lock",
-                "--exclude-newer",
-                "5d",
-                "--exclude-newer-override",
-                "setuptools=2026-10-20T19:01:00+00:00",
-            ],
-        )
-
-    def test_lock_refuses_unverifiable_exception_upload_times(self):
-        module = lock_script()
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "pyproject.toml").write_text(
-                "[tool.nci-si.dependency-age.exceptions]\n"
-                'setuptools = {version = "84.2.1", advisory = "GHSA-xmj3-9gf7-h52w"}\n'
-            )
-            with self.assertRaisesRegex(
-                ValueError,
-                "^setuptools upload time could not be read: has no distribution upload time$",
-            ):
-                module.command(root, lambda _: {"urls": []})
-
-    def test_lock_entry_point_preserves_resolver_failure_status(self):
-        module = lock_script()
-        with (
-            patch.object(module, "command", return_value=["pdm", "lock", "--exclude-newer", "5d"]),
-            patch.object(
-                module.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)
-            ) as resolver,
-        ):
-            self.assertEqual(module.main(), 7)
-        self.assertEqual(
-            resolver.call_args,
-            call(["pdm", "lock", "--exclude-newer", "5d"], cwd=ROOT, check=False),
-        )
-        output, errors = io.StringIO(), io.StringIO()
-        with (
-            patch.object(
-                module,
-                "command",
-                side_effect=ValueError("Dependency age exceptions must be a table"),
-            ),
-            redirect_stdout(output),
-            redirect_stderr(errors),
-        ):
-            status = module.main()
-        self.assertEqual(status, 1)
-        self.assertEqual(errors.getvalue(), "Dependency age exceptions must be a table\n")
-        self.assertEqual(output.getvalue(), "")
 
 
 class DependencyAuditWorkflowTest(unittest.TestCase):

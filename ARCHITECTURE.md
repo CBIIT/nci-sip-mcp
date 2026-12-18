@@ -3,7 +3,7 @@
 Shared SI cross-domain joins and `ground_value` carry a maintenance dependency risk:
 the team's [8 October 2026 response](docs/upstream/team-responses-2026-10-08.md) reports
 maintenance mode without funding for new API development or maintenance. The project
-coordinator owns the [query register and weekly structural checks](docs/upstream/ssis-dependencies.md).
+coordinator owns the [query register](docs/upstream/ssis-dependencies.md).
 EVS SPARQL and caDSR APIs are candidate alternatives, not equivalent or implemented fallbacks;
 Shared SI failures remain explicit caller errors.
 

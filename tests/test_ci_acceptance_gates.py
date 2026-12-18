@@ -298,6 +298,38 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
             ],
         )
 
+    def test_weekly_live_keeps_drift_failure_and_combined_report_rendering(self):
+        drift = "Compare the live outcomes with the fixture outcomes"
+        combined = "Render the combined per-tool report"
+        self.assertEqual(
+            step("acceptance-live.yml", "acceptance-live", drift),
+            {
+                "name": drift,
+                "run": "status=0\n"
+                "pdm run python -m nci_sip_acceptance.report acceptance/fixture.json "
+                "--live acceptance/live.json --drift > acceptance/drift.md || status=$?\n"
+                '{ echo "### Upstream drift"; echo; cat acceptance/drift.md; } '
+                '>> "$GITHUB_STEP_SUMMARY"\n'
+                'exit "$status"\n',
+            },
+        )
+        self.assertEqual(
+            step("acceptance-live.yml", "acceptance-live", combined),
+            {
+                "name": combined,
+                "if": "always()",
+                "run": "if [ ! -s acceptance/fixture.json ] || "
+                "[ ! -s acceptance/live.json ]; then\n"
+                '  echo "::warning title=No combined report::a run wrote no report."\n'
+                "  exit 0\nfi\n"
+                "pdm run python -m nci_sip_acceptance.report acceptance/fixture.json "
+                "--live acceptance/live.json > acceptance/report.md\n"
+                '{ echo "### Per-tool report (fixture and live)"; '
+                "echo; cat acceptance/report.md; } "
+                '>> "$GITHUB_STEP_SUMMARY"\n',
+            },
+        )
+
     def test_live_placeholders_are_absent_and_real_values_never_enter_logs(self):
         live = step("acceptance-live.yml", "acceptance-live", LIVE_STEP)
         self.assertEqual(

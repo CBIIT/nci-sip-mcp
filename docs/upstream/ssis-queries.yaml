@@ -6,7 +6,7 @@ transport:
   form: query
 owner: NCI SIP MCP project coordinator
 fallback: upstream_unavailable, timeout or bound_exceeded; graph comparison may return release_not_available or release_mismatch
-weekly: Acceptance (live), anonymous structural check for every family
+coverage: Offline Shared SI client and fixture acceptance tests; no scheduled live check
 queries:
   - id: graph-identities
     operation: get_graph_identities
