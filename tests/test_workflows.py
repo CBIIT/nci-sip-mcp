@@ -109,17 +109,21 @@ class GroundTest(WorkflowFixture):
             self.assertEqual(cut["perHop"][name], expected)
 
     def test_invalid_inputs_are_rejected_before_discovery_or_graph_requests(self):
-        for args in (
-            {},
-            {"conceptCode": "C1", "text": "Q"},
-            {"conceptCode": "C0"},
-            {"text": " "},
-            {"conceptCode": "C1", "commons": ""},
+        for args, parameter in (
+            ({}, None),
+            ({"conceptCode": "C1", "text": "Q"}, None),
+            ({"conceptCode": "C0"}, None),
+            ({"text": " "}, None),
+            ({"conceptCode": "C1", "commons": ""}, None),
+            ({"conceptCode": "C1", "release": "../bad"}, "release"),
         ):
             with self.subTest(args=args):
-                self.assertEqual(self.call(**args)["error"]["code"], "invalid_request")
-        self.assertEqual(self.evs.calls, [])
-        self.assertEqual(self.ssis.calls, [])
+                error = self.call(**args).get("error", {})
+                self.assertEqual(error.get("code"), "invalid_request")
+                if parameter is not None:
+                    self.assertEqual(error["details"]["parameter"], parameter)
+                self.assertEqual(self.evs.calls, [])
+                self.assertEqual(self.ssis.calls, [])
 
     def test_text_uses_first_default_search_result_and_pins_its_concept_read(self):
         calls = []
@@ -214,12 +218,6 @@ class GroundTest(WorkflowFixture):
             result = self.call(conceptCode="C1")
         self.assertEqual(result["error"]["code"], "bound_exceeded")
         self.assertEqual(result["error"]["details"]["reached"], 1)
-
-    def test_bad_release_is_rejected_before_evs_reads(self):
-        result = self.call(conceptCode="C1", release="../bad")
-        self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertEqual(result["error"]["details"]["parameter"], "release")
-        self.assertEqual(self.evs.calls, [])
 
     def test_crosswalk_grounding_preserves_value_bindings_and_missing_binding_is_empty(self):
         rows = [
@@ -321,18 +319,6 @@ class CohortTest(WorkflowFixture):
             [row["provenance"]["sourceUri"] for row in result["excluded"]], [role_batch] * 2
         )
 
-    def test_edges_preserve_hierarchy_and_each_exclusion_after_member_cut(self):
-        for negative in (False, True):
-            for maximum in (2, 200):
-                with self.subTest(negative=negative, maximum=maximum):
-                    result = self.call(
-                        "expand_cohort",
-                        conceptCode="C1",
-                        includeNegative=negative,
-                        maxNodes=maximum,
-                    )
-                    self.assert_cohort_edges(result)
-
     def test_cohort_member_window_preserves_the_hard_edge_bound(self):
         """Given two complete levels, a large member window still admits only 5,000 edges."""
         cases = (
@@ -424,6 +410,7 @@ class CohortTest(WorkflowFixture):
                         "exact": False,
                     }
                 self.assertEqual(result["truncation"], expected_cut)
+                self.assert_cohort_edges(result)
 
     def test_singleton_is_complete_and_start_counts_in_node_limit(self):
         self.evs.concepts["C1"] = concept("C1", active=True)
