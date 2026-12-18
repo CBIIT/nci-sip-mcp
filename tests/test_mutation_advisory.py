@@ -834,16 +834,16 @@ class AdvisoryCommandTest(unittest.TestCase):
 
     def test_import_only_and_removed_tests_do_not_widen_scope(self):
         # A default may execute on an inline body line without calling that body.
-        # A multiline header above a separately executed body still earns a target.
+        # Keep import-only defaults out of the selected file: stock trampolines can change them.
         self.write(
-            "src/demo.py",
+            "src/imported_only.py",
             "def unused(): return True\n\n"
             "def unused_multiline(\n"
-            "    value=int('0')): raise AssertionError('body ran')\n\n"
-            "def used_multiline(\n"
-            "    value: bool,\n"
-            ") -> bool:\n"
-            "    return not value\n",
+            "    value=int('0')): raise AssertionError('body ran')\n",
+        )
+        self.write(
+            "src/demo.py",
+            "def used_multiline(\n    value: bool,\n) -> bool:\n    return not value\n",
         )
         self.write("tests/test_removed.py", "def test_removed():\n    assert True\n")
         base = self.commit()
@@ -859,7 +859,8 @@ class AdvisoryCommandTest(unittest.TestCase):
         ):
             self.write(
                 "tests/test_demo.py",
-                "from demo import unused, unused_multiline, used_multiline\n\n"
+                "from demo import used_multiline\n"
+                "from imported_only import unused, unused_multiline\n\n"
                 "def test_import():\n"
                 "    assert unused.__name__ == 'unused'\n"
                 "    assert unused_multiline.__defaults__ == (0,)\n" + call,
