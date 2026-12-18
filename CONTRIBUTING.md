@@ -600,13 +600,14 @@ Missing results receive explicit `INFRA` rows; corrupt JSON remains byte-for-byt
 original file, with its synthesized row in `result-N.infra.json`. Corruption fails the command
 even after scheduler exit zero; file permission failures remain diagnostic. An incomplete row
 never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
-True `EMPTY` work creates no scheduler directory or baseline fragments.
+True `EMPTY` work creates no scheduler directory or baseline.
 `--catalogue-only` prints candidate counts and, when tests changed, their count and
 `coverage_required` on stdout as `CATALOGUE` (or `EMPTY` for no candidates and no changed tests).
-It executes no baseline or mutant; `--coverage-dir` resolves changed-test sites from the supplied
-complete coverage, and `--catalogue-output` freezes that resolved catalogue in an existing parent
-directory. Site diagnostics go
-to stderr. Ordinary mutation mode keeps its diagnostic stream.
+It executes no baseline or mutant. When tests changed, it reports `coverage_required: true`
+and refuses to freeze an unresolved catalogue. An ordinary run resolves changed-test sites
+with a local baseline; `--catalogue-output` freezes the resolved catalogue in an existing
+parent directory. Site diagnostics go to stderr in catalogue-only mode. Ordinary mutation mode
+keeps its diagnostic stream.
 
 ## Coverage badges
 

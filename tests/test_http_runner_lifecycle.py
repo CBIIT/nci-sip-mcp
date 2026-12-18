@@ -2,16 +2,85 @@
 
 import io
 import json
+import os
+import select
 import shlex
+import signal
+import socket
 import subprocess
 import sys
 import unittest
+from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from scripts import acceptance_http as runner
+
+SIGNAL_TEST_SECONDS = 10
+EXPIRED_WAIT = b"wait slice expired\n"
+MASKED_WAIT = b"masked\n"
+PENDING_TERM = b"pending TERM\n"
+HELD_SUITE = """\
+import socket
+
+with socket.socket(fileno=0) as hold:
+    while hold.recv(1):
+        hold.sendall(b'!')
+"""
+
+
+def _defer_term_in_wait(
+    wait: Callable[[float | None], int], *, after_expiry: bool
+) -> Callable[[float | None], int]:
+    deferred = False
+
+    def wait_with_deferred_term(timeout: float | None = None) -> int:
+        nonlocal after_expiry, deferred
+        if deferred:
+            return wait(timeout)
+        if after_expiry:
+            try:
+                return wait(timeout)
+            except subprocess.TimeoutExpired:
+                after_expiry = False
+                os.write(sys.stdout.fileno(), EXPIRED_WAIT)
+                raise
+        deferred = True
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            os.write(sys.stdout.fileno(), MASKED_WAIT)
+            if sys.stdin.buffer.read(1) != b"r" or signal.SIGTERM not in signal.sigpending():
+                raise RuntimeError("The parent did not leave SIGTERM pending before the wait")
+            os.write(sys.stdout.fileno(), PENDING_TERM)
+            # Model delayed dispatch across the real wait without requiring a native wait backend.
+            return wait(timeout)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+    return wait_with_deferred_term
+
+
+def _drive_deferred_term(report: Path, held_fd: int, *, after_expiry: bool) -> None:
+    runner.exit_on_sigterm()
+    # Spawn before masking TERM so the held suite keeps its default TERM disposition.
+    with os.fdopen(held_fd, "rb") as hold:
+        suite = subprocess.Popen(  # noqa: S603 - fixed, offline suite stand-in
+            [sys.executable, "-c", HELD_SUITE], stdin=hold
+        )
+    try:
+        with (
+            patch.object(runner.subprocess, "Popen", return_value=suite),
+            patch.object(suite, "wait", _defer_term_in_wait(suite.wait, after_expiry=after_expiry)),
+        ):
+            runner.run_suite(8000, report.parent / "control", report=report)
+    except KeyboardInterrupt:
+        # A poll or wait here could reap the suite and hide a missed reap in run_suite.
+        receipt = json.dumps([suite.returncode, report.exists()]).encode()
+        os.write(sys.stdout.fileno(), receipt + b"\n")
+        return
+    raise AssertionError("run_suite returned instead of propagating SIGTERM interruption")
 
 
 class HTTPRunnerLifecycleTest(unittest.TestCase):
@@ -42,8 +111,12 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
     def run_with(self, report, exit_code):
         return self.run_capturing(report, exit_code)[0]
 
-    def run_capturing(self, report, exit_code):
-        def wait():
+    def run_capturing(self, report, exit_code, *, expires_first=False):
+        def wait(timeout: float | None = None):
+            nonlocal expires_first
+            if expires_first and timeout is not None:
+                expires_first = False
+                raise subprocess.TimeoutExpired("fixture suite", timeout)
             if report is not None:
                 self.report.write_text(json.dumps(report))
             return exit_code
@@ -64,9 +137,9 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
         )
         self.assertFalse(self.report.exists())
 
-    def test_a_complete_report_cannot_override_a_failed_process(self):
+    def test_a_complete_report_cannot_override_a_failed_process_after_a_wait_slice_expires(self):
         self.assertEqual(
-            self.run_capturing(self.valid, 1),
+            self.run_capturing(self.valid, 1, expires_first=True),
             (1, "The suite exited 1 although every outcome is the expected one.\n"),
         )
         self.assertEqual(json.loads(self.report.read_text()), self.valid)
@@ -77,7 +150,7 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
             "run": {"exit_status": 0, "selected": 1, "finished": 1, "worker_crashes": 0},
         }
         self.assertEqual(self.run_with(incomplete, 0), 1)
-        self.assertEqual(self.run_with(self.valid, 0), 0)
+        self.assertEqual(self.run_capturing(self.valid, 0, expires_first=True), (0, ""))
 
     def test_zero_exit_cannot_override_an_incomplete_report_or_a_worker_crash(self):
         for run in (
@@ -168,28 +241,77 @@ class HTTPRunnerLifecycleTest(unittest.TestCase):
             },
         )
 
-    def test_cancellation_reaps_the_owned_suite_process_before_propagating(self):
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
-        wait = child.wait
+    def test_one_deferred_sigterm_reaps_the_suite_before_propagating(self):
+        for after_expiry in (False, True):
+            with self.subTest(after_expiry=after_expiry):
+                self._assert_deferred_term_reaps_suite(after_expiry=after_expiry)
 
-        def interrupted_wait(*, timeout=None):
-            if timeout is None:
-                raise KeyboardInterrupt
-            return wait(timeout=timeout)
+    def _assert_deferred_term_reaps_suite(self, *, after_expiry: bool) -> None:
+        keeper, held = socket.socketpair()
+        with keeper, held:
+            keeper.settimeout(SIGNAL_TEST_SECONDS)
+            driver = subprocess.Popen(  # noqa: S603 - fixed runner of the owned suite stand-in
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import runpy, sys; from pathlib import Path; "
+                        f"runpy.run_path(sys.argv[1])[{_drive_deferred_term.__name__!r}]"
+                        "(Path(sys.argv[2]), int(sys.argv[3]), after_expiry=sys.argv[4] == '1')"
+                    ),
+                    str(Path(__file__).resolve()),
+                    str(self.report),
+                    str(held.fileno()),
+                    str(int(after_expiry)),
+                ],
+                cwd=runner.ROOT,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                pass_fds=(held.fileno(),),
+            )
+            try:
+                held.close()
+                self._assert_held_suite_is_live(keeper)
+                if driver.stdout is None:
+                    self.fail("runner stdout was not captured")
+                markers = (EXPIRED_WAIT, MASKED_WAIT) if after_expiry else (MASKED_WAIT,)
+                for marker in markers:
+                    self.assertTrue(
+                        select.select([driver.stdout], [], [], SIGNAL_TEST_SECONDS)[0],
+                        f"runner did not publish {marker!r}",
+                    )
+                    self.assertEqual(os.read(driver.stdout.fileno(), len(marker)), marker)
+                driver.send_signal(signal.SIGTERM)
+                output, error = self._reap_receipt(driver, keeper)
+                self.assertEqual((driver.returncode, error), (0, b""), error)
+                pending, receipt = output.splitlines()
+                self.assertEqual(pending, PENDING_TERM.rstrip())
+                self.assertEqual(json.loads(receipt), [-signal.SIGTERM, False])
+            finally:
+                # EOF releases the held suite only after the outcome is observed, including red.
+                keeper.close()
+                try:
+                    driver.communicate(timeout=SIGNAL_TEST_SECONDS)
+                except subprocess.TimeoutExpired:
+                    driver.kill()
+                    driver.wait(timeout=SIGNAL_TEST_SECONDS)
+                    raise
 
+    def _reap_receipt(
+        self, driver: subprocess.Popen[bytes], keeper: socket.socket
+    ) -> tuple[bytes, bytes]:
         try:
-            with (
-                patch.object(runner.subprocess, "Popen", return_value=child),
-                patch.object(child, "wait", side_effect=interrupted_wait),
-                self.assertRaises(KeyboardInterrupt),
-            ):
-                runner.run_suite(8000, self.directory / "control")
-            self.assertIsNotNone(child.poll())
-            self.assertFalse(self.report.exists())
-        finally:
-            if child.poll() is None:
-                child.kill()
-            wait(timeout=5)
+            return driver.communicate(input=b"r", timeout=SIGNAL_TEST_SECONDS)
+        except subprocess.TimeoutExpired as error:
+            self.assertEqual(error.output, PENDING_TERM, error.stderr)
+            self._assert_held_suite_is_live(keeper)
+            self.fail("run_suite left the held suite alive after one pending SIGTERM")
+
+    def _assert_held_suite_is_live(self, keeper: socket.socket) -> None:
+        # A reply proves the held child is live; a PID probe cannot exclude a zombie.
+        keeper.sendall(b"?")
+        self.assertEqual(keeper.recv(1), b"!")
 
 
 class HTTPRunnerServerLogTest(unittest.TestCase):
