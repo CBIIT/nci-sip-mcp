@@ -833,13 +833,23 @@ class AdvisoryCommandTest(unittest.TestCase):
             )
 
     def test_import_only_and_removed_tests_do_not_widen_scope(self):
-        self.write("src/demo.py", "def unused(): return True\n")
+        # Both imports leave their bodies uncalled, even when the default executes on the
+        # same physical line as the second body.
+        self.write(
+            "src/demo.py",
+            "def unused(): return True\n\n"
+            "def unused_multiline(\n"
+            "    value=int('0')): raise AssertionError('body ran')\n",
+        )
         self.write("tests/test_removed.py", "def test_removed():\n    assert True\n")
         base = self.commit()
         (self.root / "tests/test_removed.py").unlink()
         self.write(
             "tests/test_demo.py",
-            "from demo import unused\n\ndef test_import():\n    assert unused\n",
+            "from demo import unused, unused_multiline\n\n"
+            "def test_import():\n"
+            "    assert unused.__name__ == 'unused'\n"
+            "    assert unused_multiline.__defaults__ == (0,)\n",
         )
         head = self.commit()
         evidence = self.root / "advisory"
