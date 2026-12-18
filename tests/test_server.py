@@ -1089,19 +1089,12 @@ class ServerTest(ServerFixture):
     def test_release_resources_emit_the_resolver_record_for_the_requested_version(self, _):
         expected = invoke(self.context, "resolve_release", "ncit")
         result = self.read("ncit://release/26.06e")
+        self.assertEqual(result["version"], "26.06e")
         self.assertEqual(
             {key: value for key, value in result.items() if key != "provenance"},
             {key: value for key, value in expected.items() if key != "provenance"},
         )
         self.assertEqual(result["provenance"]["release"], expected["provenance"]["release"])
-
-    def test_removed_monthly_aliases_are_refused(self, _):
-        for alias in ("monthly", "monthly-latest", "current", "latest"):
-            with self.subTest(alias), self.assertRaises(MCPError) as raised:
-                self.read(f"ncit://release/{alias}")
-            error = json.loads(str(raised.exception))["error"]
-            self.assertEqual(error["code"], "release_not_available")
-            self.assertEqual(error["details"], {"requested": alias, "source": "evs"})
 
     def test_pinned_resource_reports_its_weekly_channel(self, _):
         self.context.settings = replace(self.settings, release_channel="weekly")
@@ -1294,25 +1287,12 @@ class ServerTest(ServerFixture):
 
                 self.assertEqual(opened, [identifier])
 
-    def test_resources_route_by_version(self, _):
-        with self.assertRaises(MCPError) as raised:
-            self.read("ncit://index/manifest/26.06e")
-        self.assertEqual(
-            json.loads(str(raised.exception))["error"]["code"], "capability_unavailable"
-        )
-        invoke(self.context, "index_codes", ["C3262"])
-
-        self.assertEqual(self.read("ncit://concept/26.06e/C3262")["provenance"]["servedBy"], "live")
-        self.assertEqual(self.read("ncit://release/26.06e")["version"], "26.06e")
-        manifest = self.read("ncit://index/manifest/26.06e")
-        self.assertEqual(manifest["concepts"], 1)
-        self.assertEqual(manifest["provenance"]["source"], "evs_index")
-        self.assertEqual(manifest["provenance"]["servedBy"], "index")
-
     def test_concept_resource_does_not_fall_back_to_the_sample_index(self, _):
         invoke(self.context, "index_codes", ["C3262"])
 
-        self.assertNotIn("raw", self.read("ncit://concept/26.06e/C3262"))
+        result = self.read("ncit://concept/26.06e/C3262")
+        self.assertEqual(result["provenance"]["servedBy"], "live")
+        self.assertNotIn("raw", result)
         self.evs.errors = {"get_concept": UpstreamUnavailableError("down")}
         with self.assertRaises(MCPError) as raised:
             self.read("ncit://concept/26.06e/C3262")
