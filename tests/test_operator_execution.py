@@ -8,6 +8,7 @@ import unittest
 from contextlib import chdir, redirect_stderr
 from io import StringIO
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -46,6 +47,44 @@ class OperatorExecutionTest(unittest.TestCase):
         self.assertEqual(rejected.exception.code, 2)
         self.assertIn("invalid choice: 'benchmark-http-remote'", stderr.getvalue())
         dispatch.assert_not_called()
+
+    def test_acceptance_worker_launch_uses_acceptance_inventory_and_fixture_profile(self):
+        directory = Path("acceptance-job")
+        with (
+            patch("scripts.operator_execution.archive_source"),
+            patch("scripts.operator_execution.bind_original"),
+            patch(
+                "scripts.operator_execution.subprocess.run",
+                side_effect=(CompletedProcess([], 0), CompletedProcess([], 7)),
+            ) as launch,
+        ):
+            status = _perform(directory, "a" * 40, "acceptance-http-fixture")
+
+        self.assertEqual(status, 7)
+        self.assertEqual(
+            [call.args[0] for call in launch.call_args_list],
+            [
+                [
+                    sys.executable,
+                    "-m",
+                    "scripts.operator_inventory",
+                    "--output",
+                    str(directory / "bundle"),
+                    "--kind",
+                    "acceptance",
+                    "--mode",
+                    "fixture",
+                ],
+                [
+                    sys.executable,
+                    "-m",
+                    "scripts.operator_worker",
+                    "acceptance-http-fixture",
+                    "--output",
+                    str(directory / "bundle/report.json"),
+                ],
+            ],
+        )
 
     def snapshot(self, _repository, _commit, destination):
         destination.mkdir()
