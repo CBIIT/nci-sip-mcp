@@ -101,6 +101,10 @@ class EvidenceEnvelopeTest(unittest.TestCase):
                 ("state", "unavailable", "state"),
                 ("PRIVATE-CANARY", True, "envelope"),
             ]
+            + [
+                (name, "SECRET-CANARY", "envelope")
+                for name in ("public", "trusted", "workflow", "token", "profile_url")
+            ]
         )
         for name, value, path in invalid:
             with self.subTest(name=name, value=value):
@@ -111,6 +115,7 @@ class EvidenceEnvelopeTest(unittest.TestCase):
             validate_envelope(json.dumps(record).encode(), report)
         self.assertEqual(str(failure.exception), f"Invalid envelope field: {path}")
         self.assertNotIn("PRIVATE-CANARY", str(failure.exception))
+        self.assertNotIn("SECRET-CANARY", str(failure.exception))
 
     def test_missing_fields_and_report_binding_name_safe_locations(self):
         for name in envelope():
@@ -187,12 +192,6 @@ class EvidenceEnvelopeTest(unittest.TestCase):
                 record = envelope(state=state, exit_code=1)
                 result = validate_envelope(json.dumps(record).encode(), REPORT)
                 self.assertEqual((result["state"], result["exit_code"]), (state, 1))
-
-    def test_unknown_fields_cannot_smuggle_public_or_trusted_status(self):
-        for field in ("public", "trusted", "workflow", "token", "profile_url"):
-            with self.subTest(field=field), self.assertRaises(EvidenceError) as failure:
-                validate_envelope(json.dumps(envelope(**{field: "SECRET-CANARY"})).encode(), REPORT)
-            self.assertNotIn("SECRET-CANARY", str(failure.exception))
 
     def test_a_distinct_server_commit_does_not_get_replaced_by_runner_identity(self):
         record = envelope(kind="benchmark", server_commit="f" * 40)

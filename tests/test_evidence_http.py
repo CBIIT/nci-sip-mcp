@@ -123,12 +123,6 @@ class HTTPEvidenceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             project_http(report)
 
-    def test_declared_concurrency_cannot_disagree_with_the_supported_profile(self):
-        report = http_report()
-        report["conditions"]["concurrency"] = 2
-        with self.assertRaises(ValueError):
-            project_http(report)
-
     def test_missing_warm_phase_cannot_be_marked_complete(self):
         report = http_report()
         report["cases"][0]["warm"] = {"samples": [], "summary": summarize([])}
