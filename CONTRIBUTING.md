@@ -421,7 +421,7 @@ parameterized contract cases do not need an arbitrary ratio of test counts.
 | End to end | Prepared fixture acceptance through the real stdio server; `pdm run acceptance-http` through a listening HTTP server; the CI container smoke through the built image, external model/index, readiness and graceful shutdown |
 
 The companion follows the same pyramid: unit tests verify evidence projection, historical
-story mapping, proposals and rendering; real SQLite/filesystem/subprocess tests verify import,
+story mapping and rendering; real SQLite/filesystem/subprocess tests verify import,
 atomic history and bounded worker lifecycle; loopback HTTP tests verify controls and error
 responses. The `companion containers (amd64)` CI job builds both images and exercises a real
 fixture benchmark, result display, network/mount isolation and shutdown independence.
