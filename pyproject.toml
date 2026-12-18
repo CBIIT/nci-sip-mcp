@@ -130,8 +130,6 @@ mutation-gate = "python -m scripts.validation.mutation_gate"
 # The fast check before a commit; the commit itself runs every hook.
 lint = { composite = ["ruff check .", "basedpyright"] }
 fmt = "ruff format ."
-# The rolling cutoff and temporary security exceptions are owned by one entry point.
-lock = "python -m scripts.dependency_lock"
 # The acceptance suite against the server (fixture mode unless NCI_SIP_ACCEPTANCE_MODE says
 # otherwise), and the harness's own tests with its coverage minimum.
 acceptance = { cmd = "pytest", working_dir = "acceptance" }

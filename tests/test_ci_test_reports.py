@@ -40,11 +40,6 @@ class TestReportWorkflowTest(unittest.TestCase):
                         },
                     },
                     {
-                        "name": "Summarize test results",
-                        "if": "${{ !cancelled() }}",
-                        "run": 'pdm run python scripts/junit_summary.py acceptance/tmp/test-results/selftest.xml "Harness self-tests" >> "$GITHUB_STEP_SUMMARY"',
-                    },
-                    {
                         "name": "Upload test results",
                         "if": "${{ !cancelled() }}",
                         "uses": UPLOAD,
@@ -95,11 +90,6 @@ class TestReportWorkflowTest(unittest.TestCase):
                             "UNIT_SHARD": "${{ matrix.shard }}",
                         },
                         "run": 'pdm run test --unit-shard "$UNIT_SHARD" --cov-fail-under=0 --cov-report= --junitxml=tmp/test-results/unit.xml -vv --durations=20 -o faulthandler_timeout=60',
-                    },
-                    {
-                        "name": "Summarize test results",
-                        "if": "${{ !cancelled() }}",
-                        "run": 'pdm run python scripts/junit_summary.py tmp/test-results/unit.xml "Unit tests" >> "$GITHUB_STEP_SUMMARY"',
                     },
                     {
                         "name": "Upload test results",

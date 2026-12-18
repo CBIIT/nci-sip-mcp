@@ -24,7 +24,6 @@ NPM_LOCK = Path("docs/site-assets/package-lock.json")
 NORMALISE_PYTHON_NAME = re.compile(r"[-_.]+")
 PIN = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)")
 ADVISORY = re.compile(r"^(?:GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2}|CVE-\d{4}-\d{4,}|PYSEC-\d{4}-\d+)$")
-type Fetch = Callable[[str], dict[str, Any]]
 type MetadataFetch = Callable[[str], dict[str, Any] | str]
 
 
@@ -307,15 +306,6 @@ def _release_times(package: Dependency, fetch: MetadataFetch) -> tuple[list[date
     if not isinstance(metadata, dict):
         return [], "has malformed registry metadata"
     return _pypi_times(metadata) if package.ecosystem == "pypi" else _npm_times(package, metadata)
-
-
-def release_upload_time(package: Package, fetch: Fetch) -> datetime:
-    """Newest verified artifact upload time for an exact registry release."""
-
-    times, error = _release_times(package, fetch)
-    if error:
-        raise ValueError(f"{package.name} upload time could not be read: {error}")
-    return max(times)
 
 
 def fetch_json(url: str) -> dict[str, Any]:

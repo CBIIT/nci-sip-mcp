@@ -60,6 +60,10 @@ const test = base.extend({
   },
 });
 
+test.beforeAll(({ channel }) => {
+  expect(channel, 'browser journeys require bundled full Chromium').toBe('chromium');
+});
+
 test('documentation search survives responsive placement and opens requirement evidence', async ({ page, surfaces }) => {
   await page.goto(surfaces.docs);
   await page.setViewportSize({ width: 1440, height: 1000 });
