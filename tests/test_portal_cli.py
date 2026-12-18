@@ -30,6 +30,7 @@ class PortalCLITest(unittest.TestCase):
             with (
                 self.subTest(options=options),
                 patch("sys.argv", ["portal", "serve", *options]),
+                patch("scripts.portal.EvidenceStore", side_effect=AssertionError("Opened storage")),
                 redirect_stderr(io.StringIO()) as errors,
             ):
                 with self.assertRaises(SystemExit) as raised:

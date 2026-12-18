@@ -245,7 +245,13 @@ class HistoricalRemoteJobsTest(unittest.TestCase):
         label = "Remote read-only benchmark · configured target"
         status, _, body = self.request("/jobs")
         self.assertEqual(status, 200)
-        self.assertIn(label, body)
+        completed_run = "1" * 32
+        self.assertIn(
+            f'<li><a href="/jobs/{completed_run}">View run 1</a> '
+            '<span class="badge completed">Completed</span> '
+            f'<span class="meta">{label}</span></li>',
+            body,
+        )
         self.assertNotIn('<option value="benchmark-http-remote">', body)
         self.assertIn('<option value="acceptance-http-fixture">', body)
         self.assertIn('<option value="benchmark-http-fixture">', body)

@@ -1,4 +1,4 @@
-"""Only an explicitly configured remote profile receives an upstream credential."""
+"""The operator runs reviewed fixtures and rejects retired or unknown profiles."""
 
 import json
 import shutil
