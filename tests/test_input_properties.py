@@ -90,7 +90,8 @@ class EncodedTargetPropertyTest(unittest.TestCase):
         prefix: str,
         *,
         field: str,
-        wire_field: str,
+        expected_path: str,
+        expected_query: Callable[[str], dict[str, list[str]]],
         text_limit: int,
         body: bytes,
     ) -> None:
@@ -123,10 +124,13 @@ class EncodedTargetPropertyTest(unittest.TestCase):
                     [attempt] = opened.call_args_list
                     actual_target = attempt.args[0].selector
                     self.assertEqual(actual_target, target)
-                    query = parse_qs(urlsplit(actual_target).query, strict_parsing=True)
-                    self.assertEqual(query[wire_field], [text])
-                    if field == "propertyValue":
-                        self.assertNotIn("term", query)
+                    # The shared builder budgets the padding, not the expected wire fields.
+                    actual = urlsplit(actual_target)
+                    self.assertEqual(actual.path, expected_path)
+                    self.assertEqual(
+                        parse_qs(actual.query, keep_blank_values=True, strict_parsing=True),
+                        expected_query(text),
+                    )
 
     @settings(max_examples=64)
     @given(prefix=WIRE_TEXT, gateway=PATH_SEGMENT, version=PATH_SEGMENT, queryless=st.booleans())
@@ -135,6 +139,7 @@ class EncodedTargetPropertyTest(unittest.TestCase):
     ):
         selected = release(f"fixture-{version}")
         client = EVSClient(f"{FIXTURE_ORIGIN}/{gateway}", user_agent=product_user_agent())
+        property_code, other_value, subset = "ExampleProperty", "short value", "*"
 
         def arguments(text: str):
             return {
@@ -143,10 +148,25 @@ class EncodedTargetPropertyTest(unittest.TestCase):
                 "offset": 0,
                 "limit": 10,
                 "status": "Retired_Concept",
-                "property": "ExampleProperty",
-                "property_value": text if queryless else "short value",
-                "subset": "*",
+                "property": property_code,
+                "property_value": text if queryless else other_value,
+                "subset": subset,
             }
+
+        def expected_query(text: str) -> dict[str, list[str]]:
+            query = {
+                "type": ["contains"],
+                "include": ["minimal,highlights"],
+                "fromRecord": ["0"],
+                "pageSize": ["10"],
+                "conceptStatus": ["Retired_Concept"],
+                "property": [property_code],
+                "value": [text if queryless else other_value],
+                "subset": [subset],
+            }
+            if not queryless:
+                query["term"] = [text]
+            return query
 
         self._assert_encoded_boundary(
             lambda text: client.uri(
@@ -155,7 +175,8 @@ class EncodedTargetPropertyTest(unittest.TestCase):
             lambda text: client.search_concepts(selected, **arguments(text)),
             prefix,
             field="propertyValue" if queryless else "query",
-            wire_field="value" if queryless else "term",
+            expected_path=f"/{gateway}/api/v1/concept/ncit_fixture-{version}/search",
+            expected_query=expected_query,
             text_limit=MAX_SEARCH_FILTER_TEXT if queryless else MAX_QUERY_TEXT,
             body=b'{"total":0}',
         )
@@ -172,7 +193,12 @@ class EncodedTargetPropertyTest(unittest.TestCase):
             client.get_by_question_text,
             prefix,
             field="questionText",
-            wire_field="documentText",
+            expected_path=f"/{gateway}/NCIAPI/1.0/api/DataElements/ReferenceDocument",
+            expected_query=lambda text: {
+                "documentText": [text],
+                "documentType": ["Preferred Question Text"],
+                "headerOnly": ["true"],
+            },
             text_limit=MAX_QUESTION_TEXT,
             body=b'{"DataElements":[]}',
         )
