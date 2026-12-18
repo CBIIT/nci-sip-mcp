@@ -189,9 +189,9 @@ class OAuthDiscoveryTest(GovernedFixture):
             ):
                 asyncio.run(scenario(status, original, expected))
 
-    async def boundary_reply(self, status, headers, protected=True):
+    async def boundary_reply(self, status, headers, protected=True, *, content: bytes = b""):
         async def reply(_request):
-            return Response(status_code=status, headers=headers)
+            return Response(content, status_code=status, headers=headers)
 
         app = Starlette(routes=[Route("/mcp", reply, methods=["POST"])])
         settings = self.configured() if protected else self.settings
@@ -206,8 +206,15 @@ class OAuthDiscoveryTest(GovernedFixture):
         for protected, expected in ((False, "public"), (True, "no-store")):
             with self.subTest(protected=protected):
                 response = asyncio.run(
-                    self.boundary_reply(200, {"Cache-Control": "public"}, protected)
+                    self.boundary_reply(
+                        200,
+                        {"Cache-Control": "public", "Content-Type": "application/json"},
+                        protected,
+                        content=b'{"public":true}',
+                    )
                 )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {"public": True})
                 self.assertEqual(response.headers.get_list("cache-control"), [expected])
 
     def test_bare_forbidden_response_is_not_logged_as_authentication_refusal(self):
