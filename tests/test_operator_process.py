@@ -635,10 +635,8 @@ class DescriptorHygieneTest(unittest.TestCase):
 
     def test_a_terminal_worker_does_not_mask_copier_startup_failure(self):
         worker: list[int] = []
-        readers: list[int] = []
 
         def fail_copier(source: int, _log: Path) -> None:
-            readers.append(source)
             self.assertTrue(select.select([source], [], [], 5)[0])
             worker.append(int(os.read(source, 64)))
             raise RuntimeError("copier could not start")
@@ -659,9 +657,6 @@ class DescriptorHygieneTest(unittest.TestCase):
             finally:
                 for pid in worker:
                     reap_test_worker(pid)
-                for descriptor in readers:
-                    with suppress(OSError):
-                        os.close(descriptor)
 
     def test_a_copier_that_cannot_start_leaves_neither_worker_nor_descriptor(self):
         real_start = threading.Thread.start

@@ -226,7 +226,14 @@ def stop_owned_group(process: subprocess.Popen[bytes]) -> None:
         _sweep_owned_group(owner, deadline)
     except BaseException as error:  # noqa: BLE001 - attempt reap without dropping the signal failure
         failure = error
-    reap_owned(process, deadline, failure)
+    try:
+        reap_owned(process, deadline, failure)
+    except ExceptionGroup as errors:
+        # The operator already treats a denied worker signal as a job failure.
+        match errors.exceptions:
+            case (PermissionError() as denial, subprocess.TimeoutExpired()) if denial is failure:
+                raise PermissionError("Owned group signal denied; reap timed out") from errors
+        raise
 
 
 def wait_until(predicate: Callable[[], bool], seconds: float, *, interval: float) -> bool:

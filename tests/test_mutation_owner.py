@@ -722,7 +722,8 @@ class ProgramOwnershipTest(unittest.TestCase):
                 with (
                     patch.object(runner.subprocess, "Popen", side_effect=launch),
                     patch.object(runner, "_wait_exit", side_effect=interruption),
-                    patch.object(runner, "_terminal_group", side_effect=inspection),
+                    patch.object(processes, "terminal_group", side_effect=inspection) as classifier,
+                    patch.object(runner, "_terminal_group", classifier),
                     patch.object(runner.os, "killpg", side_effect=deliver),
                     ordinary_grace(0.25),
                     self.assertRaises(BaseExceptionGroup) as raised,
