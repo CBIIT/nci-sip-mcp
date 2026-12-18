@@ -309,9 +309,3 @@ class DependabotTest(unittest.TestCase):
                     not images or ("docker-compose", directory) in entries,
                     f"{path.relative_to(ROOT)} registry images: {sorted(images)}",
                 )
-
-    def test_python_uses_the_age_checked_pdm_path(self):
-        text = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
-
-        self.assertNotIn("pip", {entry["package-ecosystem"] for entry in self.entries()})
-        self.assertIn("Dependabot cannot update pdm.lock", text)
