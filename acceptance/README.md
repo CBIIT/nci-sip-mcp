@@ -111,7 +111,7 @@ did not change the environment's origin controls. The mixed content
 gate calls every permitted surface; the current environment permits EVS and holds caDSR.
 Resource checks use the current live content pin, while fixture checks retain their recorded pin.
 The combined report counts live outcomes separately, and the live log lists skip reasons.
-The separate anonymous Shared SI query-contract step remains. Only the EVS credential
+The weekly workflow no longer runs a separate Shared SI query-contract check. Only the EVS credential
 is passed; caDSR stays held by the managed policy. The job's initial 10-minute guard is checked
 against the recorded branch-dispatch duration before merge. The harness call alone removes
 `Python_ROOT_DIR`, `Python2_ROOT_DIR`, `Python3_ROOT_DIR`, `pythonLocation`, `LD_LIBRARY_PATH`
@@ -505,8 +505,8 @@ All 991 fixture outcomes remain passing. The stored scheduled-main observation s
 [`Acceptance (live)`](../.github/workflows/acceptance-live.yml) runs every Monday at 06:41 UTC
 and supports manual dispatch. The live acceptance step runs the selected EVS and protocol cases
 serially in `evs-only`, without index preparation or a caDSR credential. caDSR remains held by
-policy. Anonymous Shared SI query contracts run in a separate step. Offline fixture verification
-and stored historical live evidence remain separate from the current live run.
+policy. Offline fixture verification and stored historical live evidence remain separate from the
+current live run.
 
 ### Functional-status evidence (local rendering)
 

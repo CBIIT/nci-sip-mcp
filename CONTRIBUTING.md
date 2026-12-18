@@ -42,7 +42,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
 | `pdm run mutation-gate` | Legacy local sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the separate Mutation advisory workflow uses stock Mutmut |
 | `pdm run fmt` | Format with Ruff |
-| `pdm run lock` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
+| `pdm lock --exclude-newer 5d` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
 | `pdm run pre-commit run --all-files` | Every commit-stage hook, as the CI `quality` job runs them |
 | `pdm run acceptance` | The acceptance suite against the server ([acceptance/README.md](acceptance/README.md)) |
 | `pdm run acceptance-http` | Real HTTP fixture suite, managed restarts and explicit remote-contract skips ([transport details](docs/transport.md)) |
@@ -384,9 +384,9 @@ and CI. This inventory records why each family is retained, not an invitation to
 
 | Family | Scripts | Entry point | Depended on by |
 |---|---|---|---|
-| Gates | `validation/check_complexity.py`, `validation/check_test_quality.py`, `dependency_age.py`, `dependency_lock.py` | pre-commit hooks; the `audit` job; `pdm run lock` | every commit, the CI `quality` job; every committed dependency lock; reviewed dependency refreshes |
+| Gates | `validation/check_complexity.py`, `validation/check_test_quality.py`, `dependency_age.py` | pre-commit hooks; the `audit` job | every commit, the CI `quality` job; every committed dependency lock |
 | Local Verify | PDM composite in `pyproject.toml` | `pdm run verify` without selectors; see [gate order](docs/process.md#how-work-is-done) | contributors running full local Verify; returns the first failing gate's status |
-| Acceptance in CI | `acceptance_http.py`, `permissions_fixture.py`, `upstream_requirements.py`, `ssis_contracts.py` | `pdm run acceptance-http`; the `acceptance` job's environment; a pre-commit hook; `pdm run python -m scripts.ssis_contracts` | the `acceptance` and `acceptance-http` jobs, weekly `Acceptance (live)` Shared SI contracts, `docs/upstream/` |
+| Acceptance in CI | `acceptance_http.py`, `permissions_fixture.py`, `upstream_requirements.py` | `pdm run acceptance-http`; the `acceptance` job's environment; a pre-commit hook | the `acceptance` and `acceptance-http` jobs, `docs/upstream/` |
 | Server container | `container_lock.py`, `container_smoke.py`, `image_scan.py`, `image_publish.py`, `Dockerfile` | the CI `image` job, the Release workflow | the published image |
 | Release notes | `release_notes.py`, `release_ci.py` | the `release.yml` prepare step; `release-notes-preview.yml`; the manual `recover` command; the `publish release` job | every release body, every draft release and its final publication |
 | Documentation site | `docs_site.py`, `docs_links.py`, `docs_stories.py`, `site_assets.py`, `static_server.py`, `companion_context.py`, `companion_lock.py`, `container/Docs.Dockerfile` | `pdm run docs-build`; the `documentation` and `companions` jobs | the hosted site |
@@ -396,7 +396,6 @@ and CI. This inventory records why each family is retained, not an invitation to
 | Shared formats, vocabularies, lock lines and files | `formats.py`, `vocabulary.py`, `requirements_lock.py`, `operator_files.py` | imported by the evidence, portal, docs, operator, benchmark and lock scripts | every script that checks a hash, job id or release tag, every run and job stop reason and state, both requirement locks, and every atomic JSON write |
 | Test wheel builds | `exact_tree_wheel.py` | imported by the identity wheel smoke tests | `tests/test_traffic_identity_cli.py`, `acceptance/selftests/test_traffic_identity_cli.py` (a wheel of the exact working tree, uncommitted edits included) |
 | README badges | `coverage_badges.py` | the CI `coverage-badges` job | the README |
-| Test reports | `junit_summary.py` | CI unit and self-test report steps | per-run summaries and JUnit artifacts |
 
 ## Test levels
 
@@ -717,10 +716,9 @@ or a specific regression reason. Fix a failing gate; never use `--no-verify` or 
 
 Quality, test and dependency-audit jobs run independently for faster feedback. Within the
 quality job, pre-commit runs its hooks sequentially. Each gate must pass before merge; scheduling does not weaken
-that requirement. Unit tests and each harness shard retain JUnit XML artifacts and publish
-counts plus failed/error test names in the run summary, even after test failure. Cancelled runs
-do not add report errors. Diagnostic bodies are excluded from the summary; XML artifacts retain
-pytest's original report. Local report files live under ignored `tmp/` directories.
+that requirement. Unit and harness jobs retain each shard's original pytest JUnit XML, including
+after a failed test step. Cancelled jobs skip the XML upload. Local report files live under
+ignored `tmp/` directories.
 
 | Gate | What it enforces |
 | --- | --- |
@@ -739,7 +737,7 @@ pytest's original report. Local report files live under ignored `tmp/` directori
 | Tests and coverage | PR CI runs the full core-and-scripts suite and acceptance self-tests, fails below the coverage minimum of standard 3, and warns when the aim is missed |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
 | Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes findings from execution errors. The documentation-audit job reports verified findings; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job uses the change scope below. Npm findings gate Pages, not server releases |
-| Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown; `pdm run lock` remains the Python lock command. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
+| Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
 
 ### Advisory findings and publication
 
@@ -797,12 +795,16 @@ resolves local actions and reusable workflows at the running commit without a ch
 
 A dependency security fix inside the five-day window is an exception only when the owner records
 its exact version and GHSA, CVE or PYSEC advisory in `[tool.nci-si.dependency-age.exceptions]`.
-The lock and audit read that one list. The audit fails with “remove this exception” once the fixed
-release is five days old; remove the entry then. An exception never admits another version.
-The lock entry point reads the excepted version's upload time from the index at run time and
-uses it as that package's cutoff; the timestamp is never committed. A lock run refreshes every
-package to its newest admissible version. Treat a re-lock as a separate reviewed dependency
-refresh with an old → new version table in its PR, never as a side effect of feature work.
+The audit reads that list and fails with “remove this exception” once the fixed release is five
+days old; remove the entry then. An exception never admits another version in the audit.
+
+Run `pdm lock --exclude-newer 5d`; the project lock options select all groups (`-G :all`).
+Only for a recorded exception, verify the newest distribution upload timestamp for the exact
+approved version in the package index. Pass `--exclude-newer-override NAME=TIMESTAMP` alongside
+the five-day cutoff for that package, using the UTC timestamp. The override is a cutoff, not a
+version pin: check that the resulting lock selects the approved version. Do not disable the cutoff
+or commit its timestamp. Treat a re-lock as a separate reviewed dependency refresh with an
+old → new version table in its PR, never as a side effect of feature work.
 
 Direct-URL wheels are checked by their index's upload time, matching the filename and locked
 SHA-256; a missing or unverifiable index record fails the audit.
@@ -938,9 +940,9 @@ immutable container digest.
 
 ## Workflow credentials
 
-The EVS-only live workflow may use an issued EVS licence key. Anonymous Shared SI checks and
-fixture CI need no credentials. The live workflow treats empty values and the legacy
-`NCI_SIP_CONFIGURE_ME` placeholder as absent and lists absent names in its summary.
+The EVS-only live workflow may use an issued EVS licence key. Fixture CI needs no credentials.
+The live workflow treats empty values and the legacy `NCI_SIP_CONFIGURE_ME` placeholder as absent
+and lists absent names in its summary.
 The caDSR credential is issued for staging only and is no
 longer a workflow input. On 10 December 2026, the reactivated credential worked over the NIH VPN
 for MCP CDE Match (three matches) and a direct v1 context-names GET (54 names)

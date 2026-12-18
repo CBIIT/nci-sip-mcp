@@ -103,6 +103,10 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
         job = workflow["jobs"]["acceptance-live"]
         self.assertEqual(job["runs-on"], "ubuntu-24.04")
         self.assertEqual(job["timeout-minutes"], 10)
+        self.assertIsNone(job.get("permissions"))
+        self.assertEqual(job.get("env", {}), {})
+        self.assertIsNone(job.get("if"))
+        self.assertIsNone(job.get("needs"))
         self.assertEqual(
             [entry.get("name", entry.get("uses")) for entry in job["steps"]],
             [
@@ -112,7 +116,6 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                 FIXTURE_STEP,
                 LIVE_STEP,
                 "Compare the live outcomes with the fixture outcomes",
-                "Check every anonymous Shared SI query contract",
                 "Render the combined per-tool report",
                 "actions/upload-artifact@PIN",
             ],
@@ -270,7 +273,8 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
             },
         )
 
-    def test_anonymous_ssis_contract_step_always_attempts_and_preserves_failure(self):
+    def test_weekly_live_upload_retains_exactly_the_five_evidence_files(self):
+        self.maxDiff = None
         uploads = [
             step
             for step in jobs("acceptance-live.yml")["acceptance-live"]["steps"]
@@ -286,35 +290,43 @@ class AcceptanceGateWorkflowTest(unittest.TestCase):
                         "name": "acceptance-live",
                         "path": "acceptance/fixture.json\nacceptance/live.json\n"
                         "acceptance/report.md\nacceptance/network.md\n"
-                        "acceptance/drift.md\nacceptance/ssis-contracts.json\n",
+                        "acceptance/drift.md\n",
                         "if-no-files-found": "warn",
                         "retention-days": 30,
                     },
                 }
             ],
         )
-        workflow = workflow_yaml((WORKFLOWS / "acceptance-live.yml").read_text())
-        job = workflow["jobs"]["acceptance-live"]
-        self.assertEqual(workflow["permissions"], {"contents": "read"})
-        self.assertEqual(job.get("permissions"), None)
-        self.assertEqual(job.get("env", {}), {})
-        self.assertEqual(job.get("if"), None)
-        self.assertEqual(job.get("needs"), None)
+
+    def test_weekly_live_keeps_drift_failure_and_combined_report_rendering(self):
+        drift = "Compare the live outcomes with the fixture outcomes"
+        combined = "Render the combined per-tool report"
         self.assertEqual(
-            step(
-                "acceptance-live.yml",
-                "acceptance-live",
-                "Check every anonymous Shared SI query contract",
-            ),
+            step("acceptance-live.yml", "acceptance-live", drift),
             {
-                "name": "Check every anonymous Shared SI query contract",
-                "if": "${{ !cancelled() }}",
+                "name": drift,
                 "run": "status=0\n"
-                "pdm run python -m scripts.ssis_contracts > "
-                "acceptance/ssis-contracts.json || status=$?\n"
-                "{ echo '### Shared SI query contracts'; echo; "
-                "cat acceptance/ssis-contracts.json; } "
-                '>> "$GITHUB_STEP_SUMMARY"\nexit "$status"\n',
+                "pdm run python -m nci_sip_acceptance.report acceptance/fixture.json "
+                "--live acceptance/live.json --drift > acceptance/drift.md || status=$?\n"
+                '{ echo "### Upstream drift"; echo; cat acceptance/drift.md; } '
+                '>> "$GITHUB_STEP_SUMMARY"\n'
+                'exit "$status"\n',
+            },
+        )
+        self.assertEqual(
+            step("acceptance-live.yml", "acceptance-live", combined),
+            {
+                "name": combined,
+                "if": "always()",
+                "run": "if [ ! -s acceptance/fixture.json ] || "
+                "[ ! -s acceptance/live.json ]; then\n"
+                '  echo "::warning title=No combined report::a run wrote no report."\n'
+                "  exit 0\nfi\n"
+                "pdm run python -m nci_sip_acceptance.report acceptance/fixture.json "
+                "--live acceptance/live.json > acceptance/report.md\n"
+                '{ echo "### Per-tool report (fixture and live)"; '
+                "echo; cat acceptance/report.md; } "
+                '>> "$GITHUB_STEP_SUMMARY"\n',
             },
         )
 
