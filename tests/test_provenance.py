@@ -267,16 +267,6 @@ class AnItemReachedByTraversalSaysHowTest(ProvenanceTestCase):
         self.assertEqual(by_target["C777"]["direction"], "in")
         self.assertEqual(by_target["C777"]["relationship"]["kind"], "association")
 
-    def test_a_hierarchy_link_has_a_kind_an_empty_name_and_no_invented_code(self):
-        result = self.traversal(direction="both", edge_types=["child", "parent"])
-
-        child_edge = self.edge(result, "C4741")["provenance"]
-        parent_edge = self.edge(result, "C2991")["provenance"]
-        self.assertEqual(child_edge["relationship"], {"kind": "child", "name": ""})
-        self.assertEqual(parent_edge["relationship"], {"kind": "parent", "name": ""})
-        self.assertEqual((child_edge["direction"], parent_edge["direction"]), ("out", "in"))
-        self.assertEqual(child_edge["polarity"], "positive")
-
     def test_a_node_carries_the_edge_that_reached_it_and_the_same_source_uri(self):
         result = self.traversal(edge_types=["role"])
 
@@ -305,13 +295,6 @@ class AnItemReachedByTraversalSaysHowTest(ProvenanceTestCase):
         )
         nodes = {node["code"]: node["provenance"]["depth"] for node in result["nodes"]}
         self.assertEqual(nodes, {"C3262": 0, "C4741": 1, "C4742": 1, "C9": 2})
-
-    def test_a_descendant_edge_names_the_hierarchy_kind_without_a_relationship_name(self):
-        self.evs.descendants = {"C3262": [{"code": "C4741", "name": "N", "level": 1}]}
-
-        edge = self.edge(self.traversal(edge_types=["descendant"]), "C4741")["provenance"]
-
-        self.assertEqual(edge["relationship"], {"kind": "descendant", "name": ""})
 
     def test_polarity_follows_the_relationship_code_never_its_name(self):
         exclusion = related("Disease_Excludes_Finding", "C500", "R135")
@@ -716,6 +699,14 @@ class EdgeTypeProvenanceTest(ProvenanceTestCase):
             for edge in result["edges"]
         }
         self.assertEqual(seen, expected)
+
+        parent_edge = self.edge(result, "C1")["provenance"]
+        child_edge = self.edge(result, "C2")["provenance"]
+        descendant_edge = self.edge(result, "C7")["provenance"]
+        self.assertEqual(parent_edge["relationship"], {"kind": "parent", "name": ""})
+        self.assertEqual(child_edge["relationship"], {"kind": "child", "name": ""})
+        self.assertEqual(descendant_edge["relationship"], {"kind": "descendant", "name": ""})
+        self.assertEqual(child_edge["polarity"], "positive")
 
     def test_a_relation_without_a_code_or_a_type_is_named_after_its_edge_type(self):
         bare = {"relatedCode": "C5", "relatedName": "Five"}
