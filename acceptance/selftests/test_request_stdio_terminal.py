@@ -9,6 +9,7 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from queue import Queue
@@ -29,10 +30,14 @@ from nci_sip_acceptance.request_supervision import SupervisedRun
 from nci_sip_mcp.errors import RequestPolicyError
 from nci_sip_mcp.validation import PolicyReason
 
-CHILD = """import json,signal,sys
+CHILD = """import json,os,signal,sys
+from pathlib import Path
 mode=sys.argv[1]
+term={signal.SIGTERM}
+gate=sys.argv[2:]
 if mode=='owner-kill': signal.signal(signal.SIGTERM,signal.SIG_IGN)
 if mode=='owner-exit7': signal.signal(signal.SIGTERM,lambda *_:sys.exit(7))
+if gate: previous=signal.pthread_sigmask(signal.SIG_BLOCK,term)
 for line in sys.stdin:
     request=json.loads(line)
     if 'id' not in request: continue
@@ -42,7 +47,15 @@ for line in sys.stdin:
     elif method=='tools/list': result={'tools':[]}
     else: result={}
     print(json.dumps({'jsonrpc':'2.0','id':request['id'],'result':result}),flush=True)
-if mode.startswith('owner-'): signal.pause()
+if gate:
+    descriptor,receipt=gate
+    assert os.read(int(descriptor),1)==b'r' and signal.SIGTERM in signal.sigpending()
+    Path(receipt).touch()
+    try:
+        signal.pause()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK,previous)
+elif mode.startswith('owner-'): signal.pause()
 sys.exit(int(mode))
 """
 
@@ -129,17 +142,47 @@ def terminal_case(tmp_path, monkeypatch):
             anyio.run(_reap_for_test, resource)
 
 
+@contextmanager
+def _hold_term_through_wait(
+    mode: str, receipt: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[list[str]]:
+    if mode != "owner-exit7":
+        yield []
+        return
+    parent, child = socket.socketpair()
+    with parent, child, monkeypatch.context() as patches:
+        actual_open = anyio.open_process
+        child_fd = child.fileno()
+
+        async def open_with_gate(*args, **kwargs):
+            process = await actual_open(*args, **kwargs, pass_fds=(child_fd,))
+            actual_terminate = process.terminate
+
+            def terminate():
+                # The child masks TERM before serving MCP. Release only after the owner's send.
+                actual_terminate()
+                parent.sendall(b"r")
+
+            patches.setattr(process, "terminate", terminate)
+            return process
+
+        patches.setattr(anyio, "open_process", open_with_gate)
+        yield [str(child_fd), str(receipt)]
+
+
 @pytest.mark.parametrize("mode", ["0", "7", "owner-term", "owner-kill", "owner-exit7"])
-def test_child_exit_status_preserves_terminal_outcome(terminal_case, mode):
+def test_child_exit_status_preserves_terminal_outcome(terminal_case, mode, tmp_path, monkeypatch):
     owner, resources, waited, closed = terminal_case
+    pending = tmp_path / "term-pending"
     unlisted = object()
     listing = unlisted
     outward = None
     with (
+        _hold_term_through_wait(mode, pending, monkeypatch) as gate,
         capture_outward_error() as outward_capture,
         owner,
         open_session(
-            [sys.executable, "-c", CHILD, mode], {}, io.StringIO(), timeout=3, owner=owner
+            [sys.executable, "-c", CHILD, mode, *gate], {}, io.StringIO(), timeout=3, owner=owner
         ) as session,
     ):
         listing = session.list_tools()
@@ -155,6 +198,8 @@ def test_child_exit_status_preserves_terminal_outcome(terminal_case, mode):
         "owner-kill": -signal.SIGKILL,
         "owner-exit7": 7,
     }[mode]
+    if mode == "owner-exit7":
+        assert pending.exists(), "TERM was not confirmed pending before the fixture wait"
     assert process.returncode == expected_code
     assert waited and all(code == expected_code for code in waited)
     assert closed == {"stdin", "stdout", "stderr"}
