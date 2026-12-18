@@ -1,15 +1,18 @@
 """The local controller owns a bounded queue and preserves every admitted job's state."""
 
+import errno
 import json
+import signal
+import subprocess
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from scripts import portal_jobs
+from scripts import portal_jobs, processes
 from scripts.portal_jobs import JobConflictError, JobController, QueueFullError
 from scripts.portal_store import EvidenceStore
 
@@ -116,6 +119,49 @@ class PortalJobsTest(unittest.TestCase):
         self.assertEqual(row["reason"], "worker_error")
         self.assertNotIn("PRIVATE-CANARY", json.dumps(controller.history()))
         self.assertEqual(self.wait_for(controller, "2" * 32, "completed")["exit_code"], 0)
+
+    def test_denied_worker_term_and_reap_timeout_do_not_stop_the_job_queue(self):
+        controller = self.controller()
+        first, second = "1" * 32, "2" * 32
+        profile = "benchmark-http-fixture"
+        denial = PermissionError(errno.EPERM, "TERM denied")
+        reap_timeout = subprocess.TimeoutExpired("owned worker", 0)
+        worker = Mock(spec=subprocess.Popen, pid=12345)
+        worker.wait.side_effect = reap_timeout
+        captured: list[Exception] = []
+
+        def execute(job, _directory, _cancelled):
+            if job["run_id"] == first:
+                self.started.set()
+                self.assertTrue(self.release.wait(5), "Second job was not queued")
+                try:
+                    processes.stop_owned_group(worker)
+                except (PermissionError, ExceptionGroup) as error:
+                    captured.append(error)
+                    raise
+            return {"state": "completed", "exit_code": 0, "reason": None}
+
+        controller.execute = execute
+        with (
+            patch.object(processes.os, "waitid", return_value=None),
+            patch.object(processes.os, "killpg", side_effect=denial) as send,
+        ):
+            controller.submit(first, profile)
+            try:
+                self.assertTrue(self.started.wait(5))
+                self.assertEqual(controller.submit(second, profile)["state"], "pending")
+            finally:
+                self.release.set()
+            row = self.wait_for(controller, first, "unavailable")
+            self.assertEqual((row["reason"], row["exit_code"]), ("worker_error", None))
+            self.assertEqual(self.wait_for(controller, second, "completed")["exit_code"], 0)
+
+        send.assert_called_once_with(worker.pid, signal.SIGTERM)
+        self.assertEqual(len(captured), 1)
+        cause = captured[0].__cause__
+        if not isinstance(cause, ExceptionGroup):
+            self.fail(f"Expected both cleanup causes, received {cause!r}")
+        self.assertEqual(cause.exceptions, (denial, reap_timeout))
 
     def test_invalid_persisted_fields_are_unavailable_and_preserved(self):
         controller = self.controller()
