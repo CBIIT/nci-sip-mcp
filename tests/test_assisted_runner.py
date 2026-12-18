@@ -2,13 +2,16 @@ import asyncio
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from scripts.assisted_evaluation import build_report, execute, main, planned_runs, run
+from scripts.assisted_evaluation import build_report, execute, main, planned_runs
+from scripts.assisted_evaluation import run as run_evaluation
 
-from test_assisted_scoring import task
+from test_assisted_scoring import run, task
 
 
 class RecordingClient:
@@ -35,7 +38,7 @@ class AssistedRunnerTest(unittest.TestCase):
         plan = {"tasks": [case], "repetitions": 1, "deadline_seconds": 10, "release": "26.09d"}
         slots = planned_runs(plan)
         with tempfile.TemporaryDirectory() as directory:
-            run(plan, slots, Path(directory))
+            run_evaluation(plan, slots, Path(directory))
         report = build_report(plan, slots)
         self.assertEqual(len(report["rows"]), 2)
         self.assertTrue(all(row["content_obtained"] for row in report["rows"]))
@@ -88,6 +91,48 @@ class AssistedRunnerTest(unittest.TestCase):
             self.assertEqual(len(report["rows"]), 2)
             self.assertTrue(all(not row["correct"] for row in report["rows"]))
             self.assertEqual(list((root / "tmp").iterdir()), [])
+
+    def test_cli_prints_the_saved_summary_and_fails_if_either_arm_is_incorrect(self):
+        plan = {
+            "tasks": [task() | {"split": "held-out"}],
+            "repetitions": 1,
+            "release": "26.09d",
+            "deadline_seconds": 30,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tasks = root / "tasks.yaml"
+            tasks.write_text(json.dumps(plan))
+            for other_code, expected_exit in (("C2", 1), ("C1", 0)):
+                with self.subTest(other_code=other_code):
+                    self._assert_cli_outcome(root, tasks, other_code, expected_exit)
+
+    def _assert_cli_outcome(self, root, tasks, other_code, expected_exit):
+        def measure(_plan, slots, _directory):
+            codes = {"deterministic": "C1", "scripted-client": other_code}
+            for slot in slots:
+                record = run()
+                record["results"][0]["code"] = codes[slot["arm"]]
+                slot.update(record)
+
+        output = root / other_code / "report.json"
+        stdout = StringIO()
+        with (
+            patch("scripts.assisted_evaluation.ROOT", root),
+            patch("scripts.assisted_evaluation.TASKS", tasks),
+            patch("scripts.assisted_evaluation.metadata", return_value={}),
+            patch("scripts.assisted_evaluation.run", side_effect=measure),
+            patch("sys.argv", ["evaluation", "--output", str(output)]),
+            redirect_stdout(stdout),
+        ):
+            exit_code = main()
+        summary = json.loads(output.read_text())["summary"]
+        self.assertEqual(json.loads(stdout.getvalue()), summary)
+        self.assertEqual(
+            {arm: result["correct"] for arm, result in summary.items()},
+            {"deterministic": 1, "scripted-client": 1 - expected_exit},
+        )
+        self.assertEqual(exit_code, expected_exit)
 
     def test_a_timeout_retains_failure_and_stops_new_calls(self):
         client = RecordingClient()
@@ -182,7 +227,7 @@ class AssistedRunnerTest(unittest.TestCase):
             patch("scripts.assisted_evaluation.execute", AsyncMock(return_value=cancelled)),
             self.assertRaises(asyncio.CancelledError),
         ):
-            run(plan, slots, Path(directory))
+            run_evaluation(plan, slots, Path(directory))
         report = build_report(plan, slots)
         self.assertEqual(
             [row["status"] for row in report["rows"]],
