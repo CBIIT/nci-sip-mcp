@@ -11,10 +11,30 @@ from unittest.mock import patch
 import yaml
 from scripts import upstream_requirements as packages
 
+from nci_sip_acceptance.craft import craft
+from nci_sip_mcp.config import Settings
 from nci_sip_mcp.registry import SPECS
 from nci_sip_mcp.ssis import SSISClient
 
 SSIS_REGISTER = packages.ROOT / packages.DIRECTORY / "ssis-queries.yaml"
+FIXTURES = packages.ROOT / "acceptance/fixtures"
+
+
+class CapturedQueryError(Exception):
+    """Stop the real client before transport or response parsing."""
+
+
+def evidence_query(entry, expected):
+    query = expected["form"]["query"]
+    if entry["id"] == "values-descendants":
+        # This recorded graph block spans three lines; the client renders it on one.
+        query = query.replace(
+            "  GRAPH <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf> {\n"
+            "    ?concept rdfs:subClassOf* ncit:C17357 .\n  }",
+            "  GRAPH <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf> "
+            "{ ?concept rdfs:subClassOf* ncit:C17357 . }",
+        )
+    return query
 
 
 def report(mode):
@@ -334,6 +354,79 @@ class PackageTests(unittest.TestCase):
             parameters = inspect.signature(method).parameters
             expected = [False, True] if "expand_descendants" in parameters else [None]
             self.assertEqual(variants[operation], expected, operation)
+
+    def test_registered_shared_si_arguments_are_exact(self):
+        entries = yaml.safe_load(SSIS_REGISTER.read_text())["queries"]
+        self.assertEqual(
+            [(entry["operation"], entry["args"], entry["kwargs"]) for entry in entries],
+            [
+                ("get_graph_identities", [], {}),
+                ("find_data_elements", ["C17357"], {"expand_descendants": False, "maximum": 1000}),
+                ("find_data_elements", ["C17357"], {"expand_descendants": True, "maximum": 1000}),
+                (
+                    "find_permissible_values",
+                    ["C20197"],
+                    {"expand_descendants": False, "maximum": 1000},
+                ),
+                (
+                    "find_permissible_values",
+                    ["C17357"],
+                    {"expand_descendants": True, "maximum": 1000},
+                ),
+                ("count_descendant_concepts", ["C17357"], {}),
+            ],
+        )
+
+    def captured_shared_si_post(self, operation, args, kwargs):
+        with patch("nci_sip_mcp.ssis.HttpClient", autospec=True) as transport:
+            post = transport.return_value.post_form
+            post.side_effect = CapturedQueryError
+            settings = Settings(ssis_sparql_url="https://ssis.invalid")
+            client = SSISClient(settings, user_agent="ssis-register-test")
+            with self.assertRaises(CapturedQueryError):
+                getattr(client, operation)(*args, **kwargs)
+        return post.call_args
+
+    def test_registered_shared_si_requests_match_independent_evidence_and_limits(self):
+        register = yaml.safe_load(SSIS_REGISTER.read_text())
+        crafted = craft(FIXTURES)
+        for entry in register["queries"]:
+            with self.subTest(family=entry["id"]):
+                name = entry["evidence"]
+                fixture = (
+                    crafted[name]
+                    if name.startswith(("crafted/ssis-public-id/", "crafted/ssis-closure/"))
+                    else json.loads((FIXTURES / name).read_text())
+                )
+                expected = fixture["request"]
+                self.assertEqual(
+                    register["transport"],
+                    {
+                        "method": expected["method"],
+                        "path": expected["path"],
+                        "accept": expected["headers"]["Accept"],
+                        "form": "query",
+                    },
+                )
+                query = evidence_query(entry, expected)
+                op, args, kwargs = entry["operation"], entry["args"], entry["kwargs"]
+                captured = self.captured_shared_si_post(op, args, kwargs)
+                self.assertEqual(captured.args, (expected["path"], {"query": query}))
+                self.assertEqual(captured.kwargs, {"accept": expected["headers"]["Accept"]})
+                self.assert_shared_si_query_limit(entry, query)
+
+    def assert_shared_si_query_limit(self, entry, query):
+        if entry["operation"] == "count_descendant_concepts":
+            self.assertEqual(entry["limit"], 1)
+            return
+        suffix = f"LIMIT {entry['limit']}"
+        self.assertEqual(query.split()[-2:], suffix.split())
+        if "maximum" in entry["kwargs"]:
+            varied = self.captured_shared_si_post(
+                entry["operation"], ["C4817"], entry["kwargs"] | {"maximum": 2}
+            )
+            expected = query.removesuffix(suffix).replace(f"ncit:{entry['args'][0]}", "ncit:C4817")
+            self.assertEqual(varied.args[1], {"query": expected + "LIMIT 3"})
 
     @staticmethod
     def write_inputs(root):
