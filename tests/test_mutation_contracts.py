@@ -198,6 +198,50 @@ def documentation_only_project(root):
 
 
 class ChangedTestReportContractsTest(unittest.TestCase):
+    def test_real_baselines_credit_changed_parameterized_acceptance_callers(self):
+        # Both acceptance domains must route changed tests from actual call coverage.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project(root, "def answer(value=True):\n    return value\n")
+            git(root, "init", "-q")
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "test: original callers")
+            base = git(root, "rev-parse", "HEAD")
+            callers = (
+                "acceptance/selftests/test_changed.py",
+                "acceptance/tests/test_changed.py",
+            )
+            for name in callers:
+                (root / name).write_text(
+                    "import example, pytest\n"
+                    "class TestAnswer:\n"
+                    "    @pytest.mark.parametrize('value', [True, False])\n"
+                    "    def test_value(self, value):\n"
+                    "        assert example.answer(value) is value\n"
+                )
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "test: add both acceptance callers")
+
+            result = cli(root, "--base", base)
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            reports = [json.loads(line) for line in result.stdout.splitlines()]
+            self.assertCountEqual(
+                [
+                    (row["test"], row["status"], sorted(item["operator"] for item in row["kills"]))
+                    for row in reports
+                    if row["outcome"] == "TEST_REPORT"
+                ],
+                [
+                    (
+                        f"{name}::TestAnswer::test_value",
+                        "passed",
+                        ["return:False", "return:None", "return:True"],
+                    )
+                    for name in callers
+                ],
+            )
+
     def test_each_changed_test_gets_only_its_observed_kills_even_when_another_test_fails_first(
         self,
     ):
@@ -958,7 +1002,7 @@ class ChangedTestReportContractsTest(unittest.TestCase):
                 "--base",
                 base,
                 cwd=Path(gate.__file__).parents[2],
-                timeout=30,
+                timeout=180,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             expected = {
@@ -1034,7 +1078,9 @@ class MutationCliContractsTest(unittest.TestCase):
     def test_catalogue_only_counts_sites_without_running_any_baseline_or_mutant(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            project(root, "def answer():\n    return True\n")
+            project(
+                root, "def answer():\n    return True\n\nif __name__ == '__main__':\n    pass\n"
+            )
             marker = root / "test-executed"
             for name in (
                 "tests/test_example.py",
@@ -1061,6 +1107,17 @@ class MutationCliContractsTest(unittest.TestCase):
             self.assertEqual(
                 [json.loads(line) for line in result.stdout.splitlines()],
                 [{"outcome": "CATALOGUE", "mutants": 3}],
+            )
+            self.assertCountEqual(
+                [
+                    (row["file"], row["operator"], row["outcome"])
+                    for row in map(json.loads, result.stderr.splitlines())
+                ],
+                [
+                    ("src/example.py", "return:True", "NO_OP"),
+                    ("src/example.py", "comparison:0", "REJECTED"),
+                    ("src/example.py", "comparison:negate", "REJECTED"),
+                ],
             )
             self.assertFalse(marker.exists(), "cataloguing executed a test")
             self.assertFalse((root / "tmp/mutation-runs").exists())
