@@ -34,7 +34,7 @@ data.mkdir(parents=True, exist_ok=True)
 (data / 'late-write').write_text('child finished')
 publish('written', {})
 """
-NATIVE_TEST = """import os, signal, sys
+NATIVE_TEST = """import os, signal, sys, time
 from pathlib import Path
 import anyio
 import pytest
@@ -75,10 +75,13 @@ def test_wait(server):
     assert wait_until((CONTROL / 'term-sent').exists, 10, interval=0.01)
     assert term <= signal.sigpending()
     (CONTROL / 'term-pending').touch()
-    try:
-        signal.pause()
-    finally:
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, term)
+    while True:
+        try:
+            time.sleep(0.1)
+        finally:
+            if term:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, term)
+                term.clear()
     assert False, 'Only runner cancellation ends this deliberate wait'
 """
 

@@ -1119,13 +1119,13 @@ class MutationExecutionTest(unittest.TestCase):
         )
         project(root, source)
         (root / "tests/test_example.py").write_text(
-            "import example, os, signal\nfrom pathlib import Path\n"
+            "import example, os, time\nfrom pathlib import Path\n"
             "def test_first():\n    assert example.first() is True\n"
             "def test_second():\n"
             f"    ready = Path({str(root / 'runner')!r})\n"
             "    pending = ready.with_suffix('.pending')\n"
             "    pending.write_text(str(os.getpid()))\n    pending.rename(ready)\n"
-            "    signal.pause()\n    assert example.second() is True\n"
+            "    while True:\n        time.sleep(0.1)\n    assert example.second() is True\n"
             "def test_third():\n    assert example.third() is True\n"
         )
         found, _ = candidates("src/example.py", source.encode())
@@ -1230,7 +1230,7 @@ class MutationExecutionTest(unittest.TestCase):
                 "original_write, original_rename = Path.write_text, Path.rename\n"
                 "def at_boundary():\n"
                 "    (root / 'publishing').touch()\n"
-                "    signal.pause()\n"
+                "    while True:\n        time.sleep(0.1)\n"
                 "def write(path, *args, **kwargs):\n"
                 "    result = original_write(path, *args, **kwargs)\n"
                 "    if path == root / 'runner': at_boundary()\n"
@@ -1245,7 +1245,7 @@ class MutationExecutionTest(unittest.TestCase):
             else ""
         )
         worker = (
-            "import signal, subprocess, sys; from pathlib import Path; "
+            "import subprocess, sys, time; from pathlib import Path; "
             "from scripts.processes import exit_on_sigterm, stop, wait_until; "
             "from scripts import processes; processes.STOP_SECONDS = 0.5; "
             f"root = Path({str(root)!r}); exit_on_sigterm()\n"
@@ -1267,7 +1267,7 @@ class MutationExecutionTest(unittest.TestCase):
             "    (root / 'cleaned').touch()\n"
         )
         return (
-            "import os, signal, subprocess, sys; from pathlib import Path; "
+            "import os, signal, subprocess, sys, time; from pathlib import Path; "
             "from scripts.processes import wait_until; "
             f"root = Path({str(root)!r})\n"
             "def finish(signum, frame):\n"
@@ -1279,7 +1279,7 @@ class MutationExecutionTest(unittest.TestCase):
             "pending = root / 'scheduler.pending'\n"
             "pending.write_text(str(os.getpid()))\n"
             "pending.rename(root / 'scheduler')\n"
-            "signal.pause()\n"
+            "while True:\n    time.sleep(0.1)\n"
         )
 
     @staticmethod

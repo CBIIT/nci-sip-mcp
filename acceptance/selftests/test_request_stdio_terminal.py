@@ -30,14 +30,14 @@ from nci_sip_acceptance.request_supervision import SupervisedRun
 from nci_sip_mcp.errors import RequestPolicyError
 from nci_sip_mcp.validation import PolicyReason
 
-CHILD = """import json,os,signal,sys
+CHILD = """import json,os,signal,sys,time
 from pathlib import Path
 mode=sys.argv[1]
 term={signal.SIGTERM}
 gate=sys.argv[2:]
 if mode=='owner-kill': signal.signal(signal.SIGTERM,signal.SIG_IGN)
 if mode=='owner-exit7': signal.signal(signal.SIGTERM,lambda *_:sys.exit(7))
-if gate: previous=signal.pthread_sigmask(signal.SIG_BLOCK,term)
+previous=signal.pthread_sigmask(signal.SIG_BLOCK,term) if gate else None
 for line in sys.stdin:
     request=json.loads(line)
     if 'id' not in request: continue
@@ -51,10 +51,15 @@ if gate:
     descriptor,receipt=gate
     assert os.read(int(descriptor),1)==b'r' and signal.SIGTERM in signal.sigpending()
     Path(receipt).touch()
-    try:
-        signal.pause()
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK,previous)
+if mode=='owner-exit7':
+    # Give a TERM delivered before wait entry a chance to dispatch between slices.
+    while True:
+        try:
+            time.sleep(0.1)
+        finally:
+            if previous is not None:
+                signal.pthread_sigmask(signal.SIG_SETMASK,previous)
+                previous=None
 elif mode.startswith('owner-'): signal.pause()
 sys.exit(int(mode))
 """
