@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 from scripts.portal import serve_portal
-from scripts.portal_configuration import LocalConfiguration
 from scripts.portal_store import EvidenceStore
 from scripts.processes import exit_on_sigterm
 
@@ -22,8 +21,6 @@ def main() -> None:
         EvidenceStore(Path("/state/evidence.sqlite")),
         8081,
         retention=100,
-        remote=None,
-        configuration=LocalConfiguration(Path("/configuration/target.json")),
         host="0.0.0.0",  # noqa: S104 - container port is published only on host loopback
     )
 

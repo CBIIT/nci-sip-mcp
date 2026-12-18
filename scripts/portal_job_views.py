@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 from scripts.operator_process import WORKER_LOG
+from scripts.portal_jobs import RUNNABLE_PROFILES
 from scripts.portal_views import page, table, text
 from scripts.vocabulary import ACTIVE
 
@@ -24,8 +25,10 @@ def _link(row: dict[str, Any]) -> str:
     )
 
 
-def jobs_page(rows: list[dict[str, Any]], profiles: tuple[str, ...]) -> str:
-    options = "".join(f'<option value="{name}">{text(LABELS[name])}</option>' for name in profiles)
+def jobs_page(rows: list[dict[str, Any]]) -> str:
+    options = "".join(
+        f'<option value="{name}">{text(LABELS[name])}</option>' for name in RUNNABLE_PROFILES
+    )
     body = "<p>Run reviewed checks in disposable workers. The serving MCP stays separate. "
     body += '<a href="/help#run-controls">Choose a profile and understand its limits</a>.</p>'
     body += (
@@ -37,7 +40,7 @@ def jobs_page(rows: list[dict[str, Any]], profiles: tuple[str, ...]) -> str:
     body += f'<input type="hidden" name="run_id" value="{uuid.uuid4().hex}">'
     body += "<button>Start validation run</button></form>"
     body += '<p class="meta">One active worker · at most two queued runs · '
-    body += "No automatic retry. Remote probes are offered only after explicit operator setup.</p>"
+    body += "No automatic retry.</p>"
     body += '<div class="cards"><section class="card"><h2>Latest attempt</h2><p>'
     body += _link(rows[0]) if rows else "No submitted run"
     body += '</p></section><section class="card"><h2>Complete evidence</h2><p>'
@@ -87,6 +90,5 @@ def _cancel_form(row: dict[str, Any]) -> str:
     return (
         f'<form action="/jobs/{row["run_id"]}/cancel" method="post">'
         f'<input type="hidden" name="run_id" value="{row["run_id"]}">'
-        '<button>Cancel this run</button></form><p class="meta">Cancellation stops owned work. '
-        "It does not prove that an in-flight remote call stopped.</p>"
+        '<button>Cancel this run</button></form><p class="meta">Cancellation stops owned work.</p>'
     )

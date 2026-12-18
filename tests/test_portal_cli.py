@@ -13,37 +13,29 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.portal import _parser, _remote, main
+from scripts.portal import main
 from scripts.portal_http import create_server
 from scripts.portal_store import EvidenceStore
 
-from nci_sip_mcp.config import Settings
-from nci_sip_mcp.config_snapshot import capture
 from test_portal_store import run_bundle
 
 
 class PortalCLITest(unittest.TestCase):
-    def test_remote_profile_requires_both_explicit_opt_in_and_valid_exact_target(self):
-        parser = _parser()
+    def test_retired_admin_flags_are_rejected_before_startup(self):
         for options in (
             ["--allow-remote"],
             ["--remote-target", "https://approved.example/mcp"],
-            ["--allow-remote", "--remote-target", "https://PRIVATE-CANARY@example/mcp"],
+            ["--configuration-snapshot", "unused.json"],
         ):
-            with self.subTest(options=options), redirect_stderr(io.StringIO()) as errors:
-                args = parser.parse_args(["serve", *options])
+            with (
+                self.subTest(options=options),
+                patch("sys.argv", ["portal", "serve", *options]),
+                redirect_stderr(io.StringIO()) as errors,
+            ):
                 with self.assertRaises(SystemExit) as raised:
-                    _remote(parser, args)
+                    main()
                 self.assertEqual(raised.exception.code, 2)
-                self.assertNotIn("PRIVATE-CANARY", errors.getvalue())
-        args = parser.parse_args(
-            ["serve", "--allow-remote", "--remote-target", "https://approved.example/mcp"]
-        )
-        with patch.dict("os.environ", {"NCI_SIP_BENCHMARK_AUTHORIZATION": "Bearer PRIVATE-CANARY"}):
-            probe = _remote(parser, args)
-        self.assertEqual(probe.target, "https://approved.example/mcp")
-        self.assertEqual(probe.authorization, "Bearer PRIVATE-CANARY")
-        self.assertNotIn("PRIVATE-CANARY", repr(probe))
+                self.assertIn(f"unrecognized arguments: {options[0]}", errors.getvalue())
 
     def test_serve_enables_fixed_controls_and_releases_workspace_on_interrupt(self):
         with TemporaryDirectory() as temporary:
@@ -73,52 +65,6 @@ class PortalCLITest(unittest.TestCase):
             self.assertEqual([status for status, _ in observed], [200, 200])
             self.assertIn("benchmark-http-fixture", observed[0][1])
             self.assertNotIn("benchmark-http-remote", observed[0][1])
-
-    def test_selected_configuration_snapshot_is_served_without_companion_environment_inference(
-        self,
-    ):
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            snapshot = root / "target.json"
-            snapshot.write_text(json.dumps(capture(Settings(timeout_seconds=17), set())))
-            observed = []
-
-            def inspect(server):
-                thread = threading.Thread(target=server.handle_request)
-                thread.start()
-                connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
-                try:
-                    connection.request("GET", "/configuration")
-                    response = connection.getresponse()
-                    observed.append((response.status, response.read().decode()))
-                finally:
-                    connection.close()
-                    thread.join(timeout=3)
-                raise KeyboardInterrupt
-
-            with (
-                patch(
-                    "sys.argv",
-                    [
-                        "portal",
-                        "--store",
-                        str(root / "store.sqlite"),
-                        "serve",
-                        "--port",
-                        "0",
-                        "--configuration-snapshot",
-                        str(snapshot),
-                    ],
-                ),
-                patch.object(HTTPServer, "serve_forever", inspect),
-                patch.dict("os.environ", {"NCI_SIP_TIMEOUT_SECONDS": "91"}),
-                redirect_stdout(io.StringIO()),
-            ):
-                main()
-            self.assertEqual(observed[0][0], 200)
-            self.assertIn("Recorded startup configuration", observed[0][1])
-            self.assertIn("<td>17</td>", observed[0][1])
-            self.assertNotIn("<td>91</td>", observed[0][1])
 
     def test_serve_command_closes_its_listener_on_local_interrupt(self):
         with TemporaryDirectory() as temporary:

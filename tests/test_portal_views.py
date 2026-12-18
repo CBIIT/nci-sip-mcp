@@ -4,8 +4,6 @@ import unittest
 from unittest.mock import patch
 
 from scripts.benchmark_records import PHASE_LABELS
-from scripts.portal_configuration import LocalConfiguration
-from scripts.portal_configuration_views import configuration_page
 from scripts.portal_help import help_page
 from scripts.portal_job_views import jobs_page
 from scripts.portal_views import (
@@ -27,8 +25,7 @@ class PortalViewsTest(unittest.TestCase):
     def test_navigation_identifies_current_section_and_brand_returns_home(self):
         pages = (
             (history_page([]), "/"),
-            (jobs_page([], ()), "/jobs"),
-            (configuration_page(LocalConfiguration(None))[1], "/configuration"),
+            (jobs_page([]), "/jobs"),
             (help_page(), "/help"),
         )
         for html, current in pages:

@@ -137,7 +137,6 @@ acceptance = { cmd = "pytest", working_dir = "acceptance" }
 acceptance-selftest = { cmd = "pytest selftests -n auto --dist worksteal --cov --cov-report=term-missing", working_dir = "acceptance" }
 acceptance-http = "python -m scripts.acceptance_http"
 operator-worker = "python -m scripts.operator_worker"
-benchmark-http = "python -m scripts.benchmark_http_cli"
 acceptance-record = "python -m nci_sip_acceptance.record"
 acceptance-craft = "python -m nci_sip_acceptance.craft"
 acceptance-expected = "python -m nci_sip_acceptance.expected"

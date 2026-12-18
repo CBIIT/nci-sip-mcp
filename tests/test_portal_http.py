@@ -145,12 +145,6 @@ class PortalHTTPTest(PortalHTTPFixture):
         for anchor in ("getting-started", "run-status", "acceptance", "provenance", "benchmarks"):
             with self.subTest(anchor=anchor):
                 self.assertIn(f'id="{anchor}"', help_page)
-        with self.subTest(section="configuration"):
-            configuration = help_page.partition('<section id="configuration">')[2]
-            configuration = configuration.partition("</section>")[0]
-            self.assertIn("captured at startup", configuration)
-            self.assertIn("A proposal is not saved or applied:", configuration)
-            self.assertIn("restart, replica coordination and rollback.", configuration)
         self.assertIn("No login is required locally", help_page)
         self.assertIn("p95", help_page)
         self.assertIn("not proof of live-service readiness", help_page)
@@ -160,6 +154,10 @@ class PortalHTTPTest(PortalHTTPFixture):
         _, _, run = self.request("/runs/" + "1" * 32)
         self.assertIn('href="/help#acceptance"', run)
         self.assertIn('href="/help#provenance"', run)
+
+    def test_retired_companion_configuration_page_is_not_routed(self):
+        status, _, _ = self.request("/configuration")
+        self.assertEqual(status, 404)
 
     def test_host_rebinding_and_mutations_are_rejected(self):
         status, _, body = self.request("/", headers={"Host": "attacker.invalid"})

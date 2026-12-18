@@ -2,7 +2,6 @@
 
 import json
 import shutil
-import subprocess
 import sys
 import threading
 import unittest
@@ -14,10 +13,7 @@ from unittest.mock import patch
 
 from scripts.operator_evidence import finish_evidence
 from scripts.operator_execution import (
-    AUTHORIZATION,
-    REMOTE_TARGET,
     ROOT,
-    RemoteProbe,
     _perform,
     execute_job,
     main,
@@ -100,33 +96,20 @@ class OperatorExecutionTest(unittest.TestCase):
                 )
         self.assertTrue(observed[0].is_absolute())
 
-    def test_fixture_job_never_receives_the_configured_remote_credential(self):
-        observed = []
-
-        def cancelled(_command, **options):
-            observed.append(options["environment"])
-            return {"state": "cancelled", "exit_code": None, "reason": "cancelled"}
-
+    def test_worker_launch_rejects_remote_and_unknown_profiles_before_creating_work(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            job = {"run_id": "1" * 32, "profile": "benchmark-http-fixture", "commit": "a" * 40}
-            remote = RemoteProbe("https://approved.example/mcp", "Bearer PRIVATE-CANARY")
-            with patch("scripts.operator_execution.run_owned", side_effect=cancelled):
-                result = execute_job(
-                    job,
-                    root / "job",
-                    threading.Event(),
-                    store=EvidenceStore(root / "store.sqlite"),
-                    remote=remote,
-                )
-            self.assertEqual(result["state"], "cancelled")
-            self.assertNotIn("PRIVATE-CANARY", str(observed))
-            self.assertNotIn("PRIVATE-CANARY", repr(remote))
-
-    def test_remote_configuration_rejects_url_credentials_and_plaintext(self):
-        for target in ("http://approved.example/mcp", "https://secret@approved.example/mcp"):
-            with self.subTest(target=target), self.assertRaises(ValueError):
-                RemoteProbe(target, None)
+            store = EvidenceStore(root / "store.sqlite")
+            for profile in ("benchmark-http-remote", "unreviewed-command"):
+                job = {"run_id": "1" * 32, "profile": profile, "commit": "a" * 40}
+                with (
+                    self.subTest(profile=profile),
+                    patch("scripts.operator_execution.run_owned") as dispatch,
+                    self.assertRaisesRegex(ValueError, "Choose an enabled reviewed profile"),
+                ):
+                    execute_job(job, root / "job", threading.Event(), store=store)
+                dispatch.assert_not_called()
+                self.assertFalse((root / "job").exists())
 
     def test_cancelled_worker_scratch_is_removed_without_removing_bound_evidence(self):
         def cancelled(_command, **options):
@@ -181,62 +164,6 @@ class OperatorExecutionTest(unittest.TestCase):
                 (directory / "worker.log").read_text(), "INVENTORY-OUT\nINVENTORY-ERR\n"
             )
 
-
-class RemoteExecutionTest(unittest.TestCase):
-    snapshot = OperatorExecutionTest.snapshot
-
-    def test_remote_configuration_is_required_before_creating_work(self):
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            job = {"run_id": "1" * 32, "profile": "benchmark-http-remote", "commit": "a" * 40}
-            with self.assertRaisesRegex(ValueError, "explicit startup configuration"):
-                execute_job(
-                    job, root / "job", threading.Event(), store=EvidenceStore(root / "store.sqlite")
-                )
-            self.assertFalse((root / "job").exists())
-
-    def test_remote_header_rejects_injection_and_non_ascii(self):
-        for header in ("Bearer token\r\nOther: value", "Bearer token\x00", "Bearer café"):
-            with (
-                self.subTest(header=repr(header)),
-                self.assertRaisesRegex(ValueError, "printable ASCII"),
-            ):
-                RemoteProbe("https://approved.example/mcp", header)
-
-    def test_remote_worker_receives_only_its_explicit_target_and_optional_header(self):
-        for header in (None, "Bearer PRIVATE-CANARY"):
-            with self.subTest(authenticated=header is not None), TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                facts = root / "facts.json"
-
-                def cancelled(command, facts=facts, **options):
-                    code = (
-                        "import os,json,sys; "
-                        'open(sys.argv[1], "w").write(json.dumps(dict(os.environ)))'
-                    )
-                    subprocess.run(  # noqa: S603 - owned child records its supplied environment
-                        [sys.executable, "-c", code, str(facts)],
-                        env=options["environment"],
-                        check=True,
-                    )
-                    self.assertNotIn("PRIVATE-CANARY", str(command))
-                    return {"state": "cancelled", "exit_code": None, "reason": "cancelled"}
-
-                job = {"run_id": "1" * 32, "profile": "benchmark-http-remote", "commit": "a" * 40}
-                with patch("scripts.operator_execution.run_owned", side_effect=cancelled):
-                    result = execute_job(
-                        job,
-                        root / "job",
-                        threading.Event(),
-                        store=EvidenceStore(root / "store.sqlite"),
-                        remote=RemoteProbe("https://approved.example/mcp", header),
-                    )
-                observed = json.loads(facts.read_text())
-                self.assertEqual(observed[REMOTE_TARGET], "https://approved.example/mcp")
-                self.assertEqual(observed.get(AUTHORIZATION), header)
-                self.assertEqual(result["state"], "cancelled")
-                self.assertNotIn("PRIVATE-CANARY", json.dumps(result))
-
     def test_inventory_failure_prevents_worker_execution_and_binding(self):
         def snapshot(repository, commit, destination):
             self.snapshot(repository, commit, destination)
@@ -252,42 +179,3 @@ class RemoteExecutionTest(unittest.TestCase):
             self.assertEqual(code, 7)
             self.assertFalse((directory / "binding.json").exists())
             self.assertFalse((directory / "source/unexpected-worker").exists())
-
-    def test_remote_pipeline_preserves_target_and_authorization_without_shell_arguments(self):
-        def snapshot(repository, commit, destination):
-            self.snapshot(repository, commit, destination)
-            (destination / "scripts/benchmark_http_cli.py").write_text(
-                "import json,os,sys\nfrom pathlib import Path\n"
-                'output = Path(sys.argv[sys.argv.index("--output") + 1])\n'
-                'output.write_text(json.dumps({"arguments":sys.argv[1:], '
-                '"authorization":os.environ.get("NCI_SIP_BENCHMARK_AUTHORIZATION")}))\n'
-                "raise SystemExit(9)\n"
-            )
-
-        with TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            environment = {
-                REMOTE_TARGET: "https://approved.example/mcp",
-                AUTHORIZATION: "Bearer PRIVATE-CANARY",
-            }
-            with (
-                patch("scripts.operator_execution.archive_source", side_effect=snapshot),
-                patch.dict("os.environ", environment),
-            ):
-                code = _perform(directory, "a" * 40, "benchmark-http-remote")
-            observed = json.loads((directory / "bundle/report.json").read_text())
-            self.assertEqual(code, 9)
-            self.assertEqual(
-                observed["arguments"],
-                [
-                    "--allow-remote",
-                    "--target",
-                    environment[REMOTE_TARGET],
-                    "--allow-target",
-                    environment[REMOTE_TARGET],
-                    "--output",
-                    str(directory / "bundle/report.json"),
-                ],
-            )
-            self.assertEqual(observed["authorization"], environment[AUTHORIZATION])
-            self.assertNotIn("PRIVATE-CANARY", (directory / "binding.json").read_text())

@@ -13,7 +13,6 @@ calls cost under these recorded conditions?” Neither replaces a deployment rea
 <nav class="help-nav" aria-label="Guide topics">
 <a href="#getting-started">Get started</a><a href="#run-controls">Run checks</a>
 <a href="#run-status">Run status</a>
-<a href="#configuration">Configuration</a>
 <a href="#acceptance">Acceptance results</a><a href="#benchmarks">Benchmarks</a>
 <a href="#provenance">Evidence provenance</a></nav>
 <section id="getting-started"><h2>Get started</h2>
@@ -29,43 +28,21 @@ cases by tool or story, or choose two benchmark runs to compare their recorded c
 <p>Import is a terminal operation. Use the same <code>--store</code> option before the subcommand
 when importing into a custom store. Local use requires no account.</p>
 </section>
-<section id="configuration"><h2>Recorded configuration and proposals</h2>
-<p>Start the selected MCP with <code>serve --configuration-snapshot PATH</code>, then start
-the companion with <code>portal serve --configuration-snapshot PATH</code>. Use the same new,
-local file path; the parent directory must exist. A running target owns that file and removes
-its unchanged snapshot on normal shutdown. An abrupt stop can leave historical evidence;
-inspect it before removing it to restart. Do not overwrite another target's record.</p>
-<p>The <a href="/configuration">Configuration</a> page shows only a curated set of safe values
-captured at startup, with target instance, capture time and revision. It does not prove that
-the process is still running or describe an unknown remote deployment. Default means no
-environment or CLI override was supplied; environment and CLI identify the target's source.
-No value is inferred from the companion's environment.
-Missing or invalid evidence stays unknown.</p>
-<p>Select a tuning setting and enter a proposed value to preview the recorded before/after
-change. Timeouts and retry backoff accept numbers; attempts, response bytes and batch size
-require integers; log level uses its named choices. Existing server validation applies.
-A changed target/revision requires reloading the form. A proposal is not saved or applied:
-the deployment owner reviews it and changes the authoritative environment or IaC, arranging
-restart, replica coordination and rollback. This interface cannot change authentication,
-trusted origins, credentials, endpoints, index activation or its own access boundary.</p></section>
 <section id="run-controls"><h2>Run checks and recover interrupted work</h2>
 <p>Open <a href="/jobs">Run checks</a>, choose a fixed validation profile and select
 <strong>Start validation run</strong>. Fixture acceptance checks behavior against recorded or
 crafted upstream responses. Fixture benchmarks measure representative calls against a disposable
 server. Neither establishes live-service readiness.</p>
-<p>Each run snapshots committed source; uncommitted edits are excluded. The run details record
-that commit separately from any remote server identity, which may be unknown. These controls
-do not change the serving MCP's configuration or index.</p>
+<p>Each run snapshots committed source; uncommitted edits are excluded. These controls do not
+change the serving MCP's configuration or index. Historical remote runs remain readable, but
+only fixture profiles can start new jobs.</p>
 <p>One worker runs at a time, with at most two queued runs. Acceptance workers have a limit of
 900 seconds; benchmark workers have a limit of 240 seconds, including setup. Request and output
-limits also apply. A remote read-only benchmark is offered only when the operator explicitly
-enables an exact HTTPS target at startup. You cannot enter a target, command or credential here.</p>
+limits also apply. You cannot enter a target, command or credential here.</p>
 <p>Choose <strong>Refresh status</strong> to see progress. <strong>Cancel this run</strong> removes
-queued work or stops the owned worker and its processes. Cancellation cannot prove that an
-in-flight remote request stopped. A deadline or output limit preserves available evidence and
-reports the stop reason; missing outcomes are unknown, never passes. The run's
-<strong>Worker log</strong> holds the worker's output, with the end of the owned server's log
-when the run failed.</p>
+queued work or stops the owned worker and its processes. A deadline or output limit preserves
+evidence and records the stop reason. Missing outcomes are unknown, never passes.
+The <strong>Worker log</strong> holds worker output and, on failure, the end of the server log.</p>
 <p>Interrupted work is never retried automatically. After a restart, abandoned pending or
 running jobs are marked interrupted. Inspect their available results before starting a new run.
 Resubmitting the same retained form intent returns the original job instead of creating a

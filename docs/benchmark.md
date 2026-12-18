@@ -87,19 +87,9 @@ These processes use loopback, not an OS network sandbox: the network-isolated wo
 in #195 must deny external egress and publish no fixture ports. Do not deploy this local worker
 as a production administration endpoint.
 
-Remote measurements are a separate, explicitly authorized **read-only probe**, not a live
-conformance run. The target must exactly match a normalized HTTPS allowlist entry. TLS
-certificates are verified; redirects, URL credentials, query strings and fragments are rejected.
-There are no remote prepare/restart/state hooks. If required, supply the Authorization header
-through `NCI_SIP_BENCHMARK_AUTHORIZATION` in the process environment, never a command argument.
-
-```bash
-pdm run benchmark-http --target https://approved.example/mcp --allow-target https://approved.example/mcp --allow-remote --case get_concept --output tmp/remote-probe/report.json
-```
-
-The example is a placeholder; select an endpoint you are authorized to measure. Furnished cases
-retain the requested NCIt release from the fixture manifest; this does not establish the release
-actually served remotely. A release refusal remains a measured error, not a successful lookup.
+Historical remote measurements remain evidence of what was observed, not live conformance
+or proof of the release served remotely. The benchmark command and companion run profiles now
+offer only fixture HTTP measurements.
 
 | HTTP measurement | Meaning |
 | --- | --- |
@@ -119,15 +109,12 @@ Both current wire formats are retained without a version change. The older inter
 stdio report remains untouched and rejected for its missing inventory; none is inferred.
 
 Concurrency is fixed at one. Defaults are 500 total HTTP requests, 120 seconds aggregate,
-15 seconds per operation, five measured repetitions and one warm-up. Remote CLI options can
-lower or raise these within hard bounds of 1,000 requests, 1,200 aggregate seconds, 120 seconds
-per operation, 20 repetitions and three warm-ups. Initialization is outside tool-call latency
+15 seconds per operation, five measured repetitions and one warm-up. Initialization is outside tool-call latency
 but inside the campaign budget. Fixture process startup has a separate 15-second readiness bound.
 Owned process termination waits up to ten seconds before killing and reaping the child.
 
 Cancellation and budget exhaustion stop new request admissions, preserve incomplete evidence
-and close client resources. They do not establish that in-flight remote work stopped. There is
-no whole-campaign retry. Reports are saved atomically before HTTP work and after each sample;
+and close client resources. There is no whole-campaign retry. Reports are saved atomically before HTTP work and after each sample;
 all selected cases remain visible even when unmeasured. HTTP 4xx/5xx, redirects and oversized or
 compressed responses fail closed without retaining upstream bodies. The response limit is 8 MiB.
 

@@ -51,11 +51,8 @@ A small ingress relay publishes port 8081 on host loopback and forwards bytes on
 `administration:8081`; request headers cannot select its destination. It has no evidence
 volume or serving network. This extra process supports Docker engines that do not publish
 ports for containers attached only to an internal network, without giving workers egress.
-Use the separately documented host CLI for explicitly authorized remote probes. This composition
-does not test production latency. Missing configuration is shown as unavailable; optionally mount
-an explicitly selected safe `serve --configuration-snapshot` artifact read-only at
-`/configuration/target.json`, readable by UID 65532. Never mount an environment file or index
-there. Proposals remain advisory; the admin container cannot apply them or restart the MCP.
+This composition does not test production latency. The admin container runs fixture profiles
+only and cannot change or restart the serving MCP.
 
 ## Serving MCP alongside the companions
 

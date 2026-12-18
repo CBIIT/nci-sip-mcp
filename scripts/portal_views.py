@@ -30,7 +30,6 @@ def _navigation(section: str | None) -> str:
     for path, label in (
         ("/", "Results"),
         ("/jobs", "Run checks"),
-        ("/configuration", "Configuration"),
         ("/help", "Help &amp; guide"),
     ):
         current = ' aria-current="true"' if path == section else ""
@@ -46,7 +45,7 @@ def page(
     title: str,
     content: str,
     *,
-    section: Literal["/", "/jobs", "/configuration", "/help"] | None = None,
+    section: Literal["/", "/jobs", "/help"] | None = None,
 ) -> str:
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -21,7 +21,7 @@ gateway integration are [deferred with research criteria](docs/deferred-capabili
 The [documentation and validation companions](docs/companion-containers.md) are separate
 processes and images. The public build contains reviewed documentation only. The local admin
 stores original run bundles and renders safe projections; its fixed profiles run committed
-source in disposable workers, while configuration proposals remain advisory. Its container
+source in disposable fixture workers. Its container
 has an internal fixture network and its own evidence volume, with a fixed-destination ingress
 relay. It has no serving index/model, upstream credentials or Docker socket. See the
 [deployment views](docs/deployment.md#local-documentation-and-validation-companion) for data
@@ -138,7 +138,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `cli.py` | Builds command arguments and dispatch from the registry; owns `serve` startup, reports configuration failures and exits 1 on an error record. | `registry.py`, `server.py` |
 | `installer.py` | Defines installation plans, local prerequisite checks, guided execution and status, and the local install/configure/verify/start/stop/uninstall actions. The install action recreates only an owned environment, uses the running installer's exact Git commit and package-shipped hash lock, and verifies the installed version and commit. | `config.py`, `installer_state.py`, Python standard library |
 | `installer_state.py` | Owns the versioned atomic installer state, POSIX exclusive lock, ordered reverification/resume and status projection. | Python standard library |
-| `config_snapshot.py` | Opt-in local startup evidence from the actual serving settings; explicit safe-field allowlist, target instance/revision and owned-file cleanup. No live-state or remote discovery claim; companion proposals never apply settings. | `config.py`, local validation companion |
+| `config_snapshot.py` | Opt-in local startup evidence from the actual serving settings; explicit safe-field allowlist, target instance/revision and owned-file cleanup. No live-state or remote discovery claim. | `config.py`, serving CLI |
 | `container_entry.py` | Starts the same server with externally supplied assets, verifies the index and loads the model offline; startup failures name the asset (`settings`, `index`, `model`, `identity` or `context`) and error class and, for a `PlatformError`, its code and parameter, without library messages. It never builds or activates an index. | `context.py`, `ncit_index.embeddings`, `transport.py` |
 | `transport.py` | Stateful or stateless HTTP over the shared adapter; SDK authentication and scope hooks, Host/Origin admission, body cap, local readiness and token-free auth diagnostics. Sessions belong to one process. | `server.py`, optional MCP/Starlette/Uvicorn |
 | `http_listener.py` | Validates the project-specific local HTTP descriptor handover against the configured TCP address and listening state; owns the child's copy and prevents inheritance by descendants. | `config.py`, stdlib sockets |
