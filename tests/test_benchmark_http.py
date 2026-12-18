@@ -60,6 +60,17 @@ class HTTPBenchmarkTest(ServerFixture):
         self.output = Path(self.output_directory.name) / "report.json"
         self.case = {"tool": "get_concept", "arguments": pinned(code="C3262"), "scenario": None}
 
+    def test_non_loopback_target_is_rejected_before_writing_evidence(self):
+        with (
+            patch(
+                "scripts.benchmark_http.http_client",
+                side_effect=AssertionError("Unapproved target reached HTTP transport"),
+            ),
+            self.assertRaisesRegex(ValueError, "literal loopback address"),
+        ):
+            asyncio.run(run_http("https://example.org/mcp", [self.case], Limits(), self.output))
+        self.assertFalse(self.output.exists())
+
     def test_symlink_output_cannot_replace_another_file(self):
         original = self.output.with_name("original.json")
         original.write_text("keep")
