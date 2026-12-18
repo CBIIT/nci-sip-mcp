@@ -137,7 +137,7 @@ or trust-policy configuration are excluded. New settings default to excluded.
 HTTP benchmark views label first calls in new client sessions, warmed calls and warm-ups
 separately. A new session does not establish a cold server. Client timeouts retain their elapsed
 time and error status with an unknown result size. See [bounded HTTP profiles](benchmark.md#bounded-http-measurements)
-for the fixed local commands, remote opt-in and measurement limits.
+for the fixed fixture commands and measurement limits.
 
 ## Storage and retention
 

@@ -126,7 +126,7 @@ retention setting, not an agency records schedule.
 
 The documentation artifact can be served by an ordinary static host or a separate companion
 container. The [local results dashboard](local-validation.md) uses a separate loopback listener;
-controls, benchmark results and advisory configuration views are available locally. The
+fixture run and cancel controls and benchmark results are available locally. The
 [companion containers](companion-containers.md) package the two services separately.
 UAT/PROD administration is disabled ([deployment.md](deployment.md) records where it may be
 exposed). Documentation
