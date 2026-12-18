@@ -8,6 +8,23 @@
   verify status capture and propagation. A wrapper failure is not a test run.
 - Before testing, inspect both `git diff` and `git diff --cached`; staging does not change
   what tests execute. Preserve exact command output; never call a paraphrase captured output.
+- **The shared lock is a named stop.** Ask the Coordinator before taking it, including for
+  stability rounds, and wait for an explicit GO. A task GO does not grant the lock.
+  [Owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7848895289).
+- Use the worktree's own `.venv`. `pdm run` reuses an active `VIRTUAL_ENV`; unset it or set
+  `PDM_IGNORE_ACTIVE_VENV=1` to avoid borrowing another worktree's environment.
+  [Batch 18 evidence](https://github.com/CBIIT/nci-sip-mcp/issues/1267#issuecomment-7849555890).
+- For scratch-archive controls, put the archive's `src` first on `PYTHONPATH`. For harness
+  controls, put the archive's `acceptance/src` first, then its `src`. Print the imported module
+  path in the control output and confirm it points into the archive, not the editable checkout.
+  [Advisor control](https://github.com/CBIIT/nci-sip-mcp/issues/1263#issuecomment-7846225340).
+- Run stability rounds as independent pytest invocations and count rounds from per-invocation JUnit.
+  Pytest 9.2.0 ran a repeated node ID only once, both serially and with `-n 2`.
+  [Deduplication check](https://github.com/CBIIT/nci-sip-mcp/issues/1267#issuecomment-7849555890) ·
+  [Stability receipt](https://github.com/CBIIT/nci-sip-mcp/issues/929#issuecomment-7845472059).
+- When changing a shared test helper, use `git grep` to find its importers and run every
+  importing test module in focused checks.
+  [Wire regression](https://github.com/CBIIT/nci-sip-mcp/issues/1156#issuecomment-7826831949).
 - Stop owned child processes by their PID, including a `compliant_server.py` left by an
   interrupted self-test. Wait loops end when their watched file/process disappears and never
   match their own command line.
@@ -100,8 +117,16 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
 
    After required checks and review, Coordinator and Advisor record exact-head clearance on the
    PR by consensus; only disagreements go to the owner. Each push needs fresh checks, review and clearance.
-   One merge window: refresh only the next unblocked PR to green `main`, once; verify its landing
-   before refreshing another. The first unforced, unexplained required-test failure (including in
+   One merge window: only the next unblocked item may refresh, once per landing. Outside holds,
+   if Verify is due and no release is expected, allow one provisional local refresh and locked
+   Verify during landing checks. Watch landing independently, with an immediate cooperative stop
+   and reap available. A failed landing discards Verify credit, not evidence; recovery gets the
+   lock first. No push, HANDOFF, PR action or clearance until landing is green, the Release outcome
+   is confirmed, and `main` and the tested head are unchanged. For expected releases, wait for the
+   release and refresh the install after the tag.
+   [Owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7816791043).
+
+   The first unforced, unexplained required-test failure (including in
    locked Verify or a required dispatch), or any known flake recurrence, stops normal merges immediately.
    Preserve the first failed attempt, report to the Coordinator to assign recovery, and do not
    rerun. Resume only after the fix lands and `main` is green.
@@ -111,6 +136,10 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    removes its branches, worktrees and processes.
 6. **Communicate.** ≤100 words per comment: decision, reason, next action, evidence links. Read
    comments on resumption. `Closes #N` only if all done-when conditions are met; otherwise `Part of #N`.
+   Never put a closing keyword (`close`, `fix`, `resolve`, or variants) next to an issue number
+   unless closure is intended, even in a negation. Before clearance, check that
+   `closingIssuesReferences` matches intent.
+   [Accidental closure](https://github.com/CBIIT/nci-sip-mcp/issues/1139#issuecomment-7826489485).
 
    Send a direct [slot status](../CONTRIBUTING.md#send-a-slot-status) to the Coordinator at transitions
    and turn end: `SLOT <slot> <TYPE> #N: state; next step`. Own-pane messages do not count. Coordinator
