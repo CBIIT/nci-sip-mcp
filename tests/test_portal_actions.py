@@ -1,9 +1,11 @@
 """Local run controls admit same-origin fixed intents, never commands from another website."""
 
+import json
 import socket
 import sys
 import threading
 import unittest
+from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -129,6 +131,12 @@ class PortalActionsTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(self.jobs.history(), [])
 
+    def test_retired_remote_profile_is_refused_without_admitting_a_job(self):
+        status, _, _ = self.post("/jobs", self.intent | {"profile": "benchmark-http-remote"})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.jobs.history(), [])
+        self.assertFalse(self.started.is_set())
+
     def test_cross_site_fetch_metadata_and_rebound_host_are_refused(self):
         for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Host": "attacker.invalid"}):
             status, _, _ = self.post("/jobs", self.intent, **headers)
@@ -175,6 +183,78 @@ class PortalActionsTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 400)
         self.assertEqual(self.request(f"/jobs/{'1' * 32}")[0], 200)
+
+
+class HistoricalRemoteJobsTest(unittest.TestCase):
+    close_server = PortalActionsTest.close_server
+    request = PortalActionsTest.request
+
+    def test_remote_history_is_readable_without_offering_or_replaying_remote_work(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace = root / "jobs"
+            workspace.mkdir()
+            timestamp = "2026-10-08T00:00:00+00:00"
+            jobs = [
+                {
+                    "run_id": str(sequence) * 32,
+                    "profile": "benchmark-http-remote",
+                    "state": state,
+                    "sequence": sequence,
+                    "commit": "a" * 40,
+                    "submitted_at": timestamp,
+                    "started_at": None if state == "pending" else timestamp,
+                    "finished_at": timestamp if state == "completed" else None,
+                    "exit_code": 0 if state == "completed" else None,
+                    "reason": None,
+                }
+                for sequence, state in enumerate(("completed", "pending", "running"), start=1)
+            ]
+            path = workspace / "jobs.json"
+            path.write_text(json.dumps({"next": 4, "jobs": jobs}))
+            observed = []
+
+            def execute(job, _directory, _cancelled):
+                observed.append(job["run_id"])
+                return {"state": "completed", "exit_code": 0, "reason": None}
+
+            self._assert_historical_pages(root, execute)
+            saved = json.loads(path.read_text())["jobs"]
+            self.assertEqual(saved[0], jobs[0])
+            self.assertEqual(
+                [(row["state"], row["reason"]) for row in saved[1:]],
+                [("interrupted", "owner_restart")] * 2,
+            )
+            self.assertEqual(observed, [])
+
+    def _assert_historical_pages(self, root, execute):
+        with closing(
+            JobController(root / "jobs", execute=execute, commit=lambda: "a" * 40)
+        ) as controller:
+            self.server = create_server(
+                EvidenceStore(root / "store.sqlite"), port=0, jobs=controller
+            )
+            self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+            self.thread.start()
+            try:
+                self._assert_remote_labels_and_fixture_choices()
+            finally:
+                self.close_server()
+
+    def _assert_remote_labels_and_fixture_choices(self):
+        label = "Remote read-only benchmark · configured target"
+        status, _, body = self.request("/jobs")
+        self.assertEqual(status, 200)
+        self.assertIn(label, body)
+        self.assertNotIn('<option value="benchmark-http-remote">', body)
+        self.assertIn('<option value="acceptance-http-fixture">', body)
+        self.assertIn('<option value="benchmark-http-fixture">', body)
+        for sequence, state in enumerate(("Completed", "Interrupted", "Interrupted"), start=1):
+            with self.subTest(sequence=sequence):
+                status, _, body = self.request(f"/jobs/{str(sequence) * 32}")
+                self.assertEqual(status, 200)
+                self.assertIn(label, body)
+                self.assertIn(f">{state}</span>", body)
 
 
 class WorkerLogPageTest(unittest.TestCase):

@@ -6,7 +6,8 @@ import subprocess
 import sys
 import threading
 import unittest
-from contextlib import chdir
+from contextlib import chdir, redirect_stderr
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -19,6 +20,7 @@ from scripts.operator_execution import (
     RemoteProbe,
     _perform,
     execute_job,
+    main,
 )
 from scripts.operator_process import run_owned
 from scripts.operator_source import SOURCE_PATHS
@@ -27,6 +29,28 @@ from scripts.portal_store import EvidenceStore
 
 
 class OperatorExecutionTest(unittest.TestCase):
+    def test_worker_cli_rejects_the_retired_remote_profile_before_dispatch(self):
+        arguments = [
+            "operator_execution",
+            "--directory",
+            "unused-workspace",
+            "--commit",
+            "a" * 40,
+            "--profile",
+            "benchmark-http-remote",
+        ]
+        stderr = StringIO()
+        with (
+            patch("sys.argv", arguments),
+            patch("scripts.operator_execution._perform", return_value=7) as dispatch,
+            redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as rejected,
+        ):
+            main()
+        self.assertEqual(rejected.exception.code, 2)
+        self.assertIn("invalid choice: 'benchmark-http-remote'", stderr.getvalue())
+        dispatch.assert_not_called()
+
     def snapshot(self, _repository, _commit, destination):
         destination.mkdir()
         for name in SOURCE_PATHS:
