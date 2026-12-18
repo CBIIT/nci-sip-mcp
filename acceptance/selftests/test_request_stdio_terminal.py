@@ -34,7 +34,7 @@ CHILD = """import json,os,signal,sys,time
 from pathlib import Path
 mode=sys.argv[1]
 term={signal.SIGTERM}
-gate=sys.argv[2:]
+gate=sys.argv[2:] if mode=='owner-exit7' and len(sys.argv)==4 else []
 if mode=='owner-kill': signal.signal(signal.SIGTERM,signal.SIG_IGN)
 if mode=='owner-exit7': signal.signal(signal.SIGTERM,lambda *_:sys.exit(7))
 previous=signal.pthread_sigmask(signal.SIG_BLOCK,term) if gate else None
