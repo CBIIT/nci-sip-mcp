@@ -261,23 +261,11 @@ def ssis_dependencies(root: Path) -> str:
         "",
         (
             f"Transport: `{register['transport']}`. "
-            f"Coverage: {register['weekly']}. "
+            f"Coverage: {register['coverage']}. "
             f"Caller error fallback: `{register['fallback']}`."
         ),
         "",
-        (
-            "Run `pdm run python -m scripts.ssis_contracts` to attempt all registered families. "
-            "Each is reported; any structural or transport failure exits nonzero. The checker "
-            "validates SELECT variables, bindings, term shapes, identifiers and row bounds. "
-            "Valid empty content results and content/count/release "
-            "changes pass; graph identities require both known graphs. "
-            "Element label counts require nonnegative integer literals. "
-            "Closure aggregates require one nonnegative integer literal, not admission "
-            "under the tool's separate join-work bound. "
-            "This is platform conformance, not a new MCP acceptance requirement."
-        ),
-        "",
-        "| Family / live check ID | Client operation | Consumers | Requirements | Evidence |",
+        "| Query family | Client operation | Consumers | Requirements | Evidence |",
         "|---|---|---|---|---|",
     ]
     for entry in register["queries"]:
@@ -304,9 +292,7 @@ def ssis_dependencies(root: Path) -> str:
             "Identifier and remaining-budget "
             "LIMIT instances are parameters of these families. Historical REST façade, "
             "unbounded identity and values-by-public-id forms in the "
-            "[request history](../../acceptance/request-forms/ssis.md) are inactive. "
-            "The checker calls only anonymous Shared SI; it does not join EVS or caDSR "
-            "or substitute their results when Shared SI fails."
+            "[request history](../../acceptance/request-forms/ssis.md) are inactive."
         ),
         "",
     ]

@@ -87,7 +87,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 **Impact.** Cross-domain provenance is dated but registry reproducibility and automated alignment are weaker than a shared version contract.
 
-**Workaround.** Preserve each graph's identity and parse only supported date forms; never manufacture a registry identifier. Compare an explicit NCIt release even for exact reads, and require EVS hierarchy alignment for expansion. Unpinned exact find and graph-owned grounding provenance use only graph version/date, omitting release when its version is absent; they neither substitute an EVS session pin nor change it (#794). Grounding keeps normal EVS concept provenance separate. PV lookup uses caDSR API primary flags and pinned EVS content with no Shared SI dependency. The [dependency register](ssis-dependencies.md) records the registered queries and weekly structural check.
+**Workaround.** Preserve each graph's identity and parse only supported date forms; never manufacture a registry identifier. Compare an explicit NCIt release even for exact reads, and require EVS hierarchy alignment for expansion. Unpinned exact find and graph-owned grounding provenance use only graph version/date, omitting release when its version is absent; they neither substitute an EVS session pin nor change it (#794). Grounding keeps normal EVS concept provenance separate. PV lookup uses caDSR API primary flags and pinned EVS content with no Shared SI dependency. The [dependency register](ssis-dependencies.md) records the query families and their evidence.
 
 **Acceptance criteria.** Both graphs publish unambiguous identities and typed dates, with complete graph-owned NCIt versions aligned with EVS; dates compute the correct interval without asserting caDSR freshness. Missing/duplicate graph identities fail closed. Explicit releases and expansion refuse a mismatched NCIt version with release_mismatch or an absent version with release_not_available; unpinned exact provenance still uses graph fields only.
 
@@ -96,7 +96,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/ssis-sparql/graph-identities.json](../../acceptance/fixtures/recorded/ssis-sparql/graph-identities.json) — recorded on 2026-10-03; POST ssis-sparql /sparql; SHA-256 `1766c631d26999e22a5062f00c9fd4c83ddb3ec8150cc02128af1986bb4b84c6`.
-- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `bbef62283756196ac674deb2fa82e303e45658f668ed1823d27979a2fda7a2c4`.
+- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `f5a7c133c3419a1e38bb1bb4ea316792aeaa0328437bab33771ea48a8e00be16`.
 - [docs/upstream/ssis-o5-2026-12-07.md](../../docs/upstream/ssis-o5-2026-12-07.md) — document; SHA-256 `40f77b7c204c13442669008b46023783c2fa5791fda278207b4e619befec744c`.
 
 | Affected test function | Fixture | Live |
@@ -128,7 +128,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 Evidence (linked request/response files retain their original form):
 
-- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `bbef62283756196ac674deb2fa82e303e45658f668ed1823d27979a2fda7a2c4`.
+- [docs/upstream/ssis-queries.yaml](../../docs/upstream/ssis-queries.yaml) — document; SHA-256 `f5a7c133c3419a1e38bb1bb4ea316792aeaa0328437bab33771ea48a8e00be16`.
 - [acceptance/fixtures/recorded/ssis-sparql/data-elements-c17357.json](../../acceptance/fixtures/recorded/ssis-sparql/data-elements-c17357.json) — recorded on 2026-10-03; POST ssis-sparql /sparql; SHA-256 `c0ac28321eb504260417cddb286358b26da9769950c238fdc8728e9fd00e132a`.
 
 | Affected test function | Fixture | Live |

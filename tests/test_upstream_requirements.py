@@ -1,6 +1,7 @@
 """Packages preserve observed evidence and never qualify a merely unrun live test."""
 
 import copy
+import inspect
 import json
 import tempfile
 import unittest
@@ -9,6 +10,31 @@ from unittest.mock import patch
 
 import yaml
 from scripts import upstream_requirements as packages
+
+from nci_sip_acceptance.craft import craft
+from nci_sip_mcp.config import Settings
+from nci_sip_mcp.registry import SPECS
+from nci_sip_mcp.ssis import SSISClient
+
+SSIS_REGISTER = packages.ROOT / packages.DIRECTORY / "ssis-queries.yaml"
+FIXTURES = packages.ROOT / "acceptance/fixtures"
+
+
+class CapturedQueryError(Exception):
+    """Stop the real client before transport or response parsing."""
+
+
+def evidence_query(entry, expected):
+    query = expected["form"]["query"]
+    if entry["id"] == "values-descendants":
+        # This recorded graph block spans three lines; the client renders it on one.
+        query = query.replace(
+            "  GRAPH <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf> {\n"
+            "    ?concept rdfs:subClassOf* ncit:C17357 .\n  }",
+            "  GRAPH <http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.rdf> "
+            "{ ?concept rdfs:subClassOf* ncit:C17357 . }",
+        )
+    return query
 
 
 def report(mode):
@@ -230,7 +256,7 @@ class PackageTests(unittest.TestCase):
         register = {
             "owner": "Risk steward",
             "transport": {"method": "POST"},
-            "weekly": "all fixture families",
+            "coverage": "all fixture families",
             "fallback": "upstream_unavailable",
             "queries": [
                 {
@@ -263,21 +289,7 @@ class PackageTests(unittest.TestCase):
                 "Caller error fallback: `upstream_unavailable`."
             ),
             (
-                "Run `pdm run python -m scripts.ssis_contracts` to attempt all registered "
-                "families. "
-                "Each is reported; any structural or transport failure exits nonzero. The checker "
-                "validates SELECT variables, bindings, term shapes, identifiers and row bounds. "
-                "Valid empty content results and content/count/release "
-                "changes pass; graph identities require both known graphs. "
-                "Element label counts require nonnegative integer literals. "
-                "Closure aggregates require one nonnegative integer literal, not admission "
-                "under the tool's separate join-work bound. "
-                "This is platform conformance, "
-                "not a new MCP acceptance requirement."
-            ),
-            (
-                "| Family / live check ID | Client operation | Consumers | Requirements | "
-                "Evidence |\n"
+                "| Query family | Client operation | Consumers | Requirements | Evidence |\n"
                 "|---|---|---|---|---|\n"
                 "| `fixture-family` | `fixture_operation` | first_tool, second_tool | X-1, X-2 | "
                 "[crafted/fixture.json](../../acceptance/fixtures/crafted/fixture.json) |"
@@ -294,9 +306,7 @@ class PackageTests(unittest.TestCase):
                 "Identifier and remaining-budget "
                 "LIMIT instances are parameters of these families. Historical REST façade, "
                 "unbounded identity and values-by-public-id forms in the "
-                "[request history](../../acceptance/request-forms/ssis.md) are inactive. "
-                "The checker calls only anonymous Shared SI; it does not join EVS or caDSR "
-                "or substitute their results when Shared SI fails."
+                "[request history](../../acceptance/request-forms/ssis.md) are inactive."
             ),
         )
         expected = "\n\n".join(paragraphs)
@@ -306,6 +316,118 @@ class PackageTests(unittest.TestCase):
             (root / packages.DIRECTORY / "ssis-queries.yaml").write_text(yaml.safe_dump(register))
             self.assertEqual(packages.ssis_dependencies(root), f"{expected}\n")
 
+    def test_shared_si_register_maps_content_hops_to_their_spec_requirements(self):
+        entries = yaml.safe_load(SSIS_REGISTER.read_text())["queries"]
+        self.assertEqual(
+            {entry["id"]: entry["requirements"] for entry in entries},
+            {
+                "graph-identities": ["X-1", "X-2", "X-3", "get_release_alignment-1"],
+                "elements-exact": ["find_data_elements_for_concept-1", "ground_value-2"],
+                "elements-descendants": ["find_data_elements_for_concept-1"],
+                "values-exact": ["find_data_elements_for_concept-2", "ground_value-2"],
+                "values-descendants": ["find_data_elements_for_concept-2"],
+                "descendant-closure": ["find_data_elements_for_concept-6"],
+            },
+        )
+
+    def test_shared_si_register_references_real_spec_requirements_and_tools(self):
+        requirements = yaml.safe_load((packages.ROOT / "spec/requirements.yaml").read_text())
+        tools = {spec.name for spec in SPECS}
+        for entry in yaml.safe_load(SSIS_REGISTER.read_text())["queries"]:
+            with self.subTest(family=entry["id"]):
+                self.assertLessEqual(set(entry["requirements"]), requirements.keys())
+                self.assertLessEqual(set(entry["consumers"]), tools)
+
+    def test_shared_si_register_covers_each_client_operation_and_expansion_variant(self):
+        operations = {
+            name: method
+            for name, method in inspect.getmembers(SSISClient, inspect.isfunction)
+            if not name.startswith("_")
+        }
+        variants = {}
+        for entry in yaml.safe_load(SSIS_REGISTER.read_text())["queries"]:
+            variants.setdefault(entry["operation"], []).append(
+                entry["kwargs"].get("expand_descendants")
+            )
+        self.assertEqual(variants.keys(), operations.keys())
+        for operation, method in operations.items():
+            parameters = inspect.signature(method).parameters
+            expected = [False, True] if "expand_descendants" in parameters else [None]
+            self.assertEqual(variants[operation], expected, operation)
+
+    def test_registered_shared_si_arguments_are_exact(self):
+        entries = yaml.safe_load(SSIS_REGISTER.read_text())["queries"]
+        self.assertEqual(
+            [(entry["operation"], entry["args"], entry["kwargs"]) for entry in entries],
+            [
+                ("get_graph_identities", [], {}),
+                ("find_data_elements", ["C17357"], {"expand_descendants": False, "maximum": 1000}),
+                ("find_data_elements", ["C17357"], {"expand_descendants": True, "maximum": 1000}),
+                (
+                    "find_permissible_values",
+                    ["C20197"],
+                    {"expand_descendants": False, "maximum": 1000},
+                ),
+                (
+                    "find_permissible_values",
+                    ["C17357"],
+                    {"expand_descendants": True, "maximum": 1000},
+                ),
+                ("count_descendant_concepts", ["C17357"], {}),
+            ],
+        )
+
+    def captured_shared_si_post(self, operation, args, kwargs):
+        with patch("nci_sip_mcp.ssis.HttpClient", autospec=True) as transport:
+            post = transport.return_value.post_form
+            post.side_effect = CapturedQueryError
+            settings = Settings(ssis_sparql_url="https://ssis.invalid")
+            client = SSISClient(settings, user_agent="ssis-register-test")
+            with self.assertRaises(CapturedQueryError):
+                getattr(client, operation)(*args, **kwargs)
+        return post.call_args
+
+    def test_registered_shared_si_requests_match_independent_evidence_and_limits(self):
+        register = yaml.safe_load(SSIS_REGISTER.read_text())
+        crafted = craft(FIXTURES)
+        for entry in register["queries"]:
+            with self.subTest(family=entry["id"]):
+                name = entry["evidence"]
+                fixture = (
+                    crafted[name]
+                    if name.startswith(("crafted/ssis-public-id/", "crafted/ssis-closure/"))
+                    else json.loads((FIXTURES / name).read_text())
+                )
+                expected = fixture["request"]
+                self.assertEqual(
+                    register["transport"],
+                    {
+                        "method": expected["method"],
+                        "path": expected["path"],
+                        "accept": expected["headers"]["Accept"],
+                        "form": "query",
+                    },
+                )
+                query = evidence_query(entry, expected)
+                op, args, kwargs = entry["operation"], entry["args"], entry["kwargs"]
+                captured = self.captured_shared_si_post(op, args, kwargs)
+                self.assertEqual(captured.args, (expected["path"], {"query": query}))
+                self.assertEqual(captured.kwargs, {"accept": expected["headers"]["Accept"]})
+                self.assert_shared_si_query_limit(entry, query)
+
+    def assert_shared_si_query_limit(self, entry, query):
+        if entry["operation"] == "count_descendant_concepts":
+            self.assertEqual(entry["limit"], 1)
+            return
+        suffix = f"LIMIT {entry['limit']}"
+        self.assertEqual(query.split()[-2:], suffix.split())
+        if "maximum" in entry["kwargs"]:
+            varied = self.captured_shared_si_post(
+                entry["operation"], ["C4817"], entry["kwargs"] | {"maximum": 2}
+            )
+            expected = query.removesuffix(suffix).replace(f"ncit:{entry['args'][0]}", "ncit:C4817")
+            self.assertEqual(varied.args[1], {"query": expected + "LIMIT 3"})
+
     @staticmethod
     def write_inputs(root):
         for path in (packages.DIRECTORY, packages.EVIDENCE, Path("spec")):
@@ -313,9 +435,7 @@ class PackageTests(unittest.TestCase):
         (root / "spec/requirements.yaml").write_text("X-1: {}\n")
         (root / "fixture.json").write_text('{"kind":"crafted"}')
         (root / packages.DIRECTORY / "catalogue.yaml").write_text(yaml.safe_dump(catalogue()))
-        (root / packages.DIRECTORY / "ssis-queries.yaml").write_text(
-            (packages.ROOT / packages.DIRECTORY / "ssis-queries.yaml").read_text()
-        )
+        (root / packages.DIRECTORY / "ssis-queries.yaml").write_text(SSIS_REGISTER.read_text())
         for mode in ("fixture", "live"):
             (root / packages.EVIDENCE / f"acceptance-{mode}.json").write_text(
                 json.dumps(report(mode))
