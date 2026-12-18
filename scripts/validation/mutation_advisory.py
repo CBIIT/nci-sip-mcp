@@ -252,14 +252,19 @@ def test_selectors(root: Path, base: str, head: str, domain: str, members: set[s
 
 
 def covered_owners(path: Path, lines: set[int]) -> list[str]:
-    # A definition's line can be hit at import even if an inline body never runs.
-    return sorted(
-        name
-        for name, node in definitions(ast.parse(path.read_bytes()).body)
-        if lines.intersection(
-            range(max(node.body[0].lineno, node.lineno + 1), (node.end_lineno or node.lineno) + 1)
-        )
-    )
+    source = path.read_bytes()
+    source_lines = source.splitlines()
+    names = []
+    for name, node in definitions(ast.parse(source).body):
+        first = node.body[0]
+        start = max(first.lineno, node.lineno + 1)
+        # A non-indentation prefix means that this body shares the header's last line.
+        # Import can hit that line while evaluating a default, not executing the body.
+        if source_lines[first.lineno - 1][: first.col_offset].strip():
+            start = max(start, first.lineno + 1)
+        if lines.intersection(range(start, (node.end_lineno or node.lineno) + 1)):
+            names.append(name)
+    return sorted(names)
 
 
 def covered_functions(project: Path, data_file: Path) -> dict[str, list[str]]:

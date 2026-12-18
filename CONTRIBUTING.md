@@ -72,8 +72,10 @@ at 600 seconds per domain. It selects functions whose body lines ran in that dom
 stock Mutmut against the selected tests. The artifact lists selectors, targets, verified survivor
 keys, unchecked keys and omissions. A changed file with no surviving selected test and exact
 deselected cases are omissions, not grounds to run the whole suite. Coverage can miss child
-processes and cannot attribute a hit on a definition line to an inline body. It shows execution,
-not assertion strength. Failed or timed-out coverage does not start Mutmut. Without either scope
+processes and cannot tell whether a function header or its inline body ran on a shared line,
+including the last line of a multiline header. Selection ignores that shared line but can use
+later body lines. Coverage shows execution, not assertion strength. Failed or timed-out coverage
+does not start Mutmut. Without either scope
 the report is `NO_SCOPE`. PRs and main pushes use their event's base and head; a manual dispatch
 takes an explicit `base_sha`.
 The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
