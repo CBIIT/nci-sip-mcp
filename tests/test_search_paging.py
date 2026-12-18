@@ -388,23 +388,6 @@ class FilteredSearchTest(SearchFixture):
         } | arguments
         return self.session(lambda client: client.call_tool("search_concepts", params))
 
-    def test_blank_or_nontext_catalog_identity_is_an_upstream_error_not_a_caller_error(self):
-        for field, value, property_name in (
-            ("code", "", "FDA_UNII_Code"),
-            ("name", "", "P319"),
-            ("code", 319, "FDA_UNII_Code"),
-            ("name", ["FDA_UNII_Code"], "P319"),
-        ):
-            row = self.catalog()[0] | {field: value}
-            with (
-                self.subTest(field=field, value=value),
-                self.replies([[row], {"total": 0}]) as opened,
-            ):
-                result = self.filtered(property=property_name)
-                self.assertTrue(result.is_error, result.structured_content)
-                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
-                self.assertEqual(opened.call_count, 1)
-
     def test_missing_property_partner_is_named_exactly_with_query_present(self):
         for change, missing in (
             ({"property": None}, "property"),
@@ -418,16 +401,6 @@ class FilteredSearchTest(SearchFixture):
                     result.structured_content["error"]["details"]["parameter"], missing
                 )
                 self.assertEqual(opened.call_count, 0)
-
-    def test_queryless_oversized_target_names_the_required_value_field_before_io(self):
-        with self.replies([]) as opened:
-            result = self.filtered(propertyValue="😀" * 1000)
-        self.assertTrue(result.is_error, result.structured_content)
-        error = result.structured_content["error"]
-        self.assertEqual(error["code"], "invalid_request")
-        self.assertEqual(error["details"]["parameter"], "propertyValue")
-        self.assertIn("Encoded request target", error["details"]["reason"])
-        self.assertEqual(opened.call_count, 0)
 
     def test_blank_query_with_complete_property_pair_is_invalid_before_catalog(self):
         for query in ("", " ", "\t\n"):
@@ -615,28 +588,31 @@ class FilteredSearchTest(SearchFixture):
             self.assertEqual(changed.structured_content["error"]["details"]["parameter"], "cursor")
             self.assertEqual(opened.call_count, 0)
 
-    def test_catalog_failure_or_malformed_rows_never_become_empty_search_success(self):
-        for body in (
+    def test_catalog_failure_invalid_identity_or_wrong_release_refuses_search(self):
+        invalid_bodies = (
             [],
             {"apiResponse": {"type": "E", "message": "unavailable"}},
             {},
             [{"code": "P319", "name": None}],
             [{"code": None, "name": "FDA_UNII_Code"}],
+        )
+        row = self.catalog()[0]
+        cases = [(body, "FDA_UNII_Code", "upstream_unavailable") for body in invalid_bodies]
+        for field, value, property_name in (
+            ("code", "", "FDA_UNII_Code"),
+            ("name", "", "P319"),
+            ("code", 319, "FDA_UNII_Code"),
+            ("name", ["FDA_UNII_Code"], "P319"),
         ):
-            with self.subTest(body=body), self.replies([body]) as opened:
-                result = self.filtered()
-            self.assertTrue(result.is_error, result.structured_content)
-            self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
-            self.assertNotIn("results", result.structured_content)
-            self.assertEqual(opened.call_count, 1)
-
-    def test_catalog_from_another_release_is_rejected_before_search(self):
-        rows = [self.catalog()[0] | {"version": "26.05d"}]
-        with self.replies([rows]) as opened:
-            result = self.filtered()
-        self.assertTrue(result.is_error, result.structured_content)
-        self.assertEqual(result.structured_content["error"]["code"], "release_mismatch")
-        self.assertEqual(opened.call_count, 1)
+            cases.append(([row | {field: value}], property_name, "upstream_unavailable"))
+        cases.append(([row | {"version": "26.05d"}], "FDA_UNII_Code", "release_mismatch"))
+        for body, property_name, error_code in cases:
+            with self.subTest(body=body), self.replies([body, {"total": 0}]) as opened:
+                result = self.filtered(property=property_name)
+                self.assertTrue(result.is_error, result.structured_content)
+                self.assertEqual(result.structured_content["error"]["code"], error_code)
+                self.assertNotIn("results", result.structured_content)
+                self.assertEqual(opened.call_count, 1)
 
     def test_invalid_scalar_filters_and_incomplete_pairs_are_refused_before_io(self):
         for changes in (
@@ -691,11 +667,19 @@ class FilteredSearchTest(SearchFixture):
         params = parse_qs(urlsplit(opened.call_args_list[1].args[0].full_url).query)
         self.assertEqual(params["value"], [value])
         self.assertEqual(params["type"], ["startsWith"])
-        with self.replies([]) as opened:
-            oversized = self.filtered(query="é" * 1000, propertyValue="é" * 1000)
-        self.assertTrue(oversized.is_error, oversized.structured_content)
-        self.assertIn("Encoded request target", oversized.structured_content["error"]["message"])
-        self.assertEqual(opened.call_count, 0)
+        for arguments, parameter in (
+            ({"query": "é" * 1000, "propertyValue": "é" * 1000}, "query"),
+            ({"propertyValue": "😀" * 1000}, "propertyValue"),
+        ):
+            with self.subTest(parameter=parameter), self.replies([self.catalog()]) as opened:
+                oversized = self.filtered(**arguments)
+                self.assertTrue(oversized.is_error, oversized.structured_content)
+                error = oversized.structured_content["error"]
+                self.assertEqual(error["code"], "invalid_request")
+                self.assertEqual(error["details"]["parameter"], parameter)
+                self.assertIn("Encoded request target", error["message"])
+                self.assertIn("Encoded request target", error["details"]["reason"])
+                self.assertEqual(opened.call_count, 0)
 
     def test_catalog_and_search_attempts_are_audited_with_hashed_filters(self):
         disabled = logging.root.manager.disable
@@ -749,40 +733,31 @@ class FilteredSearchTest(SearchFixture):
             self.assertEqual(result.structured_content["error"]["details"]["parameter"], "cursor")
             self.assertEqual(opened.call_count, 0)
 
-    def test_registry_rejects_nontext_search_inputs_without_transport(self):
-        """Without MCP type validation, registry callers still receive malformed-text errors."""
-        for change, parameter in (
+    def test_registry_rejects_malformed_search_text_and_subset_before_transport(self):
+        """Registry callers still get input refusals without the MCP schema."""
+        page = {"total": 1, "concepts": [concept("C1", active=True)]}
+        invalid_text = (
             ({"query": ["kinase"]}, "query"),
             ({"property": ["P319"], "propertyValue": "x"}, "property"),
             ({"query": None, "property": "P319", "propertyValue": 319}, "propertyValue"),
-        ):
-            with self.subTest(parameter=parameter), self.replies([]) as opened:
-                result = self.search(**change)
+        )
+        invalid_subsets = ("", " ", "c1", "C1,C2", "C1*", "**", ["C1"])
+        invalid = (*invalid_text, *(({"subset": subset}, "subset") for subset in invalid_subsets))
+        for arguments, parameter in invalid:
+            with self.subTest(arguments=arguments), self.replies([page]) as opened:
+                result = self.search(**arguments)
+                self.assertIn("error", result, result)
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertEqual(result["error"]["details"]["parameter"], parameter)
                 self.assertEqual(opened.call_count, 0)
-        with self.replies([{"total": 1, "concepts": [concept("C1", active=True)]}]):
-            valid = self.search(query="kinase")
-        self.assertNotIn("error", valid, valid)
-        self.assertEqual(valid["results"][0]["concept"]["code"], "C1")
-
-    def test_registry_validates_subset_form_before_transport_and_keeps_valid_selections(self):
-        """Registry callers receive the subset-form refusal even without MCP schema validation."""
-        page = {"total": 1, "concepts": [concept("C1", active=True)]}
-        for subset in ("", " ", "c1", "C1,C2", "C1*", "**", ["C1"]):
-            with self.subTest(subset=subset), self.replies([page]) as opened:
-                result = self.search(subset=subset)
-            self.assertIn("error", result, result)
-            self.assertEqual(result["error"]["code"], "invalid_request")
-            self.assertEqual(result["error"]["details"]["parameter"], "subset")
-            self.assertEqual(opened.call_count, 0)
-        for subset in ("*", "C157225"):
-            with self.subTest(subset=subset), self.replies([page]) as opened:
-                valid = self.search(subset=subset)
-            self.assertNotIn("error", valid, valid)
-            self.assertEqual(valid["results"][0]["concept"]["code"], "C1")
-            params = parse_qs(urlsplit(opened.call_args[0][0].full_url).query)
-            self.assertEqual(params["subset"], [subset])
+        for arguments in ({"query": "kinase"}, {"subset": "*"}, {"subset": "C157225"}):
+            with self.subTest(arguments=arguments), self.replies([page]) as opened:
+                valid = self.search(**arguments)
+                self.assertNotIn("error", valid, valid)
+                self.assertEqual(valid["results"][0]["concept"]["code"], "C1")
+                if "subset" in arguments:
+                    params = parse_qs(urlsplit(opened.call_args[0][0].full_url).query)
+                    self.assertEqual(params["subset"], [arguments["subset"]])
 
 
 def reposition(value, offset):
