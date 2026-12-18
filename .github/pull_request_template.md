@@ -1,5 +1,6 @@
 <!-- Use a Conventional Commit title, such as `fix(evs): ...`; squash with a blank commit body.
-Link the issue's pre-PR HANDOFF in the PR body.
+Link the issue or batch plan. Open as a draft and post the candidate HANDOFF here.
+Mark ready only after the Advisor records PASS on the exact head.
 Follow the project work process for required gates, review and exact-head clearance:
 https://github.com/CBIIT/nci-sip-mcp/blob/main/docs/process.md#how-work-is-done -->
 

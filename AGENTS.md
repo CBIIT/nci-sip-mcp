@@ -142,8 +142,9 @@ these rules are self-contained:
   behaviour; neither mocking nor a unit-test label proves redundancy.
 - Tests must be deterministic. Let child servers bind port 0 and report it; never release a
   reserved port for a child to bind. Synchronise on events, not `time.sleep`. Patched timing
-  constants keep the production ratio with at least 3× margin. Run each new or changed test
-  that starts a process or thread 50 times under `-n 4` before HANDOFF.
+  constants keep the production ratio with at least 3× margin. Before HANDOFF, run 50 rounds
+  under `-n 4` for each new or changed test that starts a process or thread or relies on real
+  timing or ports. Other tests need no stability rounds.
 - Use coverage to locate gaps and focused sensitivity checks where needed. Replace a sole
   behavioural check before deleting it; consolidate in small, verified batches. Fix product
   defects rather than weakening expectations to get green.
