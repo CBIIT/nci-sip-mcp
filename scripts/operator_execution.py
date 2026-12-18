@@ -92,8 +92,6 @@ def _perform(directory: Path, commit: str, profile: RunnableProfile) -> int:
             str(bundle),
             "--kind",
             kind,
-            "--mode",
-            "fixture",
         ],
         source,
         environment,

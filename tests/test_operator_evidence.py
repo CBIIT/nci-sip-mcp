@@ -72,7 +72,6 @@ class OperatorEvidenceTest(unittest.TestCase):
             (
                 ("failed", None, "acceptance-http-fixture", "interrupted"),
                 ("cancelled", None, "acceptance-http-fixture", "cancelled"),
-                ("completed", 0, "benchmark-http-remote", "completed"),
                 ("completed", 0, "benchmark-http-fixture", "completed"),
             ),
             2,
@@ -85,9 +84,7 @@ class OperatorEvidenceTest(unittest.TestCase):
                 (saved["state"], saved["exit_code"], saved["runner_commit"]),
                 (expected, code, commit),
             )
-            self.assertEqual(
-                saved["server_commit"], None if profile == "benchmark-http-remote" else commit
-            )
+            self.assertEqual(saved["server_commit"], commit)
 
     def test_missing_report_or_inventory_preserves_the_documented_terminal_state(self):
         catalogue = self.bundle / "catalogue.json"

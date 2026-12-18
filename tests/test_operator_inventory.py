@@ -57,7 +57,7 @@ class OperatorInventoryTest(unittest.TestCase):
         self.assertTrue(any(row["gate"] for row in cases.values()))
         self.assertTrue(any(row["tool"] == "get_concept" for row in cases.values()))
 
-    def test_benchmark_selection_binds_fixed_calls_and_keeps_remote_identity_unknown(self):
+    def test_benchmark_selection_binds_fixture_mode_and_fixed_calls(self):
         with TemporaryDirectory() as temporary:
             snapshots = self.snapshots(Path(temporary), "benchmark")
         selection = snapshots["selection"]
@@ -81,4 +81,5 @@ class OperatorInventoryTest(unittest.TestCase):
         self.assertEqual(
             selection["fingerprint"]["transport"], fingerprint_value("streamable-http")
         )
+        self.assertEqual(selection["fingerprint"]["mode"], fingerprint_value("fixture"))
         self.assertIsNone(selection["fingerprint"]["release"])

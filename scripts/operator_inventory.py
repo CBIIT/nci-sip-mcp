@@ -35,16 +35,16 @@ class Inventory(Collection):
             )
 
 
-def benchmark_selection(mode: str) -> dict[str, Any]:
+def benchmark_selection() -> dict[str, Any]:
     selected = cases(list(CASES))
     limits = Limits()
     measured = fingerprint(
-        mode, "streamable-http", asdict(Conditions()), selected, limits.repetitions, limits
+        "fixture", "streamable-http", asdict(Conditions()), selected, limits.repetitions, limits
     )
     return asdict(Selection(1, [SelectedCase(**case) for case in selected], measured))
 
 
-def snapshots(inventory: Inventory, kind: str, mode: str) -> dict[str, Any]:
+def snapshots(inventory: Inventory, kind: str) -> dict[str, Any]:
     stories = load_stories()
     validate(stories, inventory.cases)
     mapping = {function: story["id"] for story in stories for function in story["tests"]}
@@ -56,7 +56,7 @@ def snapshots(inventory: Inventory, kind: str, mode: str) -> dict[str, Any]:
             selection=(
                 [case.key for case in inventory.cases]
                 if kind == "acceptance"
-                else benchmark_selection(mode)
+                else benchmark_selection()
             ),
         )
     )
@@ -66,12 +66,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--kind", choices=("acceptance", "benchmark"), required=True)
-    parser.add_argument("--mode", choices=("fixture", "live"), default="fixture")
     args = parser.parse_args()
     inventory = Inventory()
     if status := collect(inventory):
         return status
-    original = snapshots(inventory, args.kind, args.mode)
+    original = snapshots(inventory, args.kind)
     args.output.mkdir(parents=True, exist_ok=True)
     for name, value in original.items():
         (args.output / f"{name}.json").write_text(json.dumps(value, sort_keys=True) + "\n")

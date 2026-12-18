@@ -72,8 +72,6 @@ class OperatorExecutionTest(unittest.TestCase):
                     str(directory / "bundle"),
                     "--kind",
                     "acceptance",
-                    "--mode",
-                    "fixture",
                 ],
                 [
                     sys.executable,
