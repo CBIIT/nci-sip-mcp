@@ -380,6 +380,31 @@ class SurfacePermissionTest(ServerFixture):
 
         return asyncio.run(run())
 
+    def test_all_permissible_value_lookup_grants_allow_primary_concept(self):
+        async def lookup(client):
+            return await client.call_tool(
+                "get_concept_for_permissible_value",
+                {"dataElementId": "123", "value": "Male", "release": "26.06e"},
+            )
+
+        raw = primary_element(
+            publicId="123",
+            value="Male",
+            codes=[
+                {
+                    "conceptCode": "C3262",
+                    "evsSource": "NCI_CONCEPT_CODE",
+                    "primaryIndicator": "Yes",
+                }
+            ],
+        )
+        with patch.object(self.context.cadsr, "get_data_element", return_value=raw):
+            response = self.secured_session(
+                ["get_concept_for_permissible_value", "get_data_element", "get_concept"], lookup
+            )
+        self.assertFalse(response.is_error, response.content)
+        self.assertEqual(response.structured_content["code"], "C3262")
+
     def test_catalogues_are_filtered_and_private(self):
         async def inspect(client):
             tools = await client.list_tools()

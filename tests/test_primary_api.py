@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from jsonschema import validate
 
-from fakes import FakeEVS, FakeSSIS, concept, primary_element
+from fakes import FakeEVS, FakeSSIS, concept, primary_element, terminology_row
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.registry import invoke
@@ -332,11 +332,49 @@ class PrimaryAPIProtocolTest(ServerFixture):
         self.assertEqual(self.context.evs.calls, [("get_terminologies", None, (False, None))])
 
     def test_provenance_names_only_the_api_and_pinned_evs_reads(self, _):
-        with patch.object(
-            self.context.cadsr, "get_data_element", return_value=primary_element(version="4")
+        async def read_both(client):
+            registry = await client.call_tool(
+                "get_data_element",
+                {"publicId": "2178439", "version": "4.00", "include": ["permissibleValues"]},
+                meta={"correlationId": "registry-read"},
+            )
+            resolved = await client.call_tool(
+                "get_concept_for_permissible_value",
+                {
+                    "dataElementId": "2178439",
+                    "value": "To a large extent",
+                    "release": "26.06e",
+                    "version": "4.00",
+                },
+            )
+            return registry, resolved
+
+        self.context.evs = EVSClient(self.settings.evs_base_url, user_agent=product_user_agent())
+        retrieved_at = "2026-08-26T01:02:03Z"
+        evs_replies = ([terminology_row()], concept("C25332", active=True))
+        with (
+            patch.object(
+                self.context.cadsr, "get_data_element", return_value=primary_element(version="4")
+            ),
+            patch("nci_sip_mcp.models.utc_now_iso", return_value=retrieved_at),
+            patch(
+                "nci_sip_mcp.http_client._open",
+                side_effect=[FakeResponse(json.dumps(reply).encode()) for reply in evs_replies],
+            ) as opened,
         ):
-            response = self.lookup(version="4.00")
+            registry, response = self.session(read_both)
+        self.assertFalse(registry.is_error, registry.content)
+        registry_provenance = registry.structured_content["provenance"]
+        self.assertEqual(registry_provenance["retrievedAt"], retrieved_at)
+        self.assertEqual(registry_provenance["correlationId"], "registry-read")
         self.assertFalse(response.is_error, response.content)
+        self.assertEqual(
+            [(call.args[0].get_method(), call.args[0].full_url) for call in opened.call_args_list],
+            [
+                ("GET", self.context.evs.uri("/api/v1/metadata/terminologies")),
+                ("GET", self.context.evs.uri("/api/v1/concept/ncit_26.06e/C25332?include=minimal")),
+            ],
+        )
         provenance = response.structured_content["provenance"]
         self.assertNotIn("graphs", provenance)
         self.assertEqual(provenance["registry"], {"registry": "cadsr"})
@@ -349,16 +387,17 @@ class PrimaryAPIProtocolTest(ServerFixture):
             provenance["sourceUri"], self.context.evs.uri("/api/v1/concept/ncit_26.06e/C25332")
         )
         self.assertEqual(provenance["upstream"]["version"], "26.06e")
-        origin = provenance["upstream"]["cadsr"]
-        self.assertEqual(origin["release"], {"registry": "cadsr"})
-        self.assertEqual(origin["source"], "cadsr_rest")
+        # The nested origin carries the caDSR read facts, not a second call envelope.
         self.assertEqual(
-            origin["sourceUri"],
-            self.settings.cadsr_base_url + "/NCIAPI/1.0/api/DataElement/2178439?version=4.00",
-        )
-        self.assertEqual(
-            provenance["upstream"]["cadsr"]["upstream"],
-            {"publicId": "2178439", "version": "4", "dateModified": "2026-08-25"},
+            provenance["upstream"]["cadsr"],
+            {
+                "release": {"registry": "cadsr"},
+                "servedBy": "live",
+                "source": "cadsr_rest",
+                "sourceUri": self.settings.cadsr_base_url
+                + "/NCIAPI/1.0/api/DataElement/2178439?version=4.00",
+                "upstream": {"publicId": "2178439", "version": "4", "dateModified": "2026-08-25"},
+            },
         )
         self.assertEqual(self.context.ssis.calls, [])
 
