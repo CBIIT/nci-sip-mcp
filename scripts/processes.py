@@ -221,6 +221,7 @@ def stop_owned_group(process: subprocess.Popen[bytes], lifeline_writer: BinaryIO
     owner = OwnedGroup(process.pid, os.geteuid(), os.getuid())
     deadline = monotonic() + 2 * STOP_SECONDS
     failure = None
+    close_failure = None
     try:
         if _term_then_wait(owner, deadline):
             # A delayed grace cannot spend the anchored KILL/reap phase's budget.
@@ -233,7 +234,7 @@ def stop_owned_group(process: subprocess.Popen[bytes], lifeline_writer: BinaryIO
         try:
             lifeline_writer.close()
         except OSError as close_error:
-            failure = BaseExceptionGroup(
+            failure = close_failure = BaseExceptionGroup(
                 "Owned cleanup and lifeline close failed", [error, close_error]
             )
     try:
@@ -241,6 +242,11 @@ def stop_owned_group(process: subprocess.Popen[bytes], lifeline_writer: BinaryIO
     except ExceptionGroup as errors:
         # The operator already treats a denied worker signal as a job failure.
         match errors.exceptions:
+            case (PermissionError(), OSError()) if errors is close_failure:
+                # Only a successful wait re-raises the original group unchanged.
+                raise PermissionError(
+                    "Owned group signal denied; lifeline close failed"
+                ) from errors
             case (PermissionError() as denial, subprocess.TimeoutExpired()) if denial is failure:
                 raise PermissionError("Owned group signal denied; reap timed out") from errors
         raise
