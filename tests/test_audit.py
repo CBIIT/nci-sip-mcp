@@ -782,6 +782,23 @@ class AuditDiagnosticPrivacyTest(TestCase):
         self.assertEqual(records(stream, "canary")[0]["value"], "[redacted]")
         self.assertNotIn("pw123", stream.getvalue())
 
+    def test_diagnostic_redacts_complete_credential_echoes(self):
+        for case, credential, echo in (
+            # The login sorts before the password, so reverse lexical order leaves the login.
+            ("whole credential", "operator:synthetic-password", "operator:synthetic-password"),
+            ("password with colon", "operator:open:sesame", "open:sesame"),
+        ):
+            with self.subTest(case=case), captured() as stream:
+                with audited("lookup", {}, {}, secrets(None, credential)):
+                    emit(
+                        logging.getLogger("nci_sip_mcp.test"),
+                        logging.WARNING,
+                        "credential_echo",
+                        value=f"login {echo} failed",
+                    )
+                (diagnostic,) = records(stream, "credential_echo")
+                self.assertEqual(diagnostic["value"], "login [redacted] failed")
+
     def test_hashes_do_not_depend_on_object_key_order(self):
         self.assertEqual(hashed({"a": 1, "b": 2}), hashed({"b": 2, "a": 1}))
         self.assertEqual(hashed({"b": 2, "a": 1}), {"sha256": digest({"a": 1, "b": 2})})
