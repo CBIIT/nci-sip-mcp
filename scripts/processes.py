@@ -207,14 +207,12 @@ def stop(process: subprocess.Popen[bytes], *, group: bool = False) -> None:
         _send(process, signal.SIGKILL, group=True)
 
 
-def _sweep_owned_group(owner: OwnedGroup, deadline: float) -> None:
+def _term_then_wait(owner: OwnedGroup, deadline: float) -> bool:
     with suppress(ProcessLookupError):
         if not signal_owned(owner, signal.SIGTERM, deadline):
-            return  # A denied TERM already proved there are no live group members.
+            return False  # A denied TERM already proved there are no live group members.
     wait_until(lambda: observe_exit(owner.pid) is not None, STOP_SECONDS, interval=OBSERVE_INTERVAL)
-    # Even an exited leader can have live descendants. Only a denied signal invokes ps.
-    with suppress(ProcessLookupError):
-        signal_owned(owner, signal.SIGKILL, deadline)
+    return True
 
 
 def stop_owned_group(process: subprocess.Popen[bytes]) -> None:
@@ -223,7 +221,11 @@ def stop_owned_group(process: subprocess.Popen[bytes]) -> None:
     deadline = monotonic() + 2 * STOP_SECONDS
     failure = None
     try:
-        _sweep_owned_group(owner, deadline)
+        if _term_then_wait(owner, deadline):
+            # A delayed grace cannot spend the anchored KILL/reap phase's budget.
+            deadline = monotonic() + STOP_SECONDS
+            with suppress(ProcessLookupError):
+                signal_owned(owner, signal.SIGKILL, deadline)
     except BaseException as error:  # noqa: BLE001 - attempt reap without dropping the signal failure
         failure = error
     try:

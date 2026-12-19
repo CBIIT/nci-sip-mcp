@@ -6,6 +6,7 @@ import logging
 import os
 import signal
 import threading
+from contextlib import ExitStack
 from pathlib import Path
 from subprocess import DEVNULL, Popen
 from typing import BinaryIO
@@ -151,15 +152,18 @@ def run_owned(
     if cancelled.is_set():
         return {"state": "cancelled", "exit_code": None, "reason": "cancelled"}
     read_fd, write_fd = os.pipe()
-    with os.fdopen(read_fd, "rb"), os.fdopen(write_fd, "wb"):
+    with (
+        ExitStack() as after_lifeline,
+        os.fdopen(read_fd, "rb"),
+        os.fdopen(write_fd, "wb"),
+    ):
         process, log = _start(command, environment, read_fd, directory / WORKER_LOG)
         try:
             reason = _wait(process, directory, seconds, cancelled)
         finally:
-            try:
-                stop_owned_group(process)
-            finally:
-                log.join()
+            stop_owned_group(process)
+            # Join only after successful group cleanup and after the lifeline closes.
+            after_lifeline.callback(log.join)
     code = process.returncode if process.returncode >= 0 else 128 - process.returncode
     if reason is not None:
         return {
