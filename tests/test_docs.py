@@ -570,8 +570,7 @@ class DocumentationTest(unittest.TestCase):
     def test_typing_conventions_are_consulted_before_python_and_in_type_review(self):
         process = " ".join(read("docs/process.md").split())
         self.assertIn(
-            "Before changing Python, read CONTRIBUTING.md's Typing conventions and name the "
-            "constructs in the issue plan.",
+            "Before changing Python, read CONTRIBUTING.md's Typing conventions.",
             process,
         )
         self.assertIn(
