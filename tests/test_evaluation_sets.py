@@ -70,7 +70,7 @@ class EvaluationSetTests(unittest.TestCase):
         self.assertEqual(result.embedding_dimensions, 128)
         self.assertTrue(result.test_only)
 
-    def test_empty_queries_and_missing_expected_codes_cannot_change_denominator(self):
+    def test_invalid_judgments_are_rejected(self):
         for invalid in ([], None, {}, "queries"):
             with self.subTest(invalid=invalid):
                 payload = sample_set_payload()
@@ -84,13 +84,13 @@ class EvaluationSetTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "expected_codes"):
                     parse_set(payload)
 
-    def test_duplicate_queries_are_rejected_instead_of_reweighting_one_scenario(self):
-        payload = sample_set_payload()
-        payload["queries"] *= 2
-        with self.assertRaisesRegex(ValueError, "distinct"):
-            parse_set(payload)
+        with self.subTest(case="duplicate query"):
+            payload = sample_set_payload()
+            payload["queries"] *= 2
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                parse_set(payload)
 
-    def test_floors_reject_nonfinite_out_of_range_and_boolean_values(self):
+    def test_thresholds_require_both_measured_floors(self):
         for key in ("hit_at_5", "mrr_at_10"):
             for invalid in (float("nan"), float("inf"), -0.1, 1.01, 10**400, True, "0.9", None):
                 with self.subTest(key=key, invalid=invalid):
@@ -99,7 +99,6 @@ class EvaluationSetTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Evaluation"):
                         parse_set(payload)
 
-    def test_missing_unknown_or_unmeasured_thresholds_are_rejected(self):
         for invalid in ({}, {"semantic": {}}, {"semantic": None, "hybrid": None}):
             with self.subTest(invalid=invalid):
                 payload = sample_set_payload()
@@ -107,7 +106,7 @@ class EvaluationSetTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Evaluation"):
                     parse_set(payload)
 
-    def test_measurement_identity_and_test_label_must_be_explicit(self):
+    def test_calibration_identity_and_test_label_are_validated(self):
         for key in ("version", "embedding_provider", "embedding_model", "release"):
             with self.subTest(key=key):
                 payload = sample_set_payload()
@@ -118,6 +117,11 @@ class EvaluationSetTests(unittest.TestCase):
         payload["test_only"] = "false"
         with self.assertRaisesRegex(ValueError, "boolean"):
             parse_set(payload)
+        for value in (0, -1, True, 128.0, "128", None):
+            with self.subTest(value=value):
+                payload = sample_set_payload() | {"embedding_dimensions": value}
+                with self.assertRaisesRegex(ValueError, "positive integer"):
+                    parse_set(payload)
 
     def test_missing_and_unknown_fields_are_rejected(self):
         payload = sample_set_payload()
@@ -128,21 +132,13 @@ class EvaluationSetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly"):
             parse_set(payload)
 
-    def test_calibrated_dimensions_must_be_a_positive_integer(self):
-        for value in (0, -1, True, 128.0, "128", None):
-            with self.subTest(value=value):
-                payload = sample_set_payload() | {"embedding_dimensions": value}
-                with self.assertRaisesRegex(ValueError, "positive integer"):
-                    parse_set(payload)
-
-    def test_malformed_file_does_not_become_an_empty_set(self):
+    def test_json_file_rejects_malformed_and_duplicate_keys(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "set.json"
             path.write_text("{broken", encoding="utf-8")
             with self.assertRaises(json.JSONDecodeError):
                 load_set(path)
 
-    def test_duplicate_json_keys_cannot_silently_replace_a_floor(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "set.json"
             path.write_text('{"hit_at_5": 1, "hit_at_5": 0}', encoding="utf-8")
