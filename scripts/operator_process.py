@@ -12,7 +12,7 @@ from subprocess import DEVNULL, Popen
 from typing import BinaryIO
 
 from scripts.evidence_envelope import MAX_REPORT_BYTES
-from scripts.processes import observe_exit, stop_owned_group, wait_until
+from scripts.processes import StopObservation, observe_exit, stop_owned_group, wait_until
 from scripts.vocabulary import JobOutcome, JobReason
 
 from nci_sip_mcp.audit import emit
@@ -117,6 +117,7 @@ def _start(
     log: Path,
     *,
     lifeline_writer: BinaryIO,
+    stop_observation: StopObservation | None,
 ) -> tuple[Popen[bytes], _LogCopy]:
     output, log_input = os.pipe()
     try:
@@ -140,7 +141,7 @@ def _start(
     except BaseException:
         # Without its copier the worker must not outlive this call (a thread that cannot start).
         try:
-            stop_owned_group(process, lifeline_writer)
+            stop_owned_group(process, lifeline_writer, observation=stop_observation)
         finally:
             os.close(output)
         raise
@@ -153,6 +154,7 @@ def run_owned(
     environment: dict[str, str],
     seconds: float,
     cancelled: threading.Event,
+    stop_observation: StopObservation | None = None,
 ) -> JobOutcome:
     if cancelled.is_set():
         return {"state": "cancelled", "exit_code": None, "reason": "cancelled"}
@@ -163,12 +165,17 @@ def run_owned(
         os.fdopen(write_fd, "wb") as lifeline_writer,
     ):
         process, log = _start(
-            command, environment, read_fd, directory / WORKER_LOG, lifeline_writer=lifeline_writer
+            command,
+            environment,
+            read_fd,
+            directory / WORKER_LOG,
+            lifeline_writer=lifeline_writer,
+            stop_observation=stop_observation,
         )
         try:
             reason = _wait(process, directory, seconds, cancelled)
         finally:
-            stop_owned_group(process, lifeline_writer)
+            stop_owned_group(process, lifeline_writer, observation=stop_observation)
             # Join only after successful group cleanup and after the lifeline closes.
             after_lifeline.callback(log.join)
     code = process.returncode if process.returncode >= 0 else 128 - process.returncode

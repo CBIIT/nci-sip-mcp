@@ -1,5 +1,6 @@
 """The operator runs reviewed fixtures and rejects retired or unknown profiles."""
 
+import errno
 import json
 import shutil
 import sys
@@ -8,10 +9,12 @@ import unittest
 from contextlib import chdir, redirect_stderr
 from io import StringIO
 from pathlib import Path
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, TimeoutExpired
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from owned_scratch import denied_scratch_worker
+from scripts import processes
 from scripts.operator_evidence import finish_evidence
 from scripts.operator_execution import (
     ROOT,
@@ -171,6 +174,72 @@ class OperatorExecutionTest(unittest.TestCase):
             self.assertFalse((root / "job/source").exists())
             self.assertEqual((root / "job/bundle/selection.json").read_text(), "{}")
             self.assertEqual((root / "job/worker.log").read_text(), "worker diagnostics")
+
+    def test_denied_term_preserves_scratch_when_reap_times_out_after_lifeline_eof(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "job"
+            job = {"run_id": "1" * 32, "profile": "benchmark-http-fixture", "commit": "a" * 40}
+            cancelled = threading.Event()
+            store = EvidenceStore(root / "store.sqlite")
+            with denied_scratch_worker(directory, cancelled, exit_mode="hold") as peer:
+                with self.assertRaises(PermissionError) as raised:
+                    execute_job(job, directory, cancelled, store=store)
+                self.assertEqual(peer.recv(1), b"E", "Worker did not observe lifeline EOF")
+                cause = raised.exception.__cause__
+                self.assertIsInstance(cause, ExceptionGroup)
+                denial, reap = cause.exceptions
+                self.assertIsInstance(denial, PermissionError)
+                self.assertIsInstance(reap, TimeoutExpired)
+                self.assertTrue((directory / "source/working.txt").is_file(), "Source removed")
+                self.assertTrue((directory / "bundle/worker-held/working.txt").is_file())
+
+    def test_normal_worker_exit_removes_scratch_and_hold_after_zombie_only_denial(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "job"
+            job = {"run_id": "1" * 32, "profile": "benchmark-http-fixture", "commit": "a" * 40}
+            store = EvidenceStore(root / "store.sqlite")
+            cancelled = threading.Event()
+            with (
+                denied_scratch_worker(directory, cancelled, exit_mode="normal"),
+                # This child tests cleanup, not inventory or report generation.
+                patch(
+                    "scripts.operator_execution.finish_evidence",
+                    side_effect=lambda _job, _directory, result, _store: result,
+                ),
+            ):
+                result = execute_job(job, directory, cancelled, store=store)
+            self.assertEqual(result, {"state": "completed", "exit_code": 0, "reason": None})
+            self.assertEqual((directory / "worker.log").read_text(), "worker finished\n")
+            self.assertFalse(
+                (directory / ".scratch-hold").exists(), "Completed worker's hold was kept"
+            )
+            self.assertFalse((directory / "source").exists(), "Completed worker's source was kept")
+            self.assertFalse((directory / "bundle/worker-held").exists())
+
+    def test_denied_kill_with_failed_group_inspection_keeps_scratch_and_hold(self):
+        denial = PermissionError(errno.EPERM, "KILL denied")
+        inspection = OSError(errno.EIO, "Group inspection failed")
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "job"
+            job = {"run_id": "1" * 32, "profile": "benchmark-http-fixture", "commit": "a" * 40}
+            cancelled = threading.Event()
+            store = EvidenceStore(root / "store.sqlite")
+            with (
+                denied_scratch_worker(
+                    directory, cancelled, exit_mode="after_eof", kill_denial=denial
+                ),
+                patch.object(processes, "terminal_group", side_effect=inspection),
+                self.assertRaises((PermissionError, TimeoutExpired)) as raised,
+            ):
+                execute_job(job, directory, cancelled, store=store)
+            self.assertIs(raised.exception, denial, "Expected the original KILL PermissionError")
+            self.assertIs(raised.exception.__cause__, inspection)
+            self.assertTrue((directory / ".scratch-hold").is_file(), "Denied KILL lost the hold")
+            self.assertEqual((directory / "source/working.txt").read_text(), "source")
+            self.assertEqual((directory / "bundle/worker-held/working.txt").read_text(), "scratch")
 
     def test_inventory_and_worker_output_reach_the_job_log_of_the_owned_run(self):
         # The pipeline runs as the controller runs it, in an owned child whose output is logged.

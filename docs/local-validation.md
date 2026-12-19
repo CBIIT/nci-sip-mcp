@@ -88,8 +88,13 @@ Available reports remain evidence, including failures and partial results. Missi
 unknown. After a restart, abandoned jobs are marked interrupted and never automatically retried. Repeating the
 same retained form submission returns its existing job; a fresh form creates a new attempt.
 After owned processes stop, the parent removes disposable source and worker scratch directories,
-including those left by cancellation, while retaining the original evidence bundle and the
-worker log. Both are removed when the job is pruned.
+including those left by cancellation, while retaining the original evidence bundle and worker log
+until pruning. If a group signal is denied and the group is not proven to contain only zombies,
+the parent retains the workspace even if it reaps the worker: that wait does not prove all group
+members stopped. A proven zombie-only group allows normal cleanup. An interrupted controller
+can also leave a workspace hold. The `.scratch-hold` file survives restart. Pruning removes the
+job record, not the held workspace. Remove the workspace manually only after confirming all its
+owned processes have stopped.
 
 Past remote jobs remain readable in history and detail, with their original profile label.
 They cannot be submitted again or replayed. The browser cannot supply targets, credentials or

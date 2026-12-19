@@ -9,6 +9,7 @@ import sys
 import time
 from contextlib import suppress
 from dataclasses import dataclass
+from enum import Enum, auto
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +31,18 @@ class OwnedGroup:
     pid: int
     uid: int
     ruid: int
+
+
+class StopConfirmation(Enum):
+    NO_DENIAL = auto()
+    GROUP_SIGNAL_DENIED = auto()
+
+
+@dataclass(slots=True)
+class StopObservation:
+    """Record a propagated denial without changing the signal or reap outcome."""
+
+    confirmation: StopConfirmation = StopConfirmation.NO_DENIAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,20 +144,30 @@ def _terminal_member(row: _Member, owner: OwnedGroup) -> bool:
     )
 
 
-def signal_owned(owner: OwnedGroup, sig: signal.Signals, deadline: float) -> bool:
+def signal_owned(
+    owner: OwnedGroup,
+    sig: signal.Signals,
+    deadline: float,
+    *,
+    observation: StopObservation | None = None,
+) -> bool:
     """Signal the anchored group; return false only for a proven zombie-only denial."""
     observe_exit(owner.pid)
     _remaining(deadline)
     try:
         os.killpg(owner.pid, sig)
     except PermissionError as denial:
+        inspection_failure = None
         try:
-            terminal = terminal_group(owner, deadline)
+            if terminal_group(owner, deadline):
+                return False  # A proven zombie-only group has stopped.
         except (OSError, ValueError, subprocess.SubprocessError) as inspection:
-            raise denial from inspection
-        if not terminal:
-            raise
-        return False
+            inspection_failure = inspection
+        if observation is not None:
+            observation.confirmation = StopConfirmation.GROUP_SIGNAL_DENIED
+        if inspection_failure is not None:
+            raise denial from inspection_failure
+        raise
     return True
 
 
@@ -208,26 +231,33 @@ def stop(process: subprocess.Popen[bytes], *, group: bool = False) -> None:
         _send(process, signal.SIGKILL, group=True)
 
 
-def _term_then_wait(owner: OwnedGroup, deadline: float) -> bool:
+def _term_then_wait(
+    owner: OwnedGroup, deadline: float, observation: StopObservation | None
+) -> bool:
     with suppress(ProcessLookupError):
-        if not signal_owned(owner, signal.SIGTERM, deadline):
+        if not signal_owned(owner, signal.SIGTERM, deadline, observation=observation):
             return False  # A denied TERM already proved there are no live group members.
     wait_until(lambda: observe_exit(owner.pid) is not None, STOP_SECONDS, interval=OBSERVE_INTERVAL)
     return True
 
 
-def stop_owned_group(process: subprocess.Popen[bytes], lifeline_writer: BinaryIO) -> None:
+def stop_owned_group(
+    process: subprocess.Popen[bytes],
+    lifeline_writer: BinaryIO,
+    *,
+    observation: StopObservation | None = None,
+) -> None:
     """Stop a group launched in its own session before reaping its direct-child leader."""
     owner = OwnedGroup(process.pid, os.geteuid(), os.getuid())
     deadline = monotonic() + 2 * STOP_SECONDS
     failure = None
     close_failure = None
     try:
-        if _term_then_wait(owner, deadline):
+        if _term_then_wait(owner, deadline, observation):
             # A delayed grace cannot spend the anchored KILL/reap phase's budget.
             deadline = monotonic() + STOP_SECONDS
             with suppress(ProcessLookupError):
-                signal_owned(owner, signal.SIGKILL, deadline)
+                signal_owned(owner, signal.SIGKILL, deadline, observation=observation)
     except BaseException as error:  # noqa: BLE001 - attempt reap without dropping the signal failure
         failure = error
         # No more parent group signals: let the worker's watcher act before we wait.

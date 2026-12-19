@@ -11,12 +11,13 @@ from pathlib import Path
 from typing import Any
 
 from scripts.operator_evidence import bind_original, finish_evidence
+from scripts.operator_files import SCRATCH_HOLD
 from scripts.operator_process import run_owned, watch_parent
 from scripts.operator_source import archive_source
 from scripts.operator_worker import clean_environment
 from scripts.portal_jobs import RUNNABLE_PROFILES, RunnableProfile, is_runnable_profile
 from scripts.portal_store import EvidenceStore
-from scripts.processes import exit_on_sigterm
+from scripts.processes import StopConfirmation, StopObservation, exit_on_sigterm
 from scripts.vocabulary import JobOutcome
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,10 @@ def execute_job(
         profile,
     ]
     seconds = 900 if profile == "acceptance-http-fixture" else 240
+    hold = directory / SCRATCH_HOLD
+    # Publish the hold before launching: a restarted controller must not prune this directory.
+    hold.touch(mode=0o600, exist_ok=False)
+    stop = StopObservation()
     try:
         result = run_owned(
             command,
@@ -53,10 +58,13 @@ def execute_job(
             environment=clean_environment(directory),
             seconds=seconds,
             cancelled=cancelled,
+            stop_observation=stop,
         )
         return finish_evidence(job, directory, result, store)
     finally:
-        _clean_scratch(directory)
+        if stop.confirmation is StopConfirmation.NO_DENIAL:
+            hold.unlink()
+            _clean_scratch(directory)
 
 
 def _clean_scratch(directory: Path) -> None:
