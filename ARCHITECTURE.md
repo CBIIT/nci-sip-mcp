@@ -690,9 +690,11 @@ UTF-8 bytes of compact JSON content, excluding MCP framing; it is null when no s
 result exists. Result content itself is never logged. Full per-kind truncation is preserved.
 
 Every parameter's plain/hash class is declared beside its ToolSpec. Unknown names and values
-are hashed. SHA-256 hashes correlate repeated inputs; they provide no secrecy for guessable
-public terminology queries. Configured credentials, their Basic encoding and password are
-redacted before a record reaches logging, including accidental echoes in metadata. This takes
+are hashed. For an MCP correlation refusal, the warning and completion use the same tool
+identity: names visible in the profile are literal; other names are hashed. SHA-256 hashes
+correlate repeated inputs; they provide no secrecy for guessable public terminology queries.
+Configured credentials, their Basic encoding and password are redacted before a record reaches
+logging, including accidental echoes in metadata. This takes
 precedence if a caller puts a credential in its correlation identifier. Diagnostic exception
 messages and raw upstream bodies are excluded; external diagnostic messages are hashed.
 All records use strict JSON on stderr; nonfinite input numbers are represented as strings
