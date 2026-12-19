@@ -5,6 +5,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Literal
 
+SCRATCH_HOLD = ".scratch-hold"
+
 
 def write_json(path: Path, value: Any, *, form: Literal["evidence", "report"] = "evidence") -> None:
     """Replace `path` atomically with `value` as JSON; a failed write leaves the old file.

@@ -19,7 +19,7 @@ from typing import Any, Literal, TypeIs, cast, get_args
 
 from scripts.evidence_envelope import MAX_EXIT_CODE
 from scripts.formats import JOB_ID, SHA1_HEX
-from scripts.operator_files import read_bytes, write_json
+from scripts.operator_files import SCRATCH_HOLD, read_bytes, write_json
 from scripts.operator_process import MAX_WORKER_LOG_BYTES, WORKER_LOG
 from scripts.portal_store import MAX_RETENTION
 from scripts.vocabulary import (
@@ -403,7 +403,11 @@ class JobController:
         terminal = [row for row in self.state["jobs"] if row["state"] in TERMINAL]
         for row in terminal[: -self.retention]:
             path = self.root / row["run_id"]
-            if path.exists() and not path.is_symlink():
+            if (
+                path.exists()
+                and not path.is_symlink()
+                and not (path / SCRATCH_HOLD).exists(follow_symlinks=False)
+            ):
                 shutil.rmtree(path)
             self.state["jobs"].remove(row)
 
