@@ -152,19 +152,31 @@ class EVSClientTest(unittest.TestCase):
                 b'{"vers', {"Content-Length": "20", "Transfer-Encoding": "gzip, chunked"}
             ),
         }
-        for label, failure in failures.items():
-            with self.subTest(label):
+        cases = [
+            (label, failure, {}, FakeResponse(b'{"version": "test"}\n', {"Content-Length": "20"}))
+            for label, failure in failures.items()
+        ]
+        cases.append(
+            (
+                "zero backoff",
+                URLError("temporary"),
+                {"retry_backoff_seconds": 0},
+                FakeResponse(b'{"version": "test"}'),
+            )
+        )
+        for label, failure, options, response in cases:
+            with self.subTest(label=label):
                 urlopen.reset_mock()
-                urlopen.side_effect = [
-                    failure,
-                    FakeResponse(b'{"version": "test"}\n', {"Content-Length": "20"}),
-                ]
+                sleep.reset_mock()
+                urlopen.side_effect = [failure, response]
 
                 with self.assertLogs("nci_sip_mcp.http_client", level="WARNING"):
-                    result = self.client(max_attempts=2).get_api_version()
+                    result = self.client(max_attempts=2, **options).get_api_version()
 
                 self.assertEqual(result, {"version": "test"})
                 self.assertEqual(urlopen.call_count, 2)
+                if label == "zero backoff":
+                    sleep.assert_not_called()
 
     def test_exhausted_attempts_raise_unavailable_after_exponential_backoff(self, urlopen, sleep):
         urlopen.side_effect = [
@@ -249,22 +261,6 @@ class EVSClientTest(unittest.TestCase):
                 self.assertEqual(urlopen.call_count, attempts)
         sleep.assert_not_called()
 
-    def test_a_rejected_request_carries_the_status(self, urlopen, sleep):
-        urlopen.side_effect = http_error(403)
-
-        with self.assertRaises(UpstreamRejectedError) as raised:
-            self.client().get_api_version()
-
-        self.assertEqual(raised.exception.details, {"surface": "evs", "status": 403, "attempts": 1})
-
-    def test_an_endpoint_that_is_not_served_carries_the_404(self, urlopen, sleep):
-        urlopen.side_effect = http_error(404)
-
-        with self.assertRaises(EVSResponseError) as raised:
-            self.client().get_api_version()
-
-        self.assertEqual(raised.exception.details, {"surface": "evs", "status": 404, "attempts": 1})
-
     def test_the_uri_of_a_concept_is_the_url_its_request_goes_to(self, urlopen, sleep):
         urlopen.side_effect = lambda request, timeout: FakeResponse(
             json.dumps(concept("C3262")).encode()
@@ -293,26 +289,41 @@ class EVSClientTest(unittest.TestCase):
 
         self.assertEqual(version, {"timeout": 2.5})
 
-    def test_only_a_single_concept_request_reports_a_missing_concept(self, urlopen, sleep):
+    def test_evs_404_distinguishes_endpoint_failure_from_missing_concept(self, urlopen, sleep):
         client = self.client()
         calls = {
             "version": client.get_api_version,
+            "version without body": client.get_api_version,
             "terminologies": client.get_terminologies,
             "batch": lambda: client.get_concepts_by_codes(["C1"], release=release()),
             "descendants": lambda: client.get_descendants("C1", 1, release=release()),
         }
         for label, call in calls.items():
-            with self.subTest(label):
-                urlopen.side_effect = http_error(404, b'{"message": "No static resource"}')
+            with self.subTest(label=label):
+                body = (
+                    b"" if label == "version without body" else b'{"message": "No static resource"}'
+                )
+                urlopen.side_effect = http_error(404, body)
                 with self.assertRaises(EVSResponseError) as raised:
                     call()
                 self.assertNotIsInstance(raised.exception, EVSNotFoundError)
                 self.assertIn("NCI_SIP_EVS_BASE_URL", str(raised.exception))
+                if label == "version without body":
+                    self.assertEqual(
+                        raised.exception.details, {"surface": "evs", "status": 404, "attempts": 1}
+                    )
+                if label == "terminologies":
+                    self.assertEqual(
+                        str(raised.exception),
+                        "EVS request failed for /api/v1/metadata/terminologies: "
+                        "HTTP 404 Not Found; EVS does not serve this endpoint or release, "
+                        "check NCI_SIP_EVS_BASE_URL",
+                    )
         urlopen.side_effect = http_error(404, b'{"message": "C1 not found"}')
         with self.assertRaises(EVSNotFoundError):
             client.get_concept("C1", release=release())
 
-    def test_an_error_without_a_usable_body_is_described_by_its_status(self, urlopen, sleep):
+    def test_a_rejected_request_keeps_status_when_error_body_is_unusable(self, urlopen, sleep):
         class BrokenBody(io.BytesIO):
             def __init__(self, error):
                 super().__init__()
@@ -323,6 +334,7 @@ class EVSClientTest(unittest.TestCase):
 
         bodies = {
             "no body": None,
+            "empty stream": io.BytesIO(),
             "not JSON": io.BytesIO(b"<html>"),
             "a JSON list": io.BytesIO(b"[]"),
             "a JSON string": io.BytesIO(b'"text"'),
@@ -343,15 +355,9 @@ class EVSClientTest(unittest.TestCase):
                     self.client().get_api_version()
 
                 self.assertTrue(str(raised.exception).endswith("HTTP 403 Forbidden"))
-
-    def test_a_backoff_of_zero_retries_without_waiting(self, urlopen, sleep):
-        urlopen.side_effect = [URLError("temporary"), FakeResponse(b'{"version": "test"}')]
-
-        with self.assertLogs("nci_sip_mcp.http_client", level="WARNING"):
-            result = self.client(max_attempts=2, retry_backoff_seconds=0).get_api_version()
-
-        self.assertEqual(result, {"version": "test"})
-        sleep.assert_not_called()
+                self.assertEqual(
+                    raised.exception.details, {"surface": "evs", "status": 403, "attempts": 1}
+                )
 
     def test_not_found_is_distinct_with_server_owned_wording(self, urlopen, sleep):
         for code, body in (
@@ -493,18 +499,6 @@ class EVSClientTest(unittest.TestCase):
     def test_no_codes_means_no_request(self, urlopen, sleep):
         self.assertEqual(self.client().get_concepts_by_codes([], release=release()), [])
         urlopen.assert_not_called()
-
-    def test_a_404_from_a_metadata_request_names_the_endpoint_and_next_step(self, urlopen, sleep):
-        urlopen.side_effect = http_error(404, b'{"message": "No static resource"}')
-
-        with self.assertRaises(EVSResponseError) as raised:
-            self.client().get_terminologies()
-
-        self.assertEqual(
-            str(raised.exception),
-            "EVS request failed for /api/v1/metadata/terminologies: HTTP 404 Not Found; "
-            "EVS does not serve this endpoint or release, check NCI_SIP_EVS_BASE_URL",
-        )
 
     def test_an_empty_body_with_an_ignored_length_is_invalid_not_retried(self, urlopen, sleep):
         for label, headers in {
