@@ -165,6 +165,51 @@ class PortalJobsTest(unittest.TestCase):
             self.fail(f"Expected both cleanup causes, received {cause!r}")
         self.assertEqual(cause.exceptions, (denial, reap_timeout))
 
+    def test_denied_worker_term_and_lifeline_close_error_after_reap_only_fail_that_job(self):
+        controller = self.controller()
+        first, second = "1" * 32, "2" * 32
+        profile = "benchmark-http-fixture"
+        denial = PermissionError(errno.EPERM, "TERM denied")
+        close_error = OSError(errno.EIO, "Lifeline close failed")
+        lifeline = Mock(spec=BytesIO)
+        lifeline.close.side_effect = close_error
+        worker = Mock(spec=subprocess.Popen, pid=12345)
+        worker.wait.return_value = 0
+        captured: list[Exception] = []
+
+        def execute(job, _directory, _cancelled):
+            if job["run_id"] == first:
+                self.started.set()
+                self.assertTrue(self.release.wait(5), "Second job was not queued")
+                try:
+                    processes.stop_owned_group(worker, lifeline)
+                except (PermissionError, ExceptionGroup) as error:
+                    captured.append(error)
+                    raise
+            return {"state": "completed", "exit_code": 0, "reason": None}
+
+        controller.execute = execute
+        with (
+            patch.object(processes.os, "waitid", return_value=None),
+            patch.object(processes.os, "killpg", side_effect=denial),
+        ):
+            controller.submit(first, profile)
+            try:
+                self.assertTrue(self.started.wait(5))
+                self.assertEqual(controller.submit(second, profile)["state"], "pending")
+            finally:
+                self.release.set()
+            row = self.wait_for(controller, first, "unavailable")
+            self.assertEqual((row["reason"], row["exit_code"]), ("worker_error", None))
+            self.assertEqual(self.wait_for(controller, second, "completed")["exit_code"], 0)
+
+        worker.wait.assert_called_once()
+        self.assertEqual(len(captured), 1)
+        cause = captured[0].__cause__
+        if not isinstance(cause, ExceptionGroup):
+            self.fail(f"Expected both cleanup causes, received {cause!r}")
+        self.assertEqual(cause.exceptions, (denial, close_error))
+
     def test_invalid_persisted_fields_are_unavailable_and_preserved(self):
         controller = self.controller()
         controller.submit("1" * 32, "benchmark-http-fixture")
