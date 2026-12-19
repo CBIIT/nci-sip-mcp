@@ -70,7 +70,7 @@ class EvaluationSetTests(unittest.TestCase):
         self.assertEqual(result.embedding_dimensions, 128)
         self.assertTrue(result.test_only)
 
-    def test_invalid_judgments_are_not_scored(self):
+    def test_invalid_judgments_are_rejected(self):
         for invalid in ([], None, {}, "queries"):
             with self.subTest(invalid=invalid):
                 payload = sample_set_payload()
