@@ -12,19 +12,24 @@ class DepthTruncationTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(correlated("depth-test"))
 
-    def test_leaf_and_cycle_to_an_existing_node_are_complete(self):
-        for relations in ([], [child("C1")], [child("C2")]):
-            with self.subTest(relations=relations):
+    def test_final_child_lists_distinguish_completion_from_continuation(self):
+        cases = (((), None), (("C1",), None), (("C2",), None), ((), 2), (("C3",), 2))
+        for targets, max_nodes in cases:
+            with self.subTest(targets=targets, max_nodes=max_nodes):
                 client = FakeEVS(
                     [
                         concept("C1", children=[child("C2")]),
-                        concept("C2", children=relations),
+                        concept("C2", children=[child(target) for target in targets]),
                     ]
                 )
-                result = walk(client, max_depth=1, edge_types=["child"])
-                self.assertEqual(result.truncation.to_dict(), {"occurred": False})
-                self.assertEqual(codes(result), ["C1", "C2"])
+                limits = {} if max_nodes is None else {"max_nodes": max_nodes}
+                result = walk(client, max_depth=1, edge_types=["child"], **limits)
+                if max_nodes is None:
+                    self.assertEqual(result.truncation.to_dict(), {"occurred": False})
+                    self.assertEqual(codes(result), ["C1", "C2"])
                 self.assertEqual(client.includes, ["minimal,children", "minimal,children"])
+                if max_nodes is not None:
+                    self.assertEqual(result.truncation.occurred, bool(targets))
 
     def test_hierarchy_edges_have_one_kind_despite_unrelated_upstream_type_fields(self):
         client = FakeEVS(
@@ -103,18 +108,6 @@ class DepthTruncationTest(unittest.TestCase):
         self.assertEqual(len(client.calls), 2)
         self.assertFalse(result.truncation.exact)
 
-    def test_a_prior_node_bound_wins_over_depth_discovered_at_the_frontier(self):
-        client = FakeEVS(
-            [
-                concept("C1", children=[child("C2"), child("C3")]),
-                concept("C2", children=[child("C4")]),
-            ]
-        )
-        result = walk(client, max_depth=1, edge_types=["child"], max_nodes=2)
-        self.assertEqual(result.truncation.bound, "nodes")
-        self.assertEqual(result.truncation.omitted, 1)
-        self.assertEqual(client.includes, ["minimal,children"])
-
     def test_only_kinds_without_a_prior_cut_are_checked(self):
         client = FakeEVS(
             [
@@ -128,16 +121,6 @@ class DepthTruncationTest(unittest.TestCase):
         cuts = result.truncation.to_dict()["perKind"]
         self.assertEqual(cuts["child"]["bound"], "kind_budget")
         self.assertEqual((cuts["role"]["bound"], cuts["role"]["omitted"]), ("depth", 1))
-
-    def test_an_exact_node_fit_without_a_drop_still_checks_for_continuation(self):
-        for children in ([], [child("C3")]):
-            with self.subTest(children=children):
-                client = FakeEVS(
-                    [concept("C1", children=[child("C2")]), concept("C2", children=children)]
-                )
-                result = walk(client, max_depth=1, edge_types=["child"], max_nodes=2)
-                self.assertEqual(client.includes, ["minimal,children", "minimal,children"])
-                self.assertEqual(result.truncation.occurred, bool(children))
 
     def test_an_oversized_check_keeps_an_earlier_kind_cut(self):
         client = BudgetHub(
@@ -153,61 +136,46 @@ class DepthTruncationTest(unittest.TestCase):
         self.assertEqual(cuts["role"]["bound"], "upstream_cap")
         self.assertFalse(cuts["role"]["exact"])
 
-    def test_inverse_continuation_is_unknown_without_fetching_final_lists(self):
-        client = FakeEVS([concept("C1", inverseRoles=[related("r", "C2")])])
-        result = walk(client, direction="in", max_depth=1, edge_types=["inverse_role"])
-        self.assertEqual(client.includes, ["minimal,inverseRoles"])
-        self.assertEqual(
-            result.truncation.to_dict(),
-            {
-                "occurred": True,
-                "bound": "depth",
-                "limit": 1,
-                "reached": 1,
-                "omitted": 0,
-                "exact": False,
-            },
-        )
-
-    def test_forward_continuation_is_checked_beside_unknown_inverse_continuation(self):
-        client = FakeEVS(
-            [
-                concept("C1", children=[child("C2")], inverseAssociations=[related("a", "C3")]),
-                concept("C2", children=[child("C4")]),
-                concept("C3"),
-            ]
-        )
-        result = walk(
-            client, direction="both", max_depth=1, edge_types=["child", "inverse_association"]
-        )
-        self.assertEqual(
-            client.includes, ["minimal,children,inverseAssociations", "minimal,children"]
-        )
-        cuts = result.truncation.to_dict()["perKind"]
-        self.assertEqual(cuts["child"]["omitted"], 1)
-        self.assertEqual(cuts["inverse_association"]["omitted"], 0)
-        self.assertEqual(cuts["inverse_association"]["bound"], "depth")
-        self.assertFalse(cuts["inverse_association"]["exact"])
-
-    def test_inverse_continuation_is_unknown_when_another_kind_reaches_the_frontier(self):
-        client = FakeEVS(
-            [
-                concept("C1", children=[child("C2")]),
-                concept("C2", inverseRoles=[related("r", "C3")]),
-            ]
-        )
-        result = walk(client, direction="both", max_depth=1, edge_types=["child", "inverse_role"])
-        cuts = result.truncation.to_dict()["perKind"]
-        self.assertEqual(cuts["child"], {"occurred": False})
-        self.assertEqual(
+    def test_final_forward_lists_are_checked_beside_unknown_inverse_continuation(self):
+        cases = (
             (
-                cuts["inverse_role"]["bound"],
-                cuts["inverse_role"]["omitted"],
-                cuts["inverse_role"]["exact"],
+                "inverse_association",
+                "inverseAssociations",
+                [
+                    concept("C1", children=[child("C2")], inverseAssociations=[related("a", "C3")]),
+                    concept("C2", children=[child("C4")]),
+                    concept("C3"),
+                ],
             ),
-            ("depth", 0, False),
+            (
+                "inverse_role",
+                "inverseRoles",
+                [
+                    concept("C1", children=[child("C2")]),
+                    concept("C2", inverseRoles=[related("r", "C3")]),
+                ],
+            ),
         )
-        self.assertEqual(client.includes, ["minimal,children,inverseRoles", "minimal,children"])
+        for kind, include, concepts in cases:
+            with self.subTest(kind=kind):
+                client = FakeEVS(concepts)
+                result = walk(client, direction="both", max_depth=1, edge_types=["child", kind])
+                cuts = result.truncation.to_dict()["perKind"]
+                inverse = cuts[kind]
+                if kind == "inverse_association":
+                    self.assertEqual(cuts["child"]["omitted"], 1)
+                    self.assertEqual(inverse["omitted"], 0)
+                    self.assertEqual(inverse["bound"], "depth")
+                    self.assertFalse(inverse["exact"])
+                else:
+                    self.assertEqual(cuts["child"], {"occurred": False})
+                    self.assertEqual(
+                        (inverse["bound"], inverse["omitted"], inverse["exact"]),
+                        ("depth", 0, False),
+                    )
+                self.assertEqual(
+                    client.includes, [f"minimal,children,{include}", "minimal,children"]
+                )
 
     def test_descendant_continuation_uses_only_the_final_child_lists(self):
         client = FakeEVS(
@@ -235,19 +203,22 @@ class DepthTruncationTest(unittest.TestCase):
         self.assertFalse(result.truncation.exact)
         self.assertIn("C2", result.concepts)
 
-    def test_a_node_cut_skips_even_an_oversized_final_hub(self):
-        client = BudgetHub(
-            [
-                concept("C1", children=[child("C2"), child("C3")]),
-                concept("C2", children=[child("C4")]),
-            ]
-        )
-        result = walk(client, max_depth=1, edge_types=["child"], max_nodes=2)
-        self.assertEqual(result.truncation.bound, "nodes")
-        self.assertEqual(result.truncation.omitted, 1)
-        self.assertFalse(result.truncation.exact)
-        self.assertEqual(client.includes, ["minimal,children"])
-        self.assertNotIn("C2", result.concepts)
+    def test_a_node_cut_skips_the_final_frontier_even_for_a_hub(self):
+        for client_type in (FakeEVS, BudgetHub):
+            with self.subTest(client=client_type.__name__):
+                client = client_type(
+                    [
+                        concept("C1", children=[child("C2"), child("C3")]),
+                        concept("C2", children=[child("C4")]),
+                    ]
+                )
+                result = walk(client, max_depth=1, edge_types=["child"], max_nodes=2)
+                self.assertEqual(result.truncation.bound, "nodes")
+                self.assertEqual(result.truncation.omitted, 1)
+                self.assertEqual(client.includes, ["minimal,children"])
+                if client_type is BudgetHub:
+                    self.assertFalse(result.truncation.exact)
+                    self.assertNotIn("C2", result.concepts)
 
     def test_a_missing_or_unrequested_final_concept_is_not_a_leaf(self):
         root = concept("C1", children=[child("C2")])
@@ -316,9 +287,30 @@ class FinalFrontierBoundsTest(unittest.TestCase):
                 record = result.truncation.to_dict()["perKind"]["descendant"]
                 self.assertEqual(record["occurred"], expected)
 
-    def test_empty_inverse_frontier_is_complete_without_an_extra_read(self):
-        client = FakeEVS([concept("C1")])
-        result = walk(client, direction="in", max_depth=2, edge_types=["inverse_role"])
-        self.assertEqual(result.truncation.to_dict(), {"occurred": False})
-        self.assertEqual([node.code for node in result.nodes], ["C1"])
-        self.assertEqual(client.includes, ["minimal,inverseRoles"])
+    def test_inverse_only_walk_reports_unknown_only_for_a_nonempty_final_frontier(self):
+        cases = (
+            (2, concept("C1"), {"occurred": False}, ["C1"]),
+            (
+                1,
+                concept("C1", inverseRoles=[related("r", "C2")]),
+                {
+                    "occurred": True,
+                    "bound": "depth",
+                    "limit": 1,
+                    "reached": 1,
+                    "omitted": 0,
+                    "exact": False,
+                },
+                None,
+            ),
+        )
+        for max_depth, seed, expected, expected_nodes in cases:
+            with self.subTest(max_depth=max_depth):
+                client = FakeEVS([seed])
+                result = walk(
+                    client, direction="in", max_depth=max_depth, edge_types=["inverse_role"]
+                )
+                self.assertEqual(client.includes, ["minimal,inverseRoles"])
+                self.assertEqual(result.truncation.to_dict(), expected)
+                if expected_nodes is not None:
+                    self.assertEqual([node.code for node in result.nodes], expected_nodes)
