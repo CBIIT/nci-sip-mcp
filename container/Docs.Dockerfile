@@ -1,4 +1,4 @@
-FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:1c4790c50f55b2e7b1640de5c0f064f76065d52f81182763b54f968853fc34a3
+FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:9285a494aa14d4abba53a79af576ac2662b2a13a103beba224293707a8fd253d
 RUN dnf -y upgrade --refresh && dnf -y install python3.14 '(expat >= 2.11.0-1.amzn2023.0.1)' && dnf clean all
 COPY site /site
 COPY scripts /app/scripts
