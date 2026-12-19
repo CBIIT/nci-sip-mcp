@@ -330,6 +330,7 @@ def test_ambiguous_destinations_are_terminal(url):
         {"credential_origin": "http://127.0.0.1:10/owned"},
         {"credential_origin": "http://127.0.0.1:9/own"},
         {"credential_origin": "http://127.0.0.1:9/owned?q=1"},
+        pytest.param({"credential_origin": "http://127.0.0.1:9/ownedX"}, id="shorter-request-path"),
     ],
 )
 def test_exact_grant_fields_and_credential_destination(changes):
@@ -338,6 +339,28 @@ def test_exact_grant_fields_and_credential_destination(changes):
         RequestPolicyError,
         "Controlled upstream request refused.",
         None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("credential_path", "request_path"),
+    [
+        pytest.param("/owned/", "/owned/child", id="trailing-slash-origin"),
+        pytest.param("/ownedX", "/ownedX/child", id="literal-origin-suffix"),
+    ],
+)
+def test_credential_destination_admits_owned_child_paths(credential_path: str, request_path: str):
+    base = "http://127.0.0.1:9"
+    assert (
+        refusal(
+            lambda: RequestGrant(
+                "GET",
+                base + request_path,
+                (("authorization", "Bearer synthetic"),),
+                credential_origin=base + credential_path,
+            )
+        )
+        is None
     )
 
 

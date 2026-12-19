@@ -454,14 +454,37 @@ def test_the_credential_is_withheld_from_text_and_other_text_is_kept(remote):
     assert withhold_authorization("Bearer do-not-print") == "Bearer do-not-print"
 
 
-def test_the_token_after_the_scheme_is_withheld_too_where_it_is_long_enough(remote):
-    remote.setenv(AUTHORIZATION_VARIABLE, "Bearer do-not-print")
-
-    assert (
-        withhold_authorization("echoed do-not-print only") == "echoed [authorization withheld] only"
-    )
-    remote.setenv(AUTHORIZATION_VARIABLE, "Bearer short")
-    assert withhold_authorization("Bearer short, short") == "[authorization withheld], short"
+@pytest.mark.parametrize(
+    ("authorization", "text", "expected"),
+    [
+        pytest.param(
+            "Bearer do-not-print",
+            "echoed do-not-print only",
+            "echoed [authorization withheld] only",
+            id="long-token",
+        ),
+        pytest.param(
+            "Bearer short", "Bearer short, short", "[authorization withheld], short", id="short"
+        ),
+        pytest.param(
+            'Digest username="sample-1", nonce="sample-2"',
+            'echoed username="sample-1", nonce="sample-2" only',
+            "echoed [authorization withheld] only",
+            id="multiword-auth-params",
+        ),
+        pytest.param(
+            "Bearer tokn1234",
+            "echoed tokn1234 only",
+            "echoed [authorization withheld] only",
+            id="eight-character-token",
+        ),
+    ],
+)
+def test_the_token_after_the_scheme_is_withheld_too_where_it_is_long_enough(
+    remote, authorization: str, text: str, expected: str
+):
+    remote.setenv(AUTHORIZATION_VARIABLE, authorization)
+    assert withhold_authorization(text) == expected
 
 
 def test_the_operator_sets_the_fixture_mode_and_every_upstream_on_a_remote_server():
