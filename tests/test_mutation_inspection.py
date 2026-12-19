@@ -7,6 +7,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+from scripts import processes
 from scripts.validation import mutation_run as runner
 
 
@@ -15,14 +16,14 @@ class InspectionContractTest(unittest.TestCase):
         # Given ps identity text, parsing accepts decimal zero but refuses int() extensions.
         for linux in (False, True):
             fields = ["123", "99", "123", *(["123"] if linux else []), "0", "502"]
-            self.assertEqual(runner._member(" ".join([*fields, "Z"]), linux=linux).uid, 0)
+            self.assertEqual(processes._member(" ".join([*fields, "Z"]), linux=linux).uid, 0)
             for column in range(len(fields)):
                 for invalid in ("+123", "-123", "1_23", "\u0661\u0662\u0663", "\uff11\uff12\uff13"):
                     with self.subTest(linux=linux, column=column, invalid=invalid):
                         row = fields.copy()
                         row[column] = invalid
                         with self.assertRaisesRegex(ValueError, "Invalid.*identity"):
-                            runner._member(" ".join([*row, "Z"]), linux=linux)
+                            processes._member(" ".join([*row, "Z"]), linux=linux)
 
     def test_real_ps_overrides_hostile_environment_and_captures_parseable_owned_zombie(self):
         child = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
@@ -40,8 +41,9 @@ class InspectionContractTest(unittest.TestCase):
                 patch.object(runner.subprocess, "run", side_effect=inspect),
             ):
                 self.assertTrue(
-                    runner._terminal_group(
-                        runner._Owner(child.pid, os.geteuid(), os.getuid()), runner.monotonic() + 5
+                    processes.terminal_group(
+                        processes.OwnedGroup(child.pid, os.geteuid(), os.getuid()),
+                        runner.monotonic() + 5,
                     )
                 )
             command, env, stdout, stderr = evidence[0]
@@ -75,7 +77,7 @@ class InspectionContractTest(unittest.TestCase):
             patch.object(runner.subprocess, "run", side_effect=failed_ps),
             self.assertRaises(subprocess.CalledProcessError) as raised,
         ):
-            runner._group_snapshot(runner._Owner(123, 501, 502), runner.monotonic() + 5)
+            processes._group_snapshot(processes.OwnedGroup(123, 501, 502), runner.monotonic() + 5)
         self.assertEqual(raised.exception.returncode, 1)
         self.assertEqual(raised.exception.stdout, "123 99 123 123 501 502 Z\n")
 
@@ -88,10 +90,10 @@ class InspectionContractTest(unittest.TestCase):
 
         with (
             patch.object(runner.sys, "platform", "darwin"),
-            patch.object(runner, "monotonic", side_effect=(5.75, 5.875)),
+            patch.object(processes, "monotonic", side_effect=(5.75, 5.875)),
             patch.object(runner.subprocess, "run", side_effect=inspect),
         ):
-            rows = runner._group_snapshot(runner._Owner(123, 501, 502), 6)
+            rows = processes._group_snapshot(processes.OwnedGroup(123, 501, 502), 6)
         self.assertEqual(timeouts, [0.25])
         self.assertEqual([(row.pid, row.state) for row in rows], [(123, "Z")])
 

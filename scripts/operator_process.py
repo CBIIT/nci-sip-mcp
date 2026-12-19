@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 import os
 import signal
-import subprocess
 import threading
+from contextlib import ExitStack
 from pathlib import Path
+from subprocess import DEVNULL, Popen
 from typing import BinaryIO
 
 from scripts.evidence_envelope import MAX_REPORT_BYTES
-from scripts.processes import stop, wait_until
+from scripts.processes import observe_exit, stop_owned_group, wait_until
 from scripts.vocabulary import JobOutcome, JobReason
 
 from nci_sip_mcp.audit import emit
@@ -89,7 +90,7 @@ def _output_problem(directory: Path) -> JobReason | None:
 
 
 def _wait(
-    process: subprocess.Popen[bytes],
+    process: Popen[bytes],
     directory: Path,
     seconds: float,
     cancelled: threading.Event,
@@ -98,7 +99,8 @@ def _wait(
 
     def settled() -> bool:
         nonlocal reason
-        if process.poll() is not None:
+        # Group cleanup still needs the direct child's unreaped PID/PGID anchor.
+        if observe_exit(process.pid) is not None:
             return True
         reason = "cancelled" if cancelled.is_set() else _output_problem(directory)
         return reason is not None
@@ -109,15 +111,20 @@ def _wait(
 
 
 def _start(
-    command: list[str], environment: dict[str, str], lifeline: int, log: Path
-) -> tuple[subprocess.Popen[bytes], _LogCopy]:
+    command: list[str],
+    environment: dict[str, str],
+    lifeline: int,
+    log: Path,
+    *,
+    lifeline_writer: BinaryIO,
+) -> tuple[Popen[bytes], _LogCopy]:
     output, log_input = os.pipe()
     try:
-        process = subprocess.Popen(  # noqa: S603 - caller supplies only fixed reviewed worker commands
+        process = Popen(  # noqa: S603 - caller supplies only fixed reviewed worker commands
             command,
             cwd=Path(__file__).resolve().parents[1],
             env=environment | {LIFELINE: str(lifeline)},
-            stdin=subprocess.DEVNULL,
+            stdin=DEVNULL,
             stdout=log_input,
             stderr=log_input,
             start_new_session=True,
@@ -132,8 +139,10 @@ def _start(
         return process, _LogCopy(output, log)
     except BaseException:
         # Without its copier the worker must not outlive this call (a thread that cannot start).
-        stop(process, group=True)
-        os.close(output)
+        try:
+            stop_owned_group(process, lifeline_writer)
+        finally:
+            os.close(output)
         raise
 
 
@@ -148,13 +157,20 @@ def run_owned(
     if cancelled.is_set():
         return {"state": "cancelled", "exit_code": None, "reason": "cancelled"}
     read_fd, write_fd = os.pipe()
-    with os.fdopen(read_fd, "rb"), os.fdopen(write_fd, "wb"):
-        process, log = _start(command, environment, read_fd, directory / WORKER_LOG)
+    with (
+        ExitStack() as after_lifeline,
+        os.fdopen(read_fd, "rb"),
+        os.fdopen(write_fd, "wb") as lifeline_writer,
+    ):
+        process, log = _start(
+            command, environment, read_fd, directory / WORKER_LOG, lifeline_writer=lifeline_writer
+        )
         try:
             reason = _wait(process, directory, seconds, cancelled)
         finally:
-            stop(process, group=True)
-            log.join()
+            stop_owned_group(process, lifeline_writer)
+            # Join only after successful group cleanup and after the lifeline closes.
+            after_lifeline.callback(log.join)
     code = process.returncode if process.returncode >= 0 else 128 - process.returncode
     if reason is not None:
         return {

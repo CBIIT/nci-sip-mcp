@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from scripts import processes
 from scripts.processes import wait_until
 from scripts.validation import mutation_run as runner
 
@@ -149,7 +150,7 @@ class OwnedFailureContractTest(unittest.TestCase):
                 with self._owned_signals(child.pid) as delivered:
                     if expired:
                         with self.assertRaises(TimeoutError) as raised:
-                            runner._signal_owned(owner, signal.SIGTERM, 0)
+                            processes.signal_owned(owner, signal.SIGTERM, 0)
                         self.assertEqual(
                             str(raised.exception), "Owned process cleanup deadline exhausted"
                         )
@@ -157,7 +158,7 @@ class OwnedFailureContractTest(unittest.TestCase):
                         self.assertIsNone(child.poll())
                     else:
                         self.assertTrue(
-                            runner._signal_owned(owner, signal.SIGTERM, runner.monotonic() + 5)
+                            processes.signal_owned(owner, signal.SIGTERM, runner.monotonic() + 5)
                         )
                         self.assertEqual(child.wait(timeout=5), -signal.SIGTERM)
                         self._assert_reaped(child, signal.SIGTERM)
@@ -173,7 +174,7 @@ class InspectionFailureContractTest(unittest.TestCase):
             patch.object(runner.sys, "platform", "freebsd"),
             self.assertRaises(ValueError) as raised,
         ):
-            runner._inspection_command(123)
+            processes._inspection_command(123)
         self.assertEqual(
             str(raised.exception), "Owned-group inspection requires Darwin or Linux ps"
         )
@@ -181,10 +182,10 @@ class InspectionFailureContractTest(unittest.TestCase):
     def test_unique_anchor_does_not_make_duplicate_descendants_valid(self) -> None:
         # Given exactly one valid actual-parent anchor, when a descendant PID
         # occurs twice, then snapshot validation rejects it; unique rows pass.
-        owner = runner._Owner(123, os.geteuid(), os.getuid())
-        anchor = runner._Member(123, os.getpid(), 123, 123, owner.uid, owner.ruid, "Z")
-        descendant = runner._Member(124, 123, 123, 123, owner.uid, owner.ruid, "Z")
-        self.assertIsNone(runner._validate_anchor([anchor, descendant], owner))
+        owner = processes.OwnedGroup(123, os.geteuid(), os.getuid())
+        anchor = processes._Member(123, os.getpid(), 123, 123, owner.uid, owner.ruid, "Z")
+        descendant = processes._Member(124, 123, 123, 123, owner.uid, owner.ruid, "Z")
+        self.assertIsNone(processes._validate_anchor([anchor, descendant], owner))
         with self.assertRaises(ValueError) as raised:
-            runner._validate_anchor([anchor, descendant, descendant], owner)
+            processes._validate_anchor([anchor, descendant, descendant], owner)
         self.assertEqual(str(raised.exception), "Duplicate owned-group process identities")

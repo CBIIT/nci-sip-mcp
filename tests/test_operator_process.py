@@ -1,5 +1,6 @@
 """Cancellation and deadlines terminate only the worker process group created for this job."""
 
+import errno
 import json
 import logging
 import os
@@ -11,18 +12,64 @@ import subprocess
 import sys
 import threading
 import unittest
+from collections.abc import Callable
 from concurrent.futures import Future
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from scripts import operator_process
 from scripts.operator_process import LIFELINE, MAX_REPORT_BYTES, _wait, run_owned
 from scripts.operator_worker import clean_environment
-from scripts.processes import wait_until
+from scripts.processes import STOP_SECONDS, wait_until
 
 WAIT_IN_CHILD = "import threading; threading.Event().wait(90)"
+OBSERVE_EXIT = os.WEXITED | os.WNOHANG | os.WNOWAIT
+
+
+def assert_terminal_worker_group(pid: int) -> None:
+    if not wait_until(lambda: os.waitid(os.P_PID, pid, OBSERVE_EXIT) is not None, 5, interval=0.01):
+        raise AssertionError("Owned worker did not exit before TERM")
+    # This census is independent of the production anchor and state classifier.
+    snapshot = subprocess.run(
+        ["/bin/ps", "-ax", "-o", "pgid=,state="],
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=5,
+    )
+    states = [
+        state for group, state in map(str.split, snapshot.stdout.splitlines()) if int(group) == pid
+    ]
+    if not states or not all(state.startswith("Z") for state in states):
+        raise AssertionError(f"Expected a nonempty zombie-only group, found {states}")
+
+
+def stop_at_terminal_term(
+    owned_pid: Callable[[], int], release: Callable[[], None], *, inject: bool
+):
+    killpg = os.killpg
+
+    def signal_group(pgid: int, sig: int) -> None:
+        if sig == signal.SIGTERM and pgid == owned_pid():
+            release()
+            assert_terminal_worker_group(pgid)
+            if inject:
+                raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+        killpg(pgid, sig)
+
+    return patch.object(os, "killpg", side_effect=signal_group)
+
+
+def reap_test_worker(pid: int) -> None:
+    # If run_owned failed before reaping, retain ownership while cleaning up the test child.
+    with suppress(ChildProcessError):
+        if os.waitid(os.P_PID, pid, OBSERVE_EXIT) is None:
+            os.kill(pid, signal.SIGKILL)
+        if not wait_until(lambda: os.waitpid(pid, os.WNOHANG)[0] == pid, 5, interval=0.01):
+            raise AssertionError("Test worker remained unreaped")
 
 
 @contextmanager
@@ -69,7 +116,8 @@ def record_workers():
             recorded.set()
 
     try:
-        with patch("scripts.operator_process.subprocess.Popen", Recording):
+        # Record the worker launch, not a later diagnostic ps subprocess.
+        with patch("scripts.operator_process.Popen", Recording):
             yield started, recorded
     finally:
         for process in started:
@@ -156,6 +204,45 @@ def detached_log_holder(directory):
 
 
 class OperatorProcessTest(unittest.TestCase):
+    def test_terminal_group_stop_keeps_cancellation_and_reaps_the_worker(self):
+        for inject in (True, False):
+            with self.subTest(inject=inject), TemporaryDirectory() as temporary:
+                self.assert_terminal_cancellation(Path(temporary), inject=inject)
+
+    def assert_terminal_cancellation(self, directory: Path, *, inject: bool) -> None:
+        cancelled = threading.Event()
+        with worker_connection() as listener:
+            code = (
+                f"import os; {connect_to(listener)}"
+                "ready.sendall(f'{os.getpid()}\\n'.encode()); ready.recv(1); raise SystemExit(7)"
+            )
+            result = start_call(
+                run_owned,
+                [sys.executable, "-c", code],
+                directory=directory,
+                environment=clean_environment(directory),
+                seconds=60,
+                cancelled=cancelled,
+            )
+            connection, _ = listener.accept()
+            with connection, connection.makefile("rb") as stream:
+                connection.settimeout(5)
+                pid = int(stream.readline())
+                try:
+                    with stop_at_terminal_term(
+                        lambda: pid, lambda: connection.sendall(b"x"), inject=inject
+                    ):
+                        cancelled.set()
+                        outcome = result.result(timeout=30)
+                    self.assertEqual(
+                        outcome, {"state": "cancelled", "exit_code": 7, "reason": "cancelled"}
+                    )
+                    with self.assertRaises(ChildProcessError):
+                        os.waitid(os.P_PID, pid, OBSERVE_EXIT)
+                finally:
+                    if result.done():
+                        reap_test_worker(pid)
+
     def test_running_cancellation_reaps_normal_and_sigterm_resistant_workers(self):
         for resistant in (False, True):
             with self.subTest(resistant=resistant), TemporaryDirectory() as temporary:
@@ -192,19 +279,20 @@ class OperatorProcessTest(unittest.TestCase):
 
     def assert_running_cancellation(self, future, process, cancelled, resistant):
         offers = []
-        wait = process.wait
 
-        def observe_wait(timeout=None):
-            offers.append(timeout)
+        def observe_grace(predicate, seconds, *, interval):
+            offers.append(seconds)
             # Only the ready, TERM-resistant worker gets an injected grace expiry.
-            return wait(timeout=0 if resistant and len(offers) == 1 else 10)
+            return wait_until(predicate, 0 if resistant else seconds, interval=interval)
 
-        with patch.object(process, "wait", observe_wait):
+        with patch("scripts.processes.wait_until", side_effect=observe_grace):
             cancelled.set()
             result = future.result(timeout=30)
-        self.assertEqual(offers, [10, 10] if resistant else [10])
+        self.assertEqual(offers, [10])
         self.assertEqual((result["state"], result["reason"]), ("cancelled", "cancelled"))
-        self.assertNotEqual(result["exit_code"], 0)
+        self.assertEqual(
+            result["exit_code"], 128 + (signal.SIGKILL if resistant else signal.SIGTERM)
+        )
         with self.assertRaises(ProcessLookupError):
             os.kill(process.pid, 0)
 
@@ -241,14 +329,14 @@ class OperatorProcessTest(unittest.TestCase):
             (directory / "private").write_text("PRIVATE-CANARY")
             answers = [None, 0]
 
-            def poll():
+            def observe(_pid):
                 answer = answers.pop(0)
                 if answer is not None:
                     (directory / "bundle/report.json").symlink_to(directory / "private")
                 return answer
 
-            process = SimpleNamespace(poll=poll)
-            reason = _wait(process, directory, 5, threading.Event())
+            with patch("scripts.operator_process.observe_exit", side_effect=observe):
+                reason = _wait(SimpleNamespace(pid=123), directory, 5, threading.Event())
         self.assertEqual(reason, "invalid_evidence")
 
     def test_normal_worker_exit_stops_a_descendant_that_ignores_termination(self):
@@ -388,6 +476,123 @@ class WorkerLogTest(unittest.TestCase):
             seconds=seconds,
             cancelled=cancelled or threading.Event(),
         )
+
+    def test_worker_lifeline_reaches_eof_before_log_drain(self):
+        readers: list[int] = []
+        observed: list[bytes] = []
+        start, join = operator_process._start, operator_process._LogCopy.join
+
+        def watch_lifeline(command, environment, lifeline, log, **kwargs):
+            reader = os.dup(lifeline)
+            self.addCleanup(os.close, reader)
+            readers.append(reader)
+            return start(command, environment, lifeline, log, **kwargs)
+
+        def join_after_eof(copier):
+            (reader,) = readers
+            self.assertTrue(select.select([reader], [], [], 0)[0], "Lifeline open at log drain")
+            observed.append(os.read(reader, 1))
+            join(copier)
+
+        with (
+            TemporaryDirectory() as temporary,
+            patch.object(operator_process, "_start", side_effect=watch_lifeline),
+            patch.object(operator_process._LogCopy, "join", join_after_eof),
+        ):
+            self.assertEqual(self.run_worker(Path(temporary), "pass")["state"], "completed")
+        self.assertEqual(observed, [b""])
+
+    def test_denied_term_closes_lifeline_before_the_bounded_reap(self):
+        for copier_fails in (False, True):
+            with self.subTest(copier_fails=copier_fails):
+                self.assert_denied_term_reap(copier_fails=copier_fails)
+
+    def assert_denied_term_reap(self, *, copier_fails: bool) -> None:
+        denial = PermissionError(errno.EPERM, "TERM denied")
+        reap_error = subprocess.TimeoutExpired("owned worker", 0)
+        cancelled = threading.Event()
+        copier_can_fail = threading.Event()
+        readers: list[int] = []
+        budgets: list[float] = []
+        start = operator_process._start
+
+        def watch_lifeline(command, environment, lifeline, log, **kwargs):
+            reader = os.dup(lifeline)
+            self.addCleanup(os.close, reader)
+            readers.append(reader)
+            return start(command, environment, lifeline, log, **kwargs)
+
+        def fail_copier(_source, _log):
+            self.assertTrue(copier_can_fail.wait(5), "Test did not release copier startup")
+            raise RuntimeError("Copier could not start")
+
+        with (
+            TemporaryDirectory() as temporary,
+            worker_connection() as listener,
+            record_workers() as (workers, recorded),
+            patch.object(operator_process, "_start", side_effect=watch_lifeline),
+            patch.object(
+                operator_process._LogCopy,
+                "join",
+                side_effect=AssertionError("Log join attempted after a failed stop"),
+            ),
+            patch.object(operator_process, "_LogCopy", side_effect=fail_copier)
+            if copier_fails
+            else nullcontext(),
+        ):
+            code = (
+                "from scripts.operator_process import watch_parent; watch_parent(); "
+                f"{connect_to(listener)}ready.recv(1)"
+            )
+            result = start_call(self.run_worker, Path(temporary), code, cancelled=cancelled)
+            connection, _ = listener.accept()
+            with connection:
+                self.assertTrue(recorded.wait(5))
+                worker = workers[0]
+                wait = worker.wait
+
+                def reap_after_eof(timeout=None):
+                    (reader,) = readers
+                    self.assertTrue(select.select([reader], [], [], 0)[0], "Lifeline open at reap")
+                    self.assertEqual(os.read(reader, 1), b"")
+                    self.assertGreater(timeout, 0)
+                    self.assertLessEqual(timeout, 2 * STOP_SECONDS)
+                    budgets.append(timeout)
+                    code = wait(timeout=timeout)
+                    if copier_fails:
+                        # Exercise the reported reap failure without leaving a live test child.
+                        raise reap_error
+                    return code
+
+                try:
+                    with (
+                        patch("scripts.processes.os.killpg", side_effect=denial) as send,
+                        patch.object(worker, "wait", side_effect=reap_after_eof),
+                        self.assertRaises(PermissionError) as raised,
+                    ):
+                        copier_can_fail.set()
+                        cancelled.set()
+                        result.result(timeout=30)
+                    self.assert_denial_and_reap_error(
+                        raised.exception, denial, reap_error, copier_fails
+                    )
+                    send.assert_called_once_with(worker.pid, signal.SIGTERM)
+                    self.assertEqual(len(budgets), 1)
+                    self.assertEqual(worker.returncode, -signal.SIGKILL)
+                    with self.assertRaises(ChildProcessError):
+                        os.waitid(os.P_PID, worker.pid, OBSERVE_EXIT)
+                finally:
+                    if worker.returncode is None:
+                        wait(timeout=5)
+
+    def assert_denial_and_reap_error(self, observed, denial, reap_error, copier_fails):
+        if not copier_fails:
+            self.assertIs(observed, denial)
+            return
+        cause = observed.__cause__
+        if not isinstance(cause, ExceptionGroup):
+            self.fail(f"Expected original denial and reap error, received {cause!r}")
+        self.assertEqual(cause.exceptions, (denial, reap_error))
 
     def test_worker_output_is_kept_in_a_private_job_log_bounded_to_its_head_and_tail(self):
         part = self.PART
@@ -546,6 +751,31 @@ class DescriptorHygieneTest(unittest.TestCase):
                     self.assertEqual(self.run_worker(directory, command)["state"], "completed")
                 self.assertEqual(_open_descriptors(), before)
 
+    def test_a_terminal_worker_does_not_mask_copier_startup_failure(self):
+        worker: list[int] = []
+
+        def fail_copier(source: int, _log: Path) -> None:
+            self.assertTrue(select.select([source], [], [], 5)[0])
+            worker.append(int(os.read(source, 64)))
+            raise RuntimeError("copier could not start")
+
+        with TemporaryDirectory() as temporary:
+            before = _open_descriptors()
+            command = [sys.executable, "-c", "import os; print(os.getpid(), flush=True)"]
+            try:
+                with (
+                    patch("scripts.operator_process._LogCopy", side_effect=fail_copier),
+                    stop_at_terminal_term(lambda: worker[0], lambda: None, inject=True),
+                    self.assertRaisesRegex(RuntimeError, "copier could not start"),
+                ):
+                    self.run_worker(Path(temporary), command)
+                with self.assertRaises(ChildProcessError):
+                    os.waitid(os.P_PID, worker[0], OBSERVE_EXIT)
+                self.assertEqual(_open_descriptors(), before)
+            finally:
+                for pid in worker:
+                    reap_test_worker(pid)
+
     def test_a_copier_that_cannot_start_leaves_neither_worker_nor_descriptor(self):
         real_start = threading.Thread.start
         started = []
@@ -566,7 +796,7 @@ class DescriptorHygieneTest(unittest.TestCase):
             try:
                 with (
                     patch.object(threading.Thread, "start", start),
-                    patch("scripts.operator_process.subprocess.Popen", Recording),
+                    patch("scripts.operator_process.Popen", Recording),
                     self.assertRaisesRegex(RuntimeError, "can't start new thread"),
                 ):
                     self.run_worker(directory, [sys.executable, "-c", WAIT_IN_CHILD])
