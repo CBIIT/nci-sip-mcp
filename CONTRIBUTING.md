@@ -81,7 +81,8 @@ takes an explicit `base_sha`.
 The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
 advisory job.
 
-Run the local advisory on a committed candidate before stability rounds and Verify. Use
+Use the Actions advisory by default. Run it locally on a committed candidate only to investigate
+a specific concern or evidence gap, not as a prerequisite for stability rounds or Verify. Use
 `--domain unit` for `tests/`, `--domain selftest` for `acceptance/selftests/`, or both in separate
 commands with separate evidence directories for a mixed test-only diff:
 
@@ -90,8 +91,9 @@ pdm run python -m scripts.validation.mutation_advisory --base origin/main --head
   --domain unit --evidence tmp/advisory-unit
 ```
 
-Neither advisory completion nor a clean verdict gates progress. Link new or incomplete findings
-in the owning issue. Fix a verified regression introduced by the diff, including lost proof.
+Neither advisory completion nor a clean verdict gates progress. Follow the
+[handoff and follow-up rules](docs/process.md#how-work-is-done) for pending runs and findings.
+Fix a verified regression introduced by the diff, including lost proof.
 
 | Advisory leg on standard Ubuntu | Coverage + `mutmut run` budget | Actions job cap |
 | --- | ---: | ---: |
@@ -740,7 +742,7 @@ their recorded counts in the same commit.
 ## The gates
 
 The commit hook runs file and project gates, and CI runs the same hooks on all files. Follow the
-[pre-PR Verify and post-PR push rules](docs/process.md#how-work-is-done) for local gates.
+[initial Verify and subsequent push rules](docs/process.md#how-work-is-done) for local gates.
 PR CI is the comprehensive test gate. Give any extra full-suite run a distinct verification context
 or a specific regression reason. Fix a failing gate; never use `--no-verify` or `SKIP=` to skip it.
 
@@ -893,11 +895,10 @@ the branch up to date. Each review uses AI credits; its agentic context gatherin
 GitHub-hosted Actions minutes when available. The rule adds no required check, and the main
 ruleset still requires zero approving reviews. GitHub counts Copilot reviews toward required
 approvals only when Copilot approvals are enabled in repository, organization and enterprise
-settings; those settings have not been read back here, and
-[#956](https://github.com/CBIIT/nci-sip-mcp/issues/956) owns the project decision on counting them. A
-Copilot approval is never project clearance. Its comments are review threads, so the
-thread-resolution rule holds the merge until each is dispositioned and resolved. Follow the
-[review and HANDOFF rules](docs/process.md#how-work-is-done) for the pre-PR branch and subsequent PR heads.
+settings; those settings have not been read back here. The project keeps
+[Copilot advisory only](https://github.com/CBIIT/nci-sip-mcp/issues/956#issuecomment-7779985472):
+its approval is never clearance. Resolve each review thread after addressing it. Follow the
+[review and HANDOFF rules](docs/process.md#how-work-is-done) for draft and ready PRs.
 
 At the required-check step, thread resolution is a separately approved rule. Only strict
 status checks had the one-week trial, applied `2026-11-27T19:36:14Z` with checkpoint
@@ -998,8 +999,8 @@ INT, UAT and Production environments remain deferred to the AWS phases.
 
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
-Follow the [project work process](docs/process.md#how-work-is-done) for owner decisions, pre-PR Verify and review,
-post-PR pushes, and the gates and exact-head clearance required to merge.
+Follow the [project work process](docs/process.md#how-work-is-done) for owner decisions, local
+Verify and review before opening a draft, and the gates for readiness, updates and exact-head clearance.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
 body. The title must be a
