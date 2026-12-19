@@ -1,5 +1,5 @@
 # Regenerate on Linux amd64, with the same Python as the dependency builder.
-FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:1c4790c50f55b2e7b1640de5c0f064f76065d52f81182763b54f968853fc34a3 AS resolve
+FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:9de81335e303741c2ec502a073ab4a4f8c81f0fca8c9e69331c60f93960d9072 AS resolve
 RUN dnf -y upgrade --refresh
 RUN dnf -y install python3.14 python3.14-pip
 COPY constraints.txt roots.txt /build/
