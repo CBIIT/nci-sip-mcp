@@ -375,15 +375,16 @@ def _audit_tools(context: Context, profile: str, *, protected: bool = False) -> 
         params = ctx.params or {}
         name = params.get("name", "")
         spec = specs.get(name)
+        audit_tool = name if spec else compact(hashed(name))
         arguments = params.get("arguments", {})
         with audited(
-            name if spec else compact(hashed(name)),
+            audit_tool,
             arguments if isinstance(arguments, dict) else {"arguments": arguments},
             fields.get(name, {}),
             hidden,
             safe_correlation(ctx.meta.get("correlationId") if ctx.meta else None),
         ) as record:
-            refused = call(name, lambda: _validate_meta_correlation(ctx.meta))
+            refused = call(audit_tool, lambda: _validate_meta_correlation(ctx.meta))
             if is_error_record(refused):
                 result = _invalid_tool_result(refused)
             else:

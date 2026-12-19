@@ -206,6 +206,41 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
             self.assertNotIn("_meta", item)
             self.assertNotIn("annotations", item)
 
+    def test_stdio_correlation_refusal_hashes_unknown_tool_in_both_audit_records(self):
+        upstream = self.upstream()
+        visible = "get_data_element"
+        unknown = "unlisted-tool-canary"
+        digest = hashlib.sha256(json.dumps(unknown).encode("utf-8")).hexdigest()
+        unknown_identity = json.dumps({"sha256": digest}, separators=(",", ":"))
+        calls = [
+            {"name": name, "arguments": {}, "_meta": {"correlationId": ""}}
+            for name in (visible, unknown)
+        ]
+
+        answers, logs = self.exchange("stdio", calls)
+
+        expected = []
+        for answer, identity in zip(answers, (visible, unknown_identity), strict=True):
+            error = self.assert_invalid(answer, "_meta.correlationId")
+            self.assert_correlation_omission(answer)
+            correlation = error["correlationId"]
+            expected.extend(
+                [
+                    (correlation, "call_failed", "WARNING", "invalid_request", identity),
+                    (correlation, "call_completed", "INFO", "invalid_request", identity),
+                ]
+            )
+        self.assertCountEqual(
+            [
+                (row["correlationId"], row["event"], row["level"], row["responseCode"], row["tool"])
+                for row in logs
+                if row["event"] in {"call_failed", "call_completed"}
+            ],
+            expected,
+        )
+        self.assertNotIn(unknown, json.dumps([*logs, *answers]))
+        self.assertEqual(upstream.seen, [])
+
     def test_malformed_correlation_is_private_and_valid_128_reaches_the_wire(self):
         for transport in ("http", "stdio"):
             server = self.upstream(reply({"DataElement": data_element("6148373", version="1")}))
