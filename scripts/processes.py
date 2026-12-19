@@ -40,7 +40,7 @@ class StopConfirmation(Enum):
 
 @dataclass(slots=True)
 class StopObservation:
-    """Record a denial without changing the signal or reap outcome."""
+    """Record a propagated denial without changing the signal or reap outcome."""
 
     confirmation: StopConfirmation = StopConfirmation.NO_DENIAL
 
@@ -157,15 +157,17 @@ def signal_owned(
     try:
         os.killpg(owner.pid, sig)
     except PermissionError as denial:
+        inspection_failure = None
+        try:
+            if terminal_group(owner, deadline):
+                return False  # A proven zombie-only group has stopped.
+        except (OSError, ValueError, subprocess.SubprocessError) as inspection:
+            inspection_failure = inspection
         if observation is not None:
             observation.confirmation = StopConfirmation.GROUP_SIGNAL_DENIED
-        try:
-            terminal = terminal_group(owner, deadline)
-        except (OSError, ValueError, subprocess.SubprocessError) as inspection:
-            raise denial from inspection
-        if not terminal:
-            raise
-        return False
+        if inspection_failure is not None:
+            raise denial from inspection_failure
+        raise
     return True
 
 
