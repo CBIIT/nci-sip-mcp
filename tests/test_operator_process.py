@@ -14,7 +14,7 @@ import threading
 import unittest
 from collections.abc import Callable
 from concurrent.futures import Future
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -23,7 +23,7 @@ from unittest.mock import patch
 from scripts import operator_process
 from scripts.operator_process import LIFELINE, MAX_REPORT_BYTES, _wait, run_owned
 from scripts.operator_worker import clean_environment
-from scripts.processes import wait_until
+from scripts.processes import STOP_SECONDS, wait_until
 
 WAIT_IN_CHILD = "import threading; threading.Event().wait(90)"
 OBSERVE_EXIT = os.WEXITED | os.WNOHANG | os.WNOWAIT
@@ -502,18 +502,43 @@ class WorkerLogTest(unittest.TestCase):
             self.assertEqual(self.run_worker(Path(temporary), "pass")["state"], "completed")
         self.assertEqual(observed, [b""])
 
-    def test_failed_group_stop_releases_the_worker_lifeline_without_joining_its_log(self):
+    def test_denied_term_closes_lifeline_before_the_bounded_reap(self):
+        for copier_fails in (False, True):
+            with self.subTest(copier_fails=copier_fails):
+                self.assert_denied_term_reap(copier_fails=copier_fails)
+
+    def assert_denied_term_reap(self, *, copier_fails: bool) -> None:
         denial = PermissionError(errno.EPERM, "TERM denied")
+        reap_error = subprocess.TimeoutExpired("owned worker", 0)
         cancelled = threading.Event()
+        copier_can_fail = threading.Event()
+        readers: list[int] = []
+        budgets: list[float] = []
+        start = operator_process._start
+
+        def watch_lifeline(command, environment, lifeline, log, **kwargs):
+            reader = os.dup(lifeline)
+            self.addCleanup(os.close, reader)
+            readers.append(reader)
+            return start(command, environment, lifeline, log, **kwargs)
+
+        def fail_copier(_source, _log):
+            self.assertTrue(copier_can_fail.wait(5), "Test did not release copier startup")
+            raise RuntimeError("Copier could not start")
+
         with (
             TemporaryDirectory() as temporary,
             worker_connection() as listener,
             record_workers() as (workers, recorded),
-            patch("scripts.operator_process.stop_owned_group", side_effect=denial),
-            patch(
-                "scripts.operator_process._LogCopy.join",
+            patch.object(operator_process, "_start", side_effect=watch_lifeline),
+            patch.object(
+                operator_process._LogCopy,
+                "join",
                 side_effect=AssertionError("Log join attempted after a failed stop"),
             ),
+            patch.object(operator_process, "_LogCopy", side_effect=fail_copier)
+            if copier_fails
+            else nullcontext(),
         ):
             code = (
                 "from scripts.operator_process import watch_parent; watch_parent(); "
@@ -523,14 +548,51 @@ class WorkerLogTest(unittest.TestCase):
             connection, _ = listener.accept()
             with connection:
                 self.assertTrue(recorded.wait(5))
-                cancelled.set()
+                worker = workers[0]
+                wait = worker.wait
+
+                def reap_after_eof(timeout=None):
+                    (reader,) = readers
+                    self.assertTrue(select.select([reader], [], [], 0)[0], "Lifeline open at reap")
+                    self.assertEqual(os.read(reader, 1), b"")
+                    self.assertGreater(timeout, 0)
+                    self.assertLessEqual(timeout, 2 * STOP_SECONDS)
+                    budgets.append(timeout)
+                    code = wait(timeout=timeout)
+                    if copier_fails:
+                        # Exercise the reported reap failure without leaving a live test child.
+                        raise reap_error
+                    return code
+
                 try:
-                    with self.assertRaises(PermissionError) as raised:
-                        result.result(timeout=5)
-                    self.assertIs(raised.exception, denial)
+                    with (
+                        patch("scripts.processes.os.killpg", side_effect=denial) as send,
+                        patch.object(worker, "wait", side_effect=reap_after_eof),
+                        self.assertRaises(PermissionError) as raised,
+                    ):
+                        copier_can_fail.set()
+                        cancelled.set()
+                        result.result(timeout=30)
+                    self.assert_denial_and_reap_error(
+                        raised.exception, denial, reap_error, copier_fails
+                    )
+                    send.assert_called_once_with(worker.pid, signal.SIGTERM)
+                    self.assertEqual(len(budgets), 1)
+                    self.assertEqual(worker.returncode, -signal.SIGKILL)
+                    with self.assertRaises(ChildProcessError):
+                        os.waitid(os.P_PID, worker.pid, OBSERVE_EXIT)
                 finally:
-                    # The stop sent no signal; only lifeline EOF can release this worker.
-                    self.assertEqual(workers[0].wait(timeout=5), -signal.SIGKILL)
+                    if worker.returncode is None:
+                        wait(timeout=5)
+
+    def assert_denial_and_reap_error(self, observed, denial, reap_error, copier_fails):
+        if not copier_fails:
+            self.assertIs(observed, denial)
+            return
+        cause = observed.__cause__
+        if not isinstance(cause, ExceptionGroup):
+            self.fail(f"Expected original denial and reap error, received {cause!r}")
+        self.assertEqual(cause.exceptions, (denial, reap_error))
 
     def test_worker_output_is_kept_in_a_private_job_log_bounded_to_its_head_and_tail(self):
         part = self.PART
