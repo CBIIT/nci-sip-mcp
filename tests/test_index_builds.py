@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from fakes import concept
 from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.evs import normalize_concept
 from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from ncit_index import index as index_module
 from ncit_index.embeddings import HashingEmbeddingProvider
@@ -17,7 +16,7 @@ from ncit_index.errors import (
     IndexStorageError,
 )
 from ncit_index.index import LocalIndex
-from ncit_index.storage import clean_stale_builds, concept_fields, fts_table, name_key
+from ncit_index.storage import clean_stale_builds, fts_table, name_key
 from test_index import RAW_CONCEPTS, IndexTestCase, normalized
 
 
@@ -361,7 +360,7 @@ class FieldSearchTest(IndexTestCase):
             public["embedding"], {"provider": "hashing", "model": "hashing-128", "dimensions": 128}
         )
 
-    def test_identical_text_is_embedded_once_with_name_priority(self):
+    def test_distinct_field_text_is_embedded_once_and_search_reports_its_kind(self):
         calls = []
         embed = self.provider.embed
 
@@ -369,17 +368,33 @@ class FieldSearchTest(IndexTestCase):
             calls.extend(texts)
             return embed(texts)
 
-        self.provider.embed = record
         raw = dict(
             RAW_CONCEPTS[1],
-            synonyms=[{"name": "Neoplasm"}, {"name": "Tumor"}],
-            definitions=[{"definition": "Neoplasm"}],
+            name="Neoplasm concept",
+            synonyms=[{"name": "Neoplasm concept"}, {"name": "Tumor"}],
+            definitions=[
+                {"definition": "Neoplasm concept"},
+                {"definition": "Tumor"},
+                {"definition": "A benign or malignant tissue growth."},
+            ],
         )
         index = LocalIndex(self.path)
-        index.upsert_concepts(normalized([raw]), None, self.provider)
+        with patch.object(self.provider, "embed", side_effect=record):
+            index.upsert_concepts(normalized([raw]), None, self.provider)
 
-        self.assertEqual(calls, ["Neoplasm", "Tumor"])
-        self.assertEqual(index.search("Neoplasm", self.provider)[0].matched_on, "name")
+        # A partial query avoids exact-name promotion and matches only the intended field text.
+        for query, kind in (
+            ("Neoplasm", "name"),
+            ("Tumor", "synonym"),
+            ("benign malignant tissue", "definition"),
+        ):
+            with self.subTest(query=query):
+                hit = index.search(query, self.provider, mode="bm25")[0]
+                self.assertEqual(hit.concept.code, "C3262")
+                self.assertEqual(hit.matched_on, kind)
+        self.assertEqual(
+            calls, ["Neoplasm concept", "Tumor", "A benign or malignant tissue growth."]
+        )
 
     def test_exact_name_normalizes_case_nfc_and_whitespace(self):
         raw = dict(RAW_CONCEPTS[1], name="Café   Cell", synonyms=[], definitions=[])
@@ -390,15 +405,6 @@ class FieldSearchTest(IndexTestCase):
                 hits = index.search("  CAFE\u0301\tCELL ", self.provider, limit=1, mode=mode)
                 self.assertEqual(hits[0].concept.code, "C3262")
                 self.assertEqual(hits[0].matched_on, "name")
-
-    def test_synonym_and_definition_hits_name_the_matching_field(self):
-        index = self.build()
-
-        for query, expected in (("Tumor", "synonym"), ("benign malignant tissue", "definition")):
-            with self.subTest(query=query):
-                hit = index.search(query, self.provider, mode="bm25")[0]
-                self.assertEqual(hit.concept.code, "C3262")
-                self.assertEqual(hit.matched_on, expected)
 
 
 class BuildStorageIntegrityTest(IndexTestCase):
@@ -411,11 +417,6 @@ class BuildStorageIntegrityTest(IndexTestCase):
         self.assertEqual(
             raised.exception.details, {"cursorRelease": "old", "currentRelease": "new"}
         )
-
-    def test_page_ranks_continue_after_offset(self):
-        index = self.build([concept(f"C{i}", "Same") for i in range(1, 5)])
-        hits, total, _ = index.search_page("Same", self.provider, mode="bm25", offset=2, limit=2)
-        self.assertEqual(([hit.rank for hit in hits], total), ([3, 4], 4))
 
     def test_evaluation_inputs_survive_concurrent_candidate_pruning(self):
         index = self.build([concept("C1")])
@@ -451,16 +452,6 @@ class BuildStorageIntegrityTest(IndexTestCase):
                 ).fetchone()
             )
 
-    def test_duplicate_field_text_keeps_name_before_synonym_before_definition(self):
-        raw = concept(
-            "C1",
-            "Name",
-            synonyms=[{"name": "Name"}, {"name": "Alias"}],
-            definitions=[{"definition": "Name"}, {"definition": "Alias"}],
-        )
-        item = normalize_concept(raw, None, "active_cache")
-        self.assertEqual(concept_fields(item), [("name", "Name"), ("synonym", "Alias")])
-
     def test_exact_name_key_collapses_whitespace_and_normalizes_unicode(self):
         self.assertEqual(name_key("  CAFE\u0301\t  cell\n"), "café cell")
 
@@ -491,7 +482,7 @@ class RankingBoundaryTest(IndexTestCase):
             [(hit.concept.code, hit.score, hit.matched_on) for hit in hits], [("C9", 1.0, "name")]
         )
 
-    def test_bm25_ties_use_code_order_and_continue_after_the_first_page(self):
+    def test_bm25_pages_preserve_code_order_ties_and_absolute_ranks(self):
         index = self.build(
             [concept(code, "Other", synonyms=[{"name": "needle"}]) for code in ("C9", "C1", "C5")]
         )
@@ -504,6 +495,12 @@ class RankingBoundaryTest(IndexTestCase):
         self.assertEqual(total, 3)
         self.assertEqual([first[0].concept.code, second[0].concept.code], ["C1", "C5"])
         self.assertEqual([first[0].score, second[0].score], [1.0, 1.0])
+
+        ranked = LocalIndex(self.path / "ranks")
+        rows = [concept(f"C{i}", "Same") for i in range(1, 5)]
+        ranked.upsert_concepts(normalized(rows), None, self.provider)
+        hits, total, _ = ranked.search_page("Same", self.provider, mode="bm25", offset=2, limit=2)
+        self.assertEqual(([hit.rank for hit in hits], total), ([3, 4], 4))
 
     def test_bm25_equal_fields_prefer_name_over_synonym_and_definition(self):
         index = self.build(
@@ -557,15 +554,7 @@ class RankingBoundaryTest(IndexTestCase):
             [(hit.concept.code, hit.score) for hit in hits], [("C1", 1.0), ("C2", 0.0)]
         )
 
-    def test_no_matching_retirement_status_has_zero_total_and_no_hits(self):
-        index = self.build([concept("C1", "Alpha", active=True)])
-        hits, total, manifest = index.search_page(
-            "Alpha", self.provider, retired_status="Retired_Concept"
-        )
-        self.assertEqual((hits, total), ([], 0))
-        self.assertEqual(manifest.concept_count, 1)
-
-    def test_a_retirement_filter_pages_exactly_over_a_mix_of_multi_field_concepts(self):
+    def test_retirement_filter_reports_no_matches_and_pages_later_matches(self):
         # Concepts carry several fields each, so the scan's arrays must be sized by the
         # fields of the matching concepts only, while the page stays exact.
         index = self.build(
@@ -577,6 +566,11 @@ class RankingBoundaryTest(IndexTestCase):
             ]
         )
         retired_status = "Retired_Concept"
+        hits, total, manifest = index.search_page(
+            "Alpha", self.provider, retired_status=retired_status
+        )
+        self.assertEqual((hits, total, manifest.concept_count), ([], 0, 4))
+
         with index._connect() as conn:
             conn.execute(
                 "UPDATE concepts SET status = ? WHERE code IN ('C1', 'C3')", (retired_status,)
