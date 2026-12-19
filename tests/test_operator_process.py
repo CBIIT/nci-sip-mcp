@@ -20,6 +20,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from scripts import operator_process
 from scripts.operator_process import LIFELINE, MAX_REPORT_BYTES, _wait, run_owned
 from scripts.operator_worker import clean_environment
 from scripts.processes import wait_until
@@ -475,6 +476,61 @@ class WorkerLogTest(unittest.TestCase):
             seconds=seconds,
             cancelled=cancelled or threading.Event(),
         )
+
+    def test_worker_lifeline_reaches_eof_before_log_drain(self):
+        readers: list[int] = []
+        observed: list[bytes] = []
+        start, join = operator_process._start, operator_process._LogCopy.join
+
+        def watch_lifeline(command, environment, lifeline, log):
+            reader = os.dup(lifeline)
+            self.addCleanup(os.close, reader)
+            readers.append(reader)
+            return start(command, environment, lifeline, log)
+
+        def join_after_eof(copier):
+            (reader,) = readers
+            self.assertTrue(select.select([reader], [], [], 0)[0], "Lifeline open at log drain")
+            observed.append(os.read(reader, 1))
+            join(copier)
+
+        with (
+            TemporaryDirectory() as temporary,
+            patch.object(operator_process, "_start", side_effect=watch_lifeline),
+            patch.object(operator_process._LogCopy, "join", join_after_eof),
+        ):
+            self.assertEqual(self.run_worker(Path(temporary), "pass")["state"], "completed")
+        self.assertEqual(observed, [b""])
+
+    def test_failed_group_stop_releases_the_worker_lifeline_without_joining_its_log(self):
+        denial = PermissionError(errno.EPERM, "TERM denied")
+        cancelled = threading.Event()
+        with (
+            TemporaryDirectory() as temporary,
+            worker_connection() as listener,
+            record_workers() as (workers, recorded),
+            patch("scripts.operator_process.stop_owned_group", side_effect=denial),
+            patch(
+                "scripts.operator_process._LogCopy.join",
+                side_effect=AssertionError("Log join attempted after a failed stop"),
+            ),
+        ):
+            code = (
+                "from scripts.operator_process import watch_parent; watch_parent(); "
+                f"{connect_to(listener)}ready.recv(1)"
+            )
+            result = start_call(self.run_worker, Path(temporary), code, cancelled=cancelled)
+            connection, _ = listener.accept()
+            with connection:
+                self.assertTrue(recorded.wait(5))
+                cancelled.set()
+                try:
+                    with self.assertRaises(PermissionError) as raised:
+                        result.result(timeout=5)
+                    self.assertIs(raised.exception, denial)
+                finally:
+                    # The stop sent no signal; only lifeline EOF can release this worker.
+                    self.assertEqual(workers[0].wait(timeout=5), -signal.SIGKILL)
 
     def test_worker_output_is_kept_in_a_private_job_log_bounded_to_its_head_and_tail(self):
         part = self.PART

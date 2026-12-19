@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from scripts import processes
 from scripts.processes import SERVER_LOG_TAIL_BYTES, print_server_log_tail, stop, wait_until
 
 IGNORES_TERMINATION = (
@@ -76,6 +77,48 @@ class SlowToExit:
 
 
 class StopTest(unittest.TestCase):
+    def test_owned_group_kill_and_reap_still_run_after_delayed_term_grace(self):
+        leader = subprocess.Popen(  # noqa: S603 - fixed owned TERM-resistant child
+            [sys.executable, "-c", IGNORES_TERMINATION],
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        )
+        now = 0.0
+        reap_budgets = []
+        wait = leader.wait
+
+        def delayed_grace(predicate, _seconds, **_kwargs):
+            nonlocal now
+            self.assertFalse(predicate(), "The ready leader did not ignore TERM")
+            # Advance only the cleanup clock: simulate a pause longer than both budgets.
+            now += 3 * processes.STOP_SECONDS
+            return False
+
+        def observe_reap(timeout=None):
+            reap_budgets.append(timeout)
+            return wait(timeout=timeout)
+
+        try:
+            self.assertEqual(read_output(leader), b"ready\n")
+            with (
+                patch.object(processes, "monotonic", side_effect=lambda: now),
+                patch.object(processes, "wait_until", side_effect=delayed_grace),
+                patch.object(leader, "wait", side_effect=observe_reap),
+            ):
+                try:
+                    processes.stop_owned_group(leader)
+                except ExceptionGroup as failure:
+                    self.fail(
+                        f"Delayed grace prevented KILL and bounded reap: {failure.exceptions}"
+                    )
+            self.assertEqual(leader.returncode, -signal.SIGKILL)
+            self.assertEqual(reap_budgets, [processes.STOP_SECONDS])
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(leader.pid, os.WNOHANG)
+        finally:
+            reap(leader)
+            leader.stdout.close()
+
     def test_a_child_that_ignores_termination_is_killed_and_reaped(self):
         with spawn(IGNORES_TERMINATION) as process:
             wait = process.wait
