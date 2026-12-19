@@ -233,8 +233,7 @@ class RetryAfterTest(ServerTestCase):
             "Thu, 01 Jan 2099 00:00:00",
             "Thu, 01 Jan 2099 00:00:00 -0000",
         ):
-            with self.subTest(value=value), patch("nci_sip_mcp.http_client.datetime") as clock:
-                clock.now.return_value = datetime(1994, 11, 6, 9, 49, 37, tzinfo=UTC)
+            with self.subTest(value=value):
                 server = self.serve(Reply(429, headers={"Retry-After": value}))
                 self.assertEqual(self.client(server).get_json("/x"), {"ok": True})
                 self.assertEqual(self.waits, [0.25])
