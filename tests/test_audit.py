@@ -205,6 +205,11 @@ class AuditAdapterTest(ServerFixture):
                 error = result["structuredContent"]["error"]
                 self.assertEqual(error["code"], "invalid_request")
                 self.assertEqual(error["details"]["parameter"], "arguments")
+                self.assertEqual(
+                    error["message"],
+                    "Input should be a valid dictionary or instance of get_conceptArguments. "
+                    "Correct the argument and call again.",
+                )
                 (record,) = records(stream)
                 self.assertEqual(record["responseCode"], "invalid_request")
                 self.assertEqual(record["correlationId"], error["correlationId"])
@@ -297,6 +302,13 @@ class AuditAdapterTest(ServerFixture):
         self.assertIsNotNone(datetime.fromisoformat(record["timestamp"]).tzinfo)
         self.assertNotIn("Café", stream.getvalue())
 
+    def test_mcp_call_without_arguments_does_not_invent_audit_parameters(self):
+        with captured() as stream:
+            self.session(lambda client: client.call_tool("list_terminologies"))
+
+        (record,) = records(stream)
+        self.assertEqual(record["parameters"], {})
+
     def test_schema_rejection_is_one_record_with_generated_correlation_and_no_request(self):
         with captured() as stream:
             result = self.session(lambda client: client.call_tool("get_concept", {"code": "C3262"}))
@@ -309,6 +321,11 @@ class AuditAdapterTest(ServerFixture):
             record["correlationId"], result.structured_content["error"]["correlationId"]
         )
         self.assertTrue(record["correlationId"])
+        (failure,) = records(stream, "call_failed")
+        self.assertEqual(
+            (failure["tool"], failure["responseCode"], failure["correlationId"]),
+            ("get_concept", "invalid_request", result.structured_content["error"]["correlationId"]),
+        )
         self.assertEqual(record["outboundRequests"], 0)
         self.assertEqual(self.evs.calls, [])
         text = result.content[0].text
@@ -332,7 +349,7 @@ class AuditAdapterTest(ServerFixture):
             async def validate(ctx):
                 return await _validate_inputs("unified")(ctx, unexpected_call)
 
-            return await _audit_tools(self.context, "unified")(ctx, validate)
+            return await _audit_tools(self.context, "unified", protected=False)(ctx, validate)
 
         def reject_constant(value):
             raise AssertionError(f"Non-JSON numeric constant: {value}")
@@ -626,7 +643,9 @@ class RegistryAuditPrivacyTest(ServerFixture):
             meta={"correlationId": "hidden-tool"},
         )
         with captured() as stream:
-            result = asyncio.run(_audit_tools(self.context, "cadsr")(request, rejected))
+            result = asyncio.run(
+                _audit_tools(self.context, "cadsr", protected=False)(request, rejected)
+            )
         self.assertEqual(result, {"isError": True})
         (record,) = records(stream)
         self.assertEqual(
