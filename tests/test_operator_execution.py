@@ -25,8 +25,6 @@ from scripts.operator_source import SOURCE_PATHS
 from scripts.operator_worker import clean_environment
 from scripts.portal_store import EvidenceStore
 
-from test_operator_process import record_workers, stop_at_terminal_term
-
 
 class OperatorExecutionTest(unittest.TestCase):
     def test_worker_cli_rejects_the_retired_remote_profile_before_dispatch(self):
@@ -182,7 +180,7 @@ class OperatorExecutionTest(unittest.TestCase):
             job = {"run_id": "1" * 32, "profile": "benchmark-http-fixture", "commit": "a" * 40}
             cancelled = threading.Event()
             store = EvidenceStore(root / "store.sqlite")
-            with denied_scratch_worker(directory, cancelled, hold_after_eof=True) as peer:
+            with denied_scratch_worker(directory, cancelled, exit_mode="hold") as peer:
                 with self.assertRaises(PermissionError) as raised:
                     execute_job(job, directory, cancelled, store=store)
                 self.assertEqual(peer.recv(1), b"E", "Worker did not observe lifeline EOF")
@@ -195,42 +193,28 @@ class OperatorExecutionTest(unittest.TestCase):
                 self.assertTrue((directory / "bundle/worker-held/working.txt").is_file())
 
     def test_normal_worker_exit_removes_scratch_and_hold_after_zombie_only_denial(self):
-        child = (
-            "import sys\nfrom pathlib import Path\n"
-            "root = Path(sys.argv[1])\n"
-            "(root / 'source').mkdir()\n"
-            "(root / 'bundle' / 'worker-finished').mkdir(parents=True)\n"
-            "print('worker finished')\n"
-        )
-
-        def finish_worker(_command, **options):
-            return run_owned([sys.executable, "-c", child, str(options["directory"])], **options)
-
-        with TemporaryDirectory() as temporary, record_workers() as (workers, _):
+        with TemporaryDirectory() as temporary:
             root = Path(temporary)
             directory = root / "job"
             job = {"run_id": "1" * 32, "profile": "benchmark-http-fixture", "commit": "a" * 40}
             store = EvidenceStore(root / "store.sqlite")
+            cancelled = threading.Event()
             with (
-                # macOS supplies the native denial; Linux receives it at the same kernel call.
-                stop_at_terminal_term(
-                    lambda: workers[0].pid, lambda: None, inject=sys.platform != "darwin"
-                ),
-                patch("scripts.operator_execution.run_owned", side_effect=finish_worker),
+                denied_scratch_worker(directory, cancelled, exit_mode="normal"),
                 # This child tests cleanup, not inventory or report generation.
                 patch(
                     "scripts.operator_execution.finish_evidence",
                     side_effect=lambda _job, _directory, result, _store: result,
                 ),
             ):
-                result = execute_job(job, directory, threading.Event(), store=store)
+                result = execute_job(job, directory, cancelled, store=store)
             self.assertEqual(result, {"state": "completed", "exit_code": 0, "reason": None})
             self.assertEqual((directory / "worker.log").read_text(), "worker finished\n")
             self.assertFalse(
                 (directory / ".scratch-hold").exists(), "Completed worker's hold was kept"
             )
             self.assertFalse((directory / "source").exists(), "Completed worker's source was kept")
-            self.assertFalse((directory / "bundle/worker-finished").exists())
+            self.assertFalse((directory / "bundle/worker-held").exists())
 
     def test_inventory_and_worker_output_reach_the_job_log_of_the_owned_run(self):
         # The pipeline runs as the controller runs it, in an owned child whose output is logged.

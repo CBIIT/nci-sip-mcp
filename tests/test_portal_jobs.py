@@ -439,7 +439,7 @@ class PortalJobsTest(unittest.TestCase):
         store = EvidenceStore(self.root / "store.sqlite")
 
         def execute(job, directory, cancelled):
-            with denied_scratch_worker(directory, cancelled, hold_after_eof=False):
+            with denied_scratch_worker(directory, cancelled, exit_mode="after_eof"):
                 return execute_job(job, directory, cancelled, store=store)
 
         controller = self.controller(retention=1)
