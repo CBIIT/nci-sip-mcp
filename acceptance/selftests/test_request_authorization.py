@@ -254,11 +254,13 @@ def test_public_identity_and_header_canonicalization_are_separate():
     ],
 )
 def test_limits_refuse_invalid_and_unrepresentable_values(changes):
-    assert refusal(lambda: Limits(**changes)) == (
-        RequestPolicyError,
-        "Controlled upstream request refused.",
-        None,
-    )
+    with pytest.raises(RequestPolicyError) as refusal_info:
+        Limits(**changes)
+    error = refusal_info.value
+    assert type(error) is RequestPolicyError
+    assert str(error) == "Controlled upstream request refused."
+    assert error.__cause__ is None
+    assert error.reason == "authorization"
 
 
 def test_exact_defaults_and_native_storage_clock_boundaries():
@@ -307,16 +309,19 @@ def test_exact_defaults_and_native_storage_clock_boundaries():
         "http://127.0.0.1/./owned",
         "http://127.0.0.1/own\\ed",
         "http://127.0.0.1/own%2fed",
+        "http://127.0.0.1/own%2Fed",
         "http://127.0.0.1/own%5ced",
         "http://127.0.0.1/own%252fed",
     ],
 )
 def test_ambiguous_destinations_are_terminal(url):
-    assert refusal(lambda: RequestGrant("GET", url, ())) == (
-        RequestPolicyError,
-        "Controlled upstream request refused.",
-        None,
-    )
+    with pytest.raises(RequestPolicyError) as refusal_info:
+        RequestGrant("GET", url, ())
+    error = refusal_info.value
+    assert type(error) is RequestPolicyError
+    assert str(error) == "Controlled upstream request refused."
+    assert error.__cause__ is None
+    assert error.reason == "authorization"
 
 
 @pytest.mark.parametrize(
@@ -457,9 +462,13 @@ def test_original_header_name_grammar_is_terminal(name):
 
 @pytest.mark.parametrize("name", ["Authorization", "X-EVSRestAPI-License-Key"])
 def test_sensitive_header_requires_credential_destination(name):
-    assert refusal(
-        lambda: RequestGrant("GET", "http://127.0.0.1:9/owned", ((name, "synthetic"),))
-    ) == (RequestPolicyError, "Controlled upstream request refused.", None)
+    with pytest.raises(RequestPolicyError) as refusal_info:
+        RequestGrant("GET", "http://127.0.0.1:9/owned", ((name, "synthetic"),))
+    error = refusal_info.value
+    assert type(error) is RequestPolicyError
+    assert str(error) == "Controlled upstream request refused."
+    assert error.__cause__ is None
+    assert error.reason == "authorization"
 
 
 @pytest.mark.parametrize("field,value", [("grants", ()), ("grants", (None,)), ("limits", None)])
@@ -492,9 +501,12 @@ def test_valid_low_request_and_time_bounds_are_admitted(construct):
     assert refusal(construct) is None
 
 
-def test_https_default_destination_preserves_exact_private_request_identity():
-    implicit_url = "https://127.0.0.1/owned"
-    explicit_url = "https://127.0.0.1:443/owned"
+@pytest.mark.parametrize(
+    "scheme,port", [("https", 443), ("http", 80)], ids=["https-443", "http-80"]
+)
+def test_default_destination_preserves_exact_private_request_identity(scheme, port):
+    implicit_url = f"{scheme}://127.0.0.1/owned"
+    explicit_url = f"{scheme}://127.0.0.1:{port}/owned"
     assert (
         refusal(lambda: RequestGrant("GET", implicit_url, (), credential_origin=explicit_url))
         is None
