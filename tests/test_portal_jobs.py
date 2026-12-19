@@ -8,6 +8,7 @@ import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -135,7 +136,8 @@ class PortalJobsTest(unittest.TestCase):
                 self.started.set()
                 self.assertTrue(self.release.wait(5), "Second job was not queued")
                 try:
-                    processes.stop_owned_group(worker)
+                    with BytesIO() as lifeline:
+                        processes.stop_owned_group(worker, lifeline)
                 except (PermissionError, ExceptionGroup) as error:
                     captured.append(error)
                     raise

@@ -104,9 +104,10 @@ class StopTest(unittest.TestCase):
                 patch.object(processes, "monotonic", side_effect=lambda: now),
                 patch.object(processes, "wait_until", side_effect=delayed_grace),
                 patch.object(leader, "wait", side_effect=observe_reap),
+                io.BytesIO() as lifeline,
             ):
                 try:
-                    processes.stop_owned_group(leader)
+                    processes.stop_owned_group(leader, lifeline)
                 except ExceptionGroup as failure:
                     self.fail(
                         f"Delayed grace prevented KILL and bounded reap: {failure.exceptions}"

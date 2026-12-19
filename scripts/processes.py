@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+    from typing import BinaryIO
 
 STOP_SECONDS = 10
 SERVER_LOG_TAIL_BYTES = 64 * 1024
@@ -215,7 +216,7 @@ def _term_then_wait(owner: OwnedGroup, deadline: float) -> bool:
     return True
 
 
-def stop_owned_group(process: subprocess.Popen[bytes]) -> None:
+def stop_owned_group(process: subprocess.Popen[bytes], lifeline_writer: BinaryIO) -> None:
     """Stop a group launched in its own session before reaping its direct-child leader."""
     owner = OwnedGroup(process.pid, os.geteuid(), os.getuid())
     deadline = monotonic() + 2 * STOP_SECONDS
@@ -228,6 +229,13 @@ def stop_owned_group(process: subprocess.Popen[bytes]) -> None:
                 signal_owned(owner, signal.SIGKILL, deadline)
     except BaseException as error:  # noqa: BLE001 - attempt reap without dropping the signal failure
         failure = error
+        # No more parent group signals: let the worker's watcher act before we wait.
+        try:
+            lifeline_writer.close()
+        except OSError as close_error:
+            failure = BaseExceptionGroup(
+                "Owned cleanup and lifeline close failed", [error, close_error]
+            )
     try:
         reap_owned(process, deadline, failure)
     except ExceptionGroup as errors:

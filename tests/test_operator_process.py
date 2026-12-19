@@ -482,11 +482,11 @@ class WorkerLogTest(unittest.TestCase):
         observed: list[bytes] = []
         start, join = operator_process._start, operator_process._LogCopy.join
 
-        def watch_lifeline(command, environment, lifeline, log):
+        def watch_lifeline(command, environment, lifeline, log, **kwargs):
             reader = os.dup(lifeline)
             self.addCleanup(os.close, reader)
             readers.append(reader)
-            return start(command, environment, lifeline, log)
+            return start(command, environment, lifeline, log, **kwargs)
 
         def join_after_eof(copier):
             (reader,) = readers

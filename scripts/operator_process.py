@@ -111,7 +111,12 @@ def _wait(
 
 
 def _start(
-    command: list[str], environment: dict[str, str], lifeline: int, log: Path
+    command: list[str],
+    environment: dict[str, str],
+    lifeline: int,
+    log: Path,
+    *,
+    lifeline_writer: BinaryIO,
 ) -> tuple[Popen[bytes], _LogCopy]:
     output, log_input = os.pipe()
     try:
@@ -135,7 +140,7 @@ def _start(
     except BaseException:
         # Without its copier the worker must not outlive this call (a thread that cannot start).
         try:
-            stop_owned_group(process)
+            stop_owned_group(process, lifeline_writer)
         finally:
             os.close(output)
         raise
@@ -155,13 +160,15 @@ def run_owned(
     with (
         ExitStack() as after_lifeline,
         os.fdopen(read_fd, "rb"),
-        os.fdopen(write_fd, "wb"),
+        os.fdopen(write_fd, "wb") as lifeline_writer,
     ):
-        process, log = _start(command, environment, read_fd, directory / WORKER_LOG)
+        process, log = _start(
+            command, environment, read_fd, directory / WORKER_LOG, lifeline_writer=lifeline_writer
+        )
         try:
             reason = _wait(process, directory, seconds, cancelled)
         finally:
-            stop_owned_group(process)
+            stop_owned_group(process, lifeline_writer)
             # Join only after successful group cleanup and after the lifeline closes.
             after_lifeline.callback(log.join)
     code = process.returncode if process.returncode >= 0 else 128 - process.returncode
