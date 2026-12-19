@@ -1,5 +1,6 @@
 """The operator runs reviewed fixtures and rejects retired or unknown profiles."""
 
+import errno
 import json
 import shutil
 import sys
@@ -13,6 +14,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from owned_scratch import denied_scratch_worker
+from scripts import processes
 from scripts.operator_evidence import finish_evidence
 from scripts.operator_execution import (
     ROOT,
@@ -215,6 +217,29 @@ class OperatorExecutionTest(unittest.TestCase):
             )
             self.assertFalse((directory / "source").exists(), "Completed worker's source was kept")
             self.assertFalse((directory / "bundle/worker-held").exists())
+
+    def test_denied_kill_with_failed_group_inspection_keeps_scratch_and_hold(self):
+        denial = PermissionError(errno.EPERM, "KILL denied")
+        inspection = OSError(errno.EIO, "Group inspection failed")
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "job"
+            job = {"run_id": "1" * 32, "profile": "benchmark-http-fixture", "commit": "a" * 40}
+            cancelled = threading.Event()
+            store = EvidenceStore(root / "store.sqlite")
+            with (
+                denied_scratch_worker(
+                    directory, cancelled, exit_mode="after_eof", kill_denial=denial
+                ),
+                patch.object(processes, "terminal_group", side_effect=inspection),
+                self.assertRaises((PermissionError, TimeoutExpired)) as raised,
+            ):
+                execute_job(job, directory, cancelled, store=store)
+            self.assertIs(raised.exception, denial, "Expected the original KILL PermissionError")
+            self.assertIs(raised.exception.__cause__, inspection)
+            self.assertTrue((directory / ".scratch-hold").is_file(), "Denied KILL lost the hold")
+            self.assertEqual((directory / "source/working.txt").read_text(), "source")
+            self.assertEqual((directory / "bundle/worker-held/working.txt").read_text(), "scratch")
 
     def test_inventory_and_worker_output_reach_the_job_log_of_the_owned_run(self):
         # The pipeline runs as the controller runs it, in an owned child whose output is logged.

@@ -23,7 +23,7 @@ from unittest.mock import patch
 from scripts import operator_process
 from scripts.operator_process import LIFELINE, MAX_REPORT_BYTES, _wait, run_owned
 from scripts.operator_worker import clean_environment
-from scripts.processes import STOP_SECONDS, wait_until
+from scripts.processes import STOP_SECONDS, StopConfirmation, StopObservation, wait_until
 
 WAIT_IN_CHILD = "import threading; threading.Event().wait(90)"
 OBSERVE_EXIT = os.WEXITED | os.WNOHANG | os.WNOWAIT
@@ -468,13 +468,14 @@ class OperatorProcessTest(unittest.TestCase):
 class WorkerLogTest(unittest.TestCase):
     PART = 512 * 1024  # the documented bound: the first and the last 512 KiB
 
-    def run_worker(self, directory, code, *, cancelled=None, seconds=60):
+    def run_worker(self, directory, code, *, cancelled=None, seconds=60, stop_observation=None):
         return run_owned(
             [sys.executable, "-c", code],
             directory=directory,
             environment=clean_environment(directory),
             seconds=seconds,
             cancelled=cancelled or threading.Event(),
+            stop_observation=stop_observation,
         )
 
     def test_worker_lifeline_reaches_eof_before_log_drain(self):
@@ -512,6 +513,7 @@ class WorkerLogTest(unittest.TestCase):
         reap_error = subprocess.TimeoutExpired("owned worker", 0)
         cancelled = threading.Event()
         copier_can_fail = threading.Event()
+        stop = StopObservation()
         readers: list[int] = []
         budgets: list[float] = []
         start = operator_process._start
@@ -544,7 +546,9 @@ class WorkerLogTest(unittest.TestCase):
                 "from scripts.operator_process import watch_parent; watch_parent(); "
                 f"{connect_to(listener)}ready.recv(1)"
             )
-            result = start_call(self.run_worker, Path(temporary), code, cancelled=cancelled)
+            result = start_call(
+                self.run_worker, Path(temporary), code, cancelled=cancelled, stop_observation=stop
+            )
             connection, _ = listener.accept()
             with connection:
                 self.assertTrue(recorded.wait(5))
@@ -575,6 +579,11 @@ class WorkerLogTest(unittest.TestCase):
                         result.result(timeout=30)
                     self.assert_denial_and_reap_error(
                         raised.exception, denial, reap_error, copier_fails
+                    )
+                    self.assertIs(
+                        stop.confirmation,
+                        StopConfirmation.GROUP_SIGNAL_DENIED,
+                        "Denied stop did not reach the caller's observation",
                     )
                     send.assert_called_once_with(worker.pid, signal.SIGTERM)
                     self.assertEqual(len(budgets), 1)

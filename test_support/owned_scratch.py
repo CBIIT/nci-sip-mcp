@@ -14,10 +14,12 @@ from scripts import operator_process, processes
 
 WORKER = """
 import os
+import signal
 import socket
 import sys
 from pathlib import Path
 
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
 root = Path(sys.argv[1])
 source = root / 'source'
 source.mkdir()
@@ -40,10 +42,16 @@ with socket.socket(fileno=int(sys.argv[2])) as peer:
 
 @contextmanager
 def denied_scratch_worker(
-    directory, cancelled, *, exit_mode: Literal["normal", "after_eof", "hold"]
+    directory,
+    cancelled,
+    *,
+    exit_mode: Literal["normal", "after_eof", "hold"],
+    kill_denial: PermissionError | None = None,
 ):
     worker = None
     killpg = os.killpg
+    denied_signal = signal.SIGTERM if kill_denial is None else signal.SIGKILL
+    term_delivered = False
     peer, child = socket.socketpair()
     with peer, child:
         peer.settimeout(35)
@@ -62,17 +70,32 @@ def denied_scratch_worker(
                 cancelled.set()
             return worker
 
+        def deny(pgid, sig):
+            exited = os.waitid(os.P_PID, pgid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            if kill_denial is not None:
+                if not term_delivered:
+                    raise AssertionError("Expected the kernel to accept TERM before KILL")
+                if exited is not None:
+                    raise AssertionError("Expected a live worker at denied KILL")
+                raise kill_denial
+            if exit_mode == "normal":
+                if exited is None:
+                    raise AssertionError("Expected the normal worker to exit before TERM")
+                if sys.platform == "darwin":
+                    killpg(pgid, sig)  # Expect Darwin's native denial for the zombie group.
+                    raise AssertionError("Expected native zombie-only TERM denial on macOS")
+            raise PermissionError(errno.EPERM, "TERM denied")
+
         def send(pgid, sig):
-            if worker is not None and pgid == worker.pid and sig == signal.SIGTERM:
-                if exit_mode == "normal":
-                    observe = os.WEXITED | os.WNOHANG | os.WNOWAIT
-                    if os.waitid(os.P_PID, pgid, observe) is None:
-                        raise AssertionError("Expected the normal worker to exit before TERM")
-                    if sys.platform == "darwin":
-                        killpg(pgid, sig)  # Expect Darwin's native denial for the zombie group.
-                        raise AssertionError("Expected native zombie-only TERM denial on macOS")
-                raise PermissionError(errno.EPERM, "TERM denied")
-            killpg(pgid, sig)
+            nonlocal term_delivered
+            if worker is None or pgid != worker.pid:
+                killpg(pgid, sig)
+                return
+            if sig == denied_signal:
+                deny(pgid, sig)
+            else:
+                killpg(pgid, sig)
+                term_delivered = sig == signal.SIGTERM
 
         try:
             with (

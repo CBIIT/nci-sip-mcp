@@ -454,7 +454,12 @@ class PortalJobsTest(unittest.TestCase):
         self.wait_for(reopened, second, "completed")
         with self.assertRaises(KeyError):
             reopened.get(first)
-        self.assertTrue((self.root / first).is_dir(), "Pruning removed the held workspace")
+        held = self.root / first
+        self.assertTrue(held.is_dir(), "Pruning removed the held workspace")
+        self.assertTrue((held / "source/working.txt").is_file(), "Held source was removed")
+        self.assertTrue(
+            (held / "bundle/worker-held/working.txt").is_file(), "Held scratch was removed"
+        )
 
     def wait_for(self, controller, run_id, state):
         return wait_for_saved_job(controller, run_id, state)
