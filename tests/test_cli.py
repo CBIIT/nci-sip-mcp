@@ -334,11 +334,16 @@ class MainTest(unittest.TestCase):
                 self.assertTrue(result["error"]["correlationId"])
 
     def test_a_bad_secret_is_reported_by_variable_and_appears_nowhere(self, _):
-        for variable, value in (
-            ("NCI_SIP_CADSR_CREDENTIAL", "no-colon-secret"),
-            ("NCI_SIP_EVS_LICENSE_KEY", "bad key secret"),
+        for variable, value, leak_sentinel in (
+            ("NCI_SIP_CADSR_CREDENTIAL", "no-colon-secret", "secret"),
+            ("NCI_SIP_EVS_LICENSE_KEY", "bad key secret", "secret"),
+            ("NCI_SIP_CADSR_CREDENTIAL", "operator:cadsr07", "cadsr07"),
+            ("NCI_SIP_EVS_LICENSE_KEY", "evs0007", "evs0007"),
         ):
-            with self.subTest(variable), self.assertLogs(level="DEBUG") as logs:
+            with (
+                self.subTest(variable, sentinel=leak_sentinel),
+                self.assertLogs(level="DEBUG") as logs,
+            ):
                 logging.getLogger().debug("marker")
                 code, result, stderr = self.run_cli(
                     "release-info", context="real", NCI_SIP_LOG_LEVEL="DEBUG", **{variable: value}
@@ -350,7 +355,7 @@ class MainTest(unittest.TestCase):
                 self.assertTrue(reason.startswith(variable))
                 self.assertTrue(result["error"]["message"].startswith(reason))
                 everything = json.dumps(result) + stderr + "\n".join(logs.output)
-                self.assertNotIn("secret", everything)
+                self.assertNotIn(leak_sentinel, everything)
 
     def test_valid_secrets_appear_nowhere_on_success_or_startup_failure(self, _):
         occupied = self.path / "occupied"
