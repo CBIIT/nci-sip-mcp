@@ -10,7 +10,6 @@ import socket
 import ssl
 import sys
 import tempfile
-import time
 import traceback
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +17,6 @@ from contextlib import contextmanager, nullcontext
 from copy import copy
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
-from email.utils import formatdate
 from functools import partial
 from http import HTTPStatus
 from http.client import HTTPException
@@ -217,79 +215,53 @@ class RetryAfterTest(ServerTestCase):
                 self.assertEqual(self.waits, [30.0])
                 self.assertEqual(len(server.seen), 2)
 
-    def test_a_retry_date_without_a_timezone_uses_backoff_instead_of_crashing(self):
-        for value in ("Thu, 01 Jan 2099 00:00:00", "Thu, 01 Jan 2099 00:00:00 -0000"):
+    def test_a_429_is_retried_after_the_seconds_or_http_date_it_names(self):
+        for value, wait in (("7", 7.0), ("Sun, 06 Nov 1994 08:49:37 GMT", 30.0)):
+            with self.subTest(value=value), patch("nci_sip_mcp.http_client.datetime") as clock:
+                clock.now.return_value = datetime(1994, 11, 6, 8, 49, 7, tzinfo=UTC)
+                server = self.serve(Reply(429, headers={"Retry-After": value}))
+                self.assertEqual(self.client(server).get_json("/x"), {"ok": True})
+                self.assertEqual(self.waits, [wait])
+                self.assertEqual(len(server.seen), 2)
+
+    def test_unusable_or_elapsed_retry_after_uses_backoff(self):
+        for value in (
+            "Sun, 06 Nov 1994 08:49:37 GMT",
+            "soon",
+            "-5",
+            "",
+            "Thu, 01 Jan 2099 00:00:00",
+            "Thu, 01 Jan 2099 00:00:00 -0000",
+        ):
             with self.subTest(value=value):
                 server = self.serve(Reply(429, headers={"Retry-After": value}))
-                result = self.client(server).get_json("/x")
-                self.assertEqual(result, {"ok": True})
+                self.assertEqual(self.client(server).get_json("/x"), {"ok": True})
                 self.assertEqual(self.waits, [0.25])
                 self.assertEqual(len(server.seen), 2)
 
-    def test_a_429_is_asked_again_after_the_seconds_it_names(self):
-        server = self.serve(Reply(429, headers={"Retry-After": "7"}))
-
-        result = self.client(server).get_json("/x")
-
-        self.assertEqual(result, {"ok": True})
-        self.assertEqual(self.waits, [7.0])
-        self.assertEqual(len(server.seen), 2)
-
-    def test_a_429_is_asked_again_after_the_date_it_names(self):
-        date = formatdate(time.time() + 30, usegmt=True)
-        server = self.serve(Reply(429, headers={"Retry-After": date}))
-
-        self.client(server).get_json("/x")
-
-        (wait,) = self.waits
-        self.assertAlmostEqual(wait, 29, delta=1.5)
-
-    def test_a_date_that_has_passed_and_a_value_that_means_nothing_fall_back_to_the_backoff(self):
-        past = formatdate(time.time() - 3600, usegmt=True)
-        for value in (past, "soon", "-5", ""):
-            with self.subTest(value=value):
-                server = self.serve(Reply(429, headers={"Retry-After": value}))
-
-                self.client(server).get_json("/x")
-
-                self.assertEqual(self.waits, [0.25])
-
     def test_the_longer_of_the_wait_named_and_the_backoff_is_taken(self):
-        server = self.serve(Reply(503, headers={"Retry-After": "1"}))
+        for value, backoff, wait in (("1", 4, 4.0), ("5", 0.25, 5.0)):
+            with self.subTest(value=value, backoff=backoff):
+                server = self.serve(Reply(503, headers={"Retry-After": value}))
+                self.client(server, retry_backoff_seconds=backoff).get_json("/x")
+                self.assertEqual(self.waits, [wait])
 
-        self.client(server, retry_backoff_seconds=4).get_json("/x")
-
-        self.assertEqual(self.waits, [4.0])
-
-    def test_a_503_that_names_a_wait_longer_than_the_backoff_is_waited_for(self):
-        server = self.serve(Reply(503, headers={"Retry-After": "5"}))
-
-        self.client(server).get_json("/x")
-
-        self.assertEqual(self.waits, [5.0])
-
-    def test_a_wait_longer_than_the_cap_is_not_waited_and_not_asked_again(self):
-        server = self.serve(Reply(429, headers={"Retry-After": "3600"}))
-
-        error = self.failure(self.client(server))
-
-        self.assertEqual(len(server.seen), 1)
-        self.assertEqual(self.waits, [])
-        self.assertEqual(
-            error.details, {"surface": "evs", "attempts": 1, "status": 429, "retryAfter": "3600"}
-        )
-
-    def test_a_wait_of_exactly_the_cap_is_waited_and_one_above_it_is_not(self):
+    def test_retry_after_at_cap_is_honored_and_above_cap_is_refused(self):
         at_cap = self.serve(Reply(429, headers={"Retry-After": "60"}))
 
         self.client(at_cap).get_json("/x")
 
         self.assertEqual(self.waits, [60.0])
-        above = self.serve(Reply(429, headers={"Retry-After": "61"}))
-
-        self.failure(self.client(above))
-
-        self.assertEqual(len(above.seen), 1)
+        for value in ("61", "3600"):
+            with self.subTest(value=value):
+                above = self.serve(Reply(429, headers={"Retry-After": value}))
+                error = self.failure(self.client(above))
+                self.assertEqual(len(above.seen), 1)
+                self.assertEqual(self.waits, [])
+                self.assertEqual(
+                    error.details,
+                    {"surface": "evs", "attempts": 1, "status": 429, "retryAfter": value},
+                )
 
     def test_a_429_repeated_until_the_attempts_are_used_reports_them(self):
         server = self.serve(*[Reply(429, headers={"Retry-After": "1"})] * 3)
