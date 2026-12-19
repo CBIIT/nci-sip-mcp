@@ -109,7 +109,7 @@ class CaDSRClientTest(ServerTestCase):
         client.match_http.sleep = lambda _: None
         return client
 
-    def test_data_element_and_form_versions_reach_the_contract_paths(self):
+    def test_object_reads_preserve_payloads_and_exact_versioned_paths(self):
         for operation, key, path in (
             ("get_data_element", "DataElement", "/NCIAPI/1.0/api/DataElement/123"),
             ("get_form", "form", "/NCIFormAPI.v2_0:NciFormApiRad/Form/123"),
@@ -120,6 +120,12 @@ class CaDSRClientTest(ServerTestCase):
                 result = getattr(self.cadsr(server), operation)("123", "1.2")
                 self.assertEqual(result, payload)
                 self.assertEqual(server.seen[0][0], path + "?version=1.2")
+
+        with self.subTest(operation="unversioned data element"):
+            server = self.serve(
+                reply({"DataElement": {"publicId": "123"}, "registryRelease": "R1"})
+            )
+            self.assertEqual(self.cadsr(server).get_data_element("123"), {"publicId": "123"})
 
     def test_invalid_identifiers_and_versions_make_no_request(self):
         server = self.serve()
@@ -168,11 +174,7 @@ class CaDSRClientTest(ServerTestCase):
                 self.assertEqual(operation(self.cadsr(server)), items)
                 self.assertEqual(server.seen[0][0], path)
 
-    def test_informational_absence_is_not_a_malformed_response(self):
-        server = self.serve(reply({"DataElement": None, "apiResponse": {"type": "I"}}))
-        self.assertIsNone(self.cadsr(server).get_data_element("123"))
-
-    def test_invalid_item_envelopes_never_become_missing_content(self):
+    def test_object_reads_distinguish_absence_from_malformed_envelopes(self):
         for body in (
             [],
             {},
@@ -186,6 +188,29 @@ class CaDSRClientTest(ServerTestCase):
                     self.cadsr(server).get_data_element("123")
                 self.assertEqual(raised.exception.code, "upstream_unavailable")
 
+        with self.subTest(envelope="informational data element null"):
+            server = self.serve(reply({"DataElement": None, "apiResponse": {"type": "I"}}))
+            self.assertIsNone(self.cadsr(server).get_data_element("123"))
+
+        with self.subTest(envelope="error form null"):
+            server = self.serve(
+                reply({"form": None, "apiResponse": {"type": "E", "message": "No data"}})
+            )
+            with self.assertRaises(PlatformError) as raised:
+                self.cadsr(server).get_form("123")
+            self.assertEqual(raised.exception.code, "not_found")
+            self.assertEqual(len(server.seen), 1)
+
+        with self.subTest(envelope="bare form null followed by informational form null"):
+            server = self.serve(
+                reply({"form": None}), reply({"form": None, "apiResponse": {"type": "I"}})
+            )
+            client = self.cadsr(server)
+            with self.assertRaises(PlatformError) as raised:
+                client.get_form("123")
+            self.assertEqual(raised.exception.code, "upstream_unavailable")
+            self.assertIsNone(client.get_form("123"))
+
     def test_malformed_lists_are_errors_but_empty_lists_are_valid(self):
         for value in (None, {}, [1]):
             with self.subTest(value=value):
@@ -194,15 +219,6 @@ class CaDSRClientTest(ServerTestCase):
                     self.cadsr(server).list_contexts()
         server = self.serve(reply({"contextNames": []}))
         self.assertEqual(self.cadsr(server).list_contexts(), [])
-
-    def test_unknown_form_error_envelope_is_the_recorded_not_found_interpretation(self):
-        server = self.serve(
-            reply({"form": None, "apiResponse": {"type": "E", "message": "No data"}})
-        )
-        with self.assertRaises(PlatformError) as raised:
-            self.cadsr(server).get_form("123")
-        self.assertEqual(raised.exception.code, "not_found")
-        self.assertEqual(len(server.seen), 1)
 
     def test_match_sends_one_object_and_value_matching_sends_the_contract_array(self):
         cde = {"entity": "Fixture", "numberOfMatches": 0, "numberofPVs": 0, "sequenceNumber": 1}
@@ -400,20 +416,6 @@ class ClientBoundaryTest(ServerTestCase):
                 {"bound": "cadsr_response_bytes", "limit": limit, "reached": limit + 1},
             )
             self.assertEqual(len(server.seen), 1)
-
-    def test_an_unpinned_response_may_name_its_registry_release(self):
-        server = self.serve(reply({"DataElement": {"publicId": "123"}, "registryRelease": "R1"}))
-        self.assertEqual(self.cadsr(server).get_data_element("123"), {"publicId": "123"})
-
-    def test_null_form_near_misses_keep_common_response_classification(self):
-        server = self.serve(
-            reply({"form": None}), reply({"form": None, "apiResponse": {"type": "I"}})
-        )
-        client = self.cadsr(server)
-        with self.assertRaises(PlatformError) as raised:
-            client.get_form("123")
-        self.assertEqual(raised.exception.code, "upstream_unavailable")
-        self.assertIsNone(client.get_form("123"))
 
     def test_version_suffix_is_refused_before_a_request(self):
         server = self.serve()
