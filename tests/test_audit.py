@@ -784,7 +784,7 @@ class AuditDiagnosticPrivacyTest(TestCase):
 
     def test_diagnostic_redacts_complete_credential_echoes(self):
         for case, credential, echo in (
-            # The login sorts before the password, so reverse lexical order leaves the login.
+            # Redact the whole credential before its password substring so no login is left.
             ("whole credential", "operator:synthetic-password", "operator:synthetic-password"),
             ("password with colon", "operator:open:sesame", "open:sesame"),
         ):
