@@ -13,7 +13,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
+from owned_scratch import denied_scratch_worker
 from scripts import portal_jobs, processes
+from scripts.operator_execution import execute_job
 from scripts.portal_jobs import JobConflictError, JobController, QueueFullError
 from scripts.portal_store import EvidenceStore
 
@@ -430,6 +432,29 @@ class PortalJobsTest(unittest.TestCase):
         self.assertEqual([row["run_id"] for row in controller.history()], [second])
         self.assertFalse((self.root / first).exists())
         self.assertEqual((self.root / second / "worker.log").read_text(), second)
+
+    def test_retention_evicts_denied_worker_row_but_keeps_its_workspace_after_restart(self):
+        first, second = "1" * 32, "2" * 32
+        profile = "benchmark-http-fixture"
+        store = EvidenceStore(self.root / "store.sqlite")
+
+        def execute(job, directory, cancelled):
+            with denied_scratch_worker(directory, cancelled, hold_after_eof=False):
+                return execute_job(job, directory, cancelled, store=store)
+
+        controller = self.controller(retention=1)
+        controller.execute = execute
+        controller.submit(first, profile)
+        self.assertEqual(self.wait_for(controller, first, "unavailable")["reason"], "worker_error")
+        controller.close()
+
+        reopened = self.controller(retention=1)
+        self.release.set()
+        reopened.submit(second, profile)
+        self.wait_for(reopened, second, "completed")
+        with self.assertRaises(KeyError):
+            reopened.get(first)
+        self.assertTrue((self.root / first).is_dir(), "Pruning removed the held workspace")
 
     def wait_for(self, controller, run_id, state):
         return wait_for_saved_job(controller, run_id, state)

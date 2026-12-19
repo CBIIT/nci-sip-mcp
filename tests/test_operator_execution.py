@@ -8,10 +8,11 @@ import unittest
 from contextlib import chdir, redirect_stderr
 from io import StringIO
 from pathlib import Path
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, TimeoutExpired
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from owned_scratch import denied_scratch_worker
 from scripts.operator_evidence import finish_evidence
 from scripts.operator_execution import (
     ROOT,
@@ -171,6 +172,25 @@ class OperatorExecutionTest(unittest.TestCase):
             self.assertFalse((root / "job/source").exists())
             self.assertEqual((root / "job/bundle/selection.json").read_text(), "{}")
             self.assertEqual((root / "job/worker.log").read_text(), "worker diagnostics")
+
+    def test_denied_term_preserves_scratch_when_reap_times_out_after_lifeline_eof(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "job"
+            job = {"run_id": "1" * 32, "profile": "benchmark-http-fixture", "commit": "a" * 40}
+            cancelled = threading.Event()
+            store = EvidenceStore(root / "store.sqlite")
+            with denied_scratch_worker(directory, cancelled, hold_after_eof=True) as peer:
+                with self.assertRaises(PermissionError) as raised:
+                    execute_job(job, directory, cancelled, store=store)
+                self.assertEqual(peer.recv(1), b"E", "Worker did not observe lifeline EOF")
+                cause = raised.exception.__cause__
+                self.assertIsInstance(cause, ExceptionGroup)
+                denial, reap = cause.exceptions
+                self.assertIsInstance(denial, PermissionError)
+                self.assertIsInstance(reap, TimeoutExpired)
+                self.assertTrue((directory / "source/working.txt").is_file(), "Source removed")
+                self.assertTrue((directory / "bundle/worker-held/working.txt").is_file())
 
     def test_inventory_and_worker_output_reach_the_job_log_of_the_owned_run(self):
         # The pipeline runs as the controller runs it, in an owned child whose output is logged.
