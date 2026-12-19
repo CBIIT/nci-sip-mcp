@@ -189,8 +189,12 @@ class ServerStartupTest(unittest.TestCase):
         ):
             create_mcp(Settings())
 
-        self.assertIn("_connection", str(raised.exception))
-        self.assertIn(f"mcp {metadata.version('mcp')}", str(raised.exception))
+        version = metadata.version("mcp")
+        self.assertEqual(
+            str(raised.exception),
+            f"mcp {version} no longer gives ServerSession a '_connection' attribute, "
+            "which HTTP session identity depends on; install the mcp version in pdm.lock",
+        )
 
 
 class ServerLoggingTest(unittest.TestCase):
@@ -706,6 +710,19 @@ class ServerTest(ServerFixture):
         self.assertIsNone(result.structured_content)
         self.assertEqual([item.text for item in result.content], ["Unknown tool: get_concept"])
         self.assertEqual(self.evs.calls, [])
+
+    def test_a_tool_name_does_not_resolve_as_a_prompt(self, _):
+        async def unknown_prompt():
+            server = create_mcp(self.settings, context=self.context)
+            async with Client(server, mode="legacy") as client:
+                with self.assertRaises(MCPError) as raised:
+                    await client.get_prompt("get_concept")
+                self.assertEqual(
+                    raised.exception.error.model_dump(exclude_none=True),
+                    {"code": 0, "message": "Unknown prompt: get_concept"},
+                )
+
+        asyncio.run(unknown_prompt())
 
     def test_server_reports_its_version_and_its_instructions(self, _):
         async def server_info(client):

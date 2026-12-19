@@ -362,7 +362,7 @@ def _callback(
     return callback
 
 
-def _audit_tools(context: Context, profile: str, *, protected: bool = False) -> Callable[..., Any]:
+def _audit_tools(context: Context, profile: str, *, protected: bool) -> Callable[..., Any]:
     specs = {spec.name: spec for spec in SPECS if spec.name and spec.visible_in(profile)}
     # Secured calls hash every argument: identifiers are not disclosed in telemetry
     # (docs/caller-permissions.md).

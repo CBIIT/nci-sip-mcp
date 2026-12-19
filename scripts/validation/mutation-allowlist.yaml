@@ -115,17 +115,6 @@
     Copied module/qualname/wrapped metadata has no current consumer. Reassess for new metadata consumers,
     unresolved annotations or SDK inspection changes.
 - file: src/nci_sip_mcp/server.py
-  qualname: _audit_tools
-  operator: boolean:literal
-  site: /args/0/kw_defaults/0
-  context: a4d75bfdcd5709b54a9bbda0b875e570a8c6c955512b7abe9abc7ee74f31d2d3
-  original: bfdbc42f821a1db381d3e9bdb4df55b131e34807d7bcc9c647bdccb5708365a9
-  mutated: 2c4b51b48bd846ef19ff209e364104e29b4db9ffa231ee6cd53705f223b7c1a6
-  reason: >-
-    Proposed equivalence for #773 Advisor review. create_mcp is the only production caller of this private
-    middleware factory and always supplies protected explicitly from its auth/resolver decision. Reassess if a
-    production caller omits protected or the factory becomes a supported independent interface.
-- file: src/nci_sip_mcp/server.py
   qualname: _audit_tools.record_call
   operator: string:key-mode-setting
   site: /body/2/value/0/args/1

@@ -88,6 +88,9 @@ class NestedValueLimitsTest(ServerFixture):
                 self.assertTrue(failed, result)
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertEqual(result["error"]["details"]["parameter"], f"{argument}.{field}")
+                self.assertEqual(
+                    result["error"]["details"]["reason"], "Use at most 10 items; never truncated"
+                )
                 self.assertEqual(opened.call_count, 0)
                 self.assertEqual(self.evs.calls, [])
 

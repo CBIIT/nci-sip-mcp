@@ -322,15 +322,16 @@ class LiveSearchTest(SearchFixture):
                 self.assertNotIn("results", result)
 
     def test_wrong_release_search_page_reports_the_conflict_without_results(self):
-        row = concept("C1", active=True, version="26.01a")
-        with self.replies([{"total": 1, "concepts": [row]}]):
-            result = self.search()
-        self.assertEqual(result["error"]["code"], "release_mismatch")
-        self.assertEqual(
-            result["error"]["details"],
-            {"requested": "26.06e", "served": ["26.01a"], "source": "evs"},
-        )
-        self.assertNotIn("results", result)
+        cases = (("26.01a", {"served": ["26.01a"]}), ("-25.01d", {"withheld": ["served"]}))
+        for version, detail in cases:
+            row = concept("C1", active=True, version=version)
+            with self.subTest(version=version), self.replies([{"total": 1, "concepts": [row]}]):
+                result = self.search()
+                self.assertEqual(result["error"]["code"], "release_mismatch")
+                self.assertEqual(
+                    result["error"]["details"], {"requested": "26.06e", "source": "evs"} | detail
+                )
+                self.assertNotIn("results", result)
 
     def test_withdrawn_cursor_discovers_current_only_after_the_pinned_failure(self):
         with self.replies([{"total": 2, "concepts": [concept("C1", active=True)]}]):

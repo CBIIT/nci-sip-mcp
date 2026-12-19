@@ -254,6 +254,10 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
             self.assertEqual(len(completed), 6)
             for answer, audit in zip(answers[:-1], completed[:-1], strict=True):
                 error = self.assert_invalid(answer, "_meta.correlationId")
+                self.assertEqual(
+                    error["details"]["reason"],
+                    "Use 1 to 128 characters from A-Z, a-z, 0-9, dot, underscore, colon or hyphen",
+                )
                 self.assert_correlation_omission(answer)
                 self.assertEqual(audit["correlationId"], error["correlationId"])
                 self.assertEqual(
@@ -365,6 +369,27 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
                             "for caDSR this is conservative server policy, not measured capacity."
                         )
                         self.assertIn(policy, description)
+
+    def test_cohort_arguments_refuse_coercion_before_any_upstream_or_index_work(self):
+        arguments = {
+            "conceptCode": "C3262",
+            "release": "26.06e",
+            "maxDepth": 2,
+            "includeNegative": True,
+            "maxNodes": 5,
+        }
+        cases = (("maxDepth", "2"), ("includeNegative", "true"), ("maxNodes", 5.0))
+        calls = [
+            {"name": "expand_cohort", "arguments": arguments | {field: value}}
+            for field, value in cases
+        ]
+        with patch.object(self.context, "index", wraps=self.context.index) as index:
+            answers, _ = self.exchange("http", calls)
+            for answer, (field, _) in zip(answers, cases, strict=True):
+                with self.subTest(field=field):
+                    self.assert_invalid(answer, field)
+            self.assertEqual(index.mock_calls, [])
+        self.assertEqual(self.evs.calls, [])
 
     def test_overlong_nested_text_names_its_path_before_any_upstream_or_index_work(self):
         """Given one overlong scalar, when called over MCP, then refuse before doing work."""
