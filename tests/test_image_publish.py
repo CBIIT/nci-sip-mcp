@@ -85,21 +85,35 @@ class ImagePublicationTest(unittest.TestCase):
             image_publish.run("nci-si-missing-publication-command")
 
     def test_missing_docker_refuses_publication_before_login(self):
-        with (
-            patch.object(image_publish.shutil, "which", return_value=None),
-            patch.dict(
-                "os.environ",
-                {
-                    "PATH": "",
-                    "GITHUB_REPOSITORY": "role/repo",
-                    "GITHUB_ACTOR": "role",
-                    "GH_TOKEN": "not-logged",
-                },
-            ),
-            patch("sys.argv", ["image_publish", "v1.0.0"]),
-            self.assertRaises(FileNotFoundError),
-        ):
-            image_publish.main()
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            gh = Path("gh")
+            gh.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$@\" > gh-argv\n"
+                "printf '%s\\n' '{\"isDraft\": true}'\n",
+                encoding="utf-8",
+            )
+            gh.chmod(0o700)
+            with (
+                patch.dict(
+                    "os.environ",
+                    {
+                        "PATH": directory,
+                        "GITHUB_REPOSITORY": "role/repo",
+                        "GITHUB_ACTOR": "role",
+                        "GH_TOKEN": "not-logged",
+                    },
+                    clear=True,
+                ),
+                patch("sys.argv", ["image_publish", "v1.0.0"]),
+                self.assertRaises(FileNotFoundError) as missing,
+            ):
+                image_publish.main()
+            self.assertEqual(missing.exception.filename, "docker")
+            self.assertEqual(
+                Path("gh-argv").read_text(encoding="utf-8").splitlines(),
+                ["release", "view", "v1.0.0", "--json", "isDraft"],
+            )
 
     def evidence(self):
         evidence = Path("tmp/image")
