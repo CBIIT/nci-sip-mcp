@@ -46,7 +46,7 @@ class MetadataFixture(ServerFixture):
 
 
 class DataElementMetadataTest(MetadataFixture):
-    def test_recorded_scalars_keep_whitespace_and_null_without_fetching_detail(self):
+    def test_cde_scalar_metadata_preserves_supplied_values_and_absence(self):
         result = self.answer(recorded_element(), publicId="2200604")
 
         self.assertEqual({key: result.structured_content.get(key) for key in SCALARS}, SCALARS)
@@ -54,22 +54,6 @@ class DataElementMetadataTest(MetadataFixture):
         self.assertNotIn("referenceDocuments", result.structured_content)
         self.assertEqual(self.paths, ["/NCIAPI/1.0/api/DataElement/2200604"])
 
-    def test_reference_documents_include_keeps_every_recorded_row_and_unknown_field(self):
-        body = recorded_element()
-        documents = body["DataElement"]["ReferenceDocuments"]
-        self.assertEqual(len(documents), 10)
-        documents.append({"documentType": "Future type", "extra": {"kept": [1, None]}})
-        documents.insert(5, {})
-
-        result = self.answer(body, publicId="2200604", include=["referenceDocuments"])
-
-        self.assertEqual(result.structured_content.get("referenceDocuments"), documents)
-        self.assertFalse(result.is_error)
-        self.assertNotIn("alternateNames", result.structured_content)
-        self.assertNotIn("valueDomain", result.structured_content)
-        self.assertEqual(self.paths, ["/NCIAPI/1.0/api/DataElement/2200604"])
-
-    def test_absent_and_null_scalars_stay_distinct_without_backfill(self):
         for extras in ({}, dict.fromkeys(SCALARS)):
             with self.subTest(extras=extras):
                 result = self.answer({"DataElement": data_element(**extras)}, publicId="123")
@@ -85,15 +69,21 @@ class DataElementMetadataTest(MetadataFixture):
                 self.assertFalse(result.is_error)
                 self.assertEqual(self.paths, ["/NCIAPI/1.0/api/DataElement/123"])
 
-    def test_malformed_metadata_is_an_upstream_error_not_success(self):
-        for key in SCALARS:
-            with self.subTest(field=key):
-                result = self.answer({"DataElement": data_element(**{key: []})}, publicId="123")
+    def test_reference_documents_preserve_rows_and_reject_malformed_sections(self):
+        body = recorded_element()
+        documents = body["DataElement"]["ReferenceDocuments"]
+        self.assertEqual(len(documents), 10)
+        documents.append({"documentType": "Future type", "extra": {"kept": [1, None]}})
+        documents.insert(5, {})
 
-                self.assertTrue(result.is_error)
-                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+        result = self.answer(body, publicId="2200604", include=["referenceDocuments"])
 
-    def test_malformed_document_sections_are_not_silently_empty(self):
+        self.assertEqual(result.structured_content.get("referenceDocuments"), documents)
+        self.assertFalse(result.is_error)
+        self.assertNotIn("alternateNames", result.structured_content)
+        self.assertNotIn("valueDomain", result.structured_content)
+        self.assertEqual(self.paths, ["/NCIAPI/1.0/api/DataElement/2200604"])
+
         for documents in (None, {}, ["not a row"]):
             with self.subTest(documents=documents):
                 result = self.answer(
@@ -106,6 +96,26 @@ class DataElementMetadataTest(MetadataFixture):
                     result.structured_content.get("error", {}).get("code"), "upstream_unavailable"
                 )
                 self.assertTrue(result.is_error)
+
+    def test_malformed_cde_and_form_metadata_is_an_upstream_error(self):
+        for key in SCALARS:
+            with self.subTest(endpoint="get_data_element", field=key):
+                result = self.answer({"DataElement": data_element(**{key: []})}, publicId="123")
+
+                self.assertTrue(result.is_error)
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+
+        cases = [(key, []) for key in FORM_SCALARS] + [
+            (key, value) for key in FORM_ARRAYS for value in ({}, "rows", ["not an object"])
+        ]
+        for key, value in cases:
+            with self.subTest(endpoint="get_form", field=key, value=value):
+                result = self.answer(
+                    {"form": form(**{key: value})}, "get_form", publicId="123", includeModules=False
+                )
+
+                self.assertTrue(result.is_error)
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
 
     def test_match_metadata_comes_only_from_its_producing_answer(self):
         rows = [cde_row("123", definition="Own definition"), cde_row("456")]
@@ -141,9 +151,9 @@ class FormAndMatchMetadataTest(MetadataFixture):
                 self.assertNotIn("latestVersionIndicator", content)
                 self.assertEqual(self.paths, ["/NCIFormAPI.v2_0:NciFormApiRad/Form/5406471"])
 
-    def test_form_scalars_are_supplied_nullable_text_without_backfill(self):
+    def test_form_owned_metadata_preserves_absence_null_and_empty(self):
         for extras in ({}, dict.fromkeys(FORM_SCALARS), dict.fromkeys(FORM_SCALARS, "")):
-            with self.subTest(extras=extras):
+            with self.subTest(section="text", extras=extras):
                 result = self.answer({"form": form(**extras)}, "get_form", publicId="123")
                 content = result.structured_content
 
@@ -154,11 +164,10 @@ class FormAndMatchMetadataTest(MetadataFixture):
                 self.assertFalse(result.is_error)
                 self.assertEqual(self.paths, ["/NCIFormAPI.v2_0:NciFormApiRad/Form/123"])
 
-    def test_form_array_absence_and_empty_remain_distinct(self):
         # caDSR sending null is sending none: the list is absent, as when the key is missing.
-        empty = {key: [] for key in FORM_ARRAYS}
+        empty = {"instructions": [], "classificationSchemes": []}
         for extras, expected in (({}, {}), (dict.fromkeys(FORM_ARRAYS), {}), (empty, empty)):
-            with self.subTest(extras=extras):
+            with self.subTest(section="lists", extras=extras):
                 result = self.answer(
                     {"form": form(**extras)}, "get_form", publicId="123", includeModules=False
                 )
@@ -173,19 +182,6 @@ class FormAndMatchMetadataTest(MetadataFixture):
                 )
                 self.assertFalse(result.is_error)
                 self.assertNotIn("modules", result.structured_content)
-
-    def test_form_malformed_metadata_is_refused_even_without_modules(self):
-        cases = [(key, []) for key in FORM_SCALARS] + [
-            (key, value) for key in FORM_ARRAYS for value in ({}, "rows", ["not an object"])
-        ]
-        for key, value in cases:
-            with self.subTest(field=key, value=value):
-                result = self.answer(
-                    {"form": form(**{key: value})}, "get_form", publicId="123", includeModules=False
-                )
-
-                self.assertTrue(result.is_error)
-                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
 
     def test_recorded_match_definitions_keep_their_own_values_and_order(self):
         body = json.loads((FIXTURES / "vm-match-male.json").read_text())["response"]["body"]
