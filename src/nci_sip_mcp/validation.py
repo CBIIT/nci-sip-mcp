@@ -159,10 +159,9 @@ def validate_concept_code(code: object, terminology: str) -> str:
     return code
 
 
-def validate_choice(value: str, choices: tuple[str, ...], parameter: str) -> str:
+def validate_choice(value: str, choices: tuple[str, ...], parameter: str) -> None:
     if value not in choices:
         raise InputValidationError(f"{parameter} must be one of: {', '.join(choices)}", parameter)
-    return value
 
 
 def bounded(value: int, maximum: int, parameter: str) -> int:
