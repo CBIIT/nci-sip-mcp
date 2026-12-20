@@ -11,6 +11,7 @@ import errno
 import json
 import os
 import runpy
+import shlex
 import socket
 import subprocess
 import sys
@@ -154,7 +155,24 @@ def stub(tmp_path_factory, request):
 
 
 @pytest.fixture
-def remote(compliant, monkeypatch, stub):
+def hook_interpreter(request, tmp_path):
+    if not getattr(request, "param", False):
+        return sys.executable
+    interpreter = tmp_path / "python with spaces"
+    interpreter.write_text(
+        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n', encoding="utf-8"
+    )
+    interpreter.chmod(0o700)
+    return str(interpreter)
+
+
+@pytest.fixture
+def restart_command(hook_interpreter):
+    return shlex.join([hook_interpreter, str(RESTART_STUB)])
+
+
+@pytest.fixture
+def remote(compliant, monkeypatch, stub, restart_command):
     """The suite's tests, run against the remote server: `run(*arguments)` gives the result of
     the run and its report."""
 
@@ -183,7 +201,7 @@ def remote(compliant, monkeypatch, stub):
 
     def run(*arguments):
         # Our real restart hook gives the stub the child's bound URL; synthetic hooks do not.
-        if os.environ.get("NCI_SIP_ACCEPTANCE_STATE_HOOK") == f"{sys.executable} {RESTART_STUB}":
+        if os.environ.get("NCI_SIP_ACCEPTANCE_STATE_HOOK") == restart_command:
             monkeypatch.setenv("NCI_SIP_ACCEPTANCE_FIXTURE_BIND", "127.0.0.1:0")
         report = compliant.path / "report.json"
         result = compliant.runpytest_subprocess(
@@ -421,18 +439,20 @@ def test_a_test_that_needs_the_index_is_not_run_until_the_operator_declares_it_p
     assert outcomes_of(report) == {PREPARED.partition("::")[2]: "skipped"}
 
 
+@pytest.mark.parametrize("hook_interpreter", [True], ids=["spaced-python"], indirect=True)
 def test_the_state_hook_gives_scenario_and_own_server_tests_a_server_of_their_own(
-    remote, stub, monkeypatch
+    remote, stub, monkeypatch, restart_command
 ):
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_STATE_HOOK", f"{sys.executable} {RESTART_STUB}")
+    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_STATE_HOOK", restart_command)
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_PREPARED", "1")
     chosen = (UNKNOWN_RELEASE, LICENCE_REACHES, OWN_SERVER, TOOLS_LIST, PREPARED)
 
     # Another local process can own a port selected before the fixture child starts.
     with unreachable_port() as occupied:
         monkeypatch.setenv("NCI_SIP_ACCEPTANCE_FIXTURE_BIND", f"127.0.0.1:{occupied}")
-        _, report = remote(*chosen)
+        result, report = remote(*chosen)
 
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
     assert {test["outcome"] for test in report["tests"].values()} == {"passed"}
     assert len(report["tests"]) == len(chosen)
     # The server is restarted before the probe; the tests on it as the operator left it run
@@ -520,7 +540,7 @@ def test_naming_a_command_and_an_endpoint_stops_the_run_with_a_usage_error(compl
     )
 
 
-def fetches_at_startup(path):
+def fetches_at_startup(path, *, interpreter=None):
     """A state hook whose server asks the fixture server something while it starts."""
 
     code = f"""import os, urllib.error, urllib.request
@@ -531,7 +551,7 @@ except urllib.error.HTTPError as error:
     with error:
         raise
 """
-    return f'{sys.executable} -c "{code}" || true'
+    return shlex.join([interpreter or sys.executable, "-c", code]) + " || true"
 
 
 @pytest.mark.parametrize("stub", ["unreachable"], indirect=True)
@@ -548,10 +568,14 @@ def test_a_server_that_asks_the_fixture_server_while_the_hook_starts_it_passes_t
     assert outcomes_of(report) == {TOOLS_LIST.partition("::")[2]: "passed"}
 
 
+@pytest.mark.parametrize("hook_interpreter", [True], ids=["spaced-python"], indirect=True)
 def test_requests_without_a_fixture_while_the_hook_starts_the_server_fail_dependent_tests(
-    remote, monkeypatch
+    remote, monkeypatch, hook_interpreter
 ):
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_STATE_HOOK", fetches_at_startup("/api/v1/nothing"))
+    monkeypatch.setenv(
+        "NCI_SIP_ACCEPTANCE_STATE_HOOK",
+        fetches_at_startup("/api/v1/nothing", interpreter=hook_interpreter),
+    )
 
     result, report = remote(TOOLS_LIST, "tests/test_echo.py")
 
