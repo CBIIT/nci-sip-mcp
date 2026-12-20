@@ -224,36 +224,30 @@ class PortalViewsTest(unittest.TestCase):
     def test_a_verdict_decided_by_unrun_gates_says_so(self):
         # Since #265 an unrun gate leaves a tool INCOMPLETE; an earlier harness recorded PASS.
         gate = "tests/test_example.py::test_protocol"
-        for recorded, gate_outcome, shown in (
-            ("PASS", "skipped", "PASS (gates not run; recorded by an earlier harness)"),
-            ("INCOMPLETE", "skipped", "INCOMPLETE (gates not run)"),
-            ("PASS", "not_live", "PASS"),
-            ("PASS", "passed", "PASS"),
+        lookup = "tests/test_example.py::test_lookup"
+        for recorded, gate_outcome, case_outcome, shown in (
+            ("PASS", "skipped", "passed", "PASS (gates not run; recorded by an earlier harness)"),
+            ("INCOMPLETE", "skipped", "passed", "INCOMPLETE (gates not run)"),
+            ("PASS", "not_live", "passed", "PASS"),
+            ("PASS", "passed", "passed", "PASS"),
+            ("FAIL", "skipped", "failed", "FAIL"),
         ):
             native = report()
             native["tests"][gate]["outcome"] = gate_outcome
             native["unrun_gates"] = [] if gate_outcome == "passed" else [gate]
-            native["tools"]["lookup"]["outcome"] = recorded
+            native["tests"][lookup]["outcome"] = case_outcome
+            native["tools"]["lookup"].update(outcome=recorded, counts={case_outcome: 1})
             with self.subTest(recorded=recorded, gate=gate_outcome):
                 html = run_page(self.record(project(native)))
                 self.assertIn(f"<td>{shown}</td>", html)
+                if recorded == "FAIL":
+                    self.assertNotIn("gates not run", html)
 
     def test_the_help_page_explains_every_gate_label_the_dashboard_shows(self):
         html = help_page()
         for label in (*GATES_UNRUN_LABELS.values(), GATE_STATUS_UNRECORDED):
             with self.subTest(label=label):
                 self.assertIn(label, html)
-
-    def test_a_failing_tool_keeps_its_verdict_when_a_gate_did_not_run(self):
-        native = report()
-        gate = "tests/test_example.py::test_protocol"
-        native["tests"][gate]["outcome"] = "skipped"
-        native["unrun_gates"] = [gate]
-        native["tests"]["tests/test_example.py::test_lookup"]["outcome"] = "failed"
-        native["tools"]["lookup"].update(outcome="FAIL", counts={"failed": 1})
-        html = run_page(self.record(project(native)))
-        self.assertIn("<td>FAIL</td>", html)
-        self.assertNotIn("gates not run", html)
 
     def test_a_pass_stored_without_its_gate_status_says_so(self):
         # A projection stored before the gate status was projected cannot tell; it says so.
