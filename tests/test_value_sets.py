@@ -55,8 +55,9 @@ class ValueSetTest(ServerFixture):
         self.assertNotIn("system-version", opened.call_args.args[0].full_url)
         self.assertNotIn("count=", opened.call_args.args[0].full_url)
 
-    def test_filtering_precedes_paging_and_false_inactive_is_omitted(self):
+    def test_active_only_filters_before_paging_without_hiding_bad_members(self):
         contains = self.raw["expansion"]["contains"]
+        base = contains[0].copy()
         contains[0]["inactive"] = True
         contains[1]["inactive"] = False
         result, _ = self.reply(activeOnly=True, count=2, offset=1)
@@ -66,11 +67,19 @@ class ValueSetTest(ServerFixture):
         self.assertTrue(result["members"][0]["inactive"])
         self.assertNotIn("inactive", result["members"][1])
 
-    def test_clamped_page_can_continue_without_truncation(self):
-        base = self.raw["expansion"]["contains"][0]
-        self.raw["expansion"].update(
-            total=1200, contains=[base | {"code": f"C{index + 1}"} for index in range(1200)]
-        )
+        for fields in ({"code": None}, {"display": ""}, {"inactive": None}, {"system": "other"}):
+            with self.subTest(malformed_member=fields):
+                self.raw["expansion"] = {"contains": [base, base | fields]}
+                result, _ = self.reply(count=1, activeOnly=True)
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_clamped_pages_continue_and_empty_pages_keep_the_expansion_total(self):
+        original = self.raw["expansion"]
+        base = original["contains"][0]
+        self.raw["expansion"] = original | {
+            "total": 1200,
+            "contains": [base | {"code": f"C{index + 1}"} for index in range(1200)],
+        }
         result, _ = self.reply(count=5000)
         self.assertEqual((len(result["members"]), result["total"]), (1000, 1200))
         self.assertEqual(result["truncation"], {"occurred": False})
@@ -80,7 +89,7 @@ class ValueSetTest(ServerFixture):
             [f"C{index + 1}" for index in range(1000, 1200)],
         )
 
-    def test_empty_or_past_end_page_keeps_total_and_provenance(self):
+        self.raw["expansion"] = original
         for offset in (534, 999):
             with self.subTest(offset=offset):
                 result, _ = self.reply(offset=offset)
@@ -123,7 +132,7 @@ class ValueSetTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "invalid_request")
                 self.assertEqual(opened.call_count, 0)
 
-    def test_mismatch_preserves_only_verifiable_release_details_and_no_members(self):
+    def test_release_check_distinguishes_invalid_versions_from_release_mismatches(self):
         for version, details in (
             ("26.09D", {"requested": "26.09d", "served": ["26.09D"], "source": "evs"}),
             (" 26.09d", {"requested": "26.09d", "source": "evs", "withheld": ["served"]}),
@@ -140,11 +149,22 @@ class ValueSetTest(ServerFixture):
                 self.assertNotIn("members", result)
                 self.assertEqual(opened.call_count, 1)
 
-    def test_wrong_value_set_or_terminology_fails_before_members(self):
+        for version in (26, None, ""):
+            with self.subTest(invalid_version=version):
+                self.raw["version"] = version
+                result, _ = self.reply(release="26")
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_wrong_resource_shape_or_value_set_identity_is_refused(self):
         original = self.raw
-        for fields in ({"url": "other"}, {"title": "other"}, {"resourceType": "Parameters"}):
-            with self.subTest(fields=fields):
-                self.raw = original | fields
+        for case, raw in (
+            ("wrong canonical URL", original | {"url": "other"}),
+            ("wrong terminology", original | {"title": "other"}),
+            ("wrong resource type", original | {"resourceType": "Parameters"}),
+            ("non-object", []),
+        ):
+            with self.subTest(case=case):
+                self.raw = raw
                 result, _ = self.reply()
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
@@ -166,14 +186,6 @@ class ValueSetTest(ServerFixture):
                 result, _ = self.reply()
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("members", result)
-
-    def test_bad_member_cannot_be_hidden_by_paging_or_active_filter(self):
-        base = self.raw["expansion"]["contains"][0]
-        for fields in ({"code": None}, {"display": ""}, {"inactive": None}, {"system": "other"}):
-            with self.subTest(fields=fields):
-                self.raw["expansion"] = {"contains": [base, base | fields]}
-                result, _ = self.reply(count=1, activeOnly=True)
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
     def test_operation_outcome_and_http_failure_are_errors(self):
         self.raw = {"resourceType": "OperationOutcome", "issue": [{"severity": "error"}]}
@@ -238,18 +250,6 @@ class ValueSetTest(ServerFixture):
             result["members"][0]["provenance"]["attribution"], "Platform copyright text"
         )
         self.assertNotIn("test-only", json.dumps(result))
-
-    def test_non_object_resource_is_an_upstream_error(self):
-        self.raw = []
-        result, _ = self.reply()
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-
-    def test_invalid_version_type_is_not_normalized_into_a_matching_release(self):
-        for version in (26, None, ""):
-            with self.subTest(version=version):
-                self.raw["version"] = version
-                result, _ = self.reply(release="26")
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
 
 def http_failure():
