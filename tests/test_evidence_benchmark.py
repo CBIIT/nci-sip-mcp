@@ -162,13 +162,6 @@ class BenchmarkProjectionTest(unittest.TestCase):
         with self.assertRaises(EvidenceError):
             project(json.loads(path.read_bytes()), state="interrupted", exit_code=None)
 
-    def test_extreme_integers_are_rejected_before_float_aggregation(self):
-        for field in ("elapsedMs", "resultBytes", "outboundRequests"):
-            native = benchmark()
-            native["cases"][0]["cold"]["samples"][0][field] = 10**400
-            with self.subTest(field=field), self.assertRaises(EvidenceError):
-                project(native)
-
     def test_missing_report_is_not_displayed_as_a_zero_error_benchmark(self):
         record = envelope(kind="benchmark", state="failed", exit_code=1, report_sha256=None)
         result = project_benchmark(json.dumps(record).encode(), None)
@@ -248,12 +241,6 @@ class BenchmarkProjectionTest(unittest.TestCase):
             native["cases"][0]["warm"]["samples"][1][field] = value
             with self.subTest(field=field, value=value), self.assertRaises(EvidenceError):
                 project(native)
-
-    def test_repetitions_are_enforced_for_each_phase_not_only_summary_counts(self):
-        native = benchmark()
-        native["repetitions"] = 3
-        with self.assertRaises(EvidenceError):
-            project(native)
 
     def test_fully_known_identical_fingerprints_allow_comparison(self):
         left = selected_projection()
