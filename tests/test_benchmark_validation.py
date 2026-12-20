@@ -46,8 +46,9 @@ class BenchmarkValidationTest(unittest.TestCase):
 
     def test_sample_and_case_fields_are_strict(self):
         for build, field, values in (
-            (benchmark, "resultBytes", (1.5, 2.0)),
-            (benchmark, "outboundRequests", (1.5, 2.0, "PRIVATE-CANARY")),
+            (benchmark, "elapsedMs", (10**400,)),
+            (benchmark, "resultBytes", (1.5, 2.0, 10**400)),
+            (benchmark, "outboundRequests", (1.5, 2.0, "PRIVATE-CANARY", 10**400)),
             (benchmark, "release", ("PRIVATE-CANARY",)),
             (http_report, "httpRequests", (1.5, 2.0, 21)),
             (http_report, "elapsedMs", (True,)),
@@ -55,8 +56,10 @@ class BenchmarkValidationTest(unittest.TestCase):
             (http_report, "responseCode", ("PRIVATE-CANARY",)),
             (http_report, "resultBytes", (None,)),
             (http_report, "correlationId", ("a" * 31, "PRIVATE-CANARY")),
-            (http_report, "cacheState", ("PRIVATE-CANARY",)),
-            (http_report, "outboundRequests", (3,)),
+            (http_report, "cacheState", ("PRIVATE-CANARY", "warm")),
+            (http_report, "outboundRequests", (3, 0)),
+            (http_report, "serverCommit", ("a" * 40,)),
+            (http_report, "replica", ("claimed",)),
         ):
             for value in values:
                 with self.subTest(transport=build()["transport"], field=field, value=value):
@@ -133,6 +136,11 @@ class BenchmarkValidationTest(unittest.TestCase):
         self.assert_rejected(
             edited(native, ("cases", 0, "cold", "samples"), phase["samples"] * 2),
             "cases[0].cold.samples",
+        )
+        self.assert_rejected(benchmark() | {"repetitions": 3}, "cases[0].cold.samples")
+        self.assert_rejected(
+            edited(native, ("cases", 0, "warm", "samples", 0, "correlationId"), "1" * 32),
+            "cases.correlationId",
         )
         two = deepcopy(native["cases"] * 2)
         two[1] = deepcopy(two[1])

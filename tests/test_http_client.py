@@ -134,9 +134,11 @@ class HeadersTest(ServerTestCase):
     def test_the_query_is_sent_without_empty_parameters(self):
         server = self.serve()
 
-        self.client(server).get_json("/x", {"list": "C1,C2", "include": None})
+        self.client(server).get_json(
+            "/x", {"list": "C1,C2", "maxLevel": 0, "flag": "", "include": None}
+        )
 
-        self.assertEqual(server.seen[0][0], "/x?list=C1%2CC2")
+        self.assertEqual(server.seen[0][0], "/x?list=C1%2CC2&maxLevel=0&flag=")
 
 
 class RetryTest(ServerTestCase):
@@ -547,13 +549,6 @@ class MessagesTest(ServerTestCase):
 
         self.assertEqual(str(error), "EVS request failed for /x: transport failure")
 
-    def test_a_parameter_of_zero_is_sent(self):
-        server = self.serve()
-
-        self.client(server).get_json("/x", {"maxLevel": 0, "flag": ""})
-
-        self.assertEqual(server.seen[0][0], "/x?maxLevel=0&flag=")
-
     def test_a_negative_backoff_never_reaches_sleep(self):
         server = self.serve(Reply(503))
 
@@ -620,7 +615,7 @@ class CredentialsStayOutTest(ServerTestCase):
         return outputs
 
     def test_the_key_is_in_no_error_message_or_detail(self):
-        with self.assertLogs("nci_sip_mcp", level="DEBUG"):
+        with self.assertLogs("nci_sip_mcp", level="DEBUG") as logs:
             outputs = self.run_all()
 
         self.assertEqual(len(outputs), len(self.ECHOES))
@@ -646,10 +641,6 @@ class CredentialsStayOutTest(ServerTestCase):
                 ),
             ],
         )
-
-    def test_the_key_is_in_no_log_line(self):
-        with self.assertLogs("nci_sip_mcp", level="DEBUG") as logs:
-            self.run_all()
 
         self.assertNotIn(KEY, "\n".join(logs.output))
 

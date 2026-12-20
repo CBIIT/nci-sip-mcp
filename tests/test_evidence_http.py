@@ -117,12 +117,6 @@ class HTTPEvidenceTest(unittest.TestCase):
         self.assertIsNone(result["fingerprint"]["release"])
         self.assertNotIn("PRIVATE-CANARY", json.dumps(result))
 
-    def test_reusing_a_call_correlation_cannot_inflate_the_sample_count(self):
-        report = http_report()
-        report["cases"][0]["warm"]["samples"][0]["correlationId"] = "1" * 32
-        with self.assertRaises(ValueError):
-            project_http(report)
-
     def test_missing_warm_phase_cannot_be_marked_complete(self):
         report = http_report()
         report["cases"][0]["warm"] = {"samples": [], "summary": summarize([])}
@@ -133,18 +127,6 @@ class HTTPEvidenceTest(unittest.TestCase):
         self.assertFalse(result["inventory_complete"])
         self.assertEqual(result["missing"], ["get_concept"])
         self.assertIsNone(result["cases"][0]["warm"]["summary"]["p95Ms"])
-
-    def test_declared_server_telemetry_is_not_accepted_as_observed_http_data(self):
-        for field, value in (
-            ("outboundRequests", 0),
-            ("cacheState", "warm"),
-            ("serverCommit", "a" * 40),
-            ("replica", "claimed"),
-        ):
-            report = http_report()
-            report["cases"][0]["cold"]["samples"][0][field] = value
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                project_http(report)
 
     def test_bound_selection_preserves_original_workload_without_authenticating_it(self):
         report = http_report()

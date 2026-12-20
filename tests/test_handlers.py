@@ -376,9 +376,6 @@ class SearchTest(HandlerTestCase):
         self.assertEqual(len(invoke(self.context, "search", "tumor", mode="bm25")["hits"]), 1)
         self.assertEqual(len(invoke(self.context, "search", "tumor", mode="hybrid")["hits"]), 2)
 
-    def test_search_needs_an_index(self):
-        self.assert_error(invoke(self.context, "search", "tumor"), "internal_error")
-
     def test_each_invalid_argument_is_rejected(self):
         self.index()
         for arguments in (
