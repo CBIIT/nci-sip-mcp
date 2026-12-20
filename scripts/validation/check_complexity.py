@@ -7,8 +7,8 @@ class nested in another has its own count, and a class has none.
 
     python scripts/validation/check_complexity.py [path ...]
 
-Without arguments the source package, the scripts, the tests and the acceptance suite are
-checked.
+Without arguments the source packages, scripts, tests, acceptance suite and test support
+are checked.
 """
 
 import ast
@@ -21,7 +21,7 @@ from radon.visitors import ComplexityVisitor
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 THRESHOLD = 8
-DEFAULT_PATHS = ("src", "scripts", "tests", "acceptance")
+DEFAULT_PATHS = ("src", "scripts", "tests", "acceptance", "test_support")
 
 
 def python_files(paths: list[str]) -> list[Path]:

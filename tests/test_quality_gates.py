@@ -2,10 +2,13 @@
 
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
 import textwrap
+import tokenize
+import tomllib
 import unittest
 from contextlib import chdir, redirect_stdout
 from pathlib import Path
@@ -67,6 +70,76 @@ class CollectionConcatGateTest(unittest.TestCase):
                     source.replace('"first"\n    "second"', '("first" "second")'), filename
                 )
                 self.assertEqual((allowed.returncode, json.loads(allowed.stdout)), (0, []))
+
+
+class AnalysisPolicyTest(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[1]
+    NOQA = re.compile(
+        r"#\s*(?:(?:ruff|flake8)\s*:\s*)?noqa\b(?:\s*:\s*([A-Z]+\d*(?:[,\s]+[A-Z]+\d*)*))?",
+        re.IGNORECASE | re.ASCII,
+    )
+
+    def setUp(self):
+        self.tools = tomllib.loads((self.ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+            "tool"
+        ]
+
+    def test_import_rules_declare_exact_banned_targets(self):
+        lint = self.tools["ruff"]["lint"]
+        self.assertEqual(lint.get("extend-select", []), ["TID251", "TID253"])
+        self.assertEqual(
+            lint["flake8-tidy-imports"],
+            {
+                "banned-module-level-imports": ["mcp", "numpy", "sentence_transformers"],
+                "banned-api": {
+                    "mcp": {"msg": "The standalone index must not depend on MCP."},
+                    "nci_sip_mcp": {"msg": "The standalone index must not depend on the server."},
+                },
+            },
+        )
+
+    @staticmethod
+    def covers_import_rule(directive: re.Match[str]) -> bool:
+        # A specific directive for an unrelated rule does not hide an import finding.
+        if not directive[1]:
+            return True
+        return any(
+            code == "ALL" or "TID251".startswith(code) or "TID253".startswith(code)
+            for code in re.findall(r"[A-Z]+\d*", directive[1].upper())
+        )
+
+    def test_import_suppressions_are_limited_to_five_adapter_lines(self):
+        exceptions = [
+            (path.relative_to(self.ROOT).as_posix(), token.line.strip())
+            for path in sorted((self.ROOT / "src").rglob("*.py*"))
+            if path.suffix in {".py", ".pyi"}
+            for token in tokenize.tokenize(io.BytesIO(path.read_bytes()).readline)
+            if token.type == tokenize.COMMENT
+            and any(self.covers_import_rule(match) for match in self.NOQA.finditer(token.string))
+        ]
+        auth = "src/nci_sip_mcp/http_auth.py"
+        permissions = "src/nci_sip_mcp/server_permissions.py"
+        marker = "  # noqa: TID253"
+        self.assertEqual(
+            exceptions,
+            [
+                (
+                    auth,
+                    "from mcp.server.auth.middleware.auth_context import get_access_token" + marker,
+                ),
+                (auth, "from mcp.server.auth.provider import AccessToken, TokenVerifier" + marker),
+                (auth, "from mcp.server.auth.settings import AuthSettings" + marker),
+                (permissions, "from mcp.shared.exceptions import MCPError" + marker),
+                (permissions, "from mcp.types import CallToolResult, TextContent" + marker),
+            ],
+        )
+
+    def test_dead_code_checks_all_project_roots_at_the_existing_confidence(self):
+        vulture = self.tools["vulture"]
+        self.assertEqual(
+            vulture["paths"], ["src", "tests", "scripts", "acceptance", "test_support"]
+        )
+        self.assertEqual(vulture["min_confidence"], 60)
 
 
 class ComplexityGateTest(GateTestCase):
@@ -147,17 +220,23 @@ class ComplexityGateTest(GateTestCase):
         self.assertEqual(codes, (0, 1, 1))
         self.assertEqual(output.getvalue().count("tangled has complexity 8"), 2)
 
-    def test_without_arguments_the_source_the_scripts_and_the_tests_are_checked(self):
-        with chdir(Path(__file__).parent.parent):
-            checked = {str(path) for path in check_complexity.python_files([])}
+    def test_without_arguments_reports_complexity_in_every_project_root(self):
+        roots = ("src", "scripts", "tests", "acceptance", "test_support")
+        scratch = self.write("").parent
+        source = textwrap.dedent(self.BRANCHY.format(last="if value == 7: return 7"))
+        for root in roots:
+            path = scratch / root / "nested" / "module.py"
+            path.parent.mkdir(parents=True)
+            path.write_text(source, encoding="utf-8")
 
-        self.assertLessEqual(
-            {
-                "src/nci_sip_mcp/context.py",
-                "scripts/validation/check_complexity.py",
-                "tests/test_quality_gates.py",
-            },
-            checked,
+        output = io.StringIO()
+        with chdir(scratch), redirect_stdout(output):
+            code = check_complexity.main([])
+
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            output.getvalue().splitlines()[1:-1],
+            [f"{root}/nested/module.py:2: tangled has complexity 8" for root in roots],
         )
 
 

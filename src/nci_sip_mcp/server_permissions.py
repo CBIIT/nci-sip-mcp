@@ -5,8 +5,9 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from mcp.shared.exceptions import MCPError
-from mcp.types import CallToolResult, TextContent
+# Server construction loads this SDK adapter; the CLI import does not.
+from mcp.shared.exceptions import MCPError  # noqa: TID253
+from mcp.types import CallToolResult, TextContent  # noqa: TID253
 
 from .audit import compact, emit
 from .caching import private_cache_hint
