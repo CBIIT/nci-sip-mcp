@@ -564,9 +564,11 @@ class LockedReleaseCliTest(unittest.TestCase):
             timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        values = output.read_text(encoding="utf-8")
-        self.assertIn(f"released={released}", values)
-        self.assertIn(f"tag={tag}", values)
+        lines = output.read_text(encoding="utf-8").splitlines()
+        for key, value in (("released", released), ("tag", tag)):
+            self.assertEqual(
+                [line for line in lines if line.startswith(f"{key}=")], [f"{key}={value}"]
+            )
         self.assertEqual(git(root, "rev-parse", "HEAD", env=environment), before)
         self.assertEqual(root.joinpath("pyproject.toml").read_text(), config)
         if released == "true":

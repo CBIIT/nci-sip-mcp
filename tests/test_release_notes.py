@@ -269,7 +269,10 @@ class Scratch:
         prepared = self.notes_tool("prepare")
         if prepared.returncode:
             return Outcome(prepared, None)
-        released = self.run(
+        return Outcome(prepared, self.version())
+
+    def version(self):
+        return self.run(
             sys.executable,
             "-m",
             "semantic_release",
@@ -282,7 +285,6 @@ class Scratch:
             "--no-changelog",
             "--skip-build",
         )
-        return Outcome(prepared, released)
 
     def notes(self):
         text = self.output.read_text(encoding="utf-8")
@@ -581,15 +583,12 @@ class RepeatedPrepareTest(unittest.TestCase):
 
         second = project.notes_tool("prepare")
         self.assertEqual(second.returncode, 0, second.stderr)
-        outcome = project.release()
+        released = project.version()
 
-        self.assertEqual(outcome.codes, (0, 0), outcome.prepared.stderr)
+        self.assertEqual(released.returncode, 0, released.stderr)
         self.assertEqual(project.tags(), ["v0.1.0", "v0.2.0"])
-        self.assertTrue(
-            project.notes().startswith(
-                "## Release summary\n\n" + section("New note", changes="Edited.") + GENERATED
-            )
-        )
+        expected = "## Release summary\n\n" + section("New note", changes="Edited.") + GENERATED
+        self.assertEqual(project.notes()[: len(expected)], expected)
 
 
 class CliUsageTest(unittest.TestCase):
