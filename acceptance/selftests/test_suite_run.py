@@ -40,7 +40,9 @@ def suite(pytester, monkeypatch):
     stand_in(pytester)
     (tests / "conftest.py").write_text(SUITE_CONFTEST.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setenv("NCI_SIP_ACCEPTANCE_MODE", "fixture")
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_SERVER", f"{sys.executable} -m nci_sip_mcp.cli serve")
+    monkeypatch.setenv(
+        "NCI_SIP_ACCEPTANCE_SERVER", shlex.join([sys.executable, "-m", "nci_sip_mcp.cli", "serve"])
+    )
     return pytester
 
 
@@ -90,8 +92,40 @@ runpy.run_module("nci_sip_mcp.cli", run_name="__main__")
 
 
 def eager(suite, monkeypatch):
-    (suite.path / "eager.py").write_text(EAGER_SERVER, encoding="utf-8")
-    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_SERVER", f"{sys.executable} {suite.path / 'eager.py'}")
+    script = suite.path / "eager.py"
+    script.write_text(EAGER_SERVER, encoding="utf-8")
+    monkeypatch.setenv("NCI_SIP_ACCEPTANCE_SERVER", shlex.join([sys.executable, str(script)]))
+
+
+@pytest.mark.parametrize("starts_eagerly", [False, True], ids=["module", "script"])
+def test_suite_run_starts_the_server_through_a_spaced_interpreter(
+    pytester, monkeypatch, request, starts_eagerly
+):
+    interpreter = pytester.path / "python with spaces"
+    received = pytester.path / "server-argv.txt"
+    interpreter.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$@" > {shlex.quote(str(received))}\n'
+        f'exec {shlex.quote(sys.executable)} "$@"\n',
+        encoding="utf-8",
+    )
+    interpreter.chmod(0o700)
+
+    # Configure the server with the spaced path, but launch nested pytest with its own Python.
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "executable", str(interpreter))
+        suite = request.getfixturevalue("suite")
+        if starts_eagerly:
+            eager(suite, monkeypatch)
+    fixture(suite.path / "fixtures", "recorded/terminologies.json", {"status": 200, "body": []})
+
+    result = run(suite, PROBE.format(marker=""))
+
+    result.assert_outcomes(passed=1)
+    expected = (
+        [str(suite.path / "eager.py")] if starts_eagerly else ["-m", "nci_sip_mcp.cli", "serve"]
+    )
+    assert received.read_text(encoding="utf-8").splitlines() == expected
 
 
 def test_requests_without_a_fixture_while_the_server_starts_fail_every_test_using_it(
