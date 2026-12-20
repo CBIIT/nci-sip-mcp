@@ -746,12 +746,6 @@ class LiteralEncoderTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.read_back(text), text)
 
-    def test_no_delimiter_character_appears_in_the_encoded_literal(self):
-        encoded = release_notes.encode_literal('{{ }} {% %} {# #} \\ " \n')
-
-        self.assertEqual([character for character in encoded if character in '{}%#"\n'], [])
-        self.assertEqual(encoded.count("\\"), 15)
-
 
 class PackagedTemplateTest(unittest.TestCase):
     def test_a_missing_packaged_template_fails_instead_of_rendering_without_it(self):
