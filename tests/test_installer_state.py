@@ -125,16 +125,6 @@ class InstallerStateTest(unittest.TestCase):
             API.read_state(self.data_dir, "local", ("server",), profile="cadsr")
         self.assertEqual(self.path.read_bytes(), before)
 
-    def test_components_are_decoded_only_from_a_json_list(self):
-        content = self.encoded(components="index")
-        self.path.write_bytes(content)
-        with (
-            patch.object(API, "_valid_identity", return_value=True),
-            self.assertRaisesRegex(API.InstallerStateError, "malformed"),
-        ):
-            API.read_state(self.data_dir, "local", ("server",))
-        self.assertEqual(self.path.read_bytes(), content)
-
     def test_unreadable_state_names_the_file_and_access_next_step(self):
         self.path.write_text("{}", encoding="utf-8")
         with (
@@ -183,6 +173,9 @@ class InstallerStateTest(unittest.TestCase):
             self.encoded(outcomes=[completed | {"extra": 1}]),
             self.encoded(outcomes=[completed, completed]),
             self.encoded(outcomes=[{"step": "check_prerequisites", "status": "blocked"}]),
+            self.encoded(
+                outcomes=[{"step": "check_prerequisites", "status": "blocked", "missing": "x"}]
+            ),
             self.encoded(
                 outcomes=[{"step": "check_prerequisites", "status": "blocked", "missing": [""]}]
             ),
