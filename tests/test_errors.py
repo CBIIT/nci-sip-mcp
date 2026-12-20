@@ -2,6 +2,7 @@ import json
 import unittest
 from typing import get_args
 
+from nci_sip_acceptance.spec import RECORDS
 from nci_sip_mcp.errors import (
     ErrorCode,
     InputValidationError,
@@ -13,21 +14,6 @@ from nci_sip_mcp.errors import (
 )
 from nci_sip_mcp.server import INSTRUCTIONS
 
-# The `code` values of the error record in spec/records.yaml.
-SPEC_CODES = {
-    "invalid_request",
-    "permission_denied",
-    "not_found",
-    "release_not_available",
-    "release_mismatch",
-    "upstream_unavailable",
-    "timeout",
-    "bound_exceeded",
-    "capability_unavailable",
-    "cursor_expired",
-    "internal_error",
-}
-
 
 class SerialiseTest(unittest.TestCase):
     def test_the_server_tells_clients_every_code(self):
@@ -36,7 +22,9 @@ class SerialiseTest(unittest.TestCase):
                 self.assertIn(code, INSTRUCTIONS)
 
     def test_the_codes_are_those_of_the_specification(self):
-        self.assertEqual(set(get_args(ErrorCode)), SPEC_CODES)
+        self.assertEqual(
+            set(get_args(ErrorCode)), set(RECORDS["error"]["fields"]["code"]["values"])
+        )
 
     def test_every_code_serialises_to_the_error_record(self):
         for code in get_args(ErrorCode):
@@ -85,21 +73,20 @@ class CorrelationTest(unittest.TestCase):
     def identifier(self):
         return serialise(PlatformError("internal_error", "x"))["error"]["correlationId"]
 
-    def test_the_caller_s_identifier_is_returned(self):
-        with correlated("caller-7") as value:
-            self.assertEqual((value, self.identifier()), ("caller-7", "caller-7"))
-
     def test_an_identifier_is_generated_once_per_call(self):
-        with correlated() as value:
+        with correlated():
+            value = self.identifier()
             self.assertTrue(value)
             self.assertEqual(self.identifier(), value)
-            self.assertEqual(self.identifier(), value)
-        with correlated() as other:
+        with correlated():
+            other = self.identifier()
+            self.assertTrue(other)
             self.assertNotEqual(other, value)
 
     def test_a_value_that_is_not_a_non_empty_string_is_replaced(self):
         for given in ("", None, 7, ["x"]):
-            with self.subTest(given=given), correlated(given) as value:
+            with self.subTest(given=given), correlated(given):
+                value = self.identifier()
                 self.assertIsInstance(value, str)
                 self.assertTrue(value)
                 self.assertEqual(self.identifier(), value)

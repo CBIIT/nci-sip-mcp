@@ -212,11 +212,17 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(expired["error"]["details"], {"surface": "evs", "attempts": 1})
         self.assertEqual([path for path, _ in server.seen], ["/eligible"])
 
-    def test_backoff_that_cannot_fit_never_sleeps_or_retries(self):
-        """Given insufficient time for backoff, retry fails without doing more work."""
-        for seconds in (0.125, 0.25):
-            with self.subTest(seconds=seconds):
-                server = self.serve(Reply(503))
+    def test_retry_wait_that_cannot_fit_does_not_sleep_or_send(self):
+        """A backoff or Retry-After at or beyond the deadline cannot be shortened."""
+        for delay, seconds, reply in (
+            ("backoff", 0.125, Reply(503)),
+            ("backoff", 0.25, Reply(503)),
+            ("retry-after", 6, Reply(429, headers={"Retry-After": "7"})),
+            ("retry-after", 7, Reply(429, headers={"Retry-After": "7"})),
+        ):
+            with self.subTest(delay=delay, seconds=seconds):
+                self.clock.waits.clear()
+                server = self.serve(reply)
                 client = self.observed_client(server)
                 with deadline_scope(seconds), self.assertRaises(CallDeadlineError) as raised:
                     client.get_json("/x")
@@ -224,37 +230,21 @@ class DeadlineHttpTest(ServerTestCase):
                 self.assertEqual(len(server.seen), 1)
                 self.assertEqual(self.clock.waits, [])
 
-    def test_backoffs_that_fit_are_waited_and_return_the_retried_content(self):
-        """Given enough time, two backoffs advance the same clock before success."""
-        server = self.serve(Reply(503), Reply(503))
-        client = self.observed_client(server)
-        with deadline_scope(1):
-            result = client.get_json("/x")
-        self.assertEqual(result, {"ok": True})
-        self.assertEqual(self.clock.waits, [0.25, 0.5])
-        self.assertEqual(len(server.seen), 3)
-
-    def test_retry_after_that_cannot_fit_is_never_shortened(self):
-        """Given a named wait at or beyond remaining time, no early retry is sent."""
-        for seconds in (6, 7):
-            with self.subTest(seconds=seconds):
-                server = self.serve(Reply(429, headers={"Retry-After": "7"}))
+    def test_retry_waits_that_fit_return_content_after_full_delays(self):
+        """Given time for a backoff or Retry-After, each full wait precedes a retry."""
+        for delay, seconds, replies, waits, sends in (
+            ("backoff", 1, (Reply(503), Reply(503)), [0.25, 0.5], 3),
+            ("retry-after", 8, (Reply(429, headers={"Retry-After": "7"}),), [7.0], 2),
+        ):
+            with self.subTest(delay=delay):
+                self.clock.waits.clear()
+                server = self.serve(*replies)
                 client = self.observed_client(server)
-                with deadline_scope(seconds), self.assertRaises(CallDeadlineError) as raised:
-                    client.get_json("/x")
-                self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
-                self.assertEqual(len(server.seen), 1)
-                self.assertEqual(self.clock.waits, [])
-
-    def test_retry_after_that_fits_is_waited_in_full_before_success(self):
-        """Given a fitting Retry-After, the full named wait precedes usable content."""
-        server = self.serve(Reply(429, headers={"Retry-After": "7"}))
-        client = self.observed_client(server)
-        with deadline_scope(8):
-            result = client.get_json("/x")
-        self.assertEqual(result, {"ok": True})
-        self.assertEqual(self.clock.waits, [7.0])
-        self.assertEqual(len(server.seen), 2)
+                with deadline_scope(seconds):
+                    result = client.get_json("/x")
+                self.assertEqual(result, {"ok": True})
+                self.assertEqual(self.clock.waits, waits)
+                self.assertEqual(len(server.seen), sends)
 
     def test_expiry_reported_after_an_attempt_prevents_even_a_zero_delay_retry(self):
         """Given an attempt consumes the budget, retry starts no second request."""
@@ -423,36 +413,28 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertTrue(self.responses[0].response.closed)
         self.assertEqual(len(server.seen), 1)
 
-    def test_slow_success_body_expires_mid_progress_and_closes_without_retry(self):
-        """Given a dripping success body, expiry closes it instead of returning partial JSON."""
-        server = self.serve()
-        client = self.observed_client(server)
-        with (
-            self.progress_reads(1),
-            deadline_scope(2),
-            self.assertRaises(CallDeadlineError) as raised,
+    def test_success_body_cannot_finish_at_or_after_the_deadline(self):
+        """Expiry closes a successful response without retry, even after its final byte."""
+        for progress, seconds, reply, chunks in (
+            ("mid-body", 2, Reply(), [b"{", b'"']),
+            ("final-byte", 1, Reply(body=b"1"), [b"1"]),
         ):
-            client.get_json("/x")
-        self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
-        self.assertEqual(self.responses[0].chunks, [b"{", b'"'])
-        self.assertTrue(self.responses[0].response.closed)
-        self.assertEqual(len(server.seen), 1)
-        self.assertEqual(self.clock.waits, [])
-
-    def test_deadline_is_checked_after_the_last_body_chunk_before_returning_content(self):
-        """Given the final chunk consumes the budget, complete bytes do not become success."""
-        server = self.serve(Reply(body=b"1"))
-        client = self.observed_client(server)
-        with (
-            self.progress_reads(1),
-            deadline_scope(1),
-            self.assertRaises(CallDeadlineError) as raised,
-        ):
-            client.get_json("/x")
-        self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
-        self.assertEqual(self.responses[0].chunks, [b"1"])
-        self.assertTrue(self.responses[0].response.closed)
-        self.assertEqual(len(server.seen), 1)
+            with self.subTest(progress=progress):
+                self.clock.waits.clear()
+                self.responses.clear()
+                server = self.serve(reply)
+                client = self.observed_client(server)
+                with (
+                    self.progress_reads(1),
+                    deadline_scope(seconds),
+                    self.assertRaises(CallDeadlineError) as raised,
+                ):
+                    client.get_json("/x")
+                self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
+                self.assertEqual(self.responses[0].chunks, chunks)
+                self.assertTrue(self.responses[0].response.closed)
+                self.assertEqual(len(server.seen), 1)
+                self.assertEqual(self.clock.waits, [])
 
     def test_slow_http_error_body_expires_and_closes_without_retry_or_rejection(self):
         """Given an error body drips past expiry, deadline wins over status handling."""
@@ -487,33 +469,33 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertTrue(self.responses[0].response.closed)
         self.assertEqual(len(server.seen), 1)
 
-    def test_terminal_error_read_timeout_after_expiry_reports_deadline_not_rejection(self):
-        # Given a real terminal error response, a stalled body read cannot erase expiry.
-        server = self.serve(Reply(404, body=b'{"message":"missing"}'))
-        client = self.observed_client(server)
-        with (
-            self.progress_reads(2, timed_out=True),
-            deadline_scope(1),
-            self.assertRaises(CallDeadlineError) as raised,
+    def test_terminal_error_body_timeout_uses_the_elapsed_deadline(self):
+        """A terminal body timeout preserves rejection unless the call deadline expired."""
+        for scenario, step, seconds, error, details in (
+            ("expired", 2, 1, CallDeadlineError, {"surface": "evs", "attempts": 1}),
+            (
+                "in-budget",
+                0.125,
+                5,
+                UpstreamRejectedError,
+                {"surface": "evs", "status": 404, "attempts": 1},
+            ),
         ):
-            client.get_json("/x")
-        self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
-        self.assertTrue(self.responses[0].response.closed)
-        self.assertEqual(len(server.seen), 1)
-        self.assertEqual(self.clock.waits, [])
-
-    def test_terminal_error_read_timeout_before_expiry_keeps_status_rejection(self):
-        server = self.serve(Reply(404, body=b'{"message":"missing"}'))
-        client = self.observed_client(server)
-        with (
-            self.progress_reads(0.125, timed_out=True),
-            deadline_scope(5),
-            self.assertRaises(UpstreamRejectedError) as raised,
-        ):
-            client.get_json("/x")
-        self.assertEqual(raised.exception.details, {"surface": "evs", "status": 404, "attempts": 1})
-        self.assertTrue(self.responses[0].response.closed)
-        self.assertEqual(len(server.seen), 1)
+            with self.subTest(scenario=scenario):
+                self.clock.waits.clear()
+                self.responses.clear()
+                server = self.serve(Reply(404, body=b'{"message":"missing"}'))
+                client = self.observed_client(server)
+                with (
+                    self.progress_reads(step, timed_out=True),
+                    deadline_scope(seconds),
+                    self.assertRaises(error) as raised,
+                ):
+                    client.get_json("/x")
+                self.assertEqual(raised.exception.details, details)
+                self.assertTrue(self.responses[0].response.closed)
+                self.assertEqual(len(server.seen), 1)
+                self.assertEqual(self.clock.waits, [])
 
     def test_terminal_error_incomplete_read_preserves_deadline_or_status_by_elapsed_time(self):
         for expired in (False, True):
