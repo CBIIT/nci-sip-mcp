@@ -252,8 +252,6 @@ def registry_state(
 ) -> RegistryState:
     """Validate the export folder's local date-time at minute precision and preserve it."""
 
-    if not isinstance(source_distribution, str) or not source_distribution.strip():
-        raise RegistryMetadataError("The caDSR source distribution is missing or not text")
     return RegistryState(
         generated_at=_generation_date(generation_date),
         source_distribution=source_distribution,
