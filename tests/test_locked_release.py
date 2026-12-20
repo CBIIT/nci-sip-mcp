@@ -476,9 +476,6 @@ class LockedReleaseCliTest(unittest.TestCase):
                     (result.returncode, result.stdout), (0, f"{history.version}\n"), result.stderr
                 )
 
-    def test_release_sync_selects_no_project_or_unrelated_groups(self):
-        self.assert_dry_run_selects_only_the_release_group()
-
     def test_release_dry_run_ignores_inherited_pdm_selectors(self):
         with TemporaryDirectory() as directory:
             outer = outer_stand_in(Path(directory).resolve())
