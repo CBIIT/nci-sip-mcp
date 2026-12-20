@@ -754,11 +754,11 @@ ignored `tmp/` directories.
 
 | Gate | What it enforces |
 | --- | --- |
-| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback |
+| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. `ncit_index` cannot import the server or MCP (TID251); `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
 | basedpyright | Types, over `src`, `scripts` and `acceptance/src` |
-| Complexity | Every function below cyclomatic complexity 8, nested ones and the tests included (`scripts/validation/check_complexity.py`) |
+| Complexity | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support` (`scripts/validation/check_complexity.py`) |
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |
-| Dead code | No unused functions, classes or variables (vulture) |
+| Dead code | Vulture flags unused functions, classes and variables at confidence 60 or above in `src`, `scripts`, `tests`, `acceptance` and `test_support`, with explicit dynamic-use exceptions. |
 | gitleaks, zizmor | No secrets; safe GitHub Actions workflows |
 | actionlint, shellcheck | Workflow syntax, expressions and shell scripts; both binaries are pinned in the PDM lint group. Only the unsupported `$/` self-repository diagnostics are ignored in `.github/actionlint.yaml`; local target existence is tested separately. |
 | Upstream requirement packages | `docs/upstream/*.md` are the current render of `docs/upstream/catalogue.yaml` (`scripts/upstream_requirements.py --check`) |

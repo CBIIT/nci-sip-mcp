@@ -197,6 +197,7 @@ src = ["src", "tests", "scripts", "acceptance/src"]
 
 [tool.ruff.lint]
 external = ["V105", "V107"]
+extend-select = ["TID251", "TID253"]
 select = [
     "F", "E", "W",  # pyflakes and pycodestyle
     "BLE",          # a broad except that neither passes the exception on nor logs the traceback
@@ -225,6 +226,10 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+# The standalone index may not depend on the server or MCP. Optional packages
+# may be imported on demand in src; the SDK adapters exempt individual lines.
+"!src/ncit_index/**" = ["TID251"]
+"!src/**" = ["TID253"]
 # These public parameter spellings are mandated by spec/tools.yaml.
 "src/nci_sip_mcp/seam.py" = ["N803"]
 "src/nci_sip_mcp/content.py" = ["N803"]
@@ -241,6 +246,13 @@ ignore = [
 # The acceptance suite is written in pytest's style, which asserts with `assert`.
 "acceptance/{tests,selftests}/**/*.py" = ["S101"]
 
+[tool.ruff.lint.flake8-tidy-imports]
+banned-module-level-imports = ["mcp", "numpy", "sentence_transformers"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"mcp" = { msg = "The standalone index must not depend on MCP." }
+"nci_sip_mcp" = { msg = "The standalone index must not depend on the server." }
+
 # Dead code. The names listed are used in ways vulture cannot see: the MCP SDK
 # calls the decorated tools and resources, pytest its fixtures and hooks, http.server
 # the handler methods, socketserver `handle`, the SDK `verify_token`, HTMLParser its callbacks,
@@ -248,7 +260,7 @@ ignore = [
 # here are only ever serialized. Pydantic reads the wire-record annotations to build
 # schemas, and the MCP SDK reads the tool functions' resolved __annotations__.
 [tool.vulture]
-paths = ["src", "tests", "scripts", "acceptance"]
+paths = ["src", "tests", "scripts", "acceptance", "test_support"]
 min_confidence = 60
 ignore_decorators = ["@mcp.tool", "@tool", "@mcp.resource", "@resource", "@pytest.fixture"]
 ignore_names = [

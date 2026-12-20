@@ -469,12 +469,14 @@ class OperationsDocumentationTest(unittest.TestCase):
 
 
 class DocumentationTest(unittest.TestCase):
-    def test_camel_case_parameter_ignore_is_limited_to_spec_spelling_modules(self):
+    def test_ruff_lint_ignores_are_limited_to_the_declared_scopes(self):
         config = tomllib.loads((ROOT / "pyproject.toml").read_text())
         per_file = config["tool"]["ruff"]["lint"]["per-file-ignores"]
         self.assertEqual(
             per_file,
             {
+                "!src/ncit_index/**": ["TID251"],
+                "!src/**": ["TID253"],
                 "src/nci_sip_mcp/seam.py": ["N803"],
                 "src/nci_sip_mcp/content.py": ["N803"],
                 "src/nci_sip_mcp/cadsr_matching.py": ["N803"],
@@ -489,7 +491,17 @@ class DocumentationTest(unittest.TestCase):
             },
         )
         lint = config["tool"]["ruff"]["lint"]
-        self.assertEqual(set(lint), {"select", "ignore", "per-file-ignores", "external"})
+        self.assertEqual(
+            set(lint),
+            {
+                "select",
+                "extend-select",
+                "ignore",
+                "per-file-ignores",
+                "external",
+                "flake8-tidy-imports",
+            },
+        )
         self.assertEqual(lint["ignore"], ["PLR0913", "PLR0917", "TC001", "TC002", "TC003"])
         self.assertEqual(lint["external"], ["V105", "V107"])
 
