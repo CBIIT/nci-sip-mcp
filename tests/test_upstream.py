@@ -23,19 +23,23 @@ class ParseUpstreamJsonTest(unittest.TestCase):
         self.assertEqual(raised.exception.code, "upstream_unavailable")
         return raised.exception.message
 
-    def test_content_is_returned_parsed(self):
+    def test_json_content_preserves_values_and_empty_results(self):
         for value in ({"version": "1"}, [], [{"code": "C1"}], "text", None):
             with self.subTest(value=value):
                 self.assertEqual(parse_upstream_json(body(value), "EVS /x"), value)
 
-    def test_an_empty_result_is_content_not_a_failure(self):
-        self.assertEqual(parse_upstream_json(b"[]", "EVS /x"), [])
         self.assertEqual(parse_upstream_json(b'{"concepts": []}', "EVS /x"), {"concepts": []})
 
-    def test_html_where_json_was_asked_for(self):
+    def test_html_failure_names_classification_source_and_next_step(self):
         for page in (b"<html></html>", b"  \n<!DOCTYPE html><title>x</title>"):
             with self.subTest(page=page):
                 self.assertIn("an HTML page", self.failure(page))
+
+        message = self.failure(b"<html>")
+        self.assertEqual(self.details(b"<html>"), {"surface": "evs"})
+
+        self.assertIn("EVS /api/v1/version", message)
+        self.assertIn("Retry later", message)
 
     def test_text_that_is_not_json(self):
         for payload in (b"", b"not json", b"\xff\xfe\x00"):
@@ -59,25 +63,15 @@ class ParseUpstreamJsonTest(unittest.TestCase):
 
                 self.assertEqual(parse_upstream_json(body(payload), "x"), payload)
 
-    def test_an_issue_list_is_an_error_only_in_an_operation_outcome(self):
-        for payload in (
-            {"issue": [{"severity": "error"}]},
-            {"resourceType": "Bundle", "issue": [{"severity": "error"}]},
-            {**OUTCOME, "issue": [{"severity": "information"}]},
-        ):
-            with self.subTest(payload=payload):
-                self.assertEqual(parse_upstream_json(body(payload), "x"), payload)
-
-    def test_a_fhir_operation_outcome_with_an_error_or_fatal_issue(self):
+    def test_fhir_error_or_fatal_issue_is_not_hidden_by_valid_or_malformed_siblings(self):
         for severity in ("error", "fatal"):
-            with self.subTest(severity=severity):
+            with self.subTest(sibling="information", severity=severity):
                 issues = [{"severity": "information"}, {"severity": severity}]
                 outcome = {**OUTCOME, "issue": issues}
                 self.assertIn("OperationOutcome", self.failure(body(outcome)))
 
-    def test_malformed_sibling_severity_does_not_hide_a_fhir_error(self):
         for malformed in ([], {}, ["error"], {"severity": "fatal"}):
-            with self.subTest(severity=malformed):
+            with self.subTest(malformed=malformed):
                 malformed_issue = {"severity": malformed}
                 for severity in ("error", "fatal"):
                     outcome = {**OUTCOME, "issue": [malformed_issue, {"severity": severity}]}
@@ -85,15 +79,16 @@ class ParseUpstreamJsonTest(unittest.TestCase):
                 without_error = {**OUTCOME, "issue": [malformed_issue]}
                 self.assertEqual(parse_upstream_json(body(without_error), "EVS /x"), without_error)
 
-    def test_a_fhir_operation_outcome_without_an_error_is_content(self):
+    def test_non_outcome_issue_lists_and_outcomes_without_errors_are_content(self):
         for issues in ([{"severity": "warning"}], [], "oops", [7]):
             with self.subTest(issues=issues):
                 outcome = {**OUTCOME, "issue": issues}
                 self.assertEqual(parse_upstream_json(body(outcome), "x"), outcome)
 
-    def test_the_message_names_the_source_and_the_next_step(self):
-        message = self.failure(b"<html>")
-        self.assertEqual(self.details(b"<html>"), {"surface": "evs"})
-
-        self.assertIn("EVS /api/v1/version", message)
-        self.assertIn("Retry later", message)
+        for payload in (
+            {"issue": [{"severity": "error"}]},
+            {"resourceType": "Bundle", "issue": [{"severity": "error"}]},
+            {**OUTCOME, "issue": [{"severity": "information"}]},
+        ):
+            with self.subTest(payload=payload):
+                self.assertEqual(parse_upstream_json(body(payload), "x"), payload)
