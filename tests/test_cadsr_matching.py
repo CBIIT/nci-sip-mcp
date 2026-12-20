@@ -105,12 +105,6 @@ class MatchingTest(ServerTestCase):
         self.assertEqual([match["entity"] for match in result["matches"]], ["Q", "Q"])
         self.assertEqual([json.loads(body) for body in server.bodies], [{"entity": "Q"}])
 
-    def test_rejected_model_controls_cite_the_upstream_requirement(self):
-        server = self.serve()
-        result = self.call(server, entities=[{"name": "Q"}], modelVariant="model")
-        self.assertIn("requirements package C-6", result["error"]["message"])
-        self.assertEqual(server.seen, [])
-
     def test_same_name_with_different_descriptions_uses_distinct_matching_requests(self):
         entities = [
             {"name": "Q", "userTip": "first", "permissibleValues": ["A"]},
@@ -397,11 +391,17 @@ class MatchingBoundariesTest(ServerTestCase):
             ({"entities": [{"name": 5}]}, "entities.name"),
             ({"matchLimit": 0}, "matchLimit"),
             ({"modelVariant": ""}, "modelVariant"),
-            ({"modelVariant": "model"}, "modelVariant"),
             ({"similarityThreshold": 0}, "similarityThreshold"),
             ({"similarityThreshold": 0.5}, "similarityThreshold"),
         ]
         self.assert_invalid("match_data_elements", {"entities": [{"name": "Q"}]}, cases)
+        with self.subTest(overrides={"modelVariant": "model"}):
+            server = self.serve()
+            result = self.call(server, entities=[{"name": "Q"}], modelVariant="model")
+            self.assertEqual(result["error"]["code"], "invalid_request")
+            self.assertEqual(result["error"]["details"]["parameter"], "modelVariant")
+            self.assertIn("requirements package C-6", result["error"]["message"])
+            self.assertEqual(server.seen, [])
 
     def test_invalid_descriptions_are_rejected_before_pinned_registry_discovery(self):
         cases = [
@@ -476,15 +476,7 @@ class MatchingBoundariesTest(ServerTestCase):
         self.assertIn("matches", result)
         self.assertEqual([match["entity"] for match in result["matches"]], names)
         self.assertEqual([h["matchlimit"] for _, h in server.seen], ["10"] * 10)
-
-    def test_explicit_empty_permissible_values_are_preserved_in_request(self):
-        server = self.serve(reply(cde_response(matches=[cde_row()])))
-        result = self.call(server, entities=[{"name": "Q", "permissibleValues": []}])
-        self.assertIn("matches", result)
-        self.assertEqual(
-            json.loads(server.bodies[0]),
-            {"entity": "Q", "pvvmData": []},
-        )
+        self.assertEqual(json.loads(server.bodies[0]), {"entity": "Q0", "pvvmData": []})
 
     def test_ten_values_keep_request_occurrences_and_platform_response_order(self):
         names = ["Z", "A", "Z", "B", "C", "D", "E", "F", "G", "H"]

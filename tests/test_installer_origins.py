@@ -97,15 +97,8 @@ class InstallerOriginsTest(unittest.TestCase):
                     self.commands.clear()
                     self.assert_completed(self.invoke("run"))
                     self.assertEqual(self.commands[2][-1], f"nci-sip-mcp @ git+{NEW}@{COMMIT}")
+                    self.assert_completed(self.invoke("status"))
                 shutil.rmtree(self.data, ignore_errors=True)
-
-    def test_status_reverifies_both_canonical_installed_origins(self):
-        self.installed_origin = OLD
-        self.assert_completed(self.invoke("run"))
-        for origin in (OLD, NEW):
-            with self.subTest(origin=origin):
-                write_distribution(self.installed, direct_url(origin))
-                self.assert_completed(self.invoke("status"))
 
     def test_cli_blocks_untrusted_bootstrap_origins(self):
         self.data.mkdir()

@@ -187,6 +187,10 @@ class CaDSRContentTest(CaDSRFixture):
                 server = self.serve()
                 result = self.call(server, tool, **args)
                 self.assertEqual(result["error"]["code"], "capability_unavailable")
+                if tool == "get_data_element":
+                    self.assertEqual(
+                        result["error"]["details"]["capability"], "longName lookup (OP-C02)"
+                    )
                 self.assertEqual(server.seen, [])
 
     def test_informational_absence_and_no_question_candidates_are_not_found(self):
@@ -223,19 +227,21 @@ class CaDSRContentTest(CaDSRFixture):
         for extra, section in (
             ({"AlternateNames": None}, "alternateNames"),
             ({"ValueDomain": None}, "valueDomain"),
+            ({"ValueDomain": []}, "valueDomain"),
             ({"ClassificationSchemes": [1]}, "classificationSchemes"),
             (
                 {"ValueDomain": {"PermissibleValues": [{"ValueMeaning": {"Concepts": [{}]}}]}},
                 "permissibleValues",
             ),
         ):
-            with self.subTest(section=section):
+            with self.subTest(extra=extra, section=section):
                 result = self.call(
                     self.serve(reply({"DataElement": element(**extra)})),
                     publicId="123",
                     include=[section],
                 )
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertEqual(result["error"]["details"]["surface"], "cadsr")
 
     def test_context_paging_keeps_names_and_never_adds_definitions(self):
         server = self.serve(
@@ -413,16 +419,6 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertEqual(result["error"]["details"]["surface"], "cadsr")
 
-    def test_nonobject_domain_fails_with_cadsr_surface(self):
-        result = self.call(
-            self.serve(reply({"DataElement": element(ValueDomain=[])})),
-            publicId="123",
-            include=["valueDomain"],
-        )
-        self.assertIn("error", result)
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
-        self.assertEqual(result["error"]["details"]["surface"], "cadsr")
-
     def test_content_provenance_records_source_uri_and_modified_date(self):
         cases = (
             (
@@ -454,16 +450,6 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
                     )
                 if key is not None:
                     self.assertNotIn("provenance", result)
-
-    def test_capability_details_name_the_unserved_operation(self):
-        for tool, args, expected in (
-            ("get_data_element", {"longName": "Name"}, "longName lookup (OP-C02)"),
-        ):
-            with self.subTest(tool=tool):
-                server = self.serve()
-                result = self.call(server, tool, **args)
-                self.assertEqual(result["error"]["code"], "capability_unavailable")
-                self.assertEqual(result["error"]["details"]["capability"], expected)
 
     def test_context_page_limit_is_one_thousand_and_cursor_binds_limit(self):
         server = self.serve(reply({"contextNames": [str(i) for i in range(1001)]}))

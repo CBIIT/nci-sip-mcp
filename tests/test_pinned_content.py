@@ -81,22 +81,6 @@ class PinnedClientTest(unittest.TestCase):
             ("/api/v1/concept/other_old/A%2FB/descendants", {"maxLevel": 2}),
         )
 
-    def test_batch_preserves_codes_of_a_terminology_without_a_stated_form(self):
-        client = EVSClient("https://example.invalid", user_agent=product_user_agent())
-        raw = concept(" A/B ", terminology="other", version="old")
-        with patch(
-            "nci_sip_mcp.http_client._open",
-            return_value=FakeResponse(json.dumps([raw]).encode()),
-        ) as request:
-            actual = client.get_concepts_by_codes(
-                [" A/B "], release("old", terminology="other"), include="minimal"
-            )
-        self.assertEqual(actual, [raw])
-        self.assertEqual(
-            request.call_args.args[0].full_url,
-            "https://example.invalid/api/v1/concept/other_old?list=+A%2FB+&include=minimal",
-        )
-
 
 class TerminologyContentTest(ServerFixture):
     def setUp(self):

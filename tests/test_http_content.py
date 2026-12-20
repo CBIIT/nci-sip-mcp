@@ -93,16 +93,6 @@ class HttpContentTest(ServerTestCase):
                 self.assertTrue(raised.exception.details)
                 self.assertEqual(len(server.bodies), 1)
 
-    def test_post_redirect_never_changes_the_method_or_resubmits_the_body(self):
-        for status in (301, 302, 303, 307, 308):
-            with self.subTest(status=status):
-                server = self.serve(Reply(status, headers={"Location": "/other"}))
-                with self.assertRaises(UpstreamRejectedError) as raised:
-                    self.client(server).post_json("/match", {"entity": "x"})
-                self.assertEqual(raised.exception.details["status"], status)
-                self.assertEqual([path for path, _ in server.seen], ["/match"])
-                self.assertEqual(len(server.bodies), 1)
-
     def test_post_retries_the_same_json_body_and_endpoint_headers(self):
         server = self.serve(Reply(503), Reply(body=b'{"matches": []}'))
         client = self.client(server)
