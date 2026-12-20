@@ -233,7 +233,7 @@ class UpsertTest(IndexTestCase):
             self.assertNotIn("C9999", [hit.concept.code for hit in hits])
             self.assertEqual({hit.concept.release_version for hit in hits}, {"26.06e"})
 
-    def test_failed_write_rolls_back_every_table_and_keeps_the_previous_release(self):
+    def test_initial_manifest_insert_failure_keeps_the_previous_release(self):
         index = self.build()
         before = index.get_active_manifest()
         with index._connect() as conn:
@@ -254,6 +254,52 @@ class UpsertTest(IndexTestCase):
         self.assertEqual(index.get_active_manifest(), before)
         self.assertEqual(self.counts(index), (2, 6, 1))
         self.assertEqual(index.get_concept_snapshot("C40704")[1].release_version, "26.06e")
+
+    def test_late_vector_insert_failure_rolls_back_the_candidate_batch(self):
+        index = self.build()
+        active_readback = index.get_concept_snapshot("C40704")
+        self.assertIsNotNone(active_readback[1])
+        with index._connect() as conn:
+            conn.execute(
+                """
+                CREATE TRIGGER fail_second_vector BEFORE INSERT ON concept_vectors
+                WHEN NEW.code = 'C9002' AND EXISTS (
+                    SELECT 1 FROM concept_vectors WHERE build_id = NEW.build_id AND code = 'C9001'
+                )
+                BEGIN SELECT RAISE(ABORT, 'second candidate vector refused'); END
+                """
+            )
+
+        codes = ("C9001", "C9002")
+        rows = [concept(code, f"Candidate {code}", version="26.07d") for code in codes]
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "^second candidate vector refused$"):
+            index.upsert_concepts(normalized(rows), None, self.provider)
+
+        self.assertEqual(index.get_active_manifest(), active_readback[0])
+        self.assertEqual(index.get_concept_snapshot("C40704"), active_readback)
+        with index._connect() as conn:
+            remaining = {
+                table: conn.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE code IN (?, ?)",  # noqa: S608
+                    codes,
+                ).fetchone()[0]
+                for table in ("concepts", "fields", "concept_vectors")
+            }
+            # Inspect the FTS catalog directly: neither a building manifest nor its FTS table
+            # has to survive the failure, but an orphaned FTS table cannot hide candidate rows.
+            fts_names = conn.execute(
+                "SELECT name FROM pragma_table_list "
+                "WHERE schema = 'main' AND type = 'virtual' AND name GLOB 'fts_*'"
+            )
+            remaining["fts"] = sum(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM {fts_table(name.removeprefix('fts_'))} "  # noqa: S608
+                    "WHERE code IN (?, ?)",
+                    codes,
+                ).fetchone()[0]
+                for (name,) in fts_names
+            )
+        self.assertEqual(remaining, {"concepts": 0, "fields": 0, "concept_vectors": 0, "fts": 0})
 
     def test_a_different_embedding_space_cannot_join_the_active_release(self):
         width = self.provider.dimensions
@@ -677,13 +723,20 @@ class SearchTest(IndexTestCase):
                 hits = index.search(query, self.provider, mode="bm25")
                 self.assertEqual(hits[0].concept.code, "C26883")
 
-    def test_fts_syntax_in_a_query_is_inert(self):
+    def test_bm25_accepts_syntax_shaped_queries(self):
         index = self.build()
 
         for query in ('tumor" OR (', "NEAR(a b)", "C3262*", "non-small", "tumor AND NOT growth"):
             with self.subTest(query):
                 index.search(query, self.provider, mode="bm25")
         self.assertEqual(index.search("!!!", self.provider, mode="bm25"), [])
+
+    def test_bm25_trailing_star_matches_the_word_but_not_its_prefix_expansion(self):
+        index = self.build([concept("C1", "alpha marker"), concept("C2", "alphabet marker")])
+
+        hits = index.search("alpha*", self.provider, mode="bm25")
+
+        self.assertEqual([hit.concept.code for hit in hits], ["C1"])
 
     def test_vector_search_finds_preferred_names_across_the_index(self):
         concepts = synthetic_concepts(200)
