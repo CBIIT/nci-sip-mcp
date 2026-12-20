@@ -108,15 +108,24 @@ class EvaluationTest(unittest.TestCase):
 
 
 class MetricBoundaryTest(IndexTestCase):
-    def test_rank_five_counts_in_hit_at_five(self):
-        index = self.build([concept(f"C{i}", "Same") for i in range(1, 7)])
-        results = evaluate_retrieval(index, self.provider, [GoldQuery("Same", ("C5",))])
-        self.assertEqual([result.mode for result in results], ["bm25", "vector", "hybrid"])
-        for result in results:
-            with self.subTest(mode=result.mode):
-                self.assertEqual(result.per_query[0].first_expected_rank, 5)
-                self.assertEqual(result.hit_at_5, 1.0)
-                self.assertEqual(result.mean_reciprocal_rank, 0.2)
+    def test_limit_five_keeps_rank_five_and_excludes_rank_six(self):
+        concepts = [concept(f"C{i}", "Same") for i in range(1, 7)]
+        index = self.build(concepts)
+        candidate = index.build(normalized(concepts), None, self.provider)
+        for target, build_id in (("active", None), ("candidate", candidate.build_id)):
+            with self.subTest(target=target):
+                results = evaluate_retrieval(
+                    index, self.provider, [GoldQuery("Same", ("C5",))], limit=5, build_id=build_id
+                )
+                self.assertEqual([result.mode for result in results], ["bm25", "vector", "hybrid"])
+                for result in results:
+                    with self.subTest(mode=result.mode):
+                        query = result.per_query[0]
+                        self.assertEqual(query.ranked_codes, ("C1", "C2", "C3", "C4", "C5"))
+                        self.assertEqual(query.first_expected_rank, 5)
+                        self.assertEqual(result.hit_at_1, 0.0)
+                        self.assertEqual(result.hit_at_5, 1.0)
+                        self.assertEqual(result.mean_reciprocal_rank, 0.2)
 
 
 if __name__ == "__main__":
