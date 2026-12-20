@@ -73,9 +73,10 @@ records the controls retained and the duplicated steps removed.
    body; test before and after.
 3. **Verify.** Run focused tests and hooks locally, plus the scoped stability rounds where they
    apply. Run targeted macOS proof when the changed behaviour is platform-sensitive. Required PR
-   CI is the Verify of record, including coverage and the prepared fixture ratchet. Do not repeat
-   full local Verify per PR; keep the [periodic full review](#periodic-full-review) and run extra
-   full suites only for a distinct verification context or specific regression.
+   CI is the Verify of record, including coverage and the prepared fixture ratchet. Server-result
+   changes require the whole acceptance harness and fixture ratchet in CI. Do not repeat full
+   local Verify per PR; keep the [periodic full review](#periodic-full-review) and run extra full
+   suites only for a distinct verification context or specific regression.
 4. **Review locally.** On that same head, review code, silent failures, tests, types, and comments/docs
    once. In the type review, check the diff against the Typing conventions in CONTRIBUTING.md.
    Check reds against the [outside-in rules](../AGENTS.md#outside-in-test-design-and-review).
@@ -87,10 +88,11 @@ records the controls retained and the duplicated steps removed.
    Post the candidate HANDOFF on the draft so CI and Advisor review can run together.
    Watch exact-head CI with `gh run watch --exit-status`. The failure rules apply from draft.
 
-   Implementers run all required controls. The Advisor performs one substantive review on the
-   pushed draft head and reviews substantive later deltas. Independent replay is optional,
-   except that the Advisor replays every control for security and critical-feature changes.
-   Mark ready after the Advisor records PASS. Do not request Copilot review in draft.
+   Implementers run all required controls. The Advisor reviews the diff and raw evidence once on
+   the pushed draft head, then reviews substantive later deltas. Independent replay is optional,
+   except that the Advisor replays every control for security and critical-feature changes. Mark
+   ready after the Advisor's recorded PASS applies to the current draft head. Do not request
+   Copilot review in draft.
 
    **Updates.** Add commits; never force-push. Address Advisor findings in draft. Once ready,
    push only for verified Copilot findings, required-check failures or refresh. Review the delta
@@ -114,7 +116,8 @@ records the controls retained and the duplicated steps removed.
    **Mutation advisory.** Route confirmed survivors. Keep `INCOMPLETE` visible and never call it
    clean. Open one follow-up for a systemic tool failure. See the [tool and evidence contract](../CONTRIBUTING.md#mutation-advisory).
 
-   **Legacy allowlist.** Never weaken security or critical-feature testing via the allowlist.
+   **Legacy allowlist.** Kill confirmed security or critical-feature survivors in the PR or in a
+   tracked follow-up PR; never weaken that testing via the allowlist.
    Until [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist, record
    other additions' exact keys and reasons on the issue after Coordinator–Advisor consensus; the
    owner decides disagreements.
@@ -125,8 +128,9 @@ records the controls retained and the duplicated steps removed.
    invalidates clearance; revalidate before merging.
 
    The landing hold blocks **merges only**. Local work, pushes, PR updates and HANDOFFs may continue.
-   Merge in queue order after the Coordinator confirms the preceding landing is green, including
-   its Release outcome. If a release was expected, wait for it and refresh the install after the tag.
+   The Coordinator watches the landing and signals any failure immediately. Merge in queue order
+   after the Coordinator confirms the preceding landing is green, including its Release outcome.
+   If a release was expected, wait for it and refresh the install after the tag.
 
    Preserve the first unforced, unexplained required-check failure or known flake recurrence,
    stop the affected work, notify the Coordinator and do not rerun. A failure isolated to a draft
