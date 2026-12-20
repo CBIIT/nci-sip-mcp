@@ -312,10 +312,10 @@ class AuditAdapterTest(ServerFixture):
                 },
             },
         )
-        self.assertEqual(
-            record["resultSize"],
-            len(json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode("utf-8")),
-        )
+        text = result.content[0].text
+        self.assertEqual(json.loads(text), content)
+        self.assertEqual(text, compact_text(content))
+        self.assertEqual(record["resultSize"], len(text.encode("utf-8")))
         self.assertEqual(
             (record["status"], record["responseCode"], record["outboundRequests"]), ("ok", "ok", 0)
         )
@@ -413,19 +413,6 @@ class AuditAdapterTest(ServerFixture):
         self.assertEqual(success["correlationId"], result["provenance"]["correlationId"])
         self.assertIsNone(current_correlation_id())
         self.assertNotIn("bug canary", stream.getvalue())
-
-    def test_result_size_is_the_size_of_the_text_sent_to_the_client(self):
-        self.evs.concepts["C3262"] = dict(self.evs.concepts["C3262"], name="Café")
-        with captured() as stream:
-            result = self.session(
-                lambda client: client.call_tool("get_concept", pinned(code="C3262"))
-            )
-
-        (record,) = records(stream)
-        text = result.content[0].text
-        self.assertEqual(json.loads(text), result.structured_content)
-        self.assertEqual(text, compact_text(result.structured_content))
-        self.assertEqual(record["resultSize"], len(text.encode("utf-8")))
 
     def test_truncation_is_copied_with_per_kind_counts(self):
         with captured() as stream:

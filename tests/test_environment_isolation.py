@@ -11,7 +11,7 @@ GIT = shutil.which("git")
 # Reaches Settings.from_env() without setting anything itself.
 AFFECTED = (
     "tests/test_release_selection.py::ReleaseSelectionTest::"
-    "test_real_stateless_http_resolves_each_call"
+    "test_alternating_stateful_http_sessions_each_keep_their_own_pin"
 )
 
 
