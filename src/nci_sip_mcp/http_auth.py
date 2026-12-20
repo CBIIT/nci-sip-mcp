@@ -7,9 +7,10 @@ from importlib import import_module
 from time import time
 from typing import TYPE_CHECKING
 
-from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken, TokenVerifier
-from mcp.server.auth.settings import AuthSettings
+# The HTTP transport loads this SDK adapter only when authentication is configured.
+from mcp.server.auth.middleware.auth_context import get_access_token  # noqa: TID253
+from mcp.server.auth.provider import AccessToken, TokenVerifier  # noqa: TID253
+from mcp.server.auth.settings import AuthSettings  # noqa: TID253
 
 from .permissions import Authority, AuthorityResolver, Principal
 
