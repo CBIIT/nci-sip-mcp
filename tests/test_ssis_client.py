@@ -116,6 +116,25 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
         self.assertEqual(server.seen[0][1]["content-type"], "application/x-www-form-urlencoded")
         self.assertEqual(server.seen[0][1]["accept"], "application/sparql-results+json")
 
+        original = fixture["response"]["body"]["results"]["bindings"]
+        with self.subTest(case="both supplied graph versions"):
+            rows = copy.deepcopy(original)
+            rows[0]["version"]["value"] = "26.08e"
+            rows[1]["version"] = {"type": "literal", "value": "actual-registry-version"}
+            result = self.ssis(self.serve(sparql_reply(rows))).get_graph_identities()
+            self.assertEqual(
+                [row["version"] for row in result], ["26.08e", "actual-registry-version"]
+            )
+
+        with self.subTest(case="version spacing and date case"):
+            rows = copy.deepcopy(original)
+            rows[0]["version"]["value"] = " 26.09D "
+            rows[0]["date"]["value"] = "sEPTEMBER 28, 2026"
+            rows[0]["date"]["type"] = "typed-literal"
+            result = self.ssis(self.serve(sparql_reply(rows))).get_graph_identities()
+            self.assertEqual(result[0]["version"], " 26.09D ")
+            self.assertEqual(result[0]["date"], "sEPTEMBER 28, 2026")
+
     def test_content_queries_preserve_crafted_public_id_projection_rows(self):
         for name, method, argument, options in (
             ("data-elements-labels-c17357", "find_data_elements", "C17357", {}),
@@ -235,14 +254,26 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
         original = recording("ssis-sparql/graph-identities.json")["response"]["body"]["results"][
             "bindings"
         ]
-        for key, value in (
-            ("graph", "https://wrong.example/graph"),
-            ("date", "not a date"),
-            ("version", ""),
-        ):
-            with self.subTest(key=key):
+        cases = (
+            (
+                {"key": "graph"},
+                "graph",
+                original[0]["graph"] | {"value": "https://wrong.example/graph"},
+            ),
+            ({"key": "date"}, "date", original[0]["date"] | {"value": "not a date"}),
+            ({"key": "version"}, "version", original[0]["version"] | {"value": ""}),
+            ({"missing_key": "graph"}, "graph", None),
+            ({"missing_key": "date"}, "date", None),
+            ({"version_term": "whitespace"}, "version", {"type": "literal", "value": " \t "}),
+            ({"version_term": "blank node"}, "version", {"type": "bnode", "value": "26.09d"}),
+        )
+        for label, key, term in cases:
+            with self.subTest(**label):
                 rows = copy.deepcopy(original)
-                rows[0][key]["value"] = value
+                if term is None:
+                    del rows[0][key]
+                else:
+                    rows[0][key] = term
                 with self.assertRaises(PlatformError) as raised:
                     self.ssis(self.serve(sparql_reply(rows))).get_graph_identities()
                 self.assertEqual(raised.exception.code, "upstream_unavailable")
@@ -256,17 +287,6 @@ VALUES ?role { cadsr:main_concept cadsr:minor_concept }
                 with self.assertRaises(PlatformError) as raised:
                     self.ssis(self.serve(sparql_reply(rows))).get_graph_identities()
                 self.assertEqual(raised.exception.code, "upstream_unavailable")
-
-    def test_both_versions_are_preserved_even_when_different_from_evs(self):
-        rows = copy.deepcopy(
-            recording("ssis-sparql/graph-identities.json")["response"]["body"]["results"][
-                "bindings"
-            ]
-        )
-        rows[0]["version"]["value"] = "26.08e"
-        rows[1]["version"] = {"type": "literal", "value": "actual-registry-version"}
-        result = self.ssis(self.serve(sparql_reply(rows))).get_graph_identities()
-        self.assertEqual([row["version"] for row in result], ["26.08e", "actual-registry-version"])
 
     def test_html_403_reaches_the_common_error_path_with_one_request(self):
         server = self.serve(Reply(403, body=b"<html>Request blocked</html>"))
@@ -397,44 +417,6 @@ class SSISContractsTest(ServerTestCase):
 
     def ssis(self, server):
         return SSISClient(Settings(ssis_sparql_url=server.url), user_agent=product_user_agent())
-
-    def test_identity_requires_each_graph_and_date_field(self):
-        original = recording("ssis-sparql/graph-identities.json")["response"]["body"]["results"][
-            "bindings"
-        ]
-        for key in ("graph", "date"):
-            with self.subTest(key=key):
-                rows = copy.deepcopy(original)
-                del rows[0][key]
-                with self.assertRaises(PlatformError) as raised:
-                    self.ssis(self.serve(sparql_reply(rows))).get_graph_identities()
-                self.assertEqual(raised.exception.code, "upstream_unavailable")
-
-    def test_identity_preserves_version_spacing_and_date_case(self):
-        rows = recording("ssis-sparql/graph-identities.json")["response"]["body"]["results"][
-            "bindings"
-        ]
-        rows[0]["version"]["value"] = " 26.09D "
-        rows[0]["date"]["value"] = "sEPTEMBER 28, 2026"
-        rows[0]["date"]["type"] = "typed-literal"
-        result = self.ssis(self.serve(sparql_reply(rows))).get_graph_identities()
-        self.assertEqual(result[0]["version"], " 26.09D ")
-        self.assertEqual(result[0]["date"], "sEPTEMBER 28, 2026")
-
-    def test_blank_version_and_blank_node_are_malformed(self):
-        original = recording("ssis-sparql/graph-identities.json")["response"]["body"]["results"][
-            "bindings"
-        ]
-        for key, term in (
-            ("version", {"type": "literal", "value": " \t "}),
-            ("version", {"type": "bnode", "value": "26.09d"}),
-        ):
-            with self.subTest(term=term):
-                rows = copy.deepcopy(original)
-                rows[0][key] = term
-                with self.assertRaises(PlatformError) as raised:
-                    self.ssis(self.serve(sparql_reply(rows))).get_graph_identities()
-                self.assertEqual(raised.exception.code, "upstream_unavailable")
 
     def test_value_operations_accept_sentinel_and_clamp_query_bounds(self):
         for method, argument in (("find_permissible_values", "C17357"),):
