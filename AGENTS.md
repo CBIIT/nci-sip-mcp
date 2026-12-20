@@ -109,8 +109,10 @@ delete an obsolete operational script and its tests only after checking those co
 - Hooks are never skipped (`--no-verify`, `SKIP=`); fix a failing hook. Python tools run from
   the PDM environment pinned by `pdm.lock`. [The gates](CONTRIBUTING.md#the-gates) lists every
   check, including generated upstream packages and the exported installer requirements.
-- Run one heavy local execution at a time per machine, shared across sessions. Never edit
-  the executing checkout during a run. Preserve failed-run evidence separately before retrying.
+- Required PR CI is the Verify of record. Run focused tests and hooks locally; run targeted macOS
+  proof for platform-sensitive changes. Coordinate shared-resource or `main`-dependent jobs under
+  the [project work process](docs/process.md#running-gates-and-collecting-evidence). Never edit the
+  tested checkout during a run. Preserve the first failure and follow the flake stop rule.
 - Follow the [upstream access policy](QUICKSTART.md#upstream-access-and-ssis-transition).
   The caDSR credential is staging-only; automated tests are offline. Live examples use a scratch
   `NCI_SIP_DATA_DIR` so they do not alter the working directory's `.nci-si-mcp/` index.

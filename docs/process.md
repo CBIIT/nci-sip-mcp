@@ -2,9 +2,10 @@
 
 ## Running gates and collecting evidence
 
-- **The shared lock is a named stop.** Ask the Coordinator before taking it, including for
-  stability rounds, and wait for an explicit GO. A task GO does not grant the lock.
-  [Owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7848895289).
+- **Coordinate shared-resource or `main`-dependent local jobs.** Run one heavy shared-resource
+  job at a time per machine. When a run uses the shared lock, wait for explicit Coordinator lock
+  GO; a task GO does not grant the lock. Isolated focused tests and hooks need no lock. Keep the
+  tested checkout unchanged during execution.
 - Before testing, inspect both `git diff` and `git diff --cached`. Use the worktree's own
   `.venv`. For archive controls, print the imported module paths and verify they point into the archive.
 - Preserve raw output and exit codes. Read control failures at the intended assertion, not
@@ -50,6 +51,9 @@ exact-head clearance and [furnished-tag change control](../spec/acceptance.md) s
 
 Implementers report to the Coordinator session (Rex pane **Project Coordinator**), which
 assigns slots from #649, schedules gates and merges, and routes reviews to the Advisor.
+The [owner-approved process](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7892861154)
+is effective from approval; its [decision package](https://github.com/CBIIT/nci-sip-mcp/issues/1344#issuecomment-7892860903)
+records the controls retained and the duplicated steps removed.
 
 1. **Plan.** Before coding, edit the issue body (≤150 words): Goal, observable Done when, Out
    of scope, Estimate (tests, review, gates), and Blocked on if applicable. The body is the plan;
@@ -60,58 +64,59 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    Record required owner decisions before implementation. Survey established tools
    before building infrastructure or tooling; record build-or-adopt on the issue. Before opening
    an issue, search open and closed issues by behaviour, module and upstream request. Update
-   matches, split with sub-issues, and link related issues checked.
+   matches, split with sub-issues, and link related issues checked. Plan and staging PASS are
+   optional; required owner decisions still apply.
 2. **Implement.** Create `issue/<n>-<slug>` in a separate worktree from current `main`. For
-   behaviour changes, commit `test(<scope>): … (red)` first: tests only; quote the exact failing
-   node and behavioural assertion from `pdm run pytest <node>`, not a setup error. Keep red and green
-   commits; edit red tests in green only for required renames. Refactors: state "no behaviour
-   change" in plan and commit body; test before and after. Docs need no red commit.
-3. **Verify locally.** Before the first push of every PR, including test-only changes, run
-   focused checks, applicable stability rounds and full locked `pdm run verify` without selectors
-   on the candidate head. Verify runs the whole unit suite, acceptance self-tests, all-file hooks
-   and the prepared fixture ratchet. CI checks coverage. Server-result changes require the whole
-   harness and fixture ratchet. Record a distinct context or regression for any extra full suite.
+   behaviour changes, observe the intended red and retain the failing node and behavioural
+   assertion from `pdm run pytest <node>`, not a setup error. Record the restored passing result;
+   no separate red commit is required. Refactors: state "no behaviour change" in plan and commit
+   body; test before and after.
+3. **Verify.** Run focused tests and hooks locally, plus the scoped stability rounds where they
+   apply. Run targeted macOS proof when the changed behaviour is platform-sensitive. Required PR
+   CI is the Verify of record, including coverage and the prepared fixture ratchet. Do not repeat
+   full local Verify per PR; keep the [periodic full review](#periodic-full-review) and run extra
+   full suites only for a distinct verification context or specific regression.
 4. **Review locally.** On that same head, review code, silent failures, tests, types, and comments/docs
    once. In the type review, check the diff against the Typing conventions in CONTRIBUTING.md.
    Check reds against the [outside-in rules](../AGENTS.md#outside-in-test-design-and-review).
    Does changed spec text state the caller contract? See
    [spec guidance](../CONTRIBUTING.md#specification-and-upstream-evidence).
    Fix real findings in one round; check fixes narrowly unless they expose a new finding.
-5. **Open a draft.** Push the verified head and open a draft Conventional Commit PR into `main`.
-   Link the issue or indexed batch plan in the body; use one PR per issue or indexed batch.
+5. **Open a draft.** After focused tests and hooks, push and open a draft Conventional Commit PR
+   into `main`. Link the issue or indexed batch plan in the body; use one PR per issue or indexed batch.
    Post the candidate HANDOFF on the draft so CI and Advisor review can run together.
    Watch exact-head CI with `gh run watch --exit-status`. The failure rules apply from draft.
 
-   Implementers run all required controls. The Advisor reads all raw evidence and independently
-   repeats one representative control on the pushed head, or all controls for inconsistent
-   evidence, security or critical-feature changes, or stricter issue terms. Mark ready only
-   after the Advisor records PASS on the draft's exact head. A draft push invalidates PASS:
-   post the HANDOFF delta and obtain a new PASS. Do not request Copilot review in draft.
+   Implementers run all required controls. The Advisor performs one substantive review on the
+   pushed draft head and reviews substantive later deltas. Independent replay is optional,
+   except that the Advisor replays every control for security and critical-feature changes.
+   Mark ready after the Advisor records PASS. Do not request Copilot review in draft.
 
    **Updates.** Add commits; never force-push. Address Advisor findings in draft. Once ready,
    push only for verified Copilot findings, required-check failures or refresh. Review the delta
    since the last reviewed head and the contracts it affects; expand if new findings warrant it.
-   Run focused tests and all-file hooks on each update except a qualifying refresh.
+   Run focused tests and hooks for the delta; post the evidence. Follow the refresh rule below
+   for an unchanged PR diff.
 
-   **Refresh.** A refresh qualifies only if the before/after `main...head` HANDOFF digests
-   match and the `main` delta since the last full Verify touches no PR paths and none of
-   `pdm.lock`, `pyproject.toml`, `.pre-commit-config.yaml`, `tests/conftest.py`, `tests/fakes.py`,
-   `tests/fixtures/` or `acceptance/`. Then use fresh PR CI instead of repeating focused tests,
-   all-file hooks and Verify. Otherwise run one full locked Verify on the refreshed head.
-   Commit hooks always run.
+   **Refresh.** Run commit hooks and require fresh passing PR CI on the merge result. Compare
+   the before/after PR diffs and record the result. If the diff changes materially, obtain an
+   Advisor delta review. A refresh does not require full local Verify or another review of an
+   unchanged diff.
 6. **Review the ready PR.** Copilot advises; it does not replace local review, CI or clearance.
    When marked ready and after every subsequent push, read all GraphQL `reviewThreads` and
-   the latest exact-head Copilot review before the ready HANDOFF. Carry a review only for a
-   qualifying refresh without a newer review. Fix verified findings
-   in the PR; otherwise reply with evidence. Resolve only after pushing the fix or posting evidence.
+   the latest exact-head Copilot review before the ready HANDOFF. For a refresh with an unchanged
+   reviewed diff and fresh passing CI, carry an earlier review only if there is no newer review.
+   Fix verified findings in the PR; otherwise reply with evidence. Resolve only after pushing the
+   fix or posting evidence.
    Link the review, each thread and its verdict with `unresolved=0` in the PR HANDOFF only.
-   The Coordinator repeats both checks before Advisor clearance or merge.
+   The Coordinator rechecks the review and threads before merge.
 
    **Mutation advisory.** Use [Actions by default](../CONTRIBUTING.md#mutation-advisory).
    Neither completion nor a per-test kill gates HANDOFF or merge. Before the ready HANDOFF,
    the author records new or incomplete findings on the owning issue and links pending runs in
-   the HANDOFF. The Coordinator routes late PR, main-only, manual-only and unresolved findings
-   before artifacts expire, recording the responsible role and next action on the issue.
+   the HANDOFF. Keep `INCOMPLETE` visible; never describe it as clean. The Coordinator routes
+   confirmed survivors and late or unresolved observations before artifacts expire, recording
+   the responsible role and next action on the issue. Open one follow-up for a systemic tool failure.
    Unchecked keys are not survivors. For each confirmed survivor, record a caller-visible test
    that kills it, explain contract equivalence or remove dead code. Never weaken security or
    critical-feature testing via the allowlist; kill such survivors in this or a tracked follow-up PR.
@@ -119,24 +124,19 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    other additions' exact keys and reasons on the issue after Coordinator–Advisor consensus; the
    owner decides disagreements.
 7. **Land.** The CI aggregate and all required checks must pass, with no unresolved threads.
-   Workflow changes also need a green branch dispatch. After review, Coordinator and Advisor
-   record exact-head clearance on the PR by consensus; only disagreements go to the owner.
-   Each subsequent push invalidates clearance and needs fresh checks, delta review and clearance.
+   Workflow changes also need a green branch dispatch. Before each merge, the Coordinator
+   revalidates the final head, current base, required checks, applicable review, threads and release
+   state, and records exact-head clearance on the PR. Report disagreements to the owner. A push
+   invalidates clearance; revalidate before merging.
 
-   One merge window: only the next unblocked item may refresh, once per landing. Outside holds,
-   if Verify is due and no release is expected, allow one provisional local refresh and locked
-   Verify during landing checks. Only the Coordinator watches the landing and signals any failure
-   immediately. On failure, stop the provisional run cooperatively and reap its children at once.
-   A failed landing discards Verify credit, not evidence; recovery gets the lock first.
-   Slots wait for the Coordinator's green message, confirmed Release outcome and unchanged `main`
-   and tested head before any push, HANDOFF, PR action or clearance. For expected releases, wait
-   for the release and refresh the install after the tag.
-   [Owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7816791043).
+   The landing hold blocks **merges only**. Local work, pushes, PR updates and HANDOFFs may continue.
+   Merge in queue order after the Coordinator confirms the preceding landing is green, including
+   its Release outcome. If a release was expected, wait for it and refresh the install after the tag.
 
-   The first unforced, unexplained required-test failure (including in
-   locked Verify or a required dispatch), or any known flake recurrence, stops normal merges immediately.
-   Preserve the first failed attempt, report to the Coordinator to assign recovery, and do not
-   rerun. Resume only after the fix lands and `main` is green.
+   Preserve the first unforced, unexplained required-check failure or known flake recurrence,
+   stop the affected work, notify the Coordinator and do not rerun. A failure isolated to a draft
+   blocks that draft. Stop normal merges immediately if the failure cannot be isolated from `main`
+   or required-check integrity. After a merge stop, resume only after recovery lands and `main` is green.
 
    Use `gh pr merge N --squash --subject "<title>" --body "" --match-head-commit <sha>`.
    Confirm landing CI, Audit, CodeQL, Release, release outcome and issue closure before the creator
@@ -153,7 +153,8 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
    may retry a status request once. GO covers work through HANDOFF unless a named stop applies.
    - Draft `HANDOFF #PR`: PR comment with pushed branch, full base/head SHAs, digest from
      `git diff --full-index --no-renames <base>...<head> | shasum -a 256`, `pdm run python -VV`,
-     Verify counts and one review table (area, finding, resolution).
+     focused test and hook results, intended-red evidence and one review table (area, finding,
+     resolution). Link required CI as the Verify of record once available.
    - Ready `HANDOFF #PR`: PR comment with exact head, issue link, done-when evidence, gates,
      review and thread verdicts, pending advisory links and open questions. Link prior evidence.
    - `QUESTION`: recommendation also on issue. `DONE`: closure without PR. `IDLE`: no next assignment.
@@ -161,7 +162,7 @@ assigns slots from #649, schedules gates and merges, and routes reviews to the A
 9. **Queue.** Order only in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649). One open PR
    per slot, including drafts. Start a cleared next issue only in its own current-`main` worktree
    with no shared files or dependency; no HANDOFF or PR until the earlier work merges. Prioritize
-   in-review fixes, refresh, Verify and HANDOFF. Skip `blocked` (external wait); `decision` needs
+   in-review fixes, refresh, required CI and HANDOFF. Skip `blocked` (external wait); `decision` needs
    owner answer; `later` is deferred. Record estimates and target weeks, no dates for waiting work;
    edit slips in place with a one-line reason. Weekly four-line scorecard: shipped user-visible
    capabilities, successful live MCP calls and sources, open issues and net change (exclude PRs;
@@ -176,12 +177,7 @@ Record full `main` SHA, `pdm run python -VV` and range; start the next range at 
 schedules in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649); file findings at normal priority.
 First run: 30 December 2026, `f5796da1..main`.
 
-Decision history: [pre-PR](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789879115),
-[parallel work](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789912210),
-[refresh](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789933694),
-[periodic review](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789947399),
-[pushes and Verify](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7790033483),
-[draft review and cost reductions](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7856003993).
+[Periodic review decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7789947399).
 
 ### Acceptance and releases
 
