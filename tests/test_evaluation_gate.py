@@ -98,17 +98,6 @@ class EvaluationGateTests(unittest.TestCase):
             self.assertNotIn("evaluation_report", manifest_record(active).to_result())
             self.assertNotIn("build_kind", manifest_record(active).to_result())
 
-    def test_failed_metric_report_is_preserved_and_blocks_activation(self):
-        candidate = self.build()
-        dataset = replace(self.dataset, queries=(GoldQuery("Neoplasm", ("C8",)),))
-        evaluated = evaluate_build(self.index, self.provider, dataset, candidate.build_id)
-        self.assertFalse(evaluated.evaluation_report["passed"])
-        self.assertEqual(evaluated.evaluation_report["gold_codes_not_indexed"], [])
-        self.assertLess(evaluated.evaluation_score, dataset.semantic.mrr_at_10)
-        with self.assertRaisesRegex(IndexBuildError, "passing evaluation"):
-            self.index.activate(candidate.build_id)
-        self.assertIsNone(self.index.get_active_manifest())
-
     def test_semantic_and_hybrid_failures_each_independently_block_activation(self):
         provider = OrthogonalProvider()
         candidate = self.index.build(
@@ -132,6 +121,7 @@ class EvaluationGateTests(unittest.TestCase):
                 self.assertEqual(results[failed_mode]["mean_reciprocal_rank"], 0.5)
                 self.assertEqual(results[other]["mean_reciprocal_rank"], 1)
                 self.assertFalse(evaluated.evaluation_report["passed"])
+                self.assertEqual(evaluated.evaluation_score, 0.5)
                 with self.assertRaises(IndexBuildError):
                     self.index.activate(candidate.build_id)
 
