@@ -21,7 +21,7 @@ from mcp.types import JSONRPCMessage
 from pydantic import TypeAdapter
 
 from fakes import FakeSSIS, captured, catalogue_rows, concept, records
-from nci_sip_mcp.audit import audited, compact, emit, hashed, secrets
+from nci_sip_mcp.audit import audited, compact, emit, hashed, result_text, secrets
 from nci_sip_mcp.bounds import Budget, RequestBudgetError, budgeted
 from nci_sip_mcp.config import Settings, configure_logging
 from nci_sip_mcp.context import Context
@@ -45,6 +45,27 @@ def digest(value):
 
 
 class AuditRecordTest(TestCase):
+    def test_completion_counts_the_adapter_text_bytes_instead_of_reserializing_it(self):
+        # Equivalent compact JSON spellings can occupy different numbers of bytes.
+        text = r'{"label":"Caf\u00e9"}'
+        with captured() as stream, audited("lookup", {}, {}, ()) as record:
+            record.result = json.loads(text)
+            result_text(text)
+
+        (completion,) = records(stream)
+        self.assertEqual(completion["resultSize"], len(text.encode("utf-8")))
+
+    def test_completion_lists_each_distinct_resolved_release_once(self):
+        first = {"terminology": "ncit", "version": "26.05e"}
+        second = {"terminology": "ncit", "version": "26.06e"}
+        with captured() as stream, audited("workflow", {}, {}, ()) as record:
+            record.result = {
+                "rows": [{"provenance": {"release": release}} for release in (first, second, first)]
+            }
+
+        (completion,) = records(stream)
+        self.assertCountEqual(completion["release"]["resolved"], [first, second])
+
     def test_completion_deduplicates_embedded_withheld_keys_without_scanning_raw_payloads(self):
         def withheld(keys):
             return {"error": {"code": "upstream_unavailable", "details": {"withheld": keys}}}
@@ -300,6 +321,7 @@ class AuditAdapterTest(ServerFixture):
         )
         self.assertGreaterEqual(record["elapsedMs"], 0)
         self.assertIsNotNone(datetime.fromisoformat(record["timestamp"]).tzinfo)
+        self.assertRegex(record["timestamp"], r"Z\Z")
         self.assertNotIn("Café", stream.getvalue())
 
     def test_mcp_call_without_arguments_does_not_invent_audit_parameters(self):
@@ -611,6 +633,16 @@ def digest_record(value):
 
 
 class RegistryAuditPrivacyTest(ServerFixture):
+    def test_classification_context_is_hashed_in_the_completion_target(self):
+        context = "private-classification-context"
+        with captured() as stream:
+            result = invoke(self.context, "list_classification_schemes", context=context)
+
+        self.assertEqual(result["error"]["code"], "capability_unavailable")
+        (record,) = records(stream)
+        self.assertEqual(record["target"], {"context": digest_record(context)})
+        self.assertNotIn(context, stream.getvalue())
+
     def test_search_cursor_is_hashed_even_when_the_option_is_refused(self):
         cursor = "private-cursor-canary"
         with captured() as stream:
