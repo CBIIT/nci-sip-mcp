@@ -132,6 +132,23 @@ class RetiredCodeTest(ServerFixture):
         )
         self.assertEqual(first["provenance"]["sourceUri"], opened.call_args.args[0].full_url)
 
+        self.history = [
+            {
+                "code": "C1",
+                "action": "retire",
+                "replacementCode": "C2",
+                "replacementName": "  Upstream name  ",
+                "terminology": "ncit",
+                "version": "26.06e",
+            }
+        ]
+        result, _ = self.replies()
+        replacement = result["replacements"][0]
+        self.assertEqual(replacement["name"], "  Upstream name  ")
+        self.assertEqual(
+            replacement["provenance"]["upstream"], {"terminology": "ncit", "version": "26.06e"}
+        )
+
     def test_active_boolean_alone_controls_history_read_and_missing_status_is_omitted(self):
         self.raw.update(active=True, conceptStatus="Retired_Concept")
         result, opened = self.replies()
@@ -145,7 +162,7 @@ class RetiredCodeTest(ServerFixture):
         self.assertNotIn("status", result)
         self.assertEqual(result["replacements"], [])
 
-    def test_empty_history_or_plain_retire_row_means_no_replacement(self):
+    def test_inactive_codes_read_empty_and_populated_replacement_histories(self):
         self.raw["conceptStatus"] = "Active sounding"
         for history in ([], [{"code": "C1", "action": "retire"}]):
             with self.subTest(history=history):
@@ -156,6 +173,14 @@ class RetiredCodeTest(ServerFixture):
                     (False, "Active sounding", []),
                 )
                 self.assertEqual(opened.call_count, 2)
+
+        self.raw["conceptStatus"] = "Retired_Concept"
+        self.history = [{"code": "C1", "replacementCode": "C2", "replacementName": "Two"}]
+        result, _ = self.replies()
+        self.assertFalse(result["active"])
+        self.assertEqual(result["status"], "Retired_Concept")
+        self.assertEqual(result["replacements"][0]["code"], "C2")
+        self.assertNotIn("name", result)
 
     def test_history_http_failures_cannot_return_a_partial_result(self):
         cases = (
@@ -188,7 +213,6 @@ class RetiredCodeTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("replacements", result)
 
-    def test_optional_history_identity_is_checked_when_present(self):
         for fields, error in (
             ({"version": "other"}, "release_mismatch"),
             ({"terminology": "other"}, "upstream_unavailable"),
@@ -198,16 +222,15 @@ class RetiredCodeTest(ServerFixture):
                 result, _ = self.replies()
                 self.assertEqual(result["error"]["code"], error)
 
-    def test_supplied_history_identity_is_preserved_without_changing_replacement_name(self):
-        self.history[0].update(
-            terminology="ncit", version="26.06e", replacementName="  Upstream name  "
-        )
-        result, _ = self.replies()
-        replacement = result["replacements"][0]
-        self.assertEqual(replacement["name"], "  Upstream name  ")
-        self.assertEqual(
-            replacement["provenance"]["upstream"], {"terminology": "ncit", "version": "26.06e"}
-        )
+        self.raw = concept("C1", "One", active=False, children=[{"code": "C2"}])
+        for replacement_code in (None, 123):
+            with self.subTest(replacement_code=replacement_code):
+                self.history = [
+                    {"code": "C1", "replacementCode": replacement_code, "replacementName": "Two"}
+                ]
+                result, _ = self.replies()
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertNotIn("replacements", result)
 
     def test_missing_concept_and_withdrawn_release_keep_distinct_errors(self):
         for body, expected in (
@@ -274,49 +297,3 @@ class RetiredCodeTest(ServerFixture):
         self.assertTrue(failed.is_error)
         validator.validate(failed.structured_content)
         self.assertEqual(failed.structured_content["error"]["code"], "invalid_request")
-
-
-class RetiredIdentityTest(ServerFixture):
-    def setUp(self):
-        super().setUp()
-        self.evs.concepts = {
-            "C1": concept("C1", "One", active=True, children=[{"code": "C2"}]),
-            "C2": concept("C2", "Two", active=True),
-        }
-
-    def call(self, tool, **arguments):
-        return invoke(
-            self.context,
-            tool,
-            **({"terminology": "ncit", "release": "26.06e"} | arguments),
-        )
-
-    def test_null_or_nontext_replacement_code_is_not_silently_dropped(self):
-        self.evs.concepts["C1"].update(active=False)
-        for code in (None, 123):
-            with (
-                self.subTest(code=code),
-                patch.object(
-                    self.evs,
-                    "get_replacements",
-                    return_value=[{"replacementCode": code, "replacementName": "Two"}],
-                    create=True,
-                ),
-            ):
-                result = self.call("resolve_retired_code", code="C1")
-                self.assertEqual(result["error"]["code"], "upstream_unavailable")
-                self.assertNotIn("replacements", result)
-
-    def test_retired_status_keeps_inactive_and_reads_replacements_without_name(self):
-        self.evs.concepts["C1"].update(active=False, conceptStatus="Retired_Concept")
-        with patch.object(
-            self.evs,
-            "get_replacements",
-            return_value=[{"replacementCode": "C2", "replacementName": "Two"}],
-            create=True,
-        ):
-            result = self.call("resolve_retired_code", code="C1")
-        self.assertFalse(result["active"])
-        self.assertEqual(result["status"], "Retired_Concept")
-        self.assertEqual(result["replacements"][0]["code"], "C2")
-        self.assertNotIn("name", result)
