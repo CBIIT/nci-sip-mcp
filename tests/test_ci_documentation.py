@@ -179,8 +179,9 @@ def timed_command(command: str, label: str) -> str:
 
 
 class DocumentationWorkflowTest(unittest.TestCase):
-    def test_companions_consume_the_always_available_documentation_artifact(self):
+    def test_companions_reuse_site_without_a_second_build(self):
         companion = JOBS["companions"]
+        steps = companion["steps"]
         self.assertEqual(companion["needs"], ["changes", "documentation"])
         self.assertNotIn("if", JOBS["documentation"])
         self.assertEqual(
@@ -189,107 +190,27 @@ class DocumentationWorkflowTest(unittest.TestCase):
             "needs.changes.outputs.companions == 'true') }}",
         )
         guard = next(
-            step
-            for step in companion["steps"]
-            if step.get("if") == "needs.documentation.result != 'success'"
+            step for step in steps if step.get("if") == "needs.documentation.result != 'success'"
         )
         self.assertEqual(
             guard["run"],
             'echo "::error::The documentation artifact producer did not succeed."\nexit 1\n',
         )
 
-    def test_companions_reuse_site_without_a_second_build(self):
-        companion = JOBS["companions"]
-        commands = "\n".join(step.get("run", "") for step in companion["steps"])
+        self.assertNotIn("continue-on-error", set().union(*steps))
+        commands = "\n".join(step.get("run", "") for step in steps)
         self.assertNotIn("npm ", commands)
         self.assertNotIn("docs-build", commands)
         reuse = next(
-            step["run"]
-            for step in companion["steps"]
-            if "scripts.companion_context" in step.get("run", "")
+            step["run"] for step in steps if "scripts.companion_context" in step.get("run", "")
         )
         self.assertEqual(reuse, "pdm run python -m scripts.companion_context --site tmp/docs-site")
-        self.assertFalse(any("setup-node" in step.get("uses", "") for step in companion["steps"]))
-        download = next(
-            step["with"]
-            for step in companion["steps"]
-            if step.get("uses", "").startswith("actions/download-artifact@")
-        )
+        actions = [step.get("uses", "") for step in steps]
+        self.assertNotIn("setup-node", "\n".join(actions))
+        download = steps[actions.index("actions/download-artifact@PIN")]["with"]
         self.assertEqual(
             download, {"name": "documentation-preview-${{ github.sha }}", "path": "tmp/docs-site"}
         )
-
-    def test_companion_steps_cannot_ignore_a_missing_artifact(self):
-        for step in JOBS["companions"]["steps"]:
-            self.assertNotIn("continue-on-error", step)
-
-    def test_cold_browser_directory_and_job_budget_are_explicit(self):
-        job = JOBS["documentation"]
-        self.assertEqual(job["timeout-minutes"], 15)
-        self.assertNotIn("env", job)
-        expected_env = {
-            "DEBUG": "pw:browser",
-            "PLAYWRIGHT_BROWSERS_PATH": "${{ runner.temp }}/nci-si-documentation-browsers-"
-            "${{ github.run_id }}-${{ github.run_attempt }}",
-            "PLAYWRIGHT_JUNIT_OUTPUT_FILE": (
-                "${{ github.workspace }}/tmp/documentation-ci/browser-junit.xml"
-            ),
-        }
-        browser_steps = [
-            step
-            for step in job["steps"]
-            if step.get("name")
-            in (
-                "Prepare cold browser verification",
-                "Install pinned Chromium",
-                "Run browser journeys",
-                "Record browser identity",
-            )
-        ]
-        self.assertEqual([step.get("env") for step in browser_steps], [expected_env] * 4)
-        self.assertEqual(
-            [step["timeout-minutes"] for step in job["steps"]],
-            [1, 2, 1, 1, 1, 2, 2, 1, 1, 1],
-        )
-        self.assertEqual(
-            [step.get("name") for step in job["steps"]],
-            [
-                None,
-                None,
-                None,
-                "Prepare cold browser verification",
-                "Build validated site",
-                "Install pinned Chromium",
-                "Run browser journeys",
-                "Record browser identity",
-                "Retain documentation diagnostics",
-                "Upload validated site",
-            ],
-        )
-        for step in job["steps"]:
-            self.assertNotIn("continue-on-error", step)
-
-    def test_browser_install_and_test_are_unconditional(self):
-        steps = JOBS["documentation"]["steps"]
-        self.assertEqual(
-            [step.get("uses") for step in steps],
-            [
-                "actions/checkout@PIN",
-                "$/.github/actions/setup",
-                "actions/setup-node@PIN",
-                None,
-                None,
-                None,
-                None,
-                None,
-                "actions/upload-artifact@PIN",
-                "actions/upload-artifact@PIN",
-            ],
-        )
-        for name in ("Install pinned Chromium", "Run browser journeys"):
-            step = next(step for step in steps if step.get("name") == name)
-            self.assertNotIn("if", step)
-            self.assertEqual(step.get("shell"), "bash")
 
     def test_diagnostics_cannot_be_consumed_as_a_usable_site(self):
         steps = JOBS["documentation"]["steps"]
@@ -389,6 +310,27 @@ class DocumentationWorkflowTest(unittest.TestCase):
         )
 
     def test_preparation_build_identity_and_usable_upload_are_exact(self):
+        job = JOBS["documentation"]
+        steps = job["steps"]
+        self.assertEqual(job["timeout-minutes"], 15)
+        self.assertNotIn("env", job)
+        self.assertNotIn("continue-on-error", set().union(*steps))
+        self.assertEqual(
+            [(step.get("name"), step.get("uses"), step["timeout-minutes"]) for step in steps],
+            [
+                (None, "actions/checkout@PIN", 1),
+                (None, "$/.github/actions/setup", 2),
+                (None, "actions/setup-node@PIN", 1),
+                ("Prepare cold browser verification", None, 1),
+                ("Build validated site", None, 1),
+                ("Install pinned Chromium", None, 2),
+                ("Run browser journeys", None, 2),
+                ("Record browser identity", None, 1),
+                ("Retain documentation diagnostics", "actions/upload-artifact@PIN", 1),
+                ("Upload validated site", "actions/upload-artifact@PIN", 1),
+            ],
+        )
+        by_name = {step.get("name"): step for step in steps}
         browser_env = {
             "DEBUG": "pw:browser",
             "PLAYWRIGHT_BROWSERS_PATH": "${{ runner.temp }}/nci-si-documentation-browsers-"
@@ -433,12 +375,16 @@ class DocumentationWorkflowTest(unittest.TestCase):
             },
         }
         for name, contract in expected.items():
-            actual = next(
-                (step for step in JOBS["documentation"]["steps"] if step.get("name") == name),
-                None,
-            )
             with self.subTest(step=name):
-                self.assertEqual(actual, contract)
+                self.assertEqual(by_name[name], contract)
+
+        # The executable wrapper test already checks and runs each exact command.
+        for name in ("Install pinned Chromium", "Run browser journeys"):
+            step = by_name[name]
+            with self.subTest(step=name):
+                self.assertNotIn("if", step)
+                self.assertEqual(step.get("shell"), "bash")
+                self.assertEqual(step.get("env"), browser_env)
 
     def test_node_contract_matches_the_ci_major_in_package_and_operator_docs(self):
         package = json.loads(Path("docs/site-assets/package.json").read_text())
