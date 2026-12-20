@@ -153,7 +153,7 @@ class CompanionSmokeTest(unittest.TestCase):
         self.assertIsInstance(errors[0], subprocess.CalledProcessError)
         self.assertEqual(resources, {"container": set(), "network": set()})
 
-    def test_primary_failure_survives_diagnostic_and_cleanup_failures(self):
+    def test_diagnostic_timeout_is_noted_on_the_primary_failure(self):
         primary = RuntimeError("primary verification failure")
         secondary = subprocess.TimeoutExpired("docker", 60)
         with (

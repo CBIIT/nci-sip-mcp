@@ -94,6 +94,7 @@ class HTTPLaunchTest(ServerFixture):
 
         with patch("uvicorn.run", serve):
             run_http(self.settings, self.context)
+        self.assertIsNone(configs[0].log_config)
         self.assertEqual(
             (
                 configs[0].host,

@@ -241,7 +241,7 @@ class OperatorExecutionTest(unittest.TestCase):
             self.assertEqual((directory / "source/working.txt").read_text(), "source")
             self.assertEqual((directory / "bundle/worker-held/working.txt").read_text(), "scratch")
 
-    def test_inventory_and_worker_output_reach_the_job_log_of_the_owned_run(self):
+    def test_inventory_failure_output_reaches_the_owned_job_log(self):
         # The pipeline runs as the controller runs it, in an owned child whose output is logged.
         child = (
             "import sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n"
