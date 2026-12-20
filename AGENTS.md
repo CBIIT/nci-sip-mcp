@@ -5,6 +5,9 @@ this file. Shared `.claude/settings.json` is tracked; personal settings and runt
 are ignored. Nothing tracked may depend on an untracked file.
 
 Before starting work, read the [project work process](docs/process.md).
+For ready PRs into `main`, Copilot is advisory, not clearance. Check the applicable Copilot review,
+address each thread before resolving it, and record the disposition in the PR’s ready HANDOFF
+as described in the [review step](docs/process.md#how-work-is-done).
 
 ## What this is
 
