@@ -100,7 +100,10 @@ class CompanionCompositionTest(unittest.TestCase):
                 ],
             },
         }
-        for name, service in self.compose["services"].items():
+        services = self.compose["services"]
+        self.assertEqual(services.keys(), expected.keys())
+        self.assertIs(self.compose["networks"]["validation"]["internal"], True)
+        for name, service in services.items():
             with self.subTest(service=name):
                 controls = {
                     key: value
@@ -141,19 +144,6 @@ class CompanionCompositionTest(unittest.TestCase):
         runbook = Path("docs/companion-containers.md").read_text(encoding="utf-8")
         self.assertIn("docker compose -f container/compose.local.yaml stop mcp", runbook)
         self.assertIn("docker compose -f container/compose.local.yaml rm -f mcp", runbook)
-
-    def test_fixture_workers_have_no_serving_network_assets_or_credentials(self):
-        services = self.compose["services"]
-        admin = services["administration"]
-        self.assertEqual(admin["networks"], ["validation"])
-        self.assertTrue(self.compose["networks"]["validation"]["internal"])
-        self.assertEqual(admin["volumes"], ["evidence:/state"])
-        self.assertNotIn("environment", admin)
-        self.assertNotIn("ports", admin)
-        self.assertEqual(services["admin-ingress"]["networks"], ["access", "validation"])
-        self.assertNotIn("volumes", services["admin-ingress"])
-        self.assertTrue(set(admin["networks"]).isdisjoint(services["mcp"]["networks"]))
-        self.assertNotIn("volumes", services["documentation"])
 
     def test_the_runbook_tags_the_image_the_mcp_service_runs(self):
         # The container runbook builds :local; Compose would otherwise try to pull :verified.
