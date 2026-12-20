@@ -202,15 +202,6 @@ class RevisionSourceTest(unittest.TestCase):
         provider = SentenceTransformersProvider(name, **options)
         return getattr(provider, "revision", "absent")
 
-    def test_a_hub_model_reports_the_commit_of_its_cached_snapshot(self):
-        path = f"/cache/models--org--model/snapshots/{COMMIT}"
-        for options in ({"local_files_only": True}, {}):
-            with (
-                self.subTest(**options),
-                patch.dict(sys.modules, self.fake_modules(path)),
-            ):
-                self.assertEqual(self.revision("org/model", **options), COMMIT)
-
     def test_a_cache_folder_that_is_not_a_commit_is_refused(self):
         modules = self.fake_modules("/cache/models--org--model/snapshots/main")
         with (

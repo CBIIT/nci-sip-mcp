@@ -745,24 +745,38 @@ class CaDSRListCursorTest(ServerFixture):
         # Given page one, changing the full applied list must not silently skip or repeat items.
         for operation, method, arguments, key, rows in list_cases():
             added = "Delta" if key == "contexts" else code_map("104")
-            changes = {
-                "reordered": [rows[1], rows[0], rows[2]],
-                "lengthened": [*rows, added],
-                "shortened": rows[:-1],
-                "replaced unread identity": [rows[0], rows[1], added],
-            }
+            changes = [
+                ("reordered", rows, [rows[1], rows[0], rows[2]]),
+                ("lengthened", rows, [*rows, added]),
+                ("shortened", rows, rows[:-1]),
+                ("replaced unread identity", rows, [rows[0], rows[1], added]),
+            ]
             if key != "contexts":
-                changed_version = deepcopy(rows)
-                changed_version[2]["Version"] = "2.00000000000000000000000000001"
-                changes["changed unread version"] = changed_version
-            for change, after in changes.items():
+                fractional = deepcopy(rows)
+                fractional[2]["Version"] = "2.00000000000000000000000000001"
+                before, after = deepcopy(rows), deepcopy(rows)
+                before[2]["Version"], after[2]["Version"] = "1.0", "2.0"
+                changes.extend(
+                    [
+                        ("changed unread fractional version", rows, fractional),
+                        ("changed unread whole version", before, after),
+                    ]
+                )
+            for change, before, after in changes:
                 with self.subTest(operation=operation, change=change):
-                    _, second = self.two_pages(operation, method, arguments, rows, after)
+                    _, second = self.two_pages(operation, method, arguments, before, after)
                     self.assertTrue(second.is_error, second.content)
                     error = second.structured_content["error"]
                     self.assertEqual(error["code"], "invalid_request")
-                    self.assertEqual(error["details"]["parameter"], "cursor")
-                    self.assertIn("Restart", error["message"])
+                    self.assertEqual(
+                        error["details"],
+                        {
+                            "parameter": "cursor",
+                            "reason": "The list changed between pages. "
+                            "Restart the list without a cursor.",
+                        },
+                    )
+                    self.assertIn("The list changed between pages. Restart", error["message"])
                     self.assertNotIn(key, second.structured_content)
                     self.assertNotIn("nextCursor", second.structured_content)
 
@@ -817,20 +831,6 @@ class CaDSRListCursorTest(ServerFixture):
                 self.assertEqual(
                     second.structured_content[key][0]["dataElement"]["version"], spelling
                 )
-
-    def test_whole_numeric_version_change_in_an_unread_item_refuses_continuation(self, _):
-        # Given page one, 1.0 -> 2.0 in an unread item must not silently keep its identity.
-        operation, method, arguments, key, rows = list_cases()[1]
-        before = deepcopy(rows)
-        after = deepcopy(rows)
-        before[2]["Version"], after[2]["Version"] = "1.0", "2.0"
-        _, second = self.two_pages(operation, method, arguments, before, after)
-        self.assertTrue(second.is_error, second.content)
-        error = second.structured_content["error"]
-        self.assertEqual(error["code"], "invalid_request")
-        self.assertEqual(error["details"]["parameter"], "cursor")
-        self.assertIn("The list changed between pages. Restart", error["message"])
-        self.assertNotIn(key, second.structured_content)
 
     def test_malformed_list_fingerprint_requires_restart_before_an_upstream_read(self, _):
         # Given a valid first page, malformed digest text is a local token failure,

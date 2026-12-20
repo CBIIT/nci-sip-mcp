@@ -1174,6 +1174,7 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertEqual((code, output), (2, ""))
         self.assertIn("did not become ready", error)
         process.terminate.assert_called_once_with()
+        process.wait.assert_called_once_with(timeout=30)
         self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
 
     def test_http_start_refuses_an_exited_child_even_with_a_ready_response(self):
@@ -1377,6 +1378,11 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("malformed", error)
         self.assertTrue(state_path.exists())
+        for child in ("venv", "server-data", "runtime"):
+            with self.subTest(child=child):
+                path = self.data_dir / child
+                self.assertTrue(path.is_dir(), path)
+                self.assertTrue((path / ".installer-owned").is_file(), path)
 
     def test_uninstall_removal_failure_reports_the_os_error_and_preserves_state(self):
         self.write_completed_state()
