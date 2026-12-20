@@ -452,7 +452,7 @@ class OperatorProcessTest(unittest.TestCase):
         self.assertEqual(result["state"], "cancelled")
         self.assertIsNone(result["exit_code"])
 
-    def test_normal_completion_keeps_actual_nonzero_exit_without_a_retry(self):
+    def test_normal_completion_reports_the_actual_nonzero_exit(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
             result = run_owned(

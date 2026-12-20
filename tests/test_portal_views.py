@@ -138,7 +138,7 @@ class PortalViewsTest(unittest.TestCase):
         self.assertIn('<form method="get"', html)
         self.assertNotIn("test_example.py", html)
 
-    def test_unmatched_filter_reports_no_rows_without_changing_evidence(self):
+    def test_unmatched_filter_escapes_text_and_reports_no_rows(self):
         record = {
             "sequence": 1,
             "checksum": "a" * 64,

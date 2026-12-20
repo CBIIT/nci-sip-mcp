@@ -140,7 +140,7 @@ class EvidenceCollectionTest(unittest.TestCase):
         )
         self.assertEqual(identity.get("after"), "unavailable: IsADirectoryError", text)
 
-    def test_the_launched_executable_is_the_resolved_pdm_of_the_child_path(self):
+    def test_launch_evidence_reports_resolved_absolute_pdm_path_in_argv(self):
         with tempfile.TemporaryDirectory() as directory:
             work = create_project(Path(directory).resolve() / "work", pyproject=SUBJECT)
             _result, text = launch_with_evidence("python", "-c", "pass", cwd=work, timeout=120)
