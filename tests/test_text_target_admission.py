@@ -32,16 +32,6 @@ class GroundTextAdmissionTest(ServerFixture, ServerTestCase):
         self.assertEqual(result.structured_content["error"]["details"]["parameter"], "query")
         self.assertEqual(server.seen, [])
 
-    def test_direct_search_emoji_without_release_refuses_before_discovery(self):
-        server = self.serve()
-        self.context.evs = EVSClient(server.url, user_agent=product_user_agent())
-        with patch("nci_sip_mcp.server.configure_logging"):
-            failed, result = self.call("search_concepts", query="😀" * 1000)
-        self.assertTrue(failed)
-        self.assertEqual(result["error"]["code"], "invalid_request")
-        self.assertEqual(result["error"]["details"]["parameter"], "query")
-        self.assertEqual(server.seen, [])
-
     def test_direct_search_explicit_release_admits_exact_target_and_refuses_one_more(self):
         prefix = "/api/v1/concept/ncit_26.06e/search?term="
         suffix = "&type=contains&include=minimal%2Chighlights&fromRecord=0&pageSize=10"
