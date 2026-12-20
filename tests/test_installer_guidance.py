@@ -74,7 +74,15 @@ class InstallerGuidanceTest(unittest.TestCase):
         self.assertEqual(state.outcomes[0].status, "completed")
 
     def test_tty_eof_keeps_the_step_blocked(self):
-        code, result, _, state = self.run_main(Input("", tty=True), (False,))
+        stream = Input("", tty=True)
+        code, result, prompt, state = self.run_main(stream, (False,))
+
+        self.assertEqual(
+            prompt,
+            "Resolve these requirements, then press Enter to recheck:\n"
+            "- Repair the required input.\n> ",
+        )
+        self.assertEqual(stream.reads, 1)
         self.assertEqual(code, 1)
         self.assertEqual(result["blocked"][0]["missing"], ["Repair the required input."])
         self.assertEqual(state.outcomes[0].status, "blocked")

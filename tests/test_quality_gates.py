@@ -228,6 +228,9 @@ class ComplexityGateTest(GateTestCase):
             path = scratch / root / "nested" / "module.py"
             path.parent.mkdir(parents=True)
             path.write_text(source, encoding="utf-8")
+        acceptance_source = scratch / "acceptance/src"
+        acceptance_source.mkdir()
+        (acceptance_source / "clean.py").write_text("pass\n", encoding="utf-8")
 
         output = io.StringIO()
         with chdir(scratch), redirect_stdout(output):

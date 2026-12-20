@@ -97,7 +97,7 @@ class BenchmarkTransportTest(unittest.TestCase):
             self.get(max_bytes=32)
         self.assertEqual(self.requests, ["/mcp"])
 
-    def test_http_refusal_reports_status_without_consuming_or_exposing_error_body(self):
+    def test_http_refusal_reports_status_without_body_in_the_message(self):
         self.response = (403, {}, b"PRIVATE-CANARY")
         with self.assertRaisesRegex(RunStoppedError, "http_403") as failure:
             self.get()

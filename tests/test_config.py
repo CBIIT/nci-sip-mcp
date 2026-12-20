@@ -284,14 +284,20 @@ LICENCE_KEY = "licence-key-4711"
 
 class ProfileAndChannelTest(unittest.TestCase):
     def test_each_closed_value_is_accepted(self):
-        for variable, values in (
-            ("NCI_SIP_PROFILE", ("evs", "cadsr", "unified")),
-            ("NCI_SIP_RELEASE_CHANNEL", ("monthly", "weekly")),
+        for environment, expected in (
+            ({"NCI_SIP_PROFILE": "evs"}, ("evs", "monthly")),
+            ({"NCI_SIP_PROFILE": "cadsr"}, ("cadsr", "monthly")),
+            ({"NCI_SIP_PROFILE": "unified"}, ("unified", "monthly")),
+            ({"NCI_SIP_RELEASE_CHANNEL": "monthly"}, ("unified", "monthly")),
+            ({"NCI_SIP_RELEASE_CHANNEL": "weekly"}, ("unified", "weekly")),
+            (
+                {"NCI_SIP_PROFILE": "cadsr", "NCI_SIP_RELEASE_CHANNEL": "weekly"},
+                ("cadsr", "weekly"),
+            ),
         ):
-            for value in values:
-                with self.subTest(variable=variable, value=value):
-                    settings = settings_from(**{variable: value})
-                    self.assertIn(value, (settings.profile, settings.release_channel))
+            with self.subTest(environment=environment):
+                settings = settings_from(**environment)
+                self.assertEqual((settings.profile, settings.release_channel), expected)
 
     def test_a_value_outside_the_closed_set_names_the_variable(self):
         for variable, value in (
