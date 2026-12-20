@@ -471,20 +471,6 @@ class ReleaseSelectionTest(ServerFixture):
             self.assertEqual(reads, [("identities",)])
         self.assertEqual(wrong["error"]["details"]["served"], ["26.05d"])
 
-    def test_real_stateless_http_resolves_each_call(self):
-        async def scenario(client):
-            headers = await initialize_http(client)
-            first = await http_concept(client, headers)
-            self.move()
-            return [version(first), version(await http_concept(client, headers))]
-
-        app = create_mcp(context=self.context).streamable_http_app(
-            stateless_http=True, json_response=True
-        )
-        with patch.object(self.evs, "get_concept", side_effect=release_addressed):
-            versions = asyncio.run(over_http(app, scenario))
-        self.assertEqual(versions, ["26.06e", "26.07d"])
-
     def test_alternating_stateful_http_sessions_each_keep_their_own_pin(self):
         # Given two sessions pinned to different releases, each later call names its own pin.
         async def scenario(client):

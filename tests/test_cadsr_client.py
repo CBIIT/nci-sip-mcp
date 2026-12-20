@@ -131,9 +131,16 @@ class CaDSRClientTest(ServerTestCase):
         server = self.serve()
         client = self.cadsr(server)
         for operation in (client.get_data_element, client.get_form):
-            for identifier, version in (("0", None), ("1/2", None), ("123", "1&x=y")):
+            for identifier, version in (
+                ("0", None),
+                ("1/2", None),
+                ("123", "1&x=y"),
+                ("123", "1.0a"),
+            ):
                 with (
-                    self.subTest(identifier=identifier, version=version),
+                    self.subTest(
+                        operation=operation.__name__, identifier=identifier, version=version
+                    ),
                     self.assertRaises(InputValidationError),
                 ):
                     operation(identifier, version)
@@ -416,13 +423,6 @@ class ClientBoundaryTest(ServerTestCase):
                 {"bound": "cadsr_response_bytes", "limit": limit, "reached": limit + 1},
             )
             self.assertEqual(len(server.seen), 1)
-
-    def test_version_suffix_is_refused_before_a_request(self):
-        server = self.serve()
-        for operation in (self.cadsr(server).get_data_element, self.cadsr(server).get_form):
-            with self.assertRaises(InputValidationError):
-                operation("123", "1.0a")
-        self.assertEqual(server.seen, [])
 
     def test_non_utf8_form_reaches_the_common_parser_and_text_names_its_surface(self):
         server = self.serve(Reply(body=b"\xff"), Reply(body=b"\xff"))

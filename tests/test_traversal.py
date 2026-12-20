@@ -510,50 +510,29 @@ class TraversalTest(unittest.TestCase):
         self.assertFalse(with_descendants.truncation.occurred)
 
     def test_another_start_code_can_bring_a_descendant_closer(self):
-        client = FakeEVS(
-            [
-                concept("C1", children=[child("C5")]),
-                concept("C2", children=[child("C9")]),
-                concept("C5", children=[child("C9")]),
-                concept("C9", children=[child("C99")]),
-            ],
-            descendants={
-                "C1": [descendant("C5", 1), descendant("C9", 2)],
-                "C2": [descendant("C9", 1)],
-            },
-        )
+        for starts in (["C1", "C2"], ["C2", "C1"]):
+            with self.subTest(starts=starts):
+                client = FakeEVS(
+                    [
+                        concept("C1", children=[child("C5")]),
+                        concept("C2", children=[child("C9")]),
+                        concept("C5", children=[child("C9")]),
+                        concept("C9", children=[child("C99")]),
+                    ],
+                    descendants={
+                        "C1": [descendant("C5", 1), descendant("C9", 2)],
+                        "C2": [descendant("C9", 1)],
+                    },
+                )
 
-        result = walk(
-            complete_graph(client),
-            start_codes=["C1", "C2"],
-            max_depth=2,
-            edge_types=["child", "descendant"],
-        )
+                result = walk(
+                    complete_graph(client),
+                    start_codes=starts,
+                    max_depth=2,
+                    edge_types=["child", "descendant"],
+                )
 
-        self.assertIn(("C9", "C99"), pairs(result))
-
-    def test_a_longer_path_found_later_does_not_push_a_node_deeper(self):
-        client = FakeEVS(
-            [
-                concept("C1", children=[child("C5")]),
-                concept("C2", children=[child("C9")]),
-                concept("C5", children=[child("C9")]),
-                concept("C9", children=[child("C99")]),
-            ],
-            descendants={
-                "C1": [descendant("C5", 1), descendant("C9", 2)],
-                "C2": [descendant("C9", 1)],
-            },
-        )
-
-        result = walk(
-            complete_graph(client),
-            start_codes=["C2", "C1"],
-            max_depth=2,
-            edge_types=["child", "descendant"],
-        )
-
-        self.assertIn(("C9", "C99"), pairs(result))
+                self.assertIn(("C9", "C99"), pairs(result))
 
     def test_a_deeper_descendant_is_expanded_at_its_own_level(self):
         client = FakeEVS(
