@@ -568,8 +568,13 @@ class CrossDomainQueryBoundaryTest(unittest.TestCase):
         self.ssis.values = [{"id": "1", "version": "1", "value": "M", "concept": NCIT + "C1"}]
         result = self.call(conceptCode="C1", includePermissibleValues=True, limit=1000)
         self.assertEqual(len(result["dataElements"]), 999)
-        self.assertEqual(result["permissibleValues"][0]["value"], "M")
-        self.assertEqual(result["permissibleValues"][0]["conceptTerminology"], "ncit")
+        self.assertEqual(
+            [
+                (value["value"], value["conceptTerminology"])
+                for value in result["permissibleValues"]
+            ],
+            [("M", "ncit")],
+        )
         self.assertEqual(result["truncation"], {"occurred": False})
         self.assertNotIn("nextCursor", result)
 
