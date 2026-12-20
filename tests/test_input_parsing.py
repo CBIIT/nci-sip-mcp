@@ -17,6 +17,8 @@ from ncit_index.embeddings import EmbeddingProvider
 from test_http_client import BufferedPolicy, Reply, ServerTestCase
 from test_index import IndexTestCase
 
+NESTING_ERROR_MESSAGE = "The upstream error body exceeds JSON nesting limits. Retry later."
+
 
 class ResponseParsingTest(ServerTestCase):
     def setUp(self):
@@ -84,8 +86,7 @@ class ResponseParsingTest(ServerTestCase):
                     {
                         "error": {
                             "code": "upstream_unavailable",
-                            "message": "The upstream error body exceeds JSON nesting limits. "
-                            "Retry later. Retry later.",
+                            "message": NESTING_ERROR_MESSAGE,
                             "details": {"surface": "evs", "status": status, "attempts": 1},
                             "correlationId": "deep-controlled-error",
                         }
@@ -104,6 +105,7 @@ class ResponseParsingTest(ServerTestCase):
                 with correlated("deep-error"):
                     error = call("read", partial(client.get_json, "/x"))["error"]
                 self.assertEqual(error["code"], "upstream_unavailable")
+                self.assertEqual(error["message"], NESTING_ERROR_MESSAGE)
                 self.assertEqual(
                     error["details"], {"surface": "evs", "status": status, "attempts": attempts}
                 )

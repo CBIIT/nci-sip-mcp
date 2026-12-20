@@ -1,12 +1,12 @@
 """The identifier forms of the server are the `patterns` of spec/tools.yaml, once."""
 
-import re
 import unittest
 from pathlib import Path
 
 import yaml
 
 from nci_sip_mcp import validation
+from nci_sip_mcp.errors import InputValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMS = {
@@ -39,17 +39,20 @@ class IdentifierFormTest(unittest.TestCase):
                     checked += 1
         self.assertGreater(checked, 30)
 
-    def test_forms_refuse_a_trailing_newline_and_zero_prefixes(self):
-        for form, bad in (
-            (validation.NCIT_CODE_FORM, ["C0", "C3262\n", "c3262", "C"]),
-            (validation.REGISTRY_ID_FORM, ["0", "012", "12\n"]),
-            (validation.ITEM_VERSION_FORM, ["1.", "1.2.3", ".5"]),
-            (validation.RELEASE_FORM, ["-26.09d", "26 09", "26.09d\n"]),
+    def test_validate_identifier_requires_a_full_match_and_reports_the_form(self):
+        for parameter, form, valid, malformed in (
+            ("code", validation.NCIT_CODE_FORM, "C3262", ("C0", "c3262", "C")),
+            ("publicId", validation.REGISTRY_ID_FORM, "12", ("0", "012")),
+            ("version", validation.ITEM_VERSION_FORM, "1.2", ("1.", "1.2.3", ".5")),
+            ("release", validation.RELEASE_FORM, "26.09d", ("-26.09d", "26 09")),
         ):
-            for value in bad:
-                with self.subTest(form=form, value=value):
-                    self.assertIsNone(re.fullmatch(form, value))
-
-    def test_validate_identifier_states_the_form_in_its_refusal(self):
-        with self.assertRaisesRegex(Exception, "must match"):
-            validation.validate_identifier("C0", validation.NCIT_CODE_FORM, "code")
+            with self.subTest(parameter=parameter, value=valid):
+                self.assertEqual(validation.validate_identifier(valid, form, parameter), valid)
+            for value in (*malformed, valid + "\n"):
+                with self.subTest(parameter=parameter, value=value):
+                    with self.assertRaises(InputValidationError) as raised:
+                        validation.validate_identifier(value, form, parameter)
+                    self.assertEqual(
+                        raised.exception.details,
+                        {"parameter": parameter, "reason": f"{parameter} must match {form}"},
+                    )

@@ -320,7 +320,7 @@ def _error_payload(payload: bytes) -> str:
         body = json.loads(payload.decode("utf-8"))
     except RecursionError:
         raise UpstreamUnavailableError(
-            "The upstream error body exceeds JSON nesting limits. Retry later."
+            "The upstream error body exceeds JSON nesting limits."
         ) from None
     except ValueError:
         return ""
@@ -593,7 +593,7 @@ class HttpClient:
             detail = _error_detail(exc)
         except UpstreamUnavailableError:
             raise UpstreamUnavailableError(
-                "The upstream error body exceeds JSON nesting limits. Retry later.",
+                "The upstream error body exceeds JSON nesting limits.",
                 surface=self.surface,
                 status=exc.code,
                 attempts=attempt.number,
@@ -637,7 +637,7 @@ class HttpClient:
                 )
             except UpstreamUnavailableError:
                 raise UpstreamUnavailableError(
-                    "The upstream error body exceeds JSON nesting limits. Retry later.",
+                    "The upstream error body exceeds JSON nesting limits.",
                     surface=self.surface,
                     status=exchange.status,
                     attempts=attempt.number,
