@@ -906,7 +906,11 @@ the branch up to date. Each review uses AI credits; its agentic context gatherin
 GitHub-hosted Actions minutes when available. The rule adds no required check, and the main
 ruleset still requires zero approving reviews. GitHub counts Copilot reviews toward required
 approvals only when Copilot approvals are enabled in repository, organization and enterprise
-settings; those settings have not been read back here. The project keeps
+settings. Neither the ruleset readback nor the documented
+[Copilot review settings API](https://docs.github.com/en/rest/copilot/copilot-code-review)
+reports approval enablement; a zero required-review count does not establish that setting.
+The [owner's decision](https://github.com/CBIIT/nci-sip-mcp/issues/955#issuecomment-7892921256)
+is to keep Copilot approvals off. The project keeps
 [Copilot advisory only](https://github.com/CBIIT/nci-sip-mcp/issues/956#issuecomment-7779985472):
 its approval is never clearance. Resolve each review thread after addressing it. Follow the
 [review and HANDOFF rules](docs/process.md#how-work-is-done) for draft and ready PRs.
