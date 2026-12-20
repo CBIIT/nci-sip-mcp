@@ -103,16 +103,18 @@ class PortalHTTPTest(PortalHTTPFixture):
         status, _, body = self.request("/assets/poppins-OFL.txt")
         self.assertEqual(status, 200)
         self.assertIn("SIL OPEN FONT LICENSE", body)
-        for path in ("/assets/../../pyproject.toml", "/assets/evidence.sqlite", "/assets/"):
+        for path in (
+            "/assets/../../pyproject.toml",
+            "/assets/evidence.sqlite",
+            "/assets/",
+            # site.css exists but is only for the documentation site.
+            "/assets/site.css",
+            "/assets/nope.css",
+            "/assets/../site.css",
+        ):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 404)
         self.assertEqual(self.request("/assets/open-sans.ttf?path=private")[0], 400)
-
-    def test_only_the_portal_stylesheets_are_served_not_any_css_file(self):
-        # site.css exists beside the portal's stylesheets but belongs to the documentation site.
-        for path in ("/assets/site.css", "/assets/nope.css", "/assets/../site.css"):
-            with self.subTest(path=path):
-                self.assertEqual(self.request(path)[0], 404)
 
     def test_unreadable_assets_report_repair_without_disclosing_filesystem_details(self):
         with patch("pathlib.Path.read_bytes", side_effect=OSError("PRIVATE-CANARY")):

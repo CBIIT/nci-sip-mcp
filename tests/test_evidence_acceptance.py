@@ -142,16 +142,6 @@ class AcceptanceProjectionTest(unittest.TestCase):
             {key: historical[key] for key in ("cases", "tools", "counts", "inventory_complete")},
         )
 
-    def test_unknown_report_fields_are_rejected(self):
-        with self.assertRaises(EvidenceError):
-            project(report() | {"extra": True})
-
-    def test_missing_report_fields_are_validation_errors(self):
-        native = report()
-        del native["mode"]
-        with self.assertRaises(EvidenceError):
-            project(native)
-
     def test_a_list_of_report_field_names_is_not_a_report(self):
         with self.assertRaises(EvidenceError):
             project(list(report()))
@@ -443,15 +433,24 @@ class AcceptanceProjectionTest(unittest.TestCase):
                 project(context=bundle() | {name: encoded(data)})
 
     def test_native_schema_rejects_malformed_types_and_unknown_statuses(self):
-        for field, value in (
-            ("mode", "other"),
-            ("transport", "file"),
-            ("tools_list_bytes", True),
-            ("tests", []),
-            ("failed_gates", ["invented"]),
-        ):
-            native = report() | {field: value}
-            with self.subTest(field=field), self.assertRaises(EvidenceError):
+        missing_mode = report()
+        del missing_mode["mode"]
+        cases = [("report", report() | {"extra": True}), ("mode", missing_mode)]
+        cases += [
+            (field, report() | {field: value})
+            for field, value in (
+                ("mode", "other"),
+                ("transport", "file"),
+                ("tools_list_bytes", True),
+                ("tests", []),
+                ("failed_gates", ["invented"]),
+            )
+        ]
+        for field, native in cases:
+            with (
+                self.subTest(field=field, mode_present="mode" in native),
+                self.assertRaisesRegex(EvidenceError, f"^Invalid acceptance field: {field}$"),
+            ):
                 project(native)
 
     def test_unknown_case_fields_and_boolean_counts_fail_closed(self):

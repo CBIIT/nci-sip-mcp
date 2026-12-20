@@ -319,11 +319,14 @@ class WorkerLogPageTest(unittest.TestCase):
         self.assertEqual(body, "Traceback: <worker> & failed\n")
 
     def test_a_job_without_a_worker_log_says_so_and_serves_none(self):
-        self.run_job("2" * 32)
-        _, _, page = self.request("/jobs/" + "2" * 32)
-        self.assertIn("No worker log was recorded.", page)
-        self.assertNotIn("/worker.log", page)
-        self.assertEqual(self.request(f"/jobs/{'2' * 32}/worker.log")[0], 404)
+        for log, run_id in (("absent", "2" * 32), ("directory", "6" * 32)):
+            with self.subTest(log=log):
+                self.run_job(run_id)
+                _, _, page = self.request(f"/jobs/{run_id}")
+                self.assertIn("No worker log was recorded.", page)
+                self.assertNotIn("/worker.log", page)
+                self.assertEqual(self.request(f"/jobs/{run_id}/worker.log")[0], 404)
+        # An unknown job also returns 404, without exercising either known-job file shape.
         self.assertEqual(self.request(f"/jobs/{'3' * 32}/worker.log")[0], 404)
 
     def test_only_the_exact_worker_log_path_serves_the_log(self):
@@ -345,13 +348,6 @@ class WorkerLogPageTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(f'<a href="/jobs/{"5" * 32}/worker.log">Worker log</a>', page)
         self.assertEqual(self.request(f"/jobs/{'5' * 32}/worker.log")[0], 503)
-
-    def test_a_directory_named_like_the_log_is_no_log(self):
-        self.run_job("6" * 32)
-        _, _, page = self.request("/jobs/" + "6" * 32)
-        self.assertIn("No worker log was recorded.", page)
-        self.assertNotIn("/worker.log", page)
-        self.assertEqual(self.request(f"/jobs/{'6' * 32}/worker.log")[0], 404)
 
     def test_a_log_at_the_largest_size_the_copier_writes_is_served(self):
         self.run_job("7" * 32)
