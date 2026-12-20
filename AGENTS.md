@@ -131,8 +131,8 @@ in-process `mcp.client.Client`. See [test levels](CONTRIBUTING.md#test-levels).
 Apply the [pinned outside-in skill](https://gist.githubusercontent.com/imaurer/ac31f596bcfd7f46afe1c7dceedcba21/raw/faf1bfda7316a647cf0bd5a03d433dae5a7d4fa2/outside-in-tests.md);
 these rules are self-contained:
 
-- State Given/When/Then in the caller's words before implementation. Demonstrate the intended
-  failure, implement, then review which tests deserve to remain.
+- For behaviour changes, state Given/When/Then in the caller's words before implementation.
+  Demonstrate the intended failure, implement, then review which tests deserve to remain.
 - Prefer MCP, CLI and HTTP boundaries. Test a component directly only for its independent
   contract, such as parsing, storage or ranking.
 - Before adding a test, name the observable claim, plausible regression, existing coverage

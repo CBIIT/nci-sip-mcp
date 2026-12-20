@@ -111,15 +111,10 @@ records the controls retained and the duplicated steps removed.
    Link the review, each thread and its verdict with `unresolved=0` in the PR HANDOFF only.
    The Coordinator rechecks the review and threads before merge.
 
-   **Mutation advisory.** Use [Actions by default](../CONTRIBUTING.md#mutation-advisory).
-   Neither completion nor a per-test kill gates HANDOFF or merge. Before the ready HANDOFF,
-   the author records new or incomplete findings on the owning issue and links pending runs in
-   the HANDOFF. Keep `INCOMPLETE` visible; never describe it as clean. The Coordinator routes
-   confirmed survivors and late or unresolved observations before artifacts expire, recording
-   the responsible role and next action on the issue. Open one follow-up for a systemic tool failure.
-   Unchecked keys are not survivors. For each confirmed survivor, record a caller-visible test
-   that kills it, explain contract equivalence or remove dead code. Never weaken security or
-   critical-feature testing via the allowlist; kill such survivors in this or a tracked follow-up PR.
+   **Mutation advisory.** Route confirmed survivors. Keep `INCOMPLETE` visible and never call it
+   clean. Open one follow-up for a systemic tool failure. See the [tool and evidence contract](../CONTRIBUTING.md#mutation-advisory).
+
+   **Legacy allowlist.** Never weaken security or critical-feature testing via the allowlist.
    Until [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist, record
    other additions' exact keys and reasons on the issue after Coordinator–Advisor consensus; the
    owner decides disagreements.
@@ -153,10 +148,10 @@ records the controls retained and the duplicated steps removed.
    may retry a status request once. GO covers work through HANDOFF unless a named stop applies.
    - Draft `HANDOFF #PR`: PR comment with pushed branch, full base/head SHAs, digest from
      `git diff --full-index --no-renames <base>...<head> | shasum -a 256`, `pdm run python -VV`,
-     focused test and hook results, intended-red evidence and one review table (area, finding,
-     resolution). Link required CI as the Verify of record once available.
+     focused test and hook results, intended-red evidence for behaviour changes, and one review
+     table (area, finding, resolution). Link required CI as the Verify of record once available.
    - Ready `HANDOFF #PR`: PR comment with exact head, issue link, done-when evidence, gates,
-     review and thread verdicts, pending advisory links and open questions. Link prior evidence.
+     review and thread verdicts, and open questions. Link prior evidence.
    - `QUESTION`: recommendation also on issue. `DONE`: closure without PR. `IDLE`: no next assignment.
      `WAITING`: named approval or GO. `BLOCKED`: missing input. `EMPTY`: no workable issue (no `#N`).
 9. **Queue.** Order only in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649). One open PR

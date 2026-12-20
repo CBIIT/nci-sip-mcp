@@ -145,17 +145,16 @@ absent from that inventory.
 A listed pattern matches no generated keys in the inventory or the export. It does not by itself
 make the observation `INCOMPLETE`. Missing or untrustworthy inventory, or a generated selected key
 without a matching `killed` or `survived` verdict, still leaves the evidence incomplete.
-Stock results are not attribution of completed behavioral assertions: for example, subprocess
-coverage may be missing, and setup and runner failures require inspection. Record genuinely new
-findings or incomplete runs in the owning issue with the run, source revision, exact diff and
-artifact link. Review before the artifact expires. The [frozen #906 snapshot](docs/evidence/mutation-2026-12-11/README.md)
-records the earlier open debt and the owners of its aggregate and per-leg outcomes.
+Stock results are not attribution of completed behavioral assertions: subprocess coverage may be
+missing, and setup or runner failures can obscure the result. Unchecked keys are not survivors.
+The [frozen #906 snapshot](docs/evidence/mutation-2026-12-11/README.md) records the earlier open
+debt and the owners of its aggregate and per-leg outcomes.
 
 Test quality remains mandatory in the existing five-area Tests review. For new or changed tests,
 name the distinct observable behavior or independent contract, a plausible failing regression,
-the existing coverage gap and how the test is deterministic. Record the observed intended failure
-and restored pass; a separate red commit is not required. Fix, consolidate or drop setup echoes,
-duplicates, flakes and insensitive assertions.
+the existing coverage gap and how the test is deterministic. For behavior changes, record the
+observed intended failure and restored pass; a separate red commit is not required. Fix,
+consolidate or drop setup echoes, duplicates, flakes and insensitive assertions.
 A survivor can prompt a focused sensitivity check; it does not block by itself. There is no
 per-test kill or waiver requirement.
 
