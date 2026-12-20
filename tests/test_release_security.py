@@ -307,7 +307,7 @@ class ReleaseAttestationContractTest(unittest.TestCase):
             },
         )
 
-    def test_manual_guard_runs_before_release_tooling_and_has_no_shell_interpolation(self):
+    def test_guard_uses_quoted_head_and_precedes_semantic_release(self):
         steps = release_workflow()["jobs"]["release"]["steps"]
         guard = next(step for step in steps if step.get("id") == "guard")
         self.assertIn("python3 -m scripts.release_ci", guard["run"])
