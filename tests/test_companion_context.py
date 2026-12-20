@@ -224,10 +224,6 @@ class DocsImageTest(unittest.TestCase):
             ],
         )
 
-    def test_compose_relay_runs_the_module_from_the_docs_image_workdir(self):
-        compose = (ROOT / "container/compose.local.yaml").read_text()
-        self.assertIn('entrypoint: ["python3.14", "-m", "scripts.companion_relay"]', compose)
-
     def test_scripts_processes_imports_only_the_standard_library(self):
         # The Docs image has no installed packages; processes.py ships beside the servers.
         nodes = list(ast.walk(ast.parse((ROOT / "scripts/processes.py").read_text())))

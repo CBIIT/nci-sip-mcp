@@ -102,14 +102,6 @@ class AssistedScoringTest(unittest.TestCase):
         self.assertFalse(row["correct"])
         self.assertFalse(row["content_obtained"])
 
-    def test_plan_whitelist_and_argument_types_are_enforced(self):
-        case = task() | {"calls": [{"name": "ask", "arguments": {}}]}
-        with self.assertRaises(ValueError):
-            validate_plan(case, case["calls"])
-        case = task() | {"calls": [{"name": "get_concept", "arguments": {"code": 1}}]}
-        with self.assertRaises(ValueError):
-            validate_plan(case, [{"name": "get_concept", "arguments": {"code": True}}])
-
     def test_correct_identifier_and_release_are_required(self):
         record = run()
         self.assertTrue(assess(task(), record)["correct"])
@@ -164,12 +156,23 @@ class AssistedScoringTest(unittest.TestCase):
         self.assertEqual(summarize([])["correct_rate"], None)
 
     def test_invented_recursive_or_changed_plans_are_rejected_before_execution(self):
-        approved = task()["calls"]
-        self.assertEqual(validate_plan(task(), approved), approved)
-        for proposed in (
-            [{"name": "ask", "arguments": {}}],
-            approved * 2,
-            [{"name": "get_concept", "arguments": {"url": "https://unapproved.invalid"}}],
+        case = task()
+        approved = case["calls"]
+        ask = [{"name": "ask", "arguments": {}}]
+        integer = [{"name": "get_concept", "arguments": {"code": 1}}]
+        boolean = [{"name": "get_concept", "arguments": {"code": True}}]
+        changed_url = [{"name": "get_concept", "arguments": {"url": "https://unapproved.invalid"}}]
+        mismatch = "^Proposed plan differs from the approved offline recipe$"
+        self.assertEqual(validate_plan(case, approved), approved)
+        for recipe, proposed, reason in (
+            (approved, ask, mismatch),
+            (approved, approved * 2, mismatch),
+            (approved, changed_url, mismatch),
+            (ask, ask, "^Plan includes an unsupported operation$"),
+            (integer, boolean, mismatch),
         ):
-            with self.subTest(proposed=proposed), self.assertRaises(ValueError):
-                validate_plan(task(), proposed)
+            with (
+                self.subTest(recipe=recipe, proposed=proposed),
+                self.assertRaisesRegex(ValueError, reason),
+            ):
+                validate_plan(case | {"calls": recipe}, proposed)

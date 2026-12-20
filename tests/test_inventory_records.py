@@ -41,19 +41,18 @@ class InventoryImportTest(unittest.TestCase):
             changed = base.copy()
             del changed[name]
             cases.append((changed, name))
-        for name, value in (
-            ("tool", []),
-            ("tool", "PRIVATE-CANARY"),
-            ("gate", 1),
-            ("PRIVATE-CANARY", True),
+        attribution = {"tool": "lookup", "gate": False}
+        for row, suffix in (
+            (attribution | {"tool": []}, ".tool"),
+            (attribution | {"tool": "PRIVATE-CANARY"}, ".tool"),
+            (attribution | {"gate": 1}, ".gate"),
+            (attribution | {"PRIVATE-CANARY": True}, ""),
+            (None, ""),
+            ([], ""),
+            ({"tool": None}, ".gate"),
+            ({"gate": True}, ".tool"),
         ):
-            row = {"tool": "lookup", "gate": False} | {name: value}
-            cases.append(
-                (
-                    base | {"cases": {"PRIVATE-CANARY": row}},
-                    "cases[0]" + (f".{name}" if name != "PRIVATE-CANARY" else ""),
-                )
-            )
+            cases.append((base | {"cases": {"PRIVATE-CANARY": row}}, f"cases[0]{suffix}"))
         cases.append((base | {"cases": {"": {"tool": None, "gate": True}}}, "cases[0]"))
         for value, path in cases:
             with self.subTest(path=path):
@@ -83,19 +82,6 @@ class InventoryImportTest(unittest.TestCase):
             (["PRIVATE-CANARY"], "selection"),
         ):
             self.assert_invalid(bundle() | {"selection": encoded(selected)}, path)
-
-    def test_attribution_requires_each_field_and_an_object(self):
-        base = json.loads(bundle()["catalogue"])
-        for row, path in (
-            (None, ""),
-            ([], ""),
-            ({"tool": None}, ".gate"),
-            ({"gate": True}, ".tool"),
-        ):
-            catalogue = base | {"cases": {"PRIVATE-CANARY": row}}
-            self.assert_invalid(
-                bundle() | {"catalogue": encoded(catalogue)}, f"catalogue.cases[0]{path}"
-            )
 
     def test_bad_snapshot_json_names_the_snapshot(self):
         for name in bundle():
