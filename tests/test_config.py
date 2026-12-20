@@ -126,7 +126,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.embedding_provider, "sentence-transformers")
         self.assertEqual(settings.embedding_model, "all-MiniLM-L6-v2")
 
-    def test_each_invalid_value_names_its_variable(self):
+    def test_invalid_environment_settings_name_the_variable_without_echoing_urls(self):
         for variable, value in (
             ("NCI_SIP_EVS_BASE_URL", "api-evsrest.nci.nih.gov"),
             ("NCI_SIP_EVS_BASE_URL", "file:///etc/passwd"),
@@ -184,6 +184,19 @@ class SettingsTest(unittest.TestCase):
                         str(raised.exception), f"{variable} must be {kind}, not {value!r}"
                     )
 
+        for variable in BASE_URL_VARIABLES:
+            for value in (
+                "not a url",
+                "ftp://example.org",
+                "https://user:pw@example.org",
+                "https://x?y=1",
+            ):
+                with self.subTest(case="url diagnostic", variable=variable, value=value):
+                    with self.assertRaises(ValueError) as raised:
+                        settings_from(**{variable: value})
+                    self.assertIn(variable, str(raised.exception))
+                    self.assertNotIn(value, str(raised.exception))
+
     def test_bounds_are_inclusive(self):
         settings = settings_from(
             NCI_SIP_EVS_MAX_ATTEMPTS="10",
@@ -204,7 +217,7 @@ class SettingsTest(unittest.TestCase):
             (10, 0.0, 3600.0, 1024**3, 1),
         )
 
-    def test_usable_base_urls_are_accepted(self):
+    def test_environment_evs_base_urls_are_validated_and_trimmed(self):
         for url in (
             "https://api-evsrest.nci.nih.gov",
             "HTTPS://EXAMPLE.ORG",
@@ -217,6 +230,13 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(
                     settings_from(NCI_SIP_EVS_BASE_URL=url).evs_base_url, url.rstrip("/")
                 )
+
+        self.assertEqual(
+            settings_from(NCI_SIP_EVS_BASE_URL="https://h//").evs_base_url, "https://h"
+        )
+        with self.assertRaises(ValueError) as raised:
+            settings_from(NCI_SIP_EVS_BASE_URL="/")
+        self.assertIn("NCI_SIP_EVS_BASE_URL", str(raised.exception))
 
     @settings(max_examples=64)
     @given(
@@ -332,7 +352,7 @@ class UpstreamUrlSetTest(unittest.TestCase):
         ):
             upstream_base_urls("evs_base_url")
 
-    def test_live_mode_gives_each_unset_url_its_production_default(self):
+    def test_live_base_urls_default_unless_explicitly_set(self):
         settings = settings_from()
 
         self.assertEqual(settings.evs_base_url, DEFAULT_EVS_BASE_URL)
@@ -341,7 +361,6 @@ class UpstreamUrlSetTest(unittest.TestCase):
         self.assertEqual(settings.cadsr_base_url, "https://cadsrapi.cancer.gov/rad")
         self.assertEqual(settings.cadsr_ftp_url, "https://cadsr.nci.nih.gov/ftp/caDSR_Downloads")
 
-    def test_a_url_given_in_live_mode_replaces_its_default_only(self):
         settings = settings_from(
             NCI_SIP_SSIS_SPARQL_URL="http://localhost:8080/", NCI_SIP_UPSTREAM_MODE="live"
         )
@@ -351,7 +370,7 @@ class UpstreamUrlSetTest(unittest.TestCase):
             if name != "ssis_sparql_url":
                 self.assertEqual(getattr(settings, name), default)
 
-    def test_fixture_mode_takes_exactly_the_urls_given(self):
+    def test_fixture_mode_requires_and_preserves_explicit_base_urls(self):
         settings = settings_from(NCI_SIP_UPSTREAM_MODE="fixture", **FIXTURE_URLS)
 
         self.assertEqual(settings.upstream_mode, "fixture")
@@ -359,27 +378,12 @@ class UpstreamUrlSetTest(unittest.TestCase):
         self.assertEqual(settings.cadsr_ftp_url, FIXTURE_URLS["NCI_SIP_CADSR_FTP_URL"])
         self.assertEqual(settings.ssis_sparql_url, FIXTURE_URLS["NCI_SIP_SSIS_SPARQL_URL"])
 
-    def test_fixture_mode_without_a_url_fails_naming_it(self):
         for missing in BASE_URL_VARIABLES:
             with self.subTest(missing):
                 given = {name: url for name, url in FIXTURE_URLS.items() if name != missing}
                 with self.assertRaises(ValueError) as raised:
                     settings_from(NCI_SIP_UPSTREAM_MODE="fixture", **given)
                 self.assertIn(missing, str(raised.exception))
-
-    def test_every_url_variable_is_validated(self):
-        for variable in BASE_URL_VARIABLES:
-            for value in (
-                "not a url",
-                "ftp://example.org",
-                "https://user:pw@example.org",
-                "https://x?y=1",
-            ):
-                with self.subTest(variable=variable, value=value):
-                    with self.assertRaises(ValueError) as raised:
-                        settings_from(**{variable: value})
-                    self.assertIn(variable, str(raised.exception))
-                    self.assertNotIn(value, str(raised.exception))
 
 
 class SecretsTest(unittest.TestCase):
@@ -490,14 +494,6 @@ class SettingsEdgeCaseTest(unittest.TestCase):
         settings = settings_from(NCI_SIP_EXCLUSION_ROLE_CODES="R201,R135")
 
         self.assertEqual(settings.exclusion_role_codes, ("R201", "R135"))
-
-    def test_trailing_slashes_are_stripped_and_a_lone_slash_is_not_a_default(self):
-        self.assertEqual(
-            settings_from(NCI_SIP_EVS_BASE_URL="https://h//").evs_base_url, "https://h"
-        )
-        with self.assertRaises(ValueError) as raised:
-            settings_from(NCI_SIP_EVS_BASE_URL="/")
-        self.assertIn("NCI_SIP_EVS_BASE_URL", str(raised.exception))
 
     def test_a_closed_value_must_match_exactly(self):
         for variable, field in (
