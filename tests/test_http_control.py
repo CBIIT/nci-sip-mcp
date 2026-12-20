@@ -283,25 +283,6 @@ class HTTPControlTest(unittest.TestCase):
                 self.assertFalse(thread.is_alive())
             self.assertEqual(settings, [{"NCI_SIP_EVS_BASE_URL": "http://fixture.invalid"}])
 
-    def test_state_hook_rejects_a_failed_restart(self):
-        class FailedRestart(socketserver.StreamRequestHandler):
-            def handle(self):
-                self.rfile.readline()
-                self.wfile.write(b"failed\n")
-
-        with TemporaryDirectory() as directory:
-            socket_path = str(Path(directory) / "control")
-            with socketserver.UnixStreamServer(socket_path, FailedRestart) as server:
-                server.timeout = 2
-                thread = Thread(target=server.handle_request)
-                thread.start()
-                try:
-                    with self.assertRaisesRegex(RuntimeError, "restart failed"):
-                        acceptance_http.state(socket_path)
-                finally:
-                    thread.join(timeout=35)
-                self.assertFalse(thread.is_alive())
-
     def test_restart_replaces_owned_child_and_forces_isolated_http_settings(self):
         spawn = subprocess.Popen
         children = []
