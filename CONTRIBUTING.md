@@ -756,7 +756,7 @@ ignored `tmp/` directories.
 | --- | --- |
 | Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. `ncit_index` cannot import the server or MCP (TID251); `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
 | basedpyright | Types, over `src`, `scripts` and `acceptance/src` |
-| Complexity | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support` (`scripts/validation/check_complexity.py`) |
+| Complexity and length | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support`. The same checker enforces the physical bounds below. |
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |
 | Dead code | Vulture flags unused functions, classes and variables at confidence 60 or above in `src`, `scripts`, `tests`, `acceptance` and `test_support`, with explicit dynamic-use exceptions. |
 | gitleaks, zizmor | No secrets; safe GitHub Actions workflows |
@@ -770,6 +770,15 @@ ignored `tmp/` directories.
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
 | Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes findings from execution errors. The documentation-audit job reports verified findings; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job uses the change scope below. Npm findings gate Pages, not server releases |
 | Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
+
+`scripts/validation/check_complexity.py` also caps Python files under `src`, `scripts` and
+`acceptance/src` at 1,200 physical lines per module and 130 per function. Module counts include
+blank and comment lines; a final line ending does not add a line. Function spans run from the
+`def` or `async def` line through the last syntax line, including intervening blank and comment
+lines but not preceding decorators. Nested functions and methods are checked independently.
+Only `acceptance/src/nci_sip_acceptance/craft.py` (1,763) and `src/nci_sip_mcp/content.py`
+(1,323) have separate module caps; their function and complexity limits still apply. The
+checker fails on incomplete scans and feeds the existing pre-commit `quality` → `required` route.
 
 ### Advisory findings and publication
 
