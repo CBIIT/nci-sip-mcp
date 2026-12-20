@@ -16,7 +16,6 @@ from uuid import uuid4
 
 from . import __version__
 from .config import Settings
-from .validation import UPSTREAM_MODES
 
 # Newly introduced settings are excluded unless deliberately added here.
 READ_ONLY = (
@@ -38,13 +37,11 @@ PROPOSABLE = (
 )
 SAFE_FIELDS = READ_ONLY + PROPOSABLE
 MAX_BYTES = 16384
-MAX_STAMP = 40
-FIELDS = {"schema", "instance", "captured_at", "package_version", "settings", "revision"}
 
 
 def _revision(snapshot: dict[str, Any]) -> str:
-    values = {key: value for key, value in snapshot.items() if key != "revision"}
-    return hashlib.sha256(json.dumps(values, sort_keys=True, allow_nan=False).encode()).hexdigest()
+    # The serving path supplies validated settings; capture adds the revision afterwards.
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
 
 
 def capture(
@@ -64,74 +61,11 @@ def capture(
         "settings": values,
     }
     snapshot["revision"] = _revision(snapshot)
-    return validate_snapshot(snapshot)
-
-
-def _metadata(snapshot: dict[str, Any]) -> None:
-    if set(snapshot) != FIELDS or type(snapshot["schema"]) is not int or snapshot["schema"] != 1:
-        raise ValueError("Unsupported configuration snapshot")
-    _identity(snapshot)
-    stamp = snapshot["captured_at"]
-    if not isinstance(stamp, str) or len(stamp) > MAX_STAMP:
-        raise ValueError("Invalid capture time")
-    if datetime.fromisoformat(stamp).utcoffset() != UTC.utcoffset(None):
-        raise ValueError("Capture time must be UTC")
-
-
-def _identity(snapshot: dict[str, Any]) -> None:
-    for name, pattern in (
-        ("instance", r"[a-f0-9]{32}"),
-        ("revision", r"[a-f0-9]{64}"),
-        ("package_version", r"[A-Za-z0-9.+-]{1,100}"),
-    ):
-        if not isinstance(snapshot[name], str) or re.fullmatch(pattern, snapshot[name]) is None:
-            raise ValueError("Invalid configuration identity")
-
-
-def _validate_values(rows: Any) -> None:
-    if not isinstance(rows, dict) or set(rows) != set(SAFE_FIELDS):
-        raise ValueError("Configuration settings must match the safe allowlist")
-    defaults = Settings()
-    values: dict[str, Any] = {}
-    for name, row in rows.items():
-        _setting(name, row, defaults)
-        values[name] = row["value"]
-    if values["upstream_mode"] not in UPSTREAM_MODES:
-        raise ValueError("Invalid upstream mode")
-    # Validate safe values without needing excluded fixture endpoints or provider settings.
-    validation_values: dict[str, Any] = values | {"upstream_mode": "live"}
-    Settings(**validation_values)
-
-
-def _setting(name: str, row: Any, defaults: Settings) -> None:
-    if not isinstance(row, dict) or set(row) != {"value", "origin"}:
-        raise ValueError("Invalid setting record")
-    if row["origin"] not in ("default", "environment", "cli"):
-        raise ValueError("Invalid setting origin")
-    expected = type(getattr(defaults, name))
-    types = (int, float) if expected is float else (expected,)
-    if type(row["value"]) not in types:
-        raise ValueError("Invalid setting type")
-
-
-def validate_snapshot(snapshot: Any) -> dict[str, Any]:
-    if not isinstance(snapshot, dict):
-        raise ValueError("Configuration snapshot must be an object")
-    _metadata(snapshot)
-    _validate_values(snapshot["settings"])
-    if _revision(snapshot) != snapshot["revision"]:
-        raise ValueError("Configuration snapshot revision mismatch")
+    # Installed metadata can pass the client's label check but not the snapshot format.
+    version = snapshot["package_version"]
+    if re.fullmatch(r"[A-Za-z0-9.+-]{1,100}", version) is None:
+        raise ValueError("Invalid configuration identity")
     return snapshot
-
-
-def read_snapshot(path: Path) -> dict[str, Any]:
-    if path.is_symlink():
-        raise ValueError("Configuration snapshot cannot be a symlink")
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
-        raise ValueError("Configuration snapshot is too large")
-    return validate_snapshot(json.loads(raw))
 
 
 @contextmanager

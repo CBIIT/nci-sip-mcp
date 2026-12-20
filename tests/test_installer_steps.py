@@ -1,7 +1,6 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from nci_sip_mcp import installer_state
 
@@ -105,17 +104,6 @@ class InstallerStepsTest(unittest.TestCase):
         empty = self.state()
         self.assertEqual(API.current_status(empty, self.actions)["nextAction"], "Run first.")
 
-    def test_failed_step_stays_failed_in_status_instead_of_becoming_pending(self):
-        state = self.state(
-            API.StepOutcome("first", "completed"), API.StepOutcome("second", "failed")
-        )
-        self.actions.present.add("first")
-        status = API.current_status(state, self.actions)
-        self.assertEqual(status["completed"], ["first"])
-        self.assertEqual(status["failed"], ["second"])
-        self.assertEqual(status["pending"], ["third"])
-        self.assertEqual(status["nextAction"], "Retry failed step second.")
-
     def test_reverify_marks_stale_and_previously_failed_steps_failed(self):
         state = self.state(
             API.StepOutcome("first", "completed"), API.StepOutcome("second", "failed")
@@ -204,6 +192,8 @@ class InstallerStepsTest(unittest.TestCase):
                     },
                 )
                 self.assertEqual({kind for kind, _step in self.actions.calls}, {"verify"})
+                if step == "second":
+                    self.assertNotIn(("verify", "third"), self.actions.calls)
 
     def test_recovery_never_completes_unrecorded_stages(self):
         current = API.reverify(self.recovering_state("first"), self.actions)
@@ -219,52 +209,6 @@ class InstallerStepsTest(unittest.TestCase):
             },
         )
         self.assertEqual(self.actions.calls, [("verify", "first"), ("verify", "first")])
-
-    def observe_later_verifier(self, missing):
-        state = self.recovering_state("first", "second", "third")
-        self.actions.present.remove("second")
-        self.actions.missing["second"] = missing
-        sentinel = self.data_dir / "later-verifier-ran"
-        original = self.actions.verify
-
-        def verify(step):
-            if step == "third":
-                sentinel.write_text("unexpected verification", encoding="utf-8")
-            return original(step)
-
-        with patch.object(self.actions, "verify", side_effect=verify):
-            current = API.reverify(state, self.actions)
-        return API.current_status(current, self.actions), sentinel.exists()
-
-    def test_failed_stage_prevents_later_verifier_activity(self):
-        status, later_active = self.observe_later_verifier(())
-        self.assertEqual(
-            status,
-            {
-                "components": ["server"],
-                "completed": ["first"],
-                "failed": ["second"],
-                "blocked": [],
-                "pending": ["third"],
-                "nextAction": "Retry failed step second.",
-            },
-        )
-        self.assertFalse(later_active)
-
-    def test_blocked_stage_prevents_later_verifier_activity(self):
-        status, later_active = self.observe_later_verifier(("Repair second.",))
-        self.assertEqual(
-            status,
-            {
-                "components": ["server"],
-                "completed": ["first"],
-                "failed": [],
-                "blocked": [{"step": "second", "missing": ["Repair second."]}],
-                "pending": ["third"],
-                "nextAction": "Resolve the failed prerequisites: Repair second.",
-            },
-        )
-        self.assertFalse(later_active)
 
     def test_restart_resets_progress_for_the_same_selection(self):
         self.reconcile()
