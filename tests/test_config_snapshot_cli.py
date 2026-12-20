@@ -6,6 +6,7 @@ import json
 import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -22,6 +23,21 @@ class ConfigurationSnapshotCLITest(unittest.TestCase):
             def serve(settings, _context):
                 snapshot = json.loads(path.read_bytes())
                 observed.append(snapshot)
+                self.assertEqual(
+                    set(snapshot),
+                    {
+                        "schema",
+                        "instance",
+                        "captured_at",
+                        "package_version",
+                        "settings",
+                        "revision",
+                    },
+                )
+                self.assertEqual(snapshot["schema"], 1)
+                self.assertEqual(
+                    datetime.fromisoformat(snapshot["captured_at"]).utcoffset(), timedelta(0)
+                )
                 self.assertEqual(snapshot["settings"]["transport"]["value"], settings.transport)
                 self.assertEqual(
                     snapshot["settings"]["timeout_seconds"]["value"], settings.timeout_seconds
@@ -95,3 +111,26 @@ class ConfigurationSnapshotCLITest(unittest.TestCase):
             error["message"],
             "ValueError: Invalid configuration identity. Fix the cause named and rerun.",
         )
+
+    def test_snapshot_publishes_uppercase_installed_version_unchanged(self):
+        version = "0.0.0+Build.A1"
+        observed = []
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "target.json"
+
+            def serve(_settings, _context):
+                observed.append(json.loads(path.read_bytes())["package_version"])
+                return 0
+
+            with (
+                patch.dict(
+                    os.environ, {"NCI_SIP_DATA_DIR": str(path.parent / "index")}, clear=True
+                ),
+                patch("sys.argv", ["nci-sip-mcp", "serve", "--configuration-snapshot", str(path)]),
+                patch("nci_sip_mcp.traffic_identity.version", return_value=version),
+                patch("nci_sip_mcp.config_snapshot.__version__", version),
+                patch("nci_sip_mcp.cli._serve", side_effect=serve),
+                patch("nci_sip_mcp.cli.configure_logging"),
+            ):
+                self.assertEqual(main(), 0)
+        self.assertEqual(observed, [version])
