@@ -8,54 +8,8 @@ from copy import deepcopy
 from scripts.benchmark_records import summarize
 from scripts.evidence_benchmark import project_benchmark
 
+from fakes import http_report
 from test_evidence_envelope import envelope
-
-
-def http_report():
-    sample = {
-        "elapsedMs": 10,
-        "resultBytes": 32,
-        "httpRequests": 1,
-        "responseCode": "ok",
-        "error": False,
-        "correlationId": "1" * 32,
-        "outboundRequests": None,
-        "cacheState": None,
-        "serverCommit": None,
-        "replica": None,
-    }
-    case = {"tool": "get_concept", "arguments": {"code": "PRIVATE-CANARY"}, "scenario": None}
-    for number, phase in enumerate(("cold", "warm", "warmups"), 1):
-        rows = [sample | {"correlationId": str(number) * 32}]
-        case[phase] = {"samples": rows, "summary": summarize(rows)}
-    return {
-        "schema": 1,
-        "transport": "streamable-http",
-        "mode": "fixture",
-        "createdAt": "2026-10-08T10:00:00Z",
-        "state": "completed",
-        "complete": True,
-        "stopReason": None,
-        "httpRequests": 5,
-        "limits": {
-            "max_requests": 20,
-            "seconds": 120,
-            "timeout": 15,
-            "repetitions": 1,
-            "warmups": 1,
-        },
-        "targetSha256": "a" * 64,
-        "expectedCases": ["get_concept"],
-        "conditions": {
-            "cold": "first call in a new session",
-            "warm": "after warm-up",
-            "timing": "client observed",
-            "concurrency": 1,
-            "remoteTermination": "unknown",
-            "serverTelemetry": "unknown",
-        },
-        "cases": [case],
-    }
 
 
 def project_http(report=None, *, selection=None, **metadata):

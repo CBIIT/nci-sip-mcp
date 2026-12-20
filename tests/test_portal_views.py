@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from scripts.benchmark_records import PHASE_LABELS
+from scripts.benchmark_records import summarize
 from scripts.portal_help import help_page
 from scripts.portal_job_views import jobs_page
 from scripts.portal_views import (
@@ -16,6 +16,7 @@ from scripts.portal_views import (
 )
 from scripts.site_assets import Footer, FooterLink
 
+from fakes import http_report
 from test_evidence_acceptance import missing_report, project, report
 from test_evidence_benchmark import project as benchmark_projection
 from test_evidence_benchmark import selected_projection
@@ -303,13 +304,14 @@ class PortalViewsTest(unittest.TestCase):
         self.assertIn('<th scope="col">Samples</th>', html)
 
     def test_http_results_label_client_sessions_and_show_excluded_warmup_errors(self):
-        evidence = benchmark_projection()
-        evidence["phase_labels"] = PHASE_LABELS
-        evidence["cases"][0]["warmups"] = evidence["cases"][0]["warm"]
-        html = run_page(self.record(evidence))
+        native = http_report()
+        warmups = native["cases"][0]["warmups"]
+        warmups["samples"][0].update(responseCode="upstream_unavailable", error=True)
+        warmups["summary"] = summarize(warmups["samples"])
+        html = run_page(self.record(benchmark_projection(native)))
         self.assertIn("First call in new client session", html)
-        self.assertIn("Warmed client session", html)
-        self.assertIn("Warm-up (excluded from measured phases)", html)
+        self.assertIn("<td>Warmed client session</td><td>1</td><td>0</td>", html)
+        self.assertIn("<td>Warm-up (excluded from measured phases)</td><td>1</td><td>1</td>", html)
         self.assertNotIn("<td>cold</td>", html)
 
     def test_unknown_fingerprints_block_comparison(self):

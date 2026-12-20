@@ -200,8 +200,13 @@ class EvidenceEnvelopeTest(unittest.TestCase):
         self.assertNotEqual(result["server_commit"], result["runner_commit"])
 
     def test_valid_timezone_offsets_are_compared_as_instants(self):
-        record = envelope(finished_at="2026-10-08T12:01:00+02:00")
-        self.assertEqual(validate_envelope(json.dumps(record).encode(), REPORT), record)
+        with self.subTest("later instant sorts earlier"):
+            record = envelope(finished_at="2026-10-08T09:01:00-01:00")
+            self.assertEqual(validate_envelope(json.dumps(record).encode(), REPORT), record)
+        with self.subTest("earlier instant sorts later"):
+            self.assert_invalid(
+                envelope(finished_at="2026-10-08T10:59:00+01:00"), REPORT, "finished_at"
+            )
 
     def test_failed_execution_without_a_report_is_not_lost(self):
         record = envelope(state="failed", exit_code=2, report_sha256=None)
