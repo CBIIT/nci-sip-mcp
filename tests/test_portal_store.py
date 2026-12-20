@@ -40,15 +40,23 @@ def run_bundle(run_id="1" * 32, state="completed", timestamp="2026-10-01T00:00:0
 class EvidenceStoreTest(unittest.TestCase):
     def test_private_legacy_content_cannot_change_the_safe_view_record(self):
         visible = []
-        for secret in ("FIRST-PRIVATE-CANARY", "SECOND-PRIVATE-CANARY"):
-            run_id = self.store.import_legacy(encoded({"secret": secret}), "acceptance")
+        for raw in (
+            encoded({"secret": "FIRST-PRIVATE-CANARY"}),
+            encoded({"secret": "SECOND-PRIVATE-CANARY"}),
+            b'{"outcome":"PASS","secret":"CANARY"}',
+        ):
+            run_id = self.store.import_legacy(raw, "acceptance")
             record = self.store.get(run_id)
+            self.assertEqual(record["evidence"]["state"], "unverified")
+            self.assertIsNone(self.store.latest()["complete"])
+            self.assertNotIn("CANARY", json.dumps(record))
+            self.assertNotIn("PASS", json.dumps(record))
             for key in ("sequence", "checksum"):
                 record.pop(key)
             for key in ("run_id", "report_sha256"):
                 record["evidence"].pop(key)
             visible.append(record)
-        self.assertEqual(visible[0], visible[1])
+        self.assertEqual(visible, [visible[0]] * 3)
         self.assertEqual(visible[0]["origin"], "local-import-unverified")
         self.assertFalse(visible[0]["evidence"]["inventory_complete"])
 
@@ -117,14 +125,6 @@ class EvidenceStoreTest(unittest.TestCase):
             self.store.import_bundle(records)
         self.assertEqual(self.store.history(), [])
         self.assertEqual(self.store.latest(), {"attempt": None, "complete": None})
-
-    def test_legacy_import_cannot_become_valid_complete_or_a_pass(self):
-        run_id = self.store.import_legacy(b'{"outcome":"PASS","secret":"CANARY"}', "acceptance")
-        record = self.store.get(run_id)
-        self.assertEqual(record["evidence"]["state"], "unverified")
-        self.assertIsNone(self.store.latest()["complete"])
-        self.assertNotIn("CANARY", json.dumps(record))
-        self.assertNotIn("PASS", json.dumps(record))
 
     def test_retention_and_kind_are_closed_inputs(self):
         for value in (0, 1001, True):

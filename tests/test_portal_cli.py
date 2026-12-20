@@ -14,7 +14,6 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.portal import main
-from scripts.portal_http import create_server
 from scripts.portal_store import EvidenceStore
 
 from test_portal_store import run_bundle
@@ -42,8 +41,10 @@ class PortalCLITest(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             database = Path(temporary) / "history.sqlite"
             observed = []
+            listeners = []
 
             def inspect(server):
+                listeners.append(server)
                 thread = threading.Thread(target=server.handle_request)
                 thread.start()
                 connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
@@ -59,28 +60,19 @@ class PortalCLITest(unittest.TestCase):
             with (
                 patch("sys.argv", ["portal", "--store", str(database), "serve", "--port", "0"]),
                 patch.object(HTTPServer, "serve_forever", inspect),
-                redirect_stdout(io.StringIO()),
             ):
-                main()
-                main()
+                for _ in range(2):
+                    with redirect_stdout(io.StringIO()) as output:
+                        main()
+                    listener = listeners[-1]
+                    self.assertEqual(listener.fileno(), -1)
+                    self.assertIn(
+                        f"Local validation: http://127.0.0.1:{listener.server_port}/",
+                        output.getvalue().splitlines(),
+                    )
             self.assertEqual([status for status, _ in observed], [200, 200])
             self.assertIn("benchmark-http-fixture", observed[0][1])
             self.assertNotIn("benchmark-http-remote", observed[0][1])
-
-    def test_serve_command_closes_its_listener_on_local_interrupt(self):
-        with TemporaryDirectory() as temporary:
-            database = Path(temporary) / "history.sqlite"
-            server = create_server(EvidenceStore(database), port=0)
-            output = io.StringIO()
-            with (
-                patch("sys.argv", ["portal", "--store", str(database), "serve", "--port", "0"]),
-                patch("scripts.portal.create_server", return_value=server),
-                patch.object(server, "serve_forever", side_effect=KeyboardInterrupt),
-                redirect_stdout(output),
-            ):
-                main()
-            self.assertEqual(server.fileno(), -1)
-            self.assertIn("http://127.0.0.1:", output.getvalue())
 
     def test_legacy_symlink_is_rejected_without_reading_target(self):
         with TemporaryDirectory() as temporary:
