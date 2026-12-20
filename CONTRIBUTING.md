@@ -145,16 +145,16 @@ absent from that inventory.
 A listed pattern matches no generated keys in the inventory or the export. It does not by itself
 make the observation `INCOMPLETE`. Missing or untrustworthy inventory, or a generated selected key
 without a matching `killed` or `survived` verdict, still leaves the evidence incomplete.
-Stock results are not attribution of completed behavioral assertions: for example, subprocess
-coverage may be missing, and setup and runner failures require inspection. Record genuinely new
-findings or incomplete runs in the owning issue with the run, source revision, exact diff and
-artifact link. Review before the artifact expires. The [frozen #906 snapshot](docs/evidence/mutation-2026-12-11/README.md)
-records the earlier open debt and the owners of its aggregate and per-leg outcomes.
+Stock results are not attribution of completed behavioral assertions: subprocess coverage may be
+missing, and setup or runner failures can obscure the result. Unchecked keys are not survivors.
+The [frozen #906 snapshot](docs/evidence/mutation-2026-12-11/README.md) records the earlier open
+debt and the owners of its aggregate and per-leg outcomes.
 
 Test quality remains mandatory in the existing five-area Tests review. For new or changed tests,
 name the distinct observable behavior or independent contract, a plausible failing regression,
-the existing coverage gap and how the test is deterministic. Bug fixes keep behavioral red/green
-evidence. Fix, consolidate or drop setup echoes, duplicates, flakes and insensitive assertions.
+the existing coverage gap and how the test is deterministic. For behavior changes, record the
+observed intended failure and restored pass; a separate red commit is not required. Fix,
+consolidate or drop setup echoes, duplicates, flakes and insensitive assertions.
 A survivor can prompt a focused sensitivity check; it does not block by itself. There is no
 per-test kill or waiver requirement.
 
@@ -417,7 +417,7 @@ and CI. This inventory records why each family is retained, not an invitation to
 | Family | Scripts | Entry point | Depended on by |
 |---|---|---|---|
 | Gates | `validation/check_complexity.py`, `validation/check_test_quality.py`, `dependency_age.py` | pre-commit hooks; the `audit` job | every commit, the CI `quality` job; every committed dependency lock |
-| Local Verify | PDM composite in `pyproject.toml` | `pdm run verify` without selectors; see [gate order](docs/process.md#how-work-is-done) | contributors running full local Verify; returns the first failing gate's status |
+| Local Verify | PDM composite in `pyproject.toml` | `pdm run verify` without selectors; see [periodic review](docs/process.md#periodic-full-review) | periodic full review or a distinct verification context; returns the first failing gate's status |
 | Acceptance in CI | `acceptance_http.py`, `permissions_fixture.py`, `upstream_requirements.py` | `pdm run acceptance-http`; the `acceptance` job's environment; a pre-commit hook | the `acceptance` and `acceptance-http` jobs, `docs/upstream/` |
 | Server container | `container_lock.py`, `container_smoke.py`, `image_scan.py`, `image_publish.py`, `Dockerfile` | the CI `image` job, the Release workflow | the published image |
 | Release notes | `release_notes.py`, `release_ci.py` | the `release.yml` prepare step; `release-notes-preview.yml`; the manual `recover` command; the `publish release` job | every release body, every draft release and its final publication |
@@ -741,10 +741,12 @@ their recorded counts in the same commit.
 
 ## The gates
 
-The commit hook runs file and project gates, and CI runs the same hooks on all files. Follow the
-[initial Verify and subsequent push rules](docs/process.md#how-work-is-done) for local gates.
-PR CI is the comprehensive test gate. Give any extra full-suite run a distinct verification context
-or a specific regression reason. Fix a failing gate; never use `--no-verify` or `SKIP=` to skip it.
+The commit hook runs file and project gates, and CI runs the same hooks on all files. Required PR
+CI is the Verify of record. Locally run focused tests and hooks, applicable stability rounds, and
+targeted macOS proof for platform-sensitive changes. Follow the [work process](docs/process.md#how-work-is-done)
+for refresh and review rules. Keep [periodic local Verify](docs/process.md#periodic-full-review);
+give any extra full-suite run a distinct context or regression reason. Fix a failing gate; never
+use `--no-verify` or `SKIP=` to skip it.
 
 Quality, test and dependency-audit jobs run independently for faster feedback. Within the
 quality job, pre-commit runs its hooks sequentially. Each gate must pass before merge; scheduling does not weaken
@@ -969,7 +971,7 @@ Fixture checks never establish live-service assurance.
 | `release/image` | ci/image uses the same image action; privileged mutation: registry and release publication; post-publication digest availability requires the published digest. |
 | `release/local-installer` | local-installer/prepare and local-installer/local-installer use the same reusable verification; actual release tag identity is checked after tagging. |
 | `release/publish` | ci/test covers the `release_notes publish` checks at the CLI boundary and the exact publish-job contract; privileged mutation: publish the assembled draft only after validated main. |
-| `acceptance-live/acceptance-live` | Live drift exemption: measures real services; exact offline workflow tests run in PR CI. For a workflow change, hold merges and run one final-head branch dispatch after required CI passes, Copilot review is clear and the Project Advisor gives clearance. The dispatch must pass before merge; allow one re-dispatch on the then-final head only after recording the cause and meeting the same prerequisites. An owner round is required only when the change alters what the run calls (targets, selection, volume), which secrets it receives or where they flow, its permissions, or its triggers. |
+| `acceptance-live/acceptance-live` | Live drift exemption: measures real services; exact offline workflow tests run in PR CI. For a workflow change, hold merges and run one final-head branch dispatch after required CI passes, Copilot review is clear and the applicable Advisor review has passed. The dispatch must pass before merge; allow one re-dispatch on the then-final head only after recording the cause and meeting the same prerequisites. An owner round is required only when the change alters what the run calls (targets, selection, volume), which secrets it receives or where they flow, its permissions, or its triggers. |
 | `scorecard/analysis` | ci/test exact offline workflow contract; publication never runs on a PR event. |
 
 Scorecard fails on deterministic publication rejection (4xx other than 408/429); network,
@@ -1009,7 +1011,8 @@ INT, UAT and Production environments remain deferred to the AWS phases.
 The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
 
 Follow the [project work process](docs/process.md#how-work-is-done) for owner decisions, local
-Verify and review before opening a draft, and the gates for readiness, updates and exact-head clearance.
+checks, Advisor review on the pushed draft, and exact-head merge clearance. The landing hold
+blocks merges only; new draft work and reviews may continue while the preceding landing runs.
 
 Squash merge into `main` with the pull request title as the landing commit subject and a blank
 body. The title must be a
