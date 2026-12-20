@@ -37,6 +37,8 @@ class CoverageBadgeTest(unittest.TestCase):
         (ROOT / "tmp").mkdir(exist_ok=True)
 
     def test_badge_counts_branches_and_preserves_tiny_gaps(self):
+        weighted = report(90, 1)
+        weighted["totals"]["num_branches"] = 10
         cases = [
             (report(100, 100), "100.00%", "brightgreen"),
             (report(100, 96), "98.00%", "yellow"),
@@ -45,6 +47,7 @@ class CoverageBadgeTest(unittest.TestCase):
             (report(100, 88), "94.00%", "red"),
             (report(100, 70), "85.00%", "red"),
             (report(100_000, 99_999, 100_000), "99.99%", "brightgreen"),
+            (weighted, "82.73%", "red"),
         ]
         for source, message, color in cases:
             with self.subTest(message=message):
@@ -65,15 +68,6 @@ class CoverageBadgeTest(unittest.TestCase):
         for source in cases:
             with self.subTest(source=source), self.assertRaises((ValueError, KeyError)):
                 coverage_badges.badge(source, "coverage")
-
-    def test_combined_coverage_weights_the_actual_number_of_lines_and_branches(self):
-        source = report(90, 1)
-        source["totals"]["num_branches"] = 10
-
-        actual = coverage_badges.badge(source, "server coverage")
-
-        self.assertEqual(actual["message"], "82.73%")
-        self.assertEqual(actual["color"], "red")
 
     def test_ci_command_writes_both_badges_and_the_measured_run_identity(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "tmp") as directory:
