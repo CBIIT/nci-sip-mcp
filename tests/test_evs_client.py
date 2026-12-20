@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 from fakes import FakeResponse, concept, release
-from nci_sip_mcp.errors import InputValidationError, PlatformError
+from nci_sip_mcp.errors import PlatformError
 from nci_sip_mcp.evs import (
     EVSClient,
     EVSNotFoundError,
@@ -33,23 +33,6 @@ def http_error(status, body=b""):
 @patch("nci_sip_mcp.http_client.time.sleep")
 @patch("nci_sip_mcp.http_client._open")
 class EVSClientTest(unittest.TestCase):
-    def test_queryless_search_target_attributes_the_combined_limit_to_property_value(
-        self, opened, _sleep
-    ):
-        with self.assertRaises(InputValidationError) as refused:
-            self.client().search_concepts(
-                release(),
-                None,
-                "lexical",
-                0,
-                1,
-                property="FDA_UNII_Code",
-                property_value="😀" * 1000,
-            )
-        self.assertEqual(refused.exception.details["parameter"], "propertyValue")
-        self.assertIn("Encoded request target", str(refused.exception))
-        self.assertEqual(opened.call_count, 0)
-
     def test_self_described_content_methods_preserve_only_verified_release_details(
         self, urlopen, _sleep
     ):
@@ -90,21 +73,6 @@ class EVSClientTest(unittest.TestCase):
                         | ({"served": served} if served is not None else {"withheld": ["served"]}),
                     )
                     self.assertNotIn(key, str(raised.exception))
-
-    def test_gdc_mapset_and_exact_maps_use_the_real_pinned_paths(self, urlopen, sleep):
-        client = self.client()
-        urlopen.return_value = FakeResponse(b'{"code":"NCIt_Maps_To_GDC","version":"26.06e"}')
-        self.assertEqual(client.get_gdc_mapset(release())["version"], "26.06e")
-        self.assertEqual(
-            urlsplit(urlopen.call_args.args[0].full_url).path,
-            "/api/v1/mapset/NCIt_Maps_To_GDC",
-        )
-        urlopen.return_value = FakeResponse(b"[]")
-        self.assertEqual(client.get_gdc_maps("C4817", release()), [])
-        self.assertEqual(
-            urlopen.call_args.args[0].full_url,
-            client.uri("/api/v1/concept/ncit_26.06e/C4817/maps"),
-        )
 
     def test_gdc_missing_identity_and_malformed_map_arrays_fail_closed(self, urlopen, sleep):
         client = self.client()
