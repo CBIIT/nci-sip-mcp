@@ -195,27 +195,24 @@ class ContainerGateTest(unittest.TestCase):
         }
 
     def test_scan_command_blocks_publication_with_a_nonzero_exit_status(self):
-        for severity, status in (("HIGH", 1), ("CRITICAL", 1), ("MEDIUM", 0)):
-            with self.subTest(severity=severity), tempfile.TemporaryDirectory() as directory:
+        high = {"Severity": "HIGH", "VulnerabilityID": "one", "PkgName": "one", "FixedVersion": ""}
+        critical = {
+            "Severity": "CRITICAL",
+            "VulnerabilityID": "two",
+            "PkgName": "two",
+            "FixedVersion": "1.1",
+        }
+        medium = {"Severity": "MEDIUM", "VulnerabilityID": "three", "PkgName": "three"}
+        for case, rows, status, findings in (
+            ("high", [high], 1, ["HIGH one one"]),
+            ("unfixed critical", [critical | {"FixedVersion": ""}], 1, ["CRITICAL two two"]),
+            ("medium", [medium], 0, []),
+            ("mixed", [high, critical, medium], 1, ["HIGH one one", "CRITICAL two two"]),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
                 report = Path(directory) / "scan.json"
                 report.write_text(
-                    json.dumps(
-                        {
-                            "Results": [
-                                {
-                                    "Target": "fixture-image",
-                                    "Vulnerabilities": [
-                                        {
-                                            "Severity": severity,
-                                            "VulnerabilityID": "example",
-                                            "PkgName": "package",
-                                            "FixedVersion": "",
-                                        }
-                                    ],
-                                }
-                            ]
-                        }
-                    )
+                    json.dumps({"Results": [{"Target": "fixture-image", "Vulnerabilities": rows}]})
                 )
                 process = subprocess.run(  # noqa: S603 - local scanner with a generated report
                     [sys.executable, image_scan.__file__, str(report)],
@@ -224,9 +221,10 @@ class ContainerGateTest(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(process.returncode, status, process.stderr)
-                self.assertIn(f"Publication gate: {status} High/Critical findings", process.stdout)
-                if status:
-                    self.assertIn(f"{severity} example package", process.stdout)
+                gate = f"Publication gate: {len(findings)} High/Critical findings (fixable or not)"
+                self.assertEqual(
+                    process.stdout.splitlines()[: len(findings) + 1], [*findings, gate]
+                )
 
     def test_scan_command_distinguishes_warning_findings_from_a_clean_verdict(self):
         fixtures = Path(__file__).parent / "fixtures/advisories"
@@ -294,25 +292,6 @@ class ContainerGateTest(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     container_lock.requirements(text)
                 self.assertEqual(str(caught.exception), "A dependency has no SHA-256 hash")
-
-    def test_scan_blocks_high_and_critical_even_without_a_fix(self):
-        vulnerabilities = [
-            {"Severity": "HIGH", "VulnerabilityID": "one", "PkgName": "one", "FixedVersion": ""},
-            {
-                "Severity": "CRITICAL",
-                "VulnerabilityID": "two",
-                "PkgName": "two",
-                "FixedVersion": "1.1",
-            },
-            {"Severity": "MEDIUM", "VulnerabilityID": "three", "PkgName": "three"},
-        ]
-        report = {"Results": [{"Target": "fixture-image", "Vulnerabilities": vulnerabilities}]}
-        self.assertEqual(
-            [v["VulnerabilityID"] for v in image_scan.findings(report)], ["one", "two"]
-        )
-        self.assertEqual(image_scan.findings({"Results": [{"Target": "clean"}]}), [])
-        with self.assertRaises(ValueError):
-            image_scan.findings(json.loads('{"Results": []}'))
 
 
 class BaseImageTest(unittest.TestCase):

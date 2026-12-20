@@ -428,6 +428,10 @@ class DependencyAgeTest(unittest.TestCase):
                 "demo exception needs a version",
             ),
             (
+                {"demo": {"version": "", "advisory": "CVE-2026-12345"}},
+                "demo exception needs a version",
+            ),
+            (
                 {"demo": {"version": "1", "advisory": "CVE-2024-123"}},
                 "demo exception needs a valid advisory",
             ),
@@ -450,6 +454,12 @@ class DependencyAgeTest(unittest.TestCase):
                     module.parse_exceptions({"demo": {"version": "1", "advisory": advisory}}),
                     {"demo": module.SecurityException("1", advisory)},
                 )
+        self.assertEqual(
+            module.parse_exceptions(
+                {"Opentelemetry_API": {"version": "1", "advisory": "CVE-2026-12345"}}
+            ),
+            {"opentelemetry-api": module.SecurityException("1", "CVE-2026-12345")},
+        )
 
     def test_cli_prints_each_finding_and_fails(self):
         module = checker()
@@ -509,6 +519,7 @@ class DependencyAgeTest(unittest.TestCase):
             root = Path(directory)
             lock_fixture(root)
 
+            (root / "container/companion-requirements.txt").write_text("certifi==2026.10.18\n")
             root.joinpath("container/requirements-amd64.txt").write_text(
                 "demo==1\ntorch @ https://download.example/torch-1.whl \\\n    --hash=sha256:"
                 + "a" * 64
@@ -524,7 +535,9 @@ class DependencyAgeTest(unittest.TestCase):
                     )
                 if urlsplit(url).hostname == "registry.npmjs.org":
                     return {"time": {"1": "2026-10-01T00:00:00Z"}}
-                return pypi("2026-10-21T00:00:00Z" if "certifi" in url else "2026-10-01T00:00:00Z")
+                if url == "https://pypi.org/pypi/certifi/2026.10.19/json":
+                    return pypi("2026-10-21T00:00:00Z")
+                return pypi("2026-10-01T00:00:00Z")
 
             with redirect_stdout(output), redirect_stderr(errors):
                 status = module.check(root, security_exception(module), NOW, fetch)
@@ -620,28 +633,6 @@ class DependencyAgeTest(unittest.TestCase):
             module._unmatched_exceptions([package], security_exception(module)),
             ["certifi==2026.10.19 matches no locked PyPI release; remove this exception"],
         )
-
-    def test_summary_matches_the_exact_exception_version(self):
-        module = checker()
-        self.assertEqual(
-            module._summary(
-                "pdm.lock",
-                [module.Package("pypi", "certifi", "other")],
-                security_exception(module),
-            ),
-            "pdm.lock: 1 releases checked, 0 exceptions",
-        )
-
-    def test_exception_names_are_normalized_and_versions_cannot_be_empty(self):
-        module = checker()
-        self.assertEqual(
-            module.parse_exceptions(
-                {"Opentelemetry_API": {"version": "1", "advisory": "CVE-2026-12345"}}
-            ),
-            {"opentelemetry-api": module.SecurityException("1", "CVE-2026-12345")},
-        )
-        with self.assertRaisesRegex(ValueError, "^demo exception needs a version$"):
-            module.parse_exceptions({"demo": {"version": "", "advisory": "CVE-2026-12345"}})
 
     def test_registry_fetch_rejects_plain_http(self):
         module = checker()

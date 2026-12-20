@@ -173,27 +173,15 @@ class DependencyAuditInputTest(unittest.TestCase):
             before = tree(outer)
             with patch.dict(os.environ, hostile_selectors(outer)):
                 os.environ.pop("PDM_IGNORE_ACTIVE_VENV", None)
-                result, _requirements, _ = execute_audit(mode="real")
+                result, requirements, _ = execute_audit(mode="real")
             self.assertEqual(changed(before, tree(outer)), {}, result.stderr)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            actual = {
-                (canonicalize_name(dependency["name"]), dependency["version"])
-                for dependency in json.loads(result.stdout)["dependencies"]
-            }
-            self.assertEqual(actual, self.locked_inventory())
-
-    def test_every_external_locked_version_reaches_the_real_auditor(self):
-        expected = self.locked_inventory()
-
-        result, requirements, _ = execute_audit(mode="real")
-
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         actual = {
             (canonicalize_name(dependency["name"]), dependency["version"])
             for dependency in report["dependencies"]
         }
-        self.assertEqual(actual, expected)
+        self.assertEqual(actual, self.locked_inventory())
         self.assertEqual(report["fixes"], [])
         self.assertNotIn(";", requirements)
         self.assertNotIn("[", requirements)
@@ -219,38 +207,38 @@ class DependencyAuditInputTest(unittest.TestCase):
         )
         self.assertEqual(requirements, "audit-safe==1.0\n")
 
-    def test_unexpected_editable_or_url_cannot_be_reported_as_a_clean_audit(self):
+    def test_unsupported_export_entries_cannot_be_reported_as_a_clean_audit(self):
+        audit_error = "ERROR:pip_audit._cli:"
         for requirement, error in (
             (
                 "-e ./acceptance#egg=nci-sip-acceptance\n",
                 (
-                    "requirement nci-sip-acceptance is not pinned: "
+                    f"{audit_error}requirement nci-sip-acceptance is not pinned: "
                     "nci-sip-acceptance from ./acceptance"
                 ),
             ),
             (
                 "-e ./another-project#egg=another-project\n",
-                "requirement another-project is not pinned: another-project from ./another-project",
+                (
+                    f"{audit_error}requirement another-project is not pinned: "
+                    "another-project from ./another-project"
+                ),
             ),
             (
                 "external @ https://example.invalid/external.whl\n",
-                "external: URL requirements cannot be pinned to a specific package version",
+                (
+                    f"{audit_error}external: URL requirements cannot be pinned "
+                    "to a specific package version"
+                ),
             ),
+            ("audit-safe\n", "requirement audit-safe is not pinned: audit-safe"),
         ):
             with self.subTest(requirement=requirement):
                 result, requirements, _ = execute_audit(requirement)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertEqual(requirements, requirement)
                 self.assertEqual(result.stdout, "")
-                self.assertIn("ERROR:pip_audit._cli:" + error, result.stderr)
-
-    def test_unpinned_requirement_fails_at_the_source_boundary(self):
-        result, requirements, _ = execute_audit("audit-safe\n")
-
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(requirements, "audit-safe\n")
-        self.assertEqual(result.stdout, "")
-        self.assertIn("requirement audit-safe is not pinned: audit-safe", result.stderr)
+                self.assertIn(error, result.stderr)
 
     def test_conflicting_locked_versions_are_preserved_and_rejected(self):
         contents = "audit-safe==1.0\naudit-safe==2.0\n"
