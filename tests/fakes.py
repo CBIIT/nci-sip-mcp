@@ -21,6 +21,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 import yaml
+from scripts.benchmark_records import summarize
 
 from nci_sip_mcp.audit import JsonFormatter
 from nci_sip_mcp.config import DEFAULT_EXCLUSION_ROLE_CODES
@@ -40,6 +41,53 @@ if TYPE_CHECKING:
 from nci_sip_mcp.traffic_identity import product_user_agent
 
 NCIT = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
+
+
+def http_report():
+    sample = {
+        "elapsedMs": 10,
+        "resultBytes": 32,
+        "httpRequests": 1,
+        "responseCode": "ok",
+        "error": False,
+        "correlationId": "1" * 32,
+        "outboundRequests": None,
+        "cacheState": None,
+        "serverCommit": None,
+        "replica": None,
+    }
+    case = {"tool": "get_concept", "arguments": {"code": "PRIVATE-CANARY"}, "scenario": None}
+    for number, phase in enumerate(("cold", "warm", "warmups"), 1):
+        rows = [sample | {"correlationId": str(number) * 32}]
+        case[phase] = {"samples": rows, "summary": summarize(rows)}
+    return {
+        "schema": 1,
+        "transport": "streamable-http",
+        "mode": "fixture",
+        "createdAt": "2026-10-08T10:00:00Z",
+        "state": "completed",
+        "complete": True,
+        "stopReason": None,
+        "httpRequests": 5,
+        "limits": {
+            "max_requests": 20,
+            "seconds": 120,
+            "timeout": 15,
+            "repetitions": 1,
+            "warmups": 1,
+        },
+        "targetSha256": "a" * 64,
+        "expectedCases": ["get_concept"],
+        "conditions": {
+            "cold": "first call in a new session",
+            "warm": "after warm-up",
+            "timing": "client observed",
+            "concurrency": 1,
+            "remoteTermination": "unknown",
+            "serverTelemetry": "unknown",
+        },
+        "cases": [case],
+    }
 
 
 @contextmanager

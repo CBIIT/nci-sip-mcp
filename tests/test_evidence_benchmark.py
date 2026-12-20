@@ -220,11 +220,12 @@ class BenchmarkProjectionTest(unittest.TestCase):
         self.assertFalse(result["inventory_complete"])
         self.assertFalse(project(state="interrupted", exit_code=None)["inventory_complete"])
 
-    def test_missing_telemetry_is_not_zero_inferred_from_a_remote_report(self):
+    def test_stdio_report_relabelled_as_http_is_rejected_at_the_header(self):
         native = benchmark()
         native["transport"] = "streamable-http"
-        with self.assertRaises(EvidenceError):
+        with self.assertRaises(EvidenceError) as caught:
             project(native)
+        self.assertEqual(str(caught.exception), "Invalid benchmark field: httpRequests")
 
     def test_invalid_sample_values_never_produce_plausible_distributions(self):
         for field, value in (

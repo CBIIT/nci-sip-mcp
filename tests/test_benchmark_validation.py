@@ -8,9 +8,9 @@ from copy import deepcopy
 from scripts.evidence_benchmark import comparable, project_benchmark
 from scripts.evidence_envelope import EvidenceError
 
+from fakes import http_report
 from test_evidence_benchmark import benchmark, selected_projection, selection_manifest
 from test_evidence_envelope import envelope
-from test_evidence_http import http_report
 
 
 def import_report(native, *, state="completed", selection=None, **metadata):

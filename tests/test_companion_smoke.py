@@ -88,6 +88,26 @@ class CompanionSmokeTest(unittest.TestCase):
                 ("compose", "--profile", "mcp", "config", "--services"),
             ],
         )
+        for services, diagnostic in (
+            (
+                "administration\nadmin-ingress\nunexpected",
+                "['administration', 'admin-ingress', 'unexpected']",
+            ),
+            ("administration", "['administration']"),
+        ):
+            with self.subTest(services=services):
+                with (
+                    patch.object(
+                        companion_smoke,
+                        "docker",
+                        side_effect=[*replies[:2], services, *replies[3:]],
+                    ),
+                    self.assertRaises(RuntimeError) as caught,
+                ):
+                    companion_smoke.verify_plans(("compose",))
+                self.assertEqual(
+                    str(caught.exception), f"Profiles ('companion',) selected {diagnostic}"
+                )
 
     def test_serving_probe_explicitly_opts_into_local_auth(self):
         record = {
@@ -178,15 +198,28 @@ class CompanionSmokeTest(unittest.TestCase):
 
     def test_pending_job_is_polled_until_completed_and_results_are_required(self):
         run_id = "a" * 32
-        history = [
-            json.dumps({"jobs": [{"run_id": run_id, "state": state}]})
-            for state in ("pending", "running", "completed")
-        ]
+        history = iter(("pending", "running", "completed"))
+        delivered = []
+
+        def jobs(*_args):
+            state = next(history)
+            delivered.append(state)
+            return json.dumps({"jobs": [{"run_id": run_id, "state": state}]})
+
+        def request(_port, path, _body=None):
+            if path == "/jobs":
+                return 303, ""
+            self.assertEqual(path, f"/runs/{run_id}")
+            self.assertEqual(delivered, ["pending", "running", "completed"])
+            return 503, "Unavailable"
+
         with (
             patch.object(companion_smoke.uuid, "uuid4", return_value=SimpleNamespace(hex=run_id)),
-            patch.object(companion_smoke, "docker", side_effect=history),
-            patch.object(companion_smoke, "request", side_effect=[(303, ""), (503, "Unavailable")]),
-            patch.object(processes.time, "sleep"),
+            patch.object(companion_smoke, "docker", side_effect=jobs),
+            patch.object(companion_smoke, "request", side_effect=request),
+            patch.object(
+                processes, "time", SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None)
+            ),
             self.assertRaisesRegex(RuntimeError, "Benchmark results are unavailable"),
         ):
             companion_smoke.benchmark("owned-admin")

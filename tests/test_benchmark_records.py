@@ -13,10 +13,10 @@ from scripts.benchmark_report import Report
 from scripts.evidence_benchmark import project_benchmark
 from scripts.evidence_envelope import EvidenceError
 
-from fakes import selected_environment
+from fakes import http_report, selected_environment
 from test_evidence_benchmark import benchmark, project
 from test_evidence_envelope import envelope
-from test_evidence_http import http_report, project_http
+from test_evidence_http import project_http
 
 
 class BenchmarkRecordTest(unittest.TestCase):
