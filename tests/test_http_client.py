@@ -131,7 +131,7 @@ class HeadersTest(ServerTestCase):
 
         self.assertNotIn("x-correlation-id", server.seen[0][1])
 
-    def test_the_query_is_sent_without_empty_parameters(self):
+    def test_query_omits_none_but_keeps_zero_and_empty_text(self):
         server = self.serve()
 
         self.client(server).get_json(
