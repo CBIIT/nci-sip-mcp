@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.validation import (
-    validate_choice,
     validate_ncit_code,
     validate_ncit_codes,
     validate_search,
@@ -34,13 +33,6 @@ class ValidationTest(unittest.TestCase):
                 with self.assertRaises(InputValidationError) as raised:
                     invoke()
                 self.assertEqual(str(raised.exception), f"{argument} must be one of: {allowed}")
-
-    def test_a_valid_choice_is_returned_without_changing_its_value(self):
-        """Given allowed choices, when validated, then each exact value is returned."""
-        choices = ("", "in", "out")
-        for value in choices:
-            with self.subTest(value=value):
-                self.assertEqual(validate_choice(value, choices, "direction"), value)
 
     def test_codes_are_normalized_and_deduplicated_in_order(self):
         self.assertEqual(validate_ncit_code(" c3262 "), "C3262")

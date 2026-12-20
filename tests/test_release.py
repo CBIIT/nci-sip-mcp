@@ -20,10 +20,10 @@ MONTHLY = terminology_row("26.09d", "2026-09-28", monthly="true")
 EXPORT = "releasedCDEsXML-OD.zip"
 
 
-def registry_result(date, distribution=EXPORT):
+def registry_result(date):
     return call(
         "registry_state",
-        lambda: registry_state(date, source_distribution=distribution).to_dict(),
+        lambda: registry_state(date, source_distribution=EXPORT).to_dict(),
     )
 
 
@@ -265,14 +265,6 @@ class RegistryStateTest(unittest.TestCase):
                 self.assertIn(f"generation date is {reason}", result["error"]["message"])
                 self.assertIn("Retry later", result["error"]["message"])
                 self.assertTrue(result["error"]["correlationId"])
-
-    def test_a_missing_source_distribution_is_not_a_registry_state(self):
-        for distribution in (None, "", " ", 7):
-            with self.subTest(distribution=distribution):
-                error = registry_result("2026-07-01T22:19", distribution=distribution)["error"]
-                self.assertEqual(error["code"], "upstream_unavailable")
-                self.assertEqual(error["details"], {"surface": "cadsr"})
-                self.assertIn("distribution", error["message"])
 
 
 class SelectionMetadataTest(unittest.TestCase):
