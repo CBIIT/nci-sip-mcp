@@ -98,9 +98,11 @@ class EvaluationTest(unittest.TestCase):
             results = evaluate_retrieval(
                 index, provider, [GoldQuery("melanoma", ("C8",))], build_id=candidate.build_id
             )
+            self.assertEqual([result.mode for result in results], ["bm25", "vector", "hybrid"])
             for result in results:
-                self.assertEqual(result.hit_at_1, 1)
-                self.assertEqual(result.per_query[0].ranked_codes, ("C8",))
+                with self.subTest(mode=result.mode):
+                    self.assertEqual(result.per_query[0].ranked_codes, ("C8",))
+                    self.assertEqual(result.hit_at_1, 1)
             self.assertEqual(index.get_active_manifest(), active)
             self.assertIsNone(index.get_concept_snapshot("C8")[1])
 
@@ -109,6 +111,7 @@ class MetricBoundaryTest(IndexTestCase):
     def test_rank_five_counts_in_hit_at_five(self):
         index = self.build([concept(f"C{i}", "Same") for i in range(1, 7)])
         results = evaluate_retrieval(index, self.provider, [GoldQuery("Same", ("C5",))])
+        self.assertEqual([result.mode for result in results], ["bm25", "vector", "hybrid"])
         for result in results:
             with self.subTest(mode=result.mode):
                 self.assertEqual(result.per_query[0].first_expected_rank, 5)
