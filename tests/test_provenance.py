@@ -21,7 +21,7 @@ from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import call_correlation_id, correlated
 from nci_sip_mcp.http_client import UpstreamTooLargeError, UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, results_truncation
-from nci_sip_mcp.models import NcitConcept, TraversalProvenance, utc_now_iso
+from nci_sip_mcp.models import NcitConcept
 from nci_sip_mcp.registry import invoke
 from ncit_index.embeddings import HashingEmbeddingProvider
 from ncit_index.index import LocalIndex
@@ -128,6 +128,14 @@ class EveryItemCarriesItsProvenanceTest(ProvenanceTestCase):
     def test_every_node_and_edge_of_a_traversal_carries_the_traversal_record(self):
         result = self.traversal(direction="both")
 
+        self.assertLessEqual({"C3262", "C12922"}, {node["code"] for node in result["nodes"]})
+        self.assertIn(
+            ("C3262", "role", "C12922"),
+            {
+                (edge["source_code"], edge["edge_type"], edge["target_code"])
+                for edge in result["edges"]
+            },
+        )
         for item in [*result["nodes"], *result["edges"]]:
             provenance = item["provenance"]
             required = REQUIRED | REQUIRED_TRAVERSAL
@@ -256,6 +264,17 @@ class AnItemReachedByTraversalSaysHowTest(ProvenanceTestCase):
             edge["relationship"],
             {"kind": "role", "code": "R100", "name": "Disease_Has_Abnormal_Cell"},
         )
+
+    def test_empty_qualifiers_and_evidence_pass_through_unchanged(self):
+        role = self.evs.concepts["C3262"]["roles"][0]
+        for empty in ({}, [], "", False, 0):
+            with self.subTest(empty=empty):
+                role.update(qualifiers=empty, evidence=empty)
+                record = self.edge(self.traversal(edge_types=["role"]), "C12922")["provenance"]
+                for field in ("qualifiers", "evidence"):
+                    with self.subTest(field=field):
+                        self.assertIs(type(record[field]), type(empty))
+                        self.assertEqual(record[field], empty)
 
     def test_an_inverse_association_is_followed_inward_and_an_association_outward(self):
         self.evs.concepts["C3262"]["inverseAssociations"] = [related("Has_Value", "C777", "A9")]
@@ -500,18 +519,18 @@ class TruncationTest(ProvenanceTestCase):
         )
 
 
-class Clock:
-    """The call times before and after a call: every live item was retrieved between them."""
+class ReadClock:
+    """The timestamp changes when an owned upstream read returns its payload."""
 
-    def __enter__(self):
-        self.before = utc_now_iso()
-        return self
+    now = "2026-06-29T13:14:00Z"
 
-    def __exit__(self, *exc):
-        self.after = utc_now_iso()
+    def read_at(self, read, timestamp):
+        def finish(*args, **kwargs):
+            result = read(*args, **kwargs)
+            self.now = timestamp
+            return result
 
-    def holds(self, retrieved_at):
-        return self.before <= retrieved_at <= self.after
+        return finish
 
 
 class RetrievedAtTest(ProvenanceTestCase):
@@ -540,27 +559,65 @@ class RetrievedAtTest(ProvenanceTestCase):
         self.assertEqual((manifest["retrievedAt"], empty["retrievedAt"]), (built, built))
 
     def test_a_live_item_was_retrieved_during_its_call(self):
-        with Clock() as lookup:
+        clock = ReadClock()
+        lookup_at = "2026-06-29T13:14:01Z"
+        batch_at = "2026-06-29T13:14:02Z"
+        descendants_at = "2026-06-29T13:14:03Z"
+        self.evs.descendants["C3262"] = [child("C4742") | {"level": 1}]
+        with (
+            patch("nci_sip_mcp.evs.utc_now_iso", side_effect=lambda: clock.now),
+            patch("nci_sip_mcp.traversal.utc_now_iso", side_effect=lambda: clock.now),
+            patch.object(self.evs, "get_concept", clock.read_at(self.evs.get_concept, lookup_at)),
+            patch.object(
+                self.evs,
+                "get_concepts_by_codes",
+                clock.read_at(self.evs.get_concepts_by_codes, batch_at),
+            ),
+            patch.object(
+                self.evs, "get_descendants", clock.read_at(self.evs.get_descendants, descendants_at)
+            ),
+        ):
             concept_provenance = invoke(self.context, "lookup", "C3262")["provenance"]
-        with Clock() as walk:
-            result = self.traversal(direction="both")
+            result = self.traversal(edge_types=["role", "descendant"])
 
-        self.assertTrue(lookup.holds(concept_provenance["retrievedAt"]))
-        for item in [*result["nodes"], *result["edges"]]:
-            self.assertTrue(walk.holds(item["provenance"]["retrievedAt"]))
+        self.assertEqual(concept_provenance["retrievedAt"], lookup_at)
+        with self.subTest(items="nodes"):
+            self.assertEqual(
+                {node["code"]: node["provenance"]["retrievedAt"] for node in result["nodes"]},
+                {"C3262": batch_at, "C12922": batch_at, "C4742": descendants_at},
+            )
+        with self.subTest(items="edges"):
+            self.assertEqual(
+                {
+                    (edge["source_code"], edge["edge_type"], edge["target_code"]): edge[
+                        "provenance"
+                    ]["retrievedAt"]
+                    for edge in result["edges"]
+                },
+                {
+                    ("C3262", "role", "C12922"): batch_at,
+                    ("C3262", "descendant", "C4742"): descendants_at,
+                },
+            )
 
     def test_the_release_report_was_retrieved_during_its_call(self):
-        with Clock() as call:
-            report = invoke(
-                self.context,
-                "release_info",
-            )["provenance"]
-
-        self.assertTrue(call.holds(report["retrievedAt"]))
-        self.assertEqual(
-            (report["servedBy"], report["source"], report["release"]["date"]),
-            ("live", "evs_rest", "2026-06-29"),
-        )
+        clock = ReadClock()
+        with patch("nci_sip_mcp.models.utc_now_iso", side_effect=lambda: clock.now):
+            for retrieved_at in ("2026-06-29T13:14:04Z", "2026-06-29T13:14:05Z"):
+                with (
+                    self.subTest(retrieved_at=retrieved_at),
+                    patch.object(
+                        self.evs,
+                        "get_terminologies",
+                        clock.read_at(self.evs.get_terminologies, retrieved_at),
+                    ),
+                ):
+                    report = invoke(self.context, "release_info")["provenance"]
+                    self.assertEqual(report["retrievedAt"], retrieved_at)
+                    self.assertEqual(
+                        (report["servedBy"], report["source"], report["release"]["date"]),
+                        ("live", "evs_rest", "2026-06-29"),
+                    )
 
 
 class CorrelationOfEveryResultTest(ProvenanceTestCase):
@@ -799,19 +856,3 @@ class ProvenanceRecordSchemaTest(TestCase):
         schema = TypeAdapter(results.Relationship).json_schema()
         self.assertEqual(set(schema["required"]), {"kind", "name"})
         self.assertEqual(set(schema["properties"]), {"kind", "name", "code"})
-
-    def test_empty_qualifiers_and_evidence_pass_through_unchanged(self):
-        for empty in ({}, [], "", False, 0):
-            with self.subTest(empty=empty):
-                record = TraversalProvenance(
-                    release={"terminology": "ncit", "identifier": "26.06e"},
-                    source="evs_rest",
-                    served_by="live",
-                    retrieved_at="2026-10-01T00:00:00Z",
-                    correlation_id="test",
-                    depth=1,
-                    qualifiers=empty,
-                    evidence=empty,
-                ).to_dict()
-                self.assertEqual(record["qualifiers"], empty)
-                self.assertEqual(record["evidence"], empty)
