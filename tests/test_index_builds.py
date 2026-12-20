@@ -3,10 +3,13 @@
 import sqlite3
 from unittest.mock import patch
 
+import numpy as np
+
 from fakes import concept
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from ncit_index import index as index_module
+from ncit_index import scoring
 from ncit_index.embeddings import HashingEmbeddingProvider
 from ncit_index.errors import (
     IndexBuildError,
@@ -470,6 +473,61 @@ class BuildStorageIntegrityTest(IndexTestCase):
 
 
 class RankingBoundaryTest(IndexTestCase):
+    def test_scoring_batches_bound_field_work_without_dropping_the_remainder(self):
+        query = "kinase"
+        sample = concept(
+            "C1",
+            "kinase primary",
+            synonyms=[{"name": f"kinase alias{i}"} for i in range(2047)],
+            definitions=[{"definition": query}],
+        )
+        provider = HashingEmbeddingProvider(dimensions=2)
+        vector_groups: list[int] = []
+        bm25_sizes: list[int] = []
+        vector_sizes: list[int] = []
+        bm25_rows, cosines, norm = scoring._bm25_rows, scoring._cosines, np.linalg.norm
+
+        def observe_bm25(*args):
+            for batch in bm25_rows(*args):
+                bm25_sizes.append(len(batch))
+                yield batch
+
+        def observe_vector_group(numpy, rows, values, path):
+            vector_groups.append(sum(len(row["kinds"]) for row in rows))
+            return cosines(numpy, rows, values, path)
+
+        def observe_norm(matrix, *args, **kwargs):
+            if matrix.ndim > 1:
+                vector_sizes.append(matrix.shape[0])
+            return norm(matrix, *args, **kwargs)
+
+        with patch.object(
+            provider,
+            "embed",
+            side_effect=lambda texts: [
+                [1.0, 0.0] if text == query else [0.0, 1.0] for text in texts
+            ],
+        ):
+            index = self.build([sample], provider=provider)
+            for mode, sizes in (("bm25", bm25_sizes), ("vector", vector_sizes)):
+                with (
+                    self.subTest(mode=mode),
+                    patch.object(scoring, "_bm25_rows", side_effect=observe_bm25),
+                    patch.object(scoring, "_cosines", side_effect=observe_vector_group),
+                    patch.object(np.linalg, "norm", side_effect=observe_norm),
+                ):
+                    hits, total, _ = index.search_page(query, provider, mode=mode)
+                    if mode == "vector":
+                        # The fetch counts concept blobs; the scoring ceiling counts their fields.
+                        self.assertEqual(vector_groups, [2049])
+                    self.assertEqual(sum(sizes), 2049, f"{mode} processed field rows")
+                    self.assertLessEqual(max(sizes), 2048, f"{mode} largest scoring batch")
+                    self.assertEqual(total, 1)
+                    self.assertEqual(
+                        [(hit.concept.code, hit.rank, hit.matched_on, hit.score) for hit in hits],
+                        [("C1", 1, "definition", 1.0)],
+                    )
+
     def test_bm25_exact_casefold_match_is_injected_and_wins_score_ties(self):
         index = self.build(
             [
