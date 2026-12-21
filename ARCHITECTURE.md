@@ -540,7 +540,11 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    provenance. It maps propertyValue to value, omits term only when query is absent, and
    combines selectors with the existing paging/type/status options. The actual resolved
    request is checked against the encoded-target ceiling again.
-5. EVS order, totals and optional lexical highlights are projected without scores. Every hit,
+5. Before returning a filtered page, including an empty page or continuation, the EVS client
+   checks `parameters` against the request: `property`, `subset` and `conceptStatus` each echo
+   a singleton list with the exact string sent; `value` echoes the exact string. Unsent filters
+   are not checked. A missing, malformed or different echo follows the shared upstream error path.
+6. EVS order, totals and optional lexical highlights are projected without scores. Every hit,
    or an empty page, names the actual search URL, not a concept address. Index provenance
    and other content-tool URIs are unchanged. Shared registry invocation connects this flow
    to the same correlation, fixture/live serving label and cache-hint scopes as index search.

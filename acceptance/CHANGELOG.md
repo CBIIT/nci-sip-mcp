@@ -14,6 +14,10 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- #867 (`search_concepts-12`): refuse EVS pages whose reported filters are missing, malformed
+  or different, including empty pages and continuations. [Owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/867#issuecomment-7779981078);
+  [NCIt 26.11e property-code and name recordings](https://github.com/CBIIT/nci-sip-mcp/issues/867#issuecomment-7920199302).
+  Core MCP tests cover the new refusals; no fixture content or intent changes.
 - #1023 (`get_concept_for_permissible_value-4`): require caDSR derivation groups on both
   successful result shapes without resolving qualifiers. [Owner decision 7779984179](https://github.com/CBIIT/nci-sip-mcp/issues/1023#issuecomment-7779984179).
   The new crafted scenario is expected to pass; existing outcomes stay unchanged.
