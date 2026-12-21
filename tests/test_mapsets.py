@@ -1,0 +1,112 @@
+"""The EVS catalogue contract at the MCP and upstream HTTP boundaries."""
+
+import json
+from pathlib import Path
+
+from fakes import Reply, ServerTestCase, release
+from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.traffic_identity import product_user_agent
+from test_server import ServerFixture
+
+RECORDING = Path(__file__).parents[1] / "acceptance/fixtures/recorded/evs/mapsets.json"
+PATH = "/api/v1/mapset?include=minimal"
+
+
+class MapsetTest(ServerFixture, ServerTestCase):
+    def upstream(self, *answers):
+        server = self.serve(*answers)
+        self.context.evs = EVSClient(server.url, max_attempts=1, user_agent=product_user_agent())
+        return server
+
+    def catalogue(self):
+        return self.session(
+            lambda client: client.call_tool("list_mapsets", {}, meta={"correlationId": "mapsets"})
+        )
+
+    def test_whole_recorded_catalogue_comes_from_one_unpinned_request(self):
+        rows = json.loads(RECORDING.read_text())["response"]["body"]
+        server = self.upstream(Reply(body=json.dumps(rows).encode()))
+
+        result = self.catalogue()
+
+        self.assertFalse(result.is_error, result.content)
+        self.assertEqual(set(result.structured_content), {"mapsets"})
+        actual = result.structured_content["mapsets"]
+        self.assertEqual(
+            [{key: value for key, value in item.items() if key != "provenance"} for item in actual],
+            rows,
+        )
+        self.assertEqual(
+            [(path, headers["x-correlation-id"]) for path, headers in server.seen],
+            [(PATH, "mapsets")],
+        )
+        for item, row in zip(actual, rows, strict=True):
+            provenance = item["provenance"]
+            self.assertEqual(provenance["source"], "evs_rest")
+            self.assertEqual(provenance["sourceUri"], server.url + PATH)
+            self.assertEqual(provenance["upstream"], row)
+            self.assertEqual(provenance["correlationId"], "mapsets")
+            self.assertNotIn("release", provenance)
+
+    def test_an_empty_catalogue_is_success_with_origin_not_a_release(self):
+        server = self.upstream(Reply(body=b"[]"))
+
+        result = self.catalogue()
+
+        self.assertFalse(result.is_error, result.content)
+        self.assertEqual(set(result.structured_content), {"mapsets", "provenance"})
+        self.assertEqual(result.structured_content["mapsets"], [])
+        provenance = result.structured_content["provenance"]
+        self.assertEqual(provenance["sourceUri"], server.url + PATH)
+        self.assertNotIn("upstream", provenance)
+        self.assertNotIn("release", provenance)
+
+    def test_an_explicit_inactive_flag_is_not_omitted(self):
+        row = {"code": "x", "name": "x", "version": "May2026", "active": False}
+        self.upstream(Reply(body=json.dumps([row]).encode()))
+
+        result = self.catalogue()
+
+        self.assertFalse(result.is_error, result.content)
+        self.assertIs(result.structured_content["mapsets"][0]["active"], False)
+
+    def test_a_failed_or_unusable_listing_is_not_an_empty_success(self):
+        complete = {"code": "x", "name": "x", "version": "June2026"}
+        bodies = [
+            {},
+            [dict(complete, name=42)],
+            [dict(complete, active="false")],
+            [dict(complete, terminology=False)],
+            [{"name": "x", "version": "June2026"}],
+        ]
+        replies = [Reply(503), *(Reply(body=json.dumps(body).encode()) for body in bodies)]
+        self.upstream(*replies)
+
+        for reply in replies:
+            with self.subTest(status=reply.status, body=reply.body):
+                result = self.catalogue()
+                self.assertTrue(result.is_error)
+                self.assertEqual(set(result.structured_content or {}), {"error"})
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+
+    def test_catalogue_neither_seeds_nor_replaces_a_session_pin(self):
+        async def interact(client):
+            args = {"terminology": "ncit", "code": "C3262"}
+            first = await client.call_tool("list_mapsets", {})
+            self.evs.release = release("26.07d")
+            self.evs.concepts["C3262"]["version"] = "26.07d"
+            pinned = await client.call_tool("get_concept", args)
+            self.evs.release = release("26.08d")
+            second = await client.call_tool("list_mapsets", {})
+            retained = await client.call_tool("get_concept", args)
+            return first, pinned, second, retained
+
+        first, pinned, second, retained = self.session(interact)
+
+        for catalogue in (first, second):
+            self.assertFalse(catalogue.is_error, catalogue.content)
+        for concept in (pinned, retained):
+            self.assertFalse(concept.is_error, concept.content)
+            self.assertEqual(
+                concept.structured_content["provenance"]["release"]["identifier"], "26.07d"
+            )

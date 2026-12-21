@@ -52,7 +52,7 @@ class SchemaTest(ServerFixture):
 
     def test_every_schema_is_valid_and_rejects_malformed_errors(self):
         validators = self.validators()
-        self.assertEqual(len(validators), 28)
+        self.assertEqual(len(validators), 29)
         for name, validator in validators.items():
             with self.subTest(tool=name):
                 validator.check_schema(validator.schema)
@@ -75,6 +75,7 @@ class SchemaTest(ServerFixture):
             "get_concept_hierarchy": {"code": "C3262", "direction": "child"},
             "resolve_release": {"terminology": "ncit"},
             "list_terminologies": {},
+            "list_mapsets": {},
         }
         validators = self.validators()
         for name, arguments in calls.items():

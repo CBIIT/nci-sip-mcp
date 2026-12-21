@@ -203,7 +203,6 @@ get_concept_mappings:
   patterns: {terminology: *terminology, release: *release, code: *code}
   returns: "{ mappings[] }"
   items: ["mappings[]"]
-  not_offered: {mapset_list: [mapset]} # OP-E23, not the concept's own maps.
   summary: >-
     The maps the platform carries on a concept, from it to other terminologies, unchanged and
     each with its target's version where the platform gives one; maps into the terminology
@@ -236,6 +235,14 @@ list_terminologies:
   returns: "{ terminologies[] }"
   items: ["terminologies[]"]
   summary: The terminologies available, with their current releases.
+list_mapsets:
+  title: EVS mapset catalogue
+  group: evs
+  inputs: ()
+  returns: "{ mapsets[] }"
+  items: ["mapsets[]"]
+  summary: >-
+    The whole current EVS mapset catalogue, with mapset versions verbatim and no NCIt release.
 
 resolve_registry_release:
   title: Registry content state

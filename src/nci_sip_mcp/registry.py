@@ -50,6 +50,7 @@ from .results import (
     Hierarchy,
     IndexManifestResult,
     MappingsResult,
+    MapsetsResult,
     Neighborhood,
     PermissibleValue,
     PermissibleValueConcept,
@@ -566,6 +567,14 @@ SPECS = (
         name="list_terminologies",
         title="Available terminologies",
         command="list-terminologies",
+    ),
+    ToolSpec(
+        handlers.list_mapsets,
+        "evs",
+        MapsetsResult | ErrorResult,
+        True,
+        name="list_mapsets",
+        title="EVS mapset catalogue",
     ),
     ToolSpec(
         handlers.search,

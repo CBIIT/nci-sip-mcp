@@ -37,6 +37,8 @@ LOOKUP_INCLUDE = (
 
 
 TERMINOLOGIES_PATH = "/api/v1/metadata/terminologies"
+MAPSETS_PATH = "/api/v1/mapset"
+MAPSETS_PARAMS = {"include": "minimal"}
 
 
 def catalogue_path(terminology: str, kind: RelationshipKind) -> str:
@@ -316,6 +318,11 @@ class EVSClient:
             raise EVSResponseError("EVS returned a malformed GDC mapset identity")
         verify_release([data], release.version, redact=self.http._redact)
         return data
+
+    def get_mapsets(self) -> list[dict[str, object]]:
+        """Read the whole EVS catalogue without selecting a terminology release."""
+
+        return _object_list(self._get_existing(MAPSETS_PATH, MAPSETS_PARAMS), "mapset catalogue")
 
     def get_gdc_maps(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
         """Read the exact pinned concept's map array; the seam selects GDC target rows."""

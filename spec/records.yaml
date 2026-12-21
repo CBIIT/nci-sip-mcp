@@ -8,8 +8,9 @@ provenance:
     Every returned item carries one, beside its identifier and status, which are fields of the
     item (A4.1, A4.4). A result with no items carries one as its own provenance field (M3.2); a
     result with items does not, the items carrying theirs. Field names are camelCase.
-    release is required except on Shared SI graph provenance when the graph supplies no
-    NCIt version (X-22): then the key is absent, never null or empty. Graph provenance uses
+    release is required except for the EVS mapset catalogue and on Shared SI graph provenance
+    when the graph supplies no NCIt version (X-22): in those cases the key is absent, never null
+    or empty. Graph provenance uses
     only the NCIt graph's supplied version and normalized date, never EVS's selected version
     or date. ground_value applies this to graph hops and its result-level graph envelope,
     not to the EVS concept.
@@ -241,6 +242,16 @@ subset:
     provenance:
       content: The provenance record
       of: A4.4
+mapset:
+  title: The EVS mapset catalogue record
+  about: The mapset identity and version as EVS supplies them, not an NCIt release.
+  fields:
+    code: {content: The mapset code, of: list_mapsets-1}
+    name: {content: The mapset name, of: list_mapsets-1}
+    version: {content: The mapset version verbatim, of: list_mapsets-1}
+    active: {content: The supplied active flag, optional: true, of: list_mapsets-1}
+    terminology: {content: The supplied terminology, optional: true, of: list_mapsets-1}
+    provenance: {content: EVS provenance without release, of: A4.4}
 mapping:
   title: The mapping record
   about: >-

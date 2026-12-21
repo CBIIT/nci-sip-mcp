@@ -243,7 +243,7 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NCI_SIP_PROFILE` | `unified` | `evs`, `cadsr` or `unified`. Selects twelve EVS tools, nine caDSR tools, or all 28 tools including cross-domain and workflows. Unified also exposes four furnished prompts: the templates of `spec/prompts.yaml` with the arguments substituted, which make no content calls. Resources follow their group. CLI commands remain available in every profile |
+| `NCI_SIP_PROFILE` | `unified` | `evs`, `cadsr` or `unified`. Selects the EVS group, the caDSR group, or all tools including cross-domain and workflows (see [MCP tools](#mcp-tools)). Unified also exposes four furnished prompts: the templates of `spec/prompts.yaml` with the arguments substituted, which make no content calls. Resources follow their group. CLI commands remain available in every profile |
 | `NCI_SIP_UPSTREAM_MODE` | `live` | `live` or `fixture`; selects the five base URLs below as a set and the serving label of upstream reads (next paragraph) |
 | `NCI_SIP_EVS_BASE_URL` | `https://api-evsrest.nci.nih.gov` | EVS REST endpoint (`http` or `https`) |
 | `NCI_SIP_EVS_FHIR_BASE_URL` | `https://api-evsrest.nci.nih.gov/fhir/r4` | EVS FHIR endpoint; an operator-set URL must be on the platform that issued the EVS licence key, which is sent to both REST and FHIR |
@@ -658,8 +658,8 @@ Filters work in lexical/typeahead only. For semantic/hybrid, remove filters and 
 results whose membership `get_concept_subsets` or `expand_value_set` confirms, or resend in
 lexical/typeahead mode to filter by words. Subset without text or a complete property pair is
 invalid; `expand_value_set` lists members. Subset on another terminology is invalid before
-network work. Property alone, the mapset list, REST paged subset members and full concept
-history are not offered; existing FHIR expansion remains available.
+network work. Property alone, REST paged subset members and full concept history are not
+offered; existing FHIR expansion remains available.
 
 In the [7 December 2026 check](https://github.com/CBIIT/nci-sip-mcp/issues/294#issuecomment-7488459307)
 of NCIt 26.11e subset `C157225`, intersecting only the top 200 unfiltered results retained
@@ -683,7 +683,7 @@ not. The same fields everywhere:
 
 | Field | Value |
 | --- | --- |
-| `release` | `{terminology, identifier, date?}` of the terminology release the item was read from; `date` is left out when the supplying surface gave none. Graph provenance uses only the NCIt graph's version/date and omits `release` entirely when its version is absent. EVS concept provenance still requires a release |
+| `release` | `{terminology, identifier, date?}` of the terminology release the item was read from; `date` is left out when the supplying surface gave none. `list_mapsets` omits `release`: mapsets have their own versions. Graph provenance uses only the NCIt graph's version/date and omits `release` entirely when its version is absent. EVS concept provenance still requires a release |
 | `source` | `evs_rest` for EVS REST, `evs_fhir` for EVS FHIR expansion, `evs_index` for the local NCIt index |
 | `servedBy` | `live` or `fixture` for a configured-upstream read, following `NCI_SIP_UPSTREAM_MODE`; `index` for local NCIt content. The record also permits `cache`; the current lookup fallback reports `index` |
 | `retrievedAt` | When the item was retrieved; for an indexed concept, when it was indexed |
@@ -845,6 +845,7 @@ The tools, generated from `spec/tools.yaml` by `pdm run quickstart-tools`:
 | `resolve_retired_code` | EVS | Whether a code is retired (active false, as the platform publishes it), its status, and what the platform names as replacing it: replacements is an empty list, present, where the platform names none, retired or not. |
 | `list_relationships` | EVS | The relationship catalogue of a release, polarity marked by code. |
 | `list_terminologies` | EVS | The terminologies available, with their current releases. |
+| `list_mapsets` | EVS | The whole current EVS mapset catalogue, with mapset versions verbatim and no NCIt release. |
 | `resolve_registry_release` | caDSR | The caDSR export's generation date and distribution, with published false and no registry release identifier. |
 | `get_data_element` | caDSR | One data element, at its latest version or the version given, with the sections include selects; without include, the record's own fields. questionText finds it by its preferred question text, an invalid request naming the candidates where several have it and not_found where none has; longName is capability_unavailable until the platform serves that lookup (OP-C02). Item versions compare by exact numeric value (4 equals 4.0); request spelling and the upstream version string in content and provenance are preserved. Latest means highest version regardless of workflow or registration status, including retired and draft. valueDomain preserves raw type and referenceTerminology; URI values stay unchanged. Request valueDomain alongside permissibleValues: an empty value list alone does not distinguish non-enumerated from empty enumerated domains. |
 | `match_data_elements` | caDSR | caDSR has deprecated the CDE Match operation used for data-element matching; no replacement is available. These calls continue while caDSR serves the operation. Withdrawal is reported as upstream_unavailable. Use these results as candidates for curator review, not as approved mappings. The server passes workflowStatus and registrationStatus (a free string, for example Standard, Superceded or Superseded) unchanged as CDE Match headers and does not compare returned statuses with those filters. Data elements matched to described entities are scored and rule-attributed, at most matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this specification's, the contract stating none. The classificationScheme filter takes both publicId and version. modelVariant and similarityThreshold, which the platform does not take, are an invalid request when given. At most 10 entities a call: the contract states no maximum, and one entity took 28.9 s (10 September 2026) against a match timeout of 45 s. Requires a caDSR credential accepted by the configured endpoint; the credential issued to this project is for caDSR staging and must be paired with the staging address and the NIH VPN. Each entity may supply at most 10 permissible values. An oversized nested list is invalid_request naming entities.permissibleValues before any upstream call, never silently truncated; omitted and empty lists retain their meaning. |

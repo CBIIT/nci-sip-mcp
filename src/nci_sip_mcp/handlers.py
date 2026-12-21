@@ -29,6 +29,8 @@ from .errors import (
 from .evaluation import evaluate_build, evaluate_retrieval
 from .evaluation_sets import production_set
 from .evs import (
+    MAPSETS_PARAMS,
+    MAPSETS_PATH,
     TERMINOLOGIES_PATH,
     EVSError,
     EVSResponseError,
@@ -40,6 +42,7 @@ from .index_adapter import index_release_error, manifest_record, results_truncat
 from .indexing import full_build
 from .invocation import error_record
 from .models import (
+    attribution_of,
     live_provenance,
     release_ref,
     upstream_origin,
@@ -141,6 +144,42 @@ def list_terminologies(context: Context) -> dict[str, Any]:
 
     rows = current_terminologies(context.evs.get_terminologies(), context.settings.release_channel)
     return {"terminologies": [_terminology(context, row) for row in rows]}
+
+
+def list_mapsets(context: Context) -> dict[str, object]:
+    """List the whole current EVS mapset catalogue in EVS order. No arguments.
+
+    Each mapset carries its code, name, version and EVS provenance, plus active and terminology
+    when supplied. Mapset versions are not NCIt releases. This call does not select or change
+    the session's NCIt release pin. An empty catalogue returns [] with result provenance;
+    an unavailable or unusable EVS response returns upstream_unavailable.
+    """
+
+    rows = context.evs.get_mapsets()
+    uri = context.evs.uri(MAPSETS_PATH, MAPSETS_PARAMS)
+    if not rows:
+        return {"mapsets": [], "provenance": live_provenance(None, "evs_rest", uri=uri)}
+    return {"mapsets": [_mapset(row, uri) for row in rows]}
+
+
+def _mapset(row: dict[str, object], uri: str) -> dict[str, object]:
+    fields: dict[str, object] = {}
+    for key, kind in (
+        ("code", str),
+        ("name", str),
+        ("version", str),
+        ("active", bool),
+        ("terminology", str),
+    ):
+        if key not in row and key in ("active", "terminology"):
+            continue
+        if not isinstance(row.get(key), kind):
+            raise EVSResponseError(f"EVS mapset catalogue has a missing or malformed {key}")
+        fields[key] = row[key]
+    fields["provenance"] = live_provenance(
+        None, "evs_rest", uri=uri, upstream=row, attribution=attribution_of(row, "evs")
+    )
+    return fields
 
 
 def _terminology(context: Context, row: dict[str, Any]) -> dict[str, Any]:
