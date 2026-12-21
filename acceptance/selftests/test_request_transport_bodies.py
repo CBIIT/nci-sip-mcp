@@ -2,7 +2,7 @@
 
 import sqlite3
 import traceback
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import closing
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException, HTTPResponse
 from pathlib import Path
@@ -66,13 +66,21 @@ class TransportTestRun(SupervisedRun):
         """Keep supervision's summaries and cleanup without an unrelated ledger writer."""
 
 
-def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, seconds=300):
+def owned_run(
+    tmp_path,
+    receiver,
+    *,
+    response_bytes=64,
+    total_bytes=8194,
+    seconds=300,
+    run_type: type[SupervisedRun] = TransportTestRun,
+):
     grant = RequestGrant(
         "GET",
         receiver.origin + "/owned",
         (("accept", "application/json"), ("user-agent", PRODUCT_USER_AGENT)),
     )
-    return TransportTestRun.create(
+    return run_type.create(
         Authorization(
             (grant,),
             Limits(response_bytes=response_bytes, total_bytes=total_bytes, seconds=seconds),
@@ -82,18 +90,18 @@ def owned_run(tmp_path, receiver, *, response_bytes=64, total_bytes=8194, second
     )
 
 
-@contextmanager
 def stall_observer_at_refusal(owner, monkeypatch):
     refusing, held, release, finished = Event(), Event(), Event(), Event()
     pulse, guard, refuse = owner._pulse, owner.run._guard, owner.run.refuse
 
     def pulse_after_entry():
-        assert refusing.wait(10), "The framing check did not reach refusal"
-        if not release.is_set():
-            try:
-                pulse()
-            finally:
-                finished.set()
+        # Idle pulses must not contend with request admission or block teardown.
+        if not refusing.is_set() or release.is_set():
+            return
+        try:
+            pulse()
+        finally:
+            finished.set()
 
     def hold_heartbeat(connection, delay=0):
         if current_thread() is owner._observer:
@@ -103,8 +111,7 @@ def stall_observer_at_refusal(owner, monkeypatch):
         return guard(connection, delay)
 
     def refuse_during_heartbeat(reason):
-        if owner._observer.ident is None:
-            return refuse(reason)
+        assert reason == "transport"
         refusing.set()
         try:
             assert held.wait(10), "The heartbeat did not acquire its write transaction"
@@ -112,17 +119,12 @@ def stall_observer_at_refusal(owner, monkeypatch):
         finally:
             # Release before transport cleanup needs another ledger transaction.
             release.set()
-            assert finished.wait(10), "The heartbeat did not leave its write transaction"
+            if held.is_set():
+                assert finished.wait(10), "The heartbeat did not leave its write transaction"
 
-    with monkeypatch.context() as patch:
-        patch.setattr(owner, "_pulse", pulse_after_entry)
-        patch.setattr(owner.run, "_guard", hold_heartbeat)
-        patch.setattr(owner.run, "refuse", refuse_during_heartbeat)
-        try:
-            yield
-        finally:
-            release.set()
-            refusing.set()
+    monkeypatch.setattr(owner, "_pulse", pulse_after_entry)
+    monkeypatch.setattr(owner.run, "_guard", hold_heartbeat)
+    monkeypatch.setattr(owner.run, "refuse", refuse_during_heartbeat)
 
 
 @pytest.mark.parametrize(
@@ -151,19 +153,14 @@ def stall_observer_at_refusal(owner, monkeypatch):
     ],
 )
 @pytest.mark.usefixtures("integer_conversion_limit")
-def test_invalid_framing_cannot_return_success(tmp_path, monkeypatch, fields, body, known):
+def test_invalid_framing_cannot_return_success(tmp_path, fields, body, known):
     unrepresentable = fields == UNREPRESENTABLE_LENGTH
     reply = b"HTTP/1.1 200 OK\r\n" + fields + b"\r\n" + body
     # Keep good JSON available on a second contact so a retry cannot masquerade as refusal.
     recovery = b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{"ok": true}'
     with WireReceiver([reply, recovery]) as receiver:
         owner = owned_run(tmp_path, receiver)
-        stall = (
-            stall_observer_at_refusal(owner, monkeypatch)
-            if fields == DUPLICATE_TRANSFER
-            else nullcontext()
-        )
-        with pytest.raises(UpstreamError) as caught, owner, stall:
+        with pytest.raises(UpstreamError) as caught, owner:
             owned_client(receiver, owner, attempts=3 if unrepresentable else 1).get_json("/owned")
         if unrepresentable or fields.startswith(b"Transfer-Encoding:"):
             assert type(caught.value) is RequestPolicyError
@@ -183,22 +180,14 @@ def test_invalid_framing_cannot_return_success(tmp_path, monkeypatch, fields, bo
         assert owner.snapshot()["state"] == "failed"
 
 
-def test_framing_refusal_reports_accounting_when_its_writer_is_blocked(tmp_path, monkeypatch):
+def test_framing_refusal_reports_accounting_when_heartbeat_holds_writer(tmp_path, monkeypatch):
     reply = b"HTTP/1.1 200 OK\r\n" + DUPLICATE_TRANSFER + b'\r\nc\r\n{"ok": true}\r\n0\r\n\r\n'
     with WireReceiver([reply]) as receiver:
-        owner = owned_run(tmp_path, receiver)
-        refuse = owner.run.refuse
-
-        def refuse_behind_writer(reason):
-            assert reason == "transport"
-            # Hold a real second connection through refusal, then release before cleanup.
-            with closing(sqlite3.connect(owner.run.directory / "ledger.sqlite")) as writer:
-                writer.execute("BEGIN IMMEDIATE")
-                return refuse(reason)
-
-        with pytest.raises(RequestPolicyError) as caught, owner, monkeypatch.context() as patch:
-            patch.setattr(owner.run, "refuse", refuse_behind_writer)
-            owned_client(receiver, owner, attempts=3).get_json("/owned")
+        owner = owned_run(tmp_path, receiver, run_type=SupervisedRun)
+        with monkeypatch.context() as patch:
+            stall_observer_at_refusal(owner, patch)
+            with pytest.raises(RequestPolicyError) as caught, owner:
+                owned_client(receiver, owner, attempts=3).get_json("/owned")
         assert type(caught.value) is RequestPolicyError
         assert caught.value.reason == "accounting"
         records = owner.run.immediate_refusals()
