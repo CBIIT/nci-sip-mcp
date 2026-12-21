@@ -14,7 +14,7 @@ from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient, normalize_concept
 from nci_sip_mcp.parameters import Terminology
-from nci_sip_mcp.registry import SPECS, invoke
+from nci_sip_mcp.registry import OPERATIONS, SPECS, invoke
 from nci_sip_mcp.ssis import NCIT_GRAPH
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_search_paging import reposition
@@ -321,6 +321,101 @@ class InputContractTest(ServerFixture):
                     "Retry timing is unavailable" in result["error"]["message"], value == key
                 )
 
+    def test_tool_attempt_limit_counts_discovery_retry_and_child_across_origins(self):
+        # A synthetic fan-out exercises the common MCP boundary without changing public inputs
+        # or depending on any particular producer exceeding its own current call shape.
+        self.settings = replace(
+            self.settings,
+            evs_base_url="https://evs.invalid",
+            cadsr_base_url="https://cadsr.invalid/rad",
+            evs_retry_backoff_seconds=0.0,
+        )
+        self.context = Context(
+            self.settings,
+            index=self.context.index,
+            embedding_provider=self.context.embedding_provider,
+        )
+        spec = OPERATIONS["list_mapsets"]
+        wire = []
+        # Discovery (including its retry), the catalogue and the entries page use six attempts.
+        reads = iter((MAX_TRAVERSAL_REQUESTS - 6, MAX_TRAVERSAL_REQUESTS - 5))
+        detail = ("evs.invalid", "/api/v1/mapset/ChEBI")
+        page = ("evs.invalid", "/api/v1/mapset/ChEBI/maps")
+        replies = {
+            ("evs.invalid", "/api/v1/metadata/terminologies"): json.dumps([terminology_row()]),
+            ("evs.invalid", "/api/v1/mapset"): "[]",
+            (
+                "cadsr.invalid",
+                "/rad/NCIAPI/1.0/api/DataElements/getCRDCList",
+            ): '{"CRDCDataElements":[]}',
+            detail: '{"code":"ChEBI","version":"v1"}',
+            page: '{"total":0,"maps":[]}',
+        }
+
+        def list_mapsets(context: Context):
+            resolution = invoke(context, "resolve_release", terminology="ncit")
+            self.assertEqual(resolution["version"], "26.06e", resolution)
+            catalogue = spec.handler(context)
+            for _ in range(next(reads)):
+                context.cadsr.get_crdc_list()
+            entries = invoke(context, "list_mapset_entries", mapsetCode="ChEBI", limit=1)
+            if "error" in entries:
+                return entries
+            self.assertEqual(entries["entries"], [])
+            return catalogue
+
+        def opened(request, _timeout):
+            uri = urlsplit(request.full_url)
+            key = (uri.hostname, uri.path)
+            wire.append(key)
+            if len(wire) in (1, MAX_TRAVERSAL_REQUESTS + 1):
+                raise HTTPError(request.full_url, 503, "Unavailable", {}, io.BytesIO(b"{}"))
+            return FakeResponse(replies[key].encode())
+
+        async def call_twice(client):
+            fit = await client.call_tool("list_mapsets", {}, meta={"correlationId": "attempts-fit"})
+            self.assertEqual(len(wire), MAX_TRAVERSAL_REQUESTS)
+            excess = await client.call_tool(
+                "list_mapsets", {}, meta={"correlationId": "attempts-excess"}
+            )
+            return fit, excess
+
+        with (
+            patch.dict(OPERATIONS, {"list_mapsets": replace(spec, handler=list_mapsets)}),
+            patch("nci_sip_mcp.http_client._open", side_effect=opened),
+            captured() as audit,
+        ):
+            fit, excess = self.session(call_twice)
+        self.assertFalse(fit.is_error, fit.structured_content)
+        self.assertEqual(fit.structured_content["mapsets"], [])
+        self.assertTrue(excess.is_error, excess.structured_content)
+        error = excess.structured_content["error"]
+        self.assertEqual(error["code"], "bound_exceeded")
+        self.assertEqual(error["correlationId"], "attempts-excess")
+        self.assertEqual(
+            error["details"],
+            {
+                "bound": "requests",
+                "limit": MAX_TRAVERSAL_REQUESTS,
+                "reached": MAX_TRAVERSAL_REQUESTS,
+            },
+        )
+        self.assertEqual(len(wire), 2 * MAX_TRAVERSAL_REQUESTS)
+        self.assertEqual(wire[MAX_TRAVERSAL_REQUESTS - 1], page)
+        self.assertEqual(wire[-1], detail)
+        completions = [
+            row
+            for row in map(json.loads, audit.getvalue().splitlines())
+            if row["event"] == "call_completed"
+        ]
+        self.assertEqual(
+            [(row["tool"], row["correlationId"], row["outboundRequests"]) for row in completions],
+            [
+                ("list_mapsets", "attempts-fit", MAX_TRAVERSAL_REQUESTS),
+                ("list_mapsets", "attempts-excess", MAX_TRAVERSAL_REQUESTS),
+            ],
+        )
+
     def test_hierarchy_continuations_keep_the_shared_request_bound(self):
         width = 9_951
         self.context.evs = EVSClient(
@@ -363,6 +458,7 @@ class InputContractTest(ServerFixture):
             )
         self.assertTrue(failed)
         self.assertEqual(result["error"]["code"], "bound_exceeded")
+        self.assertIn("Hierarchy replay exhausted its request budget", result["error"]["message"])
         self.assertEqual(
             result["error"]["details"],
             {

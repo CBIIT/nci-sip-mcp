@@ -330,6 +330,13 @@ discovery and every upstream client spend the same budget. `NCI_SIP_CALL_DEADLIN
 defaults to 50 seconds, must be finite and positive, and cannot disable the deadline.
 Long-running index operator commands are outside this scope through `ToolSpec.deadline`.
 
+Named tool invocations also use the deadline scope's entered-attempt count for the shared
+200-attempt ceiling, reusing the traversal constant. `HttpClient._enter` checks the deadline
+and the local budget before shared admission, then increments the local counter only if the
+attempt is admitted. A local exhaustion keeps its existing traversal result; a refusal by
+the shared count returns `bound_exceeded`, never a partial graph. Both count checks happen
+before transport.
+
 Before each actual HTTP attempt, retry wait and traversal work-start checkpoint, remaining
 time is checked. Request and match operations use the smaller of their own timeout and the
 remaining budget. Success and HTTP error bodies use bounded-progress chunk reads with checks

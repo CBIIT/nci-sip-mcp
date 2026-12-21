@@ -27,6 +27,7 @@ from mcp.client import Client
 
 from nci_sip_acceptance import traffic_identity as acceptance_identity
 from nci_sip_mcp.audit import Audit
+from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cli import build_parser
 from nci_sip_mcp.config import DEFAULT_CALL_DEADLINE_SECONDS, DEFAULT_EXCLUSION_ROLE_CODES, Settings
 from nci_sip_mcp.context import Context
@@ -793,6 +794,7 @@ class DocumentationTest(unittest.TestCase):
             "Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`)": (
                 f"{DEFAULT_CALL_DEADLINE_SECONDS:g} s default"
             ),
+            "Outbound attempts per tool call": str(MAX_TRAVERSAL_REQUESTS),
             "HTTP shutdown drain": f"{GRACEFUL_SHUTDOWN_SECONDS:g} s",
             "`search_concepts.query`": f"{MAX_QUERY_TEXT:,}",
             "`search_concepts.property`, `propertyValue`, `subset`": (

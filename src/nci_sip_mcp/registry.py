@@ -720,7 +720,9 @@ def invoke(
         ):
             if not spec.deadline:
                 return spec.handler(context, **spec.arguments(args, kwargs))
-            with deadline_scope(context.settings.call_deadline_seconds):
+            with deadline_scope(
+                context.settings.call_deadline_seconds, tool_call=spec.name is not None
+            ):
                 return spec.handler(context, **spec.arguments(args, kwargs))
 
     arguments = dict(zip((p.name for p in spec.parameters), args, strict=False)) | kwargs
