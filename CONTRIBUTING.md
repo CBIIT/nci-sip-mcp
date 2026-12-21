@@ -91,8 +91,7 @@ pdm run python -m scripts.validation.mutation_advisory --base origin/main --head
   --domain unit --evidence tmp/advisory-unit
 ```
 
-Neither advisory completion nor a clean verdict gates progress. Follow the
-[handoff and follow-up rules](docs/process.md#how-work-is-done) for pending runs and findings.
+Follow the [advisory disposition rules](docs/process.md#how-work-is-done).
 Fix a verified regression introduced by the diff, including lost proof.
 
 | Advisory leg on standard Ubuntu | Coverage + `mutmut run` budget | Actions job cap |
@@ -150,13 +149,7 @@ missing, and setup or runner failures can obscure the result. Unchecked keys are
 The [frozen #906 snapshot](docs/evidence/mutation-2026-12-11/README.md) records the earlier open
 debt and the owners of its aggregate and per-leg outcomes.
 
-Test quality remains mandatory in the existing five-area Tests review. For new or changed tests,
-name the distinct observable behavior or independent contract, a plausible failing regression,
-the existing coverage gap and how the test is deterministic. For behavior changes, record the
-observed intended failure and restored pass; a separate red commit is not required. Fix,
-consolidate or drop setup echoes, duplicates, flakes and insensitive assertions.
-A survivor can prompt a focused sensitivity check; it does not block by itself. There is no
-per-test kill or waiver requirement.
+For focused sensitivity checks, follow the [test design rules](AGENTS.md#outside-in-test-design-and-review).
 
 The legacy local `pdm run mutation-gate` and its saved reports remain available pending #907;
 they do not produce an advisory result or a required CI result. See the [module contract
@@ -437,14 +430,9 @@ case for domain reviewers. Keep its authored narratives and function assignments
 `pdm run acceptance-stories --check` verifies completeness and freshness; the harness
 self-tests enforce the same check in CI.
 
-Give each behavior an owning test at the interface its caller uses. Keep component tests
-for independent contracts and broader tests for distinct integration failures; do not repeat
-the same claim at every layer. Describe Given/When/Then before implementation, observe the
-intended failure, and remove redundant development scaffolding with evidence before landing.
-The outside-in review rules are in [AGENTS.md](AGENTS.md#outside-in-test-design-and-review).
-This preserves the
-[test pyramid](https://testing.googleblog.com/2015/04/just-say-no-to-more-end-to-end-tests.html);
-parameterized contract cases do not need an arbitrary ratio of test counts.
+Follow the [outside-in test design rules](AGENTS.md#outside-in-test-design-and-review) and
+the [implementation and verification steps](docs/process.md#how-work-is-done).
+Parameterize contract cases without imposing a test-count ratio across levels.
 
 | Level | What exercises it here |
 | --- | --- |
@@ -741,16 +729,13 @@ their recorded counts in the same commit.
 
 ## The gates
 
-The commit hook runs file and project gates, and CI runs the same hooks on all files. Required PR
-CI is the Verify of record. Locally run focused tests and hooks, applicable stability rounds, and
-targeted macOS proof for platform-sensitive changes. Follow the [work process](docs/process.md#how-work-is-done)
-for refresh and review rules. Keep [periodic local Verify](docs/process.md#periodic-full-review);
-give any extra full-suite run a distinct context or regression reason. Fix a failing gate; never
-use `--no-verify` or `SKIP=` to skip it.
+The commit hook runs file and project gates; CI runs the same hooks on all files. See the
+[verification and review process](docs/process.md#how-work-is-done) and
+[periodic full review](docs/process.md#periodic-full-review).
 
 Quality, test and dependency-audit jobs run independently for faster feedback. Within the
-quality job, pre-commit runs its hooks sequentially. Each gate must pass before merge; scheduling does not weaken
-that requirement. Unit and harness jobs retain each shard's original pytest JUnit XML, including
+quality job, pre-commit runs its hooks sequentially. Unit and harness jobs retain each shard's
+original pytest JUnit XML, including
 after a failed test step. Cancelled jobs skip the XML upload. Local report files live under
 ignored `tmp/` directories.
 
@@ -767,9 +752,9 @@ ignored `tmp/` directories.
 | Installer requirements | The package-shipped server lock is the current PDM export of the `server` and `build` groups: `pdm export -G server -G build --no-default -o src/nci_sip_mcp/server-requirements.txt` |
 | PDM bootstrap requirements | `container/pdm-bootstrap-requirements.txt` holds the four pinned PDM roots and their closure with wheel hashes, apart from `pdm.lock`; its header gives the refresh recipe, and the five-day age check covers it. Keep PDM, hishel, unearth and virtualenv as a compatible HTTP/cache stack; exercise real install, lock check and export when advancing it (#547) |
 | Pin consistency | Tests read mutable versions, action SHAs and image digests from their owning manifests, validate their full form and compare consumers. Non-pin workflow expectations remain exact independent values. The Trivy image reference lives in `container/trivy-image.txt`; each standalone Dockerfile retains its own Amazon Linux base reference, checked for equality. |
-| Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. |
+| Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`, including expected failures. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. Review the ratchet diff, not just the CI result. See the [acceptance ratchet](acceptance/README.md#ci-the-ratchet-on-expected-outcomes) for scope. |
 | Tests and coverage | PR CI runs the full core-and-scripts suite and acceptance self-tests, fails below the coverage minimum of standard 3, and warns when the aim is missed |
-| Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Every command is copied from the document that gives it; the test of the workflow compares the two, so change a documented command and its workflow line together. Not a required check: it uses live EVS |
+| Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Change a documented command and its workflow line together; the [workflow test](tests/test_local_run_workflow.py) compares them and records CI-only exceptions. Not a required check: it uses live EVS |
 | Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes findings from execution errors. The documentation-audit job reports verified findings; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job uses the change scope below. Npm findings gate Pages, not server releases |
 | Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
 
@@ -858,7 +843,7 @@ reason beside the suppression, or once in the module when it repeats.
 
 ### Required checks
 
-The owner approves changes to required contexts or repository rulesets separately from the PR.
+See the [approval process](docs/process.md#how-work-is-done) before changing these contexts or rulesets.
 
 | Exact context | Producer |
 | --- | --- |
@@ -910,9 +895,7 @@ settings. Neither the ruleset readback nor the documented
 [Copilot review settings API](https://docs.github.com/en/rest/copilot/copilot-code-review)
 reports approval enablement; a zero required-review count does not establish that setting.
 The [owner's decision](https://github.com/CBIIT/nci-sip-mcp/issues/955#issuecomment-7892921256)
-is to keep Copilot approvals off. The project keeps
-[Copilot advisory only](https://github.com/CBIIT/nci-sip-mcp/issues/956#issuecomment-7779985472):
-its approval is never clearance. Resolve each review thread after addressing it. Follow the
+is to keep Copilot approvals off. Follow the
 [review and HANDOFF rules](docs/process.md#how-work-is-done) for draft and ready PRs.
 
 At the required-check step, thread resolution is a separately approved rule. Only strict
@@ -960,7 +943,8 @@ repository's.
 
 ### Verification before merge
 
-Every verification has a pull-request run or a bounded exemption below. The test derives
+[The verification policy](docs/process.md#acceptance-and-releases) governs these twins and
+exemptions. The test derives
 postmerge-only jobs from workflow events, exact conditions and dependencies; an unknown
 condition requires classification. Path-filtered twins run for their complete input families.
 Fixture checks never establish live-service assurance.
@@ -1012,16 +996,8 @@ INT, UAT and Production environments remain deferred to the AWS phases.
 
 ## Pull requests and releases
 
-The government sponsor approves changes; the NCI SIP MCP project coordinator relays that approval.
-
-Follow the [project work process](docs/process.md#how-work-is-done) for owner decisions, local
-checks, Advisor review on the pushed draft, and exact-head merge clearance. The landing hold
-blocks merges only; new draft work and reviews may continue while the preceding landing runs.
-
-Squash merge into `main` with the pull request title as the landing commit subject and a blank
-body. The title must be a
-[Conventional Commit](https://www.conventionalcommits.org) subject; a check on the pull request
-fails otherwise. Changes to `spec/` and `acceptance/` follow the change control in
+Follow the [project work process](docs/process.md#how-work-is-done) for delivery and clearance.
+Changes to `spec/` and `acceptance/` follow the change control in
 [acceptance/README.md](acceptance/README.md#change-control): the NCI SIP MCP project coordinator is
 their code owner.
 
@@ -1035,9 +1011,7 @@ the last tag, including bodies. A blank-body squash commit adds only the PR titl
 | `!` after the type, as in `feat!: …` | Minor |
 | `docs`, `style`, `refactor`, `test`, `chore`, `build`, `ci`, `revert`, `security`, `deprecate` | None |
 
-A scope is optional, in lower case: `fix(index): …`. Make the PR title reflect the client
-impact and mark a breaking change with `!`. Do not edit the selected title or add a body in
-the merge dialog.
+A scope is optional, in lower case: `fix(index): …`. Mark a breaking change with `!`.
 
 ### Send a slot status
 
@@ -1047,7 +1021,6 @@ then submit it. For example, with `coordinator_pane` set to the pane's full bloc
 
 ```bash
 rex send -b "$coordinator_pane" 'SLOT A WAITING #123: plan recorded; need owner decision on a caller-visible output change'
-sleep 2
 rex send-key -b "$coordinator_pane" enter
 ```
 

@@ -420,15 +420,20 @@ class OperationsDocumentationTest(unittest.TestCase):
             self.assertTrue(hasattr(defaults, attribute), name)
             self.assertEqual(json.loads(encoded), getattr(defaults, attribute), name)
 
-    def test_governance_states_the_exact_sponsor_approval_path(self):
+    def test_governance_has_one_owner_for_the_sponsor_approval_path(self):
         expected = (
             "The government sponsor approves changes; the NCI SIP MCP project coordinator "
             "relays that approval."
         )
-        for name in ("docs/process.md", "CONTRIBUTING.md"):
+        for name, owner in (("docs/process.md", True), ("CONTRIBUTING.md", False)):
             paragraphs = [" ".join(p.split()) for p in read(name).split("\n\n")]
             found = [p for p in paragraphs if p.startswith("The government sponsor")]
-            self.assertEqual(found, [expected], name)
+            self.assertEqual(found, [expected] if owner else [], name)
+        delivery = read("CONTRIBUTING.md").partition("## Pull requests and releases\n")[2]
+        self.assertIn(
+            "Follow the [project work process](docs/process.md#how-work-is-done)",
+            delivery.split("\n### ", 1)[0],
+        )
 
     def test_operations_signals_and_settings_match_their_runtime_owners(self):
         path = ROOT / "docs/operations.md"
