@@ -912,7 +912,7 @@ class DocumentationTest(unittest.TestCase):
             "search_concepts": {"limit": 5},
             "find_data_elements_for_concept": {"includePermissibleValues": True},
             "get_code_map": {"limit": 5},
-            "list_mapset_entries": {"mapsetCode": "NCIt_to_ChEBI_Mapping"},
+            "list_mapset_entries": {"mapsetCode": "NCIt_to_ChEBI_Mapping", "limit": 5},
             "expand_value_set": {"count": 5, "offset": 0},
         }
         self.assertEqual(sorted(name for name, _ in rows), sorted(expected_controls))

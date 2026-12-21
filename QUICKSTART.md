@@ -933,7 +933,7 @@ appropriate to your task. These are argument examples, not captured results or s
 | Concept search page | `search_concepts` | `{"terminology":"ncit","release":"26.09d","query":"kinase","limit":5}` |
 | CDEs and permissible values linked to a concept | `find_data_elements_for_concept` | `{"conceptCode":"C17357","includePermissibleValues":true}` |
 | Code-map page | `get_code_map` | `{"limit":5}` |
-| Mapset entry page | `list_mapset_entries` | `{"mapsetCode":"NCIt_to_ChEBI_Mapping"}` |
+| Mapset entry page | `list_mapset_entries` | `{"mapsetCode":"NCIt_to_ChEBI_Mapping","limit":5}` |
 | Subset member page | `expand_value_set` | `{"terminology":"ncit","release":"26.09d","code":"C54443","count":5,"offset":0}` |
 
 For tools with `limit` and `cursor`, request the page size you need and pass a returned
