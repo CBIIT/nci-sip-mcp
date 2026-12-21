@@ -1,19 +1,36 @@
 """Owned cleanup retains failures and refuses invalid inspection or signal work."""
 
+import json
 import os
 import signal
 import subprocess
 import sys
 import unittest
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from advisory_timing import ordinary_grace
 from scripts import processes
 from scripts.processes import wait_until
 from scripts.validation import advisory_command as runner
+
+
+def running(pid: int) -> bool:
+    result = subprocess.run(  # noqa: S603 - read-only status of a fixture-owned PID
+        ["ps", "-o", "stat=", "-p", str(pid)],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode == 0 and not result.stdout.strip().startswith("Z")
+
+
+def terminate_group(pid: int) -> None:
+    with suppress(ProcessLookupError):
+        os.killpg(pid, signal.SIGKILL)
 
 
 class OwnedFailureContractTest(unittest.TestCase):
@@ -60,6 +77,133 @@ class OwnedFailureContractTest(unittest.TestCase):
         self.assertEqual(child.returncode, -sig)
         with self.assertRaises(ChildProcessError):
             os.waitpid(child.pid, os.WNOHANG)
+
+    def test_program_rejects_nonowned_group_before_waiting_and_reaps_only_its_child(self):
+        popen = subprocess.Popen
+
+        def without_session(*args, **kwargs):
+            kwargs["start_new_session"] = False
+            child = popen(*args, **kwargs)
+            self.children.append(child)
+            return child
+
+        with (
+            patch.object(runner.subprocess, "Popen", side_effect=without_session),
+            patch.object(processes.os, "killpg") as group_signal,
+            self.assertRaisesRegex(ValueError, "does not own its process group"),
+        ):
+            runner.program(
+                [sys.executable, "-c", "pass"], self.root, dict(os.environ), 0.1, self.root / "log"
+            )
+        self.assertEqual(group_signal.call_args_list, [])
+        self.assertIsNotNone(self.children[0].poll())
+
+    def test_ownership_query_error_reaps_leader_without_signalling_unverified_descendants(self):
+        marker, ready = self.root / "descendant.pid", self.root / "descendant.ready"
+        child_code = (
+            "import signal, subprocess, sys\nfrom pathlib import Path\n"
+            "child = subprocess.Popen([sys.executable, '-c', "
+            "'import signal, sys; from pathlib import Path; "
+            "Path(sys.argv[1]).touch(); signal.pause()', "
+            f"{str(ready)!r}])\n"
+            f"Path({str(marker)!r}).write_text(str(child.pid))\n"
+            "signal.pause()\n"
+        )
+        popen = subprocess.Popen
+
+        def capture(*args, **kwargs):
+            child = popen(*args, **kwargs)
+            self.children.append(child)
+            return child
+
+        def denied(_pid):
+            self.assertTrue(
+                wait_until(ready.exists, 5, interval=0.02), "descendant did not become ready"
+            )
+            raise OSError("ownership query denied")
+
+        try:
+            with (
+                patch.object(runner.subprocess, "Popen", side_effect=capture),
+                patch.object(runner.os, "getpgid", side_effect=denied),
+                self.assertRaisesRegex(OSError, "ownership query denied"),
+            ):
+                runner.program(
+                    [sys.executable, "-c", child_code],
+                    self.root,
+                    dict(os.environ),
+                    15,
+                    self.root / "log",
+                )
+            self.assertIsNotNone(self.children[0].poll())
+            self.assertFalse(running(self.children[0].pid))
+            self.assertTrue(running(int(marker.read_text())))
+        finally:
+            for child in self.children:
+                terminate_group(child.pid)
+            if marker.exists():
+                with suppress(ProcessLookupError):
+                    os.kill(int(marker.read_text()), signal.SIGKILL)
+
+    def test_program_cleans_owned_descendants_after_leader_exit_or_timeout(self):
+        other = self._ready_child()
+        wait_exit = runner._wait_exit
+        for mode in ("exit", "timeout"):
+            with self.subTest(mode=mode):
+                marker, ready = self.root / f"{mode}.json", self.root / f"{mode}.ready"
+                observed = []
+
+                def timeout_after_ready(
+                    pid, deadline, cancel=None, *, mode=mode, ready=ready, observed=observed
+                ):
+                    if mode == "timeout" and not observed:
+                        self.assertTrue(wait_until(ready.exists, 5, interval=0.02))
+                        observed.append(pid)
+                        return None
+                    return wait_exit(pid, deadline, cancel)
+
+                child = (
+                    "import json, os, signal, subprocess, sys, time\nfrom pathlib import Path\n"
+                    "descendant = subprocess.Popen([sys.executable, '-c', "
+                    '"import signal, sys; from pathlib import Path; '
+                    "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                    'Path(sys.argv[1]).touch(); signal.pause()", '
+                    f"{str(ready)!r}])\n"
+                    f"Path({str(marker)!r}).write_text(json.dumps({{'leader': os.getpid(), "
+                    "'group': os.getpgrp(), 'descendant': descendant.pid}))\n"
+                    "deadline = time.monotonic() + 10\n"
+                    f"while not Path({str(ready)!r}).exists():\n"
+                    "    if time.monotonic() >= deadline: raise RuntimeError('not ready')\n"
+                    "    time.sleep(0.01)\n" + ("signal.pause()\n" if mode == "timeout" else "")
+                )
+                try:
+                    with (
+                        ordinary_grace(0.25),
+                        patch.object(runner, "_wait_exit", side_effect=timeout_after_ready),
+                    ):
+                        status = runner.program(
+                            [sys.executable, "-c", child],
+                            self.root,
+                            dict(os.environ),
+                            15,
+                            self.root / f"{mode}.log",
+                        )
+                    self.assertTrue(ready.exists())
+                    owned = json.loads(marker.read_text())
+                    self.assertEqual(observed, [owned["leader"]] if mode == "timeout" else [])
+                    self.assertEqual(owned["group"], owned["leader"])
+                    self.assertNotEqual(owned["group"], os.getpgrp())
+                    self.assertEqual(status, None if mode == "timeout" else 0)
+                    self.assertTrue(
+                        wait_until(
+                            lambda pid=owned["descendant"]: not running(pid), 5, interval=0.02
+                        )
+                    )
+                    self.assertFalse(running(owned["leader"]))
+                    self.assertIsNone(other.poll())
+                finally:
+                    if marker.exists():
+                        terminate_group(json.loads(marker.read_text())["group"])
 
     def _finish_failure(
         self, reap_error: BaseException, cleanup_error: BaseException | None

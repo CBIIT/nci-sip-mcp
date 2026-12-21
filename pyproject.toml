@@ -126,7 +126,6 @@ parse_squash_commits = true
 # `test` is the whole suite with the coverage minimum; `pytest` runs a selection without it.
 test = "pytest -n auto --dist worksteal --cov --cov-report=term-missing"
 pytest = "pytest"
-mutation-gate = "python -m scripts.validation.mutation_gate"
 # The fast check before a commit; the commit itself runs every hook.
 lint = { composite = ["ruff check .", "basedpyright"] }
 fmt = "ruff format ."

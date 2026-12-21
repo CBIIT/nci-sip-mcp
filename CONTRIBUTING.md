@@ -40,7 +40,6 @@ a diagnosis of the underlying TLS failure.
 | `pdm run test` | The whole core-and-scripts suite with the coverage minimum, for a distinct verification context or specific regression |
 | `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
-| `pdm run mutation-gate` | Legacy local sensitivity checks for a specific claim (`--paths src/package/module.py` selects a module); the separate Mutation advisory workflow uses stock Mutmut |
 | `pdm run fmt` | Format with Ruff |
 | `pdm lock --exclude-newer 5d` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
 | `pdm run pre-commit run --all-files` | Every commit-stage hook, as the CI `quality` job runs them |
@@ -85,9 +84,7 @@ The ordinary test, coverage, fixture ratchet and other required checks do not de
 advisory job.
 
 The stock advisory owns committed test selection in `scripts/validation/advisory_scope.py` and
-owned subprocess execution in `scripts/validation/advisory_command.py`. It does not import the
-legacy mutation runner, catalogue or test selector. Those modules remain for the legacy command
-until its removal.
+owned subprocess execution in `scripts/validation/advisory_command.py`.
 
 Use the Actions advisory by default. Run it locally on a committed candidate only to investigate
 a specific concern or evidence gap, not as a prerequisite for stability rounds or Verify. Use
@@ -146,6 +143,8 @@ internal errors and any stock command timeouts by phase and limit. After a run t
 attempts to export results, counts only complete stock output rows, and retains the raw files.
 Stock commands use the same owned-session runner as coverage. It preserves the timeout when
 macOS refuses a signal to a verified zombie-only group; a denial for a live group remains an error.
+The runner allows 10 seconds of TERM grace within a single 20-second cleanup budget. It keeps
+the direct child unreaped until group cleanup finishes and never signals PIDs found by inspection.
 When both stock commands succeed and the export is not cut off, the report lists `zero_key_patterns`
 if every selected source file has a usable stock `.meta` inventory and no selected result key is
 absent from that inventory.
@@ -159,25 +158,7 @@ debt and the owners of its aggregate and per-leg outcomes.
 
 For focused sensitivity checks, follow the [test design rules](AGENTS.md#outside-in-test-design-and-review).
 
-The legacy local `pdm run mutation-gate` and its saved reports remain available pending #907;
-they do not produce an advisory result or a required CI result. See the [module contract
-checks](docs/mutation-contracts.md) for independently verified behavior. Do not start a duplicate
-full campaign locally.
-
-**Allowlist preflight.** `pdm run mutation-gate --base <B> --head <B>` (the same commit twice)
-validates `scripts/validation/mutation-allowlist.yaml` against the working tree with the gate's own
-validator and stops there: the diff is empty, so it runs no baseline and no mutant (once measured at
-about 14 s on one machine, not a promised cost). Exit 0 with `{"outcome": "EMPTY", ...}` means every
-entry still matches exactly one current candidate; exit 2 with an `INFRA` record names the first
-stale, duplicate or ambiguous entry. It is a recommended diagnostic when a change touches an
-allowlisted function, the allowlist itself, or the gate's candidate generation. Its `EMPTY`
-comes from an artificial empty diff and checks only allowlist freshness; it is not a monitor result.
-Only the legacy native runner reads this allowlist; stock Mutmut and required CI do not use it.
-The preflight does not show that any mutant is equivalent. For a failing entry: re-key it only when
-the same intended mutation is still equivalent after the source change; remove it, with review, when
-the site is gone or the exemption is obsolete; when behaviour changed, the old reason cannot move to a
-new key and needs a fresh equivalence review. A test that drove the real working-tree allowlist could
-also catch this, but the preflight reuses the existing command and needs no new code.
+See the [module contract checks](docs/mutation-contracts.md) for independently verified behavior.
 
 Ordinary `pdm run test` stores combined coverage in `tmp/coverage/unit/.coverage`;
 `pdm run acceptance-selftest` uses `tmp/coverage/harness/.coverage`. PDM supplies the required
@@ -189,7 +170,7 @@ to read those defaults; replace `report` with `erase` only after all evidence co
 Before rerunning an interrupted or failed run, verify its owned writers have stopped and
 preserve its exact coverage directory in a separately named evidence archive. Never combine
 failed data into a corrected rerun. Concurrent runs need separate worktrees or explicit unique
-`COVERAGE_FILE` destinations. Generated CI configurations and canonical mutation scratch retain
+`COVERAGE_FILE` destinations. Generated CI and mutation advisory configurations retain
 their explicit consumer-owned destinations and existing combination/export contracts.
 
 Beyond the server and the suite, the repository holds the documentation site, the validation
@@ -460,13 +441,13 @@ tests exercise real worker termination. See the
 [assurance record](docs/government-site-assurance.md#automated-browser-regression-journeys)
 for setup commands, manual checks and limitations.
 
-The migrated real-PDM tests (the mutation gate and coverage, the dependency audit's real export,
+The real-PDM tests (ordinary child coverage, the dependency audit's real export,
 the locked-release dry-run and the acceptance `run_expected`) launch through `pdm_run` and
 `pdm_command` in `test_support/pdm_launch.py`, which both pytest configurations reach through
 `pythonpath`; it is test-only: the root source distribution carries it with the tests that import
 it, and no wheel carries either. The launch selects an owned project (a copy of the
 checkout's `pyproject.toml` whose `.pdm-python` names the interpreter; the running one unless a
-test binds another), an allowlisted environment (the coverage keys a nested baseline needs are
+test binds another), an allowlisted environment (the coverage keys a nested child inherits are
 listed in `INHERITED`) and owned PDM configuration and cache, so an inherited `PDM_PROJECT`,
 `PDM_PYTHON`, `VIRTUAL_ENV` or configuration cannot redirect it to the suite's own project. The
 project selector `--project` follows the subcommand, never the forwarded arguments. The audit
@@ -502,140 +483,6 @@ and public documentation and checked source links feed the companion site. The r
 also feeds server wheel metadata.
 Other CI gates are unchanged.
 
-### Mutation gate
-
-This describes the legacy local `pdm run mutation-gate` command and its saved reports. For the
-current workflow and artifact contract, see [Mutation advisory](#mutation-advisory).
-
-A single selected owning call that passed the baseline is `KILLED` when it fails,
-with `kind: assertion` or `kind: error`. Multiple unittest subtest reports become one owning
-call record; mixed assertion and error subtest failures are `KILLED` with `kind: error`.
-A collection exception whose traceback reaches the mutated file is a `kind: import`
-kill after a clean baseline, including pytest's exit 1 for whole-module selection and exit 4
-when precise node selection cannot collect that node because of the mutated import. When the
-owners span several files, pytest
-`-x` then stops collecting and reports that stop as a further failed collection of the session;
-the probe marks only that exception (`Session.Failed` carrying the session's own stop reason,
-read in `pytest_make_collect_report` before pytest discards `report.call`), and the kill keeps
-such notices as `stop_notices`. Exit 4 without that collection evidence
-stays infrastructure failure. Unrelated collection failures, `SystemExit`, setup,
-teardown, internal and baseline failures stay infrastructure errors.
-Evidence collection loads an immutable controller copy, even when testing the probe.
-Mutation snapshots preserve current source files but exclude transient `.pdm-build` and
-`.hypothesis` directories at every depth, so parallel build cleanup and cache publication
-cannot invalidate the copy.
-Baseline Python children inherit their parent's test-phase coverage context. Call contexts
-select their exact owning tests. A span with the empty import/collection context selects all
-call owners in that domain that execute any line of the same file, so consumers of constants
-and decorators need not repeat imports. With no identifiable call owner, the whole domain runs.
-Only a parameter-default site with no coverage on its own span falls back to the owning
-function's body lines, including positional and keyword-only defaults of named functions,
-async functions and methods. Directly covered defaults and ordinary sites keep their existing
-coverage selection. In addition, a site outside function or lambda bodies selects whole test
-modules that directly import its source module, across all three domains. This retains schema,
-constant and decorator consumers whose imports have no call context, including parametrized
-and inherited tests. Absolute imports name production modules; relative imports stay in the
-separate test packages. Transitive and dynamic imports are not followed. Sites inside function
-bodies retain their precise coverage selection. A default
-with neither body coverage nor direct importers still has no selected owner; this does not
-exempt `NO_TESTS` or change verdict policy.
-Unrecognized contexts fail mapping. Each result names its `fallback_domains`; shard
-summaries count fallback mutants overall and per domain, alongside outcomes and kill kinds.
-For production-only selection, domains run in unit, self-test, then fixture order.
-A domain result of `NO_TESTS` is skipped so
-later selected domains can provide evidence; a kill or infrastructure/timeout result still
-terminates measurement, and survivors are retained while later domains run. The fixture domain
-runs the tests the selection rules above choose; a fixture domain with neither selected baseline
-contexts nor direct importers is not run. A selected fixture run confirms only when it returns `KILLED` or
-`SURVIVED`. `confirmation: unreached` means no valid fixture confirmation was established: either
-the fixture domain was not run, or it returned `NO_TESTS`, `TIMEOUT` or `INFRA`. An overall
-`NO_TESTS` means no selected domain established an owner; it fails the gate and cannot be
-allowlisted. Inspect selection and call evidence before
-concluding the code is unreachable.
-When tests changed, their selected calls first run exhaustively (without `-x`, with `--maxfail=0`)
-in domain order,
-retaining every call-kill owner and domain trace. A completed kill remains `KILLED` after a later
-optional domain timeout; a later infrastructure failure remains `INFRA` with the earlier trace.
-If no changed test kills the mutant, ordinary production-only routing establishes its native
-outcome. Coverage, collection failures and reviewed equivalences never supply per-test call credit.
-An exhaustive run with both call failures and setup/teardown failures remains `INFRA`, regardless
-of which failure occurred first; its phase traces remain visible without per-test kill credit.
-Qualifying import failures across several changed-test modules remain native import kills with
-every primary failure retained; they grant no per-test call-kill credit.
-Long-lived fixture servers retain the setup context present when they start; later RPCs
-cannot inherit changes to the parent's environment. Their setup-only lines therefore use
-the whole-fixture fallback, counted like the other domains, rather than claiming per-RPC ownership.
-`runner_seconds_by_domain`, `runner_seconds` and `runner_hours` sum measured mutant test-process
-durations, excluding baseline and scratch setup; they are distinct from shard wall time.
-If their aggregate exceeds reporting range, the shard SUMMARY retains counts and fallback
-accounting but omits those three numeric fields and states `cost_error`; structured `INFRA`
-follows and the command exits 2. Candidate evidence stays unchanged: this reporting failure
-is not fabricated as a candidate-level result, and missing costs are never reported as zero.
-
-Mutation JSON rows record monotonic `elapsed_seconds` for the whole mutant (including scratch
-setup) and a `domains` list of measured test-run durations and outcomes. The scheduler stores
-each source once, span/replacement edits and preselected test routes; it does not duplicate
-the baseline coverage map per worker. The probe consumes its launch-only evidence destination
-at configuration; only declared xdist workers receive it, so nested pytest programs cannot
-append to the parent's records.
-When a baseline test invokes a nested mutation controller, scheduler workers retain the outer
-test's coverage startup and context for the original controller source. Scratch-mutated subject
-processes still clear that baseline configuration and data-file environment. Scheduler item names
-must not replace the outer test's baseline ownership.
-
-Persisted mutation keys use the Python 3.14 default structural AST rendering on every supported
-interpreter: present named fields retain `Load` and `Store`; optional `None` and declared empty-list
-defaults and source locations are omitted.
-
-The mutation runner supports Darwin and Linux. `mutation_run.program()` verifies that its
-direct child leads a new session and process group, observes exit with `waitid(WNOWAIT)` without
-reaping, then owns TERM, grace, final KILL if needed and actual-parent reap. The unreaped child
-reserves the original PID/PGID until cleanup finishes; a consumed or missing anchor fails the
-ownership contract. A broken launch contract uses direct-child cleanup only and fails.
-
-While the anchor is live, exit observation needs no `ps`. After early leader exit, and when
-diagnosing denied group signals, inspection uses `/bin/ps -g PID` on Darwin or `/bin/ps -s PID`
-on Linux, filtering the latter's session rows to the original PGID. Both request
-`pid,ppid,pgid,uid,ruid,state` fields with numeric identities; Linux also requests `sid`.
-A complete, nonempty snapshot must contain the actual-parent anchor, have unique PIDs,
-and show only zombies with the expected
-PGID and effective/real UID (and Linux SID) before further signals can stop. Darwin zombie SID
-is unavailable: the retained session/group leader anchors membership because POSIX groups
-cannot cross sessions. `waitid`'s `si_uid` is not ownership evidence.
-Snapshots are non-atomic and establish no durable ownership or containment. Signals target
-only the original anchored group, never PIDs discovered by inspection. Live, mixed, foreign or
-unknown state cannot suppress a permission denial; failed inspection retains that denial.
-If inspection fails after successful TERM, cleanup still attempts final KILL through the
-verified anchor and retains the inspection error. Only the direct child is reaped here;
-descendants require their actual parents, including workers owning separate-session runners.
-
-`--timeout` defaults to 600 seconds per mutant domain run; `--baseline-timeout` defaults to
-1,800 seconds per baseline domain. The scheduler execution limit is
-`timeout × (candidate count + 2) × 3`. Cleanup has a separate single monotonic deadline:
-ordinary runners allow 10 seconds of TERM grace within 20 seconds total; the scheduler's
-`worker_cleanup=True` allows 21 seconds of grace within 31 seconds total so workers can finish
-nested cleanup. Inspection takes at most one second or the remaining cleanup time, whichever
-is smaller; polls and inspections never reset the deadline. `TIMEOUT` counts as killed by
-policy, not assertion-strength evidence; cleanup failures remain diagnostic failures.
-
-Each scheduler run prints its unique `tmp/mutation-runs/run-*` directory under the selected
-root to stderr as soon as it exists. Inspect `mutations.json`, `scheduler.log` and
-`result-N.json` there; worker results are published atomically. Scheduler failures and
-cooperative cancellation retain `traceback.txt`, including combined initiating/cleanup errors,
-and exit nonzero even if all candidates finished. Completed result bytes remain intact.
-Missing results receive explicit `INFRA` rows; corrupt JSON remains byte-for-byte in the
-original file, with its synthesized row in `result-N.infra.json`. Corruption fails the command
-even after scheduler exit zero; file permission failures remain diagnostic. An incomplete row
-never counts as a kill or verified scratch restoration. Retained runs are never resumed automatically.
-True `EMPTY` work creates no scheduler directory or baseline.
-`--catalogue-only` prints candidate counts and, when tests changed, their count and
-`coverage_required` on stdout as `CATALOGUE` (or `EMPTY` for no candidates and no changed tests).
-It executes no baseline or mutant. When tests changed, it reports `coverage_required: true`
-and refuses to freeze an unresolved catalogue. An ordinary run resolves changed-test sites
-with a local baseline; `--catalogue-output` freezes the resolved catalogue in an existing
-parent directory. Site diagnostics go to stderr in catalogue-only mode. Ordinary mutation mode
-keeps its diagnostic stream.
-
 ## Coverage badges
 
 CI runs the unit suite in four sorted round-robin partitions, each using its runner's available
@@ -645,8 +492,7 @@ Each partition retains JUnit evidence and one-day coverage data. The `unit-cover
 requires all four files, combines them, enforces 95% floors over the core-and-scripts measurement
 and separately over `src/nci_sip_mcp` plus `src/ncit_index`, and reports the above-98% aim over
 the combined measurement; individual partitions do not enforce a partial coverage floor. Local
-`pdm run test` checks the complete core-and-scripts suite. The legacy local mutation command's
-unit baseline also covers the complete suite, unsharded, on four xdist workers.
+`pdm run test` checks the complete core-and-scripts suite.
 
 CI exports separate JSON coverage reports for the combined unit suite and the combined harness
 self-tests. The harness keeps eight sorted round-robin shards, each using its runner's available

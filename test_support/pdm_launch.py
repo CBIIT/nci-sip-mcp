@@ -28,8 +28,7 @@ INHERITED = (
     "PYTHONPATH",
     "PYTHONDONTWRITEBYTECODE",
     "NCI_SIP_DATA_DIR",
-    # A baseline run (mutation_run) maps the lines that only a nested PDM child executes through
-    # exactly these: the child's coverage start-up, its data file and per-test context.
+    # Preserve the coverage startup, data file and advisory test context for nested children.
     "COVERAGE_PROCESS_START",
     "COVERAGE_PROCESS_CONFIG",
     "COVERAGE_FILE",

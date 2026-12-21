@@ -17,8 +17,3 @@ For a `feat`, `fix`, `perf` or breaking change: the added `release-notes/<slug>.
 
 The `acceptance/expected/fixture.json` diff grouped by test function, with before and after counts,
 or "No outcome moved". Explain any expected moves that did not occur.
-
-## Mutation allowlist
-
-For a legacy allowlist addition, link the issue record required by
-[the project work process](https://github.com/CBIIT/nci-sip-mcp/blob/main/docs/process.md#how-work-is-done).

@@ -115,11 +115,8 @@ The Coordinator assigns slots, schedules gates and merges, and routes reviews to
    call it clean. Open one follow-up for a systemic tool failure.
    See the [tool contract](../CONTRIBUTING.md#mutation-advisory).
 
-   **Legacy allowlist.** Kill confirmed security or critical-feature survivors in the PR or in a
-   tracked follow-up PR; never weaken that testing via the allowlist.
-   Until [#907](https://github.com/CBIIT/nci-sip-mcp/issues/907) retires the legacy allowlist, record
-   other additions' exact keys and reasons on the issue after Coordinator–Advisor consensus; the
-   owner decides disagreements.
+   Kill confirmed security or critical-feature survivors in the PR or in a tracked follow-up PR;
+   do not weaken that testing to dismiss a survivor.
 7. **Land.** The CI aggregate and all required checks must pass, with no unresolved threads.
    Workflow changes also need a green branch dispatch. Before each merge, the Coordinator
    revalidates the final head, current base, required checks, applicable review, threads and release
