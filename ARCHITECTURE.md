@@ -150,6 +150,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `http_auth.py` | Operator-installed authentication integration, verified issuer/identity binding and required-startup validation | `permissions.py`, optional MCP authentication package |
 | `registry.py` | Declares each operation once with its handler, output union, optional cache default and adapter exposure. Handlers can select their own cache policy; CLI-only operations do not emit cache hints. Derives input models, CLI arguments and MCP parameters from handler signatures; selects tools by profile and invokes all producers through one boundary. Carries each tool's group metadata and read-only, idempotent, non-destructive, open-world annotations (M1.4). | `handlers.py`, `invocation.py`, `caching.py`, `results.py` |
 | `context.py` | Holds injectable settings, clients, read-only index port and embedding provider; constructs the local read adapter by default. No operator accessor. | EVS client, `index_port.py`, `index_adapter.py`, `ncit_index.embeddings` |
+| `admission.py` | Atomically checks the process's sliding tool-start window and shared tool/resource slots. A dispatcher returns an unclaimed slot; a worker returns a claimed slot on exit. | Python standard library, `errors.py` |
 | `audit.py` | Emits one redacted JSON completion record per invocation, classifies parameters from the registry, counts actual HTTP attempts in request-scoped state, and formats diagnostics. Completion records name withheld error-detail keys, including embedded errors, without recording their withheld values. | Correlation context, standard-library logging and SHA-256 |
 | `handlers.py` | Validates inputs, orchestrates use cases, pins EVS requests to the configured release channel, enforces index compatibility and implements lookup fallback. Owns tool contracts and pinned resource content; absent and mismatched indexes are explicit errors. | `context.py`, release, traversal, evaluation |
 | `catalogue.py` | Reads release-pinned roles and associations once per call, validates row identities and the configured terminology-specific exclusion set, and projects relationship records with polarity by code. Missing exclusions fail the listing and neighborhood call with internal_error and missingCodes; no startup reads or cross-call cache. | EVS client, models, configuration |
@@ -243,11 +244,14 @@ public accessor when upgrading. `server._serve_schemas` uses private `mcp._tool_
 `Tool.fn_metadata.output_schema`; a rename raises `AttributeError` at startup, and
 `tests/test_server.py` compares the published schemas.
 
-Synchronous callbacks run through `anyio.to_thread.run_sync`, which copies the caller's
-context. Correlation, audit, permission, session release and cache decisions reach handlers
-through that copy; `registry.invoke` opens deadlines and per-call release selection in the
-worker. Worker assignments do not flow back. Mutable carriers (`caching.cache_call`'s dict,
-the `audit.Audit` record and `release_selection.SessionRelease`) carry results back instead.
+Registered MCP callbacks admit validated tool arguments or resolved resource URIs before
+`anyio.to_thread.run_sync` dispatches the producer. The shared per-process limiter checks tool
+starts and in-flight work together. A claimed slot ends in the worker's `finally`; an unclaimed
+slot ends in the dispatcher. Client cancellation cannot return a claimed slot. `anyio` copies
+correlation, audit, permission, session release and cache context to the worker; `registry.invoke`
+opens deadlines and per-call release selection there. Worker assignments do not flow back.
+Mutable cache, audit and session-release carriers carry results back instead. Index operators and
+HTTP readiness do not pass through MCP admission.
 
 ### One error path
 

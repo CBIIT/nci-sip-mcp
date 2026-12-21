@@ -9,11 +9,19 @@ from inspect import Parameter, Signature
 from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
 
 from . import __version__
+from .admission import Admission, AdmissionRefusedError
 from .audit import audited, compact, hashed, result_text, secrets
 from .caching import LONG_TTL_MS, cache_call, private_cache_hint
 from .config import Settings, configure_logging
 from .context import Context
-from .errors import InputValidationError, is_error_record, safe_correlation, validate_correlation
+from .errors import (
+    InputValidationError,
+    correlated,
+    is_error_record,
+    safe_correlation,
+    serialise,
+    validate_correlation,
+)
 from .invocation import call
 from .parameters import Described
 from .permissions import AuthorityResolver
@@ -123,6 +131,7 @@ def create_mcp(
         "properties"
     ]
     protected = authority_resolver is not None or auth is not None
+    admission = Admission()
     mcp = MCPServer(
         "nci-sip-mcp",
         instructions=INSTRUCTIONS,
@@ -176,7 +185,7 @@ def create_mcp(
             # Every registry arm is an object; retain the union's detailed validation.
             record = Annotated[spec.output, Field(json_schema_extra={"type": "object"})]
             output = Annotated[CallToolResult, RootModel[record]]
-            fn = _callback(spec, tool_call, output_type=output)
+            fn = _callback(spec, tool_call, admission, output_type=output)
             mcp.add_tool(
                 fn,
                 name=spec.name,
@@ -187,7 +196,7 @@ def create_mcp(
             )
             _serve_schemas(mcp, spec.name, error_detail_properties)
         if spec.uri and spec.visible_in(resolved_settings.profile):
-            fn = _callback(spec, resource_call)
+            fn = _callback(spec, resource_call, admission)
             mcp.resource(spec.uri, mime_type="application/json")(fn)
 
     for spec in SPECS:
@@ -348,11 +357,22 @@ def _prompt_callback(template: dict[str, Any]) -> Callable[..., str]:
 def _callback(
     spec: ToolSpec,
     call: Callable[..., Any],
+    admission: Admission,
     *,
     output_type: Any = dict[str, Any],
 ) -> Callable[..., Any]:
-    def callback(**arguments: Any) -> Any:
-        return call(spec, arguments)
+    import anyio
+
+    async def callback(**arguments: Any) -> Any:
+        try:
+            slot = admission.admit(tool=spec.name is not None)
+        except AdmissionRefusedError as refused:
+            return _admission_refusal(spec, refused)
+
+        try:
+            return await anyio.to_thread.run_sync(slot.run, lambda: call(spec, arguments))
+        finally:
+            slot.release(worker=False)
 
     parameters = [p.replace(annotation=_field_annotation(p.annotation)) for p in spec.parameters]
     update_wrapper(callback, spec.handler)
@@ -363,6 +383,26 @@ def _callback(
     return callback
 
 
+def _admission_refusal(spec: ToolSpec, refused: AdmissionRefusedError) -> object:
+    from mcp.server.mcpserver.exceptions import ResourceError
+    from mcp.types import CallToolResult, TextContent
+
+    tool = spec.name is not None
+    with audited(spec.operation, {}, {}, ()) as record:
+        result = serialise(refused)
+        record.result = result
+        record.admission_method = "tools/call" if tool else "resources/read"
+    # Raise outside the audit scope so the intentional protocol error does not replace
+    # the terminal bound_exceeded record with an unexpected error.
+    if not tool:
+        raise ResourceError(compact(result))
+    return CallToolResult(
+        content=[TextContent(type="text", text=compact(result))],
+        structured_content=result,
+        is_error=True,
+    )
+
+
 def _audit_tools(context: Context, profile: str, *, protected: bool) -> Callable[..., Any]:
     specs = {spec.name: spec for spec in SPECS if spec.name and spec.visible_in(profile)}
     # Secured calls hash every argument: identifiers are not disclosed in telemetry
@@ -371,6 +411,11 @@ def _audit_tools(context: Context, profile: str, *, protected: bool) -> Callable
     hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
 
     async def record_call(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+        if ctx.method == "resources/read":
+            # Resource successes already get their audit record in registry.invoke;
+            # pre-dispatch refusals still need the same request correlation.
+            with correlated(_request_correlation(ctx.meta)):
+                return await call_next(ctx)
         if ctx.method != "tools/call":
             return await call_next(ctx)
         params = ctx.params or {}
@@ -383,7 +428,7 @@ def _audit_tools(context: Context, profile: str, *, protected: bool) -> Callable
             arguments if isinstance(arguments, dict) else {"arguments": arguments},
             fields.get(name, {}),
             hidden,
-            safe_correlation(ctx.meta.get("correlationId") if ctx.meta else None),
+            _request_correlation(ctx.meta),
         ) as record:
             refused = call(audit_tool, lambda: _validate_meta_correlation(ctx.meta))
             if is_error_record(refused):
@@ -394,6 +439,10 @@ def _audit_tools(context: Context, profile: str, *, protected: bool) -> Callable
             return result
 
     return record_call
+
+
+def _request_correlation(meta: Any) -> str | None:
+    return safe_correlation(meta.get("correlationId") if meta else None)
 
 
 def _validate_meta_correlation(meta: Any) -> Any:

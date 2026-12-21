@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import replace
@@ -56,6 +57,39 @@ def result(response):
 
 
 class HTTPTest(ServerFixture):
+    def test_start_limit_is_shared_between_http_sessions_and_resource_reads_do_not_spend_starts(
+        self,
+    ):
+        async def scenario():
+            async with http_app(self.settings, self.context) as client:
+                first = await initialize_http(client)
+                second = await initialize_http(client)
+                self.assertNotEqual(first["Mcp-Session-Id"], second["Mcp-Session-Id"])
+                with patch.object(time, "monotonic_ns", return_value=0):
+                    for _ in range(290):
+                        allowed = result(await concept_response(client, first, release="26.06e"))
+                        self.assertFalse(allowed.get("isError", False))
+                    refused = result(await concept_response(client, second, release="26.06e"))
+                    response = await client.post(
+                        "/mcp",
+                        headers=second,
+                        json={
+                            "jsonrpc": "2.0",
+                            "id": 4,
+                            "method": "resources/read",
+                            "params": {"uri": "ncit://concept/26.06e/C3262"},
+                        },
+                    )
+                    return refused, result(response)
+
+        refused, resource = asyncio.run(scenario())
+        self.assertTrue(refused["isError"])
+        self.assertEqual(
+            refused["structuredContent"]["error"]["details"]["bound"], "tool_starts_per_window"
+        )
+        self.assertEqual(json.loads(resource["contents"][0]["text"])["code"], "C3262")
+        self.assertEqual(len(self.evs.calls), 291)
+
     def test_health_answers_before_busy_worker_tokens_are_released(self):
         async def scenario():
             limiter = anyio.to_thread.current_default_thread_limiter()

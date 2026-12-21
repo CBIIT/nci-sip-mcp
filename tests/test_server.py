@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager
 from copy import deepcopy
@@ -15,10 +16,13 @@ from datetime import datetime
 from email.message import Message
 from importlib import metadata
 from io import BytesIO
+from itertools import count
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 from urllib.error import HTTPError
 
+import anyio
 import yaml
 from mcp.client import Client
 from mcp.server.session import ServerSession
@@ -291,6 +295,156 @@ class ServerFixture(unittest.TestCase):
             raise result
         self.assertEqual(result.contents[0].mime_type, "application/json")
         return json.loads(result.contents[0].text)
+
+
+@patch("nci_sip_mcp.server.configure_logging")
+class AdmissionTest(ServerFixture):
+    def test_worker_submission_failure_returns_the_reserved_slot(self, _):
+        async def interact(client):
+            args = pinned(code="C3262")
+            with patch.object(anyio.to_thread, "run_sync", side_effect=RuntimeError("not started")):
+                for _ in range(12):
+                    result = await client.call_tool("get_concept", args)
+                    self.assertTrue(result.is_error, result.content)
+            return await client.call_tool("get_concept", args)
+
+        result = self.session(interact)
+        self.assertFalse(result.is_error, result.content)
+        self.assertEqual(len(self.evs.calls), 1)
+
+    def test_sliding_start_limit_refuses_before_work_and_expires_at_one_second(self, _):
+        async def interact(client):
+            args = pinned(code="C3262")
+            clock = [0]
+            with patch.object(time, "monotonic_ns", side_effect=lambda: clock[0]):
+                for _ in range(290):
+                    result = await client.call_tool("get_concept", args)
+                    self.assertFalse(result.is_error, result.content)
+                invalid = await client.call_tool("get_concept", {})
+                clock[0] = 999_999_999
+                refused = await client.call_tool(
+                    "get_concept", args, meta={"correlationId": "rate"}
+                )
+                clock[0] = 1_000_000_000
+                resumed = await client.call_tool("get_concept", args)
+            return invalid, refused, resumed
+
+        with captured() as stream:
+            invalid, refused, resumed = self.session(interact)
+
+        self.assertEqual(invalid.structured_content["error"]["code"], "invalid_request")
+        self.assertTrue(refused.is_error, refused.content)
+        error = refused.structured_content["error"]
+        self.assertEqual(error["code"], "bound_exceeded")
+        self.assertEqual(
+            error["details"],
+            {
+                "bound": "tool_starts_per_window",
+                "limit": 290,
+                "reached": 290,
+                "windowMs": 1000,
+            },
+        )
+        self.assertEqual(error["correlationId"], "rate")
+        self.assertEqual((refused.meta["ttlMs"], refused.meta["cacheScope"]), (0, "private"))
+        self.assertFalse(resumed.is_error, resumed.content)
+        self.assertEqual(len(self.evs.calls), 291)
+        (audit,) = [row for row in records(stream) if row["correlationId"] == "rate"]
+        self.assertEqual(
+            (audit["method"], audit["bound"], audit["outboundRequests"]),
+            ("tools/call", "tool_starts_per_window", 0),
+        )
+
+    def test_mixed_workers_use_shared_slots_until_exit_even_if_client_cancels(self, _):
+        original = self.evs.get_concept
+        gates = [Event() for _ in range(12)]
+        uri = "ncit://concept/26.06e/C3262"
+        indices = count()
+
+        async def interact(client):
+            loop = asyncio.get_running_loop()
+            started = asyncio.Queue()
+
+            def hold(*args, **kwargs):
+                index = next(indices)
+                if index < len(gates):
+                    loop.call_soon_threadsafe(started.put_nowait, index)
+                    if not gates[index].wait(10):
+                        raise TimeoutError("held worker never released")
+                return original(*args, **kwargs)
+
+            with patch.object(self.evs, "get_concept", side_effect=hold):
+                pending = [
+                    asyncio.create_task(client.call_tool("get_concept", pinned(code="C3262")))
+                ]
+                try:
+                    await asyncio.wait_for(started.get(), 5)
+                    pending.append(asyncio.create_task(client.read_resource(uri)))
+                    live_read = await asyncio.wait_for(started.get(), 5)
+                    for _ in range(5):
+                        pending.append(
+                            asyncio.create_task(
+                                client.call_tool("get_concept", pinned(code="C3262"))
+                            )
+                        )
+                        pending.append(asyncio.create_task(client.read_resource(uri)))
+                    await asyncio.wait_for(asyncio.gather(*(started.get() for _ in range(10))), 5)
+                    pending[0].cancel()
+                    await asyncio.gather(pending[0], return_exceptions=True)
+                    refused = await client.call_tool(
+                        "get_concept",
+                        pinned(code="C3262"),
+                        meta={"correlationId": "concurrent-tool"},
+                    )
+                    if not refused.is_error:
+                        return refused, None, None
+                    with self.assertRaises(MCPError) as rejected:
+                        await client.read_resource(uri, meta={"correlationId": "concurrent-read"})
+                    self.assertEqual(self.evs.calls, [])
+                    gates[live_read].set()
+                    await pending[1]
+                    resumed = await client.call_tool("get_concept", pinned(code="C3262"))
+                    # The six held tools spent six starts. The refusal and resource reads
+                    # spent none, so 283 more tools after `resumed` fill the window exactly.
+                    await self._fill_remaining_window(client)
+                    return refused, json.loads(str(rejected.exception)), resumed
+                finally:
+                    for gate in gates:
+                        gate.set()
+                    await asyncio.gather(*pending, return_exceptions=True)
+
+        with captured() as stream, patch.object(time, "monotonic_ns", return_value=0):
+            refused, read_error, resumed = self.session(interact)
+
+        self.assertTrue(refused.is_error, refused.content)
+        for error, correlation in (
+            (refused.structured_content["error"], "concurrent-tool"),
+            (read_error["error"], "concurrent-read"),
+        ):
+            self.assertEqual(
+                (error["code"], error["correlationId"]), ("bound_exceeded", correlation)
+            )
+            self.assertEqual(
+                error["details"], {"bound": "concurrent_mcp_calls", "limit": 12, "reached": 12}
+            )
+        self.assertFalse(resumed.is_error, resumed.content)
+        self.assertCountEqual(
+            [
+                (row["method"], row["outboundRequests"])
+                for row in records(stream)
+                if row.get("bound") == "concurrent_mcp_calls"
+            ],
+            [("tools/call", 0), ("resources/read", 0)],
+        )
+
+    async def _fill_remaining_window(self, client):
+        for _ in range(283):
+            allowed = await client.call_tool("get_concept", pinned(code="C3262"))
+            self.assertFalse(allowed.is_error, allowed.content)
+        refused = await client.call_tool("get_concept", pinned(code="C3262"))
+        self.assertEqual(
+            refused.structured_content["error"]["details"]["bound"], "tool_starts_per_window"
+        )
 
 
 class UpstreamFramingTest(ServerFixture, ServerTestCase):

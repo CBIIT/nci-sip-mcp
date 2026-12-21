@@ -42,6 +42,7 @@ class ErrorResult(TypedDict):
 
 class CheckedErrorDetails(TypedDict):
     redirectTarget: NotRequired[RedirectTarget]
+    windowMs: NotRequired[int]  # noqa: V107 - consumed by the MCP error schema
     withheld: NotRequired[list[ErrorDetailKey]]
 
 

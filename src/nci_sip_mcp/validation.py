@@ -29,6 +29,7 @@ type PolicyReason = Literal[
 ]
 type BodyState = Literal["complete", "proven_empty", "unreadable"]
 RedirectTarget = Literal["same_origin", "different_origin"]
+AdmissionBound = Literal["tool_starts_per_window", "concurrent_mcp_calls"]
 ErrorDetailKey = Literal[
     "parameter",
     "reason",
@@ -46,6 +47,7 @@ ErrorDetailKey = Literal[
     "bound",
     "limit",
     "reached",
+    "windowMs",
     "capability",
     "cursorRelease",
     "currentRelease",
