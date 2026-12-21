@@ -53,6 +53,12 @@ three things:
   [upstream requirements catalogue](docs/upstream/README.md) records the actual contract gaps
   and needed evidence.
 
+**Interim project direction, 21 December 2026**
+([owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/1380#issuecomment-7921520601)).
+While production refuses anonymous reads, live caDSR work for this project uses
+`https://cadsrapi-stage.cancer.gov/rad` with the staging credential over the NIH VPN.
+This is project direction, not provider policy. The server still defaults to production.
+
 **Deprecated CDE matching.** caDSR has deprecated the CDE Match operation used by
 `match_data_elements` and `harmonize_data_dictionary`; no replacement is available.
 These tools continue calling it while caDSR serves it. Withdrawal returns

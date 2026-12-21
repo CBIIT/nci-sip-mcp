@@ -289,16 +289,17 @@ scheduled workflow or broader native-runner scope. Recorded input helpers permit
 term only for a complete property pair, and cursor tests cover adding/removing selectors.
 
 The CDE identity/version and include cases are defined for anonymous requests when eligible
-to run live. This is a request configuration, not evidence that production permits the reads.
-The [21 December 2026 production observation (#1380)](https://github.com/CBIIT/nci-sip-mcp/issues/1380)
-recorded 401 for anonymous DataElement and Form-by-ID requests and 200 for an anonymous vmMatch
-request. The six CDE sections come from the data element API's DataElement response
+to run live. A `live_capable` marker does not authorize contact: the current
+[managed live environment](#managed-live-environments) blocks caDSR. A live caDSR acceptance
+check requires a reviewed bounded reader, a caDSR-enabled environment and separate access
+approval. See the [21 December 2026 caDSR access observation](../docs/functional-status.md#cadsr-metadata-matching-and-registry-state).
+The six CDE sections come from the data element API's DataElement response
 (ValueDomain, DataElementConcept, AlternateNames, ClassificationSchemes and ReferenceDocuments),
-not CDE Match or the credentialed
-lists-of-values API. The calls are unpinned registry reads; an explicit version is the CDE's own, never an
-NCIt release or an export date, so these cases need no registry-release discovery. Operations
-that need credentials remain fixture-only. This coverage does not certify all tool modes;
-the report retains every fixture-only case as not run in live mode.
+not CDE Match or the credentialed lists-of-values API. The calls are unpinned registry reads;
+an explicit version is the CDE's own, never an NCIt release or an export date, so these cases
+need no registry-release discovery. Operations that need credentials remain fixture-only.
+This coverage does not certify all tool modes; the report retains every fixture-only case as
+not run in live mode.
 
 The component citation case independently GETs anonymous DataElement 2200604/v4 once using
 stdlib HTTP, then calls MCP at that explicit version with DEC, associations and value domain.
