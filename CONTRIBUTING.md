@@ -465,11 +465,13 @@ Coverage includes lines, branches and Python subprocesses for the server and har
 It identifies execution gaps, not missing assertions: use a targeted mutation when an
 assertion's sensitivity is uncertain. Image-only checks run in the container CI job. The
 fixtures verify contracts, including crafted caDSR responses; they do not establish live
-upstream support. Some caDSR endpoints permit anonymous access; protected endpoints require
-issued credentials. The separate live workflow checks only cases marked `live_capable` and
-does not treat skipped cases as drift. It covers protocol/discovery, selected local validation
-and unavailable-capability contracts, and bounded EVS, anonymous CDE and cross-domain content
-checks; [the suite README](acceptance/README.md#writing-a-test) maintains the exact live scope.
+upstream support. See the [21 December 2026 caDSR access observation](docs/functional-status.md#cadsr-metadata-matching-and-registry-state).
+A live caDSR acceptance check needs a reviewed caDSR-enabled run environment and separate access
+approval. The [current managed live environment](acceptance/README.md#managed-live-environments)
+is EVS-only. The separate live workflow checks only eligible cases marked `live_capable` and
+does not treat skipped cases as drift. The suite defines live checks for protocol/discovery,
+local validation, unavailable capabilities and bounded EVS, CDE and cross-domain content.
+[The suite README](acceptance/README.md#writing-a-test) maintains the exact live scope.
 Validation refusals are not evidence of working upstream retrieval; credentials alone do not
 enable the fixture-only cases. This remains limited live coverage, not full content conformance.
 

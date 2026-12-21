@@ -42,13 +42,26 @@ three things:
   blocks live caDSR and SSIS traffic, and Acceptance(live) stays disabled until a reviewed run
   plan exists. Offline fixtures establish caller behavior, not live acceptance or access, and
   they are the default for automated runs.
-- **Technical access:** data-element, vmMatch and Form API operations can be anonymous. The
-  protected CDE Match and lists-of-values APIs need a credential; the credential issued to this
-  project is for staging only. A stage hostname and earlier exploratory contact are recorded,
-  but stage registry identity is unverified, and a production export date cannot supply it.
+- **Technical access, 21 December 2026 observation ([#1380](https://github.com/CBIIT/nci-sip-mcp/issues/1380)):**
+  anonymous production DataElement and Form-by-ID reads returned HTTP 401. A separate
+  production DataElement probe with the staging credential also returned 401. An anonymous
+  production vmMatch request returned 200. These responses do not establish a provider access
+  policy. CDE Match and lists-of-values APIs require a credential accepted by the configured
+  endpoint. This project's credential is for staging only; the staging registry identity is
+  unverified and cannot be supplied by a production export date.
 - **Capability:** a missing credential or a hold does not prove an API lacks a capability. The
   [upstream requirements catalogue](docs/upstream/README.md) records the actual contract gaps
   and needed evidence.
+
+**Interim project direction, 21 December 2026**
+([owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/1380#issuecomment-7921520601)).
+While production refuses anonymous reads, live caDSR work for this project uses
+`https://cadsrapi-stage.cancer.gov/rad` with the staging credential over the NIH VPN.
+This is project direction, not provider policy. The server still defaults to production.
+
+**Obtaining a caDSR credential.** The caDSR team issues credentials. [#921](https://github.com/CBIIT/nci-sip-mcp/issues/921)
+tracks the project's request for an authorized production credential; no public request route
+is documented in the access sources cited here.
 
 **Deprecated CDE matching.** caDSR has deprecated the CDE Match operation used by
 `match_data_elements` and `harmonize_data_dictionary`; no replacement is available.
@@ -876,8 +889,8 @@ what comes back and how it fails, and names the requirement (OP-*, C-*) of every
 platform lacks. The server instructions carry what spans tools: the error record, the release rule and
 a map from each decision to the tool that serves it.
 The caDSR tools are available in `cadsr` and `unified`, the cross-domain and workflow tools in
-`unified`. CDE Match and the lists-of-values API need credentials and use contract-crafted
-fixtures; the data element API, vmMatch and Form API 2.0 are anonymous and can be tested live.
+`unified`. CDE Match and the lists-of-values API have contract-crafted fixtures. For live caDSR
+reads, see the [21 December 2026 production access observation (#1380)](https://github.com/CBIIT/nci-sip-mcp/issues/1380).
 Runtime responses always come from the configured upstream, never from a built-in fixture.
 
 GDC stored values use exact release-pinned concept maps after a separate

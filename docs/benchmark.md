@@ -151,10 +151,12 @@ No live acceptance failure was invented to produce a `PASS (fixture only)` row. 
 is never recast as a passed live test. Representative benchmark results supplement the
 acceptance evidence and do not replace its assertions.
 
-The current suite also checks local validation, release caching and bounded EVS, anonymous CDE
-and cross-domain content live; [the suite README](../acceptance/README.md#writing-a-test)
-maintains the exact scope. Local refusals do not establish upstream access; content checks
-require successful responses and the requested identity and release provenance.
+The suite defines live checks for local validation, release caching and bounded EVS, CDE and
+cross-domain content. [The suite README](../acceptance/README.md#writing-a-test) maintains the
+exact scope. The [21 December 2026 production probe (#1380)](https://github.com/CBIIT/nci-sip-mcp/issues/1380)
+observed an anonymous DataElement read return HTTP 401. Local refusals and test selection do not
+establish upstream access; content checks require successful responses and the requested
+identity and release provenance.
 Read the run's exact counts and skipped cases; the historical Phase 5 reports are unchanged.
 
 The [evidence directory](evidence/phase-5/README.md) holds the measured samples and acceptance reports.
