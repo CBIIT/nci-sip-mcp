@@ -3,11 +3,12 @@
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import unittest
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -17,20 +18,34 @@ from scripts import processes
 from scripts.processes import wait_until
 from scripts.validation import advisory_command as runner
 
+DESCENDANT = """\
+import signal, socket, sys
+from pathlib import Path
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with socket.socket(fileno=int(sys.argv[1])) as peer:
+    Path(sys.argv[2]).touch()
+    while request := peer.recv(1):
+        peer.sendall(request)
+"""
 
-def running(pid: int) -> bool:
-    result = subprocess.run(  # noqa: S603 - read-only status of a fixture-owned PID
-        ["ps", "-o", "stat=", "-p", str(pid)],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.returncode == 0 and not result.stdout.strip().startswith("Z")
-
-
-def terminate_group(pid: int) -> None:
-    with suppress(ProcessLookupError):
-        os.killpg(pid, signal.SIGKILL)
+LEADER = """\
+import json, os, signal, subprocess, sys, time
+from pathlib import Path
+fd, ready, marker, mode, descendant_code = sys.argv[1:]
+child_fd = int(fd)
+subprocess.Popen([sys.executable, '-c', descendant_code, fd, ready], pass_fds=(child_fd,))
+os.close(child_fd)
+marker = Path(marker)
+draft = marker.with_suffix('.tmp')
+draft.write_text(json.dumps({'leader': os.getpid(), 'group': os.getpgrp()}))
+draft.replace(marker)
+deadline = time.monotonic() + 10
+while not Path(ready).exists():
+    if time.monotonic() >= deadline: raise RuntimeError('descendant not ready')
+    time.sleep(0.01)
+if mode != 'exit':
+    signal.pause()
+"""
 
 
 class OwnedFailureContractTest(unittest.TestCase):
@@ -78,6 +93,40 @@ class OwnedFailureContractTest(unittest.TestCase):
         with self.assertRaises(ChildProcessError):
             os.waitpid(child.pid, os.WNOHANG)
 
+    @contextmanager
+    def _descendant_fixture(
+        self, mode: str
+    ) -> Iterator[tuple[list[str], Path, Path, socket.socket]]:
+        marker, ready = self.root / f"{mode}.json", self.root / f"{mode}.ready"
+        controller, child = socket.socketpair()
+        with controller, child:
+            controller.settimeout(5)
+            fd = child.fileno()
+            command = [
+                sys.executable,
+                "-c",
+                LEADER,
+                str(fd),
+                str(ready),
+                str(marker),
+                mode,
+                DESCENDANT,
+            ]
+            popen = subprocess.Popen
+
+            def capture(args, **kwargs):
+                if args != command:
+                    return popen(args, **kwargs)
+                process = popen(args, pass_fds=(fd,), **kwargs)
+                self.children.append(process)
+                # Only the descendant keeps the far socket. Closure proves its process
+                # stopped; closing our end on failure lets it exit without signalling.
+                child.close()
+                return process
+
+            with patch.object(runner.subprocess, "Popen", side_effect=capture):
+                yield command, marker, ready, controller
+
     def test_program_rejects_nonowned_group_before_waiting_and_reaps_only_its_child(self):
         popen = subprocess.Popen
 
@@ -93,117 +142,78 @@ class OwnedFailureContractTest(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "does not own its process group"),
         ):
             runner.program(
-                [sys.executable, "-c", "pass"], self.root, dict(os.environ), 0.1, self.root / "log"
+                [sys.executable, "-c", "import signal; signal.pause()"],
+                self.root,
+                dict(os.environ),
+                0.1,
+                self.root / "log",
             )
         self.assertEqual(group_signal.call_args_list, [])
-        self.assertIsNotNone(self.children[0].poll())
+        self._assert_reaped(self.children[0], signal.SIGTERM)
 
     def test_ownership_query_error_reaps_leader_without_signalling_unverified_descendants(self):
-        marker, ready = self.root / "descendant.pid", self.root / "descendant.ready"
-        child_code = (
-            "import signal, subprocess, sys\nfrom pathlib import Path\n"
-            "child = subprocess.Popen([sys.executable, '-c', "
-            "'import signal, sys; from pathlib import Path; "
-            "Path(sys.argv[1]).touch(); signal.pause()', "
-            f"{str(ready)!r}])\n"
-            f"Path({str(marker)!r}).write_text(str(child.pid))\n"
-            "signal.pause()\n"
-        )
-        popen = subprocess.Popen
+        with self._descendant_fixture("denied") as (command, marker, ready, controller):
 
-        def capture(*args, **kwargs):
-            child = popen(*args, **kwargs)
-            self.children.append(child)
-            return child
+            def denied(_pid):
+                self.assertTrue(
+                    wait_until(lambda: marker.exists() and ready.exists(), 5, interval=0.02)
+                )
+                raise OSError("ownership query denied")
 
-        def denied(_pid):
-            self.assertTrue(
-                wait_until(ready.exists, 5, interval=0.02), "descendant did not become ready"
-            )
-            raise OSError("ownership query denied")
-
-        try:
             with (
-                patch.object(runner.subprocess, "Popen", side_effect=capture),
                 patch.object(runner.os, "getpgid", side_effect=denied),
                 self.assertRaisesRegex(OSError, "ownership query denied"),
             ):
-                runner.program(
-                    [sys.executable, "-c", child_code],
-                    self.root,
-                    dict(os.environ),
-                    15,
-                    self.root / "log",
-                )
-            self.assertIsNotNone(self.children[0].poll())
-            self.assertFalse(running(self.children[0].pid))
-            self.assertTrue(running(int(marker.read_text())))
-        finally:
-            for child in self.children:
-                terminate_group(child.pid)
-            if marker.exists():
-                with suppress(ProcessLookupError):
-                    os.kill(int(marker.read_text()), signal.SIGKILL)
+                runner.program(command, self.root, dict(os.environ), 15, self.root / "log")
+            self._assert_reaped(self.children[0], signal.SIGTERM)
+            controller.sendall(b"?")
+            self.assertEqual(controller.recv(1), b"?")
 
     def test_program_cleans_owned_descendants_after_leader_exit_or_timeout(self):
         other = self._ready_child()
         wait_exit = runner._wait_exit
         for mode in ("exit", "timeout"):
-            with self.subTest(mode=mode):
-                marker, ready = self.root / f"{mode}.json", self.root / f"{mode}.ready"
+            with (
+                self.subTest(mode=mode),
+                self._descendant_fixture(mode) as (command, marker, ready, controller),
+            ):
                 observed = []
 
                 def timeout_after_ready(
-                    pid, deadline, cancel=None, *, mode=mode, ready=ready, observed=observed
+                    pid,
+                    deadline,
+                    cancel=None,
+                    *,
+                    mode=mode,
+                    marker=marker,
+                    ready=ready,
+                    observed=observed,
                 ):
                     if mode == "timeout" and not observed:
-                        self.assertTrue(wait_until(ready.exists, 5, interval=0.02))
+                        self.assertTrue(
+                            wait_until(lambda: marker.exists() and ready.exists(), 5, interval=0.02)
+                        )
                         observed.append(pid)
                         return None
                     return wait_exit(pid, deadline, cancel)
 
-                child = (
-                    "import json, os, signal, subprocess, sys, time\nfrom pathlib import Path\n"
-                    "descendant = subprocess.Popen([sys.executable, '-c', "
-                    '"import signal, sys; from pathlib import Path; '
-                    "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                    'Path(sys.argv[1]).touch(); signal.pause()", '
-                    f"{str(ready)!r}])\n"
-                    f"Path({str(marker)!r}).write_text(json.dumps({{'leader': os.getpid(), "
-                    "'group': os.getpgrp(), 'descendant': descendant.pid}))\n"
-                    "deadline = time.monotonic() + 10\n"
-                    f"while not Path({str(ready)!r}).exists():\n"
-                    "    if time.monotonic() >= deadline: raise RuntimeError('not ready')\n"
-                    "    time.sleep(0.01)\n" + ("signal.pause()\n" if mode == "timeout" else "")
-                )
-                try:
-                    with (
-                        ordinary_grace(0.25),
-                        patch.object(runner, "_wait_exit", side_effect=timeout_after_ready),
-                    ):
-                        status = runner.program(
-                            [sys.executable, "-c", child],
-                            self.root,
-                            dict(os.environ),
-                            15,
-                            self.root / f"{mode}.log",
-                        )
-                    self.assertTrue(ready.exists())
-                    owned = json.loads(marker.read_text())
-                    self.assertEqual(observed, [owned["leader"]] if mode == "timeout" else [])
-                    self.assertEqual(owned["group"], owned["leader"])
-                    self.assertNotEqual(owned["group"], os.getpgrp())
-                    self.assertEqual(status, None if mode == "timeout" else 0)
-                    self.assertTrue(
-                        wait_until(
-                            lambda pid=owned["descendant"]: not running(pid), 5, interval=0.02
-                        )
+                with (
+                    ordinary_grace(0.25),
+                    patch.object(runner, "_wait_exit", side_effect=timeout_after_ready),
+                ):
+                    status = runner.program(
+                        command, self.root, dict(os.environ), 15, self.root / f"{mode}.log"
                     )
-                    self.assertFalse(running(owned["leader"]))
-                    self.assertIsNone(other.poll())
-                finally:
-                    if marker.exists():
-                        terminate_group(json.loads(marker.read_text())["group"])
+                self.assertTrue(ready.exists())
+                owned = json.loads(marker.read_text())
+                self.assertEqual(observed, [owned["leader"]] if mode == "timeout" else [])
+                self.assertEqual(owned["group"], owned["leader"])
+                self.assertNotEqual(owned["group"], os.getpgrp())
+                self.assertEqual(status, None if mode == "timeout" else 0)
+                self.assertEqual(controller.recv(1), b"", "owned descendant kept its socket open")
+                with self.assertRaises(ChildProcessError):
+                    os.waitpid(owned["leader"], os.WNOHANG)
+                self.assertIsNone(other.poll())
 
     def _finish_failure(
         self, reap_error: BaseException, cleanup_error: BaseException | None
