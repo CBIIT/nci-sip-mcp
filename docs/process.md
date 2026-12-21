@@ -65,7 +65,9 @@ The Coordinator assigns slots, schedules gates and merges, and routes reviews to
    is required. Refactors: state "no behaviour change" in the plan and commit body; test before
    and after.
 3. **Verify.** Run focused tests and hooks locally; run targeted macOS proof for platform-sensitive
-   changes. Fix failing hooks; never skip them with `--no-verify` or `SKIP=`. Before HANDOFF,
+   changes. Before every draft, delta or ready HANDOFF, run `pdm run lint` and the full docs test
+   module (`pdm run pytest tests/test_docs.py`); report both results in that HANDOFF.
+   Fix failing hooks; never skip them with `--no-verify` or `SKIP=`. Before HANDOFF,
    run 50 independent pytest rounds under `-n 4` for each new or changed test that starts a
    process or thread or relies on real timing or ports. Count rounds from per-invocation JUnit.
    Required PR CI is the Verify of record, including coverage and the prepared fixture ratchet.
@@ -93,8 +95,8 @@ The Coordinator assigns slots, schedules gates and merges, and routes reviews to
    **Updates.** Add commits; never force-push. Address Advisor findings in draft. Once ready,
    push only for verified Copilot findings, required-check failures or refresh. Review the delta
    since the last reviewed head and the contracts it affects; expand if new findings warrant it.
-   Run focused tests and hooks for the delta; post the evidence. Follow the refresh rule below
-   for an unchanged PR diff.
+   Run focused tests and hooks for the delta and the HANDOFF checks in step 3; post the evidence.
+   Follow the refresh rule below for an unchanged PR diff.
 
    **Refresh.** Run commit hooks and require fresh passing PR CI on the merge result. Compare
    the before/after PR diffs and record the result. If the diff changes materially, obtain an
@@ -153,10 +155,12 @@ The Coordinator assigns slots, schedules gates and merges, and routes reviews to
    may retry a status request once. GO covers work through HANDOFF unless a named stop applies.
    - Draft `HANDOFF #PR`: PR comment with pushed branch, full base/head SHAs, digest from
      `git diff --full-index --no-renames <base>...<head> | shasum -a 256`,
-     focused test and hook results, intended-red evidence for behaviour changes, and one review
-     table (area, finding, resolution). Link required CI as the Verify of record once available.
+     focused test and hook results, step 3 HANDOFF check results, intended-red evidence for
+     behaviour changes, and one review table (area, finding, resolution). Link required CI as the
+     Verify of record once available.
    - Ready `HANDOFF #PR`: PR comment with exact head, issue link, done-when evidence, gates,
-     review and thread verdicts, and open questions. Link prior evidence.
+     step 3 HANDOFF check results, review and thread verdicts, and open questions.
+     Link prior evidence.
    - `QUESTION`: recommendation also on issue. `DONE`: closure without PR. `IDLE`: no next assignment.
      `WAITING`: named approval or GO. `BLOCKED`: missing input. `EMPTY`: no workable issue (no `#N`).
 9. **Queue.** Order only in [#649](https://github.com/CBIIT/nci-sip-mcp/issues/649). One open PR
