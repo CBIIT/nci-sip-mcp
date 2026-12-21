@@ -257,12 +257,14 @@ class CaDSRClientTest(ServerTestCase):
             self.cadsr(server).match_data_element({"entity": "Fixture"}, {})
         self.assertEqual(raised.exception.code, "upstream_unavailable")
 
-    def test_matching_uses_its_timeout_and_retries_only_identical_requests(self):
+    def test_matching_uses_its_configured_timeout_for_one_post(self):
         client = self.cadsr(self.serve(), match_timeout_seconds=45)
         observed = []
 
         def timeout(request, seconds):
-            observed.append((request.data, seconds))
+            observed.append(
+                (request.get_method(), request.get_header("Content-type"), request.data, seconds)
+            )
             raise TimeoutError
 
         with (
@@ -270,9 +272,9 @@ class CaDSRClientTest(ServerTestCase):
             self.assertRaises(UpstreamTimeoutError) as raised,
         ):
             client.match_data_element({"entity": "Fixture"}, {})
-        self.assertEqual(observed, [(b'{"entity": "Fixture"}', 45)] * 3)
+        self.assertEqual(observed, [("POST", "application/json", b'{"entity": "Fixture"}', 45)])
         self.assertEqual(
-            raised.exception.details, {"surface": "cadsr", "seconds": 45, "attempts": 3}
+            raised.exception.details, {"surface": "cadsr", "seconds": 45, "attempts": 1}
         )
 
     def test_data_element_retry_waits_for_the_cadsr_backoff_before_returning_content(self):
@@ -391,9 +393,9 @@ class ClientBoundaryTest(ServerTestCase):
 
     def test_value_matching_and_exports_use_their_configured_timeouts(self):
         client = self.cadsr(self.serve(), timeout_seconds=17, match_timeout_seconds=43)
-        for operation, seconds in (
-            (lambda: client.match_value_meanings([{"name": "X"}], {}), 43),
-            (lambda: client.export_http.get_text("/CDE/XML/"), 17),
+        for operation, seconds, attempts in (
+            (lambda: client.match_value_meanings([{"name": "X"}], {}), 43, 1),
+            (lambda: client.export_http.get_text("/CDE/XML/"), 17, 2),
         ):
             observed = []
 
@@ -406,9 +408,10 @@ class ClientBoundaryTest(ServerTestCase):
                 self.assertRaises(UpstreamTimeoutError) as raised,
             ):
                 operation()
-            self.assertEqual(observed, [seconds] * 3)
+            self.assertEqual(observed, [seconds] * attempts)
             self.assertEqual(
-                raised.exception.details, {"surface": "cadsr", "seconds": seconds, "attempts": 3}
+                raised.exception.details,
+                {"surface": "cadsr", "seconds": seconds, "attempts": attempts},
             )
 
     def test_all_cadsr_transports_enforce_the_ten_mib_response_bound(self):
@@ -488,21 +491,22 @@ class StagingHintTest(unittest.TestCase):
             (False, True),
         ):
             with self.subTest(base=base, failure=failure.__name__, matching=matching):
+                attempts = 1 if matching else 2
                 error, policy = self.run_call(
                     base,
-                    [failure() for _ in range(3)],
+                    [failure() for _ in range(attempts)],
                     matching=matching,
                     cadsr_credential=CREDENTIAL,
                 )
                 self.assertEqual(error["code"], "upstream_unavailable")
-                self.assertEqual(error["details"], {"surface": "cadsr", "attempts": 3})
+                self.assertEqual(error["details"], {"surface": "cadsr", "attempts": attempts})
                 self.assertIn(HINT, error["message"])
                 self.assertNotIn("synthetic-resolver-detail", error["message"])
                 self.assertNotIn(CREDENTIAL.partition(":")[2], str(error))
-                self.assertEqual(len(policy.entries), 3)
+                self.assertEqual(len(policy.entries), attempts)
 
     def test_the_hint_names_a_check_and_never_a_cause(self):
-        error, _ = self.run_call(STAGING, [dns_failure()] * 3)
+        error, _ = self.run_call(STAGING, [dns_failure()] * 2)
         self.assertIn("did not resolve; " + HINT, error["message"])
         self.assertEqual(
             error["message"],
@@ -513,33 +517,33 @@ class StagingHintTest(unittest.TestCase):
     def test_no_other_target_or_failure_gets_the_hint(self):
         reset = ConnectionResetError("reset")
         for name, base, outcomes, code, attempts in (
-            ("production", PRODUCTION, [dns_failure()] * 3, "upstream_unavailable", 3),
-            ("loopback", "http://127.0.0.1:8765", [dns_failure()] * 3, "upstream_unavailable", 3),
+            ("production", PRODUCTION, [dns_failure()] * 2, "upstream_unavailable", 2),
+            ("loopback", "http://127.0.0.1:8765", [dns_failure()] * 2, "upstream_unavailable", 2),
             (
                 "custom host",
                 "https://cadsr.example.test",
-                [dns_failure()] * 3,
+                [dns_failure()] * 2,
                 "upstream_unavailable",
-                3,
+                2,
             ),
-            ("lookalike", STAGING + ".evil.test", [dns_failure()] * 3, "upstream_unavailable", 3),
-            ("other port", STAGING + ":8443", [dns_failure()] * 3, "upstream_unavailable", 3),
+            ("lookalike", STAGING + ".evil.test", [dns_failure()] * 2, "upstream_unavailable", 2),
+            ("other port", STAGING + ":8443", [dns_failure()] * 2, "upstream_unavailable", 2),
             (
                 "plain http",
                 "http://cadsrapi-stage.cancer.gov",
-                [dns_failure()] * 3,
+                [dns_failure()] * 2,
                 "upstream_unavailable",
-                3,
+                2,
             ),
-            ("refused", STAGING, [ConnectionRefusedError("no")] * 3, "upstream_unavailable", 3),
+            ("refused", STAGING, [ConnectionRefusedError("no")] * 2, "upstream_unavailable", 2),
             (
                 "earlier dns",
                 STAGING,
-                [dns_failure(), dns_failure(), reset],
+                [dns_failure(), reset],
                 "upstream_unavailable",
-                3,
+                2,
             ),
-            ("timeout", STAGING, [TimeoutError("slow")] * 3, "timeout", 3),
+            ("timeout", STAGING, [TimeoutError("slow")] * 2, "timeout", 2),
             (
                 "tls",
                 STAGING,
@@ -569,8 +573,8 @@ class StagingHintTest(unittest.TestCase):
         self.assertEqual(urlsplit(policy.selected.full_url).hostname, "cadsrapi-stage.cancer.gov")
 
     def test_the_export_host_never_gets_the_hint(self):
-        error, _ = self.run_call(STAGING, [dns_failure()] * 3, export=True)
-        self.assertEqual(error["details"], {"surface": "cadsr", "attempts": 3})
+        error, _ = self.run_call(STAGING, [dns_failure()] * 2, export=True)
+        self.assertEqual(error["details"], {"surface": "cadsr", "attempts": 2})
         self.assertNotIn("VPN", error["message"])
         self.assertEqual(
             error["message"], "CADSR request failed for /x: transport failure. Retry later."

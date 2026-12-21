@@ -146,11 +146,9 @@ class EVSClientTest(unittest.TestCase):
                 if label == "zero backoff":
                     sleep.assert_not_called()
 
-    def test_exhausted_attempts_raise_unavailable_after_exponential_backoff(self, urlopen, sleep):
+    def test_exhausted_attempts_raise_unavailable_after_one_backoff(self, urlopen, sleep):
         urlopen.side_effect = [
             URLError("down"),
-            http_error(503),
-            TimeoutError("timed out"),
             URLError("still down"),
         ]
 
@@ -160,8 +158,8 @@ class EVSClientTest(unittest.TestCase):
         ):
             self.client(max_attempts=4, retry_backoff_seconds=0.25).get_api_version()
 
-        self.assertEqual(urlopen.call_count, 4)
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.25, 0.5, 1.0])
+        self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.25])
         self.assertEqual(
             str(raised.exception),
             "EVS request failed for /api/v1/version: transport failure",

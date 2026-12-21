@@ -8,6 +8,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .http_client import (
     HttpClient,
     UpstreamRejectedError,
@@ -328,7 +329,7 @@ class EVSClient:
         timeout_seconds: float = 30.0,
         *,
         user_agent: str,
-        max_attempts: int = 3,
+        max_attempts: int = MAX_REPLAYABLE_ATTEMPTS,
         retry_backoff_seconds: float = 0.25,
         max_response_bytes: int = 10 * 1024 * 1024,
         license_key: str | None = None,

@@ -686,3 +686,82 @@ class InputContractTest(ServerFixture):
             self.assertEqual(result["error"]["code"], "upstream_unavailable")
             self.assertEqual(result["error"]["details"].get("retryAfter"), value)
             self.assertNotIn("withheld", result["error"]["details"])
+
+
+class RetryContractTest(ServerFixture):
+    def failed_call(self, tool, arguments, script, *, configured=10):
+        self.settings = replace(self.settings, evs_max_attempts=configured)
+        self.context = Context(
+            self.settings,
+            index=self.context.index,
+            embedding_provider=self.context.embedding_provider,
+        )
+        for client in (
+            self.context.evs.http,
+            self.context.fhir,
+            self.context.cadsr.http,
+            self.context.cadsr.match_http,
+            self.context.ssis.sparql_http,
+        ):
+            client.sleep = lambda _delay: None
+        responses = iter(script)
+
+        def opened(request, _timeout):
+            response = next(responses)
+            if isinstance(response, int):
+                raise HTTPError(
+                    request.full_url, response, "Failed", {"Retry-After": "0"}, io.BytesIO(b"{}")
+                )
+            return response
+
+        with patch("nci_sip_mcp.http_client._open", side_effect=opened) as transport:
+            failed, result = self.call(tool, **arguments)
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        return result["error"]["details"], transport.call_count
+
+    def test_incomplete_response_then_gateway_timeout_exhausts_one_retry(self):
+        for tool, arguments, surface in (
+            ("list_mapsets", {}, "evs"),
+            ("expand_value_set", {"code": "C85492"}, "evs_fhir"),
+            ("get_form", {"publicId": "123"}, "cadsr"),
+            ("find_data_elements_for_concept", {"conceptCode": "C3262"}, "ssis_sparql"),
+        ):
+            with self.subTest(tool=tool):
+                details, entered = self.failed_call(
+                    tool, arguments, [FakeResponse(b"{}", {"Content-Length": "30"}), 504, 403]
+                )
+                self.assertEqual(entered, 2)
+                self.assertEqual(
+                    details, {"surface": surface, "attempts": 2, "status": 504, "retryAfter": "0"}
+                )
+
+    def test_both_evs_clients_keep_the_one_attempt_opt_out(self):
+        for tool, arguments, surface in (
+            ("list_mapsets", {}, "evs"),
+            ("expand_value_set", {"code": "C85492"}, "evs_fhir"),
+        ):
+            with self.subTest(tool=tool):
+                details, entered = self.failed_call(tool, arguments, [429, 403], configured=1)
+                self.assertEqual(entered, 1)
+                self.assertEqual(
+                    details, {"surface": surface, "attempts": 1, "status": 429, "retryAfter": "0"}
+                )
+
+    def test_matching_posts_do_not_replay_a_gateway_failure(self):
+        for tool, arguments, status in (
+            ("match_data_elements", {"entities": [{"name": "Gender"}]}, 503),
+            ("match_value_meanings", {"values": ["Male"]}, 504),
+            (
+                "harmonize_data_dictionary",
+                {"columns": [{"name": "Gender", "sampleValues": ["Male"]}]},
+                503,
+            ),
+        ):
+            with self.subTest(tool=tool):
+                details, entered = self.failed_call(tool, arguments, [status, 403])
+                self.assertEqual(entered, 1)
+                self.assertEqual(
+                    details,
+                    {"surface": "cadsr", "attempts": 1, "status": status, "retryAfter": "0"},
+                )

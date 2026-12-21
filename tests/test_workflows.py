@@ -518,26 +518,28 @@ class HarmonizationTest(ServerTestCase):
             [[{"name": value} for value in values[:10]], [{"name": values[10]}]],
         )
 
-    def test_retry_and_later_matching_share_budget_and_one_audit_completion(self):
-        server = self.serve(Reply(503), reply(cde_response("Q", [cde_row()])))
+    def test_matching_503_records_one_entered_request_in_the_correlated_completion(self):
+        server = self.serve(Reply(503))
         context = Context(Settings(data_dir=self.directory, cadsr_base_url=server.url))
-        context.cadsr.http.sleep = lambda _: None
         logging.disable(logging.NOTSET)
-        with (
-            patch("nci_sip_mcp.workflows.Budget", return_value=Budget(requests=2)),
-            self.assertLogs("nci_sip_mcp.audit", level="INFO") as captured,
-        ):
+        with self.assertLogs("nci_sip_mcp.audit", level="INFO") as captured:
             result = invoke(
                 context,
                 "harmonize_data_dictionary",
                 _correlation_id="chain",
                 columns=[{"name": "Q", "sampleValues": ["Male"]}],
             )
-        self.assertEqual(result["error"]["code"], "bound_exceeded")
-        self.assertEqual(len(server.seen), 2)
+        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+        self.assertEqual(
+            result["error"]["details"], {"surface": "cadsr", "attempts": 1, "status": 503}
+        )
+        self.assertEqual(result["error"]["correlationId"], "chain")
+        self.assertEqual(len(server.seen), 1)
         records = [record.structured for record in captured.records]
         self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]["outboundRequests"], 2)
+        self.assertEqual(records[0]["event"], "call_completed")
+        self.assertEqual(records[0]["responseCode"], "upstream_unavailable")
+        self.assertEqual(records[0]["outboundRequests"], 1)
         self.assertEqual(records[0]["correlationId"], "chain")
 
     def test_matching_respects_the_callers_existing_request_budget(self):

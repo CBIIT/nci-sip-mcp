@@ -109,6 +109,9 @@ HARD_MAX_EDGES = 5000
 # alone. Remeasure per-tool fan-out and same-origin setup cost before changing the allowance.
 MAX_TRAVERSAL_REQUESTS = 200
 HARD_MAX_PER_KIND = 1000
+# RFC 9110 §9.2.2 and the #1383 decision: one initial attempt and at most one replay.
+# Review provider semantics and measured recovery before considering any exception.
+MAX_REPLAYABLE_ATTEMPTS = 2
 # EVS accepts 1,000 codes, but its deployed URL ceiling is lower (see ARCHITECTURE.md).
 HARD_MAX_BATCH_CODES = 650
 MAX_BATCH_TARGET_BYTES = 7000

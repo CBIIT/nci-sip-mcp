@@ -518,7 +518,7 @@ class SSISValidationContractsTest(unittest.TestCase):
         ):
             client.find_data_elements("C1")
         self.assertEqual(raised.exception.details["seconds"], 17)
-        self.assertEqual(raised.exception.details["attempts"], 3)
+        self.assertEqual(raised.exception.details["attempts"], 2)
         response = FakeResponse(b"", {"Content-Length": str(10 * 1024 * 1024 + 1)})
         with (
             patch("nci_sip_mcp.http_client._open", return_value=response),
@@ -532,10 +532,14 @@ class SSISValidationContractsTest(unittest.TestCase):
 
 
 class SSISRetryContractsTest(ServerTestCase):
-    def test_the_surface_retries_503_until_the_third_response(self):
-        sparql = self.serve(Reply(503), Reply(503), sparql_reply([]))
+    def test_a_select_retries_503_with_the_same_form_post(self):
+        sparql = self.serve(Reply(503), sparql_reply([]))
         client = SSISClient(Settings(ssis_sparql_url=sparql.url), user_agent=product_user_agent())
         client.sparql_http.sleep = lambda _: None
         self.assertEqual(client.find_data_elements("C1"), [])
-        self.assertEqual([path for path, _ in sparql.seen], ["/sparql"] * 3)
-        self.assertEqual(sparql.bodies, [sparql.bodies[0]] * 3)
+        self.assertEqual(
+            [(path, headers["content-type"], headers["accept"]) for path, headers in sparql.seen],
+            [("/sparql", "application/x-www-form-urlencoded", "application/sparql-results+json")]
+            * 2,
+        )
+        self.assertEqual(sparql.bodies, [sparql.bodies[0]] * 2)

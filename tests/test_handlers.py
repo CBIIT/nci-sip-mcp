@@ -616,11 +616,12 @@ class StatusTest(HandlerTestCase):
             (
                 context.evs.http.base_url,
                 context.evs.http.timeout_seconds,
+                context.evs.http.requested_max_attempts,
                 context.evs.http.max_attempts,
                 context.evs.http.retry_backoff_seconds,
                 context.evs.http.max_response_bytes,
             ),
-            ("http://localhost:8080", 2.5, 7, 1.5, 123),
+            ("http://localhost:8080", 2.5, 7, 2, 1.5, 123),
         )
         self.assertEqual(context.embedding_provider.model, "hashing-128")
 

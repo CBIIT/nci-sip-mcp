@@ -50,7 +50,10 @@ class HttpContentTest(ServerTestCase):
         query = 'SELECT ?x WHERE { ?x ?p "alpha & beta / λ + %" } LIMIT 2'
         with correlated("form-call"):
             result = client.post_form(
-                "/sparql", {"query": query}, accept="application/sparql-results+json"
+                "/sparql",
+                {"query": query},
+                accept="application/sparql-results+json",
+                replay_safe=True,
             )
         self.assertEqual(result, {"results": {"bindings": []}})
         self.assertEqual(server.bodies[0], server.bodies[1])
@@ -93,19 +96,30 @@ class HttpContentTest(ServerTestCase):
                 self.assertTrue(raised.exception.details)
                 self.assertEqual(len(server.bodies), 1)
 
-    def test_post_retries_the_same_json_body_and_endpoint_headers(self):
+    def test_json_post_sends_the_body_and_headers_once_on_failure(self):
         server = self.serve(Reply(503), Reply(body=b'{"matches": []}'))
         client = self.client(server)
         body = {"entity": "alpha & beta / λ", "entityUserTip": "exact text"}
-        with correlated("post-call"):
-            result = client.post_json("/match", body, headers={"matchLimit": "7"})
-        self.assertEqual(result, {"matches": []})
-        self.assertEqual(server.bodies, [json.dumps(body).encode()] * 2)
-        for _, headers in server.seen:
-            self.assertEqual(headers["content-type"], "application/json")
-            self.assertEqual(headers["accept"], "application/json")
-            self.assertEqual(headers["matchlimit"], "7")
-            self.assertEqual(headers["x-correlation-id"], "post-call")
+        with correlated("post-call"), self.assertRaises(UpstreamUnavailableError) as raised:
+            client.post_json("/match", body, headers={"matchLimit": "7"})
+        self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1, "status": 503})
+        self.assertEqual(server.bodies, [json.dumps(body).encode()])
+        ((_, headers),) = server.seen
+        self.assertEqual(headers["content-type"], "application/json")
+        self.assertEqual(headers["accept"], "application/json")
+        self.assertEqual(headers["matchlimit"], "7")
+        self.assertEqual(headers["x-correlation-id"], "post-call")
+        self.assertEqual(self.waits, [])
+
+    def test_unidentified_form_post_does_not_retry_even_with_query_text(self):
+        server = self.serve(Reply(503))
+        with self.assertRaises(UpstreamUnavailableError) as raised:
+            self.client(server).post_form(
+                "/sparql", {"query": "SELECT * {}"}, accept="application/json"
+            )
+        self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1, "status": 503})
+        self.assertEqual(len(server.seen), 1)
+        self.assertEqual(self.waits, [])
 
     def test_post_keeps_masked_failures_as_errors(self):
         server = self.serve(Reply(body=b'{"apiResponse":{"type":"E"}}'))

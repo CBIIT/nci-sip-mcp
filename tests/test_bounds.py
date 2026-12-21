@@ -358,11 +358,14 @@ class RequestBudgetTest(ServerTestCase):
         self.assertEqual((len(server.seen), budget.attempts), (2, 2))
 
     def test_a_retry_cannot_send_request_201(self):
-        server = self.serve(*[Reply(503)] * MAX_TRAVERSAL_REQUESTS)
-        client = self.client(server, max_attempts=MAX_TRAVERSAL_REQUESTS + 1)
+        server = self.serve(*[Reply()] * (MAX_TRAVERSAL_REQUESTS - 1), Reply(503))
+        client = self.client(server)
         budget = Budget()
-        with budgeted(budget), self.assertRaises(RequestBudgetError):
-            client.get_json("/retry")
+        with budgeted(budget):
+            for attempt in range(MAX_TRAVERSAL_REQUESTS - 1):
+                self.assertEqual(client.get_json(f"/read/{attempt}"), {"ok": True})
+            with self.assertRaises(RequestBudgetError):
+                client.get_json("/retry")
         self.assertEqual(len(server.seen), MAX_TRAVERSAL_REQUESTS)
         self.assertEqual(budget.attempts, MAX_TRAVERSAL_REQUESTS)
 

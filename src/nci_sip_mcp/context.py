@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+
 from ncit_index.embeddings import EmbeddingProvider, create_embedding_provider
 from ncit_index.index import LocalIndex
 
+from .audit import emit
 from .cadsr import CaDSRClient
 from .config import Settings
 from .evs import LICENSE_KEY_HEADER, EVSClient
@@ -13,6 +16,21 @@ from .index_adapter import LocalIndexAdapter, index_event
 from .index_port import IndexPort
 from .ssis import SSISClient
 from .traffic_identity import capture_identity, user_agent
+
+logger = logging.getLogger(__name__)
+
+
+def _warn_if_retry_attempts_capped(settings: Settings) -> None:
+    effective = settings.effective_evs_max_attempts
+    if settings.evs_max_attempts > effective:
+        emit(
+            logger,
+            logging.WARNING,
+            "evs_retry_attempts_capped",
+            setting="NCI_SIP_EVS_MAX_ATTEMPTS",
+            requestedMaxAttempts=settings.evs_max_attempts,
+            effectiveMaxAttempts=effective,
+        )
 
 
 class Context:
@@ -27,6 +45,7 @@ class Context:
         embedding_provider: EmbeddingProvider | None = None,
     ) -> None:
         self.settings = settings
+        _warn_if_retry_attempts_capped(settings)
         # Renders the label for the clients built below (A6.2b). On the container path the label
         # was already checked at start-up, from the same environment and metadata in one process.
         agent = user_agent(capture_identity())
