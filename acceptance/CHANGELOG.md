@@ -14,6 +14,9 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- #1383 R1 (A5.2, A5.3, A5.4): a tool call shares the existing 200-attempt ceiling across
+  origins and nested work. Deadline and local request bounds retain precedence. No caller
+  input changes. [Decision](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7926097602).
 - #867 (`search_concepts-12`): refuse EVS pages whose reported filters are missing, malformed
   or different, including empty pages and continuations. [Owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/867#issuecomment-7779981078);
   [NCIt 26.11e property-code and name recordings](https://github.com/CBIIT/nci-sip-mcp/issues/867#issuecomment-7920199302).

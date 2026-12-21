@@ -50,6 +50,7 @@ from .audit import emit, hashed, requested
 from .bounds import (
     CallDeadlineError,
     RequestBudgetError,
+    ToolAttemptLimitError,
     check_deadline,
     current_budget,
     current_deadline,
@@ -192,7 +193,7 @@ class _TransportStart:
         admit()
         try:
             self.enter()
-        except CallDeadlineError, RequestBudgetError:
+        except CallDeadlineError, RequestBudgetError, ToolAttemptLimitError:
             if not self.attempt.entered:
                 self.attempt.refused_before_entry = True
             raise
@@ -756,6 +757,7 @@ class HttpClient:
         if budget is not None:
             budget.check_request()
         if deadline := current_deadline():
+            # Shared tool admission follows local checks so their truncation rules still apply.
             deadline.request(self.surface)
         if budget is not None:
             budget.request()

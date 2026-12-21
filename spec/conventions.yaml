@@ -57,6 +57,10 @@ A5:
     A5.1: A tool that can return a large result takes caller limits and applies a documented default. The EVS mapset catalogue returns the whole catalogue without paging or a caller limit.
     A5.2: >-
       Result size, traversal depth, outbound requests and elapsed time per tool call are bounded.
+      One tool call allows 200 entered outbound attempts across all origins, including release
+      discovery and nested work. The next attempt is refused before transport as bound_exceeded
+      with bound requests, limit and reached. Deadline and local request budget checks run first;
+      their outcomes are unchanged. Index operator commands are outside this count ceiling.
       NCI_SIP_CALL_DEADLINE_SECONDS sets one shared elapsed-time budget, default 50 seconds,
       validated as finite and positive with no disable switch; index operator commands are
       outside this call deadline. Release discovery and nested work share it. Checks run before
@@ -81,6 +85,10 @@ A5:
     A5.8: The same information is not retrieved twice within one operation.
   why:
     A5.2: >-
+      The shared count preserves the existing traversal allowance rather than enlarging it.
+      The [boundary assessment](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7925083014)
+      shows a valid hierarchy replay reaching 200 attempts. Remeasure per-tool fan-out and
+      same-origin connection setup before changing the ceiling.
       The 50-second default leaves response headroom below common 60-second client timeouts;
       weigh client and gateway timeouts before raising it. No mid-body stall has been observed;
       connection-level timeout refresh is deferred until recorded EVS/caDSR live timings show

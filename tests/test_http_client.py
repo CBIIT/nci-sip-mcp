@@ -39,7 +39,13 @@ from fakes import (
 )
 from nci_sip_mcp import errors, http_client, request_policy
 from nci_sip_mcp.audit import audited
-from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
+from nci_sip_mcp.bounds import (
+    MAX_TRAVERSAL_REQUESTS,
+    Budget,
+    budgeted,
+    current_deadline,
+    deadline_scope,
+)
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
@@ -1362,6 +1368,20 @@ class BufferedPolicyTest(ServerTestCase):
                 self.assertEqual(completed[0]["outboundRequests"], 0)
                 self.assertEqual(completed[0]["responseCode"], expected["code"])
                 self.assertEqual(server.seen, [])
+
+    def test_controlled_tool_limit_refusal_certifies_nonentry(self):
+        # A controlled provider can settle its reservation without claiming a send.
+        with deadline_scope(50, tool_call=True):
+            deadline = current_deadline()
+            for _ in range(MAX_TRAVERSAL_REQUESTS):
+                deadline.request("evs")
+            start = http_client._TransportStart(
+                partial(deadline.request, "evs"), http_client._Attempt(1)
+            )
+            with self.assertRaises(PlatformError) as refused:
+                start.invoke(admit=lambda: None, operation=lambda: self.fail("entered transport"))
+            self.assertEqual(refused.exception.code, "bound_exceeded")
+            self.assertTrue(start.refused_before_entry)
 
     def test_duplicate_retry_after_keeps_the_first_physical_field(self):
         for controlled in (False, True):

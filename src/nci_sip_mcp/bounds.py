@@ -1,4 +1,4 @@
-"""Traversal limits and the request allowance shared by one call (A5)."""
+"""Invocation deadlines, tool attempt ceilings and local traversal limits (A5)."""
 
 from collections import Counter
 from collections.abc import Iterator
@@ -23,6 +23,19 @@ class CallDeadlineError(PlatformError):
         )
 
 
+class ToolAttemptLimitError(PlatformError):
+    """The shared tool ceiling refused an attempt before transport entry."""
+
+    def __init__(self, attempts: int) -> None:
+        super().__init__(
+            "bound_exceeded",
+            "The tool call reached its outbound request limit. Ask for less work.",
+            bound="requests",
+            limit=MAX_TRAVERSAL_REQUESTS,
+            reached=attempts,
+        )
+
+
 @dataclass(slots=True)
 class Deadline:
     seconds: float
@@ -30,6 +43,7 @@ class Deadline:
     started: float = field(default_factory=lambda: monotonic())  # noqa: PLW0108
     attempts: int = 0
     surface: str | None = None
+    tool_call: bool = False
 
     def remaining(self) -> float:
         return self.seconds - (monotonic() - self.started)
@@ -41,6 +55,9 @@ class Deadline:
     def request(self, surface: str) -> None:
         self.surface = surface
         self.check()
+        if self.tool_call and self.attempts >= MAX_TRAVERSAL_REQUESTS:
+            # Do not let a local traversal handler convert this refusal to a partial result.
+            raise ToolAttemptLimitError(self.attempts)
         self.attempts += 1
 
     def figures(self) -> tuple[int, int, int]:
@@ -73,8 +90,8 @@ def deadline_description(seconds: float) -> str:
 
 
 @contextmanager
-def deadline_scope(seconds: float) -> Iterator[None]:
-    token = _deadline.set(current_deadline() or Deadline(seconds))
+def deadline_scope(seconds: float, *, tool_call: bool = False) -> Iterator[None]:
+    token = _deadline.set(current_deadline() or Deadline(seconds, tool_call=tool_call))
     try:
         yield
     finally:
@@ -87,6 +104,9 @@ DEFAULT_MAX_EDGES = 1000
 HARD_MAX_DEPTH = 4
 HARD_MAX_NODES = 1000
 HARD_MAX_EDGES = 5000
+# Preserve the existing traversal allowance as the tool-wide ceiling. The #1383 boundary
+# proof reached this cap in hierarchy replay; #1246 estimates ~49 s for 200 fresh EVS setups
+# alone. Remeasure per-tool fan-out and same-origin setup cost before changing the allowance.
 MAX_TRAVERSAL_REQUESTS = 200
 HARD_MAX_PER_KIND = 1000
 # EVS accepts 1,000 codes, but its deployed URL ceiling is lower (see ARCHITECTURE.md).
