@@ -1553,7 +1553,7 @@ def test_mapsets_keeps_the_whole_catalogue_and_its_own_versions(tools, recorded)
 @pytest.mark.requirement("list_mapset_entries-1")
 def test_mapset_entries_page_with_the_detail_version_and_no_release(tools, recorded):
     detail = recorded("recorded/evs/mapset-chebi-detail.json")["response"]["body"]
-    args = {"mapsetCode": detail["code"]}
+    args = {"mapsetCode": detail["code"], "limit": 3}
     result = tools.call("list_mapset_entries", args)
     for number in (1, 2):
         body = recorded(f"recorded/evs/mapset-chebi-page-{number}.json")["response"]["body"]

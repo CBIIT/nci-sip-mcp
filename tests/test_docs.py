@@ -32,6 +32,7 @@ from nci_sip_mcp.config import DEFAULT_CALL_DEADLINE_SECONDS, DEFAULT_EXCLUSION_
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import CORRELATION_ID_FORM, ErrorCode, correlated
 from nci_sip_mcp.evs import LICENSE_KEY_HEADER
+from nci_sip_mcp.handlers import DEFAULT_MAPSET_PAGE_SIZE, MAX_MAPSET_PAGE_SIZE
 from nci_sip_mcp.http_client import MAX_RETRY_DELAY_SECONDS
 from nci_sip_mcp.models import IndexManifest
 from nci_sip_mcp.registry import SPECS
@@ -797,6 +798,9 @@ class DocumentationTest(unittest.TestCase):
             "`search_concepts.property`, `propertyValue`, `subset`": (
                 f"{MAX_SEARCH_FILTER_TEXT:,} each"
             ),
+            "`list_mapset_entries.limit`": (
+                f"{DEFAULT_MAPSET_PAGE_SIZE} default, {MAX_MAPSET_PAGE_SIZE} maximum"
+            ),
             "`get_data_element.questionText`": f"{MAX_QUESTION_TEXT:,}",
             "`ground_value.text`; CDE-match `entities[].name`, `userTip`, `permissibleValues[]`; "
             "`match_value_meanings.values[]`": f"{MAX_MATCH_TEXT:,} each",
@@ -908,6 +912,7 @@ class DocumentationTest(unittest.TestCase):
             "search_concepts": {"limit": 5},
             "find_data_elements_for_concept": {"includePermissibleValues": True},
             "get_code_map": {"limit": 5},
+            "list_mapset_entries": {"mapsetCode": "NCIt_to_ChEBI_Mapping"},
             "expand_value_set": {"count": 5, "offset": 0},
         }
         self.assertEqual(sorted(name for name, _ in rows), sorted(expected_controls))

@@ -817,7 +817,7 @@ The keys of `details` for each code:
 | Relationship types<br>`list_relationships` | `(terminology, release?) → { relationships[] }` | The relationship catalogue of a release, polarity marked by code. `terminology` form `^[a-z][a-z0-9_]*$`. `release` form `^[A-Za-z0-9][A-Za-z0-9._-]*$`. Items: `relationships[]`. |
 | Available terminologies<br>`list_terminologies` | `() → { terminologies[] }` | The terminologies available, with their current releases. Items: `terminologies[]`. |
 | EVS mapset catalogue<br>`list_mapsets` | `() → { mapsets[] }` | The whole current EVS mapset catalogue, with mapset versions verbatim and no NCIt release. Items: `mapsets[]`. |
-| EVS mapset entries<br>`list_mapset_entries` | `(mapsetCode, limit?, cursor?) → { mapsetCode, mapsetVersion, entries[], totalKnown?, nextCursor?, provenance? }` | One unfiltered page in EVS order. A continuation binds the mapset code, applied limit and observed mapset version. No NCIt release is selected or returned. A bound that prevents verifying the whole page is a structured error, not partial success. `limit`: default 3, at most 9. Items: `entries[]`. |
+| EVS mapset entries<br>`list_mapset_entries` | `(mapsetCode, limit?, cursor?) → { mapsetCode, mapsetVersion, entries[], totalKnown?, nextCursor?, provenance? }` | One unfiltered page in EVS order. A continuation binds the mapset code, applied limit and observed mapset version. No NCIt release is selected or returned. A bound that prevents verifying the whole page is a structured error, not partial success. `limit`: default 200, at most 1000. Items: `entries[]`. |
 
 ### caDSR tools
 

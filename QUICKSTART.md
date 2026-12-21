@@ -344,16 +344,13 @@ points per scalar, including each nested string. Oversized text input is refused
 Oversized nested sample/permissible-value lists are also refused before any upstream call,
 never truncated; omitted and empty lists retain their meaning.
 
-| Mapset entry limit | Default / maximum | Reason |
-| --- | --- | --- |
-| `list_mapset_entries.limit` | 3 / 9 rows | Consecutive three-row pages matched a nine-row read in the [21 December EVS capture](https://github.com/CBIIT/nci-sip-mcp/issues/1121#issuecomment-7919773728). Remeasure across representative mapsets before raising it. |
-
 | Limit | Value | Reason / what to reassess before changing it |
 |---|---|---|
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | HTTP shutdown drain | 20 s | Deployment SIGTERM drain policy, not a request timeout; coordinate with the deployment termination grace period ([transport](docs/transport.md#admission-and-readiness)) |
 | `search_concepts.query` | 1,000 | Search phrases, with bounded search work; reassess real queries and encoding ([field reasons](spec/tools.yaml)) |
 | `search_concepts.property`, `propertyValue`, `subset` | 1,000 each | Single-filter input-work bound, aligned with the query allowance, not an EVS maximum; remeasure real names/values and combined encoded URLs ([field reasons](spec/tools.yaml)) |
+| `list_mapset_entries.limit` | 200 default, 1000 maximum | Aligned with `expand_value_set`. One 1,000-row ChEBI page used 404,114 bytes and 2.26 s on 21 December 2026; this excludes the detail read. Remeasure larger rows and combined detail/page calls before raising either limit ([reason](spec/tools.yaml)). |
 | `get_data_element.questionText` | 2,000 | July 2026 preferred-question-text maximum was 1,011 (CDE 6148373 v1); snapshot gaps warrant headroom; remeasure broader exports ([hashes and reason](spec/tools.yaml)) |
 | `ground_value.text`; CDE-match `entities[].name`, `userTip`, `permissibleValues[]`; `match_value_meanings.values[]` | 2,000 each | Short grounding/matching inputs, with bounded body work; reassess legitimate inputs ([field reasons](spec/tools.yaml)) |
 | Dictionary `columns[].name`, `description`, `sampleValues[]` | 10,000 each | Richer dictionary metadata in bodies; reassess real dictionaries and matching work ([field reasons](spec/tools.yaml)) |

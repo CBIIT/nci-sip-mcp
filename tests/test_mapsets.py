@@ -245,3 +245,23 @@ class MapsetTest(ServerTestCase):
                 self.assertTrue(result.is_error)
                 self.assertEqual(set(result.structured_content), {"error"})
                 self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+
+    def test_mapset_entries_defaults_to_200_and_clamps_to_1000(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        detail = Reply(body=json.dumps({"code": code, "version": "June2026"}).encode())
+        empty = Reply(body=b'{"total":0}')
+        upstream = self.upstream(detail, empty, detail, empty)
+
+        async def interact(client):
+            args = {"mapsetCode": code}
+            first = await client.call_tool("list_mapset_entries", args)
+            clamped = await client.call_tool("list_mapset_entries", args | {"limit": 1001})
+            return first, clamped
+
+        for result in self.session(interact):
+            self.assertFalse(result.is_error, result.content)
+            self.assertEqual(result.structured_content["entries"], [])
+        self.assertEqual(
+            [path.partition("?")[2] for path, _ in upstream.seen if "/maps?" in path],
+            ["fromRecord=0&pageSize=200", "fromRecord=0&pageSize=1000"],
+        )

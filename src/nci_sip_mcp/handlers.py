@@ -77,10 +77,11 @@ from .validation import (
 
 logger = logging.getLogger(__name__)
 
-# OP-E25 on 21 December verified 3-row pages against a 9-row read. Remeasure row sizes
-# and EVS behaviour across representative mapsets before widening that observed window.
-DEFAULT_MAPSET_PAGE_SIZE = 3
-MAX_MAPSET_PAGE_SIZE = 9
+# Align with expand_value_set: 1,000 OP-E25 ChEBI rows used 404,114 bytes and 2.26 s on
+# 21 Dec 2026, below the 10 MiB cap and 50 s deadline. Remeasure larger rows and the
+# combined detail/page call across representative mapsets before raising these limits.
+DEFAULT_MAPSET_PAGE_SIZE = 200
+MAX_MAPSET_PAGE_SIZE = 1000
 
 
 def _release(context: Context) -> ReleaseContext:
