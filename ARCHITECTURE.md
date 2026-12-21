@@ -186,13 +186,12 @@ The scripts share `scripts/processes.py` for ordinary bounded stop/wait operatio
 unwinding and log tails. Companion worker shutdown and mutation execution observe the owned
 session leader without reaping it, then reap it after group cleanup. The Companion waits for
 the leader between TERM and a final KILL sweep. It inspects the group with `ps` only when
-`killpg` is denied; ordinary Admin container jobs do not need `ps`. Both the stock advisory
-runner (`scripts/validation/advisory_command.py`) and the legacy mutation runner
-(`scripts/validation/mutation_run.py`) inspect the group during grace after the leader exits.
-Only the legacy scheduler allows longer grace for nested workers.
+`killpg` is denied; ordinary Admin container jobs do not need `ps`. The stock advisory
+runner (`scripts/validation/advisory_command.py`) inspects the group during grace after the
+leader exits.
 Read-only Darwin/Linux snapshots can justify stopping signals, never signalling discovered PIDs
-or claiming durable containment. The scheduler retains candidate evidence and combined failure
-traces; [Mutation gate](CONTRIBUTING.md#mutation-gate) documents budgets and evidence inspection.
+or claiming durable containment. See [Mutation advisory](CONTRIBUTING.md#mutation-advisory)
+for budgets and evidence.
 
 ## Portable index package
 
