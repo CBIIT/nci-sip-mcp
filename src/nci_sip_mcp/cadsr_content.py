@@ -337,10 +337,6 @@ def get_data_element(
 ) -> dict[str, Any]:
     """Read one caDSR data element by its publicId or its preferred question text.
 
-    Upstream observation, 21 December 2026 (https://github.com/CBIIT/nci-sip-mcp/issues/1380):
-    an anonymous production DataElement read returned HTTP 401, as did a separate probe
-    with the staging credential. These responses do not establish provider access policy.
-
     Text beyond its published maxLength is invalid_request, never shortened. URL-carried
     text also has a 7,000-byte encoded request-target ceiling;
     for caDSR that is conservative server policy, not measured platform capacity.
@@ -566,10 +562,6 @@ def get_form(
     ] = True,
 ) -> dict[str, Any]:
     """Read one caDSR form or case report form by its publicId, with its modules and questions.
-
-    Upstream observation, 21 December 2026 (https://github.com/CBIIT/nci-sip-mcp/issues/1380):
-    an anonymous production Form-by-ID read returned HTTP 401. This response does not
-    establish provider access policy.
 
     A keyword is not accepted: the platform needs an identifier.
 
