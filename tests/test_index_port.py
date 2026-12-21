@@ -7,8 +7,10 @@ from fakes import FakeIndex
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.evs import normalize_concept
 from nci_sip_mcp.http_client import UpstreamUnavailableError
+from nci_sip_mcp.indexing import stored_concept
 from nci_sip_mcp.models import IndexManifest, SearchHit
 from nci_sip_mcp.registry import invoke
+from ncit_index.errors import IndexCompatibilityError
 from test_server import NEOPLASM, ServerFixture
 
 
@@ -140,3 +142,56 @@ class ReadPortTest(ServerFixture):
         self.assertEqual(
             public["embedding"], {"provider": "hashing", "model": "hashing-128", "dimensions": 128}
         )
+
+    def test_a_legacy_mixed_concept_is_not_served_under_an_ncit_manifest(self):
+        active = self.local_index.upsert_concepts(
+            [stored_concept(NEOPLASM, None)], None, self.context.embedding_provider
+        )
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', ?) "
+                "WHERE build_id=?",
+                ("other", active.build_id),
+            )
+        self.evs.errors["get_concept"] = UpstreamUnavailableError("offline")
+        for operation, arguments in (
+            ("lookup", {"code": "C3262"}),
+            ("search_concepts", {"query": "neoplasm", "mode": "semantic", "terminology": "ncit"}),
+        ):
+            with self.subTest(operation=operation):
+                result = invoke(self.context, operation, **arguments)
+                self.assertIn("error", result)
+                self.assertEqual(result["error"]["code"], "internal_error")
+
+
+class ForeignSourceReadTest(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        self.local_index.upsert_concepts(
+            [stored_concept(NEOPLASM | {"terminology": "other"}, None)],
+            None,
+            self.context.embedding_provider,
+        )
+
+    def test_mcp_semantic_search_refuses_a_foreign_source_at_the_selected_version(self):
+        failed, result = self.call(
+            "search_concepts", terminology="ncit", release="26.06e", mode="semantic", query="tumor"
+        )
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+
+    def test_foreign_source_is_refused_for_manifest_lookup_and_empty_search(self):
+        self.evs.errors["get_concept"] = UpstreamUnavailableError("offline")
+        for operation, arguments in (
+            ("index_resource", {"release": "26.06e"}),
+            ("lookup", {"code": "C3262"}),
+            ("search", {"query": "no-match-here", "mode": "bm25"}),
+        ):
+            with self.subTest(operation=operation):
+                result = invoke(self.context, operation, **arguments)
+                self.assertIn("error", result)
+                self.assertEqual(result["error"]["code"], "internal_error")
+
+    def test_readiness_verification_refuses_a_foreign_source(self):
+        with self.assertRaises(IndexCompatibilityError):
+            self.context.index.verify_active(self.context.embedding_provider)

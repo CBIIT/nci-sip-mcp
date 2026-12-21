@@ -108,3 +108,24 @@ class IndexSourceTest(unittest.TestCase):
         previous = self.index.upsert_concepts([self.concept], None, self.provider)
         active = self.index.upsert_concepts([replace(self.concept, code="C2")], None, self.provider)
         self.assert_foreign_target_refused(previous, active)
+
+    def test_rollback_refuses_legacy_mixed_records_under_one_source_manifest(self):
+        previous = self.index.upsert_concepts(
+            [self.concept, replace(self.concept, code="C2")], None, self.provider
+        )
+        active = self.index.upsert_concepts([replace(self.concept, code="C3")], None, self.provider)
+        # Older schema-6 writers could label a mixed build with the first source.
+        with self.index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', ?) "
+                "WHERE build_id=? AND code=?",
+                ("other", previous.build_id, "C2"),
+            )
+
+        with self.assertRaisesRegex(IndexStateError, "source"):
+            self.index.activate(previous.build_id)
+
+        self.assertEqual(self.index.get_active_manifest(), active)
+        self.assertCountEqual(
+            [row.build_id for row in self.index.list_builds()], [active.build_id, previous.build_id]
+        )

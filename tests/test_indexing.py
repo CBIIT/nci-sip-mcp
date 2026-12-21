@@ -78,6 +78,15 @@ class FullBuildTest(ServerFixture):
         )
         progress = records(stream, "index_download_progress")
         self.assertEqual([(row["pages"], row["concepts"]) for row in progress], [(2, 1001)])
+        (embedding_progress,) = records(stream, "index_embedding_progress")
+        self.assertEqual(
+            (
+                embedding_progress["build_id"],
+                embedding_progress["batches"],
+                embedding_progress["concepts"],
+            ),
+            (built.build_id, 16, 1001),
+        )
         self.assertEqual(built.build_kind, "production")
         with self.assertRaisesRegex(IndexBuildError, "passing evaluation"):
             self.local_index.activate(built.build_id)

@@ -294,6 +294,25 @@ class IndexCodesTest(HandlerTestCase):
                 self.assert_error(invoke(self.context, "index_codes", codes), "release_mismatch")
                 self.assertEqual(self.local_index.get_active_manifest(), before)
 
+    def test_extending_a_legacy_mixed_sample_fails_without_starting_a_build(self):
+        self.index("C3262", "C40704")
+        before = self.local_index.get_active_manifest()
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', ?) "
+                "WHERE build_id=? AND code=?",
+                ("other", before.build_id, "C40704"),
+            )
+
+        result = invoke(self.context, "index_codes", ["C3262"])
+
+        self.assert_error(result, "internal_error")
+        self.assertIn("source", result["error"]["message"])
+        self.assertEqual(self.local_index.get_active_manifest(), before)
+        with self.local_index._connect() as conn:
+            states = [tuple(row) for row in conn.execute("SELECT build_id, state FROM manifests")]
+        self.assertEqual(states, [(before.build_id, "complete")])
+
     def test_concept_that_was_not_requested_is_an_evs_fault(self):
         class ExtraEVS(FakeEVS):
             def get_concepts_by_codes(self, codes, release, include=""):

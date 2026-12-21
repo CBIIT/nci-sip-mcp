@@ -171,6 +171,20 @@ def _require_store_source(conn: sqlite3.Connection, source: str) -> None:
         raise IndexStateError("The index store contains builds from a different source")
 
 
+def _require_stored_identity(conn: sqlite3.Connection, manifest: IndexManifest) -> None:
+    # Older writers could stamp one source on a manifest with mixed payloads. Validate
+    # the candidate or merge base in the operator transaction, not on the search path.
+    if conn.execute(
+        "SELECT 1 FROM concepts WHERE build_id = ? AND CASE WHEN json_valid(payload) THEN "
+        "json_extract(payload, '$.terminology') IS NOT ? OR "
+        "json_extract(payload, '$.release_version') IS NOT ? ELSE 1 END LIMIT 1",
+        (manifest.build_id, manifest.terminology, manifest.release_version),
+    ).fetchone():
+        raise IndexStateError(
+            "The build contains stored records that do not match its source and release"
+        )
+
+
 def _write_batch(
     conn: sqlite3.Connection,
     build_id: str,
@@ -526,6 +540,7 @@ class LocalIndex:
             )
         manifest = LocalIndex._manifest(row)
         _require_store_source(conn, manifest.terminology)
+        _require_stored_identity(conn, manifest)
         _require_evaluated(manifest)
         if manifest.active:
             return _Activation(manifest, False, _superseded(conn))
@@ -639,6 +654,7 @@ class LocalIndex:
             raise IndexCompatibilityError(
                 f"Embedding mismatch; rebuild {active.index_path} with index-rebuild"
             )
+        _require_stored_identity(conn, active)
         previous = {
             row["code"]: NcitConcept(**json.loads(row["payload"]))
             for row in conn.execute(

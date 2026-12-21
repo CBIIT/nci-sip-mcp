@@ -7,8 +7,8 @@ technology or future command syntax.
 
 ## What moves and what stays
 
-Move the top-level `ncit_index` package (`index.py`, `storage.py`, `scoring.py`, `embeddings.py`,
-`records.py`, `errors.py`), its schema 6 data, and ownership of the build/evaluate/activate/rollback
+Move the top-level `ncit_index` package (`index.py`, `ingest.py`, `storage.py`, `scoring.py`,
+`embeddings.py`, `records.py`, `errors.py`), its schema 6 data, and ownership of the build/evaluate/activate/rollback
 cycle. Carry the embedding model assets and pinned revision, provider/model/dimensions identity,
 versioned evaluation judgments, calibration and build-specific reports. Preserve recorded EVS
 releases and retrieval timestamps. See the [schema and lifecycle](../ARCHITECTURE.md#index-lifecycle)
