@@ -15,7 +15,7 @@ from nci_sip_mcp import container_entry
 from nci_sip_mcp.cli import main
 from nci_sip_mcp.config import Settings
 from ncit_index.index import LocalIndex
-from ncit_index.storage import SCHEMA_VERSION
+from ncit_index.storage import SCHEMA_VERSION, holds_index
 
 
 class MigrationRecordsTest(unittest.TestCase):
@@ -99,11 +99,14 @@ class MigrationRecordsTest(unittest.TestCase):
             ],
         )
 
-    def test_a_new_file_is_created_without_a_migration_record(self):
+    def test_new_index_is_recognized_without_a_migration_record(self):
         events = []
-        LocalIndex(self.path, on_event=lambda name, details: events.append(name))
+        index = LocalIndex(self.path, on_event=lambda name, details: events.append(name))
         self.assertEqual(events, [])
-        self.assertTrue((self.path / "nci_si.sqlite3").is_file())
+        with index._connect() as conn:
+            self.assertTrue(
+                holds_index(conn), "A newly created index must be recognized on migration"
+            )
 
 
 if __name__ == "__main__":
