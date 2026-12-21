@@ -15,7 +15,7 @@ from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOTS = ("src/", "scripts/", "acceptance/src/")
+ROOTS = ("src/", "acceptance/src/")
 TEST_DIRECTORIES = {
     "unit": "tests/",
     "selftest": "acceptance/selftests/",

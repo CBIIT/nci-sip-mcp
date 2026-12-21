@@ -4,7 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from coverage import CoverageData
 from scripts.validation.advisory_scope import Hunk, changed_tests, git, hunks
+from scripts.validation.mutation_advisory import TEST_CONTEXT, covered_functions
 
 
 def changed_nodes(root, file, before, after):
@@ -139,6 +141,34 @@ class ChangedTestIdentityTest(unittest.TestCase):
             self.assertEqual(
                 changed_nodes(Path(directory), file, before, after), {f"{file}::test_value"}
             )
+
+
+class AdvisoryCoverageScopeTest(unittest.TestCase):
+    def test_covered_python_excludes_nonproduction_paths_inside_src(self):
+        cases = (
+            ("src/package/production.py", True),
+            ("src/package/tests/support.py", False),
+            ("src/package/selftests/support.py", False),
+            ("src/package/generated/output.py", False),
+            ("src/package/__pycache__/cached.py", False),
+            ("src/package/test_support.py", False),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory).resolve()
+            for name, selected in cases:
+                with self.subTest(path=name):
+                    source = project / name
+                    source.parent.mkdir(parents=True, exist_ok=True)
+                    source.write_text("def measured():\n    return True\n")
+                    receipt = project / (source.parent.name + "-" + source.stem + ".sqlite")
+                    data = CoverageData(basename=str(receipt))
+                    data.set_context(TEST_CONTEXT)
+                    data.add_lines({str(source): {2}})
+                    data.write()
+                    self.assertEqual(
+                        covered_functions(project, receipt),
+                        {name: ["measured"]} if selected else {},
+                    )
 
 
 class AdvisoryHunkTest(unittest.TestCase):
