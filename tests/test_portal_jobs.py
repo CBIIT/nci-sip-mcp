@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 from owned_scratch import denied_scratch_worker
 from scripts import portal_jobs, processes
 from scripts.operator_execution import execute_job
+from scripts.operator_files import SCRATCH_HOLD
 from scripts.portal_jobs import JobConflictError, JobController, QueueFullError
 from scripts.portal_store import EvidenceStore
 
@@ -433,14 +434,21 @@ class PortalJobsTest(unittest.TestCase):
         self.assertFalse((self.root / first).exists())
         self.assertEqual((self.root / second / "worker.log").read_text(), second)
 
-    def test_retention_evicts_denied_worker_row_but_keeps_its_workspace_after_restart(self):
-        first, second = "1" * 32, "2" * 32
+    def test_retention_reserves_the_id_of_a_held_workspace_across_restart(self):
+        first, second, fresh = "1" * 32, "2" * 32, "3" * 32
         profile = "benchmark-http-fixture"
         store = EvidenceStore(self.root / "store.sqlite")
 
         def execute(job, directory, cancelled):
             with denied_scratch_worker(directory, cancelled, exit_mode="after_eof"):
                 return execute_job(job, directory, cancelled, store=store)
+
+        def assert_reserved(owner):
+            state = self.root / "jobs.json"
+            saved = state.read_bytes()
+            with self.assertRaises(JobConflictError):
+                owner.submit(first, profile)
+            self.assertEqual(state.read_bytes(), saved)
 
         controller = self.controller(retention=1)
         controller.execute = execute
@@ -455,11 +463,22 @@ class PortalJobsTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             reopened.get(first)
         held = self.root / first
-        self.assertTrue(held.is_dir(), "Pruning removed the held workspace")
-        self.assertTrue((held / "source/working.txt").is_file(), "Held source was removed")
-        self.assertTrue(
-            (held / "bundle/worker-held/working.txt").is_file(), "Held scratch was removed"
+        evidence = (
+            held / SCRATCH_HOLD,
+            held / "source/working.txt",
+            held / "bundle/worker-held/working.txt",
         )
+        saved = [path.read_bytes() for path in evidence]
+
+        assert_reserved(reopened)
+        reopened.close()
+        restarted = self.controller(retention=1)
+        assert_reserved(restarted)
+
+        restarted.submit(fresh, profile)
+        self.wait_for(restarted, fresh, "completed")
+        self.assertEqual(self.observed, [second, fresh])
+        self.assertEqual([path.read_bytes() for path in evidence], saved)
 
     def wait_for(self, controller, run_id, state):
         return wait_for_saved_job(controller, run_id, state)

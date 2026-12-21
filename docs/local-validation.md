@@ -93,8 +93,9 @@ until pruning. If a group signal is denied and the group is not proven to contai
 the parent retains the workspace even if it reaps the worker: that wait does not prove all group
 members stopped. A proven zombie-only group allows normal cleanup. An interrupted controller
 can also leave a workspace hold. The `.scratch-hold` file survives restart. Pruning removes the
-job record, not the held workspace. Remove the workspace manually only after confirming all its
-owned processes have stopped.
+job record, not the held workspace. While the workspace exists, resubmitting its ID returns a
+conflict without creating a job, even after restart. Use a fresh form for a new attempt. Remove
+the workspace manually only after confirming all its owned processes have stopped.
 
 Past remote jobs remain readable in history and detail, with their original profile label.
 They cannot be submitted again or replayed. The browser cannot supply targets, credentials or

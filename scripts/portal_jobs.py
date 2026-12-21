@@ -112,7 +112,7 @@ def _format(value: Any, pattern: str, path: str) -> None:
 
 
 class JobConflictError(ValueError):
-    """A retained submission ID already identifies a different intent."""
+    """A submission ID already identifies another intent or an existing workspace."""
 
 
 class QueueFullError(RuntimeError):
@@ -305,6 +305,9 @@ class JobController:
         return deepcopy(row)
 
     def _admit(self, run_id: str, profile: RunnableProfile) -> dict[str, Any]:
+        # A pruned job can still own this path; the worker needs a new workspace.
+        if (self.root / run_id).exists(follow_symlinks=False):
+            raise JobConflictError("Submission ID already has a workspace")
         if sum(row["state"] in ACTIVE for row in self.state["jobs"]) >= MAX_ADMITTED:
             raise QueueFullError("One worker and two queued jobs are already admitted")
         row = asdict(
