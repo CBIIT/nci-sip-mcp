@@ -150,6 +150,20 @@ class GraphProvenance(_ProvenanceFields):
     release: NotRequired[ReleaseReference]
 
 
+class Mapset(TypedDict):
+    code: str
+    name: str
+    version: str
+    active: NotRequired[bool]
+    terminology: NotRequired[str]
+    provenance: _ProvenanceFields
+
+
+class MapsetsResult(TypedDict):
+    mapsets: list[Mapset]  # noqa: V107 - consumed by the MCP output schema
+    provenance: NotRequired[_ProvenanceFields]
+
+
 class GraphReference(TypedDict):
     graph: str
     date: str

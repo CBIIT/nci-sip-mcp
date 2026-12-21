@@ -1535,6 +1535,20 @@ def test_a_catalogue_without_a_code_of_the_exclusion_set_fails_closed(
     assert (absent - named, named & (set(EXCLUSIONS["ncit"]) - absent)) == (set(), set())
 
 
+@pytest.mark.tool("list_mapsets")
+@pytest.mark.requirement("list_mapsets-1")
+def test_mapsets_keeps_the_whole_catalogue_and_its_own_versions(tools, recorded):
+    rows = recorded("recorded/evs/mapsets.json")["response"]["body"]
+
+    result = tools.call("list_mapsets", {})
+
+    assert not result.is_error, result.content
+    found = items_of("list_mapsets", result.content)
+    assert [
+        {key: value for key, value in item.items() if key != "provenance"} for item in found
+    ] == rows
+
+
 @pytest.mark.tool("search_concepts")
 @pytest.mark.requirement("search_concepts-12")
 @pytest.mark.scenario("search/changed-filter")

@@ -43,6 +43,7 @@ class RegistryTest(ServerFixture):
             "get_concept_neighborhood",
             "resolve_release",
             "list_terminologies",
+            "list_mapsets",
         }
         cadsr = {
             "get_data_element",

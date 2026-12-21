@@ -221,7 +221,7 @@ def test_the_required_tool_counts_match_the_four_rendered_groups():
     # A group the document does not name would leave its tools and requirements out of it.
     assert set(GROUPS) == set(REQUIRED_TOOLS.values())
     assert Counter(REQUIRED_TOOLS.values()) == {
-        "evs": 12,
+        "evs": 13,
         "cadsr": 9,
         "cross-domain": 4,
         "workflow": 3,
