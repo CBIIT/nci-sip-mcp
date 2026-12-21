@@ -100,8 +100,8 @@ SSIS is the service; production, stage and fixture/local name environments.
 
 The fixture contracts exercise these MCP capabilities, including their failure boundaries.
 [EVS request forms](../acceptance/request-forms/evs.md) retain the exact historical paths,
-queries, status codes and source files. All operations except the single discovery attempt
-remain **not newly observed** on the current source.
+queries, status codes and source files. At the 12 November checkpoint, only the discovery
+attempt was newly observed.
 
 | Capability / operation | MCP interface and evidence | Current limitation |
 |---|---|---|
@@ -115,7 +115,7 @@ remain **not newly observed** on the current source.
 | Read mappings / resolve stored values (OP-E24/E25 and concept maps) | `get_concept_mappings`, `resolve_stored_value`; individual mapset and `/maps` | Pinned mapset transport is not established. Source/value bindings and unavailable forms stay explicit. |
 | Resolve retired concepts (OP-E21) | `resolve_retired_code`; `/history/{pin}/…/replacements` | Fixture status/action/date behavior passes. Upstream active/current semantics remain unresolved; active does not necessarily mean current. |
 | Reject an unavailable release (OP-E06 variants) | Release-bound EVS content tools | Correct fixture refusals pass; they are not successful content checks. |
-| Expand FHIR value sets (OP-F05) | `expand_value_set`; FHIR `/ValueSet/$expand` | Recorded unpinned support does not establish pinned expansion. No new FHIR check or unpinned fallback. |
+| Expand FHIR value sets (OP-F05) | `expand_value_set`; FHIR `/ValueSet/$expand` | Recorded unpinned support does not establish pinned expansion; there is no unpinned fallback. [21 December 2026 observation (#1379)](https://github.com/CBIIT/nci-sip-mcp/issues/1379): FHIR `ValueSet/$expand` did not answer even at `count=1`; `metadata` and `ValueSet` search returned HTTP 200. `expand_value_set` returned `upstream_unavailable` at the deadline. |
 | Licensed terminology boundary (A7.5) | Concept/error/credential-isolation contracts | Fixture credential forwarding/redaction does not establish issued access or a new licensed-content retrieval. |
 | CLI version baseline | `nci-si-mcp release-info`; `/api/v1/version` | Historical recording; no owning MCP acceptance case or new version request is claimed. |
 

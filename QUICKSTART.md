@@ -59,6 +59,10 @@ While production refuses anonymous reads, live caDSR work for this project uses
 `https://cadsrapi-stage.cancer.gov/rad` with the staging credential over the NIH VPN.
 This is project direction, not provider policy. The server still defaults to production.
 
+**Obtaining a caDSR credential.** The caDSR team issues credentials. [#921](https://github.com/CBIIT/nci-sip-mcp/issues/921)
+tracks the project's request for an authorized production credential; no public request route
+is documented in the access sources cited here.
+
 **Deprecated CDE matching.** caDSR has deprecated the CDE Match operation used by
 `match_data_elements` and `harmonize_data_dictionary`; no replacement is available.
 These tools continue calling it while caDSR serves it. Withdrawal returns
