@@ -12,11 +12,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from mutation_timing import ordinary_grace
+from advisory_timing import ordinary_grace
 from outward_error import capture_outward_error
 from scripts import processes
 from scripts.processes import wait_until
-from scripts.validation import mutation_run as runner
+from scripts.validation import advisory_command as runner
 
 
 def reap_remaining(children):
@@ -82,7 +82,7 @@ class ProgramOwnershipTest(unittest.TestCase):
         script = textwrap.dedent("""\
             import json, os, signal, sys
             from unittest.mock import patch
-            from scripts.validation import mutation_run as runner
+            from scripts.validation import advisory_command as runner
 
             previous = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
             install = signal.signal
@@ -412,6 +412,9 @@ class ProgramOwnershipTest(unittest.TestCase):
                 reap_remaining([*children, sentinel])
 
     def test_failed_inspection_preserves_worker_grace_to_reap_nested_runner(self):
+        # This scheduler-only path stays with the legacy runner until its removal.
+        from scripts.validation import mutation_run as runner  # noqa: PLC0415
+
         # Given an exited scheduler and a worker owning a separate-session runner,
         # inspection failure must not take away the worker's cooperative grace.
         sentinel = subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"])
@@ -555,6 +558,9 @@ class ProgramOwnershipTest(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
 
     def test_scheduler_allows_nested_runner_cleanup_before_final_kill(self):
+        from mutation_timing import ordinary_grace  # noqa: PLC0415 - legacy scheduler grace
+        from scripts.validation import mutation_run as runner  # noqa: PLC0415 - legacy scheduler
+
         # Given nested separate-session work, scheduler cancellation must let its
         # worker kill/reap that runner and record completion before escalation.
         with TemporaryDirectory() as directory:
@@ -974,12 +980,12 @@ class InjectedInspectionTest(unittest.TestCase):
         self.assertEqual(sent, [(123, signal.SIGTERM)])
 
     def test_platform_queries_are_scoped_to_original_owned_group_or_session(self):
-        with patch.object(runner.sys, "platform", "darwin"):
+        with patch.object(sys, "platform", "darwin"):
             self.assertEqual(
                 processes._inspection_command(123),
                 (["/bin/ps", "-g", "123", "-o", "pid=,ppid=,pgid=,uid=,ruid=,state="], False),
             )
-        with patch.object(runner.sys, "platform", "linux"):
+        with patch.object(sys, "platform", "linux"):
             self.assertEqual(
                 processes._inspection_command(123),
                 (["/bin/ps", "-s", "123", "-o", "pid=,ppid=,pgid=,sid=,uid=,ruid=,state="], True),
@@ -1028,7 +1034,7 @@ class InjectedInspectionTest(unittest.TestCase):
                 result = subprocess.CompletedProcess([], 0, output, "")
                 denial = PermissionError(label)
                 with (
-                    patch.object(runner.sys, "platform", "darwin"),
+                    patch.object(sys, "platform", "darwin"),
                     patch.object(runner.os, "getpid", return_value=99),
                     patch.object(processes, "observe_exit", return_value=0),
                     patch.object(runner.os, "killpg", side_effect=denial),
@@ -1064,7 +1070,7 @@ class InjectedInspectionTest(unittest.TestCase):
             with self.subTest(label=label):
                 denial = PermissionError(label)
                 with (
-                    patch.object(runner.sys, "platform", "darwin"),
+                    patch.object(sys, "platform", "darwin"),
                     patch.object(runner.os, "getpid", return_value=99),
                     patch.object(processes, "observe_exit", return_value=0),
                     patch.object(runner.os, "killpg", side_effect=denial),
@@ -1097,7 +1103,7 @@ class InjectedInspectionTest(unittest.TestCase):
             with self.subTest(label=label):
                 denial = PermissionError(label)
                 with (
-                    patch.object(runner.sys, "platform", "darwin"),
+                    patch.object(sys, "platform", "darwin"),
                     patch.object(runner.os, "getpid", return_value=99),
                     patch.object(processes, "observe_exit", return_value=0),
                     patch.object(runner.os, "killpg", side_effect=denial),
@@ -1120,7 +1126,7 @@ class InjectedInspectionTest(unittest.TestCase):
             with self.subTest(sid=sid):
                 output = f"123 99 123 {sid} 501 502 Z\n124 99 124 123 501 502 S\n"
                 with (
-                    patch.object(runner.sys, "platform", "linux"),
+                    patch.object(sys, "platform", "linux"),
                     patch.object(runner.os, "getpid", return_value=99),
                     patch.object(processes, "observe_exit", return_value=0),
                     patch.object(

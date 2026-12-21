@@ -15,7 +15,7 @@ import pytest
 from owned_http import SERVES_HEALTH, WAITS_FOR_SIGNAL
 from pdm_launch import pdm_run
 
-from nci_sip_acceptance.client import STOP_SECONDS, OwnedServer, server_environment
+from nci_sip_acceptance.client import STOP_SECONDS, OwnedServer, _owned_health, server_environment
 
 # The fixture upstream is never contacted: the tests only start and stop the server.
 UPSTREAM = "http://127.0.0.1:9"
@@ -117,6 +117,24 @@ def test_a_server_not_ready_in_time_is_reaped_and_reported(tmp_path, monkeypatch
         with pytest.raises(TimeoutError, match=f"did not become ready; see {tmp_path}/server.log"):
             server.start(settings(tmp_path))
         assert launched[0][1].poll() is not None
+
+
+def test_owned_health_bounds_the_http_read_and_treats_timeout_as_not_ready(monkeypatch):
+    read_budgets: list[float | None] = []
+
+    def stall(request: httpx2.Request) -> httpx2.Response:
+        read_budgets.append(request.extensions["timeout"]["read"])
+        raise httpx2.ReadTimeout("no response headers", request=request)
+
+    def get(url: str, *, timeout: float | None, trust_env: bool) -> httpx2.Response:
+        with httpx2.Client(
+            transport=httpx2.MockTransport(stall), timeout=timeout, trust_env=trust_env
+        ) as client:
+            return client.get(url)
+
+    monkeypatch.setattr(httpx2, "get", get)
+    assert not _owned_health(8000, 0.125)
+    assert read_budgets == [0.125]
 
 
 def test_health_can_succeed_in_the_last_fraction_of_the_startup_budget(tmp_path, monkeypatch):

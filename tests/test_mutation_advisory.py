@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.processes import wait_until
+from scripts.validation.advisory_scope import git as run_git
 from scripts.validation.mutation_advisory import (
     Workspace,
     changed_owners,
@@ -23,7 +24,6 @@ from scripts.validation.mutation_advisory import (
     main,
     observation,
 )
-from scripts.validation.mutation_source import git as run_git
 
 from fakes import workflow_yaml
 
