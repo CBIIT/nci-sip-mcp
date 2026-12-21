@@ -50,6 +50,7 @@ from .results import (
     Hierarchy,
     IndexManifestResult,
     MappingsResult,
+    MapsetEntriesResult,
     MapsetsResult,
     Neighborhood,
     PermissibleValue,
@@ -575,6 +576,15 @@ SPECS = (
         True,
         name="list_mapsets",
         title="EVS mapset catalogue",
+    ),
+    ToolSpec(
+        handlers.list_mapset_entries,
+        "evs",
+        MapsetEntriesResult | ErrorResult,
+        True,
+        name="list_mapset_entries",
+        title="EVS mapset entries",
+        audit={"mapsetCode": "plain", "limit": "plain", "cursor": "hash"},
     ),
     ToolSpec(
         handlers.search,

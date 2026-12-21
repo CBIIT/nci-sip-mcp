@@ -140,7 +140,7 @@ class HTTPTest(ServerFixture):
                 return result(response)["tools"]
 
         tools = asyncio.run(scenario())
-        self.assertEqual(len(tools), 29)
+        self.assertEqual(len(tools), 30)
         self.assertEqual({tool["outputSchema"]["type"] for tool in tools}, {"object"})
         self.assertTrue(all("anyOf" in tool["outputSchema"] for tool in tools))
 

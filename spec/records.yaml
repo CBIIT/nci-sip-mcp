@@ -8,7 +8,7 @@ provenance:
     Every returned item carries one, beside its identifier and status, which are fields of the
     item (A4.1, A4.4). A result with no items carries one as its own provenance field (M3.2); a
     result with items does not, the items carrying theirs. Field names are camelCase.
-    release is required except for the EVS mapset catalogue and on Shared SI graph provenance
+    release is required except for EVS mapset catalogue and entry reads and on Shared SI graph provenance
     when the graph supplies no NCIt version (X-22): in those cases the key is absent, never null
     or empty. Graph provenance uses
     only the NCIt graph's supplied version and normalized date, never EVS's selected version

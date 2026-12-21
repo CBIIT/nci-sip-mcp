@@ -337,25 +337,40 @@ class InputContractTest(ServerFixture):
         )
         spec = OPERATIONS["list_mapsets"]
         wire = []
-        reads = iter((MAX_TRAVERSAL_REQUESTS - 4, MAX_TRAVERSAL_REQUESTS - 3))
+        # Discovery (including its retry), the catalogue and the entries page use six attempts.
+        reads = iter((MAX_TRAVERSAL_REQUESTS - 6, MAX_TRAVERSAL_REQUESTS - 5))
+        detail = ("evs.invalid", "/api/v1/mapset/ChEBI")
+        page = ("evs.invalid", "/api/v1/mapset/ChEBI/maps")
+        replies = {
+            ("evs.invalid", "/api/v1/metadata/terminologies"): json.dumps([terminology_row()]),
+            ("evs.invalid", "/api/v1/mapset"): "[]",
+            (
+                "cadsr.invalid",
+                "/rad/NCIAPI/1.0/api/DataElements/getCRDCList",
+            ): '{"CRDCDataElements":[]}',
+            detail: '{"code":"ChEBI","version":"v1"}',
+            page: '{"total":0,"maps":[]}',
+        }
 
         def list_mapsets(context: Context):
             resolution = invoke(context, "resolve_release", terminology="ncit")
             self.assertEqual(resolution["version"], "26.06e", resolution)
+            catalogue = spec.handler(context)
             for _ in range(next(reads)):
                 context.cadsr.get_crdc_list()
-            return spec.handler(context)
+            entries = invoke(context, "list_mapset_entries", mapsetCode="ChEBI", limit=1)
+            if "error" in entries:
+                return entries
+            self.assertEqual(entries["entries"], [])
+            return catalogue
 
         def opened(request, _timeout):
             uri = urlsplit(request.full_url)
-            wire.append((uri.hostname, uri.path))
+            key = (uri.hostname, uri.path)
+            wire.append(key)
             if len(wire) in (1, MAX_TRAVERSAL_REQUESTS + 1):
                 raise HTTPError(request.full_url, 503, "Unavailable", {}, io.BytesIO(b"{}"))
-            if uri.path.endswith("/terminologies"):
-                return FakeResponse(json.dumps([terminology_row()]).encode())
-            if uri.hostname == "cadsr.invalid":
-                return FakeResponse(b'{"CRDCDataElements":[]}')
-            return FakeResponse(b"[]")
+            return FakeResponse(replies[key].encode())
 
         async def call_twice(client):
             fit = await client.call_tool("list_mapsets", {}, meta={"correlationId": "attempts-fit"})
@@ -386,6 +401,8 @@ class InputContractTest(ServerFixture):
             },
         )
         self.assertEqual(len(wire), 2 * MAX_TRAVERSAL_REQUESTS)
+        self.assertEqual(wire[MAX_TRAVERSAL_REQUESTS - 1], page)
+        self.assertEqual(wire[-1], detail)
         completions = [
             row
             for row in map(json.loads, audit.getvalue().splitlines())

@@ -874,7 +874,10 @@ the source concept and its release; the map's target version remains separate. S
 text passes through, with item attribution taking precedence over the source concept's.
 Empty results retain source provenance. `list_mapsets` reads the whole EVS catalogue via OP-E23
 without consulting or changing the session pin. Its provenance identifies the catalogue request
-and omits the release; mapset versions stay on the rows. It does not read mapset entries.
+and omits the release; mapset versions stay on the rows. `list_mapset_entries` reads the mapset
+detail before its unfiltered page. A continuation binds the applied arguments and the verbatim
+detail version; a detected version change returns `cursor_expired` before the page read. The
+detail and page are unpinned; no NCIt release is selected and no snapshot is claimed.
 
 ### Error-detail selection
 

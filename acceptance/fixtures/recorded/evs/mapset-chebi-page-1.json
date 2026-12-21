@@ -1,0 +1,79 @@
+{
+  "kind": "recorded",
+  "recorded_on": "2026-12-21",
+  "request": {
+    "surface": "evs",
+    "method": "GET",
+    "path": "/api/v1/mapset/NCIt_to_ChEBI_Mapping/maps",
+    "params": {
+      "fromRecord": [
+        "0"
+      ],
+      "pageSize": [
+        "3"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "total": 3640,
+      "parameters": {
+        "type": "contains",
+        "include": "minimal",
+        "fromRecord": 0,
+        "pageSize": 3
+      },
+      "maps": [
+        {
+          "mapsetCode": "NCIt_to_ChEBI_Mapping",
+          "source": "ncit",
+          "sourceName": "1-Methylhistidine",
+          "sourceCode": "C118886",
+          "sourceTerminology": "NCI_Thesaurus",
+          "sourceTerminologyVersion": "26.06e",
+          "type": "mapsTo",
+          "rank": "1",
+          "target": "chebi",
+          "targetName": "1-methylhistidine",
+          "targetCode": "CHEBI:70958",
+          "targetTerminology": "ChEBI:_Chemical_Entities_of_Biological_Interest",
+          "targetTerminologyVersion": "252",
+          "sortKey": "1000006"
+        },
+        {
+          "mapsetCode": "NCIt_to_ChEBI_Mapping",
+          "source": "ncit",
+          "sourceName": "2,2,2-Trichloroethanol",
+          "sourceCode": "C83510",
+          "sourceTerminology": "NCI_Thesaurus",
+          "sourceTerminologyVersion": "26.06e",
+          "type": "mapsTo",
+          "rank": "1",
+          "target": "chebi",
+          "targetName": "2,2,2-trichloroethanol",
+          "targetCode": "CHEBI:28094",
+          "targetTerminology": "ChEBI:_Chemical_Entities_of_Biological_Interest",
+          "targetTerminologyVersion": "252",
+          "sortKey": "1000014"
+        },
+        {
+          "mapsetCode": "NCIt_to_ChEBI_Mapping",
+          "source": "ncit",
+          "sourceName": "2,3,7,8-Tetrachlorodibenzo-P-dioxin",
+          "sourceCode": "C864",
+          "sourceTerminology": "NCI_Thesaurus",
+          "sourceTerminologyVersion": "26.06e",
+          "type": "mapsTo",
+          "rank": "1",
+          "target": "chebi",
+          "targetName": "2,3,7,8-tetrachlorodibenzodioxine",
+          "targetCode": "CHEBI:28119",
+          "targetTerminology": "ChEBI:_Chemical_Entities_of_Biological_Interest",
+          "targetTerminologyVersion": "252",
+          "sortKey": "1000016"
+        }
+      ]
+    }
+  }
+}

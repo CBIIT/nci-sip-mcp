@@ -2,9 +2,7 @@
 
     pdm run acceptance-craft [--fixtures DIR] [--check] [--out DIR]
 
-Each scenario is built here from the retained recordings where it changes a real answer,
-or from scratch where it is synthetic. Every crafted
-fixture names the requirement it stands in for. No fixture file is written:
+Scenarios use retained recordings or synthetic data; each names its requirement.
 `fixture_server.load_fixtures` builds these fixtures in memory whenever the set loads. The
 command records their digest in the manifest (`crafted:`), so every change to them shows as
 that one line; `--check` exits 1 when the line is stale, and `--out DIR` writes the fixtures
@@ -35,6 +33,7 @@ from nci_sip_acceptance.fixture_server import (
     MANIFEST,
     read_manifest,
 )
+from nci_sip_acceptance.mapset_fixture import default_page as mapset_default_page
 from nci_sip_acceptance.record import (
     DISCOVERY,
     FIXTURES,
@@ -1658,6 +1657,7 @@ def cadsr_omitted_citation_fields(recorded: Recorded) -> Documents:
 
 SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     cadsr_omitted_citation_fields,
+    mapset_default_page,
     ssis_missing_order,
     content_injection,
     ssis_public_id_projections,
