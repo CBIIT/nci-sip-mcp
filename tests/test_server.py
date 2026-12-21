@@ -967,28 +967,31 @@ class ServerTest(ServerFixture):
             found = set(re.findall(r"\bOP-[A-Z]\d+\b|\bC-\d+\b", tools[name].description))
             self.assertLessEqual(ids, found, name)
 
-    def test_the_matching_tools_expose_the_same_filter_keys(self, _):
+    def test_matching_tools_expose_the_same_filters_without_promising_status_checks(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
 
-        def served(tool):
-            schema = tools[tool].input_schema
-            ref = next(s["$ref"] for s in schema["properties"]["filters"]["anyOf"] if "$ref" in s)
-            return ref, schema["$defs"][ref.rpartition("/")[2]]["properties"]
-
         for tool in ("match_data_elements", "harmonize_data_dictionary"):
-            ref, match = served(tool)
-            self.assertEqual(ref, "#/$defs/MatchFilters", tool)
-            self.assertEqual(
-                set(match),
-                {
-                    "context",
-                    "workflowStatus",
-                    "registrationStatus",
-                    "valueDomainType",
-                    "classificationScheme",
-                },
-                tool,
-            )
+            with self.subTest(tool=tool):
+                schema = tools[tool].input_schema
+                filters = schema["properties"]["filters"]
+                ref = next(option["$ref"] for option in filters["anyOf"] if "$ref" in option)
+                self.assertEqual(ref, "#/$defs/MatchFilters")
+                self.assertEqual(
+                    set(schema["$defs"]["MatchFilters"]["properties"]),
+                    {
+                        "context",
+                        "workflowStatus",
+                        "registrationStatus",
+                        "valueDomainType",
+                        "classificationScheme",
+                    },
+                )
+                self.assertEqual(
+                    filters["description"],
+                    "Filters sent to caDSR CDE Match. workflowStatus and registrationStatus "
+                    "are passed unchanged as match headers; the server does not check returned "
+                    "statuses against them. Leave unset for no filter.",
+                )
 
     def test_expand_value_set_refuses_another_terminology_as_an_invalid_request(self, _):
         failed, result = self.call("expand_value_set", terminology="other", valueSet="C85492")

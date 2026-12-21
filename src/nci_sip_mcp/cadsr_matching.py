@@ -17,6 +17,7 @@ from .http_client import UpstreamTimeoutError
 from .parameters import (
     Described,
     MatchFilters,
+    MatchFiltersInput,
     count_bound,
     describe_fields,
 )
@@ -186,14 +187,7 @@ def match_data_elements(
             "invalid_request. Leave unset until it does."
         ),
     ] = None,
-    filters: Annotated[
-        MatchFilters | None,
-        Described(
-            "Narrow the data elements matched by context, workflow status, registration "
-            "status, classification scheme or value domain type. Leave unset for no "
-            "filter."
-        ),
-    ] = None,
+    filters: MatchFiltersInput = None,
 ) -> dict[str, Any]:
     """caDSR has deprecated the CDE Match operation used for data-element matching;
     no replacement is available. These calls continue while caDSR serves the

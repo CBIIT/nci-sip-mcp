@@ -143,3 +143,12 @@ describe_fields(
     classificationScheme="Only data elements in this classification scheme; give both its "
     "publicId and version.",
 )
+
+MatchFiltersInput = Annotated[
+    MatchFilters | None,
+    Described(
+        "Filters sent to caDSR CDE Match. workflowStatus and registrationStatus "
+        "are passed unchanged as match headers; the server does not check returned "
+        "statuses against them. Leave unset for no filter."
+    ),
+]
