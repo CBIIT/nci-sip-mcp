@@ -29,7 +29,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | [Preserve the caller's input and reject invalid identifiers](#preserve-input-intent) | 376 |
 | [Know what registry state an answer represents](#registry-state) | 20 |
 | [Find the terminologies the source actually serves](#terminology-catalogue) | 1 |
-| [Discover mapsets without selecting an NCIt release](#mapset-catalogue) | 2 |
+| [Discover and page mapsets without selecting an NCIt release](#mapset-catalogue) | 2 |
 | [Retrieve the concept details needed for a task](#concept-detail) | 8 |
 | [Retrieve several concepts without losing input order or missing codes](#batch-concepts) | 4 |
 | [Find terminology entries by text or a typed prefix](#lexical-search) | 2 |
@@ -1265,15 +1265,15 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 <a id="mapset-catalogue"></a>
 
-## Discover mapsets without selecting an NCIt release
+## Discover and page mapsets without selecting an NCIt release
 
-**User goal:** As a terminology curator, I want to see which mapsets EVS publishes.
+**User goal:** As a terminology curator, I want to find an EVS mapset and read its entries.
 
-**Given:** EVS publishes a catalogue with mapset-specific versions and optional fields.
+**Given:** EVS publishes a catalogue, a detail record with each mapset's version, and ordered entry pages.
 
-**When:** I call list_mapsets without arguments.
+**When:** I call list_mapsets without arguments, then call list_mapset_entries with a catalogue code and use the returned cursor to continue.
 
-**Then:** I receive the whole catalogue in EVS order, with the version and optional fields EVS supplied for each mapset and no NCIt release.
+**Then:** I receive the whole catalogue in EVS order with its supplied fields, followed by entry pages in EVS order with the mapset's own version and any reported total. Neither call reports an NCIt release.
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
