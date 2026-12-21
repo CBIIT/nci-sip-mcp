@@ -68,9 +68,12 @@ the pinned stock Mutmut on touched functions in `src/` with unit tests and `acce
 with acceptance self-tests. Changes inside a surviving function count even when they only
 remove lines. For a diff wholly under `tests/` and/or `acceptance/selftests/`, the advisory instead
 runs the selected changed tests serially with coverage on a clean copy of the exact head, capped
-at 600 seconds per domain. It selects functions whose body lines ran in that domain's `src/` and runs
-stock Mutmut against the selected tests. The artifact lists selectors, targets, verified survivor
-keys, unchecked keys and omissions. A changed file with no surviving selected test and exact
+at 600 seconds per domain. Only body lines attributed to running the selected tests in that
+domain's `src/` select functions for stock Mutmut. Python children that inherit the test context
+can contribute targets. The artifact reports measured function bodies without that context,
+including collection, separately in `unattributed_coverage`; they do not select targets by
+themselves. The report also lists selectors, targets, verified survivor keys, unchecked keys and
+omissions. A changed file with no surviving selected test and exact
 deselected cases are omissions, not grounds to run the whole suite. Coverage can miss child
 processes and cannot tell whether a function header or its inline body ran on a shared line,
 including the last line of a multiline header. Selection ignores that shared line but can use

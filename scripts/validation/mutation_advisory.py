@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from fnmatch import fnmatchcase
@@ -26,10 +26,11 @@ from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
-from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, get_args
+from typing import Literal, NotRequired, TypedDict, get_args
 
+import pytest
 import tomli_w
-from coverage import CoverageData
+from coverage import Coverage, CoverageData
 from coverage.exceptions import DataError
 from scripts.operator_files import write_json
 from scripts.processes import exit_on_sigterm
@@ -37,14 +38,15 @@ from scripts.validation.mutation_run import program
 from scripts.validation.mutation_source import eligible, git
 from scripts.validation.mutation_test_scope import TEST_DIRECTORIES, changed_tests
 
-if TYPE_CHECKING:
-    import pytest
-
 PACKAGES = {"unit": Path("."), "selftest": Path("acceptance")}
 SUITES = {"unit": "tests", "selftest": "selftests"}
 ADVISORY_TEST_ROOTS = (TEST_DIRECTORIES["unit"], TEST_DIRECTORIES["selftest"])
 DESELECTION_COLLECTION = "advisory-deselection-collection.json"
 COVERAGE_DESELECTIONS = "MUTATION_ADVISORY_COVERAGE_DESELECTIONS"
+COVERAGE_CONFIG = "MUTATION_ADVISORY_COVERAGE_CONFIG"
+COVERAGE_CONTEXT = "MUTATION_COVERAGE_CONTEXT"
+TEST_CONTEXT = "advisory-test"
+TEST_CONTEXT_PREFIX = rf"{TEST_CONTEXT}(?:\||$)"
 PYTEST_SERIAL = ("-n", "0", "-p", "no:rerunfailures", "-p", "_nci_sip_advisory_plugin")
 RECHECK_DESELECTIONS = (
     "Re-run the full self-test enumeration without -x after any Mutmut version change."
@@ -267,9 +269,12 @@ def covered_owners(path: Path, lines: set[int]) -> list[str]:
     return sorted(names)
 
 
-def covered_functions(project: Path, data_file: Path) -> dict[str, list[str]]:
+def covered_functions(
+    project: Path, data_file: Path, *, context_query: str = f"^{TEST_CONTEXT_PREFIX}"
+) -> dict[str, list[str]]:
     data = CoverageData(basename=str(data_file))
     data.read()
+    data.set_query_contexts([context_query])
     targets = {}
     for measured in sorted(data.measured_files()):
         path = Path(measured).resolve()
@@ -357,6 +362,29 @@ class Workspace:
     env: dict[str, str]
 
 
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol() -> Generator[None, object, object]:
+    """Label selected execution without labeling collection or stock Mutmut runs."""
+    config = os.environ.get(COVERAGE_CONFIG)
+    coverage = Coverage.current() if config else None
+    if not config or coverage is None:
+        return (yield)
+    child_env = {COVERAGE_CONTEXT: TEST_CONTEXT, "COVERAGE_PROCESS_START": config}
+    # Serialized configs already expanded the static context. Let children reread it.
+    previous = {key: os.environ.pop(key, None) for key in (*child_env, "COVERAGE_PROCESS_CONFIG")}
+    try:
+        os.environ.update(child_env)
+        coverage.switch_context(TEST_CONTEXT)
+        return (yield)
+    finally:
+        coverage.switch_context("")
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
 def pytest_collection_modifyitems(session: pytest.Session, items: list[pytest.Item]) -> None:
     """Filter by equality: pytest's built-in --deselect matches node prefixes."""
     domain = os.environ["MUTATION_ADVISORY_DOMAIN"]
@@ -407,6 +435,8 @@ def prepare(root: Path, head: str, domain: str, scratch: Path) -> Workspace:
     }
     env.pop("SELFTEST_SHARD", None)
     env.pop(COVERAGE_DESELECTIONS, None)
+    env.pop(COVERAGE_CONFIG, None)
+    env.pop(COVERAGE_CONTEXT, None)
     return Workspace(project, mutants, env)
 
 
@@ -442,15 +472,16 @@ def measure_tests(work: Workspace, scratch: Path, tests: list[str], evidence: Pa
     ]
     config = scratch / ".coveragerc"
     source = work.project / "src"
-    # #1092 includes proofs against a child pytest harness. Capture its executed
-    # bodies even when stock Mutmut cannot attribute them to individual tests.
-    config.write_text(f"[run]\npatch = subprocess\nsource = {source}\n")
+    config.write_text(
+        f"[run]\npatch = subprocess\nsource = {source}\ncontext = ${{{COVERAGE_CONTEXT}-}}\n"
+    )
     env = {key: value for key, value in work.env.items() if not key.startswith("COVERAGE_")}
     env.update(
         PYTHONPATH=os.pathsep.join(map(str, paths)),
         COVERAGE_FILE=str(evidence / "test-coverage.sqlite"),
     )
     env[COVERAGE_DESELECTIONS] = str(scratch / DESELECTION_COLLECTION)
+    env[COVERAGE_CONFIG] = str(config)
     return program(
         [
             sys.executable,
@@ -676,7 +707,11 @@ def select_covered(
         report.update(status=status, incomplete=True, reason="changed-test coverage did not pass")
         return {}
     try:
-        targets = covered_functions(work.project.resolve(), evidence / "test-coverage.sqlite")
+        project, data_file = work.project.resolve(), evidence / "test-coverage.sqlite"
+        targets = covered_functions(project, data_file)
+        report["unattributed_coverage"] = covered_functions(
+            project, data_file, context_query=f"^(?!{TEST_CONTEXT_PREFIX})"
+        )
     except DataError:
         report.update(status="INCOMPLETE", incomplete=True, reason="unreadable coverage data")
         return {}

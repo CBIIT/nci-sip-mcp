@@ -802,6 +802,50 @@ class AdvisoryCommandTest(unittest.TestCase):
                 self.assertEqual(report["status"], "COMPLETE", report)
                 self.assertEqual(report["stock_counts"], {"killed": 1})
 
+    def test_changed_tests_select_attributed_parent_and_child_execution_only(self):
+        bodies = ("collection_only", "from_parent", "from_child", "unattributed_child")
+        self.write("src/demo.py", "\n".join(f"def {name}():\n    return True\n" for name in bodies))
+        suite = "tests/test_scope.py"
+        test = """\
+import os
+import subprocess
+import sys
+
+from demo import collection_only, from_parent
+
+collection_only()
+
+
+def test_changed():
+    assert @ASSERTION@
+    subprocess.run([sys.executable, '-c', 'from demo import from_child; assert from_child()'], check=True)
+    env = {key: value for key, value in os.environ.items()
+           if key == 'PYTHONPATH' or key.startswith('COVERAGE_')}
+    subprocess.run([sys.executable, '-c', 'from demo import unattributed_child; assert unattributed_child()'],
+                   check=True, env=env)
+"""
+        self.write(suite, test.replace("@ASSERTION@", "from_parent()"))
+        base = self.commit()
+        self.write(suite, test.replace("@ASSERTION@", "from_parent() is True"))
+        head = self.commit()
+        evidence = self.root / "advisory"
+
+        def stock(_mutmut, _project, _env, log, *_args, **_kwargs):
+            log.write_text("")
+            return 0
+
+        with patch("scripts.validation.mutation_advisory.run_stock", side_effect=stock):
+            code, stdout, _ = self.invoke_with_fixture(base, head, evidence)
+
+        self.assertEqual(code, 0, stdout)
+        report = json.loads((evidence / "summary.json").read_text())
+        self.assertEqual(report["tests"], [f"{suite}::test_changed"])
+        self.assertEqual(report["targets"], {"src/demo.py": ["from_child", "from_parent"]})
+        self.assertEqual(
+            report["unattributed_coverage"],
+            {"src/demo.py": ["collection_only", "unattributed_child"]},
+        )
+
     def test_failing_changed_test_has_no_mutant_verdict(self):
         cases = (("unit", "", "tests", "core_demo"),)
         self.add_changed_test_fixtures(cases, "assert value() is False")
