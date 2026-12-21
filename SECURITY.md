@@ -10,9 +10,6 @@ Only the latest release is supported. Response targets are to acknowledge a repo
 days. For a confirmed High or Critical finding, the target is a fix or published advisory
 within 30 days of confirmation; lower severities are scheduled into a milestone.
 
-If GitHub private reporting is unavailable, contact the NCI SIP MCP project coordinator at
-[hannes.niedner@nih.gov](mailto:hannes.niedner@nih.gov).
-
 What the server holds and sends upstream (the EVS licence key, the caDSR credential) and how
 it keeps them out of logs, errors and results is specified in
 [docs/specification.md](docs/specification.md) (A7.5).
