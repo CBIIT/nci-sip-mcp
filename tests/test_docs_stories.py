@@ -18,7 +18,7 @@ class StoryPagesTest(unittest.TestCase):
         self.assertCountEqual(published, cases)
         overview = pages["behavioural-tests.md"]
         self.assertNotIn("<code>", overview)
-        self.assertEqual(len(pages), 48)
+        self.assertEqual(len(pages), 49)
         keys = re.findall(r'<a id="([a-z][a-z0-9-]*)"></a>', self.source)
         routes = re.findall(r'<p id="([a-z][a-z0-9-]*)"><a href="([^"]+)">', overview)
         self.assertCountEqual(routes, [(key, f"story-{key}.html") for key in keys])

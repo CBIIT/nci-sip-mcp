@@ -322,7 +322,8 @@ class EVSClient:
     def get_mapsets(self) -> list[dict[str, object]]:
         """Read the whole EVS catalogue without selecting a terminology release."""
 
-        return _object_list(self._get_existing(MAPSETS_PATH, MAPSETS_PARAMS), "mapset catalogue")
+        # A catalogue 404 is an upstream refusal, not evidence that a release was withdrawn.
+        return _object_list(self.http.get_json(MAPSETS_PATH, MAPSETS_PARAMS), "mapset catalogue")
 
     def get_gdc_maps(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
         """Read the exact pinned concept's map array; the seam selects GDC target rows."""

@@ -1,18 +1,43 @@
 """The EVS catalogue contract at the MCP and upstream HTTP boundaries."""
 
+import asyncio
 import json
+import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
-from fakes import Reply, ServerTestCase, release
+from mcp.client import Client
+
+from fakes import FakeEVS, Reply, ServerTestCase, concept, release
+from nci_sip_mcp.config import Settings
+from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_server import ServerFixture
+from ncit_index.embeddings import HashingEmbeddingProvider
 
 RECORDING = Path(__file__).parents[1] / "acceptance/fixtures/recorded/evs/mapsets.json"
 PATH = "/api/v1/mapset?include=minimal"
 
 
-class MapsetTest(ServerFixture, ServerTestCase):
+class MapsetTest(ServerTestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings = Settings(data_dir=Path(directory.name))
+        self.evs = FakeEVS([concept("C3262", "Neoplasm", active=True)])
+        self.context = Context(
+            self.settings, evs=self.evs, embedding_provider=HashingEmbeddingProvider()
+        )
+
+    def session(self, interaction):
+        async def run():
+            async with Client(create_mcp(self.settings, context=self.context)) as client:
+                return await interaction(client)
+
+        with patch("nci_sip_mcp.server.configure_logging"):
+            return asyncio.run(run())
+
     def upstream(self, *answers):
         server = self.serve(*answers)
         self.context.evs = EVSClient(server.url, max_attempts=1, user_agent=product_user_agent())
@@ -89,6 +114,23 @@ class MapsetTest(ServerFixture, ServerTestCase):
                 self.assertEqual(set(result.structured_content or {}), {"error"})
                 self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
 
+    def test_a_terminology_404_for_the_catalogue_does_not_name_a_release(self):
+        self.upstream(
+            Reply(
+                404,
+                b'{"message":"Terminology not found = ncit_old"}',
+                headers={"Content-Type": "application/json"},
+            )
+        )
+
+        result = self.catalogue()
+
+        self.assertTrue(result.is_error, result.content)
+        error = result.structured_content["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        self.assertEqual(error["details"], {"surface": "evs", "status": 404, "attempts": 1})
+        self.assertNotIn("ncit_old", error["message"])
+
     def test_catalogue_neither_seeds_nor_replaces_a_session_pin(self):
         async def interact(client):
             args = {"terminology": "ncit", "code": "C3262"}
@@ -105,8 +147,8 @@ class MapsetTest(ServerFixture, ServerTestCase):
 
         for catalogue in (first, second):
             self.assertFalse(catalogue.is_error, catalogue.content)
-        for concept in (pinned, retained):
-            self.assertFalse(concept.is_error, concept.content)
+        for result in (pinned, retained):
+            self.assertFalse(result.is_error, result.content)
             self.assertEqual(
-                concept.structured_content["provenance"]["release"]["identifier"], "26.07d"
+                result.structured_content["provenance"]["release"]["identifier"], "26.07d"
             )
