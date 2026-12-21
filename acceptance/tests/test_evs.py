@@ -1547,3 +1547,34 @@ def test_mapsets_keeps_the_whole_catalogue_and_its_own_versions(tools, recorded)
     assert [
         {key: value for key, value in item.items() if key != "provenance"} for item in found
     ] == rows
+
+
+@pytest.mark.tool("list_mapset_entries")
+@pytest.mark.requirement("list_mapset_entries-1")
+def test_mapset_entries_page_with_the_detail_version_and_no_release(tools, recorded):
+    detail = recorded("recorded/evs/mapset-chebi-detail.json")["response"]["body"]
+    args = {"mapsetCode": detail["code"]}
+    result = tools.call("list_mapset_entries", args)
+    for number in (1, 2):
+        body = recorded(f"recorded/evs/mapset-chebi-page-{number}.json")["response"]["body"]
+        assert not result.is_error, result.content
+        content = result.content
+        assert (content["mapsetCode"], content["mapsetVersion"]) == (
+            detail["code"],
+            detail["version"],
+        )
+        assert content["totalKnown"] == body["total"]
+        assert "truncation" not in content
+        assert [_mapset_entry(item, detail) for item in content["entries"]] == body["maps"]
+        assert content["nextCursor"]
+        if number == 1:
+            result = tools.call("list_mapset_entries", args | {"cursor": content["nextCursor"]})
+
+
+def _mapset_entry(item, detail):
+    row = {key: value for key, value in item.items() if key != "provenance"}
+    provenance = item["provenance"]
+    assert "release" not in provenance
+    assert provenance["upstream"]["mapset"]["record"] == detail
+    assert provenance["upstream"]["entry"] == row
+    return row

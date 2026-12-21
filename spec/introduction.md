@@ -59,7 +59,25 @@ Each row preserves EVS's `code`, `name` and mapset `version` verbatim. It includ
 and `terminology` only when EVS supplies them. A mapset version is not an NCIt release.
 The catalogue is unpinned: it names no NCIt release and the call neither resolves nor changes
 the session's implicit NCIt release pin. `get_concept_mappings` still returns a concept's
-mappings, not the catalogue. Paged mapset entries are not part of either contract.
+mappings, not the catalogue. Neither tool pages mapset entries.
+
+### EVS mapset entries
+
+`list_mapset_entries(mapsetCode, limit?, cursor?)` reads one unfiltered page in EVS order. Use
+the catalogue's code as `mapsetCode`. `mapsetVersion` comes verbatim from the mapset detail
+record, not from either terminology version on an entry. Each call checks that the detail
+record identifies the requested mapset. A continuation checks the detail version against the
+cursor before reading entries; a difference is `cursor_expired`, and the caller must restart.
+The check detects a version change between observations; it is not an upstream snapshot guarantee.
+
+Return `totalKnown` only when EVS supplies a total. Use `nextCursor` when there are more rows;
+when EVS supplies no total, a full page permits a continuation and a short page ends the list.
+A terminal page with omitted `maps` and a reported total at or before the continuation offset
+is an empty success with provenance. Missing rows when EVS reports entries at the requested
+offset, a malformed page, or a failed read is an error. Reject an argument change on a
+continuation before contacting EVS. Ordinary pages are not truncated. If a shared bound
+prevents verifying the page, report the existing bound or deadline error, not a partial page.
+The call does not select, use or change the session's NCIt release pin.
 
 ### The local NCIt index: the one interim exception
 

@@ -41,6 +41,10 @@ MAPSETS_PATH = "/api/v1/mapset"
 MAPSETS_PARAMS = {"include": "minimal"}
 
 
+def mapset_path(code: str) -> str:
+    return f"{MAPSETS_PATH}/{quote(code, safe='')}"
+
+
 def catalogue_path(terminology: str, kind: RelationshipKind) -> str:
     return f"/api/v1/metadata/{quote(terminology, safe='')}/{kind}s"
 
@@ -148,6 +152,27 @@ def _validate_search_page(rows: list[dict[str, Any]], total: int, offset: int, l
         if not isinstance(code, str) or not code or code in seen:
             raise EVSResponseError("EVS search page has a missing or duplicate concept code")
         seen.add(code)
+
+
+def _verify_mapset_page(
+    rows: list[dict[str, object]], code: str, offset: int, limit: int, total: int | None
+) -> None:
+    if len(rows) > limit or (total is not None and len(rows) != min(limit, max(0, total - offset))):
+        raise EVSResponseError("EVS mapset page is incomplete or exceeds its reported window")
+    if any("mapsetCode" in row and row["mapsetCode"] != code for row in rows):
+        raise EVSResponseError("EVS page contains entries for a different mapset")
+
+
+def _mapset_total(page: dict[str, object], window: dict[str, int]) -> int | None:
+    echo = page.get("parameters", window)
+    if not isinstance(echo, dict) or any(echo.get(key) != value for key, value in window.items()):
+        raise EVSResponseError("EVS mapset page describes a different window")
+    if "total" not in page:
+        return None
+    total = page["total"]
+    if type(total) is not int or total < 0:
+        raise EVSResponseError("EVS mapset page has a malformed total")
+    return total
 
 
 def _empty_terminologies(data: Any) -> str | None:
@@ -324,6 +349,23 @@ class EVSClient:
 
         # A catalogue 404 is an upstream refusal, not evidence that a release was withdrawn.
         return _object_list(self.http.get_json(MAPSETS_PATH, MAPSETS_PARAMS), "mapset catalogue")
+
+    def get_mapset_detail(self, path: str) -> dict[str, object]:
+        """An unpinned mapset's identity record, without classifying refusals as releases."""
+        return _object(self.http.get_json(path), "mapset detail")
+
+    def get_mapset_entries(
+        self, path: str, code: str, offset: int, limit: int
+    ) -> tuple[list[dict[str, object]], int | None]:
+        """Read an atomic, unfiltered mapset page, preserving EVS's reported total."""
+        window = {"fromRecord": offset, "pageSize": limit}
+        page = _object(self.http.get_json(path, window), "mapset page")
+        total = _mapset_total(page, window)
+        rows = _object_list(page.get("maps", []), "mapset entries")
+        _verify_mapset_page(rows, code, offset, limit, total)
+        if "maps" not in page and total is None:
+            raise EVSResponseError("EVS omitted mapset entries without an exhaustion total")
+        return rows, total
 
     def get_gdc_maps(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
         """Read the exact pinned concept's map array; the seam selects GDC target rows."""

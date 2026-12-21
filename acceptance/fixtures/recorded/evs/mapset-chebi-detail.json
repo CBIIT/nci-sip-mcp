@@ -1,0 +1,17 @@
+{
+  "kind": "recorded",
+  "recorded_on": "2026-12-21",
+  "request": {
+    "surface": "evs",
+    "method": "GET",
+    "path": "/api/v1/mapset/NCIt_to_ChEBI_Mapping"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "code": "NCIt_to_ChEBI_Mapping",
+      "name": "NCIt_to_ChEBI_Mapping",
+      "version": "June2026"
+    }
+  }
+}

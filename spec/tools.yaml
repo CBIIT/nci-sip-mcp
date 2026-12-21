@@ -243,6 +243,21 @@ list_mapsets:
   items: ["mapsets[]"]
   summary: >-
     The whole current EVS mapset catalogue, with mapset versions verbatim and no NCIt release.
+list_mapset_entries:
+  title: EVS mapset entries
+  group: evs
+  inputs: (mapsetCode, limit?, cursor?)
+  returns: "{ mapsetCode, mapsetVersion, entries[], totalKnown?, nextCursor?, provenance? }"
+  items: ["entries[]"]
+  bounds:
+    limit:
+      default: 3
+      maximum: 9
+      why: The 21 December OP-E25 captures verified consecutive three-row pages against a nine-row read. Keep initial pages within the measured window; remeasure representative mapsets and row sizes before raising the limit.
+  summary: >-
+    One unfiltered page in EVS order. A continuation binds the mapset code, applied limit and
+    observed mapset version. No NCIt release is selected or returned. A bound that prevents
+    verifying the whole page is a structured error, not partial success.
 
 resolve_registry_release:
   title: Registry content state

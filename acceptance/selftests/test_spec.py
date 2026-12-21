@@ -125,7 +125,7 @@ def test_a_module_profile_serves_its_own_group_and_unified_serves_every_tool():
 
     assert {REQUIRED_TOOLS[name] for name in evs} == {"evs"}
     assert {REQUIRED_TOOLS[name] for name in cadsr} == {"cadsr"}
-    assert (len(evs), len(cadsr), unified) == (13, 9, set(REQUIRED_TOOLS))
+    assert (len(evs), len(cadsr), unified) == (14, 9, set(REQUIRED_TOOLS))
 
 
 @pytest.mark.parametrize("tool", sorted(TOOLS))

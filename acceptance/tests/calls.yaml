@@ -79,6 +79,7 @@ resolve_retired_code: {arguments: {code: C4817}}   # active: its concept names t
 list_relationships: {arguments: {}}
 list_terminologies: {arguments: {}}
 list_mapsets: {arguments: {}}
+list_mapset_entries: {arguments: {mapsetCode: NCIt_to_ChEBI_Mapping}}
 
 # caDSR. No call pins a registry release (X-21), so none takes the fixture set's terminology and
 # release; `upstream` is what caDSR says of the item's origin, under its names (A4.3).

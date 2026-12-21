@@ -60,6 +60,14 @@ SUCCEEDS = {
     "resolve_release": ({"terminology": "ncit"}, (), STATUS),
     "list_terminologies": ({}, (), STATUS),
     "list_mapsets": ({}, (), STATUS),
+    "list_mapset_entries": (
+        {"mapsetCode": "map"},
+        (
+            ("evs", "get_mapset_detail", {"code": "map", "version": "June2026"}),
+            ("evs", "get_mapset_entries", ([], 0)),
+        ),
+        STATUS,
+    ),
     "get_data_element": (
         {"publicId": "123"},
         (("cadsr", "get_data_element", data_element()),),

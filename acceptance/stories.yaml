@@ -196,6 +196,7 @@
   then: I receive the whole catalogue in EVS order, with the version and optional fields EVS supplied for each mapset and no NCIt release.
   tests:
     tests/test_evs.py::test_mapsets_keeps_the_whole_catalogue_and_its_own_versions: The catalogue keeps source order, mapset versions and optional field omissions.
+    tests/test_evs.py::test_mapset_entries_page_with_the_detail_version_and_no_release: A mapset code pages the matching entries in EVS order with the mapset's version, distinct from both entry terminology versions.
 
 - id: concept-detail
   title: Retrieve the concept details needed for a task

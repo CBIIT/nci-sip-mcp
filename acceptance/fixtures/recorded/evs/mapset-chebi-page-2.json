@@ -1,0 +1,79 @@
+{
+  "kind": "recorded",
+  "recorded_on": "2026-12-21",
+  "request": {
+    "surface": "evs",
+    "method": "GET",
+    "path": "/api/v1/mapset/NCIt_to_ChEBI_Mapping/maps",
+    "params": {
+      "fromRecord": [
+        "3"
+      ],
+      "pageSize": [
+        "3"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "total": 3640,
+      "parameters": {
+        "type": "contains",
+        "include": "minimal",
+        "fromRecord": 3,
+        "pageSize": 3
+      },
+      "maps": [
+        {
+          "mapsetCode": "NCIt_to_ChEBI_Mapping",
+          "source": "ncit",
+          "sourceName": "2,3-Dimercapto-1-Propanesulfonic Acid",
+          "sourceCode": "C87416",
+          "sourceTerminology": "NCI_Thesaurus",
+          "sourceTerminologyVersion": "26.06e",
+          "type": "mapsTo",
+          "rank": "1",
+          "target": "chebi",
+          "targetName": "2,3-disulfanylpropane-1-sulfonic acid",
+          "targetCode": "CHEBI:888",
+          "targetTerminology": "ChEBI:_Chemical_Entities_of_Biological_Interest",
+          "targetTerminologyVersion": "252",
+          "sortKey": "1000018"
+        },
+        {
+          "mapsetCode": "NCIt_to_ChEBI_Mapping",
+          "source": "ncit",
+          "sourceName": "2-Hydroxyestrone",
+          "sourceCode": "C63947",
+          "sourceTerminology": "NCI_Thesaurus",
+          "sourceTerminologyVersion": "26.06e",
+          "type": "mapsTo",
+          "rank": "1",
+          "target": "chebi",
+          "targetName": "2-hydroxyestrone",
+          "targetCode": "CHEBI:1156",
+          "targetTerminology": "ChEBI:_Chemical_Entities_of_Biological_Interest",
+          "targetTerminologyVersion": "252",
+          "sortKey": "1000025"
+        },
+        {
+          "mapsetCode": "NCIt_to_ChEBI_Mapping",
+          "source": "ncit",
+          "sourceName": "2-Hydroxyethyl Methacrylate",
+          "sourceCode": "C47791",
+          "sourceTerminology": "NCI_Thesaurus",
+          "sourceTerminologyVersion": "26.06e",
+          "type": "mapsTo",
+          "rank": "1",
+          "target": "chebi",
+          "targetName": "2-hydroxyethyl methacrylate",
+          "targetCode": "CHEBI:34288",
+          "targetTerminology": "ChEBI:_Chemical_Entities_of_Biological_Interest",
+          "targetTerminologyVersion": "252",
+          "sortKey": "1000026"
+        }
+      ]
+    }
+  }
+}

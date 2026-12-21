@@ -72,7 +72,7 @@ X-6:
   statement: structuredContent validates against the tool's declared outputSchema, for successes and errors alike.
   basis: [M3.1]
 X-7:
-  statement: Every item carries release, source surface, retrieval time and servedBy, and, where reached by traversal, depth, relationship, direction and polarity. The EVS mapset catalogue and Shared SI graph provenance without a supplied NCIt version omit release; no other provenance obligation is weakened.
+  statement: Every item carries release, source surface, retrieval time and servedBy, and, where reached by traversal, depth, relationship, direction and polarity. EVS mapset reads and Shared SI graph provenance without a supplied NCIt version omit release; no other provenance obligation is weakened.
   basis: [A4.1, A4.2, A4.4, provenance, traversal]
 X-8:
   statement: Fields the upstream supplied appear unchanged in provenance; none is dropped or renamed.
@@ -277,6 +277,9 @@ list_terminologies-1:
 list_mapsets-1:
   statement: The whole current EVS mapset catalogue is listed in EVS order. Each row preserves code, name and mapset version verbatim, includes active and terminology only where supplied, and carries provenance without a release. The catalogue call neither resolves nor changes the session's NCIt release pin.
   basis: [list_mapsets, mapset, A3.2, A3.3, A4.4]
+list_mapset_entries-1:
+  statement: The page preserves EVS entry fields and order; the reported total is included unchanged. The returned mapset version comes from the matching detail record, never from a terminology version. Provenance names the page and detail read without an NCIt release.
+  basis: [list_mapset_entries, mapset, M6.1, A4.4]
 
 # caDSR tools.
 resolve_registry_release-1:

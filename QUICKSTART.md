@@ -344,6 +344,10 @@ points per scalar, including each nested string. Oversized text input is refused
 Oversized nested sample/permissible-value lists are also refused before any upstream call,
 never truncated; omitted and empty lists retain their meaning.
 
+| Mapset entry limit | Default / maximum | Reason |
+| --- | --- | --- |
+| `list_mapset_entries.limit` | 3 / 9 rows | Consecutive three-row pages matched a nine-row read in the [21 December EVS capture](https://github.com/CBIIT/nci-sip-mcp/issues/1121#issuecomment-7919773728). Remeasure across representative mapsets before raising it. |
+
 | Limit | Value | Reason / what to reassess before changing it |
 |---|---|---|
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
@@ -846,6 +850,7 @@ The tools, generated from `spec/tools.yaml` by `pdm run quickstart-tools`:
 | `list_relationships` | EVS | The relationship catalogue of a release, polarity marked by code. |
 | `list_terminologies` | EVS | The terminologies available, with their current releases. |
 | `list_mapsets` | EVS | The whole current EVS mapset catalogue, with mapset versions verbatim and no NCIt release. |
+| `list_mapset_entries` | EVS | One unfiltered page in EVS order. A continuation binds the mapset code, applied limit and observed mapset version. No NCIt release is selected or returned. A bound that prevents verifying the whole page is a structured error, not partial success. |
 | `resolve_registry_release` | caDSR | The caDSR export's generation date and distribution, with published false and no registry release identifier. |
 | `get_data_element` | caDSR | One data element, at its latest version or the version given, with the sections include selects; without include, the record's own fields. questionText finds it by its preferred question text, an invalid request naming the candidates where several have it and not_found where none has; longName is capability_unavailable until the platform serves that lookup (OP-C02). Item versions compare by exact numeric value (4 equals 4.0); request spelling and the upstream version string in content and provenance are preserved. Latest means highest version regardless of workflow or registration status, including retired and draft. valueDomain preserves raw type and referenceTerminology; URI values stay unchanged. Request valueDomain alongside permissibleValues: an empty value list alone does not distinguish non-enumerated from empty enumerated domains. |
 | `match_data_elements` | caDSR | caDSR has deprecated the CDE Match operation used for data-element matching; no replacement is available. These calls continue while caDSR serves the operation. Withdrawal is reported as upstream_unavailable. Use these results as candidates for curator review, not as approved mappings. The server passes workflowStatus and registrationStatus (a free string, for example Standard, Superceded or Superseded) unchanged as CDE Match headers and does not compare returned statuses with those filters. Data elements matched to described entities are scored and rule-attributed, at most matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this specification's, the contract stating none. The classificationScheme filter takes both publicId and version. modelVariant and similarityThreshold, which the platform does not take, are an invalid request when given. At most 10 entities a call: the contract states no maximum, and one entity took 28.9 s (10 September 2026) against a match timeout of 45 s. Requires a caDSR credential accepted by the configured endpoint; the credential issued to this project is for caDSR staging and must be paired with the staging address and the NIH VPN. Each entity may supply at most 10 permissible values. An oversized nested list is invalid_request naming entities.permissibleValues before any upstream call, never silently truncated; omitted and empty lists retain their meaning. |
@@ -925,6 +930,7 @@ appropriate to your task. These are argument examples, not captured results or s
 | Concept search page | `search_concepts` | `{"terminology":"ncit","release":"26.09d","query":"kinase","limit":5}` |
 | CDEs and permissible values linked to a concept | `find_data_elements_for_concept` | `{"conceptCode":"C17357","includePermissibleValues":true}` |
 | Code-map page | `get_code_map` | `{"limit":5}` |
+| Mapset entry page | `list_mapset_entries` | `{"mapsetCode":"NCIt_to_ChEBI_Mapping"}` |
 | Subset member page | `expand_value_set` | `{"terminology":"ncit","release":"26.09d","code":"C54443","count":5,"offset":0}` |
 
 For tools with `limit` and `cursor`, request the page size you need and pass a returned
