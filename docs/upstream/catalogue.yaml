@@ -12,7 +12,7 @@ entries:
     evidence: [acceptance/fixtures/recorded/cadsr/data-element-2413218.json, acceptance/fixtures/recorded/cadsr/form-5406471.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/379
     observation: Latest 2413218/v2 supplies registrationStatus Superceded. Form 5406471 supplies publicID and latesetVersionIndicator, unlike DataElement publicId and latestVersionIndicator.
-    reproduction: Read the linked anonymous DataElement and Form responses without credentials.
+    reproduction: Inspect the linked recorded DataElement and Form responses offline.
     expected: Document whether Superceded and Superseded are accepted filter spellings and whether publicID and latesetVersionIndicator are intentional, aliases or planned corrections.
     impact: Normalizing spelling or assuming consistent keys can discard or misattribute upstream metadata.
     workaround: Pass raw metadata through; registrationStatus remains a free string passed unchanged as a match header.
@@ -321,6 +321,10 @@ entries:
       records the separately published Basic Auth contract, anonymous operation refusals and
       the 3 December credentialed staging refusal; that resolves contract discovery, not
       authorized operation access or parity with Match 2.0.
+      On 21 December 2026, [production probes (#1380)](https://github.com/CBIIT/nci-sip-mcp/issues/1380)
+      returned HTTP 401 for anonymous DataElement and Form-by-ID reads. The separate production
+      DataElement probe with the staging credential also returned 401. Anonymous vmMatch
+      returned 200. These are dated responses, not a provider access policy.
     reproduction: Repeat the recorded anonymous requests; after access is provided, re-record with an environment-supplied credential and never write its value to evidence.
     expected: Restore or verify authorized access for this project's staging credential, or provide a documented public tier, with a stable access policy.
     impact: The issued credential worked for the two recorded staging operations on 10 December; this does not establish access to other lists of values, matching inputs or production.
@@ -449,8 +453,13 @@ entries:
     tests: ["tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too", "tests/test_cadsr.py::test_an_unknown_form_answered_inside_an_http_200_is_not_found"]
     evidence: [acceptance/fixtures/recorded/cadsr/form-5406471.json, acceptance/fixtures/recorded/cadsr/form-unknown.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011947240
-    observation: The known anonymous v2 example is RETIRED ARCHIVED; v1 access and discovery limitations are recorded in the issue. An unknown form is HTTP 200, form=null, type E, indistinguishable from a genuine failure using that exact shape.
-    reproduction: Fetch v2 Form/5406471 and Form/99999999; obtain a released public form identifier or a documented keyword discovery route.
+    observation: >-
+      The historical anonymous v2 recording is RETIRED ARCHIVED; v1 access and discovery
+      limitations are recorded in the issue. The [21 December 2026 anonymous production
+      Form-by-ID probe (#1380)](https://github.com/CBIIT/nci-sip-mcp/issues/1380) returned 401.
+      The recorded unknown form is HTTP 200, form=null, type E, indistinguishable from a genuine
+      failure using that exact shape.
+    reproduction: Inspect the recorded v2 Form/5406471 and Form/99999999 responses. With authorized access, obtain a released public form identifier or a documented keyword discovery route.
     expected: Provide a released test form, document Form/query's supported identifiers and optional keyword search, and distinguish absence from internal failure using 404 or a machine-readable absence code.
     impact: Released-form behavior lacks a public example; identical absence/error shapes cannot be classified perfectly.
     workaround: Preserve retired status; accept identifiers only; interpret only the approved validated-id HTTP-200/null-form/type-E shape as not_found. Other errors use X-15.

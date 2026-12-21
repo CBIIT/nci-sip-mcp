@@ -100,8 +100,8 @@ SSIS is the service; production, stage and fixture/local name environments.
 
 The fixture contracts exercise these MCP capabilities, including their failure boundaries.
 [EVS request forms](../acceptance/request-forms/evs.md) retain the exact historical paths,
-queries, status codes and source files. All operations except the single discovery attempt
-remain **not newly observed** on the current source.
+queries, status codes and source files. At the 12 November checkpoint, only the discovery
+attempt was newly observed.
 
 | Capability / operation | MCP interface and evidence | Current limitation |
 |---|---|---|
@@ -116,7 +116,7 @@ remain **not newly observed** on the current source.
 | Read mappings / resolve stored values (OP-E24/E25 and concept maps) | `get_concept_mappings`, `resolve_stored_value`; individual mapset and `/maps` | Pinned mapset transport is not established. Source/value bindings and unavailable forms stay explicit. |
 | Resolve retired concepts (OP-E21) | `resolve_retired_code`; `/history/{pin}/…/replacements` | Fixture status/action/date behavior passes. Upstream active/current semantics remain unresolved; active does not necessarily mean current. |
 | Reject an unavailable release (OP-E06 variants) | Release-bound EVS content tools | Correct fixture refusals pass; they are not successful content checks. |
-| Expand FHIR value sets (OP-F05) | `expand_value_set`; FHIR `/ValueSet/$expand` | Recorded unpinned support does not establish pinned expansion. No new FHIR check or unpinned fallback. |
+| Expand FHIR value sets (OP-F05) | `expand_value_set`; FHIR `/ValueSet/$expand` | Recorded unpinned support does not establish pinned expansion; the [server](../src/nci_sip_mcp/fhir.py#L23-L50) requests `$expand` unpinned, rejects a returned version that differs from the selected release ([A3.2](../spec/conventions.yaml#L34)), and pages verified results locally. [21 December 2026 observation (#1379)](https://github.com/CBIIT/nci-sip-mcp/issues/1379): FHIR `ValueSet/$expand` did not answer even at `count=1`; `metadata` and `ValueSet` search returned HTTP 200. `expand_value_set` returned `upstream_unavailable` at the deadline. |
 | Licensed terminology boundary (A7.5) | Concept/error/credential-isolation contracts | Fixture credential forwarding/redaction does not establish issued access or a new licensed-content retrieval. |
 | CLI version baseline | `nci-si-mcp release-info`; `/api/v1/version` | Historical recording; no owning MCP acceptance case or new version request is claimed. |
 
@@ -158,6 +158,11 @@ those refusals; the two live recordings establish the echo shape, not applicatio
 contract-crafted protected answers and unavailable forms. The 10 December spot checks were on
 staging; they give no evidence of protected production access.
 
+**21 December 2026 — production access observation ([#1380](https://github.com/CBIIT/nci-sip-mcp/issues/1380)).**
+Anonymous DataElement and Form-by-ID reads returned HTTP 401. The separate production DataElement
+probe with the staging credential also returned 401. An anonymous vmMatch request returned HTTP
+200. These are spot checks, not a live acceptance run or a provider access policy.
+
 | Capability / operation | MCP interface and exact relative path | What is established / missing |
 |---|---|---|
 | Data element by ID/version or question text (OP-C01) | `get_data_element`; `/NCIAPI/1.0/api/DataElement/{id}` or `/NCIAPI/1.0/api/DataElements/ReferenceDocument` | Fixture fields, versions, statuses, citations and unique/ambiguous question matches pass. Stage's one 200 is a separate direct diagnostic. |
@@ -165,11 +170,11 @@ staging; they give no evidence of protected production access.
 | Data element permissible values (OP-C07) | `get_data_element` include; values nested in the DataElement | Standalone `/DataElement/{id}/permissibleValues` recorded 404. Nested-value contracts pass; missing values are not invented. |
 | Keyword search (OP-C03, C-3) | No MCP tool or CLI command | caDSR confirmed on 10 December 2026 that keyword search is outside the supported API. See [the upstream gap](upstream/cadsr.md#cadsr-search). |
 | Concept / classification filters (OP-C09, C-11) | Recorded direct caDSR paths: `/NCIAPI/1.0/api/DataElements/Concept` and `/NCIAPI/1.0/api/DataElements/Classification` | Separate from keyword search. MCP concept-linked discovery uses `find_data_elements_for_concept` through Shared SI; it does not call either path. |
-| Form details (OP-C12) | `get_form`; `/NCIFormAPI.v2_0:NciFormApiRad/Form/{id}` | Recorded anonymous form/module/status handling passes against fixtures; no new Form request. |
+| Form details (OP-C12) | `get_form`; `/NCIFormAPI.v2_0:NciFormApiRad/Form/{id}` | Recorded form/module/status handling passes against fixtures. The 21 December anonymous production Form-by-ID probe returned 401. |
 | CRDC crosswalk/code maps (OP-C06) | `get_code_map`, `resolve_stored_value`; `/NCIAPI/1.0/api/DataElements/getCRDCList` | Fixture crosswalk/value-level binding behavior passes; no unsupported value is synthesized. |
 | Permissible value by public ID (OP-C10) | `get_permissible_value`; `/NCIAPI/1.0/api/permissibleValues/{id}` | Recorded 404; tested result is unavailability. |
 | Data-element matching (OP-M01) | `match_data_elements`, `harmonize_data_dictionary`; `/NCIAPI.v2_0.cdeMatch.api:cdeMatch_rad/cdeMatch` | caDSR has deprecated this operation; no replacement is available. Calls continue while served; withdrawal returns `upstream_unavailable`. Contract-crafted fixture answers and a 10 December successful staging MCP spot check. No AI Engine or production access is established. |
-| Value-meaning matching (OP-M02) | `match_value_meanings`; `/vmMatch/v1/vmMatch` | Recorded Male matches plus crafted successful zero-match groups cover mixed results and empty outcomes. The crafted Martian group is the owner's 30 November #638 observation, not a new recording. No new vmMatch request. |
+| Value-meaning matching (OP-M02) | `match_value_meanings`; `/vmMatch/v1/vmMatch` | Recorded Male matches and crafted zero-match groups cover mixed results and empty outcomes. The Martian group comes from the owner's 30 November #638 observation. The separate 21 December anonymous production vmMatch probe returned 200. |
 | LOV/context names and classification schemes (OP-C13, C-11) | `list_contexts`: `/NCILovAPI/1.0/api/v1/context_names` on staging and production; `list_classification_schemes` | Direct staging v1 GET: 200 with 54 names on 10 December. [Anonymous production probes on 15 December 2026](https://github.com/CBIIT/nci-sip-mcp/issues/921#issuecomment-7749248002) returned old route 404 and v1 401. Authenticated production `list_contexts` remains unverified. Scheme metadata/filtering is not a supported standalone scheme-list operation; fixture refusal is intentional. |
 | caDSR export state (A3.8.2) | `resolve_registry_release`, `get_release_alignment`; export metadata | caDSR confirmed that objects have their own IDs and versions and the registry-wide endpoint is unsupported ([#361](https://github.com/CBIIT/nci-sip-mcp/issues/361)). The server reads the dated export listing and continues to cite live content independently. |
 | Published Match/LOV contracts | `/invoke/pub.swagger:getSwaggerJsonDoc` at the contract base above | Recorded contracts support crafted tests; contract availability does not establish entitlement. |

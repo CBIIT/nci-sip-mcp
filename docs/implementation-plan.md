@@ -326,9 +326,10 @@ The furnished resources, EVS and caDSR, and the prompt templates are specified i
 ### 5.1 Client (`cadsr.py`)
 
 Implemented in the existing flat package over `http_client.HttpClient`, injected through `Context`.
-No caDSR credentials have been issued: client tests use contract-crafted responses and recorded
-reference evidence, not live registry content or a runtime fixture fallback. JSON contract URLs
-are listed in `tests/fixtures/cadsr/README.md`. API transports use Basic auth when configured;
+Client tests use contract-crafted responses and recorded reference evidence, not live registry
+content or a runtime fixture fallback. See the [21 December 2026 access observation (#1380)](https://github.com/CBIIT/nci-sip-mcp/issues/1380)
+for the production probes. JSON contract URLs are listed in `tests/fixtures/cadsr/README.md`.
+API transports use Basic auth when configured;
 the export transport never receives it. Matching uses `NCI_SI_MATCH_TIMEOUT_SECONDS` (45 seconds
 by default), other requests `NCI_SI_TIMEOUT_SECONDS` (30 seconds). The client caps responses at
 10 MiB and transport attempts at three, with the shared backoff and audit path.
