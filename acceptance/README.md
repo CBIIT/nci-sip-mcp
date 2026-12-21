@@ -288,9 +288,13 @@ must name both word filtering and client-side membership selection. These cases 
 scheduled workflow or broader native-runner scope. Recorded input helpers permit omitted
 term only for a complete property pair, and cursor tests cover adding/removing selectors.
 
-Both CDE identity/version and include families run anonymously. Their six sections come
-from the data element API's DataElement response (ValueDomain, DataElementConcept,
-AlternateNames, ClassificationSchemes and ReferenceDocuments), not CDE Match or the credentialed
+The CDE identity/version and include cases are defined for anonymous requests when eligible
+to run live. This is a request configuration, not evidence that production permits the reads.
+The [21 December 2026 production observation (#1380)](https://github.com/CBIIT/nci-sip-mcp/issues/1380)
+recorded 401 for anonymous DataElement and Form-by-ID requests and 200 for an anonymous vmMatch
+request. The six CDE sections come from the data element API's DataElement response
+(ValueDomain, DataElementConcept, AlternateNames, ClassificationSchemes and ReferenceDocuments),
+not CDE Match or the credentialed
 lists-of-values API. The calls are unpinned registry reads; an explicit version is the CDE's own, never an
 NCIt release or an export date, so these cases need no registry-release discovery. Operations
 that need credentials remain fixture-only. This coverage does not certify all tool modes;
