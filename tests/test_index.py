@@ -469,14 +469,17 @@ class StorageTest(IndexTestCase):
 
         self.assertEqual(manifest.release_version, "26.06e")
 
-    def test_newer_schema_is_refused(self):
+    def test_newer_schema_is_refused_with_stored_and_supported_versions(self):
         index = self.build()
+        newer = SCHEMA_VERSION + 1
         with index._connect() as conn:
-            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+            conn.execute(f"PRAGMA user_version = {newer}")
 
         events = []
-        with self.assertRaises(IndexCompatibilityError):
+        with self.assertRaises(IndexCompatibilityError) as raised:
             LocalIndex(self.path, on_event=lambda name, details: events.append(name))
+        self.assertIn(f"Index schema {newer}", str(raised.exception))
+        self.assertIn(f"newer than supported {SCHEMA_VERSION}", str(raised.exception))
         self.assertEqual(events, [])
 
     def test_manifest_with_unknown_keys_still_loads(self):
