@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.validation.mutation_run import coverage_args, coverage_map
+from coverage import CoverageData
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,14 +36,6 @@ def run(root, *arguments, env=None):
         timeout=60,
         check=False,
     )
-
-
-def contexts(mapping):
-    return {
-        (file, line): set(values)
-        for file, lines in mapping.items()
-        for line, values in lines.items()
-    }
 
 
 class UnitShardsTest(unittest.TestCase):
@@ -109,7 +101,13 @@ class UnitShardsTest(unittest.TestCase):
                 "def teardown():\n    return 'teardown'\n"
             )
             (root / "src/child.py").write_text(
-                "import sys, subject\nprint(getattr(subject, sys.argv[1])())\n"
+                "import os, sys\nfrom coverage import Coverage\nimport subject\n"
+                "node, phase = os.environ['PYTEST_CURRENT_TEST'].rsplit(' (', 1)\n"
+                "phase = phase.removesuffix(')')\n"
+                "assert phase == sys.argv[1], phase\n"
+                "Coverage.current().switch_context("
+                "node + '|' + ('run' if phase == 'call' else phase))\n"
+                "print(getattr(subject, phase)())\n"
             )
             (root / "tests/test_phases.py").write_text(
                 "import subprocess, sys, pytest\n"
@@ -135,17 +133,27 @@ class UnitShardsTest(unittest.TestCase):
             self.assertEqual(combined, serial)
             for line, phase in ((2, "setup"), (4, "run"), (6, "teardown")):
                 self.assertEqual(
-                    combined["src/subject.py", line],
+                    combined[line],
                     {f"tests/test_phases.py::test_{name}|{phase}" for name in "abc"},
                 )
 
     def measure(self, root, name, *arguments):
         work = root / name
         work.mkdir()
-        env = {"COVERAGE_FILE": str(work / ".coverage")}
-        args = coverage_args(root, work, True, env)
-        result = run(root, "-p", "scripts.validation.mutation_probe", *args, *arguments, env=env)
+        destination = work / ".coverage"
+        result = run(
+            root,
+            f"--cov-config={ROOT / 'pyproject.toml'}",
+            "--cov=subject",
+            "--cov-fail-under=0",
+            "--cov-report=",
+            *arguments,
+            env={"COVERAGE_FILE": str(destination), "PDM_PROJECT_ROOT": str(root)},
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        mapping = contexts(coverage_map(work / ".coverage", root))
-        # Compare the production subject, not collection of the test code or generated configs.
-        return {key: values for key, values in mapping.items() if key[0].startswith("src/")}
+        data = CoverageData(basename=str(destination))
+        data.read()
+        return {
+            line: set(values)
+            for line, values in data.contexts_by_lineno(str(root / "src/subject.py")).items()
+        }

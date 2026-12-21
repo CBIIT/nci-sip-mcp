@@ -84,6 +84,11 @@ takes an explicit `base_sha`.
 The ordinary test, coverage, fixture ratchet and other required checks do not depend on either
 advisory job.
 
+The stock advisory owns committed test selection in `scripts/validation/advisory_scope.py` and
+owned subprocess execution in `scripts/validation/advisory_command.py`. It does not import the
+legacy mutation runner, catalogue or test selector. Those modules remain for the legacy command
+until its removal.
+
 Use the Actions advisory by default. Run it locally on a committed candidate only to investigate
 a specific concern or evidence gap, not as a prerequisite for stability rounds or Verify. Use
 `--domain unit` for `tests/`, `--domain selftest` for `acceptance/selftests/`, or both in separate

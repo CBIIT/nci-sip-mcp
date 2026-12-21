@@ -34,9 +34,8 @@ from coverage import Coverage, CoverageData
 from coverage.exceptions import DataError
 from scripts.operator_files import write_json
 from scripts.processes import exit_on_sigterm
-from scripts.validation.mutation_run import program
-from scripts.validation.mutation_source import eligible, git
-from scripts.validation.mutation_test_scope import TEST_DIRECTORIES, changed_tests
+from scripts.validation.advisory_command import program
+from scripts.validation.advisory_scope import TEST_DIRECTORIES, changed_tests, eligible, git
 
 PACKAGES = {"unit": Path("."), "selftest": Path("acceptance")}
 SUITES = {"unit": "tests", "selftest": "selftests"}

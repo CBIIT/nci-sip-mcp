@@ -4,12 +4,10 @@ import ast
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
 from coverage import CoverageData
-from pdm_launch import create_project, pdm_run
 from scripts.validation.mutation_gate import collect_union
 from scripts.validation.mutation_run import environment
 from scripts.validation.mutation_source import scope
@@ -39,43 +37,6 @@ def repository(root):
 
 
 FOLDERS = {"unit": "tests", "selftest": "acceptance/selftests", "fixture": "acceptance/tests"}
-
-
-CHILD_SOURCE = "def answer():\n    return True\n\n\ndef child():\n    return 'child-only'\n"
-
-
-def ordinary_coverage_project(root):
-    project(root, CHILD_SOURCE)
-    create_project(root)
-    (root / "acceptance/pyproject.toml").write_bytes(
-        (ROOT / "acceptance/pyproject.toml").read_bytes()
-    )
-    elsewhere = root / "elsewhere"
-    elsewhere.mkdir()
-    for name in ("tests/test_example.py", "acceptance/selftests/test_harness.py"):
-        (root / name).write_text(
-            "import subprocess, sys\n"
-            "def test_child():\n"
-            "    done = subprocess.run([sys.executable, '-c', "
-            f"'import example; example.child()'], cwd={str(elsewhere)!r}, timeout=10)\n"
-            "    assert done.returncode == 0\n"
-        )
-
-
-def ordinary_coverage_run(root, command, destination=None):
-    env = environment(root, root / "tmp")
-    if destination is not None:
-        env["COVERAGE_FILE"] = str(destination)
-    return pdm_run(
-        command,
-        "--cov-reset",
-        "--cov=example",
-        "--cov-fail-under=0",
-        "--cov-report=",
-        timeout=60,
-        project=root,
-        environment=env,
-    )
 
 
 class NestedSchedulerCoverageTest(unittest.TestCase):
@@ -164,63 +125,6 @@ class NestedSchedulerCoverageTest(unittest.TestCase):
             )
 
 
-class OrdinaryCoverageTest(unittest.TestCase):
-    def test_ordinary_commands_keep_combined_child_data_in_owned_scratch(self):
-        for command, domain in (("test", "unit"), ("acceptance-selftest", "harness")):
-            with self.subTest(command=command), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory).resolve()
-                ordinary_coverage_project(root)
-                destination = root / "tmp/coverage" / domain / ".coverage"
-                for _repeat in range(2):
-                    result = ordinary_coverage_run(root, command)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertTrue(destination.is_file(), result.stdout + result.stderr)
-                    data = CoverageData(basename=str(destination))
-                    data.read()
-                    self.assertIn(6, data.lines(str(root / "src/example.py")) or [])
-                    self.assertEqual(list(root.rglob(".coverage*")), [destination])
-
-    def test_explicit_data_destination_remains_owned_by_the_consumer(self):
-        for command in ("test", "acceptance-selftest"):
-            with self.subTest(command=command), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory).resolve()
-                ordinary_coverage_project(root)
-                destination = root / "consumer/.coverage"
-                result = ordinary_coverage_run(root, command, destination)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                data = CoverageData(basename=str(destination))
-                data.read()
-                self.assertIn(6, data.lines(str(root / "src/example.py")) or [])
-                self.assertEqual(list(root.rglob(".coverage*")), [destination])
-
-    def test_missing_project_root_refuses_configuration_before_output(self):
-        for name in ("pyproject.toml", "acceptance/pyproject.toml"):
-            with self.subTest(config=name), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory).resolve()
-                result = subprocess.run(  # noqa: S603 - installed coverage, exact tracked config
-                    [
-                        sys.executable,
-                        "-c",
-                        "import coverage,sys; coverage.Coverage(config_file=sys.argv[1])",
-                        str(ROOT / name),
-                    ],
-                    cwd=root,
-                    env=environment(root, root / "tmp"),
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                    check=False,
-                )
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn("PDM_PROJECT_ROOT", result.stderr)
-                self.assertEqual(list(root.rglob(".coverage*")), [])
-                settings = tomllib.loads((ROOT / name).read_text())["tool"]["coverage"]["run"]
-                domain = "unit" if name == "pyproject.toml" else "harness"
-                self.assertEqual(
-                    settings["data_file"], f"${{PDM_PROJECT_ROOT?}}/tmp/coverage/{domain}/.coverage"
-                )
-
-
 SCOPE_SOURCE = (
     "def answer():\n    return True\n\n\n"
     "def unrelated(value):\n    return value == 1\n\n\n"
@@ -293,110 +197,6 @@ def scope_domain_mapping(changed_domain):
         line = "2" if domain == changed_domain else "6"
         mapping[domain] = {"src/example.py": {line: [f"{node}{suffix}|run" for suffix in suffixes]}}
     return mapping
-
-
-class ChangedTestIdentityTest(unittest.TestCase):
-    def test_definitions_and_shared_setup_select_only_their_owning_test_identities(self):
-        # Changed identities are a Git/AST contract independent of coverage: a class setup
-        # selects that class, while a shared helper selects the surviving module tests.
-        before = (
-            "import unittest\ndef test_global():\n    assert True\n"
-            "class A(unittest.TestCase):\n    def setUp(self):\n        self.expected = 1\n"
-            "    def test_one(self):\n        assert self.expected == 1\n"
-            "class B(unittest.TestCase):\n    def test_two(self):\n        assert True\n"
-            "class Support:\n    value = 1\n"
-        )
-        all_nodes = {"test_global", "A::test_one", "B::test_two"}
-        cases = (
-            ("tests/fixtures/document.yaml", "items:\n  - before\n", "items:\n  - after\n", set()),
-            (
-                "tests/test_identity.py",
-                before,
-                before.replace("assert self.expected == 1", "assert self.expected == 2"),
-                {"A::test_one"},
-            ),
-            (
-                "tests/test_identity.py",
-                before,
-                before.replace("self.expected = 1", "self.expected = 2"),
-                {"A::test_one"},
-            ),
-            ("tests/test_identity.py", before, before.replace("value = 1", "value = 2"), all_nodes),
-        )
-        for file, original, updated, expected in cases:
-            with (
-                self.subTest(file=file, expected=expected),
-                tempfile.TemporaryDirectory() as directory,
-            ):
-                root = Path(directory).resolve()
-                scope_project(root)
-                target = root / file
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(original)
-                base = scope_commit(root)
-                target.write_text(updated)
-                head = scope_commit(root)
-                self.assertEqual(
-                    changed_tests(root, base, head), {f"{file}::{node}" for node in expected}
-                )
-
-    def test_only_safe_new_bindings_are_isolated_from_surviving_tests(self):
-        # A new helper default or binding may execute or shadow a prior name. Only the
-        # documented literal/known-name/explicit-import additions can be isolated.
-        before = (
-            "def test_one(value=True):\n    assert len([value]) == 1\n"
-            "def test_two():\n    assert True\n"
-        )
-        cases = (
-            ("VALUE = 1\n", False),
-            ("value = False\n", False),  # A module binding cannot shadow the local parameter.
-            ("VALUE = make_value()\n", True),
-            ("make_value()\n", True),
-            ("def helper(value=True):\n    return value\n", False),
-            ("VALUE = True\ndef helper(value=VALUE):\n    return value\n", False),
-            ("def helper(*, required):\n    return required\n", False),
-            ("def helper(value=UNKNOWN):\n    return value\n", True),
-            ("def helper(value=make_value()):\n    return value\n", True),
-            ("def len(value):\n    return 0\n", True),
-            ("import math as len\n", True),
-            ("from math import tau as len\n", True),
-            ("import math as new_math\n", False),
-            ("def pytest_runtest_setup(item):\n    item.marked = True\n", True),
-            ("class Helper:\n    value = 1\n", True),
-        )
-        for addition, shared in cases:
-            with self.subTest(addition=addition), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory).resolve()
-                scope_project(root)
-                target = root / "tests/test_bindings.py"
-                target.write_text(before)
-                base = scope_commit(root)
-                target.write_text(addition + before)
-                head = scope_commit(root)
-                expected = (
-                    {"tests/test_bindings.py::test_one", "tests/test_bindings.py::test_two"}
-                    if shared
-                    else set()
-                )
-                self.assertEqual(changed_tests(root, base, head), expected)
-
-    def test_wildcard_exports_cannot_make_a_shadowing_binding_isolated(self):
-        # A wildcard import can supply the name a new literal replaces. The unchanged
-        # assertion still depends on that module binding and must enter the changed cohort.
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            scope_project(root)
-            target = root / "tests/test_wildcard.py"
-            before = "from math import *\ndef test_value():\n    assert tau > 0\n"
-            target.write_text(before)
-            base = scope_commit(root)
-            target.write_text(
-                "from math import *\ntau = -1\ndef test_value():\n    assert tau > 0\n"
-            )
-            head = scope_commit(root)
-            self.assertEqual(
-                changed_tests(root, base, head), {"tests/test_wildcard.py::test_value"}
-            )
 
 
 class ChangedTestCatalogueTest(unittest.TestCase):

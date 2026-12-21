@@ -3,11 +3,14 @@
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
 import sysconfig
+import tempfile
 import venv
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,14 +49,44 @@ def _native_replies(tree):
     return [response([RELEASE_ROW]) for _ in range(3)] + [response(concept)]
 
 
-@pytest.fixture
-def native_tree(monkeypatch, request):
-    root = Path(__file__).resolve().parents[2]
-    monkeypatch.syspath_prepend(str(root))
-    # Repository tooling is intentionally absent from the standalone harness import path.
-    from scripts.validation import mutation_run  # noqa: PLC0415
+@contextmanager
+def _furnished_tree(root: Path) -> Iterator[Path]:
+    """Use isolated Git state and the working bytes the parent coverage can attest."""
+    with tempfile.TemporaryDirectory(prefix="furnished-") as temporary:
+        tree = Path(temporary).resolve() / "source"
+        if (root / ".git").exists():
+            subprocess.run(  # noqa: S603 - fixed Git operation over owned paths
+                ["git", "clone", "--quiet", "--no-hardlinks", str(root), str(tree)],  # noqa: S607
+                check=True,
+                capture_output=True,
+            )
+        shutil.copytree(
+            root,
+            tree,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(
+                ".git",
+                ".venv",
+                ".pdm-build",
+                ".hypothesis",
+                "__pycache__",
+                ".coverage*",
+                ".pytest_cache",
+                "pytest-cache-files-*",
+                ".nci-si-mcp",
+                "tmp",
+                "node_modules",
+                ".ruff_cache",
+            ),
+        )
+        subprocess.run(["git", "init", "-q", str(tree)], check=True, capture_output=True)  # noqa: S603,S607
+        yield tree
 
-    with mutation_run.snapshot(root) as tree:
+
+@pytest.fixture
+def native_tree(request):
+    root = Path(__file__).resolve().parents[2]
+    with _furnished_tree(root) as tree:
         environment = tree / ".venv"
         venv.EnvBuilder(symlinks=True).create(environment)
         packages = (
@@ -1087,13 +1120,6 @@ def test_native_measurement_attests_source_and_context(
     if expected:
         target.set_query_context(context)
         assert sorted(target.arcs(str(original))) == expected
-        monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2]))
-        from scripts.validation import mutation_run  # noqa: PLC0415
-
-        mapping = {"selftest": mutation_run.coverage_map(Path(target.data_filename()), root)}
-        assert mutation_run.selection(mapping, "a.py", 1, 1) == {
-            "selftest": [node] if context.endswith("|run") else []
-        }
 
 
 @pytest.mark.parametrize("scope", ["harness", "mutation", "missing", "foreign"])

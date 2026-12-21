@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from scripts import processes
 from scripts.processes import wait_until
-from scripts.validation import mutation_run as runner
+from scripts.validation import advisory_command as runner
 
 
 class OwnedFailureContractTest(unittest.TestCase):
@@ -171,7 +171,7 @@ class InspectionFailureContractTest(unittest.TestCase):
         # Given an unsupported ps dialect, when an inspection is requested, then
         # the command builder refuses instead of silently selecting Darwin flags.
         with (
-            patch.object(runner.sys, "platform", "freebsd"),
+            patch.object(sys, "platform", "freebsd"),
             self.assertRaises(ValueError) as raised,
         ):
             processes._inspection_command(123)

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import processes
-from scripts.validation import mutation_run as runner
+from scripts.validation import advisory_command as runner
 
 
 class InspectionContractTest(unittest.TestCase):
@@ -73,7 +73,7 @@ class InspectionContractTest(unittest.TestCase):
             return result
 
         with (
-            patch.object(runner.sys, "platform", "linux"),
+            patch.object(sys, "platform", "linux"),
             patch.object(runner.subprocess, "run", side_effect=failed_ps),
             self.assertRaises(subprocess.CalledProcessError) as raised,
         ):
@@ -89,7 +89,7 @@ class InspectionContractTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, "123 99 123 501 502 Z\n", "")
 
         with (
-            patch.object(runner.sys, "platform", "darwin"),
+            patch.object(sys, "platform", "darwin"),
             patch.object(processes, "monotonic", side_effect=(5.75, 5.875)),
             patch.object(runner.subprocess, "run", side_effect=inspect),
         ):
