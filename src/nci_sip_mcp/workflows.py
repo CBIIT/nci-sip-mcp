@@ -15,7 +15,7 @@ from .models import Truncation, results_cut
 from .parameters import (
     RELEASE_DETAIL_GUIDANCE,
     Described,
-    MatchFilters,
+    MatchFiltersInput,
     NcitRelease,
     count_bound,
     describe_fields,
@@ -245,14 +245,7 @@ def harmonize_data_dictionary(
             max_items=10,
         ),
     ],
-    filters: Annotated[
-        MatchFilters | None,
-        Described(
-            "Narrow the data elements matched by context, workflow status, registration "
-            "status, classification scheme or value domain type. Leave unset for no "
-            "filter."
-        ),
-    ] = None,
+    filters: MatchFiltersInput = None,
 ) -> dict[str, Any]:
     """caDSR has deprecated the CDE Match operation used for data-element matching;
     no replacement is available. These calls continue while caDSR serves the
