@@ -444,24 +444,6 @@ class FilteredSearchTest(SearchFixture):
             self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
             self.assertNotIn("results", result.structured_content)
 
-    def test_filtered_continuation_refuses_a_changed_filter_after_a_matching_first_page(self):
-        arguments = {"query": "a", "property": None, "propertyValue": None, "subset": "*"}
-        first_page = {"total": 2, "concepts": [concept("C1", active=True)]}
-        next_page = {"total": 2, "concepts": [concept("C2", active=True)]}
-        with self.replies(
-            [
-                first_page | {"parameters": {"subset": ["*"]}},
-                next_page | {"parameters": {"subset": ["C157225"]}},
-            ]
-        ):
-            first = self.filtered(**arguments)
-            self.assertFalse(first.is_error, first.structured_content)
-            self.assertEqual(first.structured_content["results"][0]["concept"]["code"], "C1")
-            last = self.filtered(**arguments, cursor=first.structured_content["nextCursor"])
-        self.assertTrue(last.is_error, last.structured_content)
-        self.assertEqual(last.structured_content["error"]["code"], "upstream_unavailable")
-        self.assertNotIn("results", last.structured_content)
-
     def test_missing_property_partner_is_named_exactly_with_query_present(self):
         for change, missing in (
             ({"property": None}, "property"),

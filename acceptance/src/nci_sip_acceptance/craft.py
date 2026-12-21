@@ -264,22 +264,22 @@ def release_graph_independent(recorded: Recorded) -> Documents:
     return documents
 
 
-def search_first_not_named(recorded: Recorded) -> Documents:
-    """The lexical search for "ewing sarcoma" with Disease or Disorder (C2991) put first, a
-    concept not named like the text: invented order, so that a tool taking the first result
-    differs from one taking the best name match (ground_value-3)."""
-
+def search_scenarios(recorded: Recorded) -> Documents:
     source = recorded("recorded/evs/search-contains.json")
-    body = source["response"]["body"]
+    rows = source["response"]["body"]["concepts"]
     concept = recorded(f"recorded/evs/{CONCEPTS}/C2991.json")["response"]["body"]
-    first = {key: concept[key] for key in body["concepts"][0] if key in concept}
+    rows[:] = [{key: concept[key] for key in rows[0] if key in concept}, *rows[:-1]]
+    later = recorded("recorded/evs/search-subset-page-2.json")
+    later["response"]["body"]["parameters"]["subset"] = ["C1"]
     return {
         "scenarios/search/first-not-named/search-contains.json": crafted(
             "ground_value-3: a search whose first result is not the concept named like the text",
             source["request"],
-            response=source["response"]
-            | {"body": body | {"concepts": [first, *body["concepts"][:-1]]}},
-        )
+            response=source["response"],
+        ),
+        "scenarios/search/changed-filter/search-subset-page-2.json": crafted(
+            "search_concepts-12", later["request"], response=later["response"]
+        ),
     }
 
 
@@ -1685,7 +1685,7 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     release_one_surface_behind,
     release_graph_version_missing,
     release_graph_independent,
-    search_first_not_named,
+    search_scenarios,
     cadsr_credentialed,
     cadsr_match_timeout,
     cadsr_numeric_versions,

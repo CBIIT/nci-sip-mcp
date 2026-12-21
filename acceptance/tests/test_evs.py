@@ -1533,3 +1533,20 @@ def test_a_catalogue_without_a_code_of_the_exclusion_set_fails_closed(
     named = set(re.findall(r"\w+", json.dumps(details)))
     # The absent codes, and none of the set the catalogue holds.
     assert (absent - named, named & (set(EXCLUSIONS["ncit"]) - absent)) == (set(), set())
+
+
+@pytest.mark.tool("search_concepts")
+@pytest.mark.requirement("search_concepts-12")
+@pytest.mark.scenario("search/changed-filter")
+def test_a_search_continuation_refuses_a_different_reported_subset(tools, pinned, recorded):
+    first = recorded("recorded/evs/search-subset-page-1.json")
+    arguments = pinned | _search_arguments(first, "lexical")
+    page = tools.call("search_concepts", arguments)
+    assert not page.is_error, page.content
+    cursor = page.content.get("nextCursor")
+    assert isinstance(cursor, str) and cursor, page.content
+
+    following = tools.call("search_concepts", arguments | {"cursor": cursor})
+
+    assert error_code(following) == "upstream_unavailable", following.content
+    assert "results" not in following.content, following.content
