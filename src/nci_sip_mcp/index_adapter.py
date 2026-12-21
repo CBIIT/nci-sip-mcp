@@ -30,7 +30,17 @@ def index_event(name: str, details: dict[str, Any]) -> None:
 
 
 def manifest_record(manifest: StoredManifest) -> IndexManifest:
-    return IndexManifest(**manifest.to_dict())
+    return IndexManifest(
+        terminology=manifest.terminology,
+        release_version=manifest.release_version,
+        release_date=manifest.release_date,
+        embedding_provider=manifest.embedding_provider,
+        embedding_model=manifest.embedding_model,
+        concept_count=manifest.concept_count,
+        built_at=manifest.built_at,
+        embedding_dimensions=manifest.embedding_dimensions,
+        build_id=manifest.build_id,
+    )
 
 
 def index_release_error(

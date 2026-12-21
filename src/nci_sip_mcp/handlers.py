@@ -406,7 +406,7 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
             identifiers=missing_codes,
         )
     manifest = indexing.open_index(context.settings.data_dir).upsert_concepts(
-        raw_concepts=(normalize_concept(raw, release.date, "active_cache") for raw in raw_concepts),
+        raw_concepts=(indexing.stored_concept(raw, release.date) for raw in raw_concepts),
         release_date=release.date,
         embedding_provider=context.embedding_provider,
         expected_release_version=release.version,

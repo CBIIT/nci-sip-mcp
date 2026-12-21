@@ -261,7 +261,7 @@ def _property_values(properties: list[dict[str, Any]], kind: str) -> list[Any]:
     ]
 
 
-def _evidence(raw: dict[str, Any]) -> dict[str, Any]:
+def concept_evidence(raw: dict[str, Any]) -> dict[str, Any]:
     """The definitions, synonyms and classifying properties of a concept payload."""
 
     properties = object_list(raw, "properties")
@@ -307,7 +307,7 @@ def normalize_concept(
         release_date=release_date,
         retrieved_at=retrieved_at or utc_now_iso(),
         source=source,
-        evidence=_evidence(raw),
+        evidence=concept_evidence(raw),
         raw=raw,
     )
 

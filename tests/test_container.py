@@ -210,7 +210,7 @@ class ContainerOfflineTest(ServerFixture):
         self.local_index.upsert_concepts(
             normalized([concept("C1")]), None, HashingEmbeddingProvider()
         )
-        legacy = replace(self.context.index.get_active_manifest(), needs_rebuild=True)
+        legacy = replace(self.local_index.get_active_manifest(), needs_rebuild=True)
         update_manifest(self.local_index, legacy)
         logging.disable(logging.NOTSET)
         with (
@@ -224,7 +224,7 @@ class ContainerOfflineTest(ServerFixture):
             self.assertEqual(container_entry.main(), 1)
         self.assertEqual(captured.records[0].structured["asset"], "index")
         self.assertEqual(captured.records[0].structured["errorType"], "PlatformError")
-        self.assertEqual(self.context.index.get_active_manifest(), legacy)
+        self.assertEqual(self.local_index.get_active_manifest(), legacy)
 
     def test_startup_serves_an_external_model_with_network_loading_disabled(self):
         settings = replace(

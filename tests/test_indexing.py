@@ -39,6 +39,7 @@ class FullBuildTest(ServerFixture):
         super().setUp()
         invoke(self.context, "index_codes", ["C3262"])
         self.active = self.context.index.get_active_manifest()
+        self.stored_active = self.local_index.get_active_manifest()
         self.context.evs = EVSClient(
             "https://evs.invalid", max_attempts=1, user_agent=product_user_agent()
         )
@@ -100,9 +101,7 @@ class FullBuildTest(ServerFixture):
                     self.build_pages(
                         [{"total": 1001, "concepts": first}, {"total": total, "concepts": [row]}]
                     )
-                self.assertEqual(
-                    [m.to_dict() for m in self.local_index.list_builds()], [self.active.to_dict()]
-                )
+                self.assertEqual(self.local_index.list_builds(), [self.stored_active])
 
     def test_invalid_totals_and_page_shapes_leave_active_untouched(self):
         pages = [
@@ -123,9 +122,7 @@ class FullBuildTest(ServerFixture):
         for page in pages:
             with self.subTest(page=page), self.assertRaises(EVSResponseError):
                 self.build_pages([page])
-        self.assertEqual(
-            [m.to_dict() for m in self.local_index.list_builds()], [self.active.to_dict()]
-        )
+        self.assertEqual(self.local_index.list_builds(), [self.stored_active])
 
     def test_every_page_requires_pinned_payload_release(self):
         for raw in (concept("C1", version="old"), concept("C1", version="")):
@@ -219,7 +216,7 @@ class FullBuildTest(ServerFixture):
         self.assertEqual(result["build_id"], candidate.build_id)
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
         self.local_index.activate(candidate.build_id)
-        self.assertEqual(self.context.index.get_active_manifest().evaluation_report, result)
+        self.assertEqual(self.local_index.get_active_manifest().evaluation_report, result)
 
 
 class IndexOperatorResultTest(ServerFixture):

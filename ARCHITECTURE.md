@@ -172,7 +172,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `release.py` | The release model. `resolve_evs_release` asks EVS for the one row that is latest and tagged with the channel and returns the `ReleaseContext` that one call threads through its requests; zero or several rows are `release_not_available`, with ambiguous versions in `found`. Selection serialization names terminology, version and date; channel is included only when selected through one, absent for an explicit content pin. The pinned path stays internal. Genuine discovery/resource channel metadata remains required. The implicit NCIt pin alone can survive within an MCP session (X-22). `registry_state` reports `published: false`, `generatedAt` and `sourceDistribution`. The export folder supplies local date-time at minute precision, preserved without an offset. Invalid metadata raises `RegistryMetadataError`, mapped to `upstream_unavailable`. | `evs.py`, `errors.py` |
 | `index_port.py` | Defines `IndexPort`: active manifest, readiness verification, concept snapshot and paged search only. | MCP records, embedding provider |
 | `index_adapter.py` | Implements `LocalIndexAdapter`: validates search, converts package records to MCP records, and supplies the event-to-audit callback. Exceptions reach the shared invocation mapping. | `ncit_index`, models, validation, audit |
-| `indexing.py` | Opens the package operator API through a small factory; normalizes EVS build inputs and reconciles all pinned full-build pages before writing; spools payloads and logs aggregate progress. | EVS client, `ncit_index`, adapter conversion/event helpers |
+| `indexing.py` | Opens the package operator API through a small factory. Supplies pinned EVS pages to package reconciliation, projects NCIt build records and logs aggregate progress. | EVS client, `ncit_index`, adapter conversion/event helpers |
 | `traversal.py` | Resolves which edge types to follow and performs a breadth-first traversal of hierarchy, role, and association relations with deduplication and hard depth/node/edge limits, and gives each node and edge its traversal provenance and the walk its truncation record. | EVS client, shared models |
 | `models.py` | Defines serializable MCP concept, index, search-hit and traversal records, plus provenance and truncation; reuses package-owned stored fields. | `errors.py`, `ncit_index.records` |
 | `results.py` | Declares the serialized tool records as dependency-free TypedDicts, including optional wire keys and recursive truncation. Registry output declarations combine each success record with the shared error result; the MCP SDK generates their output schemas through a RootModel, preserving the top-level object. | `errors.py`, `validation.py` |
@@ -201,6 +201,7 @@ The top-level `ncit_index` package ships in the same distribution but imports ne
 | Module in `ncit_index` | Responsibility |
 | --- | --- |
 | `index.py` | `LocalIndex`: snapshot reads and the public build, upsert, rebuild, activation, build-listing and evaluation operator API. |
+| `ingest.py` | Reconciles source/version-pinned pages before index writes. Keeps opaque keys and labelled input fields independent of the schema-6 kind vocabulary. |
 | `storage.py` | Schema 6, migrations, float32 vector storage and per-build FTS tables. |
 | `scoring.py` | Exact field scoring, concept reduction and deterministic page selection. |
 | `embeddings.py` | Provider abstraction, hashing and optional sentence-transformers providers, configuration checks. The sentence-transformers provider loads a model directory or the cached Hub snapshot and records its revision (a directory's content hash, or the snapshot's commit); `LocalIndex` refuses a build whose stored revision differs. |
@@ -433,8 +434,8 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    NCIt release of the configured channel, then retrieves the concepts from EVS in bounded
    batches, each request pinned to that release. If EVS does not return every
    code, nothing is indexed.
-3. MCP-side indexing normalizes EVS concepts into package records; `ncit_index.index.LocalIndex`
-   verifies the payload release and embedding provider/model/dimensions before changing state.
+3. The NCIt source adapter normalizes EVS concepts into package records. `LocalIndex` enforces
+   one source per store and verifies the payload release and embedding provider/model/dimensions.
 4. Preferred name, synonyms and definitions become separate field rows, deduplicated
    by identical text within each concept. Embeddings are computed in batches of 64
    concepts outside write transactions. Each batch commits under a `building` manifest;
@@ -443,8 +444,9 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    a running builder from an interrupted one without holding the index write lock.
 5. The developer sample command combines existing same-release concepts and activates
    the new snapshot. `index-build` instead reads unfiltered pinned search pages of 1000,
-   verifies every release, reconciles totals and unique codes, then builds an inactive snapshot.
-   Temporary spooling bounds download memory. Progress is structured JSON on stderr every
+   verifies each release, and passes identified pages to package reconciliation. The package
+   reconciles totals, keys and continuations before building an inactive snapshot. Temporary
+   spooling bounds download memory. Progress is structured JSON on stderr every
    ten pages and at completion. HTTP retries remain in the shared client.
 6. `index-activate` changes the active manifest in one transaction and marks every completed
    build except it and its predecessor `superseded`, which hides them from every read at once.
@@ -673,9 +675,9 @@ looked-up or indexed concept, the `_Walk` for traversal nodes and edges, `IndexM
 for the index (the same record in `index-sample` and in the release report), and the handlers for
 the release report. The correlation identifier is read from
 `errors.call_correlation_id`; the audit boundary supplies one shared by registry invocation, so
-that every item and error of a call carries the same. The stored form of a concept
-(`NcitConcept.to_stored`) keeps the full EVS payload; the result form leaves it out unless the
-CLI asks.
+that every item and error of a call carries the same. `indexing.stored_concept` projects to the
+[stored record](src/ncit_index/records.py), which keeps the full EVS payload. The result form
+leaves it out unless the CLI asks.
 
 `registry.invoke` binds `context.settings.upstream_mode` once through
 `models.upstream_provenance`, a resettable call-local context variable. The envelope's

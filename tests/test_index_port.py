@@ -1,9 +1,6 @@
-"""The server reads a port; the portable package can run without the server."""
+"""MCP read-side validation, projection and serialized operator boundaries."""
 
 import json
-import subprocess
-import sys
-import unittest
 from dataclasses import replace
 
 from fakes import FakeIndex
@@ -89,7 +86,7 @@ class ReadPortTest(ServerFixture):
             "hashing-128",
             1,
             "2026-06-29T00:00:00Z",
-            "memory",
+            embedding_dimensions=None,
             build_id="a" * 32,
         )
         concept = normalize_concept(NEOPLASM, "2026-06-29", "active_cache", manifest.built_at)
@@ -133,37 +130,13 @@ class ReadPortTest(ServerFixture):
         self.assertEqual(complete["truncation"], {"occurred": False})
         self.assertEqual(len(complete["hits"]), 2)
 
-
-class PortablePackageTest(unittest.TestCase):
-    def test_bm25_operates_with_server_and_optional_imports_blocked(self):
-        script = """
-import importlib, importlib.abc, json, pkgutil, sys, tempfile
-from pathlib import Path
-class BlockImports(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'nci_sip_mcp', 'mcp', 'numpy', 'sentence_transformers'}:
-            raise RuntimeError('forbidden import: ' + fullname)
-sys.meta_path.insert(0, BlockImports())
-import ncit_index
-for module in pkgutil.walk_packages(ncit_index.__path__, ncit_index.__name__ + '.'):
-    importlib.import_module(module.name)
-from ncit_index.index import LocalIndex
-from ncit_index.records import Concept
-from dataclasses import replace
-from ncit_index.embeddings import HashingEmbeddingProvider
-with tempfile.TemporaryDirectory() as directory:
-    index = LocalIndex(Path(directory))
-    concept = Concept('C1', 'Neoplasm', 'NCI Thesaurus', 'ncit', '26.06e', None,
-                      '2026-06-29T00:00:00Z', 'active_cache')
-    provider = HashingEmbeddingProvider()
-    inputs = [concept, replace(concept, code='C2', preferred_name='Tumor')]
-    index.upsert_concepts(inputs, None, provider)
-    hits, total, manifest = index.search_page('Neoplasm', provider, mode='bm25')
-    print(json.dumps([[(hit.concept.code, hit.score, hit.rank, hit.matched_on)
-                      for hit in hits], total, manifest.release_version, manifest.concept_count]))
-"""
-        result = subprocess.run(  # noqa: S603 -- fixed script in the project interpreter
-            [sys.executable, "-c", script], capture_output=True, text=True, check=False
+    def test_public_manifest_excludes_operator_state(self):
+        invoke(self.context, "index_codes", ["C3262"])
+        public = invoke(self.context, "index_resource", release="26.06e")
+        self.assertEqual(
+            set(public),
+            {"terminology", "version", "concepts", "embedding", "builtAt", "provenance"},
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), [[["C1", 1.0, 1, "name"]], 1, "26.06e", 2])
+        self.assertEqual(
+            public["embedding"], {"provider": "hashing", "model": "hashing-128", "dimensions": 128}
+        )

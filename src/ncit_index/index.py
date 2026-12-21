@@ -30,6 +30,7 @@ from .errors import (
     IndexStorageError,
     NoActiveIndexError,
 )
+from .ingest import SourceRelease
 from .records import Concept as NcitConcept
 from .records import IndexManifest, SearchHit, utc_now_iso
 from .scoring import rank_page
@@ -63,18 +64,25 @@ _SQL_CHUNK = 500
 def _distinct_concepts(concepts: Iterable[NcitConcept]) -> list[NcitConcept]:
     """Keep one concept per code, as sample updates have always done."""
 
-    by_code = {item.code: item for item in concepts}
-    concepts = list(by_code.values())
-    if not concepts:
+    by_code: dict[str, NcitConcept] = {}
+    source: str | None = None
+    for item in concepts:
+        if source is not None and item.terminology != source:
+            raise IndexStateError("Cannot merge sample concepts from different sources")
+        source = item.terminology
+        by_code[item.code] = item
+    if not by_code:
         raise IndexBuildError("No concepts were provided for indexing")
-    return concepts
+    return list(by_code.values())
 
 
-def _build_release(first: NcitConcept) -> str:
-    """The release of a build, named by its first concept; `_prepare_fields` checks the rest."""
+def _build_release(first: NcitConcept, date: str | None) -> SourceRelease:
+    """A build has one source and release; `_prepare_fields` checks the rest."""
     if not first.release_version:
         raise IndexBuildError("Indexed concepts must include a release version")
-    return first.release_version
+    if not first.terminology:
+        raise IndexBuildError("Indexed concepts must include a source")
+    return SourceRelease(first.terminology, first.release_version, date)
 
 
 def _embed(embedding_provider: EmbeddingProvider, texts: list[str]) -> Sequence[Sequence[float]]:
@@ -129,15 +137,21 @@ def _store_fields(
         )
 
 
+def _require_build_identity(concept: NcitConcept, manifest: IndexManifest) -> None:
+    if concept.terminology != manifest.terminology:
+        raise IndexBuildError("Cannot mix concept sources in one index build")
+    if concept.release_version != manifest.release_version:
+        raise IndexBuildError("Cannot mix concept release versions in one index build")
+
+
 def _prepare_fields(
     concepts: tuple[NcitConcept, ...],
-    release: str,
+    manifest: IndexManifest,
     seen: set[str],
 ) -> list[tuple[str, str, str]]:
     fields = []
     for concept in concepts:
-        if concept.release_version != release:
-            raise IndexBuildError("Cannot mix concept release versions in one index build")
+        _require_build_identity(concept, manifest)
         if not concept.code or concept.code in seen:
             raise IndexBuildError("Index build contains a missing or duplicate concept code")
         seen.add(concept.code)
@@ -146,6 +160,15 @@ def _prepare_fields(
             raise IndexBuildError(f"Concept {concept.code} has no indexable text")
         fields.extend((concept.code, kind, text) for kind, text in text_fields)
     return fields
+
+
+def _require_store_source(conn: sqlite3.Connection, source: str) -> None:
+    # Activation and its pruning operate across the whole store, not just the active build.
+    if conn.execute(
+        "SELECT 1 FROM manifests WHERE json_extract(payload, '$.terminology') IS NOT ? LIMIT 1",
+        (source,),
+    ).fetchone():
+        raise IndexStateError("The index store contains builds from a different source")
 
 
 def _write_batch(
@@ -364,25 +387,23 @@ class LocalIndex:
         first = next(concepts, None)
         if first is None:
             raise IndexBuildError("No concepts were provided for indexing")
-        release = _build_release(first)
-        if expected_release_version is not None and release != expected_release_version:
+        release = _build_release(first, release_date)
+        if expected_release_version is not None and release.version != expected_release_version:
             raise IndexCompatibilityError(
                 "Concept payload release did not match the selected release"
             )
         return self._build_stream(
             chain([first], concepts),
-            release_date,
-            embedding_provider,
             release,
+            embedding_provider,
             build_kind=build_kind,
         )
 
     def _build_stream(
         self,
         concepts: Iterable[NcitConcept],
-        release_date: str | None,
+        release: SourceRelease,
         provider: EmbeddingProvider,
-        release: str,
         compatible: IndexManifest | None = None,
         *,
         build_kind: Literal["legacy", "sample", "production"] = "sample",
@@ -390,9 +411,9 @@ class LocalIndex:
     ) -> IndexManifest:
         build_id = uuid4().hex
         manifest = IndexManifest(
-            terminology="ncit",
-            release_version=release,
-            release_date=release_date,
+            terminology=release.source,
+            release_version=release.version,
+            release_date=release.date,
             embedding_provider=provider.name,
             embedding_model=provider.model,
             concept_count=0,
@@ -417,6 +438,7 @@ class LocalIndex:
     def _start_build(self, manifest: IndexManifest) -> None:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            _require_store_source(conn, manifest.terminology)
             clean_stale_builds(conn, self.data_dir)
             create_fts(conn, manifest.build_id)
             conn.execute(
@@ -434,7 +456,7 @@ class LocalIndex:
         seen: set[str] = set()
         dimensions = 0
         for number, batch in enumerate(batched(concepts, 64, strict=False), 1):
-            fields = _prepare_fields(batch, manifest.release_version, seen)
+            fields = _prepare_fields(batch, manifest, seen)
             vectors = _embed(provider, [text for _, _, text in fields])
             width = len(vectors[0])
             _check_dimensions(dimensions, width, compatible)
@@ -503,6 +525,7 @@ class LocalIndex:
                 "Unknown completed build; list available builds with index-builds"
             )
         manifest = LocalIndex._manifest(row)
+        _require_store_source(conn, manifest.terminology)
         _require_evaluated(manifest)
         if manifest.active:
             return _Activation(manifest, False, _superseded(conn))
@@ -545,9 +568,8 @@ class LocalIndex:
             concepts = (NcitConcept(**json.loads(line)) for line in spool)
             return self._build_stream(
                 concepts,
-                old.release_date,
+                SourceRelease(old.terminology, old.release_version, old.release_date),
                 provider,
-                old.release_version,
                 build_kind="sample" if old.build_kind == "sample" else "production",
                 unclassified_source_build=(
                     old.build_id if old.build_kind not in {"sample", "production"} else None
@@ -563,22 +585,25 @@ class LocalIndex:
     ) -> IndexManifest:
         """Developer sample update: build the combined same-release sample, then activate."""
         concepts = _distinct_concepts(raw_concepts)
-        release = _build_release(concepts[0])
-        if expected_release_version is not None and release != expected_release_version:
+        release = _build_release(concepts[0], release_date)
+        if expected_release_version is not None and release.version != expected_release_version:
             raise IndexCompatibilityError(
                 "Concept payload release did not match the selected release"
             )
         with self._connect() as conn:
             conn.execute("BEGIN")
+            _require_store_source(conn, release.source)
             active = _stored_dimensions(conn, self._active_manifest(conn))
             if active and active.build_kind != "sample":
                 raise IndexEvaluationError(
                     f"Sample updates cannot modify {active.build_kind} build {active.build_id}; "
                     "recreate the sample with index-sample in a separate data directory"
                 )
-            combined = self._sample_concepts(conn, active, concepts, embedding_provider, release)
-        compatible = active if active and active.release_version == release else None
-        built = self._build_stream(combined, release_date, embedding_provider, release, compatible)
+            combined = self._sample_concepts(
+                conn, active, concepts, embedding_provider, release.version
+            )
+        compatible = active if active and active.release_version == release.version else None
+        built = self._build_stream(combined, release, embedding_provider, compatible)
         return self._activate_sample(built.build_id, active)
 
     def _activate_sample(self, build_id: str, base: IndexManifest | None) -> IndexManifest:

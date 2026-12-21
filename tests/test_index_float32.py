@@ -10,11 +10,10 @@ from unittest.mock import patch
 import numpy as np
 
 from fakes import concept, schema_five
-from nci_sip_mcp.evs import normalize_concept
-from nci_sip_mcp.models import IndexManifest
 from ncit_index.embeddings import HashingEmbeddingProvider, SentenceTransformersProvider
 from ncit_index.errors import IndexCompatibilityError, IndexStorageError
 from ncit_index.index import LocalIndex
+from ncit_index.records import IndexManifest
 from ncit_index.storage import (
     SCHEMA_VERSION,
     concept_fields,
@@ -50,7 +49,7 @@ class Float32MigrationTest(IndexTestCase):
         return manifest
 
     def old_concept(self, conn, build, raw):
-        item = normalize_concept(raw, release_date=None, source="active_cache")
+        item = next(normalized([raw]))
         conn.execute(
             "INSERT INTO concepts VALUES (?, ?, ?, ?)",
             (build, item.code, json.dumps(item.to_stored()), item.preferred_name.lower()),

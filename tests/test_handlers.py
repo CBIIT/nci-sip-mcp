@@ -276,23 +276,23 @@ class IndexCodesTest(HandlerTestCase):
 
     def test_missing_concepts_leave_the_index_unchanged(self):
         self.index("C3262")
-        before = self.context.index.get_active_manifest().to_dict()
+        before = self.local_index.get_active_manifest()
 
         result = invoke(self.context, "index_codes", ["C3262", "C999"])
 
         self.assert_error(result, "not_found")
         self.assertEqual(result["error"]["details"], {"identifiers": ["C999"]})
-        self.assertEqual(self.context.index.get_active_manifest().to_dict(), before)
+        self.assertEqual(self.local_index.get_active_manifest(), before)
 
     def test_payload_from_another_release_than_requested_changes_nothing(self):
         self.index("C3262")
-        before = self.context.index.get_active_manifest().to_dict()
+        before = self.local_index.get_active_manifest()
         self.evs.concepts["C40704"] = dict(KINASE, version="26.07a")
 
         for codes in (["C40704"], ["C3262", "C40704"]):
             with self.subTest(codes=codes):
                 self.assert_error(invoke(self.context, "index_codes", codes), "release_mismatch")
-                self.assertEqual(self.context.index.get_active_manifest().to_dict(), before)
+                self.assertEqual(self.local_index.get_active_manifest(), before)
 
     def test_concept_that_was_not_requested_is_an_evs_fault(self):
         class ExtraEVS(FakeEVS):

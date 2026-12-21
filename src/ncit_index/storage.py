@@ -8,7 +8,7 @@ import re
 import sqlite3
 import struct
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from importlib import import_module
@@ -54,11 +54,15 @@ def name_key(text: str) -> str:
 
 
 def concept_fields(concept: NcitConcept) -> list[tuple[str, str]]:
+    return ncit_fields(concept.preferred_name, concept.evidence)
+
+
+def ncit_fields(preferred_name: str, evidence: Mapping[str, Any]) -> list[tuple[str, str]]:
     """Embed identical text once; precedence is name, synonym, then definition."""
-    candidates = [("name", concept.preferred_name)]
-    candidates.extend(("synonym", item["name"]) for item in concept.evidence.get("synonyms", []))
+    candidates = [("name", preferred_name)]
+    candidates.extend(("synonym", item["name"]) for item in evidence.get("synonyms", []))
     candidates.extend(
-        ("definition", item["definition"]) for item in concept.evidence.get("definitions", [])
+        ("definition", item["definition"]) for item in evidence.get("definitions", [])
     )
     by_text: dict[str, str] = {}
     for kind, text in candidates:

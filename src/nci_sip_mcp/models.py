@@ -14,9 +14,6 @@ from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime
 from typing import Any
 
-from ncit_index.records import Concept as StoredConcept
-from ncit_index.records import IndexManifest as StoredManifest
-
 from .errors import PlatformError, call_correlation_id
 from .validation import Polarity
 
@@ -223,10 +220,19 @@ def upstream_origin(raw: dict[str, Any]) -> dict[str, Any]:
     return {key: raw[key] for key in ("terminology", "version") if key in raw}
 
 
-# NcitConcept and IndexManifest are stored as JSON in the index. A new field
-# needs a default, or a schema migration that rewrites the stored payloads.
 @dataclass(frozen=True, slots=True)
-class NcitConcept(StoredConcept):
+class NcitConcept:
+    code: str
+    preferred_name: str
+    source_vocabulary: str
+    terminology: str
+    release_version: str
+    release_date: str | None
+    retrieved_at: str
+    source: str
+    evidence: dict[str, object] = field(default_factory=dict)
+    raw: dict[str, object] = field(default_factory=dict)
+
     def provenance(self, source_uri: str | None) -> ProvenanceEnvelope:
         surface, served_by = _ORIGINS[self.source]
         return ProvenanceEnvelope(
@@ -257,7 +263,22 @@ class NcitConcept(StoredConcept):
 
 
 @dataclass(frozen=True, slots=True)
-class IndexManifest(StoredManifest):
+class IndexManifest:
+    """Manifest fields the MCP read side relies on, not the operator payload."""
+
+    terminology: str
+    release_version: str
+    release_date: str | None
+    embedding_provider: str
+    embedding_model: str
+    concept_count: int
+    built_at: str
+    embedding_dimensions: int | None
+    build_id: str
+
+    def embedding_matches(self, provider: str, model: str) -> bool:
+        return (self.embedding_provider, self.embedding_model) == (provider, model)
+
     def to_result(self) -> dict[str, Any]:
         """The manifest as the index_manifest record: its fields and its provenance."""
 

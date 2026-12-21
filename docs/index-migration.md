@@ -14,10 +14,19 @@ versioned evaluation judgments, calibration and build-specific reports. Preserve
 releases and retrieval timestamps. See the [schema and lifecycle](../ARCHITECTURE.md#index-lifecycle)
 and [evaluation protocol](retrieval-evaluation.md), including its model and full-corpus evidence.
 
-MCP keeps `IndexPort`, an adapter, request validation, cursor encoding, provenance projection,
-audit and `invocation._ERROR_CODES`. The local adapter converts package records and supplies an
-event-to-audit callback; the package imports no MCP code. EVS normalization stays in the MCP
-build orchestration until the future host supplies that ingestion step.
+MCP keeps `IndexPort`, its read records, an adapter, request validation, cursor encoding,
+provenance projection, audit and `invocation._ERROR_CODES`. The local adapter converts package
+records and supplies an event-to-audit callback. The package imports no MCP code; MCP still
+imports the installed index for settings, factories, operators and error translation.
+
+`ncit_index.ingest` reconciles pages before opening operator storage. Each page names its source,
+opaque version and total; duplicate keys, mixed identities, stalled continuations and incomplete
+totals fail before any build write. Sources supply labelled text fields; dates, preferred fields
+and status are optional. The MCP NCIt source adapter owns the EVS requests and projects into the
+existing NCIt build records, preserving its preferred name, exact-name, field deduplication,
+retirement and code rules. Generic reconciliation does not make schema 6 a generic text store:
+arbitrary labels are not new indexable kinds. One store holds one source across sample merges,
+activation and rollback.
 
 Today, CLI operators open the package directly through the small factory in `indexing.py`.
 `evaluation.py` remains tooling in the MCP distribution and calls the package operator API,
