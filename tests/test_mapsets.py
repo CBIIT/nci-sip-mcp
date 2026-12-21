@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -22,6 +23,10 @@ PATH = "/api/v1/mapset?include=minimal"
 
 class MapsetTest(ServerTestCase):
     def setUp(self):
+        # The MCP SDK configures root logging even with application logging patched out.
+        root = logging.getLogger()
+        self.addCleanup(setattr, root, "handlers", root.handlers[:])
+        self.addCleanup(root.setLevel, root.level)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.settings = Settings(data_dir=Path(directory.name))
