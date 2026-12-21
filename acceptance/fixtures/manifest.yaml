@@ -400,6 +400,22 @@ record:
         (resolve_stored_value, X-4).
       surface: evs
       path: /api/v1/mapset/NCIt_Maps_To_GDC/maps?term=C116977&fromRecord=0&pageSize=10
+    # 21 December read-only captures, retained locally from #1121. No live execution grant.
+    - fixture: recorded/evs/mapset-chebi-detail.json
+      operation: OP-E24
+      rationale: Mapset identity and version distinct from both entry terminology versions.
+      surface: evs
+      path: /api/v1/mapset/NCIt_to_ChEBI_Mapping
+    - fixture: recorded/evs/mapset-chebi-page-1.json
+      operation: OP-E25
+      rationale: First unfiltered three-row mapset page for list_mapset_entries.
+      surface: evs
+      path: /api/v1/mapset/NCIt_to_ChEBI_Mapping/maps?fromRecord=0&pageSize=3
+    - fixture: recorded/evs/mapset-chebi-page-2.json
+      operation: OP-E25
+      rationale: The next unfiltered page with the same reported total.
+      surface: evs
+      path: /api/v1/mapset/NCIt_to_ChEBI_Mapping/maps?fromRecord=3&pageSize=3
     # A value set of 534 members (CDISC SDTM Method Terminology) through FHIR $expand.
     # A value set of 534 members (CDISC SDTM Method Terminology) through FHIR $expand.
     - fixture: recorded/evs-fhir/expand-c85492.json
@@ -2079,4 +2095,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:f753b82c9e6ee443908a83d3377f0437613513cb6d9b8045c6a11c1b6b951685
+crafted: sha256:fa8af38ac9a8ea3ad44fe1ab74ba0c41bdd12a2bc1ea4bfa1331deecd42dca33

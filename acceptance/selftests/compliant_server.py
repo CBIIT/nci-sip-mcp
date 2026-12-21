@@ -512,7 +512,7 @@ def _provenance(name: str, arguments: dict, correlation: str, answer: dict) -> d
         "upstream": _upstream(name, arguments),
         "sourceUri": "https://example.invalid/api/v1/version",
     }
-    if name == "list_mapsets":
+    if name in {"list_mapsets", "list_mapset_entries"}:
         del provenance["release"]
     omitted = {
         "no-served-by": "servedBy",

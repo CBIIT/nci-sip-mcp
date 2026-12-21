@@ -10,6 +10,7 @@ from typing import Annotated, Any, cast, get_args
 from ncit_index.errors import NoActiveIndexError
 from ncit_index.records import IndexManifest
 
+from . import cursor as cursors
 from . import indexing
 from .audit import emit
 from .bounds import (
@@ -23,6 +24,7 @@ from .catalogue import exclusion_codes
 from .content import get_concept
 from .context import Context
 from .errors import (
+    InputValidationError,
     PlatformError,
     is_error_record,
 )
@@ -35,6 +37,7 @@ from .evs import (
     EVSError,
     EVSResponseError,
     concept_path,
+    mapset_path,
     normalize_concept,
 )
 from .http_client import UpstreamError, UpstreamUnavailableError
@@ -48,7 +51,7 @@ from .models import (
     upstream_origin,
     with_attribution,
 )
-from .parameters import Described, Terminology
+from .parameters import Cursor, Described, Terminology, count_bound
 from .release import ReleaseContext, current_terminologies, resolve_evs_release, served_evs_release
 from .results import ReleaseFields
 from .traversal import (
@@ -61,16 +64,24 @@ from .validation import (
     EdgeType,
     ReleaseChannel,
     SearchMode,
+    bounded,
     validate_channel,
     validate_kind_budget,
     validate_ncit_code,
     validate_ncit_codes,
     validate_search,
     validate_terminology,
+    validate_text_target,
     validate_traversal,
 )
 
 logger = logging.getLogger(__name__)
+
+# Align with expand_value_set: 1,000 OP-E25 ChEBI rows used 404,114 bytes and 2.26 s on
+# 21 Dec 2026, below the 10 MiB cap and 50 s deadline. Remeasure larger rows and the
+# combined detail/page call across representative mapsets before raising these limits.
+DEFAULT_MAPSET_PAGE_SIZE = 200
+MAX_MAPSET_PAGE_SIZE = 1000
 
 
 def _release(context: Context) -> ReleaseContext:
@@ -160,6 +171,104 @@ def list_mapsets(context: Context) -> dict[str, object]:
     if not rows:
         return {"mapsets": [], "provenance": live_provenance(None, "evs_rest", uri=uri)}
     return {"mapsets": [_mapset(row, uri) for row in rows]}
+
+
+def list_mapset_entries(
+    context: Context,
+    mapsetCode: Annotated[str, Described("The exact mapset code from the EVS catalogue.")],  # noqa: N803
+    limit: Annotated[
+        int, count_bound("Most entries on a page.", DEFAULT_MAPSET_PAGE_SIZE, MAX_MAPSET_PAGE_SIZE)
+    ] = DEFAULT_MAPSET_PAGE_SIZE,
+    cursor: Cursor = None,
+) -> dict[str, object]:
+    """List one unfiltered page of a mapset in EVS order, without selecting an NCIt release.
+
+    Returns entries, the mapset code and its verbatim detail version, and totalKnown if EVS
+    gave a total. nextCursor continues the same mapset and applied limit. A different mapset
+    version expires the cursor; restart without it. A continued page is not truncated. If an
+    error or shared bound prevents reading a verified page, no partial entries are returned.
+    """
+    size = bounded(limit, MAX_MAPSET_PAGE_SIZE, "limit")
+    args = {"tool": "list_mapset_entries", "mapsetCode": mapsetCode, "limit": size}
+    position = cursors.decode(cursor, args, fingerprinted=True)
+    detail_path, page_path = _entry_paths(context, mapsetCode, position.offset, size)
+    detail = context.evs.get_mapset_detail(detail_path)
+    version = detail.get("version")
+    if detail.get("code") != mapsetCode or not isinstance(version, str) or not version:
+        raise EVSResponseError("EVS did not give the requested mapset's identity and version")
+    fingerprint = cursors.list_fingerprint([version])
+    if cursor is not None and position.fingerprint != fingerprint:
+        raise PlatformError(
+            "cursor_expired", "The mapset version changed. Restart without a cursor."
+        )
+    page = context.evs.get_mapset_entries(page_path, mapsetCode, position.offset, size)
+    return _entry_page(
+        context,
+        page_path,
+        detail_path,
+        detail,
+        page,
+        version,
+        position,
+        size,
+        args,
+        fingerprint,
+    )
+
+
+def _entry_paths(context: Context, code: str, offset: int, size: int) -> tuple[str, str]:
+    if code in {"", ".", ".."}:
+        raise InputValidationError("Use a mapset code from the EVS catalogue", "mapsetCode")
+    detail = mapset_path(code)
+    page = detail + "/maps"
+    validate_text_target(
+        context.evs.uri(page, {"fromRecord": offset, "pageSize": size}), "mapsetCode"
+    )
+    return detail, page
+
+
+def _entry_page(
+    context: Context,
+    page_path: str,
+    detail_path: str,
+    detail: dict[str, object],
+    page: tuple[list[dict[str, object]], int | None, str | None],
+    version: str,
+    position: cursors.Position,
+    size: int,
+    args: dict[str, object],
+    fingerprint: str,
+) -> dict[str, object]:
+    rows, total, attribution = page
+    page_uri = context.evs.uri(page_path, {"fromRecord": position.offset, "pageSize": size})
+    identity = {"sourceUri": context.evs.uri(detail_path), "record": detail}
+    result: dict[str, object] = {
+        "mapsetCode": args["mapsetCode"],
+        "mapsetVersion": version,
+        "entries": [
+            row
+            | {
+                "provenance": live_provenance(
+                    None,
+                    "evs_rest",
+                    uri=page_uri,
+                    upstream={"mapset": identity, "entry": row},
+                    attribution=attribution_of(row, "evs") or attribution,
+                )
+            }
+            for row in rows
+        ],
+    }
+    if not rows:
+        result["provenance"] = live_provenance(
+            None, "evs_rest", uri=page_uri, upstream={"mapset": identity}, attribution=attribution
+        )
+    following = position.offset + len(rows)
+    if total is not None:
+        result["totalKnown"] = total
+    if following < total if total is not None else len(rows) == size:
+        result["nextCursor"] = cursors.encode(args, following, fingerprint=fingerprint)
+    return result
 
 
 def _mapset(row: dict[str, object], uri: str) -> dict[str, object]:

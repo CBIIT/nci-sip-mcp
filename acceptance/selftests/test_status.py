@@ -94,7 +94,7 @@ def test_the_table_lists_each_groups_tools_under_their_outcome():
     assert table.startswith(BEGIN)
     assert table.endswith(END)
     assert "of the 5 tests" in table
-    assert "| EVS tools | 13 | PASS: `resolve_release`, `get_concept`<br>NO TESTS: " in table
+    assert "| EVS tools | 14 | PASS: `resolve_release`, `get_concept`<br>NO TESTS: " in table
     assert "| caDSR tools | 9 | FAIL: `get_form`<br>NO TESTS: " in table
 
 

@@ -169,14 +169,14 @@ def test_every_item_carries_its_provenance(tools, pinned, name):
 
 def _checked_provenances(result, name):
     assert not result.is_error, result.content
-    catalogue = name == "list_mapsets"
-    carried = set(CARRIED) - ({"release"} if catalogue else set())
+    mapset = name in {"list_mapsets", "list_mapset_entries"}
+    carried = set(CARRIED) - ({"release"} if mapset else set())
     found = []
     for path in TOOLS[name]["items"]:
         for item in items_at(result.content, path):
             provenance = provenance_of(item)
             assert wrong_fields(provenance, carried) == []
-            if catalogue:
+            if mapset:
                 assert "release" not in provenance
             assert is_timestamp(provenance.get("retrievedAt"))
             assert (
@@ -210,11 +210,16 @@ def test_an_item_reached_by_traversal_says_how(tools, pinned, name):
 
 @pytest.mark.requirement("X-9")
 @pytest.mark.parametrize(
-    "name", _per_tool((name for name in CALLS if name != "list_mapsets"), live=LIVE_CONTENT)
+    "name",
+    _per_tool(
+        (name for name in CALLS if name not in {"list_mapsets", "list_mapset_entries"}),
+        live=LIVE_CONTENT,
+    ),
 )
 def test_codes_are_bare_with_their_terminology_beside_them(tools, pinned, name):
     # A1.2 is about the codes items carry, in `code` or a field such as `targetCode`; an item
-    # without one, such as an edge or a mapset, has no concept code to check.
+    # without one, such as an edge or a mapset, has none to check. EVS mapset entry records
+    # have a mapset code as well as concept codes; their exact fields are checked in OP-E25.
     codes = [pair for item in _items(tools, pinned, name) for pair in _codes(item)]
 
     assert [code for code, terminology in codes if not _bare(code, terminology)] == []

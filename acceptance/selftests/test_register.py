@@ -251,6 +251,10 @@ def test_the_unpinned_list_holds_each_content_form_without_a_release_and_what_it
         f"{maps}C4817&fromRecord=0&pageSize=10": "26.09d",
         # GDC maps none of C116977: an empty answer reports no release.
         f"{maps}C116977&fromRecord=0&pageSize=10": "none",
+        "GET evs /api/v1/mapset/NCIt_to_ChEBI_Mapping": "June2026",
+        # OP-E25 rows report a source terminology version, not the mapset version.
+        "GET evs /api/v1/mapset/NCIt_to_ChEBI_Mapping/maps?fromRecord=0&pageSize=3": "26.06e",
+        "GET evs /api/v1/mapset/NCIt_to_ChEBI_Mapping/maps?fromRecord=3&pageSize=3": "26.06e",
         f"{expand}?fhir_vs=C85492": "26.09d",
     }
     assert "26.09d" in reported["GET evs /api/v1/mapset?include=minimal"].split(", ")

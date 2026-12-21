@@ -498,6 +498,12 @@ class FakeEVS:
         self._record("get_mapsets")
         return []
 
+    def get_mapset_detail(self, path):
+        raise AssertionError(f"Unexpected mapset detail request: {path}")
+
+    def get_mapset_entries(self, path, code, offset, limit):
+        raise AssertionError(f"Unexpected mapset page request: {path}, {code}, {offset}, {limit}")
+
     def get_relationship_catalogue(self, release, kind):
         self._record("get_relationship_catalogue", release.pinned_terminology, kind)
         rows = (

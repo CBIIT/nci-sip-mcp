@@ -189,13 +189,14 @@
     tests/test_evs.py::test_every_terminology_the_platform_serves_is_listed_with_its_current_release: No terminology offered by the source is left out of the listing.
 
 - id: mapset-catalogue
-  title: Discover mapsets without selecting an NCIt release
-  goal: As a terminology curator, I want to see which mapsets EVS publishes.
-  given: EVS publishes a catalogue with mapset-specific versions and optional fields.
-  when: I call list_mapsets without arguments.
-  then: I receive the whole catalogue in EVS order, with the version and optional fields EVS supplied for each mapset and no NCIt release.
+  title: Discover and page mapsets without selecting an NCIt release
+  goal: As a terminology curator, I want to find an EVS mapset and read its entries.
+  given: EVS publishes a catalogue, a detail record with each mapset's version, and ordered entry pages.
+  when: I call list_mapsets without arguments, then call list_mapset_entries with a catalogue code and use the returned cursor to continue.
+  then: I receive the whole catalogue in EVS order with its supplied fields, followed by entry pages in EVS order with the mapset's own version and any reported total. Neither call reports an NCIt release.
   tests:
     tests/test_evs.py::test_mapsets_keeps_the_whole_catalogue_and_its_own_versions: The catalogue keeps source order, mapset versions and optional field omissions.
+    tests/test_evs.py::test_mapset_entries_page_with_the_detail_version_and_no_release: A mapset code pages the matching entries in EVS order with the mapset's version, distinct from both entry terminology versions.
 
 - id: concept-detail
   title: Retrieve the concept details needed for a task

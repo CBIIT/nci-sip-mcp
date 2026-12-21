@@ -157,3 +157,166 @@ class MapsetTest(ServerTestCase):
             self.assertEqual(
                 result.structured_content["provenance"]["release"]["identifier"], "26.07d"
             )
+
+    def test_mapset_entries_refuse_a_different_version_without_reading_its_page(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        row = {
+            "mapsetCode": code,
+            "sourceCode": "C118886",
+            "targetCode": "CHEBI:70958",
+            "sourceTerminologyVersion": "26.06e",
+        }
+        detail = {"code": code, "name": code, "version": "June2026"}
+        responses = (detail, {"total": 2, "maps": [row]}, detail | {"version": "July2026"})
+        upstream = self.upstream(
+            *(Reply(body=json.dumps(response).encode()) for response in responses)
+        )
+
+        async def interact(client):
+            arguments = {"mapsetCode": code, "limit": 1}
+            first = await client.call_tool("list_mapset_entries", arguments)
+            self.assertFalse(first.is_error, first.content)
+            return first, await client.call_tool(
+                "list_mapset_entries",
+                arguments | {"cursor": first.structured_content["nextCursor"]},
+            )
+
+        first, changed = self.session(interact)
+        page = first.structured_content
+        self.assertEqual(page["mapsetVersion"], "June2026")
+        self.assertEqual(page["totalKnown"], 2)
+        self.assertNotIn("truncation", page)
+        self.assertEqual(page["entries"][0]["sourceTerminologyVersion"], "26.06e")
+        self.assertNotIn("release", page["entries"][0]["provenance"])
+        self.assertTrue(changed.is_error, changed.content)
+        self.assertEqual(changed.structured_content["error"]["code"], "cursor_expired")
+        path = f"/api/v1/mapset/{code}"
+        self.assertEqual(
+            [url for url, _ in upstream.seen], [path, path + "/maps?fromRecord=0&pageSize=1", path]
+        )
+
+    def test_mapset_entries_treat_an_omitted_maps_field_at_exhaustion_as_empty(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        detail = {"code": code, "version": "June2026"}
+        row = {"mapsetCode": code, "sourceCode": "C118886", "targetCode": "CHEBI:70958"}
+        responses = (detail, {"maps": [row]}, detail, {"total": 1})
+        self.upstream(*(Reply(body=json.dumps(response).encode()) for response in responses))
+
+        async def interact(client):
+            args = {"mapsetCode": code, "limit": 1}
+            first = await client.call_tool("list_mapset_entries", args)
+            cursor = first.structured_content["nextCursor"]
+            invalid = await client.call_tool(
+                "list_mapset_entries", args | {"cursor": cursor, "limit": 2}
+            )
+            terminal = await client.call_tool("list_mapset_entries", args | {"cursor": cursor})
+            return first, invalid, terminal
+
+        first, invalid, terminal = self.session(interact)
+        self.assertNotIn("totalKnown", first.structured_content)
+        self.assertTrue(invalid.is_error)
+        self.assertEqual(invalid.structured_content["error"]["details"]["parameter"], "cursor")
+        self.assertFalse(terminal.is_error, terminal.content)
+        data = terminal.structured_content
+        self.assertEqual((data["entries"], data["totalKnown"]), ([], 1))
+        self.assertNotIn("nextCursor", data)
+        self.assertNotIn("release", data["provenance"])
+
+    def test_mapset_entries_fail_closed_on_a_conflicting_or_incomplete_page(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        answers = (
+            {"total": 1},
+            {"total": 1, "maps": [{"mapsetCode": "another"}]},
+            {"total": False},
+            {"total": 1, "maps": [{}], "parameters": {"fromRecord": 2, "pageSize": 3}},
+        )
+        self.upstream(
+            *(
+                Reply(body=json.dumps(row).encode())
+                for answer in answers
+                for row in ({"code": code, "version": "June2026"}, answer)
+            )
+        )
+        for answer in answers:
+            with self.subTest(answer=answer):
+                result = self.session(
+                    lambda client: client.call_tool("list_mapset_entries", {"mapsetCode": code})
+                )
+                self.assertTrue(result.is_error)
+                self.assertEqual(set(result.structured_content), {"error"})
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+
+    def test_mapset_entries_defaults_to_200_and_clamps_to_1000(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        detail = Reply(body=json.dumps({"code": code, "version": "June2026"}).encode())
+        empty = Reply(body=b'{"total":0}')
+        upstream = self.upstream(detail, empty, detail, empty)
+
+        async def interact(client):
+            args = {"mapsetCode": code}
+            first = await client.call_tool("list_mapset_entries", args)
+            clamped = await client.call_tool("list_mapset_entries", args | {"limit": 1001})
+            return first, clamped
+
+        for result in self.session(interact):
+            self.assertFalse(result.is_error, result.content)
+            self.assertEqual(result.structured_content["entries"], [])
+        self.assertEqual(
+            [path.partition("?")[2] for path, _ in upstream.seen if "/maps?" in path],
+            ["fromRecord=0&pageSize=200", "fromRecord=0&pageSize=1000"],
+        )
+
+    def test_mapset_entries_preserve_page_licence_when_entry_has_none(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        text = "Page licence, as published. "
+        detail = {"code": code, "version": "June2026"}
+        page = {
+            "total": 2,
+            "licenseText": text,
+            "maps": [
+                {"mapsetCode": code, "sourceCode": "C118886"},
+                {"mapsetCode": code, "sourceCode": "C83510", "licenseText": "Entry licence. "},
+            ],
+        }
+        self.upstream(*(Reply(body=json.dumps(value).encode()) for value in (detail, page)))
+
+        result = self.session(
+            lambda client: client.call_tool("list_mapset_entries", {"mapsetCode": code, "limit": 2})
+        )
+
+        self.assertFalse(result.is_error, result.content)
+        self.assertEqual(
+            [
+                entry["provenance"].get("attribution")
+                for entry in result.structured_content["entries"]
+            ],
+            [text, "Entry licence. "],
+        )
+
+    def test_mapset_entries_refuse_invalid_page_licence_or_boolean_window(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        detail = {"code": code, "version": "June2026"}
+        page = {"total": 1, "maps": [{"mapsetCode": code, "licenseText": "Entry licence."}]}
+        variants = (
+            {"licenseText": 42},
+            {"parameters": {"fromRecord": False, "pageSize": 1}},
+            {"parameters": {"fromRecord": 0, "pageSize": True}},
+        )
+        self.upstream(
+            *(
+                Reply(body=json.dumps(value).encode())
+                for fields in variants
+                for value in (detail, page | fields)
+            )
+        )
+
+        for fields in variants:
+            with self.subTest(fields=fields):
+                result = self.session(
+                    lambda client: client.call_tool(
+                        "list_mapset_entries", {"mapsetCode": code, "limit": 1}
+                    )
+                )
+                self.assertTrue(result.is_error, result.content)
+                self.assertEqual(set(result.structured_content), {"error"})
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")

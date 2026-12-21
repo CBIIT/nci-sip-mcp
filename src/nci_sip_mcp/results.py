@@ -164,6 +164,15 @@ class MapsetsResult(TypedDict):
     provenance: NotRequired[_ProvenanceFields]
 
 
+class MapsetEntriesResult(TypedDict):
+    mapsetCode: str  # noqa: V107 - consumed by the MCP output schema
+    mapsetVersion: str  # noqa: V107 - consumed by the MCP output schema
+    entries: list[dict[str, object]]
+    totalKnown: NotRequired[int]
+    nextCursor: NotRequired[str]
+    provenance: NotRequired[_ProvenanceFields]
+
+
 class GraphReference(TypedDict):
     graph: str
     date: str

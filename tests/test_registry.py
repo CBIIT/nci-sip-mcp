@@ -44,6 +44,7 @@ class RegistryTest(ServerFixture):
             "resolve_release",
             "list_terminologies",
             "list_mapsets",
+            "list_mapset_entries",
         }
         cadsr = {
             "get_data_element",
