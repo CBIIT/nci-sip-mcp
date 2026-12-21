@@ -131,12 +131,14 @@ The Coordinator assigns slots, schedules gates and merges, and routes reviews to
    after the Coordinator confirms the preceding landing is green, including its Release outcome.
    If a release was expected, wait for it and refresh the install after the tag.
 
-   **Failures.** Preserve the first unforced failure, stop the affected work, notify the Coordinator
-   and do not rerun the failed execution. A failure isolated to a draft blocks that draft. A failure
-   in a non-required job or non-standard local setup, including a known-flake recurrence there,
-   blocks only the affected work until it reproduces in required CI or a clean standard run.
-   Stop normal merges immediately, and only, when a required-check failure cannot be isolated
-   from `main` or required-check integrity. After a merge stop, resume only after recovery lands and `main` is green
+   **Failures.** Preserve the first unforced, unexplained required-check failure or known-flake
+   recurrence, stop the affected work, notify the Coordinator and do not rerun it. Ordinary
+   explained development failures do not trigger this rule. A failure confined to a non-required
+   job or non-standard local setup, including a known-flake recurrence there, blocks only the
+   affected work until it reproduces in required CI or a clean standard run. A required-check
+   failure isolated to a draft blocks that draft. Stop normal merges immediately only if a
+   required-check failure under this rule cannot be isolated from `main` or required-check
+   integrity. After a merge stop, resume only after recovery lands and `main` is green
    ([decision](https://github.com/CBIIT/nci-sip-mcp/issues/1368)).
 
    Use `gh pr merge N --squash --subject "<PR title>" --body "" --match-head-commit <sha>`.
@@ -183,18 +185,7 @@ See the [periodic review decision](https://github.com/CBIIT/nci-sip-mcp/issues/6
 
 No verification runs only after merge: provide a pull-request twin or an explicit tested exemption; publishing remains post-merge.
 
-Fixture CI compares every outcome with `acceptance/expected/fixture.json`, including expected
-failures. Intentional moves use `pdm run acceptance-expected update acceptance/fixture.json`
-from a fresh report and `pdm run acceptance-status` in the same PR. A base `passed` outcome
-that regresses or disappears also needs its exact base-bound entry in
-`acceptance/expected/regressions.yaml`. Review that diff, not merely the green CI badge.
-See [acceptance CI](../acceptance/README.md#ci-the-ratchet-on-expected-outcomes) for the live
-comparison and supported scope; fixture success is not evidence of live access.
-
-The `Local run` workflow copies documented setup commands. Change each command and its
-workflow line together; `tests/test_local_run_workflow.py` records the few CI-only exceptions.
-
-Follow the [release note rules](../CONTRIBUTING.md#release-notes) and review coverage of all
-client-impacting changes. Accepted commit types are `allowed_tags` in `pyproject.toml` and
-the matching title-workflow regex, not a second list. See the
-[release policy and recovery](../CONTRIBUTING.md#pull-requests-and-releases).
+Follow the [acceptance ratchet and Local run contracts](../CONTRIBUTING.md#the-gates),
+[release note rules](../CONTRIBUTING.md#release-notes) and
+[release policy and recovery](../CONTRIBUTING.md#pull-requests-and-releases). Accepted commit
+types come from `allowed_tags` in `pyproject.toml` and the matching title-workflow regex.
