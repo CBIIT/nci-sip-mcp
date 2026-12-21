@@ -12,6 +12,7 @@ GROUPS = (
         "Find, inspect and explore NCIt concepts.",
         (
             "terminology-catalogue",
+            "mapset-catalogue",
             "concept-detail",
             "batch-concepts",
             "lexical-search",

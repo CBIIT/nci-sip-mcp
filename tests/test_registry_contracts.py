@@ -59,6 +59,7 @@ SUCCEEDS = {
     ),
     "resolve_release": ({"terminology": "ncit"}, (), STATUS),
     "list_terminologies": ({}, (), STATUS),
+    "list_mapsets": ({}, (), STATUS),
     "get_data_element": (
         {"publicId": "123"},
         (("cadsr", "get_data_element", data_element()),),

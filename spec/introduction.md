@@ -46,23 +46,20 @@ The acceptance suite (section 5) is the measure: a tool is accepted when its tes
   publishes no registry release identifier, so a result names none. The concrete requests are in
   the [upstream requirements](../docs/upstream/README.md).
 
-### Planned: EVS mapset catalogue
+### EVS mapset catalogue
 
-`list_mapsets` is not served or required yet. Until it is implemented, `mapset_list` stays
-`not_offered` in the [`get_concept_mappings` contract](../spec/tools.yaml). That tool continues
-to return mappings on a concept, not the catalogue.
-
-When implemented, `list_mapsets()` takes no arguments. It returns a `mapsets` array containing
-the whole current catalogue as EVS supplies it, with EVS provenance. An empty EVS catalogue
-yields an empty array. There is no paging, filtering, default field value or catalogue size
-limit in this contract. The [OP-E23 recording](../acceptance/request-forms/evs.md) is evidence
-for the whole-catalogue response, not a fixed row count.
+`list_mapsets()` takes no arguments. It returns a `mapsets` array containing the whole current
+catalogue in EVS order, with EVS provenance per row. An empty EVS catalogue yields an empty
+array and result-level provenance. An upstream failure is not an empty result. There is no
+paging, filtering, default field value or catalogue size limit in this contract. The
+[OP-E23 recording](../acceptance/request-forms/evs.md) is evidence for the whole-catalogue
+response, not a fixed row count.
 
 Each row preserves EVS's `code`, `name` and mapset `version` verbatim. It includes `active`
 and `terminology` only when EVS supplies them. A mapset version is not an NCIt release.
 The catalogue is unpinned: it names no NCIt release and the call neither resolves nor changes
-the session's implicit NCIt release pin. Paged mapset entries are a separate tool and are not
-part of this contract.
+the session's implicit NCIt release pin. `get_concept_mappings` still returns a concept's
+mappings, not the catalogue. Paged mapset entries are not part of either contract.
 
 ### The local NCIt index: the one interim exception
 

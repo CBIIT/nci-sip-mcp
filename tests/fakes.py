@@ -494,6 +494,10 @@ class FakeEVS:
         self._record("get_api_version")
         return {"version": "test"}
 
+    def get_mapsets(self):
+        self._record("get_mapsets")
+        return []
+
     def get_relationship_catalogue(self, release, kind):
         self._record("get_relationship_catalogue", release.pinned_terminology, kind)
         rows = (

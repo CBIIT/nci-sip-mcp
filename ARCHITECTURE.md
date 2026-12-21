@@ -861,8 +861,9 @@ fields fail the entire call, even when a target filter would exclude the malform
 The target filter matches the platform label exactly, including case. Provenance describes
 the source concept and its release; the map's target version remains separate. Supplied licence
 text passes through, with item attribution taking precedence over the source concept's.
-Empty results retain source provenance. Subset membership endpoints and incoming cross-domain
-mapsets are separate capabilities.
+Empty results retain source provenance. `list_mapsets` reads the whole EVS catalogue via OP-E23
+without consulting or changing the session pin. Its provenance identifies the catalogue request
+and omits the release; mapset versions stay on the rows. It does not read mapset entries.
 
 ### Error-detail selection
 
