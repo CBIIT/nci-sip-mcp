@@ -282,14 +282,15 @@ class LiveSearchTest(SearchFixture):
         }
         listing = [metadata | {"version": "26.01a"}, metadata | {"terminology": "other"}, metadata]
         row = concept("C1", active=False, conceptStatus="retired-test")
-        with self.replies([listing, {"total": 1, "concepts": [row]}]) as opened:
+        page = {"total": 1, "parameters": {"conceptStatus": ["retired-test"]}}
+        with self.replies([listing, page | {"concepts": [row]}]) as opened:
             result = self.search(retired="only")
         self.assertIn("results", result, result)
         self.assertEqual(result["results"][0]["concept"]["status"], "retired-test")
         self.assertIn("conceptStatus=retired-test", opened.call_args_list[1].args[0].full_url)
 
         wrong_status = row | {"conceptStatus": "Obsolete"}
-        with self.replies([listing, {"total": 1, "concepts": [wrong_status]}]):
+        with self.replies([listing, page | {"concepts": [wrong_status]}]):
             result = self.search(retired="only")
         self.assertIn("error", result, result)
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
@@ -370,7 +371,8 @@ class LiveSearchTest(SearchFixture):
             }
         }
         row = concept("C1", active=True, conceptStatus="retired-test")
-        with self.replies([[metadata], {"total": 1, "concepts": [row]}]):
+        page = {"total": 1, "concepts": [row], "parameters": {"conceptStatus": ["retired-test"]}}
+        with self.replies([[metadata], page]):
             result = self.search(retired="only")
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
@@ -378,6 +380,9 @@ class LiveSearchTest(SearchFixture):
 class FilteredSearchTest(SearchFixture):
     def catalog(self, name="FDA_UNII_Code"):
         return [{"code": "P319", "name": name, "terminology": "ncit", "version": "26.06e"}]
+
+    def property_echo(self, name="FDA_UNII_Code", value="R16CO5Y76E", **other):
+        return {"property": [name], "value": value} | other
 
     def filtered(self, **arguments):
         params = {
@@ -388,6 +393,56 @@ class FilteredSearchTest(SearchFixture):
             "limit": 1,
         } | arguments
         return self.session(lambda client: client.call_tool("search_concepts", params))
+
+    def test_filtered_page_refuses_each_missing_unreadable_or_different_filter(self):
+        status = "Retired_Concept"
+        metadata = terminology_row() | {
+            "metadata": {"retiredStatusValue": status, "conceptStatuses": [status]}
+        }
+        members = {"total": 1, "concepts": [concept("C1", active=False, conceptStatus=status)]}
+        echoes = {
+            "property": ["P319"],
+            "value": " R16CO5Y76E ",
+            "subset": ["C157225"],
+            "conceptStatus": [status],
+        }
+        for field, unreadable, different in (
+            ("property", "P319", ["FDA_UNII_Code"]),
+            ("value", [" R16CO5Y76E "], "R16CO5Y76E"),
+            ("subset", "C157225", ["C157225", "C1"]),
+            ("conceptStatus", status, ["Obsolete_Concept"]),
+        ):
+            missing = {key: value for key, value in echoes.items() if key != field}
+            for label, parameters in (
+                ("missing", missing),
+                ("unreadable", echoes | {field: unreadable}),
+                ("different", echoes | {field: different}),
+            ):
+                with (
+                    self.subTest(field=field, problem=label),
+                    self.replies(
+                        [[metadata], self.catalog(), members | {"parameters": parameters}]
+                    ),
+                ):
+                    result = self.filtered(
+                        property="P319",
+                        propertyValue=" R16CO5Y76E ",
+                        subset="C157225",
+                        retired="only",
+                    )
+                self.assertTrue(result.is_error, result.structured_content)
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+                self.assertNotIn("results", result.structured_content)
+
+    def test_empty_filtered_page_refuses_a_missing_or_unreadable_parameter_list(self):
+        for echo in ({}, {"parameters": ["C157225"]}):
+            with self.subTest(echo=echo), self.replies([{"total": 0} | echo]):
+                result = self.filtered(
+                    query="a", property=None, propertyValue=None, subset="C157225"
+                )
+            self.assertTrue(result.is_error, result.structured_content)
+            self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+            self.assertNotIn("results", result.structured_content)
 
     def test_missing_property_partner_is_named_exactly_with_query_present(self):
         for change, missing in (
@@ -415,11 +470,12 @@ class FilteredSearchTest(SearchFixture):
     def test_property_continuation_rechecks_catalog_preserves_value_and_omits_term(self):
         value = " R16CO5Y76E "
         arguments = {"query": None, "property": "FDA_UNII_Code", "propertyValue": value, "limit": 1}
+        page = {"total": 2, "parameters": self.property_echo(value=value)}
         replies = [
             self.catalog(),
-            {"total": 2, "concepts": [concept("C1", active=True)]},
+            page | {"concepts": [concept("C1", active=True)]},
             self.catalog(),
-            {"total": 2, "concepts": [concept("C2", active=True)]},
+            page | {"concepts": [concept("C2", active=True)]},
         ]
         budget = Budget(requests=4)
         with self.replies(replies) as opened, budgeted(budget):
@@ -454,9 +510,10 @@ class FilteredSearchTest(SearchFixture):
         """Given a UNII without a name, MCP returns the pinned match, not a missing-query error."""
         row = concept("C287", "Aspirin", active=True)
         for property_name in ("FDA_UNII_Code", "P319"):
+            page = {"total": 1, "concepts": [row], "parameters": self.property_echo(property_name)}
             with (
                 self.subTest(property=property_name),
-                self.replies([self.catalog(), {"total": 1, "concepts": [row]}]) as opened,
+                self.replies([self.catalog(), page]) as opened,
             ):
                 result = self.filtered(property=property_name)
                 self.assertFalse(result.is_error, result.structured_content)
@@ -493,7 +550,8 @@ class FilteredSearchTest(SearchFixture):
                 self.assertEqual(opened.call_count, 1)
 
     def test_known_property_with_no_value_match_is_empty_success_with_the_actual_search_uri(self):
-        with self.replies([self.catalog(), {"total": 0}]) as opened:
+        page = {"total": 0, "parameters": self.property_echo(value="no-match")}
+        with self.replies([self.catalog(), page]) as opened:
             result = self.filtered(propertyValue="no-match")
         self.assertFalse(result.is_error, result.structured_content)
         data = result.structured_content
@@ -502,7 +560,8 @@ class FilteredSearchTest(SearchFixture):
         self.assertEqual(data["provenance"]["sourceUri"], opened.call_args_list[1].args[0].full_url)
 
     def test_property_catalog_is_not_cached_across_calls_and_spends_the_request_budget(self):
-        with self.replies([self.catalog(), {"total": 0}, self.catalog(), {"total": 0}]) as opened:
+        page = {"total": 0, "parameters": self.property_echo()}
+        with self.replies([self.catalog(), page, self.catalog(), page]) as opened:
             for _ in range(2):
                 result = self.filtered()
                 self.assertFalse(result.is_error, result.structured_content)
@@ -550,12 +609,13 @@ class FilteredSearchTest(SearchFixture):
 
     def test_subset_filters_and_cursor_arguments_keep_exact_values_and_page_provenance(self):
         for subset in ("C157225", "*"):
+            page = {"total": 2, "parameters": {"subset": [subset]}}
             with (
                 self.subTest(subset=subset),
                 self.replies(
                     [
-                        {"total": 2, "concepts": [concept("C1", active=True)]},
-                        {"total": 2, "concepts": [concept("C2", active=True)]},
+                        page | {"concepts": [concept("C1", active=True)]},
+                        page | {"concepts": [concept("C2", active=True)]},
                     ]
                 ) as opened,
             ):
@@ -637,16 +697,16 @@ class FilteredSearchTest(SearchFixture):
             self.assertEqual(opened.call_count, 0)
 
     def test_each_filter_scalar_limit_is_published_and_enforced_without_shortening(self):
-        for field, value in (
-            ("property", "x" * 1000),
-            ("propertyValue", "x" * 1000),
-            ("subset", "C" + "1" * 999),
+        text = "x" * 1000
+        subset = "C" + "1" * 999
+        for field, value, catalog, echo in (
+            ("property", text, self.catalog(text), self.property_echo(name=text)),
+            ("propertyValue", text, self.catalog(), self.property_echo(value=text)),
+            ("subset", subset, self.catalog(), self.property_echo(subset=[subset])),
         ):
             with (
                 self.subTest(field=field),
-                self.replies(
-                    [self.catalog(value if field == "property" else "FDA_UNII_Code"), {"total": 0}]
-                ) as opened,
+                self.replies([catalog, {"total": 0, "parameters": echo}]) as opened,
             ):
                 result = self.filtered(**{field: value})
             self.assertFalse(result.is_error, result.structured_content)
@@ -662,7 +722,8 @@ class FilteredSearchTest(SearchFixture):
 
     def test_filter_text_is_encoded_once_and_combined_target_is_bounded_before_catalog(self):
         value = "é & other=value / +?"
-        with self.replies([self.catalog(), {"total": 0}]) as opened:
+        page = {"total": 0, "parameters": self.property_echo(value=value)}
+        with self.replies([self.catalog(), page]) as opened:
             result = self.filtered(propertyValue=value, query="asp", mode="typeahead")
         self.assertFalse(result.is_error, result.structured_content)
         params = parse_qs(urlsplit(opened.call_args_list[1].args[0].full_url).query)
@@ -686,8 +747,9 @@ class FilteredSearchTest(SearchFixture):
         disabled = logging.root.manager.disable
         self.addCleanup(logging.disable, disabled)
         logging.disable(logging.NOTSET)
+        page = {"total": 0, "parameters": self.property_echo(subset=["C157225"])}
         with (
-            self.replies([self.catalog(), {"total": 0}]),
+            self.replies([self.catalog(), page]),
             self.assertLogs("nci_sip_mcp", level="DEBUG") as logs,
         ):
             result = self.search(
@@ -704,7 +766,8 @@ class FilteredSearchTest(SearchFixture):
     def test_property_filters_are_passed_through_for_another_terminology(self):
         catalog = [{"code": "PX", "name": "Other", "terminology": "go", "version": "1.0"}]
         row = concept("GO1", "Other concept", active=True, terminology="go", version="1.0")
-        with self.replies([catalog, {"total": 1, "concepts": [row]}]) as opened:
+        page = {"total": 1, "concepts": [row], "parameters": self.property_echo("PX", "v")}
+        with self.replies([catalog, page]) as opened:
             result = self.filtered(
                 terminology="go", release="1.0", property="PX", propertyValue="v"
             )
@@ -718,7 +781,12 @@ class FilteredSearchTest(SearchFixture):
         )
 
     def test_property_cursor_rejects_changes_to_each_selector_before_catalog_read(self):
-        with self.replies([self.catalog(), {"total": 2, "concepts": [concept("C1", active=True)]}]):
+        page = {
+            "total": 2,
+            "concepts": [concept("C1", active=True)],
+            "parameters": self.property_echo(),
+        }
+        with self.replies([self.catalog(), page]):
             first = self.filtered()
         self.assertFalse(first.is_error, first.structured_content)
         cursor = first.structured_content["nextCursor"]
@@ -752,7 +820,10 @@ class FilteredSearchTest(SearchFixture):
                 self.assertEqual(result["error"]["details"]["parameter"], parameter)
                 self.assertEqual(opened.call_count, 0)
         for arguments in ({"query": "kinase"}, {"subset": "*"}, {"subset": "C157225"}):
-            with self.subTest(arguments=arguments), self.replies([page]) as opened:
+            valid_page = page
+            if "subset" in arguments:
+                valid_page = page | {"parameters": {"subset": [arguments["subset"]]}}
+            with self.subTest(arguments=arguments), self.replies([valid_page]) as opened:
                 valid = self.search(**arguments)
                 self.assertNotIn("error", valid, valid)
                 self.assertEqual(valid["results"][0]["concept"]["code"], "C1")

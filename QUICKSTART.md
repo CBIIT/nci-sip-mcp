@@ -658,6 +658,12 @@ success. `get_concept` with `include: ["properties"]` shows valid names. Propert
 is not trimmed or case-folded. Both catalogue and search requests count in the existing
 deadline, request budget and completion audit; filter arguments are hashed in diagnostics.
 
+On every filtered EVS page, even an empty page or continuation, a missing, unreadable or
+different filter in EVS's reported `parameters` returns `upstream_unavailable`. The property
+code or name, subset and concept status must each be echoed as a list containing only the
+exact string sent. The property value must be echoed as the exact string. This checks what
+EVS reports, not whether it applied the filter. Unfiltered and local-index searches are unchanged.
+
 Filters work in lexical/typeahead only. For semantic/hybrid, remove filters and keep the ranked
 results whose membership `get_concept_subsets` or `expand_value_set` confirms, or resend in
 lexical/typeahead mode to filter by words. Subset without text or a complete property pair is

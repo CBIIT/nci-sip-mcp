@@ -1606,6 +1606,10 @@ The NCIt graph reports a different version and date while EVS returns 503; graph
 
 The lexical search for "ewing sarcoma" with Disease or Disorder (C2991) put first, an invented order. Crafted, 1 fixture, for ground_value-3: a search whose first result is not the concept named like the text.
 
+### `search/changed-filter`
+
+The recorded subset continuation page with only its reported subset replaced by a different code; the request and first page remain unchanged. Crafted, 1 fixture, for search_concepts-12.
+
 ### `license/attributed`
 
 The invented licensed content of license/restricted, each concept carrying the terminology's licence text as EVS is asked to send it (#42). Crafted, 11 fixtures, for A7.3, X-19: the licence text given with the content, in `licenseText` on each concept, as asked of EVS (#42).
