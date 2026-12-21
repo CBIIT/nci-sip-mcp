@@ -13,6 +13,8 @@ from nci_sip_mcp.registry import invoke
 from ncit_index.errors import IndexCompatibilityError
 from test_server import NEOPLASM, ServerFixture
 
+NCIT_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
+
 
 class ReadPortTest(ServerFixture):
     def test_local_read_adapter_preserves_validation_and_normalization(self):
@@ -163,6 +165,50 @@ class ReadPortTest(ServerFixture):
                 self.assertIn("error", result)
                 self.assertEqual(result["error"]["code"], "internal_error")
 
+    def test_mcp_indexed_modes_refuse_conflicting_raw_identity(self):
+        record = stored_concept(NEOPLASM, None)
+        for field, value in (("terminology", "other"), ("version", "26.07b")):
+            build = self.local_index.build(
+                [replace(record, raw=record.raw | {field: value})],
+                None,
+                self.context.embedding_provider,
+            )
+            self.local_index.activate(build.build_id)
+            for mode in ("semantic", "hybrid"):
+                with self.subTest(field=field, mode=mode):
+                    failed, result = self.call(
+                        "search_concepts",
+                        terminology="ncit",
+                        release="26.06e",
+                        mode=mode,
+                        query="neoplasm",
+                    )
+                    self.assertTrue(failed, result)
+                    self.assertEqual(result["error"]["code"], "internal_error")
+                    self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
+
+    def test_indexed_search_allows_an_omitted_raw_version(self):
+        record = stored_concept(NEOPLASM, None)
+        raw = {key: value for key, value in record.raw.items() if key != "version"}
+        self.local_index.upsert_concepts(
+            [replace(record, raw=raw)],
+            None,
+            self.context.embedding_provider,
+        )
+
+        result = invoke(
+            self.context,
+            "search_concepts",
+            terminology="ncit",
+            mode="semantic",
+            query="neoplasm",
+        )
+
+        item = result["results"][0]["concept"]
+        self.assertEqual(
+            (item["code"], item["provenance"]["release"]["identifier"]), ("C3262", "26.06e")
+        )
+
 
 class ForeignSourceReadTest(ServerFixture):
     def setUp(self):
@@ -179,6 +225,7 @@ class ForeignSourceReadTest(ServerFixture):
         )
         self.assertTrue(failed, result)
         self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
 
     def test_foreign_source_is_refused_for_manifest_lookup_and_empty_search(self):
         self.evs.errors["get_concept"] = UpstreamUnavailableError("offline")

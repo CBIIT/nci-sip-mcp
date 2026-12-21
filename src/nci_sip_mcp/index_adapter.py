@@ -44,9 +44,13 @@ def manifest_record(manifest: StoredManifest) -> IndexManifest:
     )
 
 
+class NcitIndexIdentityError(IndexCompatibilityError):
+    """The snapshot or its payload cannot be served as the selected NCIt release."""
+
+
 def _ncit_manifest(manifest: StoredManifest) -> IndexManifest:
     if manifest.terminology != "ncit":
-        raise IndexCompatibilityError("The active index does not contain NCIt")
+        raise NcitIndexIdentityError("The active index does not contain NCIt")
     return manifest_record(manifest)
 
 
@@ -55,7 +59,17 @@ def _ncit_concept(concept: StoredConcept, manifest: IndexManifest | None) -> Nci
         manifest.terminology,
         manifest.release_version,
     ):
-        raise IndexCompatibilityError("The stored concept does not match the NCIt index identity")
+        raise NcitIndexIdentityError("The stored concept does not match the NCIt index identity")
+    if any(
+        key in concept.raw and concept.raw[key] != value
+        for key, value in (
+            ("terminology", manifest.terminology),
+            ("version", manifest.release_version),
+        )
+    ):
+        raise NcitIndexIdentityError(
+            "The stored EVS payload does not match the NCIt index identity"
+        )
     return NcitConcept(**concept.to_stored())
 
 

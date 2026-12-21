@@ -41,6 +41,7 @@ from .http_client import (
     UpstreamTimeoutError,
     UpstreamTooLargeError,
 )
+from .index_adapter import NcitIndexIdentityError
 from .release import RegistryMetadataError
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,10 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     IndexStateError: (
         "internal_error",
         "Inspect `index-builds` and retry against an available completed build.",
+    ),
+    NcitIndexIdentityError: (
+        "internal_error",
+        "Select a compatible NCIt snapshot or supply the correct NCIt data directory.",
     ),
     IndexModelRevisionError: (
         "internal_error",

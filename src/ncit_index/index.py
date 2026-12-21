@@ -575,6 +575,7 @@ class LocalIndex:
                 if not row:
                     raise IndexStateError("Unknown build; list available builds with index-builds")
                 old = self._manifest(row)
+                _require_stored_identity(conn, old)
                 for item in conn.execute(
                     "SELECT payload FROM concepts WHERE build_id = ? ORDER BY code", (build_id,)
                 ):
