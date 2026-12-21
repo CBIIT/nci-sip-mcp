@@ -150,6 +150,18 @@ def _validate_search_page(rows: list[dict[str, Any]], total: int, offset: int, l
         seen.add(code)
 
 
+def _validate_search_filters(parameters: object, sent: dict[str, object]) -> None:
+    expected = {
+        key: value if key == "value" else [value]
+        for key, value in sent.items()
+        if key in ("property", "value", "subset", "conceptStatus")
+    }
+    if expected:
+        reported = _object(parameters, "search parameters")
+        if any(reported.get(key) != value for key, value in expected.items()):
+            raise EVSResponseError("EVS search did not report the requested filters")
+
+
 def _empty_terminologies(data: Any) -> str | None:
     return "EVS listed no terminologies" if data == [] else None
 
@@ -455,7 +467,7 @@ class EVSClient:
         property_value: str | None = None,
         subset: str | None = None,
     ) -> tuple[int, list[dict[str, Any]]]:
-        """Preserve the pinned platform page and validate its declared total."""
+        """Preserve the pinned page after checking its total and reported filters."""
         path, params = search_request(
             release.pinned_terminology,
             query,
@@ -480,6 +492,7 @@ class EVSClient:
         rows = _object_list(data.get("concepts", []), "search concepts")
         _validate_search_page(rows, total, offset, limit)
         verify_content(rows, release, redact=self.http._redact)
+        _validate_search_filters(data.get("parameters"), params)
         return total, rows
 
     def get_properties(self, release: ReleaseContext) -> list[tuple[str, str]]:

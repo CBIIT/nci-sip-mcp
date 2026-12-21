@@ -141,6 +141,9 @@ scenarios:
   search/first-not-named: >-
     The lexical search for "ewing sarcoma" with Disease or Disorder (C2991) put first, an
     invented order
+  search/changed-filter: >-
+    The recorded subset continuation page with only its reported subset replaced by a
+    different code; the request and first page remain unchanged
   license/attributed: >-
     The invented licensed content of license/restricted, each concept carrying the
     terminology's licence text as EVS is asked to send it (#42)
@@ -2076,4 +2079,4 @@ record:
 # The fixtures craft.py makes are built in memory when the set loads; this is the digest
 # of what it makes now. `pdm run acceptance-craft` writes it, `--out DIR` writes the
 # fixtures to read (fixtures/README.md).
-crafted: sha256:dc4933fa8641f3d5f80ba1dad9013143e1d7909cdafc14b2dd903575b3299b4a
+crafted: sha256:f753b82c9e6ee443908a83d3377f0437613513cb6d9b8045c6a11c1b6b951685

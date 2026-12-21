@@ -1,5 +1,6 @@
 """Generated guarantees for caller text and the encoded request carrying it."""
 
+import json
 import string
 import unittest
 from collections.abc import Callable
@@ -93,7 +94,7 @@ class EncodedTargetPropertyTest(unittest.TestCase):
         expected_path: str,
         expected_query: Callable[[str], dict[str, list[str]]],
         text_limit: int,
-        body: bytes,
+        body_for: Callable[[str], bytes],
     ) -> None:
         prefix = "+&" + prefix  # These characters must stay in the value, not query syntax.
         start = len(url_for(prefix).removeprefix(FIXTURE_ORIGIN).encode("ascii"))
@@ -106,7 +107,9 @@ class EncodedTargetPropertyTest(unittest.TestCase):
             actual_size = len(target.encode("ascii"))
             self.assertEqual(actual_size, size)
             self.assertLessEqual(len(text), text_limit)
-            with patch("nci_sip_mcp.http_client._open", return_value=FakeResponse(body)) as opened:
+            with patch(
+                "nci_sip_mcp.http_client._open", return_value=FakeResponse(body_for(text))
+            ) as opened:
                 if size > TARGET_CEILING:
                     with self.assertRaises(InputValidationError) as raised:
                         send(text)
@@ -168,6 +171,15 @@ class EncodedTargetPropertyTest(unittest.TestCase):
                 query["term"] = [text]
             return query
 
+        def search_body(text: str) -> bytes:
+            parameters = {
+                "property": [property_code],
+                "value": text if queryless else other_value,
+                "subset": [subset],
+                "conceptStatus": ["Retired_Concept"],
+            }
+            return json.dumps({"total": 0, "parameters": parameters}).encode()
+
         self._assert_encoded_boundary(
             lambda text: client.uri(
                 *search_request(selected.pinned_terminology, **arguments(text))
@@ -178,7 +190,7 @@ class EncodedTargetPropertyTest(unittest.TestCase):
             expected_path=f"/{gateway}/api/v1/concept/ncit_fixture-{version}/search",
             expected_query=expected_query,
             text_limit=MAX_SEARCH_FILTER_TEXT if queryless else MAX_QUERY_TEXT,
-            body=b'{"total":0}',
+            body_for=search_body,
         )
 
     @settings(max_examples=64)
@@ -200,7 +212,7 @@ class EncodedTargetPropertyTest(unittest.TestCase):
                 "headerOnly": ["true"],
             },
             text_limit=MAX_QUESTION_TEXT,
-            body=b'{"DataElements":[]}',
+            body_for=lambda _text: b'{"DataElements":[]}',
         )
 
 

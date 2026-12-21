@@ -883,6 +883,7 @@
   "tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[ONLY-semantic]": "passed",
   "tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[exclude-hybrid]": "passed",
   "tests/test_evs.py::test_a_retired_value_outside_the_two_is_invalid_in_index_modes[exclude-semantic]": "passed",
+  "tests/test_evs.py::test_a_search_continuation_refuses_a_different_reported_subset": "passed",
   "tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[default]": "passed",
   "tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[false]": "passed",
   "tests/test_evs.py::test_active_only_leaves_out_the_members_marked_inactive[true]": "passed",

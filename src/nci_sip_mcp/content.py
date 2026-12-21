@@ -561,17 +561,17 @@ def search_concepts(
     property and propertyValue must be given together; query may be omitted only with that pair.
     Each property-filtered call reads EVS's property catalogue for the pinned release and compares
     the property exactly by code or name, case-sensitively. An unlisted property is invalid_request
-    with guidance to get_concept include properties; a known property with no value match is empty
-    success. The catalogue is not cached across calls and its request shares accounting/budgets.
-    Property alone is not offered. subset is one NCIt code or * (belongs to at least one subset);
-    other terminologies, partial wildcards and lists are invalid_request. Subset alone needs query
-    or the property pair; expand_value_set lists its members.
+    with guidance to get_concept include properties. The uncached catalogue shares call budgets.
+    A missing, unreadable or different property/value, subset or status echo returns
+    upstream_unavailable even on empty EVS pages; a matching echo does not prove filtering.
+    subset is one NCIt code or * (any subset); other terminologies, partial wildcards and lists
+    are invalid_request. Subset needs query or the property pair; expand_value_set lists members.
 
     semantic and hybrid rank by meaning from the local NCIt index, NCIt only; leaving retired
     concepts out and the upstream search types are not offered. A well-formed filter with those
     indexed modes is invalid_request before release/index work: resend with lexical/typeahead to
     filter by words, or search without filters and keep results whose membership get_concept_subsets
-    or expand_value_set confirms. Filter inputs are never silently ignored.
+    or expand_value_set confirms.
 
     Returns results with the concept's code, name, active flag, and the status and leaf flag EVS
     gives where it gives them, but no sections, so read a concept by code for its definitions.
