@@ -1,10 +1,11 @@
 """The one HTTP client for the upstream platforms (docs/implementation-plan.md section 3.4).
 
 JSON API requests carry `Accept: application/json`; explicit export text requests ask for HTML.
-Both carry the correlation identifier of the call in progress (M7.1). A 5xx, a 429 and connection
-failures other than TLS certificate verification failures are retried with jittered backoff; a
-429 waits the time the platform names, and no other 4xx is retried. Every entered attempt is
-counted in the completion audit and reported through structured diagnostics. A response is
+Both carry the correlation identifier of the call in progress (M7.1). A GET or identified Shared
+SI SELECT may retry once on 5xx, 429 or transport failure, except TLS certificate verification
+failure. The retry uses jittered backoff and honours Retry-After within the wait cap and deadline.
+Other POSTs are not retried. Every entered attempt is counted in the completion audit and
+reported through structured diagnostics. A response is
 classified before it is returned: a failure masked as a success is an `upstream_unavailable` error
 (`upstream.parse_upstream_json`).
 A credential is sent only to the platform the client was made for, and appears in no log record,
@@ -893,14 +894,16 @@ class HttpClient:
         replay_safe: bool = False,
     ) -> Any:
         # A controlled policy may retain admission while the caller mutates its Request.
-        # Attempt diagnostics describe the original request, as the transport snapshot does.
+        # Retry eligibility and diagnostics describe the request before policy code can mutate it.
         observed_request = copy(request) if self.request_policy is not None else request
+        max_attempts = (
+            self.max_attempts if replay_safe or observed_request.get_method() == "GET" else 1
+        )
         admission = (
             self.request_policy.request(request)
             if self.request_policy is not None
             else nullcontext()
         )
-        max_attempts = self.max_attempts if replay_safe or request.get_method() == "GET" else 1
         with admission as controlled:
             return self._retry(
                 observed_request, path, reject, json_response, interpret, controlled, max_attempts

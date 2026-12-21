@@ -46,7 +46,7 @@ from nci_sip_mcp.bounds import (
     current_deadline,
     deadline_scope,
 )
-from nci_sip_mcp.cadsr import CaDSRClient
+from nci_sip_mcp.cadsr import CDE_MATCH, VM_MATCH, CaDSRClient
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import PlatformError, correlated
@@ -964,7 +964,47 @@ class SnapshotPolicy(BufferedPolicy):
             yield self
 
 
+class EagerSnapshotPolicy(BufferedPolicy):
+    def __init__(self, url, later_method):
+        super().__init__(url)
+        self.later_method = later_method
+
+    def request(self, request):
+        admitted = copy(request)
+        request.method = self.later_method
+        return super().request(admitted)
+
+
 class HttpRequestContractsTest(ServerTestCase):
+    def test_a_snapshotted_match_post_does_not_inherit_get_retry_eligibility(self):
+        for path, operation, payload, success in (
+            (CDE_MATCH, "match_data_element", {"entity": "X"}, b'{"matchResults": {}}'),
+            (VM_MATCH, "match_value_meanings", [{"name": "X"}], b'{"matchResults": []}'),
+        ):
+            with self.subTest(path=path):
+                server = self.serve(Reply(503), Reply(body=success))
+                with using_request_policy(EagerSnapshotPolicy(server.url + path, "GET")):
+                    client = CaDSRClient(
+                        Settings(cadsr_base_url=server.url), user_agent=product_user_agent()
+                    )
+                client.match_http.sleep = lambda _delay: None
+                with self.assertRaises(UpstreamUnavailableError) as raised:
+                    getattr(client, operation)(payload, {})
+                self.assertEqual(
+                    raised.exception.details, {"surface": "cadsr", "attempts": 1, "status": 503}
+                )
+                self.assertEqual([url for url, _ in server.seen], [path])
+                self.assertEqual([json.loads(body) for body in server.bodies], [payload])
+
+    def test_a_snapshotted_get_does_not_lose_its_retry_when_the_original_changes(self):
+        server = self.serve(Reply(503))
+        policy = EagerSnapshotPolicy(server.url + "/x", "POST")
+        client = self.client(server, request_policy=policy)
+
+        self.assertEqual(client.get_json("/x"), {"ok": True})
+        self.assertEqual([url for url, _ in server.seen], ["/x", "/x"])
+        self.assertEqual(server.bodies, [])
+
     def test_repeated_query_values_are_separately_encoded_without_losing_zero(self):
         # Given repeated values, zero and an omitted option, when JSON is requested,
         # then the receiver sees each encoded value separately and no absent option.

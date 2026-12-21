@@ -412,7 +412,9 @@ class PackageTests(unittest.TestCase):
                 op, args, kwargs = entry["operation"], entry["args"], entry["kwargs"]
                 captured = self.captured_shared_si_post(op, args, kwargs)
                 self.assertEqual(captured.args, (expected["path"], {"query": query}))
-                self.assertEqual(captured.kwargs, {"accept": expected["headers"]["Accept"]})
+                self.assertEqual(
+                    captured.kwargs, {"accept": expected["headers"]["Accept"], "replay_safe": True}
+                )
                 self.assert_shared_si_query_limit(entry, query)
 
     def assert_shared_si_query_limit(self, entry, query):

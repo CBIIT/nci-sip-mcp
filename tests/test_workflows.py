@@ -543,14 +543,29 @@ class HarmonizationTest(ServerTestCase):
         self.assertEqual(records[0]["correlationId"], "chain")
 
     def test_matching_respects_the_callers_existing_request_budget(self):
-        server = self.serve(reply(cde_response("First")), reply(cde_response("Second")))
-        with budgeted(Budget(requests=1)):
-            result = self.call(server, columns=[{"name": "First"}, {"name": "Second"}])
-        self.assertEqual(result["error"]["code"], "bound_exceeded")
-        self.assertEqual(
-            result["error"]["details"], {"bound": "requests", "limit": 1, "reached": 1}
-        )
-        self.assertEqual([json.loads(body) for body in server.bodies], [{"entity": "First"}])
+        for next_operation, columns, second_reply in (
+            (
+                "CDE Match",
+                [{"name": "First"}, {"name": "Second"}],
+                reply(cde_response("Second")),
+            ),
+            (
+                "vmMatch",
+                [{"name": "First", "sampleValues": ["Male"]}],
+                reply(vm_response("Male", [vm_row()])),
+            ),
+        ):
+            with self.subTest(next_operation=next_operation):
+                server = self.serve(reply(cde_response("First", [cde_row()])), second_reply)
+                with budgeted(Budget(requests=1)):
+                    result = self.call(server, columns=columns)
+                self.assertEqual(
+                    [json.loads(body) for body in server.bodies], [{"entity": "First"}]
+                )
+                self.assertEqual(result["error"]["code"], "bound_exceeded")
+                self.assertEqual(
+                    result["error"]["details"], {"bound": "requests", "limit": 1, "reached": 1}
+                )
 
     def test_missing_matches_is_not_an_unmatched_column(self):
         server = self.serve(reply({"matchResults": {"entity": "Q"}}))
