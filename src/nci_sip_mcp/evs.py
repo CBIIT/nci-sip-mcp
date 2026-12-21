@@ -12,7 +12,7 @@ from .http_client import (
     HttpClient,
     UpstreamRejectedError,
 )
-from .models import NcitConcept, utc_now_iso
+from .models import NcitConcept, attribution_of, utc_now_iso
 from .request_policy import (
     LICENSE_KEY_HEADER as LICENSE_KEY_HEADER,  # noqa: PLC0414 - public export.
 )
@@ -165,7 +165,7 @@ def _verify_mapset_page(
 
 def _mapset_total(page: dict[str, object], window: dict[str, int]) -> int | None:
     echo = page.get("parameters", window)
-    if not isinstance(echo, dict) or any(echo.get(key) != value for key, value in window.items()):
+    if not _matches_mapset_window(echo, window):
         raise EVSResponseError("EVS mapset page describes a different window")
     if "total" not in page:
         return None
@@ -173,6 +173,12 @@ def _mapset_total(page: dict[str, object], window: dict[str, int]) -> int | None
     if type(total) is not int or total < 0:
         raise EVSResponseError("EVS mapset page has a malformed total")
     return total
+
+
+def _matches_mapset_window(echo: object, window: dict[str, int]) -> bool:
+    return isinstance(echo, dict) and all(
+        type(echo.get(key)) is int and echo[key] == value for key, value in window.items()
+    )
 
 
 def _validate_search_filters(parameters: object, sent: dict[str, object]) -> None:
@@ -368,7 +374,7 @@ class EVSClient:
 
     def get_mapset_entries(
         self, path: str, code: str, offset: int, limit: int
-    ) -> tuple[list[dict[str, object]], int | None]:
+    ) -> tuple[list[dict[str, object]], int | None, str | None]:
         """Read an atomic, unfiltered mapset page, preserving EVS's reported total."""
         window = {"fromRecord": offset, "pageSize": limit}
         page = _object(self.http.get_json(path, window), "mapset page")
@@ -377,7 +383,7 @@ class EVSClient:
         _verify_mapset_page(rows, code, offset, limit, total)
         if "maps" not in page and total is None:
             raise EVSResponseError("EVS omitted mapset entries without an exhaustion total")
-        return rows, total
+        return rows, total, attribution_of(page, "evs")
 
     def get_gdc_maps(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
         """Read the exact pinned concept's map array; the seam selects GDC target rows."""

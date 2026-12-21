@@ -64,7 +64,7 @@ SUCCEEDS = {
         {"mapsetCode": "map"},
         (
             ("evs", "get_mapset_detail", {"code": "map", "version": "June2026"}),
-            ("evs", "get_mapset_entries", ([], 0)),
+            ("evs", "get_mapset_entries", ([], 0, None)),
         ),
         STATUS,
     ),

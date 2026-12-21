@@ -201,14 +201,13 @@ def list_mapset_entries(
         raise PlatformError(
             "cursor_expired", "The mapset version changed. Restart without a cursor."
         )
-    rows, total = context.evs.get_mapset_entries(page_path, mapsetCode, position.offset, size)
+    page = context.evs.get_mapset_entries(page_path, mapsetCode, position.offset, size)
     return _entry_page(
         context,
         page_path,
         detail_path,
         detail,
-        rows,
-        total,
+        page,
         version,
         position,
         size,
@@ -233,14 +232,14 @@ def _entry_page(
     page_path: str,
     detail_path: str,
     detail: dict[str, object],
-    rows: list[dict[str, object]],
-    total: int | None,
+    page: tuple[list[dict[str, object]], int | None, str | None],
     version: str,
     position: cursors.Position,
     size: int,
     args: dict[str, object],
     fingerprint: str,
 ) -> dict[str, object]:
+    rows, total, attribution = page
     page_uri = context.evs.uri(page_path, {"fromRecord": position.offset, "pageSize": size})
     identity = {"sourceUri": context.evs.uri(detail_path), "record": detail}
     result: dict[str, object] = {
@@ -254,7 +253,7 @@ def _entry_page(
                     "evs_rest",
                     uri=page_uri,
                     upstream={"mapset": identity, "entry": row},
-                    attribution=attribution_of(row, "evs"),
+                    attribution=attribution_of(row, "evs") or attribution,
                 )
             }
             for row in rows
@@ -262,7 +261,7 @@ def _entry_page(
     }
     if not rows:
         result["provenance"] = live_provenance(
-            None, "evs_rest", uri=page_uri, upstream={"mapset": identity}
+            None, "evs_rest", uri=page_uri, upstream={"mapset": identity}, attribution=attribution
         )
     following = position.offset + len(rows)
     if total is not None:

@@ -75,7 +75,9 @@ when EVS supplies no total, a full page permits a continuation and a short page 
 A terminal page with omitted `maps` and a reported total at or before the continuation offset
 is an empty success with provenance. Missing rows when EVS reports entries at the requested
 offset, a malformed page, or a failed read is an error. Reject an argument change on a
-continuation before contacting EVS. Ordinary pages are not truncated. If a shared bound
+continuation before contacting EVS. Reported window fields must be integers matching the
+request. EVS page licence text applies to entries without their own licence text; preserve it
+verbatim and reject malformed licence text. Ordinary pages are not truncated. If a shared bound
 prevents verifying the page, report the existing bound or deadline error, not a partial page.
 The call does not select, use or change the session's NCIt release pin.
 

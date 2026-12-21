@@ -265,3 +265,58 @@ class MapsetTest(ServerTestCase):
             [path.partition("?")[2] for path, _ in upstream.seen if "/maps?" in path],
             ["fromRecord=0&pageSize=200", "fromRecord=0&pageSize=1000"],
         )
+
+    def test_mapset_entries_preserve_page_licence_when_entry_has_none(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        text = "Page licence, as published. "
+        detail = {"code": code, "version": "June2026"}
+        page = {
+            "total": 2,
+            "licenseText": text,
+            "maps": [
+                {"mapsetCode": code, "sourceCode": "C118886"},
+                {"mapsetCode": code, "sourceCode": "C83510", "licenseText": "Entry licence. "},
+            ],
+        }
+        self.upstream(*(Reply(body=json.dumps(value).encode()) for value in (detail, page)))
+
+        result = self.session(
+            lambda client: client.call_tool("list_mapset_entries", {"mapsetCode": code, "limit": 2})
+        )
+
+        self.assertFalse(result.is_error, result.content)
+        self.assertEqual(
+            [
+                entry["provenance"].get("attribution")
+                for entry in result.structured_content["entries"]
+            ],
+            [text, "Entry licence. "],
+        )
+
+    def test_mapset_entries_refuse_invalid_page_licence_or_boolean_window(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        detail = {"code": code, "version": "June2026"}
+        page = {"total": 1, "maps": [{"mapsetCode": code, "licenseText": "Entry licence."}]}
+        variants = (
+            {"licenseText": 42},
+            {"parameters": {"fromRecord": False, "pageSize": 1}},
+            {"parameters": {"fromRecord": 0, "pageSize": True}},
+        )
+        self.upstream(
+            *(
+                Reply(body=json.dumps(value).encode())
+                for fields in variants
+                for value in (detail, page | fields)
+            )
+        )
+
+        for fields in variants:
+            with self.subTest(fields=fields):
+                result = self.session(
+                    lambda client: client.call_tool(
+                        "list_mapset_entries", {"mapsetCode": code, "limit": 1}
+                    )
+                )
+                self.assertTrue(result.is_error, result.content)
+                self.assertEqual(set(result.structured_content), {"error"})
+                self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
