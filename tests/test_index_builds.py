@@ -4,6 +4,9 @@ import sqlite3
 from unittest.mock import patch
 
 import numpy as np
+from index_cases import RAW_CONCEPTS, PackageIndexCase
+from index_cases import index_payload as concept
+from index_cases import stored_rows as normalized
 
 from ncit_index import index as index_module
 from ncit_index import scoring
@@ -17,9 +20,6 @@ from ncit_index.errors import (
 )
 from ncit_index.index import LocalIndex
 from ncit_index.storage import clean_stale_builds, fts_table, name_key
-from test_index_cases import RAW_CONCEPTS, PackageIndexCase
-from test_index_cases import index_payload as concept
-from test_index_cases import stored_rows as normalized
 
 
 class BuildLifecycleTest(PackageIndexCase):

@@ -9,8 +9,7 @@ from sentence_transformers import SentenceTransformer
 from sentence_transformers.sentence_transformer.modules import BoW
 
 from nci_sip_mcp.config import configure_logging
-from nci_sip_mcp.evs import normalize_concept
-from nci_sip_mcp.indexing import open_index
+from nci_sip_mcp.indexing import open_index, stored_concept
 from ncit_index.embeddings import SentenceTransformersProvider
 
 root = Path("/assets")
@@ -33,9 +32,7 @@ with patch("socket.socket.connect", side_effect=AssertionError("Model attempted 
     else:
         raise RuntimeError("Missing model unexpectedly loaded")
 index = open_index(root / "data")
-concept = normalize_concept(
-    json.loads(Path("/concept.json").read_text())["response"]["body"], None, "active_cache"
-)
+concept = stored_concept(json.loads(Path("/concept.json").read_text())["response"]["body"], None)
 index.upsert_concepts([concept], None, provider)
 manifest = index.upsert_concepts([concept], None, provider)
 results = index.search("neoplasm", provider, limit=1, mode="vector")

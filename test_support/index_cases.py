@@ -1,4 +1,4 @@
-"""Package-owned index fixtures; no MCP transport, adapters or evaluation hooks."""
+"""Shared package-owned index fixtures, independent of the MCP test modules."""
 
 import unittest
 from pathlib import Path

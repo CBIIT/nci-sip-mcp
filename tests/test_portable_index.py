@@ -5,8 +5,9 @@ import subprocess
 import sys
 import unittest
 
+from index_cases import PackageIndexCase, index_payload, stored_rows
+
 from ncit_index.index import LocalIndex
-from test_index_cases import PackageIndexCase, index_payload, stored_rows
 
 
 class PortablePackageTest(unittest.TestCase):

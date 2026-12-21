@@ -1,6 +1,7 @@
 import io
 import json
 import logging
+import runpy
 import sys
 import tempfile
 import types
@@ -14,6 +15,7 @@ from nci_sip_mcp import container_entry
 from nci_sip_mcp.audit import JsonFormatter
 from ncit_index.embeddings import HashingEmbeddingProvider, SentenceTransformersProvider
 from ncit_index.errors import NoActiveIndexError
+from ncit_index.index import LocalIndex
 from test_index import normalized, update_manifest
 from test_server import ServerFixture
 
@@ -178,24 +180,72 @@ class OfflineModel:
 
 
 @contextmanager
-def fake_sentence_transformers(model):
-    """Replace only the sentence_transformers entry of sys.modules, restoring only that entry.
+def fake_sentence_transformers(model, **submodules):
+    """Replace only the requested model modules, restoring only those entries.
 
     `patch.dict(sys.modules, ...)` restores the whole mapping, which evicts any module first
     imported inside it (NumPy, imported by `embed`); a later import of NumPy then fails.
     """
-    saved = sys.modules.get("sentence_transformers")
-    sys.modules["sentence_transformers"] = types.SimpleNamespace(SentenceTransformer=model)
+    modules = {
+        "sentence_transformers": types.SimpleNamespace(SentenceTransformer=model)
+    } | submodules
+    saved = {name: sys.modules.get(name) for name in modules}
+    sys.modules.update(modules)
     try:
         yield
     finally:
-        if saved is None:
-            del sys.modules["sentence_transformers"]
-        else:
-            sys.modules["sentence_transformers"] = saved
+        for name, module in saved.items():
+            if module is None:
+                del sys.modules[name]
+            else:
+                sys.modules[name] = module
+
+
+class SmokeAssetModel(OfflineModel):
+    def __init__(self, path=None, *, modules=None, local_files_only=False):
+        if modules is None:
+            super().__init__(path, local_files_only=local_files_only)
+
+    def save(self, path):
+        directory = Path(path)
+        directory.mkdir()
+        (directory / "config.json").write_text("{}")
 
 
 class ContainerOfflineTest(ServerFixture):
+    def test_prepare_script_writes_two_builds_and_a_searchable_active_index(self):
+        repository = Path(__file__).resolve().parents[1]
+        assets = self.settings.data_dir / "smoke-assets"
+        assets.mkdir()
+        mounts = {
+            "/assets": assets,
+            "/concept.json": repository / "acceptance/fixtures/recorded/evs/concepts/C3262.json",
+            "/root-write-probe": assets / "missing-parent" / "probe",
+        }
+        with (
+            fake_sentence_transformers(
+                SmokeAssetModel,
+                **{
+                    "sentence_transformers.sentence_transformer.modules": types.SimpleNamespace(
+                        BoW=tuple
+                    ),
+                },
+            ),
+            patch("pathlib.Path", new=lambda name: mounts.get(name, Path(name))),
+            patch("os.geteuid", return_value=65532),
+            patch("nci_sip_mcp.config.configure_logging"),
+        ):
+            runpy.run_path(str(repository / "container/smoke_assets.py"), run_name="__main__")
+
+        index = LocalIndex(assets / "data")
+        manifest = index.get_active_manifest()
+        builds = [item.build_id for item in index.list_builds()]
+        self.assertEqual(len(builds), 2)
+        self.assertIn(manifest.build_id, builds)
+        self.assertEqual(json.loads((assets / "builds.json").read_text()), builds)
+        self.assertEqual(json.loads((assets / "manifest.json").read_text()), manifest.to_dict())
+        self.assertEqual(index.get_concept_snapshot("C3262")[1].preferred_name, "Neoplasm")
+
     def model_directory(self):
         """An external model directory of its own: the data directory holds a live database."""
         directory = tempfile.TemporaryDirectory()

@@ -7,6 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from index_cases import RAW_CONCEPTS
+
 from fakes import concept
 from nci_sip_mcp.evaluation import evaluate_build
 from nci_sip_mcp.evaluation_sets import EvaluationSet, GoldQuery, MetricFloor
@@ -22,7 +24,6 @@ from ncit_index.errors import (
 )
 from ncit_index.index import SCHEMA_VERSION, LocalIndex
 from ncit_index.storage import fts_table
-from test_index_cases import RAW_CONCEPTS
 
 
 def normalized(concepts, date=None):
