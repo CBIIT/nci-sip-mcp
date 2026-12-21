@@ -180,8 +180,8 @@ class EmbeddingConfigurationTest(unittest.TestCase):
                 create_embedding_provider(provider, model)
             self.assertIn("NCI_SIP_EMBEDDING_", str(raised.exception))
 
-    def test_hashing_needs_at_least_one_dimension(self):
-        with self.assertRaises(ValueError):
+    def test_hashing_reports_the_minimum_dimension_when_zero_is_refused(self):
+        with self.assertRaisesRegex(ValueError, r"(?i)\bdimensions must be at least 1\b"):
             HashingEmbeddingProvider(0)
 
     def test_one_dimension_provider_embeds_unit_and_zero_vectors(self):
