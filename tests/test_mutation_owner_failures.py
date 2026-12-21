@@ -162,9 +162,11 @@ class OwnedFailureContractTest(unittest.TestCase):
 
             with (
                 patch.object(runner.os, "getpgid", side_effect=denied),
+                patch.object(processes.os, "killpg") as group_signal,
                 self.assertRaisesRegex(OSError, "ownership query denied"),
             ):
                 runner.program(command, self.root, dict(os.environ), 15, self.root / "log")
+            group_signal.assert_not_called()
             self._assert_reaped(self.children[0], signal.SIGTERM)
             controller.sendall(b"?")
             self.assertEqual(controller.recv(1), b"?")
