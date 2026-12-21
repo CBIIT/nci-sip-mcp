@@ -270,8 +270,8 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_TIMEOUT_SECONDS` | `30` | Per-request timeout |
 | `NCI_SIP_MATCH_TIMEOUT_SECONDS` | `45` | Timeout of a caDSR match request |
 | `NCI_SIP_CALL_DEADLINE_SECONDS` | `50` | Shared elapsed-time budget per call, including release discovery, retries and workflow hops; finite and positive, no disable switch. Index operator commands are outside this deadline. DNS resolution and connection setup are bounded only by the per-request timeout: this is not a hard real-time cutoff |
-| `NCI_SIP_EVS_MAX_ATTEMPTS` | `3` | Request attempts, 1 to 10. Only a 5xx, a 429 and connection failures other than TLS certificate verification failures are retried; a 429 waits for its `Retry-After` (a platform that asks for more than 60 seconds is not asked again) |
-| `NCI_SIP_EVS_RETRY_BACKOFF_SECONDS` | `0.25` | Initial exponential backoff, jittered between half and all of it; a single wait is capped at 60 seconds |
+| `NCI_SIP_EVS_MAX_ATTEMPTS` | `2` | Total attempts per EVS REST or FHIR GET. `1` means no retry. Values `3`–`10` are accepted with an `evs_retry_attempts_capped` startup warning and an effective limit of two. Snapshots show requested `evs_max_attempts` and derived `evs_effective_max_attempts`; retry diagnostics show `requestedMaxAttempts` and effective `maxAttempts` |
+| `NCI_SIP_EVS_RETRY_BACKOFF_SECONDS` | `0.25` | Retry backoff base, jittered between half and all of it. The wait is capped at 60 seconds. If a valid `Retry-After` exceeds that cap or the wait cannot fit the call deadline, no retry is sent |
 | `NCI_SIP_EVS_MAX_RESPONSE_BYTES` | `10485760` | Maximum accepted EVS REST or FHIR response, up to 1 GiB |
 | `NCI_SIP_INDEX_BATCH_SIZE` | `100` | Codes per EVS indexing request |
 | `NCI_SIP_LOG_LEVEL` | `INFO` | Stderr diagnostic level; per-call audit records remain enabled at every level |
@@ -286,6 +286,13 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_HTTP_ALLOWED_HOSTS` | `127.0.0.1:*,localhost:*,[::1]:*` | Comma-separated permitted Host authorities, exact or wildcard port; add the public authority when using a proxy |
 | `NCI_SIP_HTTP_ALLOWED_ORIGINS` | `http://127.0.0.1:*,http://localhost:*,http://[::1]:*` | Permitted Origin authorities, exact or wildcard port; requests without Origin are allowed |
 | `NCI_SIP_HTTP_REQUIRE_INDEX` | `0` | Boolean switch, read as `0` or `1` only (anything else is a configuration error). Set to 1 when deployment supplies an index: readiness requires an active build compatible with the configured embedding model. With 0 an absent index permits live tools; an existing active build is still verified |
+
+The eligible retry failures for GET and Shared SI's fixed SELECT POSTs are HTTP 429 or 5xx
+and transport failures, including incomplete responses. TLS certificate verification failures
+are terminal. caDSR GET and Shared SI SELECT allow two total attempts; caDSR CDE Match and
+vmMatch POST make one attempt and are never replayed automatically. The terminal HTTP status
+is retained: an HTTP 504 is not a socket `timeout`. Every entered attempt counts against the
+same call budget ([A6.5](docs/specification.md#a6-audit-context-correlation-and-telemetry)).
 
 `NCI_SIP_INSTALLATION_ID` is not a server setting of the table above: the server captures it
 once at start-up and sends it in the `User-Agent` of every platform request

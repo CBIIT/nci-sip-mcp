@@ -14,6 +14,9 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- #1383 R4 (A6.5): allow one automatic retry for eligible GET or Shared SI SELECT failures;
+  do not replay CDE Match or vmMatch POSTs. Preserve deadline, attempt accounting and upstream
+  error status. [Decision](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7926097602).
 - #1383 R1 (A5.2, A5.3, A5.4): a tool call shares the existing 200-attempt ceiling across
   origins and nested work. Deadline and local request bounds retain precedence. No caller
   input changes. [Decision](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7926097602).

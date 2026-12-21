@@ -53,6 +53,10 @@ def capture(
         if name == "transport" and cli_transport:
             origin = "cli"
         values[name] = {"value": getattr(settings, name), "origin": origin}
+    values["evs_effective_max_attempts"] = {
+        "value": settings.effective_evs_max_attempts,
+        "origin": "derived",
+    }
     snapshot = {
         "schema": 1,
         "instance": uuid4().hex,

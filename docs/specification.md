@@ -190,11 +190,13 @@ Binding on every tool.
 | A6.2b | Every platform request the server sends carries the User-Agent `nci-sip-mcp/<installed version> (installation=<id>; +https://github.com/CBIIT/nci-sip-mcp)`, where `installation=<id>;` is present only when `NCI_SIP_INSTALLATION_ID` is configured. The configuration and version are captured once at start-up. A configured id that is not exactly 32 lowercase hexadecimal characters, or a version that cannot form a safe label, refuses start-up with `invalid_request` naming the setting or the installed version before any platform is contacted, and the rejected value appears in no error, header or log. The label identifies the installation to platform teams; it grants no authority and neither replaces nor changes the per-call correlation identifier (A6.2). |
 | A6.3 | Log records share one structured format and field vocabulary across both modules. |
 | A6.4 | Telemetry records no more content than needed, and no caller free text where a hash suffices. |
-| A6.5 | The module does not rate-limit in place of the platform; it honours 429 and Retry-After with jittered back-off and counts retries against its budget. |
+| A6.5 | The module does not rate-limit in place of the platform. Each logical GET or identified Shared SI SELECT permits at most one automatic retry for an eligible failure; the count does not restart when the failure changes. caDSR CDE Match and vmMatch POST are not automatically retried. Certificate verification failures are terminal, incomplete responses are failures, and HTTP 504 is not a local timeout. When a retry is permitted, honour 429 and Retry-After with bounded jittered backoff and the remaining deadline. Count only attempts that enter transport against the request budget, including retries. |
 
 *Why A6.2.* A bounded header-safe identifier prevents header encoding failures and unbounded audit amplification; reassess header transport and audit budgets before changing its form or length.
 
 *Why A6.2a.* One question may cross both modules; without a shared correlation identifier the two audit trails cannot be joined.
+
+*Why A6.5.* [RFC 9110 section 9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) advises against retrying a failed automatic retry. Shared SI documents SELECT as a query rather than an update. caDSR has not provided endpoint-specific replay semantics for matching POSTs. Reassess retry eligibility with the provider before changing it.
 
 *Why A6.2b.* Platform teams recognise traffic and assist its operators from their access logs, so a stable, opaque installation label belongs in the one header every client already sends; a missing label must not stop local or fixture use (owner decision 2026-11-24), but a configured value that is wrong would mislabel traffic silently, so it is refused where the operator is looking. Reassess the form with the platform teams before changing it.
 

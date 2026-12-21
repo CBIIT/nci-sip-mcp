@@ -119,6 +119,8 @@ and capture time, confirm the process has stopped, then remove that owned file b
 Values are **recorded startup settings**, not a live health check or remote configuration discovery.
 The snapshot identifies the target instance, UTC capture time, package version and content revision.
 Default/environment/CLI labels describe where the target obtained each setting.
+For EVS REST/FHIR retries, `evs_max_attempts` records the requested setting and
+`evs_effective_max_attempts` records the derived limit used by both clients.
 Historical snapshots do not establish freshness or that a target still exists.
 
 The allowlist exposes profile, upstream mode, release channel, transport/session mode,

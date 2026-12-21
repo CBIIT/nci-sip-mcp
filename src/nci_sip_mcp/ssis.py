@@ -14,6 +14,7 @@ from functools import partial
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import quote, unquote
 
+from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .config import Settings
 from .errors import InputValidationError, PlatformError
 from .http_client import HttpClient
@@ -244,7 +245,7 @@ class SSISClient:
         transport = partial(
             HttpClient,
             timeout_seconds=settings.timeout_seconds,
-            max_attempts=3,
+            max_attempts=MAX_REPLAYABLE_ATTEMPTS,
             retry_backoff_seconds=0.25,
             max_response_bytes=10 * 1024 * 1024,
             size_bound="ssis_response_bytes",
@@ -253,8 +254,12 @@ class SSISClient:
         self.sparql_http = transport(settings.ssis_sparql_url, label="SSIS_SPARQL")
 
     def _query(self, query: str, required: tuple[str, ...], row_limit: int) -> list[dict[str, str]]:
+        # All callers submit fixed SELECT templates. Shared SI documents query POST and no Update.
         payload = self.sparql_http.post_form(
-            "/sparql", {"query": _PREFIXES + query}, accept="application/sparql-results+json"
+            "/sparql",
+            {"query": _PREFIXES + query},
+            accept="application/sparql-results+json",
+            replay_safe=True,
         )
         results = payload.get("results") if isinstance(payload, dict) else None
         rows = _list(results, "bindings", dict)

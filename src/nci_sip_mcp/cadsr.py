@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .audit import secrets
+from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .config import CADSR_STAGING_ORIGIN, Settings
 from .errors import PlatformError
 from .http_client import HttpClient
@@ -32,9 +33,8 @@ EXPORT_FOLDER = "/CDE/XML/"
 DISTRIBUTION = "releasedCDEsXML-OD.zip"
 _LISTING_DATE = re.compile(r"(?<!\S)\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?!\S)")
 
-# Bound retries for transient caDSR failures; the count is unmeasured. Re-measure
-# failure and recovery rates and request latency before changing it.
-CADSR_MAX_ATTEMPTS = 3
+# caDSR GETs may retry once. The shared client does not replay the matching POSTs.
+CADSR_MAX_ATTEMPTS = MAX_REPLAYABLE_ATTEMPTS
 # Space retries to avoid immediate repeat load; the delay is unmeasured. Re-measure
 # caDSR recovery times and retry traffic before changing it.
 CADSR_RETRY_BACKOFF_SECONDS = 0.25

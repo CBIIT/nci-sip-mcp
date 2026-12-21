@@ -374,7 +374,7 @@ def _selected_surfaces(
 def _plan_budget(policy: CompiledPolicy, requests: int, samples: int) -> None:
     limits = policy.authorization.limits
     contacts = requests + samples + bool(requests)
-    # The existing EVS resolver may make up to three attempts for its one logical discovery.
+    # Reserve the controller's full per-logical allowance for EVS release discovery.
     attempts = requests + samples + (limits.per_logical if requests else 0)
     if contacts > limits.logical or attempts > limits.attempts:
         raise ValueError("selected plan exceeds shared request budget")

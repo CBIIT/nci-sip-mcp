@@ -56,7 +56,7 @@ Every setting named on this page appears in this table.
 | `NCI_SIP_LOG_LEVEL` | `"INFO"` | Diagnostic verbosity; required completion audit remains enabled. |
 | `NCI_SIP_TIMEOUT_SECONDS` | `30.0` | General upstream request timeout. |
 | `NCI_SIP_MATCH_TIMEOUT_SECONDS` | `45.0` | Match request timeout. |
-| `NCI_SIP_EVS_MAX_ATTEMPTS` | `3` | Maximum EVS REST/FHIR attempts. |
+| `NCI_SIP_EVS_MAX_ATTEMPTS` | `2` | Total EVS REST/FHIR attempts. `1` opts out; legacy `3`–`10` are accepted with a warning and capped at two. |
 | `NCI_SIP_EVS_RETRY_BACKOFF_SECONDS` | `0.25` | EVS REST/FHIR retry backoff base; the shared client caps the wait. |
 | `NCI_SIP_EVS_MAX_RESPONSE_BYTES` | `10485760` | EVS REST/FHIR response size bound. |
 | `NCI_SIP_HTTP_REQUIRE_INDEX` | `false` | Whether readiness requires an active local index. |
@@ -64,7 +64,7 @@ Every setting named on this page appears in this table.
 | `NCI_SIP_HTTP_AUTH_MODE` | `"trusted-local"` | Local trust default; hosted identity integration must select an approved mode. |
 | `NCI_SIP_HTTP_AUTH_FACTORY` | `null` | Installed provider integration, unset by default; required mode fails closed without one. |
 
-caDSR and Shared SI use fixed policies: three attempts, 0.25-second backoff and a 10 MiB
+caDSR GET and Shared SI SELECT use two total attempts, a 0.25-second backoff base and a 10 MiB
 response bound. The EVS-specific settings above do not change those clients.
 
 ## Deployment-derived alerts and service objectives

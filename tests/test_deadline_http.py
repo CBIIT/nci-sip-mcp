@@ -233,7 +233,7 @@ class DeadlineHttpTest(ServerTestCase):
     def test_retry_waits_that_fit_return_content_after_full_delays(self):
         """Given time for a backoff or Retry-After, each full wait precedes a retry."""
         for delay, seconds, replies, waits, sends in (
-            ("backoff", 1, (Reply(503), Reply(503)), [0.25, 0.5], 3),
+            ("backoff", 1, (Reply(503),), [0.25], 2),
             ("retry-after", 8, (Reply(429, headers={"Retry-After": "7"}),), [7.0], 2),
         ):
             with self.subTest(delay=delay):

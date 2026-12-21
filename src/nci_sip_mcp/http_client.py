@@ -1,10 +1,11 @@
 """The one HTTP client for the upstream platforms (docs/implementation-plan.md section 3.4).
 
 JSON API requests carry `Accept: application/json`; explicit export text requests ask for HTML.
-Both carry the correlation identifier of the call in progress (M7.1). A 5xx, a 429 and connection
-failures other than TLS certificate verification failures are retried with jittered backoff; a
-429 waits the time the platform names, and no other 4xx is retried. Every entered attempt is
-counted in the completion audit and reported through structured diagnostics. A response is
+Both carry the correlation identifier of the call in progress (M7.1). A GET or identified Shared
+SI SELECT may retry once on 5xx, 429 or transport failure, except TLS certificate verification
+failure. The retry uses jittered backoff and honours Retry-After within the wait cap and deadline.
+Other POSTs are not retried. Every entered attempt is counted in the completion audit and
+reported through structured diagnostics. A response is
 classified before it is returned: a failure masked as a success is an `upstream_unavailable` error
 (`upstream.parse_upstream_json`).
 A credential is sent only to the platform the client was made for, and appears in no log record,
@@ -48,6 +49,7 @@ from urllib.request import (
 
 from .audit import emit, hashed, requested
 from .bounds import (
+    MAX_REPLAYABLE_ATTEMPTS,
     CallDeadlineError,
     RequestBudgetError,
     ToolAttemptLimitError,
@@ -463,7 +465,7 @@ class HttpClient:
         self.base_url = base_url.rstrip("/")
         self.label = label
         self.timeout_seconds = timeout_seconds
-        self.max_attempts = max(1, max_attempts)
+        self.requested_max_attempts = max(1, max_attempts)
         self.retry_backoff_seconds = max(0.0, retry_backoff_seconds)
         self.max_response_bytes = max_response_bytes
         self.size_bound = size_bound
@@ -476,6 +478,11 @@ class HttpClient:
     @property
     def surface(self) -> str:
         return self.label.lower()
+
+    @property
+    def max_attempts(self) -> int:
+        """Effective ceiling for a request whose operation permits replay."""
+        return min(self.requested_max_attempts, MAX_REPLAYABLE_ATTEMPTS)
 
     def _redact(self, text: str) -> str:
         """`text` without any credential, which a platform can echo in an error message."""
@@ -815,6 +822,7 @@ class HttpClient:
             pathHash=hashed(path)["sha256"],
             attempt=attempt,
             maxAttempts=self.max_attempts,
+            requestedMaxAttempts=self.requested_max_attempts,
             delayMs=delay * 1000,
             reasonHash=hashed(reason)["sha256"],
         )
@@ -849,7 +857,7 @@ class HttpClient:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Any:
-        """POST JSON; every transport retry sends the identical body and headers."""
+        """POST JSON once; a failed match is not automatically replayed."""
         request = self._request(
             path,
             None,
@@ -863,15 +871,17 @@ class HttpClient:
         request = self._request(path, None, headers={"Accept": "text/html"})
         return self._run(request, path, json_response=False)
 
-    def post_form(self, path: str, fields: Mapping[str, str], *, accept: str) -> Any:
-        """POST an encoded form for a JSON response; retries preserve its exact bytes."""
+    def post_form(
+        self, path: str, fields: Mapping[str, str], *, accept: str, replay_safe: bool = False
+    ) -> Any:
+        """POST a form; only a caller with a documented safe operation may opt into replay."""
         request = self._request(
             path,
             None,
             data=urlencode(fields).encode("utf-8"),
             headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": accept},
         )
-        return self._run(request, path)
+        return self._run(request, path, replay_safe=replay_safe)
 
     def _run(
         self,
@@ -881,17 +891,23 @@ class HttpClient:
         reject: Callable[[Any], str | None] | None = None,
         json_response: bool = True,
         interpret: Callable[[bytes, int | None], None] | None = None,
+        replay_safe: bool = False,
     ) -> Any:
         # A controlled policy may retain admission while the caller mutates its Request.
-        # Attempt diagnostics describe the original request, as the transport snapshot does.
+        # Retry eligibility and diagnostics describe the request before policy code can mutate it.
         observed_request = copy(request) if self.request_policy is not None else request
+        max_attempts = (
+            self.max_attempts if replay_safe or observed_request.get_method() == "GET" else 1
+        )
         admission = (
             self.request_policy.request(request)
             if self.request_policy is not None
             else nullcontext()
         )
         with admission as controlled:
-            return self._retry(observed_request, path, reject, json_response, interpret, controlled)
+            return self._retry(
+                observed_request, path, reject, json_response, interpret, controlled, max_attempts
+            )
 
     def _retry(
         self,
@@ -901,6 +917,7 @@ class HttpClient:
         json_response: bool,
         interpret: Callable[[bytes, int | None], None] | None,
         controlled: ControlledRequest | None,
+        max_attempts: int,
     ) -> object:
         attempts = timeouts = 0
         last_http: dict[str, Any] = {}
@@ -915,7 +932,7 @@ class HttpClient:
                 timeouts += failure.timed_out
                 last_http = failure.http_details(self._redact) or last_http
                 delay = self._delay(attempts, failure)
-                if attempts >= self.max_attempts or delay is None:
+                if attempts >= max_attempts or delay is None:
                     raise self._unavailable(failure, attempts, timeouts, last_http) from failure
                 if deadline := current_deadline():
                     deadline.check(delay)

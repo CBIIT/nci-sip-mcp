@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from ncit_index.embeddings import normalize_embedding_settings
 
 from .audit import JsonFormatter
+from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .validation import (
     HTTP_AUTH_MODES,
     HTTP_SESSIONS,
@@ -308,7 +309,7 @@ class Settings:
     timeout_seconds: float = 30.0
     call_deadline_seconds: float = DEFAULT_CALL_DEADLINE_SECONDS
     match_timeout_seconds: float = 45.0
-    evs_max_attempts: int = 3
+    evs_max_attempts: int = MAX_REPLAYABLE_ATTEMPTS
     evs_retry_backoff_seconds: float = 0.25
     evs_max_response_bytes: int = 10 * 1024 * 1024
     index_batch_size: int = 100
@@ -350,6 +351,10 @@ class Settings:
         normalize_embedding_settings(self.embedding_provider, self.embedding_model)
         _require_http(self)
 
+    @property
+    def effective_evs_max_attempts(self) -> int:
+        return min(self.evs_max_attempts, MAX_REPLAYABLE_ATTEMPTS)
+
     @classmethod
     def from_env(cls) -> Settings:
         data_dir = os.getenv("NCI_SIP_DATA_DIR", ".nci-si-mcp")
@@ -378,7 +383,9 @@ class Settings:
                 "NCI_SIP_CALL_DEADLINE_SECONDS", str(DEFAULT_CALL_DEADLINE_SECONDS), float
             ),
             match_timeout_seconds=_env_number("NCI_SIP_MATCH_TIMEOUT_SECONDS", "45", float),
-            evs_max_attempts=_env_number("NCI_SIP_EVS_MAX_ATTEMPTS", "3", int),
+            evs_max_attempts=_env_number(
+                "NCI_SIP_EVS_MAX_ATTEMPTS", str(MAX_REPLAYABLE_ATTEMPTS), int
+            ),
             evs_retry_backoff_seconds=_env_number(
                 "NCI_SIP_EVS_RETRY_BACKOFF_SECONDS", "0.25", float
             ),

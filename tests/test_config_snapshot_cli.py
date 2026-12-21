@@ -48,7 +48,15 @@ class ConfigurationSnapshotCLITest(unittest.TestCase):
                 return 0
 
             with (
-                patch.dict(os.environ, {"NCI_SIP_TIMEOUT_SECONDS": "17"}, clear=True),
+                patch.dict(
+                    os.environ,
+                    {
+                        "NCI_SIP_TIMEOUT_SECONDS": "17",
+                        "NCI_SIP_EVS_MAX_ATTEMPTS": "10",
+                        "NCI_SIP_DATA_DIR": str(path.parent / "index"),
+                    },
+                    clear=True,
+                ),
                 patch(
                     "sys.argv",
                     [
@@ -60,14 +68,33 @@ class ConfigurationSnapshotCLITest(unittest.TestCase):
                         str(path),
                     ],
                 ),
-                patch("nci_sip_mcp.cli.Context"),
                 patch("nci_sip_mcp.cli._serve", side_effect=serve),
                 patch("nci_sip_mcp.cli.configure_logging"),
+                self.assertLogs("nci_sip_mcp.context", level="WARNING") as warnings,
             ):
                 self.assertEqual(main(), 0)
             self.assertFalse(path.exists())
         self.assertEqual(observed[0]["settings"]["transport"]["origin"], "cli")
         self.assertEqual(observed[0]["settings"]["timeout_seconds"]["origin"], "environment")
+        self.assertEqual(
+            observed[0]["settings"]["evs_max_attempts"], {"value": 10, "origin": "environment"}
+        )
+        self.assertEqual(
+            observed[0]["settings"]["evs_effective_max_attempts"], {"value": 2, "origin": "derived"}
+        )
+        (warning,) = [json.loads(row.getMessage()) for row in warnings.records]
+        self.assertEqual(
+            {
+                key: warning[key]
+                for key in ("event", "setting", "requestedMaxAttempts", "effectiveMaxAttempts")
+            },
+            {
+                "event": "evs_retry_attempts_capped",
+                "setting": "NCI_SIP_EVS_MAX_ATTEMPTS",
+                "requestedMaxAttempts": 10,
+                "effectiveMaxAttempts": 2,
+            },
+        )
 
     def test_existing_snapshot_is_preserved_and_server_does_not_start(self):
         with TemporaryDirectory() as temporary:
