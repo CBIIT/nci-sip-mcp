@@ -22,12 +22,14 @@ imports the installed index for settings, factories, operators and error transla
 `ncit_index.ingest` reconciles pages before opening operator storage. Each page names its source,
 opaque version and total; duplicate keys, mixed identities, stalled continuations and incomplete
 totals fail before any build write. Sources can supply labelled text fields; dates, preferred fields
-and status are optional. The MCP NCIt source adapter owns the EVS requests and validates evidence
-text before staging the raw payload; schema-6 field derivation runs once after reconciliation.
+and status are optional. The MCP NCIt source adapter checks the evidence values that normalization
+will use before staging the unchanged raw payload. Schema-6 field derivation runs once after
+reconciliation.
 Its preferred name, exact-name, field deduplication, retirement and code rules are unchanged.
 Reconciliation does not make
 schema 6 a generic text store: arbitrary labels are not new indexable kinds. One store holds one
-source across sample merges, activation and rollback.
+source across sample merges, activation and rollback. Those operators and rebuild reject stored
+NCIt raw identity conflicts before a build write or switch.
 
 Today, CLI operators open the package directly through the small factory in `indexing.py`.
 `evaluation.py` remains tooling in the MCP distribution and calls the package operator API,

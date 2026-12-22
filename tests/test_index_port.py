@@ -174,12 +174,15 @@ class ReadPortTest(ServerFixture):
             ("terminology", None),
             ("version", None),
         ):
-            build = self.local_index.build(
-                [hit, replace(off_page, raw=off_page.raw | {field: value})],
-                None,
-                self.context.embedding_provider,
-            )
+            build = self.local_index.build([hit, off_page], None, self.context.embedding_provider)
             self.local_index.activate(build.build_id)
+            # Emulate an older writer's active build before the first serving read.
+            with self.local_index._connect() as conn:
+                conn.execute(
+                    "UPDATE concepts SET payload=json_set(payload, ?, ?) "
+                    "WHERE build_id=? AND code=?",
+                    (f"$.raw.{field}", value, build.build_id, off_page.code),
+                )
             for mode in ("semantic", "hybrid"):
                 with self.subTest(field=field, mode=mode):
                     failed, result = self.call(

@@ -178,25 +178,22 @@ def _require_store_source(
 
 
 # Older writers could stamp one source on a manifest with mixed payloads.
-_STORED_IDENTITY_CONFLICT = (
+# For raw EVS fields, json_type distinguishes a JSON null from an omitted key.
+_IDENTITY_CONFLICT = (
+    "CASE WHEN json_valid(payload) THEN "
     "json_extract(payload, '$.terminology') IS NOT :source OR "
-    "json_extract(payload, '$.release_version') IS NOT :release"
-)
-# The schema-6 NCIt payload carries the original EVS record. A JSON null is
-# present (json_type = 'null'), unlike an omitted key (SQL NULL).
-_NCIT_RAW_IDENTITY_CONFLICT = (
+    "json_extract(payload, '$.release_version') IS NOT :release OR "
     "(:source = 'ncit' AND ("
     "(json_type(payload, '$.raw.terminology') IS NOT NULL AND "
     "json_extract(payload, '$.raw.terminology') IS NOT :source) OR "
     "(json_type(payload, '$.raw.version') IS NOT NULL AND "
-    "json_extract(payload, '$.raw.version') IS NOT :release)))"
+    "json_extract(payload, '$.raw.version') IS NOT :release))) ELSE 1 END"
 )
 
 
 def _require_stored_identity(conn: sqlite3.Connection, manifest: IndexManifest) -> None:
     if conn.execute(
-        "SELECT 1 FROM concepts WHERE build_id = :build_id "  # noqa: S608
-        f"AND CASE WHEN json_valid(payload) THEN {_STORED_IDENTITY_CONFLICT} ELSE 1 END LIMIT 1",
+        f"SELECT 1 FROM concepts WHERE build_id = :build_id AND {_IDENTITY_CONFLICT} LIMIT 1",  # noqa: S608
         _identity_bindings(manifest),
     ).fetchone():
         raise IndexStateError(
@@ -229,8 +226,7 @@ class _ServingIdentity:
 
     def _check(self, conn: sqlite3.Connection, manifest: IndexManifest) -> None:
         conflicts, retained_ids = conn.execute(
-            "SELECT COALESCE(MAX(CASE WHEN json_valid(payload) THEN "  # noqa: S608
-            f"{_STORED_IDENTITY_CONFLICT} OR {_NCIT_RAW_IDENTITY_CONFLICT} ELSE 1 END), 0), "
+            f"SELECT COALESCE(MAX({_IDENTITY_CONFLICT}), 0), "  # noqa: S608
             "(SELECT json_group_array(build_id) FROM manifests WHERE state = 'complete') "
             "FROM concepts WHERE build_id = :build_id",
             _identity_bindings(manifest),

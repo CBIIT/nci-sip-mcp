@@ -211,3 +211,56 @@ class IndexSourceTest(unittest.TestCase):
         self.assertCountEqual(
             [row.build_id for row in self.index.list_builds()], [active.build_id, previous.build_id]
         )
+
+    def test_raw_identity_conflicts_refuse_rollback_without_pruning_the_standby(self):
+        conflicts = (
+            ("terminology", "other"),
+            ("version", "other"),
+            ("terminology", None),
+            ("version", None),
+        )
+        for field, value in conflicts:
+            with self.subTest(field=field, value=value), TemporaryDirectory() as path:
+                index = LocalIndex(Path(path))
+                previous = index.upsert_concepts([self.concept], None, self.provider)
+                active = index.upsert_concepts([self.concept], None, self.provider)
+                standby = index.build([self.concept], None, self.provider)
+                self.corrupt_raw_identity(index, previous, field, value)
+
+                with self.assertRaisesRegex(IndexStateError, "source and release"):
+                    index.activate(previous.build_id)
+
+                self.assertEqual(index.get_active_manifest(), active)
+                self.assertCountEqual(
+                    [build.build_id for build in index.list_builds()],
+                    [previous.build_id, active.build_id, standby.build_id],
+                )
+
+    def test_raw_identity_conflicts_refuse_rebuild_and_sample_merge_before_writing(self):
+        previous = self.index.upsert_concepts([self.concept], None, self.provider)
+        active = self.index.upsert_concepts([self.concept], None, self.provider)
+        self.corrupt_raw_identity(self.index, active, "version", None)
+        for operation, arguments in (
+            (self.index.rebuild, (active.build_id, self.provider)),
+            (self.index.upsert_concepts, ([replace(self.concept, code="C2")], None, self.provider)),
+        ):
+            with self.subTest(operation=operation.__name__):
+                with self.assertRaisesRegex(IndexStateError, "source and release"):
+                    operation(*arguments)
+                self.assertCountEqual(
+                    self.index.list_builds(), [replace(previous, active=False), active]
+                )
+                with self.index._connect() as conn:
+                    self.assertEqual(
+                        conn.execute("SELECT COUNT(*) FROM manifests").fetchone()[0], 2
+                    )
+                    self.assertEqual(conn.execute("SELECT COUNT(*) FROM concepts").fetchone()[0], 2)
+
+    @staticmethod
+    def corrupt_raw_identity(index, manifest, field, value):
+        # Simulate payloads persisted by a writer that did not check raw identity.
+        with index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, ?, ?) WHERE build_id=?",
+                (f"$.raw.{field}", value, manifest.build_id),
+            )

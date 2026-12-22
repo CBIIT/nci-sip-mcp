@@ -138,6 +138,8 @@ class FullBuildTest(ServerFixture):
         for field, evidence in (
             ("synonyms", [{"name": {"text": "not a string"}}]),
             ("definitions", [{"definition": 42}]),
+            ("synonyms", [None]),
+            ("definitions", [None]),
         ):
             with self.subTest(field=field), self.assertRaisesRegex(EVSResponseError, field):
                 self.build_pages(
@@ -151,6 +153,34 @@ class FullBuildTest(ServerFixture):
         with self.local_index._connect() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM manifests").fetchone()[0], 1)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM concepts").fetchone()[0], 1)
+
+    def test_full_build_preserves_raw_falsy_evidence_but_only_indexes_usable_text(self):
+        ignored = (None, 0, False, [], {})
+        evidence = {
+            "synonyms": [{"name": "Alias"}, *({"name": value} for value in ignored)],
+            "definitions": [{"definition": "Body"}, *({"definition": value} for value in ignored)],
+        }
+        raw = concept("C65", "Preferred") | evidence
+        first = [concept(f"C{number}") for number in range(1, 65)]
+
+        built, _ = self.build_pages([{"total": 65, "concepts": [*first, raw]}])
+        hits, _ = self.local_index.search_build(
+            built.build_id, "Preferred", self.context.embedding_provider, limit=1, mode="bm25"
+        )
+
+        self.assertEqual(built.concept_count, 65)
+        self.assertEqual(
+            json.dumps(hits[0].concept.raw, sort_keys=True), json.dumps(raw, sort_keys=True)
+        )
+        with self.local_index._connect() as conn:
+            fields = conn.execute(
+                "SELECT kind, text FROM fields WHERE build_id=? AND code=? ORDER BY position",
+                (built.build_id, "C65"),
+            )
+            self.assertEqual(
+                [tuple(field) for field in fields],
+                [("name", "Preferred"), ("synonym", "Alias"), ("definition", "Body")],
+            )
 
     def test_every_page_requires_pinned_payload_release(self):
         for raw in (concept("C1", version="old"), concept("C1", version="")):

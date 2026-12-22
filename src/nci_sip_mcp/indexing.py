@@ -107,6 +107,9 @@ def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
     # Refuse malformed evidence before storage opens; derive the index fields only when writing.
     object_list(raw, "properties")
     for field, text_key in (("definitions", "definition"), ("synonyms", "name")):
-        if any(not isinstance(item.get(text_key, ""), str) for item in object_list(raw, field)):
-            raise EVSResponseError(f"EVS index page contains non-text {field}")
+        for item in object_list(raw, field):
+            text = item.get(text_key)
+            # EVS normalization drops falsy text values; leave the raw payload unchanged.
+            if text and not isinstance(text, str):
+                raise EVSResponseError(f"EVS index page contains non-text {field}")
     return SourceRecord(code, (), payload=raw)
