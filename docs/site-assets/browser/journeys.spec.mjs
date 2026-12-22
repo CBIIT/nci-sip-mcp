@@ -7,6 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
+base('the published Mermaid asset contains no Eclipse ELK runtime', async () => {
+  const bundle = await readFile(join(root, 'tmp/docs-site/assets/mermaid.min.js'), 'utf8');
+  expect(bundle.length, 'Published mermaid.min.js is empty').toBeGreaterThan(0);
+  expect(bundle.includes('org.eclipse.elk'), 'Published mermaid.min.js contains org.eclipse.elk').toBe(false);
+});
+
 // Starts the disposable surfaces for one site directory and stops them at end of input.
 async function serveSurfaces(site, use) {
     const child = spawn('pdm', ['run', 'python', 'tests/browser/test_servers.py', site], {
