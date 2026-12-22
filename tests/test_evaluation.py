@@ -4,8 +4,7 @@ import unittest
 
 from fakes import concept
 from nci_sip_mcp.context import HashingEmbeddingProvider
-from nci_sip_mcp.evaluation import GoldQuery, evaluate_retrieval
-from nci_sip_mcp.indexing import LocalIndex
+from nci_sip_mcp.indexing import LocalIndex, evaluation
 from test_index import IndexTestCase, normalized
 
 # "sarcoma" matches seven concepts. BM25 ranks them by how often the term
@@ -14,6 +13,9 @@ CONCEPTS = [
     concept(f"C{rank}", " ".join(["sarcoma"] * (8 - rank) + [f"filler{rank}"] * rank))
     for rank in range(1, 8)
 ] + [concept("C8", "unrelated melanoma")]
+GoldQuery = evaluation.GoldQuery
+EvaluationOptions = evaluation.EvaluationOptions
+evaluate_retrieval = evaluation.evaluate_retrieval
 
 
 class EvaluationTest(unittest.TestCase):
@@ -26,7 +28,7 @@ class EvaluationTest(unittest.TestCase):
                 index,
                 provider,
                 gold_queries=[GoldQuery("sarcoma", tuple(codes)) for codes in expected_codes],
-                modes=["bm25"],
+                options=EvaluationOptions(modes=["bm25"]),
             )[0]
 
     def test_metrics_follow_the_rank_of_the_first_expected_code(self):
@@ -83,10 +85,10 @@ class EvaluationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "nonempty"):
                 evaluate_retrieval(index, provider, gold_queries=[])
             with self.assertRaisesRegex(ValueError, "modes must be nonempty"):
-                evaluate_retrieval(index, provider, modes=[])
+                evaluate_retrieval(index, provider, options=EvaluationOptions(modes=[]))
             for limit in (4, 0, True, 5.0):
                 with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "at least five"):
-                    evaluate_retrieval(index, provider, limit=limit)
+                    EvaluationOptions(limit=limit)
 
     def test_evaluation_can_target_an_inactive_build_without_changing_active_results(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -96,7 +98,10 @@ class EvaluationTest(unittest.TestCase):
             active = index.get_active_manifest()
             candidate = index.build(normalized([concept("C8", "melanoma")]), None, provider)
             results = evaluate_retrieval(
-                index, provider, [GoldQuery("melanoma", ("C8",))], build_id=candidate.build_id
+                index,
+                provider,
+                [GoldQuery("melanoma", ("C8",))],
+                options=EvaluationOptions(build_id=candidate.build_id),
             )
             self.assertEqual([result.mode for result in results], ["bm25", "vector", "hybrid"])
             for result in results:
@@ -115,7 +120,10 @@ class MetricBoundaryTest(IndexTestCase):
         for target, build_id in (("active", None), ("candidate", candidate.build_id)):
             with self.subTest(target=target):
                 results = evaluate_retrieval(
-                    index, self.provider, [GoldQuery("Same", ("C5",))], limit=5, build_id=build_id
+                    index,
+                    self.provider,
+                    [GoldQuery("Same", ("C5",))],
+                    options=EvaluationOptions(limit=5, build_id=build_id),
                 )
                 self.assertEqual([result.mode for result in results], ["bm25", "vector", "hybrid"])
                 for result in results:

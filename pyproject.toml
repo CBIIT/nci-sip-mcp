@@ -237,7 +237,7 @@ ignore = [
 # Optional packages may be imported on demand in src; SDK adapters exempt individual lines.
 "!src/**" = ["TID253"]
 # The engine dependency is confined to the approved cutover boundary.
-"src/nci_sip_mcp/{cli,config,container_entry,content,context,evaluation,handlers,index_adapter,indexing,invocation,transport}.py" = ["TID251"]
+"src/nci_sip_mcp/{cli,config,container_entry,content,context,handlers,index_adapter,indexing,invocation,transport}.py" = ["TID251"]
 # These public parameter spellings are mandated by spec/tools.yaml.
 "src/nci_sip_mcp/seam.py" = ["N803"]
 "src/nci_sip_mcp/content.py" = ["N803"]

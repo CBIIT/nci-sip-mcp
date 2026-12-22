@@ -178,8 +178,6 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `traversal.py` | Resolves which edge types to follow and performs a breadth-first traversal of hierarchy, role, and association relations with deduplication and hard depth/node/edge limits, and gives each node and edge its traversal provenance and the walk its truncation record. | EVS client, shared models |
 | `models.py` | Owns serializable MCP concept, index, search-hit and traversal records, plus provenance and truncation. The index adapter converts package records into these views. | `errors.py`, validation |
 | `results.py` | Declares the serialized tool records as dependency-free TypedDicts, including optional wire keys and recursive truncation. Registry output declarations combine each success record with the shared error result; the MCP SDK generates their output schemas through a RootModel, preserving the top-level object. | `errors.py`, `validation.py` |
-| `evaluation.py` | MCP-distribution tooling for per-query rankings and Hit@1, Hit@5 and reciprocal-rank metrics; evaluates inactive candidates and stores build-specific gate evidence through the package operator API, not `IndexPort`. | `indexing.py`, `terminology_semantic_index`, embedding provider, evaluation sets |
-| `evaluation_sets.py` | Validates versioned judgments, calibration identity and measured regression floors; distinguishes test-only calibration. | Standard library |
 | `config.py` | Loads the profile, the upstream mode and the five upstream base URLs (taken as a set: production defaults in live mode, all required in fixture mode), release channel, exclusion role codes, the two credentials (kept out of every string form), timeouts, EVS retry, batching, logging, data-directory and embedding settings from environment variables and validates them; whether the data directory is usable shows only when the index is opened. | Environment, `validation.py` |
 | `validation.py` | Defines the closed value sets (search modes, directions, edge types), the identifier forms of `spec/tools.yaml` (`NCIT_CODE_FORM`, `REGISTRY_ID_FORM`, `ITEM_VERSION_FORM`, `RELEASE_FORM`, `TERMINOLOGY_FORM`), normalizes NCIt codes, and validates search and traversal inputs. | Shared errors, limits in `bounds.py` |
 | `errors.py` | Defines validation errors, `PlatformError` with the specification's closed error-code set, correlation and `serialise`. Index exceptions belong to the package and are mapped by `invocation._ERROR_CODES`. | Python standard library |
@@ -198,7 +196,8 @@ for budgets and evidence.
 ## Portable index package
 
 The installed `terminology_semantic_index` package owns the SQLite engine and does not import
-`nci_sip_mcp` or MCP. The server owns the sentence-transformers provider and the MCP evaluator.
+`nci_sip_mcp` or MCP. The package also owns retrieval evaluation and its shipped calibrations.
+The server owns the sentence-transformers provider and preserves MCP validation and report envelopes.
 The package scorer loads NumPy on demand; the server loads the model libraries only when its
 concrete provider is constructed.
 
@@ -228,8 +227,8 @@ Constraint and usage errors propagate as bugs; failures of the database itself b
 completes and activates it. If the base changed, that transaction discards only the sample's
 unfinished build before raising. Release mix, missing codes and duplicates are checked once
 per batch while preparing fields. The MCP sentence-transformers provider returns float32 rows;
-`vector_bytes` stores them without converting them to Python floats. CLI operators and
-`evaluation.py` open the public operator API through `indexing.py`, never through `Context.index`;
+`vector_bytes` stores them without converting them to Python floats. CLI index and evaluation
+handlers open the public operator API through `indexing.py`, never through `Context.index`;
 `cursor.py` and EVS normalization remain MCP-owned.
 
 ## Implementation contracts
@@ -237,7 +236,7 @@ per batch while preparing fields. The MCP sentence-transformers provider returns
 ### Optional dependencies and SDK state
 
 The core declares one base dependency: `terminology-semantic-index` at an exact Git commit.
-The installed package serves index requests. Ruff confines its imports to the eleven inventoried
+The installed package serves index requests. Ruff confines its imports to the ten inventoried
 cutover modules. `create_mcp()` loads MCP on demand, and the MCP sentence-transformers provider
 loads its model library when constructed. Because `cli.py` imports `server.py`,
 the latter cannot import MCP at module scope. The package must be installed:

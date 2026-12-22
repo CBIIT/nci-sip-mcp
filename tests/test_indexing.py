@@ -9,11 +9,9 @@ from urllib.parse import parse_qs, urlsplit
 from fakes import captured, concept, records, release, terminology_row
 from nci_sip_mcp.cli import main
 from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.evaluation import evaluate_build
-from nci_sip_mcp.evaluation_sets import parse_set
 from nci_sip_mcp.evs import EVSClient, EVSReleaseMismatchError, EVSResponseError
 from nci_sip_mcp.index_adapter import manifest_record
-from nci_sip_mcp.indexing import LocalIndex, full_build
+from nci_sip_mcp.indexing import LocalIndex, evaluation, evaluation_sets, full_build
 from nci_sip_mcp.invocation import IndexCompatibilityError, IndexEvaluationError, IndexStorageError
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import ReleaseContext
@@ -29,7 +27,7 @@ def fixture_calibration(code, name):
         "release": "26.06e",
         "queries": [{"query": name, "expected_codes": [code], "category": "name"}],
     }
-    return parse_set(payload)
+    return evaluation_sets.parse_set(payload)
 
 
 class FullBuildTest(ServerFixture):
@@ -88,7 +86,7 @@ class FullBuildTest(ServerFixture):
         self.assertEqual(built.build_kind, "production")
         with self.assertRaisesRegex(IndexEvaluationError, "passing evaluation"):
             self.local_index.activate(built.build_id)
-        evaluate_build(
+        evaluation.evaluate_build(
             self.local_index,
             self.context.embedding_provider,
             fixture_calibration("C1001", last["name"]),
@@ -235,7 +233,7 @@ class FullBuildTest(ServerFixture):
             self.context.embedding_provider,
             build_kind="production",
         )
-        evaluate_build(
+        evaluation.evaluate_build(
             self.local_index,
             self.context.embedding_provider,
             fixture_calibration("C1", "Target"),

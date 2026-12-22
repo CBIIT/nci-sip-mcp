@@ -6,9 +6,15 @@ from unittest.mock import patch
 
 from fakes import captured, concept, release
 from nci_sip_mcp.errors import InputValidationError
-from nci_sip_mcp.evaluation import GoldQuery, evaluate_build, evaluate_retrieval
 from nci_sip_mcp.http_client import UpstreamUnavailableError
-from nci_sip_mcp.indexing import full_build, open_index
+from nci_sip_mcp.indexing import (
+    evaluate_retrieval,
+    evaluation,
+    evaluation_options,
+    evaluation_sets,
+    full_build,
+    open_index,
+)
 from nci_sip_mcp.registry import invoke
 from test_indexing import fixture_calibration
 from test_server import ServerFixture
@@ -80,7 +86,7 @@ class IndexBoundaryRecordsTest(ServerFixture):
         row = concept("C3262", "Neoplasm", version="26.07d")
         with patch.object(self.evs, "get_index_page", return_value=(1, [row]), create=True):
             built = full_build(self.context, self.evs.release)
-        evaluate_build(
+        evaluation.evaluate_build(
             self.local_index,
             self.context.embedding_provider,
             replace(fixture_calibration("C3262", "Neoplasm"), release="26.07d"),
@@ -90,18 +96,38 @@ class IndexBoundaryRecordsTest(ServerFixture):
         with self.subTest(build="full"):
             self.assert_cached_date("26.07d", "2026-07-27")
 
-    def test_evaluation_accepts_index_limit_not_cli_limit(self):
+    def test_evaluation_uses_the_index_limit_and_reports_invalid_search_parameters(self):
         invoke(self.context, "index_codes", ["C3262"])
         index = open_index(self.settings.data_dir)
-        queries = [GoldQuery("Neoplasm", ("C3262",))]
+        queries = [evaluation_sets.GoldQuery("Neoplasm", ("C3262",))]
         result = evaluate_retrieval(
-            index, self.context.embedding_provider, queries, modes=["bm25"], limit=1000
+            index,
+            self.context.embedding_provider,
+            queries,
+            options=evaluation_options(["bm25"], 1000),
         )
         self.assertEqual(result[0].per_query[0].ranked_codes, ("C3262",))
-        with self.assertRaises(InputValidationError) as caught:
-            evaluate_retrieval(
-                index, self.context.embedding_provider, queries, modes=["bm25"], limit=1001
-            )
-        message = "Search limit must be between 1 and 1000"
-        self.assertEqual(str(caught.exception), message)
-        self.assertEqual(caught.exception.details, {"parameter": "limit", "reason": message})
+        invalid = (
+            ("limit", "Search limit must be between 1 and 1000", queries, ["bm25"], 1001),
+            ("mode", "Search mode must be one of: bm25, hybrid, vector", queries, ["other"], 10),
+            (
+                "query",
+                "Search query must not be blank",
+                [evaluation_sets.GoldQuery(" ", ("C3262",))],
+                ["bm25"],
+                10,
+            ),
+        )
+        for parameter, message, gold, modes, limit in invalid:
+            with (
+                self.subTest(parameter=parameter),
+                self.assertRaises(InputValidationError) as caught,
+            ):
+                evaluate_retrieval(
+                    index,
+                    self.context.embedding_provider,
+                    gold,
+                    options=evaluation_options(modes, limit),
+                )
+            self.assertEqual(str(caught.exception), message)
+            self.assertEqual(caught.exception.details, {"parameter": parameter, "reason": message})
