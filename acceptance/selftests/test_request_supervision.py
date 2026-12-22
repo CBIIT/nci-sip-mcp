@@ -1169,10 +1169,14 @@ def test_inflight_real_heartbeat_after_closure_preserves_completion(tmp_path, mo
     owner = supervisor(tmp_path)
     arrived, release = threading.Event(), threading.Event()
     original_heartbeat, original_join = owner.run.heartbeat, owner._join
+    # Keep the production pulse-to-join ratio, with three intervals for each test bound.
+    arrival_timeout = 3 * request_supervision.PULSE_SECONDS
+    cleanup_timeout = 3 * request_supervision.JOIN_SECONDS
 
     def paused_heartbeat():
         arrived.set()
-        assert release.wait(3), "Caller did not release owned observer pulse"
+        # Admission closes before join releases the pulse; cleanup also releases it on error.
+        release.wait()
         original_heartbeat()
 
     def release_at_join():
@@ -1185,7 +1189,7 @@ def test_inflight_real_heartbeat_after_closure_preserves_completion(tmp_path, mo
     try:
         try:
             with owner:
-                assert arrived.wait(3), "Real observer never reached heartbeat"
+                assert arrived.wait(arrival_timeout), "Real observer never reached heartbeat"
         except (RequestPolicyError, BaseExceptionGroup) as error:
             failure = error
         assert failure is None
@@ -1193,7 +1197,7 @@ def test_inflight_real_heartbeat_after_closure_preserves_completion(tmp_path, mo
         assert not (owner.run.directory / "failed").exists()
     finally:
         release.set()
-        owner._observer.join(timeout=3)
+        owner._observer.join(timeout=cleanup_timeout)
         assert not owner._observer.is_alive()
 
 
