@@ -45,7 +45,16 @@ Remaining:
 
 These hold today and continue to hold:
 
-- The only base dependency is `terminology-semantic-index`, pinned to a full Git commit in `terminology-index.toml`. Its wheel must have no base requirements and the server does not import it before cutover. Revisit the dependency at EVS handover, on repository transfer, before adding a base requirement, or if index fixes repeatedly suffer from release delay. Once PyPI publication is approved, switch to an exact PyPI version and hash with the five-day cooldown. `mcp` and `sentence_transformers` remain optional and lazy; `server.py` cannot import `mcp` at module level. The supported Python is 3.14 and newer (owner decision of 3 October 2026, replacing 3.13 and newer of 1 October 2026, which replaced the earlier rule that the core stay importable on Python 3.9).
+- The only base dependency is `terminology-semantic-index`, pinned to a full Git commit in
+  `terminology-index.toml`. Its wheel must have no base requirements. The installed package
+  supplies the index engine, and Ruff confines its imports to the eleven inventoried cutover
+  modules. Revisit the dependency at EVS handover, on repository transfer, before adding a base
+  requirement, or if index fixes repeatedly suffer from release delay. Once PyPI publication is
+  approved, switch to an exact PyPI version and hash with the five-day cooldown. `mcp` and
+  `sentence_transformers` remain optional and lazy; `server.py` cannot import `mcp` at module
+  level. The supported Python is 3.14 and newer (owner decision of 3 October 2026, replacing
+  3.13 and newer of 1 October 2026, which replaced the earlier rule that the core stay importable
+  on Python 3.9).
 - The package version is derived from the git tag at build time and written in no file; `setup.py` is gone.
 - Unit tests are `unittest.TestCase` classes run by pytest, offline, with hand-written doubles, and every change passes the gates in `CONTRIBUTING.md`. The acceptance suite is a separate package with pytest conventions of its own (fixtures, markers, a fixture server), so that the two do not meet.
 - The removed caDSR stub never returned fabricated CDE data. That rule survives: **no tool returns content it did not retrieve from a platform or from a fixture that declares itself as such.**

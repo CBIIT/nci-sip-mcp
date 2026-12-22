@@ -48,7 +48,7 @@ from nci_sip_mcp.bounds import (
 )
 from nci_sip_mcp.cadsr import CDE_MATCH, VM_MATCH, CaDSRClient
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.context import Context
+from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import PlatformError, correlated
 from nci_sip_mcp.evs import LICENSE_KEY_HEADER, EVSClient
 from nci_sip_mcp.http_client import (
@@ -63,7 +63,6 @@ from nci_sip_mcp.invocation import call
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
 from nci_sip_mcp.traffic_identity import product_user_agent
-from ncit_index.embeddings import HashingEmbeddingProvider
 from test_evs_client import FakeResponse
 
 KEY = "placeholder-licence-key"

@@ -14,8 +14,9 @@ from fakes import schema_five
 from nci_sip_mcp import container_entry
 from nci_sip_mcp.cli import main
 from nci_sip_mcp.config import Settings
-from ncit_index.index import LocalIndex
-from ncit_index.storage import SCHEMA_VERSION, holds_index
+from nci_sip_mcp.indexing import LocalIndex
+
+SCHEMA_VERSION = 6
 
 
 class MigrationRecordsTest(unittest.TestCase):
@@ -81,7 +82,7 @@ class MigrationRecordsTest(unittest.TestCase):
                 versions.append(conn.execute("PRAGMA user_version").fetchone()[0])
             return 10.0 if len(versions) == 1 else 12.5
 
-        with patch("ncit_index.index.monotonic", clock):
+        with patch("terminology_semantic_index.index.monotonic", clock):
             LocalIndex(self.path, on_event=lambda name, details: events.append((name, details)))
 
         self.assertEqual(versions, [5, SCHEMA_VERSION])
@@ -104,8 +105,8 @@ class MigrationRecordsTest(unittest.TestCase):
         index = LocalIndex(self.path, on_event=lambda name, details: events.append(name))
         self.assertEqual(events, [])
         with index._connect() as conn:
-            self.assertTrue(
-                holds_index(conn), "A newly created index must be recognized on migration"
+            self.assertIsNotNone(
+                conn.execute("SELECT 1 FROM sqlite_schema WHERE name = 'manifests'").fetchone()
             )
 
 

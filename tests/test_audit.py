@@ -29,10 +29,10 @@ from nci_sip_mcp.errors import current_correlation_id
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter
+from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.registry import SPECS, invoke
 from nci_sip_mcp.server import _audit_requests, _validate_inputs
 from nci_sip_mcp.traffic_identity import product_user_agent
-from ncit_index.index import LocalIndex
 from test_evs_client import FakeResponse, http_error
 from test_http_client import Reply, ServerTestCase
 from test_index import normalized
@@ -708,7 +708,7 @@ class IndexStorageProtocolTest(ServerFixture):
             "locked": sqlite3.SQLITE_BUSY,
             "readonly": sqlite3.SQLITE_READONLY,
         }[kind]
-        return patch("ncit_index.index.sqlite3.connect", side_effect=failure)
+        return patch.object(sqlite3, "connect", side_effect=failure)
 
     def test_index_storage_mcp_error_excludes_private_path_and_sqlite_text(self):
         base = self.settings.data_dir

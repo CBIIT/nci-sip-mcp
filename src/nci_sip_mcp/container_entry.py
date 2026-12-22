@@ -5,17 +5,17 @@ from __future__ import annotations
 import logging
 import re
 
-from ncit_index.embeddings import (
-    HashingEmbeddingProvider,
-    SentenceTransformersProvider,
-    create_embedding_provider,
+from terminology_semantic_index.embeddings import HashingEmbeddingProvider
+from terminology_semantic_index.errors import (
+    IndexCapabilityError,
+    IndexCompatibilityError,
+    NoActiveIndexError,
 )
-from ncit_index.errors import IndexCapabilityError, IndexCompatibilityError, NoActiveIndexError
-from ncit_index.index import LocalIndex
+from terminology_semantic_index.index import LocalIndex
 
 from .audit import emit
 from .config import Settings, configure_logging, require_local_stdio_access
-from .context import Context
+from .context import Context, create_embedding_provider
 from .errors import PlatformError
 from .index_adapter import LocalIndexAdapter, index_event
 from .server import create_mcp
@@ -79,10 +79,10 @@ def main() -> int:
         asset = "index"
         index = prepared_index(settings)
         asset = "model"
-        provider = (
-            SentenceTransformersProvider(settings.embedding_model, local_files_only=True)
-            if settings.embedding_provider == "sentence-transformers"
-            else create_embedding_provider(settings.embedding_provider, settings.embedding_model)
+        provider = create_embedding_provider(
+            settings.embedding_provider,
+            settings.embedding_model,
+            local_files_only=settings.embedding_provider == "sentence-transformers",
         )
         asset = "index"
         if settings.http_require_index or index.get_active_manifest() is not None:

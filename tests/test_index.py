@@ -10,20 +10,21 @@ from unittest.mock import patch
 from index_cases import RAW_CONCEPTS
 
 from fakes import concept
+from nci_sip_mcp.context import EmbeddingProvider, HashingEmbeddingProvider
 from nci_sip_mcp.evaluation import evaluate_build
 from nci_sip_mcp.evaluation_sets import EvaluationSet, GoldQuery, MetricFloor
 from nci_sip_mcp.index_adapter import index_event
-from nci_sip_mcp.indexing import stored_concept
-from ncit_index.embeddings import EmbeddingProvider, HashingEmbeddingProvider
-from ncit_index.errors import (
-    IndexBuildError,
+from nci_sip_mcp.indexing import LocalIndex, stored_concept
+from nci_sip_mcp.invocation import (
     IndexCapabilityError,
     IndexCompatibilityError,
+    IndexEvaluationError,
+    IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
 )
-from ncit_index.index import SCHEMA_VERSION, LocalIndex
-from ncit_index.storage import fts_table
+
+SCHEMA_VERSION = 6
 
 
 def normalized(concepts, date=None):
@@ -156,7 +157,7 @@ class UpsertTest(IndexTestCase):
 
         with (
             patch.object(self.provider, "embed", side_effect=activate_during_embedding),
-            self.assertRaisesRegex(IndexBuildError, "active index changed"),
+            self.assertRaisesRegex(IndexStateError, "active index changed"),
         ):
             index.upsert_concepts(normalized([RAW_CONCEPTS[0]]), None, self.provider)
         self.assertEqual(index.get_active_manifest().build_id, other.build_id)
@@ -186,8 +187,9 @@ class UpsertTest(IndexTestCase):
             "mixed versions": [RAW_CONCEPTS[0], dict(RAW_CONCEPTS[1], version="26.07a")],
         }
         for label, batch in batches.items():
-            with self.subTest(label), self.assertRaises(IndexBuildError):
+            with self.subTest(label), self.assertRaises(RuntimeError) as rejected:
                 index.upsert_concepts(normalized(batch, "2026-06-29"), "2026-06-29", self.provider)
+            self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
         self.assertIsNone(index.get_active_manifest())
 
     def test_a_code_repeated_in_one_batch_is_indexed_once(self):
@@ -273,14 +275,13 @@ class UpsertTest(IndexTestCase):
                 "SELECT name FROM pragma_table_list "
                 "WHERE schema = 'main' AND type = 'virtual' AND name GLOB 'fts_*'"
             )
-            remaining["fts"] = sum(
-                conn.execute(
-                    f"SELECT COUNT(*) FROM {fts_table(name.removeprefix('fts_'))} "  # noqa: S608
-                    "WHERE code IN (?, ?)",
+            remaining["fts"] = 0
+            for (name,) in fts_names:
+                self.assertRegex(name, r"^fts_[0-9a-f]{32}$")
+                remaining["fts"] += conn.execute(
+                    f"SELECT COUNT(*) FROM {name} WHERE code IN (?, ?)",  # noqa: S608
                     codes,
                 ).fetchone()[0]
-                for (name,) in fts_names
-            )
         self.assertEqual(remaining, {"concepts": 0, "fields": 0, "concept_vectors": 0, "fts": 0})
 
     def test_a_different_embedding_space_cannot_join_the_active_release(self):
@@ -378,7 +379,7 @@ class StorageTest(IndexTestCase):
                 failure = sqlite3.OperationalError("storage trouble")
                 failure.sqlite_errorcode = code
                 with (
-                    patch("ncit_index.index.sqlite3.connect", side_effect=failure),
+                    patch.object(sqlite3, "connect", side_effect=failure),
                     self.assertRaises(IndexStorageError) as raised,
                 ):
                     index.get_active_manifest()
@@ -446,7 +447,7 @@ class StorageTest(IndexTestCase):
         writer.execute("BEGIN IMMEDIATE")
 
         connect = sqlite3.connect
-        with patch("ncit_index.index.sqlite3.connect", lambda path: connect(path, timeout=0)):
+        with patch.object(sqlite3, "connect", lambda path: connect(path, timeout=0)):
             manifest = LocalIndex(self.path).get_active_manifest()
 
         self.assertEqual(manifest.release_version, "26.06e")
@@ -496,15 +497,12 @@ class MigrationTest(IndexTestCase):
         class RacingConnection(sqlite3.Connection):
             def execute(self, statement, *parameters):
                 if statement == "BEGIN IMMEDIATE":
-                    with patch("ncit_index.index.sqlite3.connect", connect):
+                    with patch.object(sqlite3, "connect", connect):
                         racer = LocalIndex(directory, on_event=lambda *event: inner.append(event))
                         completed.append(racer.get_active_manifest())
                 return super().execute(statement, *parameters)
 
-        with patch(
-            "ncit_index.index.sqlite3.connect",
-            lambda path: connect(path, factory=RacingConnection),
-        ):
+        with patch.object(sqlite3, "connect", lambda path: connect(path, factory=RacingConnection)):
             index = LocalIndex(directory, on_event=lambda name, details: outer.append(name))
 
         # The opener that migrated says so; asserting that keeps the silent one non-vacuous.
@@ -579,7 +577,7 @@ class MigrationTest(IndexTestCase):
             self.assertIn("index-rebuild", str(raised.exception))
         rebuilt = index.rebuild(manifest.build_id, self.provider)
         self.assertEqual(index.get_active_manifest(), manifest)
-        with self.assertRaisesRegex(IndexBuildError, "unclassified"):
+        with self.assertRaisesRegex(IndexEvaluationError, "unclassified"):
             index.activate(rebuilt.build_id)
         dataset = EvaluationSet(
             "test-only-legacy-rebuild",
@@ -812,9 +810,20 @@ class ManifestIntegrityTest(IndexTestCase):
         self.assertIsNotNone(index.get_concept_snapshot("C2")[1])
 
     def test_build_identifier_cannot_form_an_arbitrary_sql_identifier(self):
-        for value in ("x" * 32, "a" * 31, "a" * 32 + "; DROP TABLE concepts"):
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "identifier"):
-                fts_table(value)
+        values = ("x" * 32, "a" * 31, "a" * 32 + "; DROP TABLE concepts")
+        for value in values:
+            with self.subTest(value=value), tempfile.TemporaryDirectory(dir=self.path) as directory:
+                index = LocalIndex(Path(directory))
+                active = index.upsert_concepts(normalized([concept("C1")]), None, self.provider)
+                staged = index.build(normalized([concept("C2")]), None, self.provider)
+                with index._connect() as conn:
+                    conn.execute(
+                        "UPDATE manifests SET build_id = ?, state = 'building' WHERE build_id = ?",
+                        (value, staged.build_id),
+                    )
+                with self.assertRaisesRegex(ValueError, "identifier"):
+                    index.build(normalized([concept("C3")]), None, self.provider)
+                self.assertEqual(index.get_active_manifest(), active)
 
     def test_building_manifest_cannot_be_active(self):
         index = self.build([concept("C1")])
@@ -843,7 +852,7 @@ class LegacyMigrationIntegrityTest(IndexTestCase):
         index = LocalIndex(self.path)
         active = index.get_active_manifest()
         self.assertIsNone(active.embedding_dimensions)
-        with self.assertRaises(IndexBuildError) as raised:
+        with self.assertRaises(IndexEvaluationError) as raised:
             index.upsert_concepts(normalized([concept("C2")]), None, self.provider)
         self.assertEqual(index.list_builds(), [active])
         self.assertIsNone(index.get_concept_snapshot("C2")[1])

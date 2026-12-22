@@ -3,9 +3,9 @@ import tempfile
 import unittest
 
 from fakes import concept
+from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.evaluation import GoldQuery, evaluate_retrieval
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.index import LocalIndex
+from nci_sip_mcp.indexing import LocalIndex
 from test_index import IndexTestCase, normalized
 
 # "sarcoma" matches seven concepts. BM25 ranks them by how often the term

@@ -6,12 +6,11 @@ import unittest
 from pathlib import Path
 
 from fakes import concept
-from nci_sip_mcp.evaluation import evaluate_build
+from nci_sip_mcp.context import HashingEmbeddingProvider
+from nci_sip_mcp.evaluation import IndexEvaluationError, evaluate_build
 from nci_sip_mcp.evaluation_sets import load_set, production_set
+from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.registry import invoke
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.errors import IndexBuildError
-from ncit_index.index import LocalIndex
 from test_index import normalized
 from test_server import ServerFixture
 
@@ -41,7 +40,7 @@ class RecordedEvaluationTests(unittest.TestCase):
             candidate = index.build(
                 normalized(recorded_sample()), None, provider, build_kind="production"
             )
-            with self.assertRaises(IndexBuildError):
+            with self.assertRaises(IndexEvaluationError):
                 index.activate(candidate.build_id)
             evaluated = evaluate_build(index, provider, dataset, candidate.build_id)
             report = json.loads(json.dumps(evaluated.evaluation_report))

@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, TextIO
 
-from ncit_index.errors import IndexStorageError
+from terminology_semantic_index.errors import IndexStorageError
 
 from .audit import audited, emit, secrets
 from .config import Settings, configure_logging, require_local_stdio_access

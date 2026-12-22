@@ -13,9 +13,9 @@ from unittest.mock import patch
 from fakes import concept
 from nci_sip_mcp import container_entry
 from nci_sip_mcp.audit import JsonFormatter
-from ncit_index.embeddings import HashingEmbeddingProvider, SentenceTransformersProvider
-from ncit_index.errors import IndexCompatibilityError, NoActiveIndexError
-from ncit_index.index import LocalIndex
+from nci_sip_mcp.context import HashingEmbeddingProvider, SentenceTransformersProvider
+from nci_sip_mcp.indexing import LocalIndex
+from nci_sip_mcp.invocation import IndexCompatibilityError, NoActiveIndexError
 from test_index import normalized, update_manifest
 from test_server import ServerFixture
 
@@ -62,8 +62,9 @@ class ContainerTest(ServerFixture):
             patch.object(container_entry.Settings, "from_env", return_value=wrong),
             patch.object(container_entry, "configure_logging"),
             # The image has no cache for the other model: the index check must come first.
-            patch.object(
-                container_entry, "SentenceTransformersProvider", side_effect=OSError("not cached")
+            patch(
+                "nci_sip_mcp.context.SentenceTransformersProvider",
+                side_effect=OSError("not cached"),
             ),
             patch.object(container_entry, "run_http") as serve,
             self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as logs,

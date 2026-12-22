@@ -214,8 +214,8 @@ def serve(image: str, assets: Path) -> None:
 
 def retained_builds(image: str, assets: Path) -> None:
     code = (
-        "import json; from pathlib import Path; from ncit_index.index import LocalIndex; "
-        "print(json.dumps([b.build_id for b in LocalIndex(Path('/assets/data')).list_builds()]))"
+        "import json; from pathlib import Path; from nci_sip_mcp.indexing import open_index; "
+        "print(json.dumps([b.build_id for b in open_index(Path('/assets/data')).list_builds()]))"
     )
     result = docker(
         *mounted(image, assets, "--network", "none", "--entrypoint", "python"), "-c", code

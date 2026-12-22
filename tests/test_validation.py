@@ -1,8 +1,10 @@
 import sys
 import types
 import unittest
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from nci_sip_mcp.context import HashingEmbeddingProvider, create_embedding_provider
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.validation import (
     validate_ncit_code,
@@ -10,7 +12,6 @@ from nci_sip_mcp.validation import (
     validate_search,
     validate_traversal,
 )
-from ncit_index.embeddings import HashingEmbeddingProvider, create_embedding_provider
 
 
 class ValidationTest(unittest.TestCase):
@@ -247,6 +248,23 @@ class EmbeddingConfigurationTest(unittest.TestCase):
                 self.assertIn("'embeddings' extra", str(raised.exception))
                 self.assertIn(f"Import failed: {raised.exception.__cause__}", str(raised.exception))
                 self.assertIn(missing, str(raised.exception))
+
+    def test_installed_embeddings_library_without_the_model_export_explains_the_failure(self):
+        library = types.ModuleType("sentence_transformers")
+        library.__file__ = "/fixture/sentence_transformers.py"
+        with (
+            TemporaryDirectory() as model_dir,
+            patch.dict(sys.modules, {"sentence_transformers": library}),
+            self.assertRaises(RuntimeError) as raised,
+        ):
+            create_embedding_provider("sentence-transformers", model_dir)
+
+        self.assertIn("pdm install -G embeddings", str(raised.exception))
+        self.assertIn(
+            "cannot import name 'SentenceTransformer' from 'sentence_transformers' "
+            "(/fixture/sentence_transformers.py)",
+            str(raised.exception),
+        )
 
 
 if __name__ == "__main__":

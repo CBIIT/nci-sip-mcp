@@ -7,7 +7,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.request import parse_http_list
 
-from ncit_index.errors import (
+from terminology_semantic_index.errors import (
     IndexCapabilityError,
     IndexCompatibilityError,
     IndexStorageError,
