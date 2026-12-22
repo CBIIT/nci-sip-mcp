@@ -1145,10 +1145,10 @@ for an empty one:
 `details` is present where the failure has data for the caller's next step; the
 keys of each code are those of the error record in [the specification](docs/specification.md).
 `correlationId` is the `correlationId` in the `_meta` of the `tools/call`
-request, or one generated for the call. Authorized HTTP resource reads and resource admission
-refusals use a valid supplied `_meta.correlationId` or generate one. Ordinary public HTTP and stdio
-resource reads and CLI commands use a generated ID. MCP tool results carrying the record are also
-flagged as errors at the protocol level, with the record as their structured content, and
+request, or one generated for the call. Authorized resource reads on a protected adapter and
+resource admission refusals use a valid supplied `_meta.correlationId` or generate one. Ordinary
+reads on public adapters and CLI commands use a generated ID. MCP tool results carrying the record
+are also flagged as errors at the protocol level, with the record as their structured content, and
 a failed resource read is a protocol error whose message is the record.
 Invalid MCP arguments, including wrong types, unknown choices and missing required
 fields, use the same error record. The CLI argument parser reports syntax failures

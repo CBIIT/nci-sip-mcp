@@ -253,10 +253,10 @@ correlation, audit, permission, session release and cache context to the worker;
 opens deadlines and per-call release selection there. Worker assignments do not flow back.
 Mutable cache, audit and session-release carriers carry results back instead. The 40 default AnyIO
 worker tokens are not 40 admitted producers: MCP admits at most 12 producers. Index operators and
-HTTP readiness do not pass through MCP admission. An authorized HTTP resource read uses a valid
-supplied correlation ID inside the registry audit, including upstream work and the wire result.
-Ordinary public HTTP and stdio reads ignore supplied IDs. A resource admission refusal uses its
-own audit scope. The SDK diagnostic after either scope does not inherit the supplied resource ID.
+HTTP readiness do not pass through MCP admission. An authorized read on a protected adapter uses
+a valid supplied correlation ID inside the registry audit, including upstream work and the wire
+result. Ordinary reads on public adapters ignore supplied IDs. A resource admission refusal uses
+its own audit scope. The SDK diagnostic after either scope does not inherit the supplied resource ID.
 
 ### One error path
 

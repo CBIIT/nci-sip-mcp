@@ -1,12 +1,16 @@
 import asyncio
 import json
 import logging
+import sys
 import unittest
 from dataclasses import FrozenInstanceError, replace
+from io import StringIO
+from tempfile import TemporaryFile
 from time import time
 from unittest.mock import patch
 
 from mcp.client import Client
+from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 
 from fakes import (
@@ -916,7 +920,7 @@ class CompoundPermissionTest(WorkflowFixture):
         self.assertEqual(result["error"]["code"], "permission_denied")
 
 
-class ProtectedHTTPTest(ServerFixture):
+class ProtectedResourceCorrelationTest(ServerFixture):
     @patch("nci_sip_mcp.server.configure_logging")
     def test_authorized_http_resource_correlation_reaches_upstream_wire_and_audit(self, _):
         supplied = "authorized-resource-42"
@@ -938,8 +942,16 @@ class ProtectedHTTPTest(ServerFixture):
         )
 
     @patch("nci_sip_mcp.server.configure_logging")
-    def test_authorized_http_resource_not_found_keeps_correlation_out_of_sdk_diagnostic(self, _):
+    def test_protected_resource_not_found_keeps_correlation_out_of_sdk_diagnostic(self, _):
         marker = "resource-license-correlation-canary"
+        for transport, read in (("http", self._http_not_found), ("stdio", self._stdio_not_found)):
+            with self.subTest(transport=transport):
+                error, upstream_id, completions, diagnostics = read(marker)
+                self._assert_not_found_correlation(
+                    error, upstream_id, completions, diagnostics, marker
+                )
+
+    def _http_not_found(self, marker):
         settings = replace(self.settings, evs_license_key=marker, http_sessions="stateless")
         with captured() as stream, sdk_diagnostics() as diagnostics:
             envelope, upstream_id = self._read_authorized_concept(
@@ -947,7 +959,53 @@ class ProtectedHTTPTest(ServerFixture):
             )
 
         self.assertIn("error", envelope)
+        self.assertEqual(len(records(diagnostics, "diagnostic")), 1)
         error = json.loads(envelope["error"]["message"])["error"]
+        return error, upstream_id, stream, diagnostics
+
+    def _stdio_not_found(self, marker):
+        script = """
+from time import time
+from nci_sip_mcp.config import Settings
+from nci_sip_mcp.permissions import Authority, Principal
+from nci_sip_mcp.server import create_mcp
+
+async def resolve():
+    return Authority(Principal("https://issuer.example", "subject"),
+                     frozenset({"get_concept"}), "policy", time() + 60)
+
+create_mcp(Settings.from_env(), authority_resolver=resolve).run()
+"""
+
+        async def read(upstream, log):
+            params = StdioServerParameters(
+                command=sys.executable,
+                args=["-c", script],
+                env={
+                    "NCI_SIP_DATA_DIR": str(self.settings.data_dir),
+                    "NCI_SIP_EVS_BASE_URL": upstream.base_url("evs"),
+                    "NCI_SIP_EVS_LICENSE_KEY": marker,
+                    "NCI_SIP_LOG_LEVEL": "INFO",
+                },
+            )
+            async with Client(stdio_client(params, errlog=log)) as client:
+                with self.assertRaises(MCPError) as raised:
+                    await client.read_resource(
+                        "ncit://concept/26.06e/C3262", meta={"correlationId": marker}
+                    )
+                return json.loads(str(raised.exception))["error"]
+
+        with (
+            self._concept_upstream(Response(status=404)) as upstream,
+            TemporaryFile(mode="w+") as log,
+        ):
+            error = asyncio.run(read(upstream, log))
+            log.seek(0)
+            stderr = StringIO(log.read())
+            self.assertTrue(records(stderr, "diagnostic"))
+            return error, self._upstream_id(upstream), stderr, stderr
+
+    def _assert_not_found_correlation(self, error, upstream_id, stream, diagnostics, marker):
         self.assertEqual(
             (error["code"], error["correlationId"], upstream_id), ("not_found", marker, marker)
         )
@@ -960,11 +1018,10 @@ class ProtectedHTTPTest(ServerFixture):
             ),
             ("not_found", "[redacted]", 1),
         )
-        self.assertEqual(len(records(diagnostics, "diagnostic")), 1)
         self.assertNotIn(marker, diagnostics.getvalue())
         self.assertNotIn(marker, stream.getvalue())
 
-    def _read_authorized_concept(self, reply, supplied, *, settings=None):
+    def _concept_upstream(self, reply):
         request = request_key(
             "evs",
             "GET",
@@ -972,7 +1029,15 @@ class ProtectedHTTPTest(ServerFixture):
             {"include": ["minimal,synonyms,definitions,properties"]},
         )
         answer = Fixture("pinned-concept", (reply,))
+        return FixtureServer(FixtureSet({request: answer}, {}))
 
+    def _upstream_id(self, upstream):
+        (arrival,) = upstream.log()
+        self.assertEqual(arrival["fixture"], "pinned-concept")
+        headers = {key.lower(): value for key, value in arrival["headers"].items()}
+        return headers["x-correlation-id"]
+
+    def _read_authorized_concept(self, reply, supplied, *, settings=None):
         async def resolve():
             return authority("get_concept")
 
@@ -998,15 +1063,13 @@ class ProtectedHTTPTest(ServerFixture):
                 response.raise_for_status()
                 return response.json()
 
-        with FixtureServer(FixtureSet({request: answer}, {})) as upstream:
+        with self._concept_upstream(reply) as upstream:
             settings = replace(settings or self.settings, evs_base_url=upstream.base_url("evs"))
             envelope = asyncio.run(read(Context(settings)))
-            (arrival,) = upstream.log()
+            return envelope, self._upstream_id(upstream)
 
-        self.assertEqual(arrival["fixture"], "pinned-concept")
-        headers = {key.lower(): value for key, value in arrival["headers"].items()}
-        return envelope, headers["x-correlation-id"]
 
+class ProtectedHTTPTest(ServerFixture):
     def test_modern_tool_results_keep_sdk_metadata_without_extra_result_keys(self):
         async def resolve():
             return authority("get_concept")

@@ -461,7 +461,7 @@ class AdmissionTest(ServerFixture):
             ],
         )
 
-    def test_ordinary_resource_error_ignores_meta_in_wire_and_both_logs(self, _):
+    def test_public_resource_error_ignores_meta_in_wire_and_both_logs(self, _):
         marker = "ordinary-resource-credential"
         self.settings = replace(self.settings, evs_license_key=marker)
         self.context.settings = self.settings
@@ -473,27 +473,11 @@ class AdmissionTest(ServerFixture):
                 )
             return json.loads(str(raised.exception))["error"]
 
-        async def authority():
-            return Authority(
-                Principal("https://issuer.example", "subject"),
-                frozenset({"get_concept"}),
-                "policy",
-                time.time() + 60,
-            )
+        with captured() as completions, sdk_diagnostics() as diagnostics:
+            error = self.session(interact)
 
-        for resolver in (None, authority):
-            with (
-                self.subTest(protected=resolver is not None),
-                captured() as completions,
-                sdk_diagnostics() as diagnostics,
-            ):
-                error = self.session(interact, authority_resolver=resolver)
-                self._assert_ordinary_resource_error(error, completions, diagnostics, marker)
-
-    def _assert_ordinary_resource_error(self, error, completions, diagnostics, marker):
         self.assertEqual(error["code"], "not_found")
-        with self.subTest(log="SDK diagnostic"):
-            self.assertNotIn(marker, diagnostics.getvalue())
+        self.assertNotIn(marker, diagnostics.getvalue())
         self.assertEqual(len(records(diagnostics, "diagnostic")), 1)
         (row,) = records(completions)
         self.assertNotEqual(error["correlationId"], marker)

@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, slots=True)
 class _ResourceCorrelation:
     supplied: str | None
-    protected_http: bool
+    protected: bool
 
 
 _admission = Admission()
@@ -183,7 +183,7 @@ def create_mcp(
 
     def resource_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
         request = _resource_correlation.get()
-        correlation = request.supplied if request and request.protected_http else None
+        correlation = request.supplied if request and request.protected else None
         result = invoke(context, spec.operation, _correlation_id=correlation, **arguments)
         if is_error_record(result):
             raise ResourceError(compact(result))
@@ -430,7 +430,7 @@ async def _audit_resource_read(
     # Carry metadata through authorization and URI resolution without binding the audit ID.
     # Only the refusal or registry audit may bind it, not the SDK diagnostic after either.
     token = _resource_correlation.set(
-        _ResourceCorrelation(_request_correlation(ctx.meta), protected and ctx.request is not None)
+        _ResourceCorrelation(_request_correlation(ctx.meta), protected)
     )
     try:
         return await call_next(ctx)
