@@ -7,6 +7,8 @@ from collections.abc import Callable, Mapping
 from itertools import batched
 from typing import Annotated, Any, cast, get_args
 
+from terminology_semantic_index.evaluation import evaluate_build
+from terminology_semantic_index.evaluation_sets import production_set
 from terminology_semantic_index.records import IndexManifest
 
 from . import cursor as cursors
@@ -27,8 +29,6 @@ from .errors import (
     PlatformError,
     is_error_record,
 )
-from .evaluation import evaluate_build, evaluate_retrieval
-from .evaluation_sets import production_set
 from .evs import (
     MAPSETS_PARAMS,
     MAPSETS_PATH,
@@ -694,8 +694,11 @@ def evaluate(context: Context, build_id: str | None = None) -> dict[str, Any]:
     if manifest.build_kind not in {"sample", "legacy"}:
         evaluated = evaluate_build(index, context.embedding_provider, dataset, build_id)
         return cast("dict[str, Any]", evaluated.evaluation_report)
-    results = evaluate_retrieval(
-        index, context.embedding_provider, dataset.queries, build_id=build_id
+    results = indexing.evaluate_retrieval(
+        index,
+        context.embedding_provider,
+        dataset.queries,
+        options=indexing.evaluation_options(build_id=build_id),
     )
     return {
         "build_id": build_id,

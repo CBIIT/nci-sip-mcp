@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
 from typing import Any
 
+from terminology_semantic_index import evaluation, evaluation_sets
+from terminology_semantic_index.embeddings import EmbeddingProvider
 from terminology_semantic_index.errors import IndexCompatibilityError
 from terminology_semantic_index.index import LocalIndex
 from terminology_semantic_index.ingest import (
@@ -22,12 +25,41 @@ from terminology_semantic_index.records import Concept, IndexManifest
 
 from .audit import emit
 from .context import Context
+from .errors import InputValidationError
 from .evs import EVSClient, EVSResponseError, normalize_concept, object_list
 from .index_adapter import index_event
 from .release import ReleaseContext
-from .validation import NCIT_CODE_RE
+from .validation import MAX_INDEX_SEARCH_LIMIT, NCIT_CODE_RE, validate_search
 
 logger = logging.getLogger(__name__)
+
+
+def evaluation_options(
+    modes: Iterable[str] = ("bm25", "vector", "hybrid"),
+    limit: int = 10,
+    *,
+    build_id: str | None = None,
+) -> evaluation.EvaluationOptions:
+    if type(limit) is int and limit > MAX_INDEX_SEARCH_LIMIT:
+        raise InputValidationError(
+            f"Search limit must be between 1 and {MAX_INDEX_SEARCH_LIMIT}", "limit"
+        )
+    return evaluation.EvaluationOptions(modes, limit, build_id)
+
+
+def evaluate_retrieval(
+    index: LocalIndex,
+    provider: EmbeddingProvider,
+    queries: Iterable[evaluation_sets.GoldQuery],
+    *,
+    options: evaluation.EvaluationOptions,
+) -> list[evaluation.EvaluationResult]:
+    """Keep MCP search errors structured without catching errors raised by the index."""
+    gold = tuple(queries)
+    for mode in options.modes:
+        for query in gold:
+            validate_search(query.query, options.limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
+    return evaluation.evaluate_retrieval(index, provider, gold, options=options)
 
 
 def open_index(data_dir: Path) -> LocalIndex:

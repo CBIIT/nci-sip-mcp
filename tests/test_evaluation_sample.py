@@ -7,9 +7,8 @@ from pathlib import Path
 
 from fakes import concept
 from nci_sip_mcp.context import HashingEmbeddingProvider
-from nci_sip_mcp.evaluation import IndexEvaluationError, evaluate_build
-from nci_sip_mcp.evaluation_sets import load_set, production_set
-from nci_sip_mcp.indexing import LocalIndex
+from nci_sip_mcp.indexing import LocalIndex, evaluation, evaluation_sets
+from nci_sip_mcp.invocation import IndexEvaluationError
 from nci_sip_mcp.registry import invoke
 from test_index import normalized
 from test_server import ServerFixture
@@ -31,7 +30,7 @@ def recorded_sample():
 
 class RecordedEvaluationTests(unittest.TestCase):
     def test_recorded_sample_runs_through_the_gate_with_explicit_test_only_calibration(self):
-        dataset = load_set(FIXTURES / "test-only-v1.json")
+        dataset = evaluation_sets.load_set(FIXTURES / "test-only-v1.json")
         self.assertTrue(dataset.test_only)
         self.assertEqual(dataset.embedding_provider, "hashing")
         with tempfile.TemporaryDirectory() as directory:
@@ -42,7 +41,7 @@ class RecordedEvaluationTests(unittest.TestCase):
             )
             with self.assertRaises(IndexEvaluationError):
                 index.activate(candidate.build_id)
-            evaluated = evaluate_build(index, provider, dataset, candidate.build_id)
+            evaluated = evaluation.evaluate_build(index, provider, dataset, candidate.build_id)
             report = json.loads(json.dumps(evaluated.evaluation_report))
             self.assertTrue(report["passed"])
             self.assertEqual(report["gold_codes_not_indexed"], [])
@@ -84,7 +83,7 @@ class LegacyEvaluationTest(ServerFixture):
             conn.execute("UPDATE manifests SET payload = ?", (json.dumps(payload),))
         result = invoke(self.context, "evaluate", candidate.build_id)
         self.assertEqual(result["build_id"], candidate.build_id)
-        self.assertEqual(result["evaluation_version"], production_set().version)
+        self.assertEqual(result["evaluation_version"], evaluation_sets.production_set().version)
         self.assertFalse(result["gate_applies"])
         self.assertEqual([item["mode"] for item in result["results"]], ["bm25", "vector", "hybrid"])
         self.assertIsNone(self.local_index.list_builds()[0].evaluation_report)

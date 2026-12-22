@@ -106,7 +106,6 @@ class AnalysisPolicyTest(unittest.TestCase):
             "container_entry",
             "content",
             "context",
-            "evaluation",
             "handlers",
             "index_adapter",
             "indexing",
@@ -115,6 +114,7 @@ class AnalysisPolicyTest(unittest.TestCase):
         )
         paths = [(f"src/nci_sip_mcp/{name}.py", []) for name in allowed] + [
             ("src/nci_sip_mcp/new_reader.py", ["TID251"]),
+            ("src/nci_sip_mcp/evaluation.py", ["TID251"]),
             ("acceptance/src/nci_sip_acceptance/tools.py", ["TID251"]),
             ("tests/test_new_reader.py", ["TID251"]),
             ("test_support/new_reader.py", ["TID251"]),

@@ -611,7 +611,7 @@ ignored `tmp/` directories.
 
 | Gate | What it enforces |
 | --- | --- |
-| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. Only the eleven inventoried MCP modules may import `terminology_semantic_index` (TID251). `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
+| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. Only the ten inventoried MCP modules may import `terminology_semantic_index` (TID251). `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
 | basedpyright | Types, over `src`, `scripts` and `acceptance/src` |
 | Complexity and length | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support`. The same checker enforces the physical bounds below. |
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |

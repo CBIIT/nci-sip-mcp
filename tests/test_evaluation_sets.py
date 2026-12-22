@@ -5,7 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from nci_sip_mcp.evaluation_sets import load_set, parse_set, production_set
+from nci_sip_mcp.indexing import evaluation_sets
+
+load_set = evaluation_sets.load_set
+parse_set = evaluation_sets.parse_set
+production_set = evaluation_sets.production_set
 
 
 def sample_set_payload():
@@ -37,7 +41,7 @@ class EvaluationSetTests(unittest.TestCase):
             ).read_text()
         )
         historical = load_set(
-            Path(__file__).resolve().parents[1] / "src/nci_sip_mcp/data/ncit-26.09d-sapbert-v1.json"
+            Path(evaluation_sets.__file__).with_name("data") / "ncit-26.09d-sapbert-v1.json"
         )
         self.assertEqual(result.queries, historical.queries)
         measured = {row["mode"]: row for row in evidence["results"]}

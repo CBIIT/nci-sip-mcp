@@ -11,12 +11,17 @@ from unittest.mock import patch
 from fakes import concept
 from nci_sip_mcp.context import EmbeddingProvider, HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.evaluation import IndexEvaluationError, evaluate_build, evaluation_identity
-from nci_sip_mcp.evaluation_sets import GoldQuery, MetricFloor, parse_set
 from nci_sip_mcp.index_adapter import manifest_record
-from nci_sip_mcp.indexing import LocalIndex
+from nci_sip_mcp.indexing import LocalIndex, evaluation, evaluation_sets
+from nci_sip_mcp.invocation import IndexEvaluationError
 from test_evaluation_sets import sample_set_payload
 from test_index import IndexTestCase, normalized
+
+evaluate_build = evaluation.evaluate_build
+evaluation_identity = evaluation.evaluation_identity
+GoldQuery = evaluation_sets.GoldQuery
+MetricFloor = evaluation_sets.MetricFloor
+parse_set = evaluation_sets.parse_set
 
 
 class OrthogonalProvider(EmbeddingProvider):

@@ -493,7 +493,7 @@ class DocumentationTest(unittest.TestCase):
             per_file,
             {
                 "!src/**": ["TID253"],
-                "src/nci_sip_mcp/{cli,config,container_entry,content,context,evaluation,"
+                "src/nci_sip_mcp/{cli,config,container_entry,content,context,"
                 "handlers,index_adapter,indexing,invocation,transport}.py": ["TID251"],
                 "src/nci_sip_mcp/seam.py": ["N803"],
                 "src/nci_sip_mcp/content.py": ["N803"],

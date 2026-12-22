@@ -11,10 +11,8 @@ from index_cases import RAW_CONCEPTS
 
 from fakes import concept
 from nci_sip_mcp.context import EmbeddingProvider, HashingEmbeddingProvider
-from nci_sip_mcp.evaluation import evaluate_build
-from nci_sip_mcp.evaluation_sets import EvaluationSet, GoldQuery, MetricFloor
 from nci_sip_mcp.index_adapter import index_event
-from nci_sip_mcp.indexing import LocalIndex, stored_concept
+from nci_sip_mcp.indexing import LocalIndex, evaluation, evaluation_sets, stored_concept
 from nci_sip_mcp.invocation import (
     IndexCapabilityError,
     IndexCompatibilityError,
@@ -25,6 +23,10 @@ from nci_sip_mcp.invocation import (
 )
 
 SCHEMA_VERSION = 6
+evaluate_build = evaluation.evaluate_build
+EvaluationSet = evaluation_sets.EvaluationSet
+GoldQuery = evaluation_sets.GoldQuery
+MetricFloor = evaluation_sets.MetricFloor
 
 
 def normalized(concepts, date=None):
