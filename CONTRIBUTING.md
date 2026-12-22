@@ -720,7 +720,16 @@ event.
 Dependencies of conditional jobs are also gate inputs, so a failed producer still fails the gate.
 Branch-dispatched scheduling/policy twins remain separate verification checks, not publishing
 inputs. Local run and Local installer remain unrequired because their PR triggers are
-path-filtered. CodeQL is GitHub-managed default setup, not a workflow file in this checkout.
+path-filtered.
+
+[Advanced CodeQL](.github/workflows/codeql.yml) runs `Analyze (actions)` and `Analyze (python)`
+on pull requests, pushes to `main`, and weekly. The default query suite stays in use. Actionlint,
+zizmor and the [workflow contract tests](tests/test_codeql_workflow.py) check the configuration.
+During the [#1399 transition](https://github.com/CBIIT/nci-sip-mcp/issues/1399), GitHub default
+setup supplies the required `CodeQL` context and prevents advanced setup from uploading results.
+After the workflow lands, the Coordinator disables default setup and reruns the introducing
+analysis before switching the required contexts. The first Dependabot PR after the switch must
+have an analysis for its Dependabot-pushed head.
 
 ### Applied branch protections
 
