@@ -223,6 +223,42 @@ class DependencyLicenceTest(unittest.TestCase):
             ):
                 self.review([], [], base=self.head, head=self.commit_files())
 
+    def test_graph_silent_terminology_mentions_are_limited_to_two_exact_paths(self):
+        root = self.project.read_text()
+        ban = "tool.ruff.lint.flake8-tidy-imports.banned-api"
+        self.project.write_text(
+            root + f'\n[{ban}]\nterminology_semantic_index = {{ msg = "Import forbidden." }}\n'
+            '[tool.future]\nnote = "terminology-semantic-index-helper is a different name."\n'
+        )
+        self.assertIn(
+            f"{self.commit}: Apache-2.0, {self.url}", self.review([], [], head=self.commit_files())
+        )
+
+        for contents, location in (
+            (
+                '[tool.pdm]\nplugins = ["Terminology_Semantic.Index==0.1.0"]\n',
+                "tool.pdm.plugins[0]",
+            ),
+            (
+                '[tool.pdm.resolution.overrides]\n"Terminology_Semantic.Index" = "0.1.0"\n',
+                'tool.pdm.resolution.overrides["Terminology_Semantic.Index"]',
+            ),
+            (
+                '[[tool.future.environments]]\nnote = "Use Terminology.._-Semantic-._Index."\n',
+                "tool.future.environments[0].note",
+            ),
+            (
+                f'[{ban}]\nterminology_semantic_index = "terminology-semantic-index"\n',
+                f"{ban}.terminology_semantic_index",
+            ),
+        ):
+            self.project.write_text(root + "\n" + contents)
+            with (
+                self.subTest(location=location),
+                self.assertRaisesRegex(ValueError, re.escape(location)),
+            ):
+                self.review([], [], head=self.commit_files())
+
     def test_merge_checkout_runs_reporter_for_a_head_that_predates_it(self):
         script = self.root / "scripts" / "dependency_licence.py"
         script.parent.mkdir()

@@ -7,7 +7,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from urllib.parse import parse_qs
+from collections.abc import Iterator
+from urllib.parse import unquote
 
 PACKAGE = "terminology-semantic-index"
 UPSTREAM = f"hniedner/{PACKAGE}"
@@ -15,9 +16,17 @@ ORIGIN = f"https://github.com/{UPSTREAM}"
 PROJECT = "pyproject.toml"
 RECORD = "src/nci_sip_mcp/terminology-index.toml"
 FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
-TERMINOLOGY_REQUIREMENT = re.compile(
-    r"\s*terminology[-_.]+semantic[-_.]+index(?![a-z0-9._-])", re.IGNORECASE | re.ASCII
-)
+PACKAGE_TOKEN = re.compile(r"[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?", re.IGNORECASE | re.ASCII)
+NAME_SEPARATOR = re.compile(r"[-_.]+")
+BARE_KEY = re.compile(r"[a-zA-Z0-9_-]+")
+ALLOWED_MENTIONS = {
+    (("project", "dependencies", 0), False),
+    (
+        ("tool", "ruff", "lint", "flake8-tidy-imports", "banned-api", "terminology_semantic_index"),
+        True,
+    ),
+}
+type TomlPath = tuple[str | int, ...]
 UNKNOWN = "Dependency Review did not establish a licence for every graph-reported addition."
 FIRST_PARTY_ROW = {
     "change_type": "added",
@@ -47,50 +56,52 @@ def _run(tool: str, *arguments: str) -> str:
     ).stdout
 
 
-def _declares_terminology(entry: object) -> bool:
-    if not isinstance(entry, str):  # PEP 735 include tables refer to groups checked separately.
-        return False
-    requirement = entry.lstrip().removeprefix("-e ")
-    if TERMINOLOGY_REQUIREMENT.match(requirement):
-        return True
-    # PDM's editable URL syntax can name the distribution in its egg fragment.
-    names = parse_qs(requirement.partition("#")[2]).get("egg", [])
-    return any(map(TERMINOLOGY_REQUIREMENT.match, names))
-
-
-def _require_no_terminology(entries: object, location: str, role: str) -> None:
-    if not isinstance(entries, list):
-        raise ValueError(f"Expected a requirement list in {location} for licence evidence.")
-    if any(map(_declares_terminology, entries)):
-        raise ValueError(
-            f"The {role} declares {PACKAGE} in {location}; only project.dependencies is allowed."
-        )
-
-
-def _check_dependency_placement(metadata: dict, project: dict, role: str) -> None:
-    _require_no_terminology(
-        metadata.get("build-system", {}).get("requires", []), "build-system.requires", role
+def _mentions_package(text: str) -> bool:
+    # URL fragments can spell a distribution name with percent escapes.
+    return any(
+        NAME_SEPARATOR.sub("-", token.lower()) == PACKAGE
+        for token in PACKAGE_TOKEN.findall(unquote(text))
     )
-    for location, groups in (
-        ("project.optional-dependencies", project.get("optional-dependencies", {})),
-        ("dependency-groups", metadata.get("dependency-groups", {})),
-        (
-            "tool.pdm.dev-dependencies",
-            metadata.get("tool", {}).get("pdm", {}).get("dev-dependencies", {}),
-        ),
-    ):
-        if not isinstance(groups, dict):
-            raise ValueError(f"Expected a dependency table in {location} for licence evidence.")
-        for name, entries in groups.items():
-            _require_no_terminology(entries, f"{location}.{name}", role)
+
+
+def _toml_strings(value: object, path: TomlPath) -> Iterator[tuple[TomlPath, str, bool]]:
+    """Yield the path, text and key flag for every TOML key and string value."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            child_path = (*path, key)
+            yield child_path, key, True
+            yield from _toml_strings(child, child_path)
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from _toml_strings(child, (*path, index))
+    elif isinstance(value, str):
+        yield path, value, False
+
+
+def _display_path(path: TomlPath) -> str:
+    parts = []
+    for part in path:
+        if isinstance(part, int):
+            parts.append(f"[{part}]")
+        elif BARE_KEY.fullmatch(part):
+            parts.append(f".{part}")
+        else:
+            parts.append(f"[{json.dumps(part)}]")
+    return "".join(parts).removeprefix(".")
+
+
+def _check_mentions(metadata: dict, role: str) -> None:
+    for path, text, is_key in _toml_strings(metadata, ()):
+        if (path, is_key) not in ALLOWED_MENTIONS and _mentions_package(text):
+            raise ValueError(f"The {role} mentions {PACKAGE} at {_display_path(path)}.")
 
 
 def _root_requirements(revision: str, role: str) -> list[str]:
     metadata = tomllib.loads(_run("git", "show", f"{revision}:{PROJECT}"))
+    _check_mentions(metadata, role)
     project = metadata.get("project", {})
     if not isinstance(project, dict):
         raise ValueError("Expected a root project table for licence evidence.")
-    _check_dependency_placement(metadata, project, role)
     requirements = project.get("dependencies", [])
     if not isinstance(requirements, list) or not all(
         isinstance(item, str) for item in requirements
@@ -103,9 +114,10 @@ def _packaged_pin(revision: str, role: str) -> str | None:
     files = _run("git", "ls-tree", "--name-only", revision, "--", PROJECT, RECORD).splitlines()
     requirements = _root_requirements(revision, role) if PROJECT in files else []
     if RECORD not in files:
-        if any(map(_declares_terminology, requirements)):
+        if any(map(_mentions_package, requirements)):
             raise ValueError(
-                f"The {role}'s terminology root runtime requirement has no packaged Git pin."
+                f"The {role}'s terminology root runtime requirement has no packaged Git pin "
+                "(project.dependencies[0])."
             )
         return None
     record = tomllib.loads(_run("git", "show", f"{revision}:{RECORD}"))
@@ -114,7 +126,8 @@ def _packaged_pin(revision: str, role: str) -> str | None:
         raise ValueError(f"The {role}'s packaged pin does not name the canonical origin.")
     if requirements != [f"{PACKAGE} @ git+{ORIGIN}@{commit}"]:
         raise ValueError(
-            f"The {role}'s root runtime requirement does not match the packaged Git pin."
+            f"The {role}'s root runtime requirement at project.dependencies[0] "
+            "does not match the packaged Git pin."
         )
     return commit
 
