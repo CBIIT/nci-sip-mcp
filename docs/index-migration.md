@@ -22,9 +22,10 @@ imports the installed index for settings, factories, operators and error transla
 `ncit_index.ingest` reconciles pages before opening operator storage. Each page names its source,
 opaque version and total; duplicate keys, mixed identities, stalled continuations and incomplete
 totals fail before any build write. Sources can supply labelled text fields; dates, preferred fields
-and status are optional. The MCP NCIt source adapter owns the EVS requests and stages the raw
-payload; schema-6 field derivation runs once after reconciliation. Its preferred name, exact-name,
-field deduplication, retirement and code rules are unchanged. Reconciliation does not make
+and status are optional. The MCP NCIt source adapter owns the EVS requests and validates evidence
+text before staging the raw payload; schema-6 field derivation runs once after reconciliation.
+Its preferred name, exact-name, field deduplication, retirement and code rules are unchanged.
+Reconciliation does not make
 schema 6 a generic text store: arbitrary labels are not new indexable kinds. One store holds one
 source across sample merges, activation and rollback.
 
@@ -51,9 +52,12 @@ are represented without changing retrieval behavior.
 - **Identity:** one build holds one recorded EVS release. Verify the requested release and
   embedding compatibility in the same snapshot as the result. Results name that release;
   an empty page still has a manifest and provenance. Never silently substitute another build.
-  The local search checks stored source and version in that snapshot before scoring the first
-  search of each build. Local readers in one process share the verdict, including across rollback
-  to a checked predecessor. No marker is stored in the database.
+  The first serving read of each build checks stored source and version, plus any raw NCIt source
+  or version present, in the same snapshot. Startup or readiness normally runs the check; search
+  still checks a newly activated build before scoring if no other read has done so. The verdict is
+  shared while the store has open handles, including across rollback to a checked predecessor.
+  No marker is stored in the database. A missing raw version stays absent; indexed MCP projection
+  refuses a hit that lacks its raw terminology rather than supplying a replacement.
 - **Paging:** MCP owns opaque cursors binding applied arguments, release and build id. The
   adapter passes the expected build id and offset; a replacement expires the cursor even at
   the same release. Current indexed cursor identities require 32 lowercase hexadecimal characters.

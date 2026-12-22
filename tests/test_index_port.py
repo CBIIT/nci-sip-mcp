@@ -166,10 +166,16 @@ class ReadPortTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "internal_error")
 
     def test_mcp_indexed_modes_refuse_conflicting_raw_identity(self):
-        record = stored_concept(NEOPLASM, None)
-        for field, value in (("terminology", "other"), ("version", "26.07b")):
+        hit = stored_concept(NEOPLASM, None)
+        off_page = stored_concept(MORPHOLOGY, None)
+        for field, value in (
+            ("terminology", "other"),
+            ("version", "26.07b"),
+            ("terminology", None),
+            ("version", None),
+        ):
             build = self.local_index.build(
-                [replace(record, raw=record.raw | {field: value})],
+                [hit, replace(off_page, raw=off_page.raw | {field: value})],
                 None,
                 self.context.embedding_provider,
             )
@@ -181,11 +187,56 @@ class ReadPortTest(ServerFixture):
                         terminology="ncit",
                         release="26.06e",
                         mode=mode,
-                        query="neoplasm",
+                        query="Neoplasm",
+                        limit=1,
                     )
                     self.assertTrue(failed, result)
                     self.assertEqual(result["error"]["code"], "internal_error")
                     self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
+
+    def test_mcp_search_maps_missing_raw_terminology_without_backfilling(self):
+        record = stored_concept(NEOPLASM, None)
+        raw = {key: value for key, value in record.raw.items() if key != "terminology"}
+        self.local_index.upsert_concepts(
+            [replace(record, raw=raw)], None, self.context.embedding_provider
+        )
+        call = self.session(
+            lambda client: client.call_tool(
+                "search_concepts",
+                {
+                    "terminology": "ncit",
+                    "release": "26.06e",
+                    "mode": "semantic",
+                    "query": "Neoplasm",
+                },
+            )
+        )
+
+        self.assertTrue(call.is_error)
+        text = call.content[0].text
+        self.assertTrue(text.startswith("{"), text)
+        error = json.loads(text)["error"]
+        self.assertEqual(error["code"], "internal_error")
+        self.assertTrue(error["message"].endswith(NCIT_RECOVERY))
+
+    def test_manifest_refuses_a_mixed_snapshot(self):
+        self.local_index.upsert_concepts(
+            [stored_concept(raw, None) for raw in (NEOPLASM, MORPHOLOGY)],
+            None,
+            self.context.embedding_provider,
+        )
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.release_version', 'other') "
+                "WHERE code=?",
+                (MORPHOLOGY["code"],),
+            )
+
+        result = invoke(self.context, "index_resource", release="26.06e")
+
+        self.assertIn("error", result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
 
     def test_indexed_search_allows_an_omitted_raw_version(self):
         record = stored_concept(NEOPLASM, None)

@@ -133,6 +133,25 @@ class FullBuildTest(ServerFixture):
                 self.build_pages([page])
         self.assertEqual(self.local_index.list_builds(), [self.stored_active])
 
+    def test_malformed_evidence_in_row_65_leaves_no_build_or_written_rows(self):
+        first = [concept(f"C{number}") for number in range(1, 65)]
+        for field, evidence in (
+            ("synonyms", [{"name": {"text": "not a string"}}]),
+            ("definitions", [{"definition": 42}]),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(EVSResponseError, field):
+                self.build_pages(
+                    [
+                        {
+                            "total": 65,
+                            "concepts": [*first, concept("C65") | {field: evidence}],
+                        }
+                    ]
+                )
+        with self.local_index._connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM manifests").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM concepts").fetchone()[0], 1)
+
     def test_every_page_requires_pinned_payload_release(self):
         for raw in (concept("C1", version="old"), concept("C1", version="")):
             with self.subTest(raw=raw), self.assertRaises(EVSReleaseMismatchError):

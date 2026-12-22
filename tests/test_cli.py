@@ -208,7 +208,7 @@ class MainTest(unittest.TestCase):
         self.assertRegex(result["error"]["correlationId"], r"^[0-9a-f]{32}$")
         self.assertIn("source and release", result["error"]["message"])
         self.assertNotIn("Traceback", stderr)
-        self.assertEqual(index.get_active_manifest(), active)
+        self.assertEqual(index.list_builds(), [active])
         with index._connect() as conn:
             self.assertEqual(
                 [tuple(row) for row in conn.execute("SELECT build_id, state FROM manifests")],

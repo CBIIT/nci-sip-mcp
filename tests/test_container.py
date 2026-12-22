@@ -14,7 +14,7 @@ from fakes import concept
 from nci_sip_mcp import container_entry
 from nci_sip_mcp.audit import JsonFormatter
 from ncit_index.embeddings import HashingEmbeddingProvider, SentenceTransformersProvider
-from ncit_index.errors import NoActiveIndexError
+from ncit_index.errors import IndexCompatibilityError, NoActiveIndexError
 from ncit_index.index import LocalIndex
 from test_index import normalized, update_manifest
 from test_server import ServerFixture
@@ -43,6 +43,14 @@ class ContainerTest(ServerFixture):
         self.assertEqual(
             container_entry.prepared_index(self.settings).get_active_manifest().concept_count, 1
         )
+
+    def test_startup_refuses_active_records_from_another_source(self):
+        self.index()
+        with self.local_index._connect() as conn:
+            conn.execute("UPDATE concepts SET payload=json_set(payload, '$.terminology', 'other')")
+
+        with self.assertRaisesRegex(IndexCompatibilityError, "stored records"):
+            container_entry.prepared_index(self.settings)
 
     def test_an_index_built_for_another_model_stops_startup_naming_the_index(self):
         logging.disable(logging.NOTSET)

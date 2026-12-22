@@ -93,16 +93,18 @@ class IndexSourceTest(unittest.TestCase):
 
     def test_mixed_or_blank_input_sources_are_build_errors_on_an_empty_store(self):
         for operation in ("build", "upsert_concepts"):
-            for records in (
-                [self.concept, replace(self.concept, terminology="other", code="C2")],
-                [replace(self.concept, terminology="")],
+            for records, error in (
+                ([self.concept, replace(self.concept, terminology="other", code="C2")], "source"),
+                ([replace(self.concept, terminology="")], "source"),
+                ([replace(self.concept, terminology=" \t")], "source"),
+                ([replace(self.concept, release_version=" \t")], "release version"),
             ):
                 with (
                     self.subTest(operation=operation, records=records),
                     TemporaryDirectory() as path,
                 ):
                     index = LocalIndex(Path(path))
-                    with self.assertRaisesRegex(IndexBuildError, "source") as rejected:
+                    with self.assertRaisesRegex(IndexBuildError, error) as rejected:
                         getattr(index, operation)(records, None, self.provider)
                     self.assertIs(type(rejected.exception), IndexBuildError)
                     self.assertIsNone(index.get_active_manifest())
@@ -137,7 +139,7 @@ class IndexSourceTest(unittest.TestCase):
                         [result.build_id],
                     )
 
-    def test_search_checks_each_active_build_once_across_handles(self):
+    def test_serving_reads_share_each_active_build_check_across_handles(self):
         first = self.index.upsert_concepts([self.concept], None, self.provider)
         next_build = self.index.build([replace(self.concept, code="C2")], None, self.provider)
         reader = LocalIndex(self.index.data_dir)
@@ -150,7 +152,14 @@ class IndexSourceTest(unittest.TestCase):
                 conn.set_trace_callback(statements.append)
                 yield conn
 
-        for target, code, cold in ((first, "C1", 1), (next_build, "C2", 1), (first, "C1", 0)):
+        def check_count():
+            return sum("MAX(" in sql and "$.terminology" in sql for sql in statements)
+
+        with patch.object(LocalIndex, "_connect", traced):
+            self.assertEqual(reader.verify_active(self.provider).build_id, first.build_id)
+            self.assertEqual(check_count(), 1)
+
+        for target, code, cold in ((first, "C1", 0), (next_build, "C2", 1), (first, "C1", 0)):
             self.index.activate(target.build_id)
             statements.clear()
             with self.subTest(build=target.build_id), patch.object(LocalIndex, "_connect", traced):
@@ -158,10 +167,8 @@ class IndexSourceTest(unittest.TestCase):
                     hits, total, manifest = handle.search_page("One", self.provider, mode="bm25")
                     self.assertEqual(([hit.concept.code for hit in hits], total), ([code], 1))
                     self.assertEqual(manifest.build_id, target.build_id)
-                self.assertEqual(
-                    len([sql for sql in statements if "MAX(" in sql and "$.terminology" in sql]),
-                    cold,
-                )
+                self.assertEqual(reader.get_active_manifest().build_id, target.build_id)
+                self.assertEqual(check_count(), cold)
 
     def assert_foreign_target_refused(self, target, active):
         # A legacy manifest can be present without having passed the current source guard.

@@ -105,6 +105,8 @@ def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
     if raw.get("version") != release.version or raw.get("terminology") != release.source:
         raise IndexCompatibilityError("Concept payload release did not match the selected release")
     # Refuse malformed evidence before storage opens; derive the index fields only when writing.
-    for key in ("properties", "definitions", "synonyms"):
-        object_list(raw, key)
+    object_list(raw, "properties")
+    for field, text_key in (("definitions", "definition"), ("synonyms", "name")):
+        if any(not isinstance(item.get(text_key, ""), str) for item in object_list(raw, field)):
+            raise EVSResponseError(f"EVS index page contains non-text {field}")
     return SourceRecord(code, (), payload=raw)

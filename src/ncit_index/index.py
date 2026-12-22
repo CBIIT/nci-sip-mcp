@@ -81,9 +81,9 @@ def _distinct_concepts(concepts: Iterable[NcitConcept]) -> list[NcitConcept]:
 
 def _build_release(first: NcitConcept, date: str | None) -> SourceRelease:
     """A build has one source and release; `_prepare_fields` checks the rest."""
-    if not first.release_version:
+    if not (first.release_version or "").strip():
         raise IndexBuildError("Indexed concepts must include a release version")
-    if not first.terminology:
+    if not (first.terminology or "").strip():
         raise IndexBuildError("Indexed concepts must include a source")
     return SourceRelease(first.terminology, first.release_version, date)
 
@@ -178,25 +178,42 @@ def _require_store_source(
 
 
 # Older writers could stamp one source on a manifest with mixed payloads.
-_IDENTITY_CONFLICT = (
-    "CASE WHEN json_valid(payload) THEN "
-    "json_extract(payload, '$.terminology') IS NOT ? OR "
-    "json_extract(payload, '$.release_version') IS NOT ? ELSE 1 END"
+_STORED_IDENTITY_CONFLICT = (
+    "json_extract(payload, '$.terminology') IS NOT :source OR "
+    "json_extract(payload, '$.release_version') IS NOT :release"
+)
+# The schema-6 NCIt payload carries the original EVS record. A JSON null is
+# present (json_type = 'null'), unlike an omitted key (SQL NULL).
+_NCIT_RAW_IDENTITY_CONFLICT = (
+    "(:source = 'ncit' AND ("
+    "(json_type(payload, '$.raw.terminology') IS NOT NULL AND "
+    "json_extract(payload, '$.raw.terminology') IS NOT :source) OR "
+    "(json_type(payload, '$.raw.version') IS NOT NULL AND "
+    "json_extract(payload, '$.raw.version') IS NOT :release)))"
 )
 
 
 def _require_stored_identity(conn: sqlite3.Connection, manifest: IndexManifest) -> None:
     if conn.execute(
-        f"SELECT 1 FROM concepts WHERE build_id = ? AND {_IDENTITY_CONFLICT} LIMIT 1",  # noqa: S608
-        (manifest.build_id, manifest.terminology, manifest.release_version),
+        "SELECT 1 FROM concepts WHERE build_id = :build_id "  # noqa: S608
+        f"AND CASE WHEN json_valid(payload) THEN {_STORED_IDENTITY_CONFLICT} ELSE 1 END LIMIT 1",
+        _identity_bindings(manifest),
     ).fetchone():
         raise IndexStateError(
             "The build contains stored records that do not match its source and release"
         )
 
 
-class _SearchIdentity:
-    """Verdicts for immutable builds, shared by local readers of one store."""
+def _identity_bindings(manifest: IndexManifest) -> dict[str, str]:
+    return {
+        "build_id": manifest.build_id,
+        "source": manifest.terminology,
+        "release": manifest.release_version,
+    }
+
+
+class _ServingIdentity:
+    """Verdicts for immutable builds, shared while the store has open handles."""
 
     def __init__(self) -> None:
         self.lock = Lock()
@@ -212,10 +229,11 @@ class _SearchIdentity:
 
     def _check(self, conn: sqlite3.Connection, manifest: IndexManifest) -> None:
         conflicts, retained_ids = conn.execute(
-            f"SELECT COALESCE(MAX({_IDENTITY_CONFLICT}), 0), "  # noqa: S608
+            "SELECT COALESCE(MAX(CASE WHEN json_valid(payload) THEN "  # noqa: S608
+            f"{_STORED_IDENTITY_CONFLICT} OR {_NCIT_RAW_IDENTITY_CONFLICT} ELSE 1 END), 0), "
             "(SELECT json_group_array(build_id) FROM manifests WHERE state = 'complete') "
-            "FROM concepts WHERE build_id = ?",
-            (manifest.terminology, manifest.release_version, manifest.build_id),
+            "FROM concepts WHERE build_id = :build_id",
+            _identity_bindings(manifest),
         ).fetchone()
         # A retained predecessor can be activated again; a superseded build cannot serve.
         self.conflicts = {
@@ -226,17 +244,17 @@ class _SearchIdentity:
         self.conflicts[manifest.build_id] = bool(conflicts)
 
 
-_SEARCH_IDENTITIES: WeakValueDictionary[Path, _SearchIdentity] = WeakValueDictionary()
-_SEARCH_IDENTITIES_LOCK = Lock()
+_SERVING_IDENTITIES: WeakValueDictionary[Path, _ServingIdentity] = WeakValueDictionary()
+_SERVING_IDENTITIES_LOCK = Lock()
 
 
-def _search_identity(path: Path) -> _SearchIdentity:
+def _serving_identity(path: Path) -> _ServingIdentity:
     key = path.resolve()
-    with _SEARCH_IDENTITIES_LOCK:
-        cached = _SEARCH_IDENTITIES.get(key)
+    with _SERVING_IDENTITIES_LOCK:
+        cached = _SERVING_IDENTITIES.get(key)
         if cached is None:
-            cached = _SearchIdentity()
-            _SEARCH_IDENTITIES[key] = cached
+            cached = _ServingIdentity()
+            _SERVING_IDENTITIES[key] = cached
         return cached
 
 
@@ -314,7 +332,7 @@ class LocalIndex:
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_dir / "nci_si.sqlite3"
-        self._search_identity = _search_identity(self.db_path)
+        self._serving_identity = _serving_identity(self.db_path)
         self._init_db()
 
     def _event(self, name: str, **details: Any) -> None:
@@ -396,12 +414,29 @@ class LocalIndex:
 
     def get_active_manifest(self) -> IndexManifest | None:
         with self._connect() as conn:
-            return self._active_manifest(conn)
+            conn.execute("BEGIN")
+            return self._serving_manifest(conn)
 
     def verify_active(self, provider: EmbeddingProvider) -> IndexManifest:
         """Open and validate the active search build without embedding or upstream I/O."""
         with self._connect() as conn:
+            conn.execute("BEGIN")
             return self._searchable_manifest(conn, provider, None, None)
+
+    def _serving_manifest(
+        self, conn: sqlite3.Connection, requested_source: str | None = None
+    ) -> IndexManifest | None:
+        # Pin the SQLite snapshot under this lock so delayed readers cannot evict
+        # cache entries for builds activated after their manifest read.
+        with self._serving_identity.lock:
+            manifest = self._active_manifest(conn)
+            if manifest is not None:
+                if requested_source is not None and manifest.terminology != requested_source:
+                    raise IndexIdentityError(
+                        "The active index does not contain the requested source"
+                    )
+                self._serving_identity.require(conn, manifest)
+            return manifest
 
     def list_builds(self) -> list[IndexManifest]:
         """Completed snapshots, including the rollback target and pending activation."""
@@ -726,7 +761,7 @@ class LocalIndex:
         """Read the cache and the release used to validate it in one snapshot."""
         with self._connect() as conn:
             conn.execute("BEGIN")
-            manifest = self._active_manifest(conn)
+            manifest = self._serving_manifest(conn)
             row = conn.execute(
                 "SELECT concepts.payload FROM concepts JOIN manifests USING (build_id) "
                 "WHERE manifests.active = 1 AND concepts.code = ?",
@@ -760,14 +795,10 @@ class LocalIndex:
         with self._connect() as conn:
             conn.execute("PRAGMA temp_store = FILE")
             conn.execute("BEGIN")
-            # Order the active-manifest read and cache update together. A reader of an older
-            # snapshot cannot then evict the verdict for a newer snapshot.
-            with self._search_identity.lock:
-                manifest = self._searchable_manifest(
-                    conn, embedding_provider, build_id, requested_release, requested_source
-                )
-                require_index_release(manifest, requested_release)
-                self._search_identity.require(conn, manifest)
+            manifest = self._searchable_manifest(
+                conn, embedding_provider, build_id, requested_release, requested_source
+            )
+            require_index_release(manifest, requested_release)
             hits, total = _ranked_page(
                 conn, manifest, embedding_provider, query, limit, mode, offset, retired_status
             )
@@ -799,11 +830,9 @@ class LocalIndex:
         requested_release: str | None,
         requested_source: str | None = None,
     ) -> IndexManifest:
-        manifest = self._active_manifest(conn)
+        manifest = self._serving_manifest(conn, requested_source)
         if manifest is None:
             raise NoActiveIndexError("No active NCIt index is available")
-        if requested_source is not None and manifest.terminology != requested_source:
-            raise IndexIdentityError("The active index does not contain the requested source")
         if build_id is not None and build_id != manifest.build_id:
             raise IndexCursorError(
                 requested_release or manifest.release_version, manifest.release_version

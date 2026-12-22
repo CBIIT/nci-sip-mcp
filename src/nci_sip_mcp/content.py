@@ -7,7 +7,7 @@ from itertools import batched
 from typing import Annotated, Any, NoReturn, get_args
 from urllib.parse import urlsplit
 
-from ncit_index.errors import NoActiveIndexError
+from ncit_index.errors import IndexIdentityError, NoActiveIndexError
 
 from . import cursor as cursors
 from . import fhir
@@ -708,13 +708,10 @@ def _indexed_search(
         ) from None
     results = []
     for hit in hits:
-        results.append(
-            {
-                "concept": _record(hit.concept.raw, hit.concept.provenance(None).to_dict()),
-                "score": hit.score,
-                "matchedOn": hit.matched_on,
-            }
-        )
+        if "terminology" not in hit.concept.raw:
+            raise IndexIdentityError("A stored EVS concept lacks its terminology")
+        concept = _record(hit.concept.raw, hit.concept.provenance(None).to_dict())
+        results.append({"concept": concept, "score": hit.score, "matchedOn": hit.matched_on})
     result = _search_page(results, total, arguments, position, manifest.build_id)
     if not results:
         result["provenance"] = manifest.provenance().to_dict()
