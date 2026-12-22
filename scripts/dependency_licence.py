@@ -1,4 +1,4 @@
-"""Require licences for graph additions, resolving one reviewed first-party Git pin."""
+"""Require licences for graph additions and changes to the first-party Git pin."""
 
 import json
 import os
@@ -42,15 +42,17 @@ def _run(tool: str, *arguments: str) -> str:
     ).stdout
 
 
-def _head_pin(head: str) -> str:
-    record = tomllib.loads(_run("git", "show", f"{head}:{RECORD}"))
-    project = tomllib.loads(_run("git", "show", f"{head}:pyproject.toml"))["project"]
+def _packaged_pin(revision: str, role: str) -> str | None:
+    if not _run("git", "ls-tree", "--name-only", revision, "--", RECORD):
+        return None
+    record = tomllib.loads(_run("git", "show", f"{revision}:{RECORD}"))
+    project = tomllib.loads(_run("git", "show", f"{revision}:pyproject.toml"))["project"]
     commit = _full_commit(record.get("commit"))
     if record.get("repository") != ORIGIN:
-        raise ValueError("The PR head's packaged pin does not name the canonical origin.")
+        raise ValueError(f"The {role}'s packaged pin does not name the canonical origin.")
     if project.get("dependencies") != [f"{PACKAGE} @ git+{ORIGIN}@{commit}"]:
         raise ValueError(
-            "The PR head's root runtime requirement does not match the packaged Git pin."
+            f"The {role}'s root runtime requirement does not match the packaged Git pin."
         )
     return commit
 
@@ -95,21 +97,31 @@ def _report_graph(base: str, head: str, changes: object) -> list[object]:
     return changes
 
 
-def review(base: str, head: str, changes: object, invalid: object) -> None:
-    """Keep the action's findings and recognize only the exact root Git-pin addition."""
-    _full_commit(base)
-    _full_commit(head)
-    graph = _report_graph(base, head, changes)
-    unlicensed = _unlicensed_rows(invalid)
+def _needs_recognition(graph: list[object], unlicensed: list[object]) -> bool:
     if not unlicensed:
-        return
+        return False
     if len(unlicensed) != 1 or not _first_party_row(unlicensed[0]):
         raise ValueError(UNKNOWN)
     if sum(map(_first_party_row, graph)) != 1:
         raise ValueError(UNKNOWN)
-    commit = _head_pin(head)
-    evidence = _apache_evidence(commit)
-    print(f"Recognized root runtime Git pin {PACKAGE}@{commit}: Apache-2.0, {evidence}")
+    return True
+
+
+def review(base: str, head: str, changes: object, invalid: object) -> None:
+    """Verify pin changes even when Dependency Review reports no graph addition."""
+    _full_commit(base)
+    _full_commit(head)
+    graph = _report_graph(base, head, changes)
+    recognize = _needs_recognition(graph, _unlicensed_rows(invalid))
+    previous = _packaged_pin(base, "PR base")
+    commit = _packaged_pin(head, "PR head")
+    if commit is None:
+        if recognize:
+            raise ValueError(UNKNOWN)
+    elif recognize or commit != previous:
+        evidence = _apache_evidence(commit)
+        verdict = "Recognized" if recognize else "Verified"
+        print(f"{verdict} root runtime Git pin {PACKAGE}@{commit}: Apache-2.0, {evidence}")
 
 
 def main() -> int:

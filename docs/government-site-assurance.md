@@ -96,7 +96,7 @@ case filtering and contextual help, and native run/cancel forms. Requests to any
 than the two disposable loopback servers are blocked and fail the check. Missing browser
 dependencies fail rather than skip the tests.
 
-For a fresh checkout, after `pdm install`, run:
+For a fresh checkout, after [setting it up](../CONTRIBUTING.md#set-up), run:
 
 ```bash
 npm ci --prefix docs/site-assets --ignore-scripts

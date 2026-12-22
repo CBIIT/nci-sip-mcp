@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -27,10 +28,12 @@ class DependencyLicenceTest(unittest.TestCase):
         self.commit = terminology_pin.read_commit()
         self.url = f"{terminology_pin.REPOSITORY}/blob/{self.commit}/LICENSE"
         self.git("init", "-q", "--template=")
+        self.project = self.root / "pyproject.toml"
+        self.project.write_text("[project]\ndependencies = []\n")
+        self.base = self.commit_files()
         self.pin = self.root / "src/nci_sip_mcp/terminology-index.toml"
         self.pin.parent.mkdir(parents=True)
         self.pin.write_bytes(terminology_pin.MANIFEST.read_bytes())
-        self.project = self.root / "pyproject.toml"
         self.write_requirement(terminology_pin.requirement(self.commit))
         self.head = self.commit_files()
 
@@ -63,7 +66,7 @@ class DependencyLicenceTest(unittest.TestCase):
         self.git("commit", "-qm", "test: fixture head")
         return self.git("rev-parse", "HEAD")
 
-    def review(self, graph, unknown, *, head=None, spdx="Apache-2.0", evidence_url=None):
+    def review(self, graph, unknown, *, base=None, head=None, spdx="Apache-2.0", evidence_url=None):
         output = io.StringIO()
         original_run = dependency_licence._run
 
@@ -89,7 +92,7 @@ class DependencyLicenceTest(unittest.TestCase):
             patch.object(dependency_licence, "_run", side_effect=run),
         ):
             dependency_licence.review(
-                "a" * 40,
+                base or self.base,
                 head or self.head,
                 graph,
                 {"unlicensed": unknown, "unresolved": [], "forbidden": []},
@@ -149,6 +152,59 @@ class DependencyLicenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "packaged pin does not name the canonical origin"):
             self.review(self.graph, [self.graph[0]], head=self.commit_files())
 
+    def test_graph_silent_repin_requires_evidence_for_the_new_commit(self):
+        old_commit = "c" * 40
+        record = self.pin.read_text()
+        self.pin.write_text(record.replace(self.commit, old_commit))
+        self.write_requirement(terminology_pin.requirement(old_commit))
+        old_base = self.commit_files()
+        self.pin.write_text(record)
+        self.write_requirement(terminology_pin.requirement(self.commit))
+        head = self.commit_files()
+        with self.assertRaisesRegex(ValueError, "No Apache-2.0 licence evidence"):
+            self.review([], [], base=old_base, head=head, spdx="NOASSERTION")
+        output = self.review([], [], base=old_base, head=head)
+        self.assertIn(f"Reviewed 0 graph changes from {old_base} to {head}", output)
+        self.assertIn(f"{self.commit}: Apache-2.0, {self.url}", output)
+
+    def test_graph_silent_new_pin_logs_exact_apache_evidence(self):
+        self.assertIn(f"{self.commit}: Apache-2.0, {self.url}", self.review([], []))
+
+    def test_merge_checkout_runs_reporter_for_a_head_that_predates_it(self):
+        script = self.root / "scripts" / "dependency_licence.py"
+        script.parent.mkdir()
+        shutil.copyfile(Path(dependency_licence.__file__), script)
+        base = self.commit_files()
+        self.git("checkout", "--detach", self.base)
+        (self.root / "README.md").write_text("Older PR change\n")
+        head = self.commit_files()
+        self.assertFalse(script.exists())
+        self.git("checkout", "--detach", base)
+        self.git("merge", "--no-edit", head)
+        git = shutil.which("git")
+        if git is None:
+            self.fail("Git is required for the PR-head fixture")
+        (self.root / "bin").mkdir()
+        (self.root / "bin/git").symlink_to(git)
+        result = subprocess.run(
+            [sys.executable, "-m", "scripts.dependency_licence"],
+            cwd=self.root,
+            env={
+                **os.environ,
+                "PYTHONPATH": "",
+                "PATH": str(self.root / "bin"),
+                "BASE": base,
+                "HEAD": head,
+                "CHANGES": "[]",
+                "INVALID": '{"unlicensed": [], "unresolved": [], "forbidden": []}',
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(result.stdout.strip(), f"Reviewed 0 graph changes from {base} to {head}")
+
     def test_missing_github_cli_cannot_resolve_a_missing_licence(self):
         existing = shutil.which
         with (
@@ -161,7 +217,7 @@ class DependencyLicenceTest(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "gh is required for licence evidence"),
         ):
             dependency_licence.review(
-                "a" * 40,
+                self.base,
                 self.head,
                 self.graph,
                 {"unlicensed": [self.graph[0]], "unresolved": [], "forbidden": []},
@@ -199,20 +255,25 @@ class DependencyLicenceTest(unittest.TestCase):
 
     def test_clean_action_report_needs_no_first_party_resolution(self):
         output = io.StringIO()
+        original_run = dependency_licence._run
+
+        def run(tool, *args):
+            self.assertEqual(tool, "git", "unchanged pin does not need GitHub evidence")
+            return original_run(tool, *args)
+
         with (
+            chdir(self.root),
             redirect_stdout(output),
             patch.dict(
                 os.environ,
                 {
-                    "BASE": "a" * 40,
+                    "BASE": self.head,
                     "HEAD": self.head,
                     "CHANGES": json.dumps(self.graph[1:]),
                     "INVALID": '{"unlicensed": [], "unresolved": [], "forbidden": []}',
                 },
             ),
-            patch.object(
-                dependency_licence, "_run", side_effect=AssertionError("no resolution needed")
-            ),
+            patch.object(dependency_licence, "_run", side_effect=run),
         ):
             self.assertEqual(dependency_licence.main(), 0)
         self.assertIn("Reviewed 6 graph changes", output.getvalue())

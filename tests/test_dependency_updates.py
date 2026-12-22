@@ -82,7 +82,7 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                     {
                         "uses": "actions/checkout@PIN",
                         "with": {
-                            "ref": "${{ github.event.pull_request.head.sha }}",
+                            "fetch-depth": 0,
                             "persist-credentials": False,
                         },
                     },

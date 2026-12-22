@@ -12,9 +12,18 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 The [platforms and prerequisites](QUICKSTART.md#platforms-and-prerequisites) come first: Python 3.14 or newer and PDM.
 
 ```bash
-pdm install                    # .venv from pdm.lock, with the test and lint tools and the server and index extras
-pdm run pre-commit install     # install the commit gates
+pdm lock --check
+pdm sync --no-default --no-self -G build --without server --without index
+pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
+pdm install --check
+pdm run pre-commit install
 ```
+
+A fresh checkout or a changed terminology pin uses this order. The first sync installs the
+locked build tools. The second sync builds only the pinned Git dependency with those tools,
+without reusing a cached wheel. It leaves an already installed copy at the same commit in place.
+The final install adds the editable project, server and index extras, and test and lint tools
+to `.venv`; it keeps build isolation for the other packages.
 
 A commit runs the file and project gates. After updating, an existing clone can remove the old
 full-suite hook with `pdm run pre-commit uninstall --hook-type pre-push`. Linked worktrees share
@@ -644,8 +653,10 @@ For `terminology-semantic-index`, GitHub's graph can report one root `pyproject.
 pip runtime row with blank version, null source and null licence. This is not an action-level
 exception. The reporting step resolves that one row only after reading the exact PR head's
 canonical Git requirement and packaged pin, and confirming Apache-2.0 for the `LICENSE` file
-at that upstream commit. It logs the commit and licence evidence. Other manifests, sources,
-registry requirements and unknown licences still fail the check.
+at that upstream commit. The reporting step runs from the merge checkout and reads the exact
+PR base and head commits. If the canonical pin is new or changed, it verifies the same evidence
+even when the graph has no additions. It logs the commit and licence evidence. Other manifests,
+sources, registry requirements and unknown licences still fail the check.
 
 In [dry-run `51008309410`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410), the
 [Action bump](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410/job/157477953638)

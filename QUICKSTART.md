@@ -163,16 +163,16 @@ environments aligned rather than promising compatibility with older interpreters
 | Node.js 24 or newer | the documentation site only | macOS: `brew install node`; Linux: `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh \| bash`, then, in a new shell, `nvm install 24` |
 | A container runtime with Compose | containers only; on Apple Silicon it needs amd64 emulation | Docker or Podman |
 
+After [setting up a checkout](CONTRIBUTING.md#set-up):
+
 ```bash
-pdm install
 pdm run nci-sip-mcp release-info
 pdm run nci-sip-mcp serve
 ```
 
-`pdm install` creates `.venv` from `pdm.lock` and installs the package in editable mode with
-the test and lint tools, the `server` extra (MCP), and the `index` extra (NumPy for exact
-indexed search). Every command below that runs from a checkout goes through `pdm run`, which
-uses that environment without activating it.
+The setup creates `.venv` from `pdm.lock` with the editable package, the `server` extra (MCP),
+and the `index` extra (NumPy for exact indexed search). `pdm run` uses that environment without
+activating it.
 
 For a released version without a checkout, use the tagged server and index commands in the
 [complete local guide](docs/local-guide.md). The
@@ -182,7 +182,7 @@ The package version is not written in any file. It is derived from the nearest `
 tag when the package is installed or built; a commit after the tag gets a development version
 such as `0.1.1.dev1+g<commit>`. Install from a git clone that has its tags: a clone without
 tags silently gets `0.1.devN`, and a source archive without git metadata gets `0.0.0`. Run
-`pdm install` again after a new tag to refresh the version.
+`pdm install --check` again after a new tag to refresh the version.
 
 For real embeddings, set both variables:
 

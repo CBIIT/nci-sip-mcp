@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import shutil
 import subprocess
 import tomllib
 from collections.abc import Sequence
@@ -79,27 +78,24 @@ def verify_staged(root: Path, staging: Path) -> None:
     print(f"Verified staged terminology wheel {pin.commit} sha256:{pin.sha256}")
 
 
-def _stage_mcp(root: Path, output: Path, python: Path, provided: Path | None) -> McpWheel:
-    if provided is None:
-        _run(
-            [
-                str(python),
-                "-m",
-                "pip",
-                "wheel",
-                "--no-deps",
-                "--no-index",
-                "--no-build-isolation",
-                "--wheel-dir",
-                str(output),
-                str(root),
-            ],
-            root,
-        )
-    (wheel,) = (provided if provided is not None else output).glob("nci_sip_mcp-*.whl")
+def _stage_mcp(root: Path, output: Path, python: Path) -> McpWheel:
+    _run(
+        [
+            str(python),
+            "-m",
+            "pip",
+            "wheel",
+            "--no-deps",
+            "--no-index",
+            "--no-build-isolation",
+            "--wheel-dir",
+            str(output),
+            str(root),
+        ],
+        root,
+    )
+    (wheel,) = output.glob("nci_sip_mcp-*.whl")
     mcp = _check_mcp_source(root, wheel)
-    if provided is not None:
-        shutil.copyfile(wheel, output / wheel.name)
     (output / "mcp.txt").write_text(f"./{wheel.name} --hash=sha256:{mcp.sha256}\n")
     return mcp
 
@@ -113,7 +109,7 @@ def _stage_terminology(root: Path, output: Path, provided: Path | None) -> None:
     verify_staged(root, output)
 
 
-def prepare(root: Path, output: Path, provided: Path | None) -> None:
+def prepare(root: Path, output: Path, terminology_staging: Path | None) -> None:
     commit = _run(["git", "rev-parse", "HEAD"], root)
     if _run(["git", "status", "--porcelain"], root):
         raise ValueError("Wheelhouse requires a clean release or candidate tree")
@@ -125,11 +121,11 @@ def prepare(root: Path, output: Path, provided: Path | None) -> None:
         staging = scratch / "set"
         staging.mkdir()
         python = build_python(root, scratch)
-        mcp = _stage_mcp(root, staging, python, provided)
+        mcp = _stage_mcp(root, staging, python)
         if mcp.pin is not None:
-            _stage_terminology(root, staging, provided)
-        elif provided is not None:
-            raise ValueError("A supplied candidate wheel set requires a terminology pin")
+            _stage_terminology(root, staging, terminology_staging)
+        elif terminology_staging is not None:
+            raise ValueError("A supplied terminology wheel requires a source pin")
         export_runtime_locks(root, staging)
         _run(
             [
@@ -167,12 +163,12 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--output", type=Path)
     mode.add_argument("--check-staged", type=Path)
-    parser.add_argument("--verified-wheels", type=Path)
+    parser.add_argument("--verified-terminology-dir", type=Path)
     args = parser.parse_args()
     if args.check_staged is not None:
         verify_staged(args.root.resolve(), args.check_staged.resolve())
     else:
-        prepare(args.root.resolve(), args.output.resolve(), args.verified_wheels)
+        prepare(args.root.resolve(), args.output.resolve(), args.verified_terminology_dir)
 
 
 if __name__ == "__main__":

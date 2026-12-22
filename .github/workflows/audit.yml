@@ -178,7 +178,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          # Run the reporter from the merge tree with both exact PR parents available.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -197,7 +198,7 @@ jobs:
           # ELK is installed with Mermaid but not shipped; the bundle build rejects elkjs inputs.
           allow-dependencies-licenses: pkg:npm/elkjs
       # Dependency Review reports missing licences without failing. Keep its action-level
-      # checks and exceptions; resolve the one first-party pin using exact-head evidence.
+      # checks and exceptions; compare the first-party pin in the exact PR parent trees.
       - name: Report reviewed graph changes and require detected licences
         if: ${{ !cancelled() }}
         env:

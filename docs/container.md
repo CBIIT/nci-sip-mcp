@@ -188,8 +188,9 @@ PDM runtime versions drift; ordinary developer dependencies are unchanged.
 
 ### Offline install and rollback
 
-CI assembles a wheelhouse from the candidate's locks and rebuilds the predecessor from its
-own tag and locks. It runs the installation with Docker networking disabled, outside both
+CI rebuilds each MCP wheel from its clean candidate or tagged predecessor checkout and its
+locked build inputs. The candidate wheelhouse reuses only the digest-verified terminology wheel
+from image staging. CI runs the installation with Docker networking disabled, outside both
 source checkouts. The image and wheelhouse inputs must match the source pin, the MCP wheel's
 packaged pin and its base requirement. The rehearsal compares the receipt and installed wheel
 digests and checks MCP and NumPy membership for the base, server-only and indexed installs.

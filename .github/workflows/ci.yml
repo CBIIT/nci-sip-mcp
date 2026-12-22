@@ -422,7 +422,7 @@ jobs:
           git worktree add --detach "$checkout" "refs/tags/$predecessor^{commit}"
           trap 'git worktree remove "$checkout"' EXIT
           output="$RUNNER_TEMP/wheelhouse-rehearsal"
-          pdm run python -m scripts.offline_wheelhouse --verified-wheels dist --output "$output/candidate"
+          pdm run python -m scripts.offline_wheelhouse --verified-terminology-dir dist --output "$output/candidate"
           pdm run python -m scripts.offline_wheelhouse --root "$checkout" --output "$output/predecessor"
           jq -e '.mcp_version == "0.58.0" and .terminology == null' "$output/predecessor/delivery.json"
           cp scripts/rehearse_wheelhouse.py "$output/rehearse.py"

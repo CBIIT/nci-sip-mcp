@@ -133,10 +133,14 @@ runs:
           __pypackages__
           ${{ steps.pdm-paths.outputs.cache-dir }}
           ${{ steps.pdm-paths.outputs.venv-location }}
-        key: pdm-bootstrap-v1-${{ runner.os }}-${{ runner.arch }}-python-${{ steps.py.outputs.python-version }}-${{ hashFiles('pdm.lock') }}
-    # --check fails on a lock file that no longer matches pyproject.toml.
+        key: pdm-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-python-${{ steps.py.outputs.python-version }}-${{ hashFiles('pdm.lock') }}
+    # Build only the default Git dependency with the locked backend. Leave all other builds isolated.
     - if: inputs.release-only != 'true'
-      run: pdm install --check
+      run: |
+        pdm lock --check
+        pdm sync --no-default --no-self -G build --without server --without index
+        pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
+        pdm install --check
       shell: bash
     - if: inputs.release-only == 'true'
       run: |

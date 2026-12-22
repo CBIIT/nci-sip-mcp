@@ -205,6 +205,37 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertFalse((self.data_dir / "venv").exists())
         run.assert_not_called()
 
+    def test_successful_pip_with_wrong_terminology_provenance_leaves_install_incomplete(self):
+        site = self.data_dir / "venv/lib/python3.14/site-packages"
+        marker = self.data_dir / "venv/.installer-incomplete"
+        for commit, origin in (
+            ("f" * 40, installer.terminology_pin.REPOSITORY),
+            (self.terminology_commit, "https://github.com/fork/terminology-semantic-index"),
+        ):
+            with self.subTest(commit=commit, origin=origin):
+                code, output, error = self.install_with_terminology(site, commit, origin)
+                self.assertEqual(code, 1)
+                self.assertEqual(json.loads(output)["failed"], ["install"])
+                self.assertTrue(marker.is_file())
+                self.assertIn(
+                    "Installed terminology-semantic-index does not match the Git pin.", error
+                )
+
+    def install_with_terminology(self, site, commit, origin):
+        def command(argv, **_kwargs):
+            if argv[-1].endswith(f"@{self.release.commit}"):
+                self.write_distribution(include_terminology=False)
+                self.write_terminology_distribution(site, commit, origin=origin)
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+        with (
+            patch.object(installer, "local_prerequisites", side_effect=self.passed_prerequisite),
+            patch.object(installer.subprocess, "run", side_effect=command),
+        ):
+            return self.run_main(
+                "run", "--target", "local", "--data-dir", str(self.data_dir), "--non-interactive"
+            )
+
     def test_current_installation_is_reused_without_running_an_install_command(self):
         self.write_distribution(commit="a" * 40)
         actions = installer.LocalActions(

@@ -411,7 +411,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                                 "${{ steps.pdm-paths.outputs.venv-location }}"
                             ),
                             "key": (
-                                "pdm-bootstrap-v1-${{ runner.os }}-${{ runner.arch }}-python-"
+                                "pdm-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-python-"
                                 "${{ steps.py.outputs.python-version }}-"
                                 "${{ hashFiles('pdm.lock') }}"
                             ),
@@ -419,7 +419,14 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     },
                     {
                         "if": "inputs.release-only != 'true'",
-                        "run": "pdm install --check",
+                        "run": (
+                            "pdm lock --check\n"
+                            "pdm sync --no-default --no-self -G build "
+                            "--without server --without index\n"
+                            "pdm --no-cache sync --prod --no-self "
+                            "--without server --without index --no-isolation\n"
+                            "pdm install --check\n"
+                        ),
                         "shell": "bash",
                     },
                     {"if": "inputs.release-only == 'true'", "run": INSTALL, "shell": "bash"},

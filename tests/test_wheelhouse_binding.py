@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import unittest
@@ -10,9 +11,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from scripts import offline_wheelhouse
 from scripts.offline_wheelhouse import (
-    _stage_mcp,
-    _stage_terminology,
     export_runtime_locks,
     verify_staged,
 )
@@ -84,20 +84,87 @@ def assemble_fixture(
 
 
 class WheelhouseBindingTest(unittest.TestCase):
+    def test_candidate_receipt_binds_clean_checkout_not_supplied_mcp_bytes(self):
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            root, provided, output = (scratch / name for name in ("source", "provided", "out"))
+            root.mkdir()
+            provided.mkdir()
+            other = assemble_fixture(provided, with_index=True)
+            (other_wheel,) = provided.glob("nci_sip_mcp-*.whl")
+            source = root / "src" / PACKAGED_RECORD
+            source.parent.mkdir(parents=True)
+            with ZipFile(other_wheel) as archive:
+                source.write_bytes(archive.read(PACKAGED_RECORD))
+            (source.parent / "__init__.py").touch()
+            (source.parent / "cli.py").write_text('print("selected checkout")\n')
+            requirement = terminology_pin.requirement(terminology_pin.read_commit())
+            (root / "pyproject.toml").write_text(
+                '[build-system]\nrequires = ["pdm-backend"]\nbuild-backend = "pdm.backend"\n'
+                '[project]\nname = "nci-sip-mcp"\nversion = "0.99.0"\nrequires-python = ">=3.14"\n'
+                f"dependencies = [{json.dumps(requirement)}]\n"
+            )
+            commit = self.commit_source(root)
+            run = offline_wheelhouse._run
+
+            def without_registry_download(argv, cwd):
+                return "" if argv[1:4] == ["-m", "pip", "download"] else run(argv, cwd)
+
+            with (
+                patch.object(offline_wheelhouse, "_run", side_effect=without_registry_download),
+                patch.object(offline_wheelhouse, "build_python", return_value=Path(sys.executable)),
+                patch.object(offline_wheelhouse, "export_runtime_locks"),
+            ):
+                offline_wheelhouse.prepare(root, output, provided)
+
+            receipt = json.loads((output / "delivery.json").read_text())
+            wheel = output / other_wheel.name
+            with ZipFile(wheel) as archive:
+                self.assertEqual(
+                    archive.read("nci_sip_mcp/cli.py"), (source.parent / "cli.py").read_bytes()
+                )
+            self.assertEqual(receipt["mcp_commit"], commit)
+            self.assertEqual(receipt["mcp_sha256"], wheel_digest(wheel))
+            self.assertEqual(receipt["terminology"], other["terminology"])
+
+    @staticmethod
+    def commit_source(root: Path) -> str:
+        git = shutil.which("git")
+        if git is None:
+            raise AssertionError("Git is required for the wheelhouse source fixture")
+        for args in (
+            ["init", "-q", "--template="],
+            ["add", "."],
+            ["commit", "-qm", "fixture source"],
+            ["rev-parse", "HEAD"],
+        ):
+            result = subprocess.run(  # noqa: S603 - fixed Git commands in the fixture tree
+                [
+                    git,
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=test@example.test",
+                    "-c",
+                    "commit.gpgsign=false",
+                    *args,
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        return result.stdout.strip()
+
     def stage_candidate(self, root: Path) -> Path:
-        provided = root / "provided"
-        provided.mkdir()
-        assemble_fixture(provided, with_index=True)
-        (wheel,) = provided.glob("nci_sip_mcp-*.whl")
-        record = Path("nci_sip_mcp/terminology-index.toml")
-        source = root / "src" / record
-        source.parent.mkdir(parents=True)
-        with ZipFile(wheel) as archive:
-            source.write_bytes(archive.read(record.as_posix()))
         staging = root / "staging"
         staging.mkdir()
-        _stage_mcp(root, staging, Path(sys.executable), provided)
-        _stage_terminology(root, staging, provided)
+        assemble_fixture(staging, with_index=True)
+        (wheel,) = staging.glob("nci_sip_mcp-*.whl")
+        source = root / "src" / PACKAGED_RECORD
+        source.parent.mkdir(parents=True)
+        with ZipFile(wheel) as archive:
+            source.write_bytes(archive.read(PACKAGED_RECORD))
         return staging
 
     def test_staged_inputs_refuse_a_different_wheel_lock(self):
@@ -124,10 +191,8 @@ class WheelhouseBindingTest(unittest.TestCase):
             provided = root / "provided"
             provided.mkdir()
             assemble_fixture(provided, with_index=False)
-            staging = root / "staging"
-            staging.mkdir()
             with self.assertRaisesRegex(ValueError, "MCP wheel terminology pin"):
-                _stage_mcp(ROOT, staging, Path(sys.executable), provided)
+                verify_staged(ROOT, provided)
 
     def test_rehearsal_refuses_a_receipt_with_the_wrong_index_commit(self):
         with TemporaryDirectory() as directory:
@@ -187,18 +252,6 @@ class WheelhouseBindingTest(unittest.TestCase):
             ),
         ):
             export_runtime_locks(ROOT, Path(directory))
-
-    def test_legacy_wheel_matches_a_source_without_a_terminology_record(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            provided = root / "provided"
-            provided.mkdir()
-            assemble_fixture(provided, with_index=False)
-            staging = root / "staging"
-            staging.mkdir()
-            mcp = _stage_mcp(root, staging, Path(sys.executable), provided)
-            self.assertEqual(mcp.version, "0.58.0")
-            self.assertIsNone(mcp.pin)
 
     def test_rehearsal_rejects_a_wheel_requirement_different_from_its_packaged_pin(self):
         with TemporaryDirectory() as directory:
