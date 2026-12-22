@@ -1,19 +1,41 @@
 """MCP read-side validation, projection and serialized operator boundaries."""
 
 import json
+import unittest
 from dataclasses import replace
+from unittest.mock import create_autospec
 
 from fakes import FakeIndex
+from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.evs import normalize_concept
 from nci_sip_mcp.http_client import UpstreamUnavailableError
-from nci_sip_mcp.indexing import stored_concept
+from nci_sip_mcp.index_adapter import IndexReleaseError, LocalIndexAdapter
+from nci_sip_mcp.indexing import LocalIndex, stored_concept
 from nci_sip_mcp.invocation import IndexCompatibilityError
 from nci_sip_mcp.models import IndexManifest, SearchHit
 from nci_sip_mcp.registry import invoke
 from test_server import MORPHOLOGY, NEOPLASM, ServerFixture
 
 NCIT_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
+
+
+class ReleaseErrorProjectionTest(unittest.TestCase):
+    def test_unrecognized_local_release_error_propagates_unchanged(self):
+        error = IndexReleaseError("26.08d", "26.06e")
+        error.details["served"] = ["26.06e", "26.07d"]
+        local = create_autospec(LocalIndex, instance=True, spec_set=True)
+        local.search_page.side_effect = error
+        adapter = LocalIndexAdapter(local)
+
+        with self.assertRaises(IndexReleaseError) as caught:
+            adapter.search_page("Neoplasm", HashingEmbeddingProvider(), requested_release="26.08d")
+
+        self.assertIs(caught.exception, error)
+        self.assertEqual(
+            caught.exception.details,
+            {"requested": "26.08d", "served": ["26.06e", "26.07d"], "source": "index"},
+        )
 
 
 class ReadPortTest(ServerFixture):
