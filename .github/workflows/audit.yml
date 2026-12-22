@@ -167,3 +167,46 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
         with:
           fail-on-severity: high
+
+  dependency-licence:
+    name: dependency licence
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
+        id: licences
+        with:
+          vulnerability-check: false
+          license-check: true
+          fail-on-scopes: runtime, development, unknown
+          # MPL-2.0 is the only copyleft licence on this list; its files are used unmodified.
+          # Other copyleft licences require a named test-only or unshipped package exception.
+          allow-licenses: >-
+            MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-2-Clause-Views, BSD-3-Clause, 0BSD, ISC, PSF-2.0, Python-2.0,
+            Python-2.0.1, MPL-2.0, Unlicense, Zlib, CC0-1.0, CNRI-Python
+          # ELK is installed with Mermaid but not shipped; the bundle build rejects elkjs inputs.
+          allow-dependencies-licenses: pkg:npm/elkjs
+      # Dependency Review reports missing licences without failing. Show the comparison
+      # even when the action has already failed, and require an explicit empty unlicensed list.
+      - name: Report reviewed graph changes and require detected licences
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          CHANGES: ${{ steps.licences.outputs.dependency-changes }}
+          INVALID: ${{ steps.licences.outputs.invalid-license-changes }}
+        run: |
+          if [ -z "$CHANGES" ]; then
+            echo '::error::Dependency Review did not return graph changes.'
+            exit 1
+          fi
+          count=$(jq -es 'if length == 1 and (.[0] | type == "array") then .[0] | length else error("Expected one graph change array") end' <<< "$CHANGES")
+          printf 'Reviewed %s graph changes from %s to %s\n' "$count" "$BASE" "$HEAD"
+          jq -r '.[] | [.change_type, .manifest, .package_url, (.license // "not supplied")] | @tsv' <<< "$CHANGES"
+          if ! jq -es 'length == 1 and .[0].unlicensed == []' <<< "$INVALID" >/dev/null; then
+            echo '::error::Dependency Review did not establish a licence for every graph-reported addition.'
+            exit 1
+          fi

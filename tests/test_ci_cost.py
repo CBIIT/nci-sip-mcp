@@ -61,6 +61,8 @@ class CiCostTest(unittest.TestCase):
                     "changes": "ubuntu-24.04",
                     "pip-audit": "ubuntu-24.04",
                     "dependency-review": "ubuntu-24.04",
+                    # The licence check uses the same runner as vulnerability review.
+                    "dependency-licence": "ubuntu-24.04",
                     "npm-audit": "ubuntu-24.04",
                 },
                 "ci.yml": {

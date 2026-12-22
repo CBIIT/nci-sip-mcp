@@ -66,6 +66,67 @@ class DependencyLockPolicyTest(unittest.TestCase):
 
 
 class DependencyAuditWorkflowTest(unittest.TestCase):
+    def test_dependency_licence_checks_graph_additions_without_vulnerability_or_write_authority(
+        self,
+    ):
+        workflow = read_yaml(".github/workflows/audit.yml")
+        self.assertEqual(
+            workflow["jobs"].get("dependency-licence"),
+            {
+                "name": "dependency licence",
+                "if": "github.event_name == 'pull_request'",
+                "runs-on": "ubuntu-24.04",
+                "timeout-minutes": 10,
+                "permissions": {"contents": "read"},
+                "steps": [
+                    {
+                        "uses": "actions/dependency-review-action@PIN",
+                        "id": "licences",
+                        "with": {
+                            "vulnerability-check": False,
+                            "license-check": True,
+                            "fail-on-scopes": "runtime, development, unknown",
+                            "allow-licenses": (
+                                "MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-2-Clause-Views, "
+                                "BSD-3-Clause, 0BSD, ISC, PSF-2.0, Python-2.0, Python-2.0.1, "
+                                "MPL-2.0, Unlicense, Zlib, CC0-1.0, CNRI-Python"
+                            ),
+                            "allow-dependencies-licenses": "pkg:npm/elkjs",
+                        },
+                    },
+                    {
+                        "name": "Report reviewed graph changes and require detected licences",
+                        "if": "${{ !cancelled() }}",
+                        "env": {
+                            "BASE": "${{ github.event.pull_request.base.sha }}",
+                            "HEAD": "${{ github.event.pull_request.head.sha }}",
+                            "CHANGES": "${{ steps.licences.outputs.dependency-changes }}",
+                            "INVALID": "${{ steps.licences.outputs.invalid-license-changes }}",
+                        },
+                        "run": (
+                            'if [ -z "$CHANGES" ]; then\n'
+                            "  echo '::error::Dependency Review did not return graph changes.'\n"
+                            "  exit 1\n"
+                            "fi\n"
+                            'count=$(jq -es \'if length == 1 and (.[0] | type == "array") '
+                            'then .[0] | length else error("Expected one graph change array") '
+                            'end\' <<< "$CHANGES")\n'
+                            "printf 'Reviewed %s graph changes from %s to %s\\n' "
+                            '"$count" "$BASE" "$HEAD"\n'
+                            "jq -r '.[] | [.change_type, .manifest, .package_url, "
+                            '(.license // "not supplied")] | @tsv\' <<< "$CHANGES"\n'
+                            "if ! jq -es 'length == 1 and .[0].unlicensed == []' "
+                            '<<< "$INVALID" >/dev/null; then\n'
+                            "  echo '::error::Dependency Review did not establish a licence for "
+                            "every graph-reported addition.'\n"
+                            "  exit 1\n"
+                            "fi\n"
+                        ),
+                    },
+                ],
+            },
+        )
+
     def test_npm_audit_is_a_separate_visible_failure_without_required_authority(self) -> None:
         workflow = read_yaml(".github/workflows/audit.yml")
         self.assertEqual(
