@@ -316,10 +316,10 @@ cross-domain lookups or workflow tools. A caller policy can narrow the selected 
 further; selecting a profile grants no permission. See [response selection](#select-result-sections-and-pages)
 for choosing details within a call.
 
-HTTP synchronous work shares AnyIO's default ceiling of 40 worker tokens per process. This
-pool is separate from the 12 admitted MCP producers. Each worker holds a token through upstream
-waits. `/health` needs no worker token; `/ready` dispatches its storage check to the pool without
-taking an MCP slot.
+Synchronous MCP producers use AnyIO's shared pool of 40 worker tokens per process. Admission
+caps MCP producers at 12 within that pool; it does not add worker tokens. Each worker holds its
+token through upstream waits. `/health` needs no worker token; `/ready` uses the same pool for
+its storage check without taking an MCP slot.
 
 The caDSR lookup, registry, matching, form and code-map tools use upstream APIs.
 Registry discovery reads the export folder's exact distribution row. The folder gives
