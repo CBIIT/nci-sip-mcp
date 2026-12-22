@@ -129,6 +129,11 @@ DESELECTION_REASONS = {
             "Stock Mutmut adds generated typing escapes; "
             "the ratchet measures clean repository source."
         ),
+        "tests/test_docs.py::DocumentationTest::"
+        "test_quickstart_introduces_exactly_the_settings_the_code_reads": (
+            "Stock Mutmut generates strings that look like new settings; "
+            "the inventory measures clean repository source."
+        ),
     },
     "selftest": SELFTEST_DESELECTION_REASONS,
 }
