@@ -53,6 +53,34 @@ class SourcePagesTest(unittest.TestCase):
             ):
                 self.fail("No record should be passed to a writer")
 
+    def test_refuses_unpinned_identity_before_requesting_a_page(self):
+        def unexpected_page(_cursor):
+            self.fail("An unpinned request must not read any pages")
+
+        for release in (replace(self.release, source=" \t"), replace(self.release, version="")):
+            with (
+                self.subTest(release=release),
+                self.assertRaisesRegex(IngestError, "source and release version must be pinned"),
+                reconcile_pages(release, unexpected_page),
+            ):
+                self.fail("No record should be passed to a writer")
+
+    def test_refuses_empty_keys_and_invalid_totals_before_exposing_any_records(self):
+        cases = [({"records": (replace(self.second, key=""),)}, "missing record key")]
+        cases.extend(
+            ({"total": total}, "no positive integer total") for total in (0, -1, True, 2.0, "2")
+        )
+        for change, reason in cases:
+            pages = self.pages()
+            pages["opaque/next+1"] = replace(pages["opaque/next+1"], **change)
+            with self.subTest(change=change):
+                with (
+                    self.assertRaisesRegex(IngestError, reason) as rejected,
+                    reconcile_pages(self.release, pages.__getitem__),
+                ):
+                    self.fail("No record should be passed to a writer")
+                self.assertIs(type(rejected.exception), IngestError)
+
     def test_refuses_duplicate_keys_stalled_continuations_and_unverified_ends(self):
         cases = (
             ({"records": (self.first,)}, "duplicate"),
