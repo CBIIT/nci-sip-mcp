@@ -5,7 +5,7 @@ import re
 import sys
 import tomllib
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -56,7 +56,7 @@ def _python_name(name: str) -> str:
     return NORMALISE_PYTHON_NAME.sub("-", name).lower()
 
 
-def _reviewed_git_row(path: Path, row: dict[str, Any]) -> bool:
+def _reviewed_git_row(path: Path, row: Mapping[str, object]) -> bool:
     if row.get("name") != terminology_pin.NAME or row.get("git") != terminology_pin.REPOSITORY:
         return False
     commit = terminology_pin.read_commit(

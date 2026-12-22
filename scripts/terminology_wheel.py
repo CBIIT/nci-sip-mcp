@@ -16,6 +16,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from packaging.requirements import Requirement
+
 from nci_sip_mcp import terminology_pin
 
 WHEEL_REQUIREMENTS = "terminology-index.txt"
@@ -43,6 +45,24 @@ def read_wheel_pin(root: Path) -> WheelPin:
     return WheelPin(commit, name, digest)
 
 
+def _declared_extra_only(requirement: str, extras: set[str]) -> bool:
+    # A platform marker is still a base requirement, even if false on the build host.
+    match = re.fullmatch(r'extra == "([a-z0-9][a-z0-9-]*)"', str(Requirement(requirement).marker))
+    return match is not None and match[1] in extras
+
+
+def _check_metadata(wheel: Path) -> None:
+    info = wheel.name.removesuffix("-py3-none-any.whl") + ".dist-info"
+    with ZipFile(wheel) as archive:
+        metadata = BytesParser().parsebytes(archive.read(f"{info}/METADATA"))
+    extras = set(metadata.get_all("Provides-Extra") or ())
+    if metadata["Name"] != terminology_pin.NAME or any(
+        not _declared_extra_only(requirement, extras)
+        for requirement in metadata.get_all("Requires-Dist") or ()
+    ):
+        raise ValueError("The terminology index wheel must have no base requirements")
+
+
 def stage_wheel(wheel: Path, output: Path, pin: WheelPin) -> None:
     if wheel.name != pin.filename:
         raise ValueError("Unexpected terminology index wheel filename")
@@ -52,13 +72,7 @@ def stage_wheel(wheel: Path, output: Path, pin: WheelPin) -> None:
         raise ValueError(
             f"Terminology index {pin.commit} wheel sha256: {observed}; expected {pin.sha256}"
         )
-    with ZipFile(wheel) as archive:
-        (name,) = [
-            member for member in archive.namelist() if member.endswith(".dist-info/METADATA")
-        ]
-        metadata = BytesParser().parsebytes(archive.read(name))
-    if metadata["Name"] != terminology_pin.NAME or metadata.get_all("Requires-Dist"):
-        raise ValueError("The terminology index wheel must have no base requirements")
+    _check_metadata(wheel)
     output.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(wheel, output / pin.filename)
     (output / WHEEL_REQUIREMENTS).write_text(

@@ -63,12 +63,15 @@ class TerminologyDeliveryTest(unittest.TestCase):
             )
         )
 
-    def test_only_the_matching_dependency_free_wheel_is_staged_with_its_hash(self):
+    def test_matching_wheel_may_have_declared_extra_requirements_but_no_base_requirements(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             name = "terminology_semantic_index-0.1.0-py3-none-any.whl"
             wheel = root / name
-            metadata = "Metadata-Version: 2.4\nName: terminology-semantic-index\nVersion: 0.1.0\n"
+            metadata = (
+                "Metadata-Version: 2.4\nName: terminology-semantic-index\nVersion: 0.1.0\n"
+                "Provides-Extra: index\nRequires-Dist: numpy<3,>=2.5; extra == 'index'\n"
+            )
             with ZipFile(wheel, "w") as archive:
                 archive.writestr("terminology_semantic_index-0.1.0.dist-info/METADATA", metadata)
             pin = WheelPin("a" * 40, name, hashlib.sha256(wheel.read_bytes()).hexdigest())
@@ -86,10 +89,20 @@ class TerminologyDeliveryTest(unittest.TestCase):
             refused = root / "refused"
             with self.assertRaisesRegex(ValueError, "wheel sha256"):
                 stage_wheel(wheel, refused, pin)
-            with self.assertRaisesRegex(ValueError, "must have no base requirements"):
-                stage_wheel(
-                    wheel,
-                    refused,
-                    WheelPin(pin.commit, name, hashlib.sha256(wheel.read_bytes()).hexdigest()),
-                )
+            for requirement in (
+                "numpy",
+                "numpy; sys_platform == 'win32'",
+                "numpy; extra == 'other'",
+            ):
+                with self.subTest(requirement=requirement):
+                    with ZipFile(wheel, "w") as archive:
+                        archive.writestr(
+                            "terminology_semantic_index-0.1.0.dist-info/METADATA",
+                            metadata + f"Requires-Dist: {requirement}\n",
+                        )
+                    changed = WheelPin(
+                        pin.commit, name, hashlib.sha256(wheel.read_bytes()).hexdigest()
+                    )
+                    with self.assertRaisesRegex(ValueError, "must have no base requirements"):
+                        stage_wheel(wheel, refused, changed)
             self.assertFalse(refused.exists())
