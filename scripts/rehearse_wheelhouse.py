@@ -99,7 +99,12 @@ assert version('nci-sip-mcp') == expected['mcp_version'], 'Incorrect installed M
 mcp_digest = installed_sha256('nci-sip-mcp')
 assert mcp_digest == expected['mcp_sha256'], 'Incorrect installed MCP wheel digest'
 names = {item.metadata['Name'] for item in distributions()}
-assert (names & {'mcp', 'numpy'}) == flavor_packages, (names, flavor_packages)
+installed_flavor = names & {'mcp', 'numpy'}
+missing = sorted(flavor_packages - installed_flavor)
+unexpected = sorted(installed_flavor - flavor_packages)
+assert not missing and not unexpected, (
+    f'Wheelhouse flavour membership: missing {missing}; unexpected {unexpected}'
+)
 assert ('terminology-semantic-index' in names) == (expected['terminology'] is not None), names
 if expected['terminology'] is not None:
     terminology_digest = installed_sha256('terminology-semantic-index')

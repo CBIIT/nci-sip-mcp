@@ -2,10 +2,11 @@
 
 import io
 import json
+import os
 import shutil
 import subprocess
 import unittest
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -26,9 +27,9 @@ class DependencyLicenceTest(unittest.TestCase):
         self.commit = terminology_pin.read_commit()
         self.url = f"{terminology_pin.REPOSITORY}/blob/{self.commit}/LICENSE"
         self.git("init", "-q", "--template=")
-        pin = self.root / "src/nci_sip_mcp/terminology-index.toml"
-        pin.parent.mkdir(parents=True)
-        pin.write_bytes(terminology_pin.MANIFEST.read_bytes())
+        self.pin = self.root / "src/nci_sip_mcp/terminology-index.toml"
+        self.pin.parent.mkdir(parents=True)
+        self.pin.write_bytes(terminology_pin.MANIFEST.read_bytes())
         self.project = self.root / "pyproject.toml"
         self.write_requirement(terminology_pin.requirement(self.commit))
         self.head = self.commit_files()
@@ -62,7 +63,7 @@ class DependencyLicenceTest(unittest.TestCase):
         self.git("commit", "-qm", "test: fixture head")
         return self.git("rev-parse", "HEAD")
 
-    def review(self, graph, unknown, *, head=None, spdx="Apache-2.0"):
+    def review(self, graph, unknown, *, head=None, spdx="Apache-2.0", evidence_url=None):
         output = io.StringIO()
         original_run = dependency_licence._run
 
@@ -76,7 +77,7 @@ class DependencyLicenceTest(unittest.TestCase):
             return json.dumps(
                 {
                     "path": "LICENSE",
-                    "html_url": self.url,
+                    "html_url": evidence_url or self.url,
                     "sha": "b" * 40,
                     "license": {"spdx_id": spdx},
                 }
@@ -136,3 +137,82 @@ class DependencyLicenceTest(unittest.TestCase):
     def test_does_not_recognize_the_row_without_apache_evidence(self):
         with self.assertRaisesRegex(ValueError, "No Apache-2.0 licence evidence"):
             self.review(self.graph, [self.graph[0]], spdx="NOASSERTION")
+
+    def test_refuses_apache_evidence_for_a_different_revision(self):
+        with self.assertRaisesRegex(ValueError, "exact pinned LICENSE file"):
+            self.review(
+                self.graph, [self.graph[0]], evidence_url=self.url.replace(self.commit, "main")
+            )
+
+    def test_refuses_a_packaged_record_from_a_different_origin(self):
+        self.pin.write_text(self.pin.read_text().replace("hniedner/", "fork/"))
+        with self.assertRaisesRegex(ValueError, "packaged pin does not name the canonical origin"):
+            self.review(self.graph, [self.graph[0]], head=self.commit_files())
+
+    def test_missing_github_cli_cannot_resolve_a_missing_licence(self):
+        existing = shutil.which
+        with (
+            chdir(self.root),
+            patch.object(
+                dependency_licence.shutil,
+                "which",
+                side_effect=lambda name: None if name == "gh" else existing(name),
+            ),
+            self.assertRaisesRegex(ValueError, "gh is required for licence evidence"),
+        ):
+            dependency_licence.review(
+                "a" * 40,
+                self.head,
+                self.graph,
+                {"unlicensed": [self.graph[0]], "unresolved": [], "forbidden": []},
+            )
+
+    def test_report_command_rejects_unverifiable_action_outputs(self):
+        clean = {"unlicensed": [], "unresolved": [], "forbidden": []}
+        for head, changes, invalid, diagnostic in (
+            ("main", [], clean, "requires a full Git commit"),
+            (self.head, ["invalid"], clean, "Expected one graph change array"),
+            (self.head, [], {}, "did not establish a licence"),
+            (
+                self.head,
+                self.graph,
+                clean | {"unresolved": [self.graph[0]]},
+                "forbidden or unresolved",
+            ),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                errors = io.StringIO()
+                with (
+                    redirect_stderr(errors),
+                    patch.dict(
+                        os.environ,
+                        {
+                            "BASE": "a" * 40,
+                            "HEAD": head,
+                            "CHANGES": json.dumps(changes),
+                            "INVALID": json.dumps(invalid),
+                        },
+                    ),
+                ):
+                    self.assertEqual(dependency_licence.main(), 1)
+                self.assertIn(diagnostic, errors.getvalue())
+
+    def test_clean_action_report_needs_no_first_party_resolution(self):
+        output = io.StringIO()
+        with (
+            redirect_stdout(output),
+            patch.dict(
+                os.environ,
+                {
+                    "BASE": "a" * 40,
+                    "HEAD": self.head,
+                    "CHANGES": json.dumps(self.graph[1:]),
+                    "INVALID": '{"unlicensed": [], "unresolved": [], "forbidden": []}',
+                },
+            ),
+            patch.object(
+                dependency_licence, "_run", side_effect=AssertionError("no resolution needed")
+            ),
+        ):
+            self.assertEqual(dependency_licence.main(), 0)
+        self.assertIn("Reviewed 6 graph changes", output.getvalue())

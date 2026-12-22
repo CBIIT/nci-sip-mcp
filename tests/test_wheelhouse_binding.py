@@ -7,10 +7,16 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
-from scripts.offline_wheelhouse import _stage_mcp
-from scripts.rehearse_wheelhouse import verify
+from scripts.offline_wheelhouse import (
+    _stage_mcp,
+    _stage_terminology,
+    export_runtime_locks,
+    verify_staged,
+)
+from scripts.rehearse_wheelhouse import PACKAGED_RECORD, read_mcp_wheel, verify
 
 from nci_sip_mcp import terminology_pin
 
@@ -78,6 +84,40 @@ def assemble_fixture(
 
 
 class WheelhouseBindingTest(unittest.TestCase):
+    def stage_candidate(self, root: Path) -> Path:
+        provided = root / "provided"
+        provided.mkdir()
+        assemble_fixture(provided, with_index=True)
+        (wheel,) = provided.glob("nci_sip_mcp-*.whl")
+        record = Path("nci_sip_mcp/terminology-index.toml")
+        source = root / "src" / record
+        source.parent.mkdir(parents=True)
+        with ZipFile(wheel) as archive:
+            source.write_bytes(archive.read(record.as_posix()))
+        staging = root / "staging"
+        staging.mkdir()
+        _stage_mcp(root, staging, Path(sys.executable), provided)
+        _stage_terminology(root, staging, provided)
+        return staging
+
+    def test_staged_inputs_refuse_a_different_wheel_lock(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            staging = self.stage_candidate(root)
+            lock = staging / "terminology-index.txt"
+            lock.write_text(lock.read_text().replace("--hash=sha256:", "--hash=sha256:0"))
+            with self.assertRaisesRegex(ValueError, "Staged terminology install lock differs"):
+                verify_staged(root, staging)
+
+    def test_staged_inputs_refuse_different_wheel_bytes(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            staging = self.stage_candidate(root)
+            (wheel,) = staging.glob("terminology_semantic_index-*.whl")
+            wheel.write_bytes(wheel.read_bytes() + b"not the pinned wheel")
+            with self.assertRaisesRegex(ValueError, "Staged terminology wheel differs"):
+                verify_staged(root, staging)
+
     def test_candidate_staging_refuses_a_predecessor_mcp_wheel(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -99,6 +139,67 @@ class WheelhouseBindingTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Wheelhouse terminology receipt"):
                 verify(root, "base")
 
+    def test_rehearsal_refuses_a_receipt_with_the_wrong_mcp_digest(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = assemble_fixture(root, with_index=True)
+            receipt["mcp_sha256"] = "f" * 64
+            (root / "delivery.json").write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, "Wheelhouse MCP receipt"):
+                verify(root, "base")
+
+    def test_mcp_wheel_pin_must_be_complete_and_unambiguous(self):
+        commit = terminology_pin.read_commit()
+        record = terminology_pin.MANIFEST.read_text()
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            for content, diagnostic in (
+                (
+                    record.replace("wheel_sha256 =", "wrong_field ="),
+                    "Invalid MCP wheel terminology pin",
+                ),
+                (record.replace(commit, commit[:8]), "needs a full Git commit"),
+            ):
+                with self.subTest(diagnostic=diagnostic):
+                    wheel = write_wheel(output, "nci-sip-mcp", "0.99.0", {PACKAGED_RECORD: content})
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        read_mcp_wheel(wheel)
+            with ZipFile(wheel, "a") as archive, self.assertWarns(UserWarning):
+                archive.writestr(PACKAGED_RECORD, record)
+            with self.assertRaisesRegex(ValueError, "Duplicate terminology pin"):
+                read_mcp_wheel(wheel)
+
+    def test_refuses_a_wheel_for_a_different_distribution(self):
+        with TemporaryDirectory() as directory:
+            wheel = write_wheel(Path(directory), "wrong-package", "0.99.0", {})
+            with self.assertRaisesRegex(ValueError, "Invalid MCP wheel"):
+                read_mcp_wheel(wheel)
+
+    def test_refuses_a_nonregistry_dependency_in_the_runtime_export(self):
+        def export(argv, _root):
+            Path(argv[-1]).write_text("-e ./acceptance\n")
+
+        with (
+            TemporaryDirectory() as directory,
+            patch("scripts.offline_wheelhouse._run", side_effect=export),
+            self.assertRaisesRegex(
+                ValueError, "server wheelhouse requires registry-only runtime pins"
+            ),
+        ):
+            export_runtime_locks(ROOT, Path(directory))
+
+    def test_legacy_wheel_matches_a_source_without_a_terminology_record(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            provided = root / "provided"
+            provided.mkdir()
+            assemble_fixture(provided, with_index=False)
+            staging = root / "staging"
+            staging.mkdir()
+            mcp = _stage_mcp(root, staging, Path(sys.executable), provided)
+            self.assertEqual(mcp.version, "0.58.0")
+            self.assertIsNone(mcp.pin)
+
     def test_rehearsal_rejects_a_wheel_requirement_different_from_its_packaged_pin(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -111,6 +212,17 @@ class WheelhouseBindingTest(unittest.TestCase):
             root = Path(directory)
             assemble_fixture(root, with_index=False)
             (root / "indexed.txt").write_text("")
-            with self.assertRaises(subprocess.CalledProcessError) as raised:
-                verify(root, "indexed")
-            self.assertEqual(raised.exception.returncode, 1)
+            probe = (
+                "from pathlib import Path; import sys; "
+                "from scripts.rehearse_wheelhouse import verify; "
+                "verify(Path(sys.argv[1]), 'indexed')"
+            )
+            result = subprocess.run(  # noqa: S603 - real rehearsal in an isolated child
+                [sys.executable, "-c", probe, str(root)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("Wheelhouse flavour membership: missing ['mcp', 'numpy']", result.stderr)
