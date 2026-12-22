@@ -95,8 +95,9 @@ class IndexSourceTest(unittest.TestCase):
                     TemporaryDirectory() as path,
                 ):
                     index = LocalIndex(Path(path))
-                    with self.assertRaisesRegex(RuntimeError, error):
+                    with self.assertRaisesRegex(RuntimeError, error) as rejected:
                         getattr(index, operation)(records, None, self.provider)
+                    self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
                     self.assertIsNone(index.get_active_manifest())
                     self.assertEqual(index.list_builds(), [])
 
@@ -117,8 +118,9 @@ class IndexSourceTest(unittest.TestCase):
                     active = index.upsert_concepts([self.concept], None, self.provider)
                     bad = replace(self.concept, code="C2", raw={field: value})
 
-                    with self.assertRaisesRegex(RuntimeError, "raw identity"):
+                    with self.assertRaisesRegex(RuntimeError, "raw identity") as rejected:
                         getattr(index, operation)([self.concept, bad], None, self.provider)
+                    self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
                     self.assertEqual(index.get_active_manifest(), active)
                     self.assertEqual(index.list_builds(), [active])
 
@@ -141,8 +143,9 @@ class IndexSourceTest(unittest.TestCase):
                     with index._connect() as conn:
                         snapshot = list(conn.iterdump())
 
-                    with self.assertRaisesRegex(RuntimeError, reason):
+                    with self.assertRaisesRegex(RuntimeError, reason) as rejected:
                         index.upsert_concepts(records, None, self.provider)
+                    self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
                     with index._connect() as conn:
                         self.assertEqual(list(conn.iterdump()), snapshot)
 
