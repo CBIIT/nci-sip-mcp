@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from urllib.parse import parse_qs
 
 PACKAGE = "terminology-semantic-index"
 UPSTREAM = f"hniedner/{PACKAGE}"
@@ -46,10 +47,50 @@ def _run(tool: str, *arguments: str) -> str:
     ).stdout
 
 
-def _root_requirements(revision: str) -> list[str]:
-    project = tomllib.loads(_run("git", "show", f"{revision}:{PROJECT}")).get("project", {})
+def _declares_terminology(entry: object) -> bool:
+    if not isinstance(entry, str):  # PEP 735 include tables refer to groups checked separately.
+        return False
+    requirement = entry.lstrip().removeprefix("-e ")
+    if TERMINOLOGY_REQUIREMENT.match(requirement):
+        return True
+    # PDM's editable URL syntax can name the distribution in its egg fragment.
+    names = parse_qs(requirement.partition("#")[2]).get("egg", [])
+    return any(map(TERMINOLOGY_REQUIREMENT.match, names))
+
+
+def _require_no_terminology(entries: object, location: str, role: str) -> None:
+    if not isinstance(entries, list):
+        raise ValueError(f"Expected a requirement list in {location} for licence evidence.")
+    if any(map(_declares_terminology, entries)):
+        raise ValueError(
+            f"The {role} declares {PACKAGE} in {location}; only project.dependencies is allowed."
+        )
+
+
+def _check_dependency_placement(metadata: dict, project: dict, role: str) -> None:
+    _require_no_terminology(
+        metadata.get("build-system", {}).get("requires", []), "build-system.requires", role
+    )
+    for location, groups in (
+        ("project.optional-dependencies", project.get("optional-dependencies", {})),
+        ("dependency-groups", metadata.get("dependency-groups", {})),
+        (
+            "tool.pdm.dev-dependencies",
+            metadata.get("tool", {}).get("pdm", {}).get("dev-dependencies", {}),
+        ),
+    ):
+        if not isinstance(groups, dict):
+            raise ValueError(f"Expected a dependency table in {location} for licence evidence.")
+        for name, entries in groups.items():
+            _require_no_terminology(entries, f"{location}.{name}", role)
+
+
+def _root_requirements(revision: str, role: str) -> list[str]:
+    metadata = tomllib.loads(_run("git", "show", f"{revision}:{PROJECT}"))
+    project = metadata.get("project", {})
     if not isinstance(project, dict):
         raise ValueError("Expected a root project table for licence evidence.")
+    _check_dependency_placement(metadata, project, role)
     requirements = project.get("dependencies", [])
     if not isinstance(requirements, list) or not all(
         isinstance(item, str) for item in requirements
@@ -60,9 +101,9 @@ def _root_requirements(revision: str) -> list[str]:
 
 def _packaged_pin(revision: str, role: str) -> str | None:
     files = _run("git", "ls-tree", "--name-only", revision, "--", PROJECT, RECORD).splitlines()
-    requirements = _root_requirements(revision) if PROJECT in files else []
+    requirements = _root_requirements(revision, role) if PROJECT in files else []
     if RECORD not in files:
-        if any(map(TERMINOLOGY_REQUIREMENT.match, requirements)):
+        if any(map(_declares_terminology, requirements)):
             raise ValueError(
                 f"The {role}'s terminology root runtime requirement has no packaged Git pin."
             )

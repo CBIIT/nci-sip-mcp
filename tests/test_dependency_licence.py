@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -187,6 +188,40 @@ class DependencyLicenceTest(unittest.TestCase):
                 ),
             ):
                 self.review([], [], base=self.head, head=head)
+
+    def test_graph_silent_terminology_is_refused_outside_root_dependencies(self):
+        canonical = terminology_pin.requirement(self.commit)
+        record = self.pin.read_bytes()
+        self.pin.unlink()
+        for table, key, with_root in (
+            ("project.optional-dependencies", "server", False),
+            ("project.optional-dependencies", "index", False),
+            ("project.optional-dependencies", "embeddings", False),
+            ("dependency-groups", "test", False),
+            ("dependency-groups", "build", False),
+            ("dependency-groups", "release", False),
+            ("tool.pdm.dev-dependencies", "acceptance", False),
+            ("build-system", "requires", False),
+            ("project.optional-dependencies", "server", True),
+        ):
+            root = [canonical] if with_root else []
+            if with_root:
+                self.pin.write_bytes(record)
+            requirement = (
+                f"-e {canonical.split(' @ ', 1)[1]}#egg={terminology_pin.NAME}"
+                if table == "tool.pdm.dev-dependencies"
+                else canonical
+            )
+            self.project.write_text(
+                f"[project]\ndependencies = {json.dumps(root)}\n"
+                f"[{table}]\n{key} = {json.dumps([requirement])}\n"
+            )
+            location = f"{table}.{key}"
+            with (
+                self.subTest(location=location, with_root=with_root),
+                self.assertRaisesRegex(ValueError, re.escape(location)),
+            ):
+                self.review([], [], base=self.head, head=self.commit_files())
 
     def test_merge_checkout_runs_reporter_for_a_head_that_predates_it(self):
         script = self.root / "scripts" / "dependency_licence.py"
