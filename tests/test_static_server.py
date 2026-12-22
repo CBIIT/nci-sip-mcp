@@ -4,13 +4,40 @@ import io
 import json
 import threading
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from http.client import HTTPConnection
 from pathlib import Path
-from socket import create_connection
+from socket import SOMAXCONN, create_connection, socket
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from scripts.static_server import create_server
+
+
+class StaticServerBacklogTest(unittest.TestCase):
+    def test_listener_admits_a_burst_before_accepting(self):
+        listen = socket.listen
+
+        def listen_with_platform_backlog(listener, backlog):
+            # Fail before a blocking connect can stall on a full queue with accept held.
+            self.assertEqual(backlog, SOMAXCONN)
+            listen(listener, backlog)
+
+        with TemporaryDirectory() as directory, ExitStack() as stack:
+            site = Path(directory)
+            (site / "index.html").write_text("Public documentation")
+            with patch.object(socket, "listen", listen_with_platform_backlog):
+                server = stack.enter_context(create_server(site, port=0))
+            clients = [stack.enter_context(socket()) for _ in range(16)]
+            # Complete the handshakes, but leave all clients queued for the first accept.
+            for client in clients:
+                client.connect(server.server_address)
+            admitted = []
+            for _ in clients:
+                connection, peer = server.get_request()
+                with connection:
+                    admitted.append(peer)
+            self.assertCountEqual(admitted, [client.getsockname() for client in clients])
 
 
 class StaticServerTest(unittest.TestCase):
