@@ -77,6 +77,8 @@ The Coordinator assigns slots, schedules gates and merges, and routes reviews to
    process or thread or relies on real timing or ports. Count rounds from per-invocation JUnit.
    Required PR CI is the Verify of record, including coverage and the prepared fixture ratchet.
    Server-result changes require the whole acceptance harness and fixture ratchet in CI.
+   Outside the HANDOFF checks and the [periodic full review](#periodic-full-review), run a full
+   local suite only for a distinct verification context or specific regression.
 4. **Review locally.** On that same head, review code, silent failures, tests, types, and comments/docs
    once. In the type review, check the diff against the Typing conventions in CONTRIBUTING.md.
    Check reds against the [outside-in rules](../AGENTS.md#outside-in-test-design-and-review).
