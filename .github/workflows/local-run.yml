@@ -168,7 +168,11 @@ jobs:
 
       - name: Install the project
         if: matrix.server || matrix.host_docs
-        run: pdm install
+        run: |
+          pdm lock --check
+          pdm sync --no-default --no-self -G build --without server --without index
+          pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
+          pdm install --check
 
       # A copy of Python or PDM that the runner image ships must not take over unnoticed.
       - name: Check that the documented Python and PDM are in use (macOS)
@@ -495,9 +499,7 @@ jobs:
       - name: Install documentation dependencies
         # The admin image copies portal assets directly; only host documentation needs this site.
         if: matrix.host_docs
-        run: |
-          pdm install -G docs
-          npm ci --prefix docs/site-assets --ignore-scripts
+        run: npm ci --prefix docs/site-assets --ignore-scripts
 
       # Audit owns PR npm verdicts (enforcing dependency changes, reporting otherwise).
       # Local run proves setup; a second audit here would block unrelated PRs on a new advisory.

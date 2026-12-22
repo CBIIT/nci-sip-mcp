@@ -613,8 +613,9 @@ What the check is and is not:
 - Reports are written outside the digested paths (as `--report=fixture.json` in `acceptance/`
   already is); the digest is taken when the run starts, from the checkout the run is in, and a run
   against a harness installed from another checkout is refused.
-- The suite version in the report comes from install metadata (the nearest tag), so run
-  `pdm install` after a tag. The digest alone decides approval.
+- The suite version in the report comes from install metadata (the nearest tag), so
+  [refresh the installed version after a new tag](../QUICKSTART.md#platforms-and-prerequisites).
+  The digest alone decides approval.
 
 ## Secured caller fixtures
 

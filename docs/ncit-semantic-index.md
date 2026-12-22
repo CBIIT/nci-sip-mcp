@@ -140,7 +140,8 @@ measured; that receipt is not a claim about a currently installed or deployed in
 
 ## Build, evaluate and activate
 
-Use a Git checkout with its tags and the [checkout prerequisites](../QUICKSTART.md#platforms-and-prerequisites).
+Use a Git checkout with its tags and complete [checkout setup](../CONTRIBUTING.md#set-up)
+before installing the optional embeddings group.
 For the first build, choose a writable **absolute** data directory below; replace the example
 path. Developer samples need their own separate directory. Full-build candidates and the active
 snapshot coexist in **one index database**, distinguished by build IDs, so atomic activation and

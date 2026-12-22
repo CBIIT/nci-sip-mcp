@@ -16,7 +16,6 @@ pdm lock --check
 pdm sync --no-default --no-self -G build --without server --without index
 pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
 pdm install --check
-pdm run pre-commit install
 ```
 
 A fresh checkout or a changed terminology pin uses this order. The first sync installs the
@@ -24,6 +23,8 @@ locked build tools. The second sync builds only the pinned Git dependency with t
 without reusing a cached wheel. It leaves an already installed copy at the same commit in place.
 The final install adds the editable project, server and index extras, and test and lint tools
 to `.venv`; it keeps build isolation for the other packages.
+
+Install the commit gates with `pdm run pre-commit install`.
 
 A commit runs the file and project gates. After updating, an existing clone can remove the old
 full-suite hook with `pdm run pre-commit uninstall --hook-type pre-push`. Linked worktrees share
