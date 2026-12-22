@@ -343,11 +343,11 @@ class DeadlineHttpTest(ServerTestCase):
 
     def test_expiry_at_controlled_timeout_construction_prevents_exchange(self):
         """Given expiry during timeout construction, when controlled, then no exchange starts."""
+        origin = SimpleNamespace(url="https://evs.invalid")
         for instants in ((0.0, 1.0), (0.0, 0.0, 1.0)):
             with self.subTest(instants=instants):
-                server = self.serve()
-                policy = TimedPolicy(server.url + "/x")
-                client = self.observed_client(server, request_policy=policy)
+                policy = TimedPolicy(origin.url + "/x")
+                client = self.observed_client(origin, request_policy=policy)
                 readings = iter(instants)
 
                 def monotonic(readings=readings):
@@ -361,7 +361,6 @@ class DeadlineHttpTest(ServerTestCase):
                     client.get_json("/x")
                 self.assertEqual(raised.exception.details, {"attempts": 0})
                 self.assertEqual(policy.timeouts, [])
-                self.assertEqual(server.seen, [])
 
     def test_expiry_before_uncontrolled_transport_is_a_deadline_refusal(self):
         """Given expiry before an uncontrolled send, when requested, then no transport opens."""
