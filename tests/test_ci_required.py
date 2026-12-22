@@ -17,7 +17,8 @@ CONTEXTS = {
     "required": "CI",
     "conventional commit subject": "PR title",
     "dependency review": "Audit",
-    "CodeQL": "GitHub default setup (integration 57789)",
+    "Analyze (actions)": "CodeQL (integration 15368)",
+    "Analyze (python)": "CodeQL (integration 15368)",
     "pip-audit": "Audit",
 }
 
@@ -27,12 +28,18 @@ def workflow(name: str):
 
 
 def context_producers() -> dict[str, str]:
-    return {
+    producers = {
         job.get("name", name): value["name"]
         for path in WORKFLOWS.glob("*.yml")
         for value in [workflow_yaml(path.read_text())]
         for name, job in value["jobs"].items()
     }
+    codeql = workflow("codeql")
+    analyze = codeql["jobs"]["analyze"]
+    for language in analyze["strategy"]["matrix"]["language"]:
+        context = analyze["name"].replace("${{ matrix.language }}", language)
+        producers[context] = codeql["name"]
+    return producers
 
 
 class RequiredCommandTest(unittest.TestCase):
@@ -191,9 +198,9 @@ class RequiredWorkflowTest(unittest.TestCase):
         self.assertEqual(rows, CONTEXTS)
         producers = context_producers()
         for context, producer in CONTEXTS.items():
-            if context != "CodeQL":
-                with self.subTest(context=context):
-                    self.assertEqual(producers.get(context), producer)
+            # The integration is repository configuration, not part of a workflow's name.
+            with self.subTest(context=context):
+                self.assertEqual(producers.get(context), producer.partition(" (integration ")[0])
 
 
 def run_steps():

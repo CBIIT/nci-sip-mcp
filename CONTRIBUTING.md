@@ -710,7 +710,8 @@ See the [approval process](docs/process.md#how-work-is-done) before changing the
 | `required` | CI |
 | `conventional commit subject` | PR title |
 | `dependency review` | Audit |
-| `CodeQL` | GitHub default setup (integration 57789) |
+| `Analyze (actions)` | CodeQL (integration 15368) |
+| `Analyze (python)` | CodeQL (integration 15368) |
 | `pip-audit` | Audit |
 
 `required` waits for its declared test, build and coverage producers and rejects failures,
@@ -725,11 +726,13 @@ path-filtered.
 [Advanced CodeQL](.github/workflows/codeql.yml) runs `Analyze (actions)` and `Analyze (python)`
 on pull requests, pushes to `main`, and weekly. The default query suite stays in use. Actionlint,
 zizmor and the [workflow contract tests](tests/test_codeql_workflow.py) check the configuration.
-During the [#1399 transition](https://github.com/CBIIT/nci-sip-mcp/issues/1399), GitHub default
-setup supplies the required `CodeQL` context and prevents advanced setup from uploading results.
-After the workflow lands, the Coordinator disables default setup and reruns the introducing
-analysis before switching the required contexts. The first Dependabot PR after the switch must
-have an analysis for its Dependabot-pushed head.
+
+For the [#1399 switch](https://github.com/CBIIT/nci-sip-mcp/issues/1399), the Coordinator waits
+for Advisor delta PASS on the introducing PR, then disables default setup and reruns both
+analysis jobs on that PR. After both analyses succeed, the Coordinator replaces the `CodeQL`
+context (integration 57789) in ruleset `24348347` with the two `Analyze` contexts above, leaving
+the `code_scanning` rule unchanged. The PR merges after the ruleset edit and normal clearance.
+The first Dependabot PR after the switch must have an analysis for its Dependabot-pushed head.
 
 ### Applied branch protections
 
@@ -741,10 +744,10 @@ At the PR head, the active default-branch ruleset requires a pull request, resol
 threads and an up-to-date branch. Read-only readback on 6 December 2026
 (`gh api repos/CBIIT/nci-sip-mcp/rulesets/24348347` and
 `gh api repos/CBIIT/nci-sip-mcp/rules/branches/main`) reports
-`strict_required_status_checks_policy: true`, the five contexts above, no bypass actors,
-and protection against branch deletion and non-fast-forward pushes. The base approving-review
-count remains zero; code-owner review, stale-review dismissal and last-push approval remain
-false. The API separately reports `require_extra_approval_for_unattributed_changes: true`;
+`strict_required_status_checks_policy: true`, no bypass actors, and protection against branch
+deletion and non-fast-forward pushes. The required contexts are listed above. The base
+approving-review count remains zero; code-owner review, stale-review dismissal and last-push
+approval remain false. The API separately reports `require_extra_approval_for_unattributed_changes: true`;
 the base count is not a claim about that additional condition. This is
 the owner's accepted single-maintainer limitation, not independent review
 ([decision](https://github.com/CBIIT/nci-sip-mcp/issues/617#issuecomment-7288842494)); reassess

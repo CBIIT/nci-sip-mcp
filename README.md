@@ -1,7 +1,7 @@
 # NCI SIP MCP
 
 [![CI](https://github.com/CBIIT/nci-sip-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CBIIT/nci-sip-mcp/actions/workflows/ci.yml?query=branch%3Amain)
-[![CodeQL](https://github.com/CBIIT/nci-sip-mcp/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/CBIIT/nci-sip-mcp/actions/workflows/github-code-scanning/codeql?query=branch%3Amain)
+[![CodeQL](https://github.com/CBIIT/nci-sip-mcp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/CBIIT/nci-sip-mcp/actions/workflows/codeql.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/CBIIT/nci-sip-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/CBIIT/nci-sip-mcp)
 [![Server coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FCBIIT%2Fnci-sip-mcp%2Fcoverage-badges%2Fserver.json)](https://github.com/CBIIT/nci-sip-mcp/blob/coverage-badges/provenance.json)
 [![Harness coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FCBIIT%2Fnci-sip-mcp%2Fcoverage-badges%2Fharness.json)](https://github.com/CBIIT/nci-sip-mcp/blob/coverage-badges/provenance.json)
