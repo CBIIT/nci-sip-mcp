@@ -84,6 +84,8 @@ class CiCostTest(unittest.TestCase):
                     "coverage-badges-render": "ubuntu-24.04",
                     "coverage-badges": "ubuntu-24.04",
                 },
+                # Both build-free scans use the same pinned Linux runner.
+                "codeql.yml": {"analyze": "ubuntu-24.04"},
                 "local-run.yml": {
                     "prepare-containers": "ubuntu-24.04",
                     "local-run": "${{ matrix.os }}",
