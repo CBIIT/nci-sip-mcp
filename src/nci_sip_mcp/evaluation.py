@@ -6,10 +6,10 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from ncit_index.embeddings import EmbeddingProvider
-from ncit_index.errors import IndexEvaluationError
-from ncit_index.index import LocalIndex, evaluation_identity, evaluation_next_step
-from ncit_index.records import IndexManifest
+from terminology_semantic_index.embeddings import EmbeddingProvider
+from terminology_semantic_index.errors import IndexEvaluationError
+from terminology_semantic_index.index import LocalIndex, evaluation_identity, evaluation_next_step
+from terminology_semantic_index.records import IndexManifest
 
 from .evaluation_sets import EvaluationSet, GoldQuery, production_set
 from .models import utc_now_iso

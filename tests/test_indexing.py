@@ -13,13 +13,11 @@ from nci_sip_mcp.evaluation import evaluate_build
 from nci_sip_mcp.evaluation_sets import parse_set
 from nci_sip_mcp.evs import EVSClient, EVSReleaseMismatchError, EVSResponseError
 from nci_sip_mcp.index_adapter import manifest_record
-from nci_sip_mcp.indexing import full_build
+from nci_sip_mcp.indexing import LocalIndex, full_build
+from nci_sip_mcp.invocation import IndexCompatibilityError, IndexEvaluationError, IndexStorageError
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.traffic_identity import product_user_agent
-from ncit_index import index as index_module
-from ncit_index.errors import IndexBuildError, IndexCompatibilityError, IndexStorageError
-from ncit_index.index import LocalIndex
 from test_evaluation_sets import sample_set_payload
 from test_evs_client import FakeResponse
 from test_index import normalized
@@ -88,7 +86,7 @@ class FullBuildTest(ServerFixture):
             (built.build_id, 16, 1001),
         )
         self.assertEqual(built.build_kind, "production")
-        with self.assertRaisesRegex(IndexBuildError, "passing evaluation"):
+        with self.assertRaisesRegex(IndexEvaluationError, "passing evaluation"):
             self.local_index.activate(built.build_id)
         evaluate_build(
             self.local_index,
@@ -226,7 +224,7 @@ class FullBuildTest(ServerFixture):
         candidate = next(b for b in self.local_index.list_builds() if not b.active)
         self.assertIn(candidate.build_id, result["error"]["message"])
         self.assertIn("calibration does not match", result["error"]["message"])
-        with self.assertRaisesRegex(IndexBuildError, "passing evaluation"):
+        with self.assertRaisesRegex(IndexEvaluationError, "passing evaluation"):
             self.local_index.activate(candidate.build_id)
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
 
@@ -251,7 +249,7 @@ class FullBuildTest(ServerFixture):
         self.assertFalse(result["evaluation"]["passed"])
         self.assertEqual(result["evaluation"]["gold_codes_not_indexed"], ["C2"])
         self.assertNotEqual(result["buildId"], candidate.build_id)
-        with self.assertRaisesRegex(IndexBuildError, "passing evaluation"):
+        with self.assertRaisesRegex(IndexEvaluationError, "passing evaluation"):
             self.local_index.activate(result["buildId"])
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
 
@@ -362,18 +360,24 @@ class SupersededBuildRemovalTest(ServerFixture):
     def fail_removals_after(self, deleted):
         """After `deleted` successful removals, the next superseded build cannot be deleted."""
 
-        real = index_module.delete_build
+        connect = sqlite3.connect
         removed = []
 
-        def flaky(conn, build_id):
-            removed.append(build_id)
-            if len(removed) > deleted:
-                busy = sqlite3.OperationalError("database is locked")
-                busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
-                raise busy
-            real(conn, build_id)
+        class RemovalConnection(sqlite3.Connection):
+            def execute(self, statement, *parameters):
+                if statement.startswith("DELETE FROM manifests"):
+                    removed.append(parameters[0][0])
+                    if len(removed) > deleted:
+                        busy = sqlite3.OperationalError("database is locked")
+                        busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
+                        raise busy
+                return super().execute(statement, *parameters)
 
-        return patch.object(index_module, "delete_build", flaky)
+        return patch.object(
+            sqlite3,
+            "connect",
+            lambda path, **options: connect(path, factory=RemovalConnection, **options),
+        )
 
     def test_a_superseded_build_is_unknown_to_rebuild_and_evaluate(self):
         # No build can be removed, so the two builds the activation superseded stay in the file.
@@ -479,8 +483,9 @@ class SupersededBuildRemovalTest(ServerFixture):
                 super().__init__(*arguments, **options)
                 self.execute("PRAGMA foreign_keys = ON")
 
-        return patch(
-            "ncit_index.index.sqlite3.connect",
+        return patch.object(
+            sqlite3,
+            "connect",
             lambda path, **options: connect(path, factory=Enforcing, **options),
         )
 
@@ -524,8 +529,9 @@ class SupersededBuildRemovalTest(ServerFixture):
                 return super().execute(statement, *parameters)
 
         return (
-            patch(
-                "ncit_index.index.sqlite3.connect",
+            patch.object(
+                sqlite3,
+                "connect",
                 lambda path, **options: connect(path, factory=Listing, **options),
             ),
             listings,

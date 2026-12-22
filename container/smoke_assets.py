@@ -9,8 +9,8 @@ from sentence_transformers import SentenceTransformer
 from sentence_transformers.sentence_transformer.modules import BoW
 
 from nci_sip_mcp.config import configure_logging
+from nci_sip_mcp.context import SentenceTransformersProvider
 from nci_sip_mcp.indexing import open_index, stored_concept
-from ncit_index.embeddings import SentenceTransformersProvider
 
 root = Path("/assets")
 configure_logging("INFO")

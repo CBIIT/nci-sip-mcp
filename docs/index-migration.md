@@ -7,9 +7,9 @@ technology or future command syntax.
 
 ## What moves and what stays
 
-Move the top-level `ncit_index` package (`index.py`, `ingest.py`, `storage.py`, `scoring.py`,
-`embeddings.py`, `records.py`, `errors.py`), its schema 6 data, and ownership of the build/evaluate/activate/rollback
-cycle. Carry the embedding model assets and pinned revision, provider/model/dimensions identity,
+The installed `terminology_semantic_index` package now supplies the SQLite engine. In a future
+EVS handover, move its schema 6 data and ownership of the build/evaluate/activate/rollback cycle.
+Carry the embedding model assets and pinned revision, provider/model/dimensions identity,
 versioned evaluation judgments, calibration and build-specific reports. Preserve recorded EVS
 releases and retrieval timestamps. See the [schema and lifecycle](../ARCHITECTURE.md#index-lifecycle)
 and [evaluation protocol](retrieval-evaluation.md), including its model and full-corpus evidence.
@@ -19,7 +19,7 @@ provenance projection, audit and `invocation._ERROR_CODES`. The local adapter co
 records and supplies an event-to-audit callback. The package imports no MCP code; MCP still
 imports the installed index for settings, factories, operators and error translation.
 
-`ncit_index.ingest` reconciles pages before opening operator storage. Each page names its source,
+`terminology_semantic_index.ingest` reconciles pages before opening operator storage. Each page names its source,
 opaque version and total; duplicate keys, mixed identities, stalled continuations and incomplete
 totals fail before any build write. Sources can supply labelled text fields; dates, preferred fields
 and status are optional. The MCP NCIt source adapter checks the evidence values that normalization

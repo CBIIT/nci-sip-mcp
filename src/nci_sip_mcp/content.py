@@ -7,7 +7,7 @@ from itertools import batched
 from typing import Annotated, Any, NoReturn, get_args
 from urllib.parse import urlsplit
 
-from ncit_index.errors import IndexIdentityError, NoActiveIndexError
+from terminology_semantic_index.errors import IndexIdentityError, NoActiveIndexError
 
 from . import cursor as cursors
 from . import fhir

@@ -9,7 +9,7 @@ from fakes import FakeEVS, captured, concept, records, release, terminology_row
 from nci_sip_mcp import invocation as invocation_module
 from nci_sip_mcp.bounds import RequestBudgetError
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.context import Context
+from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import (
     InputValidationError,
     PlatformError,
@@ -33,18 +33,16 @@ from nci_sip_mcp.http_client import (
     UpstreamUnavailableError,
 )
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
-from nci_sip_mcp.registry import invoke
-from nci_sip_mcp.release import RegistryMetadataError
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.errors import (
-    IndexBuildError,
+from nci_sip_mcp.indexing import LocalIndex
+from nci_sip_mcp.invocation import (
     IndexCompatibilityError,
     IndexEvaluationError,
     IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
 )
-from ncit_index.index import LocalIndex
+from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.release import RegistryMetadataError
 from test_index import normalized
 from test_server import ServerFixture
 from test_traversal import complete_graph
@@ -716,11 +714,14 @@ class FailureHandlingTest(HandlerTestCase):
 
     def test_misuse_of_the_index_is_not_disguised_as_a_result(self):
         # IndexBuildError is a bug at the boundary, not an expected failure: it propagates.
-        with self.assertRaises(IndexBuildError):
+        with self.assertRaisesRegex(
+            RuntimeError, "No concepts were provided for indexing"
+        ) as rejected:
             invocation_module.call(
                 "index_codes",
                 lambda: self.local_index.upsert_concepts([], None, HashingEmbeddingProvider()),
             )
+        self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
 
     def test_unexpected_exceptions_are_not_disguised_as_results(self):
         class BrokenProvider(HashingEmbeddingProvider):

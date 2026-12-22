@@ -8,9 +8,9 @@ from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.evs import normalize_concept
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.indexing import stored_concept
+from nci_sip_mcp.invocation import IndexCompatibilityError
 from nci_sip_mcp.models import IndexManifest, SearchHit
 from nci_sip_mcp.registry import invoke
-from ncit_index.errors import IndexCompatibilityError
 from test_server import MORPHOLOGY, NEOPLASM, ServerFixture
 
 NCIT_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."

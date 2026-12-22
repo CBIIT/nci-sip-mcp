@@ -1,6 +1,8 @@
 """Snapshot lifecycle and field attribution are caller-visible index guarantees."""
 
 import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -8,18 +10,42 @@ from index_cases import RAW_CONCEPTS, PackageIndexCase
 from index_cases import index_payload as concept
 from index_cases import stored_rows as normalized
 
-from ncit_index import index as index_module
-from ncit_index import scoring
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.errors import (
-    IndexBuildError,
+from nci_sip_mcp.context import HashingEmbeddingProvider
+from nci_sip_mcp.index_adapter import PageQuery, SearchPin
+from nci_sip_mcp.indexing import LocalIndex
+from nci_sip_mcp.invocation import (
     IndexCompatibilityError,
     IndexCursorError,
+    IndexEvaluationError,
     IndexStateError,
     IndexStorageError,
 )
-from ncit_index.index import LocalIndex
-from ncit_index.storage import clean_stale_builds, fts_table, name_key
+
+
+@contextmanager
+def before_reading_concept_payloads(reader, transition):
+    """Interleave a writer at the SQLite boundary without replacing either read."""
+    connect = LocalIndex._connect
+    transitions = []
+
+    def authorize(action, table, column, _database, _trigger):
+        if (action, table, column) == (
+            sqlite3.SQLITE_READ,
+            "concepts",
+            "payload",
+        ) and not transitions:
+            transitions.append(transition())
+        return sqlite3.SQLITE_OK
+
+    @contextmanager
+    def observed(index):
+        with connect(index) as conn:
+            if index is reader:
+                conn.set_authorizer(authorize)
+            yield conn
+
+    with patch.object(LocalIndex, "_connect", observed):
+        yield transitions
 
 
 class BuildLifecycleTest(PackageIndexCase):
@@ -54,7 +80,7 @@ class BuildLifecycleTest(PackageIndexCase):
         self.assertEqual([hit.concept.code for hit in hits], ["C999"])
         self.assertEqual(manifest.build_id, candidate.build_id)
         self.assertEqual(index.get_active_manifest().build_id, other.build_id)
-        with self.assertRaisesRegex(IndexBuildError, "unavailable"):
+        with self.assertRaisesRegex(IndexEvaluationError, "unavailable"):
             index.search_build(candidate.build_id, "neoplasm", self.provider)
 
     def test_a_sample_whose_activation_check_fails_leaves_no_inactive_snapshot(self):
@@ -64,6 +90,13 @@ class BuildLifecycleTest(PackageIndexCase):
         embed = self.provider.embed
 
         def activate_during_sample(texts):
+            self.assertCountEqual(index.list_builds(), [active, other])
+            with index._connect() as conn:
+                (staged,) = conn.execute(
+                    "SELECT build_id FROM manifests WHERE state = 'building'"
+                ).fetchone()
+            with self.assertRaisesRegex(IndexStateError, "Unknown completed build"):
+                index.activate(staged)
             index.activate(other.build_id)
             return embed(texts)
 
@@ -79,6 +112,13 @@ class BuildLifecycleTest(PackageIndexCase):
             {build.build_id for build in index.list_builds()}, {active.build_id, other.build_id}
         )
         self.assertEqual(index.get_active_manifest().build_id, other.build_id)
+        with index._connect() as conn:
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM manifests WHERE state = 'building'").fetchone()[
+                    0
+                ],
+                0,
+            )
 
     def test_candidate_search_requires_completed_compatible_build_without_active_index(self):
         index = LocalIndex(self.path)
@@ -91,31 +131,45 @@ class BuildLifecycleTest(PackageIndexCase):
             index.search_build(candidate.build_id, "neoplasm", HashingEmbeddingProvider(64))
         with index._connect() as conn:
             conn.execute("UPDATE manifests SET state = 'building'")
-        with self.assertRaisesRegex(IndexBuildError, "unavailable"):
+        with self.assertRaisesRegex(IndexEvaluationError, "unavailable"):
             index.search_build(candidate.build_id, "neoplasm", self.provider)
 
     def test_cursor_expires_before_checking_a_replacement_builds_provider(self):
         index = self.build()
         active = index.get_active_manifest()
         replacement = index.build(
-            normalized(RAW_CONCEPTS), None, HashingEmbeddingProvider(dimensions=64)
+            normalized([dict(RAW_CONCEPTS[0], version="replacement")]),
+            None,
+            HashingEmbeddingProvider(dimensions=64),
         )
         index.activate(replacement.build_id)
         with self.assertRaises(IndexCursorError) as raised:
-            index.search_page("cancer", self.provider, build_id=active.build_id)
+            index.search_page(
+                PageQuery("cancer", 10, "hybrid"),
+                self.provider,
+                pin=SearchPin(release=active.release_version, build_id=active.build_id),
+            )
         self.assertEqual(raised.exception.details["cursorRelease"], active.release_version)
         self.assertEqual(raised.exception.details["currentRelease"], replacement.release_version)
 
     def test_unusable_build_lease_reports_storage_error_and_keeps_active_index(self):
         index = self.build()
         active = index.get_active_manifest()
-        with patch("ncit_index.index.uuid4") as identifier:
-            identifier.return_value.hex = "f" * 32
-            lease_path = self.path / f"build-{'f' * 32}.sqlite3"
-            lease_path.mkdir()
-            with self.assertRaises(IndexStorageError) as raised:
-                index.build(normalized(RAW_CONCEPTS), None, self.provider)
-        self.assertIn(str(lease_path), str(raised.exception))
+        connect = sqlite3.connect
+
+        def block_new_lease(path, **options):
+            if Path(path).name.startswith("build-"):
+                Path(path).mkdir()
+            return connect(path, **options)
+
+        with (
+            patch.object(sqlite3, "connect", side_effect=block_new_lease),
+            self.assertRaises(IndexStorageError) as raised,
+        ):
+            index.build(normalized(RAW_CONCEPTS), None, self.provider)
+        (lease_path,) = self.path.glob("build-*.sqlite3")
+        self.assertEqual(raised.exception.index_file, lease_path)
+        self.assertEqual(index.list_builds(), [active])
         self.assertEqual(index.get_active_manifest(), active)
 
     def test_another_cache_writer_succeeds_mid_build_and_cannot_activate_partial_data(self):
@@ -135,7 +189,7 @@ class BuildLifecycleTest(PackageIndexCase):
                         "SELECT COUNT(*) FROM concepts WHERE build_id = ?", (building,)
                     ).fetchone()[0]
                 self.assertEqual(count, 64)
-                with self.assertRaises(IndexBuildError):
+                with self.assertRaisesRegex(IndexStateError, "Unknown completed build"):
                     index.activate(building)
                 index.upsert_concepts(
                     normalized([dict(RAW_CONCEPTS[0], code="C999")]),
@@ -158,24 +212,21 @@ class BuildLifecycleTest(PackageIndexCase):
         other = index.build(
             normalized([dict(RAW_CONCEPTS[1], version="other")]), None, self.provider
         )
-        read = LocalIndex._active_manifest
-
-        def activate_after_manifest(conn):
-            manifest = read(conn)
-            index.activate(other.build_id)
-            return manifest
-
-        with patch.object(LocalIndex, "_active_manifest", staticmethod(activate_after_manifest)):
-            manifest, cached = index.get_concept_snapshot("C3262")
+        reader = LocalIndex(self.path)
+        with before_reading_concept_payloads(
+            reader, lambda: index.activate(other.build_id)
+        ) as moves:
+            manifest, cached = reader.get_concept_snapshot("C3262")
+        self.assertEqual([move.build_id for move in moves], [other.build_id])
         self.assertEqual(manifest, active)
         self.assertEqual(cached.release_version, active.release_version)
         self.assertEqual(index.get_active_manifest().release_version, "other")
 
-    def test_activation_is_idempotent_and_unknown_rebuild_is_rejected(self):
+    def test_activation_is_idempotent_and_unknown_rebuild_preserves_the_active_build(self):
         index = self.build()
         active = index.get_active_manifest()
         self.assertEqual(index.activate(active.build_id), active)
-        with self.assertRaises(IndexBuildError):
+        with self.assertRaisesRegex(IndexStateError, "Unknown build"):
             index.rebuild("unknown", self.provider)
         self.assertEqual(index.get_active_manifest(), active)
 
@@ -237,14 +288,14 @@ class BuildLifecycleTest(PackageIndexCase):
         index = self.build()
         active = index.get_active_manifest()
         cases = [
-            [],
-            [RAW_CONCEPTS[0], dict(RAW_CONCEPTS[1], version="other")],
-            [dict(RAW_CONCEPTS[0], code="")],
-            [RAW_CONCEPTS[0], RAW_CONCEPTS[0]],
-            [dict(RAW_CONCEPTS[0], name="", definitions=[], synonyms=[])],
+            ([], "No concepts were provided"),
+            ([RAW_CONCEPTS[0], dict(RAW_CONCEPTS[1], version="other")], "mix concept release"),
+            ([dict(RAW_CONCEPTS[0], code="")], "missing or duplicate concept code"),
+            ([RAW_CONCEPTS[0], RAW_CONCEPTS[0]], "missing or duplicate concept code"),
+            ([dict(RAW_CONCEPTS[0], name="", definitions=[], synonyms=[])], "no indexable text"),
         ]
-        for rows in cases:
-            with self.subTest(rows=rows), self.assertRaises(IndexBuildError):
+        for rows, reason in cases:
+            with self.subTest(rows=rows), self.assertRaisesRegex(RuntimeError, reason):
                 index.build(normalized(iter(rows)), None, self.provider)
         with self.assertRaises(IndexCompatibilityError):
             index.build(
@@ -309,7 +360,7 @@ class BuildLifecycleTest(PackageIndexCase):
         self.assertEqual(
             {item.build_id for item in index.list_builds()}, {second.build_id, third.build_id}
         )
-        with self.assertRaises(IndexBuildError):
+        with self.assertRaisesRegex(IndexStateError, "Unknown completed build"):
             index.activate(first.build_id)
         index.activate(second.build_id)
         self.assertEqual(
@@ -387,13 +438,13 @@ class FieldSearchTest(PackageIndexCase):
         )
 
     def test_exact_name_normalizes_case_nfc_and_whitespace(self):
-        raw = dict(RAW_CONCEPTS[1], name="Café   Cell", synonyms=[], definitions=[])
-        index = self.build([raw, RAW_CONCEPTS[0]])
+        raw = dict(RAW_CONCEPTS[1], code="C9", name="Café   Cell", synonyms=[], definitions=[])
+        index = self.build([raw, dict(RAW_CONCEPTS[0], code="C1")])
 
         for mode in ("vector", "hybrid"):
             with self.subTest(mode=mode):
                 hits = index.search("  CAFE\u0301\tCELL ", self.provider, limit=1, mode=mode)
-                self.assertEqual(hits[0].concept.code, "C3262")
+                self.assertEqual(hits[0].concept.code, "C9")
                 self.assertEqual(hits[0].matched_on, "name")
 
 
@@ -403,7 +454,11 @@ class BuildStorageIntegrityTest(PackageIndexCase):
         old = index.get_active_manifest()
         index.upsert_concepts(normalized([concept("C2", version="new")]), None, self.provider)
         with self.assertRaises(IndexCursorError) as raised:
-            index.search_page("term", self.provider, build_id=old.build_id, requested_release="old")
+            index.search_page(
+                PageQuery("term", 10, "hybrid"),
+                self.provider,
+                pin=SearchPin(release="old", build_id=old.build_id),
+            )
         self.assertEqual(
             raised.exception.details, {"cursorRelease": "old", "currentRelease": "new"}
         )
@@ -412,15 +467,12 @@ class BuildStorageIntegrityTest(PackageIndexCase):
         index = self.build([concept("C1")])
         candidate = index.build(normalized([concept("C2")]), None, self.provider)
         replacement = index.build(normalized([concept("C3")]), None, self.provider)
-        original = index_module._completed_manifest
-
-        def prune_after_read(conn, build):
-            manifest = original(conn, build)
-            index.activate(replacement.build_id)
-            return manifest
-
-        with patch.object(index_module, "_completed_manifest", side_effect=prune_after_read):
-            manifest, missing = index.evaluation_inputs(candidate.build_id, {"C2"})
+        reader = LocalIndex(self.path)
+        with before_reading_concept_payloads(
+            reader, lambda: index.activate(replacement.build_id)
+        ) as moves:
+            manifest, missing = reader.evaluation_inputs(candidate.build_id, {"C2"})
+        self.assertEqual([move.build_id for move in moves], [replacement.build_id])
         self.assertEqual((manifest.build_id, missing), (candidate.build_id, []))
         self.assertNotIn(candidate.build_id, {item.build_id for item in index.list_builds()})
 
@@ -438,25 +490,44 @@ class BuildStorageIntegrityTest(PackageIndexCase):
             )
             self.assertIsNone(
                 conn.execute(
-                    "SELECT name FROM sqlite_master WHERE name = ?", (fts_table(old),)
+                    "SELECT name FROM sqlite_master WHERE name = ?", (f"fts_{old}",)
                 ).fetchone()
             )
 
-    def test_exact_name_key_collapses_whitespace_and_normalizes_unicode(self):
-        self.assertEqual(name_key("  CAFE\u0301\t  cell\n"), "café cell")
-
-    def test_nonbusy_failure_cleaning_a_stale_build_is_not_swallowed(self):
+    def test_stale_cleanup_reports_sqlite_io_error_and_rolls_back(self):
         index = self.build([concept("C1")])
+        active = index.get_active_manifest()
+        stale = index.build(normalized([concept("C2")]), None, self.provider)
         with index._connect() as conn:
-            conn.execute("UPDATE manifests SET active = 0, state = 'building'")
-        error = sqlite3.OperationalError("lease I/O failure")
-        error.sqlite_errorcode = sqlite3.SQLITE_IOERR
+            conn.execute(
+                "UPDATE manifests SET state = 'building' WHERE build_id = ?", (stale.build_id,)
+            )
+            snapshot = list(conn.iterdump())
+        connect = sqlite3.connect
+
+        class FailStaleDelete(sqlite3.Connection):
+            def execute(self, sql, parameters=(), /):
+                if sql.startswith("DELETE FROM concepts") and parameters == (stale.build_id,):
+                    error = sqlite3.OperationalError("index I/O failure")
+                    error.sqlite_errorcode = sqlite3.SQLITE_IOERR
+                    raise error
+                return super().execute(sql, parameters)
+
         with (
-            index._connect() as conn,
-            patch("ncit_index.storage.delete_build", side_effect=error),
-            self.assertRaisesRegex(sqlite3.OperationalError, "lease I/O failure"),
+            patch.object(
+                sqlite3,
+                "connect",
+                side_effect=lambda path, **options: connect(
+                    path, factory=FailStaleDelete, **options
+                ),
+            ),
+            self.assertRaisesRegex(IndexStorageError, "index I/O failure") as raised,
         ):
-            clean_stale_builds(conn, self.path)
+            index.build(normalized([concept("C3")]), None, self.provider)
+        self.assertEqual(raised.exception.index_file, index.db_path)
+        self.assertEqual(index.get_active_manifest(), active)
+        with index._connect() as conn:
+            self.assertEqual(list(conn.iterdump()), snapshot)
 
 
 class RankingBoundaryTest(PackageIndexCase):
@@ -469,19 +540,26 @@ class RankingBoundaryTest(PackageIndexCase):
             definitions=[{"definition": query}],
         )
         provider = HashingEmbeddingProvider(dimensions=2)
-        vector_groups: list[int] = []
         bm25_sizes: list[int] = []
+        vector_groups: list[int] = []
         vector_sizes: list[int] = []
-        bm25_rows, cosines, norm = scoring._bm25_rows, scoring._cosines, np.linalg.norm
+        connect, norm = sqlite3.connect, np.linalg.norm
 
-        def observe_bm25(*args):
-            for batch in bm25_rows(*args):
-                bm25_sizes.append(len(batch))
-                yield batch
+        class ObservedCursor(sqlite3.Cursor):
+            def fetchmany(self, size=1):
+                rows = super().fetchmany(size)
+                if not rows:
+                    return rows
+                columns = tuple(column[0] for column in self.description)
+                if columns == ("code", "kind", "bm25"):
+                    bm25_sizes.append(len(rows))
+                elif columns == ("code", "kinds", "vector"):
+                    vector_groups.append(sum(len(row["kinds"]) for row in rows))
+                return rows
 
-        def observe_vector_group(numpy, rows, values, path):
-            vector_groups.append(sum(len(row["kinds"]) for row in rows))
-            return cosines(numpy, rows, values, path)
+        class ObservedConnection(sqlite3.Connection):
+            def execute(self, sql, parameters=(), /):
+                return self.cursor(factory=ObservedCursor).execute(sql, parameters)
 
         def observe_norm(matrix, *args, **kwargs):
             if matrix.ndim > 1:
@@ -496,24 +574,29 @@ class RankingBoundaryTest(PackageIndexCase):
             ],
         ):
             index = self.build([sample], provider=provider)
-            for mode, sizes in (("bm25", bm25_sizes), ("vector", vector_sizes)):
-                with (
-                    self.subTest(mode=mode),
-                    patch.object(scoring, "_bm25_rows", side_effect=observe_bm25),
-                    patch.object(scoring, "_cosines", side_effect=observe_vector_group),
-                    patch.object(np.linalg, "norm", side_effect=observe_norm),
-                ):
-                    hits, total, _ = index.search_page(query, provider, mode=mode)
-                    if mode == "vector":
-                        # The fetch counts concept blobs; the scoring ceiling counts their fields.
-                        self.assertEqual(vector_groups, [2049])
-                    self.assertEqual(sum(sizes), 2049, f"{mode} processed field rows")
-                    self.assertLessEqual(max(sizes), 2048, f"{mode} largest scoring batch")
-                    self.assertEqual(total, 1)
-                    self.assertEqual(
-                        [(hit.concept.code, hit.rank, hit.matched_on, hit.score) for hit in hits],
-                        [("C1", 1, "definition", 1.0)],
-                    )
+            with (
+                patch.object(
+                    sqlite3,
+                    "connect",
+                    side_effect=lambda path: connect(path, factory=ObservedConnection),
+                ),
+                patch.object(np.linalg, "norm", side_effect=observe_norm),
+            ):
+                for mode, sizes in (("bm25", bm25_sizes), ("vector", vector_sizes)):
+                    with self.subTest(mode=mode):
+                        hits, total, _ = index.search_page(PageQuery(query, 10, mode), provider)
+                        self.assertEqual(sum(sizes), 2049, f"{mode} processed field rows")
+                        self.assertLessEqual(max(sizes), 2048, f"{mode} largest scoring batch")
+                        self.assertEqual(total, 1)
+                        self.assertEqual(
+                            [
+                                (hit.concept.code, hit.rank, hit.matched_on, hit.score)
+                                for hit in hits
+                            ],
+                            [("C1", 1, "definition", 1.0)],
+                        )
+        # A single fetched concept can contain more fields than a scoring batch.
+        self.assertEqual(vector_groups, [2049])
 
     def test_bm25_exact_casefold_match_is_injected_and_wins_score_ties(self):
         index = self.build(
@@ -535,8 +618,8 @@ class RankingBoundaryTest(PackageIndexCase):
         # The public ordering must not depend on the optional lookup index.
         with index._connect() as conn:
             conn.execute("DROP INDEX fields_concept")
-        first, total, _ = index.search_page("needle", self.provider, mode="bm25", limit=1)
-        second, _, _ = index.search_page("needle", self.provider, mode="bm25", limit=1, offset=1)
+        first, total, _ = index.search_page(PageQuery("needle", 1, "bm25"), self.provider)
+        second, _, _ = index.search_page(PageQuery("needle", 1, "bm25", offset=1), self.provider)
         self.assertEqual(total, 3)
         self.assertEqual([first[0].concept.code, second[0].concept.code], ["C1", "C5"])
         self.assertEqual([first[0].score, second[0].score], [1.0, 1.0])
@@ -544,7 +627,7 @@ class RankingBoundaryTest(PackageIndexCase):
         ranked = LocalIndex(self.path / "ranks")
         rows = [concept(f"C{i}", "Same") for i in range(1, 5)]
         ranked.upsert_concepts(normalized(rows), None, self.provider)
-        hits, total, _ = ranked.search_page("Same", self.provider, mode="bm25", offset=2, limit=2)
+        hits, total, _ = ranked.search_page(PageQuery("Same", 2, "bm25", offset=2), self.provider)
         self.assertEqual(([hit.rank for hit in hits], total), ([3, 4], 4))
 
     def test_bm25_equal_fields_prefer_name_over_synonym_and_definition(self):
@@ -612,7 +695,7 @@ class RankingBoundaryTest(PackageIndexCase):
         )
         retired_status = "Retired_Concept"
         hits, total, manifest = index.search_page(
-            "Alpha", self.provider, retired_status=retired_status
+            PageQuery("Alpha", 10, "hybrid", retired_status=retired_status), self.provider
         )
         self.assertEqual((hits, total, manifest.concept_count), ([], 0, 4))
 
@@ -621,10 +704,10 @@ class RankingBoundaryTest(PackageIndexCase):
                 "UPDATE concepts SET status = ? WHERE code IN ('C1', 'C3')", (retired_status,)
             )
         first, total, _ = index.search_page(
-            "Alpha", self.provider, mode="vector", limit=1, retired_status=retired_status
+            PageQuery("Alpha", 1, "vector", retired_status=retired_status), self.provider
         )
         second, _, _ = index.search_page(
-            "Alpha", self.provider, mode="vector", limit=1, offset=1, retired_status=retired_status
+            PageQuery("Alpha", 1, "vector", offset=1, retired_status=retired_status), self.provider
         )
         self.assertEqual(total, 2)
         self.assertEqual({hit.concept.code for hit in first + second}, {"C1", "C3"})

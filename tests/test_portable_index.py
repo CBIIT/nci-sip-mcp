@@ -1,4 +1,4 @@
-"""Index package behaviour without MCP, its adapters or its audit logger."""
+"""Local index operator behaviour without the server's optional dependencies."""
 
 import json
 import subprocess
@@ -7,34 +7,35 @@ import unittest
 
 from index_cases import PackageIndexCase, index_payload, stored_rows
 
-from ncit_index.index import LocalIndex
+from nci_sip_mcp.indexing import LocalIndex
 
 
-class PortablePackageTest(unittest.TestCase):
-    def test_bm25_operates_with_server_and_optional_imports_blocked(self):
+class PortableIndexTest(unittest.TestCase):
+    def test_bm25_operates_with_optional_imports_blocked(self):
         script = """
-import importlib, importlib.abc, json, pkgutil, sys, tempfile
+import importlib.abc, json, sys, tempfile
 from pathlib import Path
+blocked = {'mcp', 'ncit_index', 'numpy', 'sentence_transformers'}
+assert not blocked.intersection(sys.modules)
 class BlockImports(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'nci_sip_mcp', 'mcp', 'numpy', 'sentence_transformers'}:
+        if fullname.split('.')[0] in blocked:
             raise RuntimeError('forbidden import: ' + fullname)
 sys.meta_path.insert(0, BlockImports())
-import ncit_index
-for module in pkgutil.walk_packages(ncit_index.__path__, ncit_index.__name__ + '.'):
-    importlib.import_module(module.name)
-from ncit_index.index import LocalIndex
-from ncit_index.records import Concept
-from dataclasses import replace
-from ncit_index.embeddings import HashingEmbeddingProvider
+from nci_sip_mcp.context import HashingEmbeddingProvider
+from nci_sip_mcp.index_adapter import PageQuery
+from nci_sip_mcp.indexing import open_index, stored_concept
 with tempfile.TemporaryDirectory() as directory:
-    index = LocalIndex(Path(directory))
-    concept = Concept('C1', 'Neoplasm', 'NCI Thesaurus', 'ncit', '26.06e', None,
-                      '2026-06-29T00:00:00Z', 'active_cache')
+    index = open_index(Path(directory))
     provider = HashingEmbeddingProvider()
-    inputs = [concept, replace(concept, code='C2', preferred_name='Tumor')]
+    inputs = [
+        stored_concept(
+            {'code': code, 'name': name, 'terminology': 'ncit', 'version': '26.06e'}, None
+        )
+        for code, name in [('C1', 'Neoplasm'), ('C2', 'Tumor')]
+    ]
     index.upsert_concepts(inputs, None, provider)
-    hits, total, manifest = index.search_page('Neoplasm', provider, mode='bm25')
+    hits, total, manifest = index.search_page(PageQuery('Neoplasm', 10, 'bm25'), provider)
     print(json.dumps([[(hit.concept.code, hit.score, hit.rank, hit.matched_on)
                       for hit in hits], total, manifest.release_version, manifest.concept_count]))
 """

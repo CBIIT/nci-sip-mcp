@@ -55,7 +55,6 @@ from nci_sip_mcp.validation import (
     RELEASE_CHANNELS,
     UPSTREAM_MODES,
 )
-from ncit_index.scoring import MAX_LEXICAL_TOKENS
 
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "nci_sip_mcp"
@@ -494,15 +493,15 @@ class DocumentationTest(unittest.TestCase):
             per_file,
             {
                 "!src/**": ["TID253"],
+                "src/nci_sip_mcp/{cli,config,container_entry,content,context,evaluation,"
+                "handlers,index_adapter,indexing,invocation,transport}.py": ["TID251"],
                 "src/nci_sip_mcp/seam.py": ["N803"],
                 "src/nci_sip_mcp/content.py": ["N803"],
                 "src/nci_sip_mcp/cadsr_matching.py": ["N803"],
                 "src/nci_sip_mcp/workflows.py": ["N803"],
                 "src/nci_sip_mcp/cadsr_content.py": ["N803"],
-                "src/ncit_index/embeddings.py": ["PLC0415"],
                 "src/nci_sip_mcp/server.py": ["PLC0415"],
                 "src/nci_sip_mcp/transport.py": ["PLC0415"],
-                "src/ncit_index/scoring.py": ["PLC0415"],
                 "scripts/**/*.py": ["T20"],
                 "acceptance/{tests,selftests}/**/*.py": ["S101"],
             },
@@ -830,7 +829,7 @@ class DocumentationTest(unittest.TestCase):
             "URL-carried free text: complete encoded request target, including filters/pins": (
                 f"{MAX_TEXT_TARGET_BYTES:,} bytes"
             ),
-            "Local lexical FTS expression": f"First {MAX_LEXICAL_TOKENS} tokens, in order",
+            "Local lexical FTS expression": "First 64 tokens, in order",
             "`find_data_elements_for_concept` descendant closure": (
                 f"{MAX_DESCENDANT_CLOSURE_CONCEPTS:,} distinct concepts, start included"
             ),

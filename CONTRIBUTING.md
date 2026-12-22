@@ -506,7 +506,7 @@ cores with a 15-minute hang guard. `--unit-shard K/N` selects a partition withou
 pytest child collection.
 Each partition retains JUnit evidence and one-day coverage data. The `unit-coverage` job
 requires all four files, combines them, enforces 95% floors over the core-and-scripts measurement
-and separately over `src/nci_sip_mcp` plus `src/ncit_index`, and reports the above-98% aim over
+and separately over `src/nci_sip_mcp`, and reports the above-98% aim over
 the combined measurement; individual partitions do not enforce a partial coverage floor. Local
 `pdm run test` checks the complete core-and-scripts suite.
 
@@ -535,7 +535,7 @@ during feature-branch cleanup; it is generated publication data.
 3. **Coverage: 95% is the checked minimum, above 98% is the aim.** The gap is deliberate: it
    keeps anyone from writing tests for the number. Cover untested behaviour whenever you can.
    Never add a test that asserts nothing, or only that a mock was called. Local `pdm run test`
-   checks the minimum over `src/nci_sip_mcp`, `src/ncit_index` and every script in `scripts/`
+   checks the minimum over `src/nci_sip_mcp` and every script in `scripts/`
    except those `omit`ted in `pyproject.toml`. CI checks both the combined core-and-scripts and
    core-only minimums, and reports the aim over the combined measurement. Harness self-tests
    check their own 95% minimum and above-98% aim. Omit nothing to raise a number.
@@ -611,7 +611,7 @@ ignored `tmp/` directories.
 
 | Gate | What it enforces |
 | --- | --- |
-| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. `terminology_semantic_index` cannot be imported before cutover, and `ncit_index` additionally cannot import the server or MCP (TID251); `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
+| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. Only the eleven inventoried MCP modules may import `terminology_semantic_index` (TID251). `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
 | basedpyright | Types, over `src`, `scripts` and `acceptance/src` |
 | Complexity and length | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support`. The same checker enforces the physical bounds below. |
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |

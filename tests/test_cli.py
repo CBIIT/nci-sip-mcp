@@ -15,13 +15,11 @@ from fakes import FakeEVS, captured, concept, records, release
 from nci_sip_mcp import cli
 from nci_sip_mcp.cli import build_parser, main
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.context import Context
+from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
-from nci_sip_mcp.indexing import stored_concept
+from nci_sip_mcp.indexing import LocalIndex, stored_concept
 from nci_sip_mcp.registry import SPECS
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.index import LocalIndex
 from test_server import ServerFixture
 from test_traversal import complete_graph
 

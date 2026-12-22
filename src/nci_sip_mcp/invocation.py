@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from ncit_index.errors import (
+from terminology_semantic_index.errors import (
     IndexCapabilityError,
     IndexCompatibilityError,
     IndexCursorError,

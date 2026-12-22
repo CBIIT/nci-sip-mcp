@@ -66,9 +66,9 @@ changing these paths. Keep these boundaries intact:
 
 - The core's only base dependency is `terminology-semantic-index`, pinned by full commit from
   `https://github.com/hniedner/terminology-semantic-index` in the packaged `terminology-index.toml`.
-  Its wheel must have no base requirements. No module imports it until the cutover explicitly
-  changes the Ruff ban. MCP, NumPy and sentence-transformers stay lazy; `server.py` cannot import
-  MCP at module scope because the CLI imports it. Check migration notes and
+  Its wheel must have no base requirements. Only the eleven inventoried cutover modules may
+  import it; Ruff bans all other imports. MCP, NumPy and sentence-transformers stay lazy.
+  `server.py` cannot import MCP at module scope because the CLI imports it. Check migration notes and
   private SDK accessors before lifting the MCP bound; keep startup failures and real-SDK guards.
 - Registry signatures own inputs; handler docstrings describe the tool contract to clients.
   Update them with behaviour. Profiles select the surface and caller policy can only narrow it.
@@ -85,7 +85,7 @@ changing these paths. Keep these boundaries intact:
 - Pin and verify EVS content releases; never fall back to another channel or silently
   rediscover a withdrawn session pin. Explicit calls do not change the implicit pin. Keep
   registry identity and timestamps exactly as supplied; invent no identifier or timezone.
-- Keep `ncit_index` independent of MCP, `Context.index` read-only and operators behind the
+- Keep `terminology_semantic_index` independent of MCP, `Context.index` read-only and operators behind the
   public factory. Use `LocalIndex._connect` for every database access. Preserve activation
   concurrency checks, single-release builds, rollback and bounded traversal/continuations.
 

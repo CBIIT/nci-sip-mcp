@@ -1,4 +1,4 @@
-"""Existing builds remain searchable after the vector storage migration."""
+"""Legacy EVS payloads, vector integrity, and the MCP model adapter."""
 
 import json
 import sqlite3
@@ -8,96 +8,76 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+from index_cases import PackageIndexCase
+from index_cases import stored_rows as normalized
 
 from fakes import concept, schema_five
-from ncit_index.embeddings import HashingEmbeddingProvider, SentenceTransformersProvider
-from ncit_index.errors import IndexCompatibilityError, IndexStorageError
-from ncit_index.index import LocalIndex
-from ncit_index.records import IndexManifest
-from ncit_index.storage import (
-    SCHEMA_VERSION,
-    concept_fields,
-    create_fts,
-    fts_table,
-    vector_bytes,
-)
-from test_index import IndexTestCase, normalized
+from nci_sip_mcp.context import HashingEmbeddingProvider, SentenceTransformersProvider
+from nci_sip_mcp.index_adapter import PageQuery
+from nci_sip_mcp.indexing import IndexManifest, LocalIndex
+from nci_sip_mcp.invocation import IndexCompatibilityError, IndexStorageError
 
 
-class Float32MigrationTest(IndexTestCase):
-    def old_build(self, conn, build, rows, active):
+class Float32MigrationTest(PackageIndexCase):
+    def test_schema_five_keeps_the_active_manifest_and_raw_evs_payload(self):
+        build = "a" * 32
+        raw = concept("C1", "Alpha", active=False, conceptStatus="retired-test")
+        item = next(normalized([raw]))
+        path = self.path / "nci_si.sqlite3"
         manifest = IndexManifest(
             "ncit",
             "26.06e",
             None,
             self.provider.name,
             self.provider.model,
-            len(rows),
+            1,
             "2026-10-05T00:00:00Z",
-            str(self.path / "nci_si.sqlite3"),
+            str(path),
             self.provider.dimensions,
-            active,
+            True,
             build,
         )
-        conn.execute(
-            "INSERT INTO manifests VALUES (?, ?, ?, 'complete')",
-            (build, json.dumps(manifest.to_dict()), int(active)),
-        )
-        create_fts(conn, build)
-        for raw in rows:
-            self.old_concept(conn, build, raw)
-        return manifest
-
-    def old_concept(self, conn, build, raw):
-        item = next(normalized([raw]))
-        conn.execute(
-            "INSERT INTO concepts VALUES (?, ?, ?, ?)",
-            (build, item.code, json.dumps(item.to_stored()), item.preferred_name.lower()),
-        )
-        for kind, text in concept_fields(item):
-            vector = self.provider.embed([text])[0]
-            field = conn.execute(
-                "INSERT INTO fields(build_id, code, kind, text, vector) VALUES (?, ?, ?, ?, ?)",
-                (build, item.code, kind, text, json.dumps(vector)),
+        with closing(sqlite3.connect(path)) as conn, conn:
+            schema_five(conn)
+            conn.execute(
+                "INSERT INTO manifests VALUES (?, ?, 1, 'complete')",
+                (build, json.dumps(manifest.to_dict())),
             )
             conn.execute(
-                f"INSERT INTO {fts_table(build)}(rowid, code, kind, text) VALUES (?, ?, ?, ?)",  # noqa: S608
-                (field.lastrowid, item.code, kind, text),
+                "INSERT INTO concepts VALUES (?, ?, ?, ?)",
+                (build, item.code, json.dumps(item.to_stored()), "alpha"),
             )
-
-    def test_schema_five_keeps_both_builds_status_fts_and_rankings(self):
-        rows = [
-            concept("C1", "Alpha", active=False, conceptStatus="retired-test"),
-            concept("C2", "Beta", active=True, synonyms=[{"name": "Kinase"}]),
-        ]
-        with closing(sqlite3.connect(self.path / "nci_si.sqlite3")) as conn, conn:
-            schema_five(conn)
-            active = self.old_build(conn, "a" * 32, rows, True)
-            older = self.old_build(conn, "b" * 32, [concept("C3", "Older", active=True)], False)
+            conn.execute(
+                "CREATE VIRTUAL TABLE fts_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+                "USING fts5(code UNINDEXED, kind UNINDEXED, text, tokenize='unicode61')"
+            )
+            field = conn.execute(
+                "INSERT INTO fields(build_id, code, kind, text, vector) "
+                "VALUES (?, ?, 'name', ?, ?)",
+                (
+                    build,
+                    item.code,
+                    item.preferred_name,
+                    json.dumps(self.provider.embed(["Alpha"])[0]),
+                ),
+            )
+            conn.execute(
+                "INSERT INTO fts_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(rowid, code, kind, text) "
+                "VALUES (?, ?, 'name', ?)",
+                (field.lastrowid, item.code, item.preferred_name),
+            )
         index = LocalIndex(self.path)
-        self.assertEqual(index.get_active_manifest().to_dict(), active.to_dict())
-        self.assertEqual(
-            {m.build_id for m in index.list_builds()}, {active.build_id, older.build_id}
-        )
-        self.assertEqual(index.get_concept_snapshot("C1")[1].raw, rows[0])
-        for mode in ("bm25", "vector", "hybrid"):
-            with self.subTest(mode=mode):
-                hits = index.search("Kinase", self.provider, mode=mode)
-                self.assertEqual((hits[0].concept.code, hits[0].matched_on), ("C2", "synonym"))
-        retired, total, _ = index.search_page(
-            "Kinase", self.provider, retired_status="retired-test"
-        )
-        self.assertEqual(([h.concept.code for h in retired], total), (["C1"], 1))
+        active, cached = index.get_concept_snapshot("C1")
+        self.assertEqual(active, manifest)
+        self.assertEqual(cached.raw, raw)
         with index._connect() as conn:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 6)
             self.assertIsNone(
                 conn.execute("SELECT name FROM sqlite_master WHERE name = 'vector_lsh'").fetchone()
             )
-        index.activate(older.build_id)
-        self.assertEqual(index.search("Older", self.provider)[0].concept.code, "C3")
 
 
-class VectorIntegrityTest(IndexTestCase):
+class VectorIntegrityTest(PackageIndexCase):
     def test_cosine_ranking_ignores_unequal_stored_vector_magnitudes(self):
         provider = HashingEmbeddingProvider(dimensions=2)
         values = {"Alpha": [1.0, 0.0], "Beta": [10.0, 10.0], "query": [1.0, 0.0]}
@@ -139,7 +119,9 @@ class VectorIntegrityTest(IndexTestCase):
                 provider,
             )
         with patch.object(provider, "embed", return_value=[[1.0, 0.0]]):
-            hits, total, _ = index.search_page("query", provider, mode="vector", offset=299)
+            hits, total, _ = index.search_page(
+                PageQuery("query", 10, "vector", offset=299), provider
+            )
         self.assertEqual(total, 300)
         self.assertEqual([hit.concept.code for hit in hits], ["C00299"])
 
@@ -197,31 +179,38 @@ class VectorIntegrityTest(IndexTestCase):
         self.assertEqual(hits[0].score, hits[1].score)
 
 
-class ArrayVectorTest(IndexTestCase):
-    """Model vectors reach storage as float32 arrays, byte-identical to the float-list path."""
+class ArrayVectorTest(PackageIndexCase):
+    """The MCP model adapter hands packed float32 vectors to the index writer."""
 
-    def test_sentence_transformer_rows_are_float32_arrays_that_store_as_their_floats(self):
-        encoded = np.array([[0.25, -0.5, 1.0], [0.125, 0.0, -2.0]], dtype=np.float32)
-        provider = SentenceTransformersProvider.__new__(SentenceTransformersProvider)
-        provider._model = SimpleNamespace(encode=lambda texts, **options: encoded)
+    def test_sentence_transformer_returns_float32_arrays_and_build_persists_their_bytes(self):
+        encoded = {"Alpha": [0.25, -0.5, 1.0], "Beta": [0.125, 0.0, -2.0]}
+        model = self.path / "model"
+        model.mkdir()
+        (model / "config.json").write_text("{}", encoding="utf-8")
 
-        rows = provider.embed(["a", "b"])
+        def encode(texts, **_options):
+            return np.array([encoded[text] for text in texts], dtype=np.float64)
 
-        self.assertEqual([row.dtype for row in rows], [np.dtype("<f4")] * 2)
-        self.assertEqual(vector_bytes(rows[0]), struct.pack("<3f", 0.25, -0.5, 1.0))
-        self.assertEqual(vector_bytes(rows[1]), vector_bytes([0.125, 0.0, -2.0]))
+        def load_model(_path, *, local_files_only):
+            if not local_files_only:
+                raise AssertionError("Expected the local model")
+            return SimpleNamespace(encode=encode)
 
-    def test_a_float64_array_rounds_to_the_same_bytes_as_a_float_list(self):
-        values = [0.1, -2.5, 1e-3 + 1e-12]
-        self.assertEqual(vector_bytes(np.array(values)), vector_bytes(values))
-
-    def test_array_values_float32_cannot_store_are_rejected_as_incompatible(self):
-        cases = {
-            "nan": ([np.nan], "non-finite values"),
-            "inf": ([np.inf], "non-finite values"),
-            "overflow": ([1e300], "cannot be stored as float32"),
-        }
-        for label, (values, reason) in cases.items():
-            with self.subTest(label), self.assertRaises(IndexCompatibilityError) as raised:
-                vector_bytes(np.array(values))
-            self.assertIn(reason, str(raised.exception))
+        with patch("nci_sip_mcp.context._sentence_transformer", return_value=load_model):
+            provider = SentenceTransformersProvider(str(model), local_files_only=True)
+        rows = provider.embed(["Alpha", "Beta"])
+        self.assertEqual([getattr(row, "dtype", None) for row in rows], [np.dtype("<f4")] * 2)
+        index = self.build([concept("C1", "Alpha"), concept("C2", "Beta")], provider=provider)
+        with index._connect() as conn:
+            self.assertEqual(
+                [
+                    tuple(row)
+                    for row in conn.execute(
+                        "SELECT code, vector FROM concept_vectors ORDER BY code"
+                    )
+                ],
+                [
+                    ("C1", struct.pack("<3f", 0.25, -0.5, 1.0)),
+                    ("C2", struct.pack("<3f", 0.125, 0.0, -2.0)),
+                ],
+            )

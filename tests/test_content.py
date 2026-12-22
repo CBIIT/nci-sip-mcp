@@ -173,7 +173,7 @@ class ContentTest(ServerFixture):
 
     def test_empty_search_has_provenance_and_detects_a_replaced_index(self):
         self.index()
-        with patch("ncit_index.index.rank_page", return_value=([], 0)):
+        with patch("terminology_semantic_index.index.rank_page", return_value=([], 0)):
             result = self.content("search_concepts", query="No match", mode="semantic")
             self.assertEqual(result["results"], [])
             self.assertEqual(result["provenance"]["release"]["identifier"], "26.06e")

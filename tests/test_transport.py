@@ -16,10 +16,10 @@ from mcp.server.auth.settings import AuthSettings
 
 from fakes import release
 from nci_sip_mcp.audit import JsonFormatter
+from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.evs import EVSReleaseNotFoundError
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.transport import create_http_app
-from ncit_index.embeddings import HashingEmbeddingProvider
 from test_release_selection import initialize_http, version
 from test_server import HeldConcepts, ServerFixture, isolated_admission
 

@@ -4,9 +4,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.index import LocalIndex
-from ncit_index.records import Concept
+from nci_sip_mcp.context import HashingEmbeddingProvider
+from nci_sip_mcp.indexing import Concept, LocalIndex
 
 RAW_CONCEPTS = [
     {

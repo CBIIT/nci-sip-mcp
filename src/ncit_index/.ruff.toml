@@ -1,6 +1,0 @@
-extend = "../../pyproject.toml"
-
-[lint.flake8-tidy-imports.banned-api]
-"terminology_semantic_index" = { msg = "The pinned index is not used until the import cutover." }
-"mcp" = { msg = "The standalone index must not depend on MCP." }
-"nci_sip_mcp" = { msg = "The standalone index must not depend on the server." }

@@ -175,7 +175,7 @@ junit_log_passing_tests = false
 # PDM supplies an absolute root, including for children started from another directory.
 data_file = "${PDM_PROJECT_ROOT?}/tmp/coverage/unit/.coverage"
 branch = true
-source = ["nci_sip_mcp", "ncit_index", "scripts"]
+source = ["nci_sip_mcp", "scripts"]
 # Every script is measured except these, each named with its reason. The patterns start with
 # a wildcard because a test's child process runs from another directory.
 omit = [
@@ -228,9 +228,10 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Optional packages may be imported on demand in src; the SDK adapters exempt
-# individual lines. The standalone index has additional bans in its own config.
+# Optional packages may be imported on demand in src; SDK adapters exempt individual lines.
 "!src/**" = ["TID253"]
+# The engine dependency is confined to the approved cutover boundary.
+"src/nci_sip_mcp/{cli,config,container_entry,content,context,evaluation,handlers,index_adapter,indexing,invocation,transport}.py" = ["TID251"]
 # These public parameter spellings are mandated by spec/tools.yaml.
 "src/nci_sip_mcp/seam.py" = ["N803"]
 "src/nci_sip_mcp/content.py" = ["N803"]
@@ -238,10 +239,8 @@ ignore = [
 "src/nci_sip_mcp/workflows.py" = ["N803"]
 "src/nci_sip_mcp/cadsr_content.py" = ["N803"]
 # Optional extras (mcp, sentence-transformers) are imported where they are first needed.
-"src/ncit_index/embeddings.py" = ["PLC0415"]
 "src/nci_sip_mcp/server.py" = ["PLC0415"]
 "src/nci_sip_mcp/transport.py" = ["PLC0415"]
-"src/ncit_index/scoring.py" = ["PLC0415"]
 # The gate scripts report on the terminal.
 "scripts/**/*.py" = ["T20"]
 # The acceptance suite is written in pytest's style, which asserts with `assert`.
@@ -251,7 +250,7 @@ ignore = [
 banned-module-level-imports = ["mcp", "numpy", "sentence_transformers"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"terminology_semantic_index" = { msg = "The pinned index is not used until the import cutover." }
+"terminology_semantic_index" = { msg = "The pinned index is confined to the inventoried cutover modules." }
 
 # Dead code. The names listed are used in ways vulture cannot see: the MCP SDK
 # calls the decorated tools and resources, pytest its fixtures and hooks, http.server

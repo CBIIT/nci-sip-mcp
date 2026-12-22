@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
+import re
+from collections.abc import Callable, Iterable, Sequence
+from importlib import import_module
+from pathlib import Path
+from types import ModuleType
+from typing import NamedTuple, Protocol, override
 
-from ncit_index.embeddings import EmbeddingProvider, create_embedding_provider
-from ncit_index.index import LocalIndex
+from terminology_semantic_index.embeddings import EmbeddingProvider, HashingEmbeddingProvider
+from terminology_semantic_index.errors import IndexCompatibilityError
+from terminology_semantic_index.index import LocalIndex
 
 from .audit import emit
 from .cadsr import CaDSRClient
-from .config import Settings
+from .config import Settings, normalize_embedding_settings
 from .evs import LICENSE_KEY_HEADER, EVSClient
 from .http_client import HttpClient
 from .index_adapter import LocalIndexAdapter, index_event
@@ -18,6 +27,188 @@ from .ssis import SSISClient
 from .traffic_identity import capture_identity, user_agent
 
 logger = logging.getLogger(__name__)
+
+
+class _SentenceTransformer(Protocol):
+    def __init__(self, path: str, *, local_files_only: bool = False) -> None: ...
+
+    def encode(
+        self, texts: list[str], *, normalize_embeddings: bool, show_progress_bar: bool
+    ) -> object: ...
+
+
+class SentenceTransformersProvider(EmbeddingProvider):
+    def __init__(self, model_name: str, *, local_files_only: bool = False) -> None:
+        resolved = _local_model(model_name, local_files_only)
+        self.name = "sentence-transformers"
+        self.model = model_name
+        # Load from the path the revision is taken from, so the record names what was loaded.
+        self._model = _sentence_transformer()(resolved.path, local_files_only=True)
+        self.revision = _loaded_revision(model_name, resolved)
+
+    @override
+    def embed(self, texts: Iterable[str]) -> Sequence[Sequence[float]]:
+        vectors = self._model.encode(
+            list(texts), normalize_embeddings=True, show_progress_bar=False
+        )
+        # float32 rows go to storage as they are; vector_bytes packs them without Python floats.
+        return list(import_module("numpy").asarray(vectors, dtype="<f4"))
+
+
+def _sentence_transformer() -> type[_SentenceTransformer]:
+    return _embedding_export("sentence_transformers", lambda module: module.SentenceTransformer)
+
+
+def _embedding_export[Export](package: str, select: Callable[[ModuleType], Export]) -> Export:
+    # Keep the optional dependencies lazy and report missing exports as failed imports.
+    try:
+        module = import_module(package)
+        try:
+            return select(module)
+        except AttributeError as exc:
+            name = getattr(module, "__name__", None)
+            file = getattr(module, "__file__", None)
+            raise ImportError(
+                f"cannot import name {exc.name!r} from {name or '<unknown module name>'!r} "
+                f"({file or 'unknown location'})",
+                name=name,
+                path=file,
+            ) from exc
+    except ImportError as exc:
+        raise RuntimeError(
+            "The sentence-transformers provider needs the 'embeddings' extra "
+            f"(pdm install -G embeddings). Import failed: {exc}"
+        ) from exc
+
+
+class _ResolvedModel(NamedTuple):
+    path: str
+    is_directory: bool  # supplied as a directory, not resolved from the Hub cache
+
+
+def _local_model(model_name: str, local_files_only: bool) -> _ResolvedModel:
+    """The one place a model name becomes a path: a directory as given, else the cached snapshot.
+
+    A cached snapshot wins; updating a Hub model is an explicit cache refresh. Only when online
+    and nothing is cached does the library's own load by name download it, once. Both look in
+    the library's cache: `SENTENCE_TRANSFORMERS_HOME` when set, else the Hub cache.
+    """
+    path = Path(model_name)
+    if path.is_dir():
+        return _ResolvedModel(str(path), True)
+    if path.is_absolute():
+        raise FileNotFoundError("Supply the external model directory")
+    snapshot_download: Callable[..., str] = _embedding_export(
+        "huggingface_hub", lambda module: module.snapshot_download
+    )
+    # A load by name downloads into SENTENCE_TRANSFORMERS_HOME, else the Hub cache (None); the
+    # lookup must name the same folder or it finds another snapshot, or none. The library reads
+    # that variable itself, so the load needs no argument.
+    cache = os.environ.get("SENTENCE_TRANSFORMERS_HOME")
+    try:
+        return _ResolvedModel(
+            snapshot_download(model_name, local_files_only=True, cache_dir=cache), False
+        )
+    except FileNotFoundError:
+        if local_files_only:
+            raise
+    _sentence_transformer()(model_name)  # downloads; the object is discarded
+    return _ResolvedModel(
+        snapshot_download(model_name, local_files_only=True, cache_dir=cache), False
+    )
+
+
+def _loaded_revision(model_name: str, resolved: _ResolvedModel) -> str:
+    """Identify what was loaded: a directory by its hash, a Hub snapshot by its commit."""
+    if resolved.is_directory:
+        return model_directory_revision(Path(resolved.path))
+    commit = Path(resolved.path).name
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise IndexCompatibilityError(
+            f"The cached snapshot of model {model_name} is not a commit folder; "
+            "refresh the model cache from the Hub."
+        )
+    return commit
+
+
+def model_directory_revision(path: Path) -> str:
+    """Identify a model directory by its content: `sha256:` plus a hash of sorted file lines.
+
+    Each line is `<relative POSIX path>\\0<file SHA-256 hex>\\n`. A file link counts as its
+    target's content under the link's own path, because Hub snapshot folders hold links into
+    `blobs/`. Location, modification time and ordering on disk do not count; a changed byte, a
+    rename or an added file does. Anything that cannot be hashed as a file is refused by path.
+    """
+    lines = sorted(
+        f"{relative}\0{_file_hash(file, relative)}\n" for relative, file in _model_files(path)
+    )
+    return "sha256:" + hashlib.sha256("".join(lines).encode()).hexdigest()
+
+
+def _model_files(root: Path) -> Iterable[tuple[str, Path]]:
+    for current, directories, names in os.walk(root, onerror=_unlistable(root)):
+        here = Path(current)
+        if not directories and not names:
+            raise IndexCompatibilityError(f"Model directory {_relative(here, root)} is empty")
+        for name in directories:
+            _require_real_directory(here / name, root)
+        for name in names:
+            yield _relative(here / name, root), _require_file(here / name, root)
+
+
+def _unlistable(root: Path) -> Callable[[OSError], None]:
+    """os.walk skips a directory it cannot list unless told otherwise; hashing must not."""
+
+    def refuse(error: OSError) -> None:
+        raise IndexCompatibilityError(
+            f"Model directory entry {_relative(Path(str(error.filename)), root)} cannot be listed"
+        ) from error
+
+    return refuse
+
+
+def _require_real_directory(path: Path, root: Path) -> None:
+    if path.is_symlink():
+        raise IndexCompatibilityError(
+            f"Model directory entry {_relative(path, root)} is a directory link"
+        )
+
+
+def _require_file(path: Path, root: Path) -> Path:
+    if not path.is_file():
+        raise IndexCompatibilityError(
+            f"Model directory entry {_relative(path, root)} is not a regular file"
+        )
+    return path
+
+
+def _relative(path: Path, root: Path) -> str:
+    return "." if path == root else path.relative_to(root).as_posix()
+
+
+def _file_hash(path: Path, relative: str) -> str:
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as stream:
+            while chunk := stream.read(1 << 20):
+                digest.update(chunk)
+    except OSError as error:
+        raise IndexCompatibilityError(
+            f"Model directory entry {relative} cannot be read: {error.strerror}"
+        ) from error
+    return digest.hexdigest()
+
+
+def create_embedding_provider(
+    provider: str, model: str, *, local_files_only: bool = False
+) -> EmbeddingProvider:
+    provider_name, model_name = normalize_embedding_settings(provider, model)
+    if provider_name == "hashing":
+        return HashingEmbeddingProvider()
+    # Prepared assets use the exact model name already checked against the manifest.
+    return SentenceTransformersProvider(
+        model if local_files_only else model_name, local_files_only=local_files_only
+    )
 
 
 def _warn_if_retry_attempts_capped(settings: Settings) -> None:

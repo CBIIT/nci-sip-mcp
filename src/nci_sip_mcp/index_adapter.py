@@ -1,13 +1,14 @@
 """The read-side index port and its single local adapter."""
 
 import logging
+from copy import deepcopy
 from typing import Any
 
-from ncit_index.embeddings import EmbeddingProvider
-from ncit_index.errors import IndexIdentityError, IndexReleaseError
-from ncit_index.index import LocalIndex
-from ncit_index.records import Concept as StoredConcept
-from ncit_index.records import IndexManifest as StoredManifest
+from terminology_semantic_index.embeddings import EmbeddingProvider
+from terminology_semantic_index.errors import IndexIdentityError, IndexReleaseError
+from terminology_semantic_index.index import LocalIndex, PageQuery, SearchPin
+from terminology_semantic_index.records import Concept as StoredConcept
+from terminology_semantic_index.records import IndexManifest as StoredManifest
 
 from .audit import emit
 from .errors import PlatformError
@@ -64,7 +65,18 @@ def _ncit_concept(concept: StoredConcept, manifest: IndexManifest | None) -> Nci
         )
     ):
         raise IndexIdentityError("The stored EVS payload does not match the NCIt index identity")
-    return NcitConcept(**concept.to_stored())
+    return NcitConcept(
+        code=concept.code,
+        preferred_name=concept.preferred_name,
+        source_vocabulary=concept.source_vocabulary,
+        terminology=concept.terminology,
+        release_version=concept.release_version,
+        release_date=concept.release_date,
+        retrieved_at=concept.retrieved_at,
+        source=concept.source,
+        evidence=deepcopy(concept.evidence),
+        raw=deepcopy(concept.raw),
+    )
 
 
 def index_release_error(
@@ -141,20 +153,16 @@ class LocalIndexAdapter:
         query, limit, mode = validate_search(query, limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
         try:
             hits, total, manifest = self.local.search_page(
-                query,
+                PageQuery(query, limit, mode, offset, retired_status),
                 embedding_provider,
-                limit,
-                mode,
-                requested_source="ncit",
-                requested_release=requested_release,
-                offset=offset,
-                build_id=build_id,
-                retired_status=retired_status,
+                pin=SearchPin(source="ncit", release=requested_release, build_id=build_id),
             )
         except IndexReleaseError as error:
-            raise index_release_error(
-                error.details["requested"], error.details["served"][0]
-            ) from None
+            match error.details:
+                case {"requested": str(requested), "served": [served]}:
+                    raise index_release_error(requested, served) from None
+                case _:
+                    raise
         selected = _ncit_manifest(manifest)
         return (
             [

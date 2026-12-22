@@ -3,6 +3,7 @@ import types
 import unittest
 from unittest.mock import patch
 
+from nci_sip_mcp.context import HashingEmbeddingProvider, create_embedding_provider
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.validation import (
     validate_ncit_code,
@@ -10,7 +11,6 @@ from nci_sip_mcp.validation import (
     validate_search,
     validate_traversal,
 )
-from ncit_index.embeddings import HashingEmbeddingProvider, create_embedding_provider
 
 
 class ValidationTest(unittest.TestCase):

@@ -12,8 +12,6 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
-from ncit_index.embeddings import normalize_embedding_settings
-
 from .audit import JsonFormatter
 from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .validation import (
@@ -103,6 +101,31 @@ BASE_URL_VARIABLES = {
 # NCIt's exclusion relationships are exactly R135 to R142 (convention A5.7).
 DEFAULT_EXCLUSION_ROLE_CODES = tuple(f"R{number}" for number in range(135, 143))
 ROLE_CODE_RE = re.compile(r"R[0-9]+")
+
+
+def normalize_embedding_settings(provider: str, model: str) -> tuple[str, str]:
+    """Return the normalized provider and model, or raise if they do not go together."""
+
+    normalized_provider = provider.strip().lower()
+    normalized_model = model.strip()
+    if normalized_provider == "hashing":
+        if normalized_model not in {"hashing", "hashing-128"}:
+            raise ValueError(
+                "NCI_SIP_EMBEDDING_MODEL must be 'hashing' when "
+                "NCI_SIP_EMBEDDING_PROVIDER is 'hashing'"
+            )
+    elif normalized_provider == "sentence-transformers":
+        if not normalized_model or normalized_model == "hashing":
+            raise ValueError(
+                "NCI_SIP_EMBEDDING_MODEL must name a model when NCI_SIP_EMBEDDING_PROVIDER "
+                "is 'sentence-transformers'"
+            )
+    else:
+        raise ValueError(
+            "NCI_SIP_EMBEDDING_PROVIDER must be 'hashing' or 'sentence-transformers', "
+            f"not {provider!r}"
+        )
+    return normalized_provider, normalized_model
 
 
 def _require_choice(name: str, value: str, allowed: frozenset[str]) -> None:
