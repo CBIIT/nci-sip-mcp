@@ -368,7 +368,13 @@ class JunitReportTest(unittest.TestCase):
         self.assertIn("AssertionError: 2 != 0", expected)
         self.assertIn("pdm-launch argv", expected)
         self.assertIn('"returncode=2"', expected)
-        self.assertIn(sys.executable, expected)
+        reported_interpreter = Path(evidence_fields(expected)["interpreter"])
+        outer_interpreter = Path(sys.executable)
+        # Different venvs can link to the same base Python; aliases must also share a venv bin.
+        self.assertEqual(
+            reported_interpreter.parent.resolve(), outer_interpreter.parent.resolve(), expected
+        )
+        self.assertEqual(reported_interpreter.resolve(), outer_interpreter.resolve(), expected)
         self.assertIn("ctx-out absent", expected)
         timed_out = cases.get("test_timeout", "")
         self.assertIn("TimeoutExpired", timed_out)
