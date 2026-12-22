@@ -153,7 +153,7 @@ the database, download spool and retained builds. Installing the optional embedd
 constructing its provider may download model assets; opening the index database itself does not.
 
 ```bash
-pdm install -G embeddings
+pdm install --check --no-self --without acceptance --without workflow-lint -G embeddings
 export NCI_SIP_DATA_DIR=/absolute/path/to/dedicated-ncit-index
 export NCI_SIP_EMBEDDING_PROVIDER=sentence-transformers
 export NCI_SIP_EMBEDDING_MODEL=cambridgeltl/SapBERT-from-PubMedBERT-fulltext

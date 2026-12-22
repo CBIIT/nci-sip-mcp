@@ -147,8 +147,9 @@ not measurements of historical release images. Smoke and vulnerability checks re
 
 ### Local builds and dependency lock
 
-Run `pdm build --no-sdist` and `pdm run python -m scripts.terminology_wheel --output dist`
-in a tagged checkout, then
+After [checkout setup](../CONTRIBUTING.md#set-up) in a clone with its Git tags, run
+`pdm build --no-sdist --no-isolation` with the locked backend and
+`pdm run python -m scripts.terminology_wheel --output dist`, then
 `docker build --platform linux/amd64 --load -t nci-sip-mcp:local .`; `--load` puts the image in
 the local store, where a buildx `docker-container` builder would otherwise leave it in the build
 cache. The `docker` CLI on a Podman engine builds the OCI format, which drops the

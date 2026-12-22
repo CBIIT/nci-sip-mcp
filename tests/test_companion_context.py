@@ -9,16 +9,54 @@ import subprocess
 import sys
 import unittest
 import urllib.request
+import venv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from scripts.companion_context import prepare_context
+from pdm_launch import child_environment, create_project
+from scripts.companion_context import _wheels, prepare_context
 from scripts.operator_source import head_commit
 from scripts.processes import stop
 
 
 class CompanionContextTest(unittest.TestCase):
+    def test_companion_wheels_use_root_backend_despite_acceptance_saved_python(self):
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory).resolve()
+            root = scratch / "source"
+            empty = scratch / "empty"
+            venv.EnvBuilder().create(empty)
+            self.wheel_project(root, "nci-sip-mcp", sys.executable)
+            self.wheel_project(root / "acceptance", "nci-sip-acceptance", empty / "bin/python")
+            output = scratch / "wheels"
+            # Keep this probe offline while exercising the real PDM interpreter selection.
+            env = child_environment(scratch / "home", os.environ) | {"PDM_BUILD_ISOLATION": "0"}
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch("scripts.companion_context.build_wheel"),
+                patch("scripts.companion_context.verify_staged"),
+            ):
+                _wheels(root, output)
+            self.assertEqual(
+                {wheel.name for wheel in output.glob("*.whl")},
+                {"nci_sip_mcp-1.0-py3-none-any.whl", "nci_sip_acceptance-1.0-py3-none-any.whl"},
+            )
+
+    @staticmethod
+    def wheel_project(root: Path, name: str, interpreter: Path | str) -> None:
+        create_project(
+            root,
+            interpreter=interpreter,
+            pyproject=(
+                '[build-system]\nrequires = ["pdm-backend>=2.4"]\nbuild-backend = "pdm.backend"\n'
+                f'[project]\nname = "{name}"\nversion = "1.0"\nrequires-python = ">=3.14"\n'
+            ),
+        )
+        package = root / "src" / name.replace("-", "_")
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+
     def test_dependency_lock_drift_does_not_produce_an_image_context(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

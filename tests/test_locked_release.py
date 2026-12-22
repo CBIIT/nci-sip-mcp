@@ -350,7 +350,11 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 "release-only": {
                     "description": "Install only locked release tooling, without the project",
                     "default": "false",
-                }
+                },
+                "workflow-lint": {
+                    "description": "Install actionlint for workflow lint and core tests",
+                    "default": "false",
+                },
             },
         )
         self.assertEqual(
@@ -411,7 +415,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
                                 "${{ steps.pdm-paths.outputs.venv-location }}"
                             ),
                             "key": (
-                                "pdm-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-python-"
+                                "pdm-bootstrap-v3-${{ inputs.workflow-lint }}-"
+                                "${{ runner.os }}-${{ runner.arch }}-python-"
                                 "${{ steps.py.outputs.python-version }}-"
                                 "${{ hashFiles('pdm.lock') }}"
                             ),
@@ -425,7 +430,19 @@ class ReleaseWorkflowTest(unittest.TestCase):
                             "--without server --without index\n"
                             "pdm --no-cache sync --prod --no-self "
                             "--without server --without index --no-isolation\n"
-                            "pdm install --check\n"
+                            "pdm install --check --no-self --without acceptance "
+                            "--without workflow-lint\n"
+                            "pdm --no-cache sync -G acceptance --without server "
+                            "--without index --no-isolation\n"
+                        ),
+                        "shell": "bash",
+                    },
+                    {
+                        "name": "Install locked workflow linter",
+                        "if": "inputs.release-only != 'true' && inputs.workflow-lint == 'true'",
+                        "run": (
+                            "pdm --no-cache sync --no-default --no-self -G workflow-lint "
+                            "--without server --without index --no-isolation"
                         ),
                         "shell": "bash",
                     },

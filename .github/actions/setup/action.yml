@@ -6,6 +6,9 @@ inputs:
   release-only:
     description: Install only locked release tooling, without the project
     default: "false"
+  workflow-lint:
+    description: Install actionlint for workflow lint and core tests
+    default: "false"
 runs:
   using: composite
   steps:
@@ -123,8 +126,7 @@ runs:
         venv_location="$(pdm config venv.location)"
         echo "cache-dir=$cache_dir" >> "$GITHUB_OUTPUT"
         echo "venv-location=$venv_location" >> "$GITHUB_OUTPUT"
-    # An environment built from another lock file may hold packages this one dropped, so the key
-    # is exact, its prefix cannot match an old setup-pdm cache, and there is no restore-keys. A miss or a failed save only costs time.
+    # Never restore an environment with different lock inputs or workflow linter selection.
     - if: inputs.release-only != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
@@ -133,14 +135,19 @@ runs:
           __pypackages__
           ${{ steps.pdm-paths.outputs.cache-dir }}
           ${{ steps.pdm-paths.outputs.venv-location }}
-        key: pdm-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-python-${{ steps.py.outputs.python-version }}-${{ hashFiles('pdm.lock') }}
-    # Build only the default Git dependency with the locked backend. Leave all other builds isolated.
+        key: pdm-bootstrap-v3-${{ inputs.workflow-lint }}-${{ runner.os }}-${{ runner.arch }}-python-${{ steps.py.outputs.python-version }}-${{ hashFiles('pdm.lock') }}
+    # Keep registry builds isolated; build the Git dependency and checkout editables with the locked backends.
     - if: inputs.release-only != 'true'
       run: |
         pdm lock --check
         pdm sync --no-default --no-self -G build --without server --without index
         pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
-        pdm install --check
+        pdm install --check --no-self --without acceptance --without workflow-lint
+        pdm --no-cache sync -G acceptance --without server --without index --no-isolation
+      shell: bash
+    - name: Install locked workflow linter
+      if: inputs.release-only != 'true' && inputs.workflow-lint == 'true'
+      run: pdm --no-cache sync --no-default --no-self -G workflow-lint --without server --without index --no-isolation
       shell: bash
     - if: inputs.release-only == 'true'
       run: |
