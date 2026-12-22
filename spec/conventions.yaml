@@ -83,7 +83,23 @@ A5:
     A5.6: Negative assertions are kept, marked with negative polarity and full provenance, and left out of positive expansion by default, which the caller can override.
     A5.7: Negative assertions are identified by relationship code against the release's relationship catalogue, never by the relationship's name.
     A5.8: The same information is not retrieved twice within one operation.
+    A5.9: >-
+      Before dispatch, the MCP server admits at most 290 tool starts in a sliding second per
+      process and at most 12 concurrent tools and resource reads combined. It checks both limits
+      together across all adapters in the process, after target authorization, tool input-size
+      validation and argument-selected authorization, or resource URI resolution. It does not
+      queue refusals. An admission
+      refusal is a correlated bound_exceeded naming tool_starts_per_window or concurrent_mcp_calls;
+      no upstream request starts. A failed concurrency admission does not spend a tool start.
+      A resource read does not spend a tool start. An admitted operation holds its slot through
+      worker exit, even after client cancellation; the dispatcher returns it if the worker never starts.
   why:
+    A5.9: >-
+      The [owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929913567)
+      selects 290 after the [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678)
+      showed that 207 would have refused supported starts. Twelve combined slots
+      protect local worker capacity, not provider quotas or caller fairness. Remeasure fast serial
+      starts, shared clients, worker lifetimes and readiness before changing either bound.
     A5.2: >-
       The shared count preserves the existing traversal allowance rather than enlarging it.
       The [boundary assessment](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7925083014)
@@ -99,6 +115,7 @@ A6:
   rules:
     A6.0: The authoritative audit record, rate limits, quotas and authorisation are the platform's; the module supplies what only it knows.
     A6.1: Every tool call emits telemetry of timestamp, tool, parameters, release, outbound requests with retries, result size, truncation, response code and elapsed time.
+    A6.1a: An admission refusal emits one call_completed record naming method, bound, limit and reached, and windowMs for tool_starts_per_window, with outboundRequests zero and the error's correlation identifier. Resource refusal records omit the caller's URI.
     A6.2: A supplied _meta.correlationId is accepted only as a string fully matching [A-Za-z0-9._:-]{1,128}, recorded on every telemetry entry, passed upstream on every platform request and returned; one is generated where none is supplied. An explicitly supplied malformed, empty or non-string value is invalid_request naming _meta.correlationId, under a freshly generated safe identifier; the rejected value appears in no header, error, telemetry or log.
     A6.2a: The platform is given the audit context only the module knows (tool, consumer, workflow correlation) through the parameters or headers it defines.
     A6.2b: "Every platform request the server sends carries the User-Agent `nci-sip-mcp/<installed version> (installation=<id>; +https://github.com/CBIIT/nci-sip-mcp)`, where `installation=<id>;` is present only when `NCI_SIP_INSTALLATION_ID` is configured. The configuration and version are captured once at start-up. A configured id that is not exactly 32 lowercase hexadecimal characters, or a version that cannot form a safe label, refuses start-up with `invalid_request` naming the setting or the installed version before any platform is contacted, and the rejected value appears in no error, header or log. The label identifies the installation to platform teams; it grants no authority and neither replaces nor changes the per-call correlation identifier (A6.2)."

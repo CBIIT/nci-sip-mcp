@@ -5,6 +5,7 @@ must name exactly those, so that clients and other servers can rely on them.
 """
 
 import re
+import time
 import unittest
 from collections import defaultdict
 from email.message import Message
@@ -16,6 +17,7 @@ from urllib.error import HTTPError
 from fakes import terminology_row
 from nci_sip_acceptance.spec import RECORDS
 from nci_sip_mcp import invocation as invocation_module
+from nci_sip_mcp.admission import MAX_TOOL_STARTS, Admission, AdmissionRefusedError
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import ErrorCode
@@ -73,6 +75,15 @@ def from_the_record(result):
 
 
 class DetailKeysTest(HandlerTestCase):
+    def rate_refusal(self):
+        admission = Admission()
+        with patch.object(time, "monotonic_ns", return_value=0):
+            for _ in range(MAX_TOOL_STARTS):
+                admission.admit(tool=True).release(worker=False)
+            with self.assertRaises(AdmissionRefusedError) as raised:
+                admission.admit(tool=True)
+        return from_the_exception(raised.exception)
+
     def raise_sites(self):
         """(code, details) of an error from each place that raises one with details."""
 
@@ -99,6 +110,7 @@ class DetailKeysTest(HandlerTestCase):
             ),
             self.verify_release_error(),
             self.missing_exclusions(),
+            self.rate_refusal(),
             from_the_client(http_error(429, {"Retry-After": "30"})),
             from_the_client(http_error(403)),
             self.cadsr_redirect(),

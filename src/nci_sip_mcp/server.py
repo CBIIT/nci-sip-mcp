@@ -3,27 +3,49 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import update_wrapper
 from importlib.metadata import version
 from inspect import Parameter, Signature
 from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
 
 from . import __version__
+from .admission import Admission, AdmissionRefusedError
 from .audit import audited, compact, hashed, result_text, secrets
 from .caching import LONG_TTL_MS, cache_call, private_cache_hint
 from .config import Settings, configure_logging
 from .context import Context
-from .errors import InputValidationError, is_error_record, safe_correlation, validate_correlation
+from .errors import (
+    InputValidationError,
+    is_error_record,
+    safe_correlation,
+    serialise,
+    validate_correlation,
+)
 from .invocation import call
 from .parameters import Described
-from .permissions import AuthorityResolver
+from .permissions import AuthorityResolver, require_operation
 from .registry import SPECS, ToolSpec, invoke, servable_prompts
 from .release_selection import SessionRelease, session_scope
 from .results import CheckedErrorDetails
+from .validation import validate_input_sizes
 
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
     from mcp.server.auth.settings import AuthSettings
+
+
+@dataclass(frozen=True, slots=True)
+class _ResourceCorrelation:
+    supplied: str | None
+    protected: bool
+
+
+_admission = Admission()
+_resource_correlation: ContextVar[_ResourceCorrelation | None] = ContextVar(
+    "resource_correlation", default=None
+)
 
 INSTRUCTIONS = (
     "NCI Thesaurus (NCIt) lookup and relationship traversal against live NCI EVS, "
@@ -105,7 +127,7 @@ def create_mcp(
         from mcp.server.mcpserver import MCPServer
         from mcp.server.mcpserver.exceptions import ResourceError
         from mcp.server.session import ServerSession
-        from mcp.types import CallToolResult, TextContent, ToolAnnotations
+        from mcp.types import CallToolResult, ToolAnnotations
         from pydantic import Field, RootModel, TypeAdapter
     except ImportError as exc:
         raise RuntimeError(
@@ -123,6 +145,7 @@ def create_mcp(
         "properties"
     ]
     protected = authority_resolver is not None or auth is not None
+    hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
     mcp = MCPServer(
         "nci-sip-mcp",
         instructions=INSTRUCTIONS,
@@ -140,7 +163,7 @@ def create_mcp(
             CacheHint(ttl_ms=LONG_TTL_MS, scope="public"),
         ),
         middleware=[
-            _audit_tools(context, resolved_settings.profile, protected=protected),
+            _audit_requests(resolved_settings.profile, hidden, protected=protected),
             *(
                 [authorization(resolved_settings.profile, authority_resolver, _session_state)]
                 if protected
@@ -156,14 +179,12 @@ def create_mcp(
         result = invoke(context, spec.operation, **arguments)
         text = compact(result)
         result_text(text)
-        return CallToolResult(
-            content=[TextContent(type="text", text=text)],
-            structured_content=result,
-            is_error=is_error_record(result),
-        )
+        return _tool_result(result, text)
 
     def resource_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
-        result = invoke(context, spec.operation, **arguments)
+        request = _resource_correlation.get()
+        correlation = request.supplied if request and request.protected else None
+        result = invoke(context, spec.operation, _correlation_id=correlation, **arguments)
         if is_error_record(result):
             raise ResourceError(compact(result))
         return result
@@ -187,7 +208,7 @@ def create_mcp(
             )
             _serve_schemas(mcp, spec.name, error_detail_properties)
         if spec.uri and spec.visible_in(resolved_settings.profile):
-            fn = _callback(spec, resource_call)
+            fn = _callback(spec, resource_call, hidden=hidden)
             mcp.resource(spec.uri, mime_type="application/json")(fn)
 
     for spec in SPECS:
@@ -347,12 +368,25 @@ def _prompt_callback(template: dict[str, Any]) -> Callable[..., str]:
 
 def _callback(
     spec: ToolSpec,
-    call: Callable[..., Any],
+    produce: Callable[..., Any],
     *,
+    hidden: tuple[str, ...] = (),
     output_type: Any = dict[str, Any],
 ) -> Callable[..., Any]:
-    def callback(**arguments: Any) -> Any:
-        return call(spec, arguments)
+    import anyio
+
+    async def callback(**arguments: Any) -> Any:
+        if spec.name and (error := call(spec.operation, lambda: _preflight(spec, arguments))):
+            return _tool_result(error, compact(error))
+        try:
+            slot = _admission.admit(tool=spec.name is not None)
+        except AdmissionRefusedError as refused:
+            return _admission_refusal(spec, refused, hidden)
+
+        try:
+            return await anyio.to_thread.run_sync(slot.run, lambda: produce(spec, arguments))
+        finally:
+            slot.release(worker=False)
 
     parameters = [p.replace(annotation=_field_annotation(p.annotation)) for p in spec.parameters]
     update_wrapper(callback, spec.handler)
@@ -363,14 +397,58 @@ def _callback(
     return callback
 
 
-def _audit_tools(context: Context, profile: str, *, protected: bool) -> Callable[..., Any]:
+def _preflight(spec: ToolSpec, arguments: dict[str, object]) -> dict[str, object]:
+    # The SDK has validated the tool signature. Check shared input limits and compound
+    # permissions now; the producer still checks direct invocations and fresh authority.
+    validate_input_sizes(arguments)
+    require_operation(spec.operation, arguments)
+    return {}
+
+
+def _admission_refusal(
+    spec: ToolSpec, refused: AdmissionRefusedError, hidden: tuple[str, ...]
+) -> object:
+    from mcp.server.mcpserver.exceptions import ResourceError
+
+    tool = spec.name is not None
+    request = _resource_correlation.get()
+    correlation = request.supplied if request and not tool else None
+    with audited(spec.operation, {}, {}, hidden, correlation) as record:
+        result = serialise(refused)
+        record.result = result
+        record.admission_method = "tools/call" if tool else "resources/read"
+    # Raise outside the audit scope so the intentional protocol error does not replace
+    # the terminal bound_exceeded record with an unexpected error.
+    if not tool:
+        raise ResourceError(compact(result))
+    return _tool_result(result, compact(result))
+
+
+async def _audit_resource_read(
+    ctx: Any, call_next: Callable[[Any], Awaitable[Any]], *, protected: bool
+) -> Any:
+    # Carry metadata through authorization and URI resolution without binding the audit ID.
+    # Only the refusal or registry audit may bind it, not the SDK diagnostic after either.
+    token = _resource_correlation.set(
+        _ResourceCorrelation(_request_correlation(ctx.meta), protected)
+    )
+    try:
+        return await call_next(ctx)
+    finally:
+        _resource_correlation.reset(token)
+
+
+def _audit_requests(
+    profile: str, hidden: tuple[str, ...], *, protected: bool
+) -> Callable[..., Any]:
     specs = {spec.name: spec for spec in SPECS if spec.name and spec.visible_in(profile)}
     # Secured calls hash every argument: identifiers are not disclosed in telemetry
     # (docs/caller-permissions.md).
     fields = {name: {} if protected else spec.audit for name, spec in specs.items()}
-    hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
 
     async def record_call(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+        if ctx.method == "resources/read":
+            return await _audit_resource_read(ctx, call_next, protected=protected)
         if ctx.method != "tools/call":
             return await call_next(ctx)
         params = ctx.params or {}
@@ -383,7 +461,7 @@ def _audit_tools(context: Context, profile: str, *, protected: bool) -> Callable
             arguments if isinstance(arguments, dict) else {"arguments": arguments},
             fields.get(name, {}),
             hidden,
-            safe_correlation(ctx.meta.get("correlationId") if ctx.meta else None),
+            _request_correlation(ctx.meta),
         ) as record:
             refused = call(audit_tool, lambda: _validate_meta_correlation(ctx.meta))
             if is_error_record(refused):
@@ -396,6 +474,10 @@ def _audit_tools(context: Context, profile: str, *, protected: bool) -> Callable
     return record_call
 
 
+def _request_correlation(meta: Any) -> str | None:
+    return safe_correlation(meta.get("correlationId") if meta else None)
+
+
 def _validate_meta_correlation(meta: Any) -> Any:
     return validate_correlation(
         meta.get("correlationId") if meta else None,
@@ -404,20 +486,22 @@ def _validate_meta_correlation(meta: Any) -> Any:
 
 
 def _invalid_tool_result(result: Any) -> Any:
+    return _tool_result(result, compact(result)).model_dump(by_alias=True, exclude_none=True)
+
+
+def _tool_result(result: Any, text: str) -> Any:
     from mcp.types import CallToolResult, TextContent
 
     return CallToolResult(
-        is_error=True,
+        is_error=is_error_record(result),
         structured_content=result,
-        content=[TextContent(type="text", text=compact(result))],
-    ).model_dump(by_alias=True, exclude_none=True)
+        content=[TextContent(type="text", text=text)],
+    )
 
 
 def _validate_inputs(profile: str) -> Callable[..., Any]:
     # The SDK renders argument-validation failures as plain text. Validate the same
     # registry fields first so invalid requests use the platform's one error path.
-    from mcp.types import CallToolResult, TextContent
-
     models = {
         spec.name: _input_model(spec) for spec in SPECS if spec.name and spec.visible_in(profile)
     }
@@ -431,11 +515,7 @@ def _validate_inputs(profile: str) -> Callable[..., Any]:
                 lambda: _check_arguments(model, params.get("arguments", {})),
             )
             if is_error_record(result):
-                return CallToolResult(
-                    is_error=True,
-                    structured_content=result,
-                    content=[TextContent(type="text", text=compact(result))],
-                ).model_dump(by_alias=True, exclude_none=True)
+                return _invalid_tool_result(result)
         return await call_next(ctx)
 
     return validate

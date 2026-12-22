@@ -229,10 +229,11 @@ with hashes for external messages. Diagnostic verbosity does not suppress comple
 
 MCP and registry layers share a request-scoped audit context, preventing duplicate records
 and concurrent counter leakage. Actual HTTP attempts feed the count through the existing
-instrumentation, preserving optional observers and the independent traversal budget. No
-local rate limiter, persistent audit store, keyed hash or unapproved platform audit header is
-added; transport authentication hooks are supplied by #40, and consumer audit integration
-and its verification remain #41.
+instrumentation and the independent traversal budget. Before worker dispatch, a separate per-process
+limiter protects MCP producers from overload; gateway quotas still apply per verified client.
+The server adds no persistent audit store, keyed hash or unapproved platform audit header.
+Transport authentication hooks are supplied by #40; consumer audit integration and its verification
+remain #41.
 
 ---
 

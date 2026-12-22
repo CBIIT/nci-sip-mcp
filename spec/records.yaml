@@ -1149,9 +1149,11 @@ error:
     bound_exceeded:
       bound: The name of the bound that was exceeded
       limit: The value of the bound
+      windowMs: The sliding window in milliseconds; present only for tool_starts_per_window
       reached: >-
         The amount reached; where a response size is bounded and the platform declared no
-        length, the limit plus one, since reading stops one byte past the bound
+        length, the limit plus one, since reading stops one byte past the bound. For admission,
+        the count already admitted before the refused invocation.
     capability_unavailable:
       capability: The capability that is not yet available
     cursor_expired:

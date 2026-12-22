@@ -316,9 +316,10 @@ cross-domain lookups or workflow tools. A caller policy can narrow the selected 
 further; selecting a profile grants no permission. See [response selection](#select-result-sections-and-pages)
 for choosing details within a call.
 
-HTTP synchronous calls share AnyIO's default ceiling of 40 worker tokens per process. Each
-call holds a token for its whole duration, including upstream waits. `/health` needs no worker
-token; `/ready` dispatches its storage check to that pool.
+Synchronous MCP producers use AnyIO's shared pool of 40 worker tokens per process. Admission
+caps MCP producers at 12 within that pool; it does not add worker tokens. Each worker holds its
+token through upstream waits. `/health` needs no worker token; `/ready` uses the same pool for
+its storage check without taking an MCP slot.
 
 The caDSR lookup, registry, matching, form and code-map tools use upstream APIs.
 Registry discovery reads the export folder's exact distribution row. The folder gives
@@ -367,6 +368,8 @@ never truncated; omitted and empty lists retain their meaning.
 | Limit | Value | Reason / what to reassess before changing it |
 |---|---|---|
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
+| Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial and shared-client bursts before changing the limit. |
+| Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit. Remeasure shared clients, worker lifetimes and readiness before raising it; not a provider quota or a fairness guarantee. |
 | Outbound attempts per tool call | 200 | Shared across origins, release discovery, retries and child calls. Deadline and local request bounds are checked first. If neither stops the call, the shared count refuses attempt 201 before sending it: `bound_exceeded`, `bound: requests`, `limit: 200`, `reached: 200`. Index operator commands are excluded ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | HTTP shutdown drain | 20 s | Deployment SIGTERM drain policy, not a request timeout; coordinate with the deployment termination grace period ([transport](docs/transport.md#admission-and-readiness)) |
 | `search_concepts.query` | 1,000 | Search phrases, with bounded search work; reassess real queries and encoding ([field reasons](spec/tools.yaml)) |
@@ -1142,9 +1145,10 @@ for an empty one:
 `details` is present where the failure has data for the caller's next step; the
 keys of each code are those of the error record in [the specification](docs/specification.md).
 `correlationId` is the `correlationId` in the `_meta` of the `tools/call`
-request, or one generated for the call (for a resource read or a CLI command,
-one generated for it). MCP tool results carrying the record are also flagged as
-errors at the protocol level, with the record as their structured content, and
+request, or one generated for the call. Authorized resource reads on a protected adapter and
+resource admission refusals use a valid supplied `_meta.correlationId` or generate one. Ordinary
+reads on public adapters and CLI commands use a generated ID. MCP tool results carrying the record
+are also flagged as errors at the protocol level, with the record as their structured content, and
 a failed resource read is a protocol error whose message is the record.
 Invalid MCP arguments, including wrong types, unknown choices and missing required
 fields, use the same error record. The CLI argument parser reports syntax failures
@@ -1187,7 +1191,7 @@ EVS wraps in a success status but that is an error envelope, an error
 | `release_mismatch` | The local index or upstream content names a different release than requested. When served information is unavailable, use `resolve_release` for the current EVS state, independent of the failed response | `requested`, `served` (checkable release elements only), `source` |
 | `upstream_unavailable` | EVS could not be reached or kept failing after the retries, rejected the request, or returned something unusable: a malformed, HTML or masked-error body, or a 404 from any request other than a single-concept lookup (check `NCI_SIP_EVS_BASE_URL`); a caDSR request to the staging origin `https://cadsrapi-stage.cancer.gov` whose host name does not resolve, which adds a suggestion to check the NIH VPN (no other caDSR address or failure gets it); an empty unfiltered terminology listing, with its actual `status` and `attempts`. Call deadline exhaustion uses this code, with `attempts` counting all outbound requests actually started across the call, including retries and release discovery. When retry timing is unavailable, repeat the original call for updated guidance; no wait interval is implied | `surface`, `status`, `attempts`, `retryAfter`, `redirectTarget` (`status` where known, `retryAfter` where verifiable, `redirectTarget` for a classified caDSR redirect; deadline `surface` where known) |
 | `timeout` | Every attempt at an upstream request timed out (`NCI_SIP_TIMEOUT_SECONDS`; `NCI_SIP_MATCH_TIMEOUT_SECONDS` for caDSR matching) before the call deadline; timeouts are errors, never empty results | `surface`, `seconds`, `attempts` |
-| `bound_exceeded` | The next attempt would exceed the shared tool-call ceiling, an EVS response exceeds `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, the local request budget is exhausted before a graph is available, hierarchy page replay exhausts its request budget, or Shared SI descendant closure exceeds 1,000 distinct concepts before a data-element join | `bound`, `limit`, `reached` (for response size, the limit plus one when EVS declared no length) |
+| `bound_exceeded` | Process admission is full (`tool_starts_per_window` or `concurrent_mcp_calls`); refusals are not queued and make no upstream request, so back off and retry. The start-rate refusal includes a window in milliseconds. Other causes: the next attempt would exceed the shared tool-call ceiling, an EVS response exceeds `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, the local request budget is exhausted before a graph is available, hierarchy page replay exhausts its request budget, or Shared SI descendant closure exceeds 1,000 distinct concepts before a data-element join | `bound`, `limit`, `reached` (for response size, the limit plus one when EVS declared no length), `windowMs` (start-rate refusal only) |
 | `capability_unavailable` | The requested terminology or operation is not supported yet, or an index resource has no active index; the MCP tool descriptions name the interim limits | `capability` |
 | `cursor_expired` | EVS no longer serves a hierarchy or live-search cursor’s release, or the active indexed-search build changed; restart the query. Same-release build replacement also expires a cursor, with equal release identifiers | `cursorRelease`, `currentRelease` |
 | `permission_denied` | Secured caller policy denies the operation, is missing, unavailable or expired; contact the service operator to review access | None; restricted identifiers and required permissions are not disclosed |
