@@ -35,8 +35,22 @@ UNIT_RATCHET_NODE = f"{UNIT_RATCHET_FILE}::TypingConventionsTest::{UNIT_RATCHET_
 UNIT_RATCHET_REASON = (
     "Stock Mutmut adds generated typing escapes; the ratchet measures clean repository source."
 )
+UNIT_SETTINGS_FILE = "tests/test_docs.py"
+UNIT_SETTINGS_METHOD = "test_quickstart_introduces_exactly_the_settings_the_code_reads"
+UNIT_SETTINGS_NODE = f"{UNIT_SETTINGS_FILE}::DocumentationTest::{UNIT_SETTINGS_METHOD}"
+UNIT_SETTINGS_REASON = (
+    "Stock Mutmut generates strings that look like new settings; "
+    "the inventory measures clean repository source."
+)
+UNIT_DESELECTIONS = {
+    UNIT_SETTINGS_NODE: UNIT_SETTINGS_REASON,
+    UNIT_RATCHET_NODE: UNIT_RATCHET_REASON,
+}
+UNIT_DESELECTIONS_TEXT = "\n".join(
+    f"- `{node}`: {reason}" for node, reason in sorted(UNIT_DESELECTIONS.items())
+)
 UNIT_COLLECTION_UNAVAILABLE = (
-    f"Configured unit deselections:\n\n- `{UNIT_RATCHET_NODE}`: {UNIT_RATCHET_REASON}\n\n"
+    f"Configured unit deselections:\n\n{UNIT_DESELECTIONS_TEXT}\n\n"
     "Uncollected unit deselection IDs:\n\nUnavailable: full unit collection did not complete."
 )
 
@@ -1017,7 +1031,7 @@ def test_changed():
         self.assertIs(report["incomplete"], True)
         self.assertEqual(report["stock_counts"], {"killed": 1})
 
-    def test_unit_advisory_deselects_only_the_typing_ratchet_and_reports_collection(self):
+    def test_unit_advisory_deselects_only_exact_nodes_and_reports_collection(self):
         # A replay can prepend the snapshot's validation directory before PYTHONPATH.
         self.write(
             "pyproject.toml", '[tool.pytest.ini_options]\npythonpath = ["snapshot-plugins"]\n'
@@ -1025,25 +1039,33 @@ def test_changed():
         self.write(
             "snapshot-plugins/mutation_advisory.py", '"""Older runner with no unit plugin."""\n'
         )
-        self.write("src/core_demo.py", "def value():\n    return True\n")
-        base = self.commit()
-        self.write("src/core_demo.py", "def value():\n    return False\n")
-        ratchet = (
-            f"    def {UNIT_RATCHET_METHOD}(self):\n"
-            "        self.fail('typing escape ratchet ran in the generated snapshot')\n\n"
+        self.write(
+            "src/core_demo.py", "def value():\n    return True\n\ndef other():\n    return True\n"
         )
-        for case, exact_test, uncollected, collection_line in (
-            ("present", ratchet, [], "None."),
-            ("absent", "", [UNIT_RATCHET_NODE], f"- `{UNIT_RATCHET_NODE}`"),
-        ):
+        base = self.commit()
+        self.write(
+            "src/core_demo.py", "def value():\n    return False\n\ndef other():\n    return False\n"
+        )
+        inventories = (
+            (UNIT_RATCHET_FILE, "TypingConventionsTest", UNIT_RATCHET_METHOD, "value"),
+            (UNIT_SETTINGS_FILE, "DocumentationTest", UNIT_SETTINGS_METHOD, "other"),
+        )
+        for case, present in (("present", True), ("absent", False)):
             with self.subTest(case=case):
-                self.write(
-                    UNIT_RATCHET_FILE,
-                    "import unittest\nfrom core_demo import value\n\n"
-                    f"class TypingConventionsTest(unittest.TestCase):\n{exact_test}"
-                    f"    def {UNIT_RATCHET_METHOD}_neighbor(self):\n"
-                    "        self.assertIs(value(), False)\n",
-                )
+                for file, owner, method, function in inventories:
+                    exact_test = (
+                        f"    def {method}(self):\n"
+                        "        self.fail('inventory ran in the generated snapshot')\n\n"
+                        if present
+                        else ""
+                    )
+                    self.write(
+                        file,
+                        f"import unittest\nfrom core_demo import {function}\n\n"
+                        f"class {owner}(unittest.TestCase):\n{exact_test}"
+                        f"    def {method}_neighbor(self):\n"
+                        f"        self.assertIs({function}(), False)\n",
+                    )
                 head = self.commit()
                 evidence = self.root / case
                 result = self.advisory("unit", base, head, evidence)
@@ -1051,15 +1073,15 @@ def test_changed():
                 report = json.loads((evidence / "summary.json").read_text())
                 log = (evidence / "run.log").read_text()
                 self.assertEqual(report["status"], "COMPLETE", log)
-                self.assertEqual(report["stock_counts"], {"killed": 1})
-                self.assertEqual(
-                    report.get("unit_deselection_reasons"), {UNIT_RATCHET_NODE: UNIT_RATCHET_REASON}
-                )
+                self.assertEqual(report["stock_counts"], {"killed": 2})
+                self.assertEqual(report.get("unit_deselection_reasons"), UNIT_DESELECTIONS)
+                uncollected = [] if present else sorted(UNIT_DESELECTIONS)
                 self.assertEqual(report["uncollected_unit_deselections"], uncollected)
                 self.assertIn(
-                    f"Configured unit deselections:\n\n- `{UNIT_RATCHET_NODE}`: "
-                    f"{UNIT_RATCHET_REASON}\n\nUncollected unit deselection IDs:\n\n"
-                    f"{collection_line}\n\n",
+                    f"Configured unit deselections:\n\n{UNIT_DESELECTIONS_TEXT}\n\n"
+                    "Uncollected unit deselection IDs:\n\n"
+                    + ("\n".join(f"- `{node}`" for node in uncollected) or "None.")
+                    + "\n\n",
                     evidence.with_suffix(".md").read_text(),
                 )
 
