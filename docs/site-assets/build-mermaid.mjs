@@ -17,7 +17,13 @@ assert.equal(katex.version, config.overrides.mermaid.katex, "Run npm ci before r
 const result = await build({
   absWorkingDir: root,
   stdin: {
-    contents: 'import mermaid from "mermaid"; globalThis.mermaid = mermaid;',
+    contents: `
+      import mermaid from "mermaid";
+      // Zensical initializes Mermaid; keep its options and set the site's layout.
+      const initialize = mermaid.initialize.bind(mermaid);
+      mermaid.initialize = (options) => initialize({ ...options, layout: "dagre" });
+      globalThis.mermaid = mermaid;
+    `,
     resolveDir: root,
     sourcefile: "mermaid-entry.js",
   },

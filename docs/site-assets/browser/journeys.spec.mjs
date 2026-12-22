@@ -1,6 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,52 @@ const test = base.extend({
 
 test.beforeAll(({ channel }) => {
   expect(channel, 'browser journeys require bundled full Chromium').toBe('chromium');
+});
+
+test('every published Mermaid diagram renders without an error', async ({ page, surfaces }) => {
+  const site = join(root, 'tmp/docs-site');
+  const files = (await readdir(site, { recursive: true })).filter(file => file.endsWith('.html')).sort();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  // Observe the SVGs without changing the theme's closed shadow roots.
+  await page.addInitScript(() => {
+    const attachShadow = Element.prototype.attachShadow;
+    window.diagramRoots = new WeakMap();
+    Element.prototype.attachShadow = function (options) {
+      const shadow = attachShadow.call(this, options);
+      if (this.matches('div.mermaid')) window.diagramRoots.set(this, shadow);
+      return shadow;
+    };
+  });
+
+  let diagrams = 0;
+  for (const file of files) {
+    const source = await readFile(join(site, file), 'utf8');
+    // Zensical emits this source tag for every Mermaid fence in the artifact.
+    const expected = source.split('<pre class="mermaid">').length - 1;
+    if (!expected) continue;
+    diagrams += expected;
+
+    await test.step(`${file} (${expected} diagrams)`, async () => {
+      errors.length = 0;
+      await page.goto(surfaces.docs + '/' + file);
+      const hosts = page.locator('article div.mermaid');
+      await expect.poll(async () => await hosts.count() + errors.length, {
+        message: `${file}: wait for each diagram to render or report an error`,
+      }).toBeGreaterThanOrEqual(expected);
+
+      const unrendered = await page.locator('article pre.mermaid').evaluateAll(nodes =>
+        nodes.map(node => node.textContent.trim().split('\n').slice(0, 3).join('\n')));
+      const invalid = await hosts.evaluateAll(nodes => nodes.flatMap((host, index) => {
+        const svg = window.diagramRoots.get(host)?.querySelector('svg');
+        return svg?.getBoundingClientRect().width && !svg.querySelector('.error-icon, .error-text')
+          ? [] : [index + 1];
+      }));
+      expect.soft({ rendered: await hosts.count(), unrendered, invalid, errors: [...errors] }, file)
+        .toEqual({ rendered: expected, unrendered: [], invalid: [], errors: [] });
+    });
+  }
+  expect(diagrams, 'The built site must contain Mermaid diagrams').toBeGreaterThan(0);
 });
 
 test('documentation search survives responsive placement and opens requirement evidence', async ({ page, surfaces }) => {

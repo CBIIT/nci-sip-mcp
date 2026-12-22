@@ -29,8 +29,8 @@ external-dependency entry point with the KaTeX 0.18.2 override. It does not copy
 prebuilt browser bundle, which embeds an older KaTeX despite a clean dependency audit.
 The override addresses [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7);
 remove it only when the selected Mermaid release resolves a patched KaTeX on its own.
-The site does not support Mermaid's ELK layout. The asset build excludes `elkjs` from the
-published runtime, even though Mermaid still declares it as a dependency.
+The site initializes Mermaid with Dagre as its default layout. The asset build excludes
+`elkjs` from the published runtime, even though Mermaid still declares it as a dependency.
 Rebuild after every `npm ci` or dependency change; the site build fails if the rebuilt asset
 is missing. Bundled dependency license notices are published alongside the runtime.
 After dependency updates, copy `docs/site-assets/test-mermaid.html` into the root of a
