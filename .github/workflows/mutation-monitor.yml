@@ -31,6 +31,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/setup
+        with:
+          workflow-lint: ${{ matrix.domain == 'unit' }}
       - name: Run stock Mutmut on touched functions
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_sha || github.event.before || 'HEAD^' }}

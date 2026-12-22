@@ -76,8 +76,10 @@ def _embedding_export[Export](package: str, select: Callable[[ModuleType], Expor
             ) from exc
     except ImportError as exc:
         raise RuntimeError(
-            "The sentence-transformers provider needs the 'embeddings' extra "
-            f"(pdm install -G embeddings). Import failed: {exc}"
+            "The sentence-transformers provider needs the 'embeddings' extra. "
+            "For checkout instructions, see "
+            "https://github.com/CBIIT/nci-sip-mcp/blob/main/QUICKSTART.md#install. "
+            f"Import failed: {exc}"
         ) from exc
 
 

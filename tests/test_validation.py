@@ -259,7 +259,10 @@ class EmbeddingConfigurationTest(unittest.TestCase):
         ):
             create_embedding_provider("sentence-transformers", model_dir)
 
-        self.assertIn("pdm install -G embeddings", str(raised.exception))
+        self.assertIn(
+            "https://github.com/CBIIT/nci-sip-mcp/blob/main/QUICKSTART.md#install",
+            str(raised.exception),
+        )
         self.assertIn(
             "cannot import name 'SentenceTransformer' from 'sentence_transformers' "
             "(/fixture/sentence_transformers.py)",

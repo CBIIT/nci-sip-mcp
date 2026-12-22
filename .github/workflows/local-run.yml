@@ -172,7 +172,8 @@ jobs:
           pdm lock --check
           pdm sync --no-default --no-self -G build --without server --without index
           pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
-          pdm install --check
+          pdm install --check --no-self --without acceptance --without workflow-lint
+          pdm --no-cache sync -G acceptance --without server --without index --no-isolation
 
       # A copy of Python or PDM that the runner image ships must not take over unnoticed.
       - name: Check that the documented Python and PDM are in use (macOS)

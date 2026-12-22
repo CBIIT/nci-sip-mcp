@@ -1,4 +1,5 @@
-# Build a wheel with `pdm build` first. Both stages use AL2023's Python 3.14.
+# Build the wheels using docs/container.md#local-builds-and-dependency-lock first.
+# The image uses AL2023's Python 3.14.
 FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:9285a494aa14d4abba53a79af576ac2662b2a13a103beba224293707a8fd253d AS base
 RUN dnf -y upgrade --refresh && dnf -y install python3.14 libgomp '(expat >= 2.11.0-1.amzn2023.0.2)' && dnf clean all
 
