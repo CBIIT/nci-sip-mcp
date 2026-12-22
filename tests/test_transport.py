@@ -5,6 +5,7 @@ import time
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import replace
+from itertools import count
 from threading import Event
 from unittest.mock import patch
 
@@ -35,13 +36,13 @@ async def http_app(settings, context, **auth):
         yield client
 
 
-async def concept_response(client, headers, **arguments):
+async def concept_response(client, headers, *, request_id=2, **arguments):
     return await client.post(
         "/mcp",
         headers=headers,
         json={
             "jsonrpc": "2.0",
-            "id": 2,
+            "id": request_id,
             "method": "tools/call",
             "params": {
                 "name": "get_concept",
@@ -104,14 +105,24 @@ class HTTPTest(ServerFixture):
             ):
                 first_headers = await initialize_http(first)
                 second_headers = await initialize_http(second)
+                # The SDK routes responses by request ID within a session.
+                request_ids = count(2)
                 for client, headers in ((first, first_headers), (second, second_headers)):
                     for _ in range(6):
-                        held.start(concept_response(client, headers, release="26.06e"))
+                        held.start(
+                            concept_response(
+                                client, headers, request_id=next(request_ids), release="26.06e"
+                            )
+                        )
                 for _ in range(12):
                     await held.entered()
                 ready = await asyncio.wait_for(second.get("/ready"), 6)
                 self.assertEqual((ready.status_code, ready.json()), (200, {"status": "ready"}))
-                refused = result(await concept_response(second, second_headers, release="26.06e"))
+                refused = result(
+                    await concept_response(
+                        second, second_headers, request_id=next(request_ids), release="26.06e"
+                    )
+                )
                 self.assertTrue(refused.get("isError"), refused)
                 self.assertEqual(
                     refused["structuredContent"]["error"]["details"],
