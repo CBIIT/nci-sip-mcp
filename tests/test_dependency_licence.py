@@ -170,6 +170,24 @@ class DependencyLicenceTest(unittest.TestCase):
     def test_graph_silent_new_pin_logs_exact_apache_evidence(self):
         self.assertIn(f"{self.commit}: Apache-2.0, {self.url}", self.review([], []))
 
+    def test_graph_silent_runtime_requirement_without_a_packaged_pin_is_refused(self):
+        canonical = terminology_pin.requirement(self.commit)
+        self.pin.unlink()
+        for requirement in (
+            canonical,
+            canonical.replace(terminology_pin.NAME + " @", "Terminology_Semantic.Index @"),
+            "terminology-semantic-index==0.1.0",
+        ):
+            self.write_requirement(requirement)
+            head = self.commit_files()
+            with (
+                self.subTest(requirement=requirement),
+                self.assertRaisesRegex(
+                    ValueError, "root runtime requirement has no packaged Git pin"
+                ),
+            ):
+                self.review([], [], base=self.head, head=head)
+
     def test_merge_checkout_runs_reporter_for_a_head_that_predates_it(self):
         script = self.root / "scripts" / "dependency_licence.py"
         script.parent.mkdir()

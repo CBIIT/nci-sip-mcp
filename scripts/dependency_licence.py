@@ -11,12 +11,16 @@ import tomllib
 PACKAGE = "terminology-semantic-index"
 UPSTREAM = f"hniedner/{PACKAGE}"
 ORIGIN = f"https://github.com/{UPSTREAM}"
+PROJECT = "pyproject.toml"
 RECORD = "src/nci_sip_mcp/terminology-index.toml"
 FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
+TERMINOLOGY_REQUIREMENT = re.compile(
+    r"\s*terminology[-_.]+semantic[-_.]+index(?![a-z0-9._-])", re.IGNORECASE | re.ASCII
+)
 UNKNOWN = "Dependency Review did not establish a licence for every graph-reported addition."
 FIRST_PARTY_ROW = {
     "change_type": "added",
-    "manifest": "pyproject.toml",
+    "manifest": PROJECT,
     "ecosystem": "pip",
     "scope": "runtime",
     "name": PACKAGE,
@@ -42,15 +46,32 @@ def _run(tool: str, *arguments: str) -> str:
     ).stdout
 
 
+def _root_requirements(revision: str) -> list[str]:
+    project = tomllib.loads(_run("git", "show", f"{revision}:{PROJECT}")).get("project", {})
+    if not isinstance(project, dict):
+        raise ValueError("Expected a root project table for licence evidence.")
+    requirements = project.get("dependencies", [])
+    if not isinstance(requirements, list) or not all(
+        isinstance(item, str) for item in requirements
+    ):
+        raise ValueError("Expected a root runtime requirement list for licence evidence.")
+    return requirements
+
+
 def _packaged_pin(revision: str, role: str) -> str | None:
-    if not _run("git", "ls-tree", "--name-only", revision, "--", RECORD):
+    files = _run("git", "ls-tree", "--name-only", revision, "--", PROJECT, RECORD).splitlines()
+    requirements = _root_requirements(revision) if PROJECT in files else []
+    if RECORD not in files:
+        if any(map(TERMINOLOGY_REQUIREMENT.match, requirements)):
+            raise ValueError(
+                f"The {role}'s terminology root runtime requirement has no packaged Git pin."
+            )
         return None
     record = tomllib.loads(_run("git", "show", f"{revision}:{RECORD}"))
-    project = tomllib.loads(_run("git", "show", f"{revision}:pyproject.toml"))["project"]
     commit = _full_commit(record.get("commit"))
     if record.get("repository") != ORIGIN:
         raise ValueError(f"The {role}'s packaged pin does not name the canonical origin.")
-    if project.get("dependencies") != [f"{PACKAGE} @ git+{ORIGIN}@{commit}"]:
+    if requirements != [f"{PACKAGE} @ git+{ORIGIN}@{commit}"]:
         raise ValueError(
             f"The {role}'s root runtime requirement does not match the packaged Git pin."
         )

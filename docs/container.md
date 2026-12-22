@@ -196,6 +196,7 @@ packaged pin and its base requirement. The rehearsal compares the receipt and in
 digests and checks MCP and NumPy membership for the base, server-only and indexed installs.
 It then installs the predecessor into a fresh environment. The first predecessor, `v0.58.0`,
 has no terminology index dependency; the rollback check requires that distribution to be absent.
+Keep each selected checkout unchanged for the duration of a rehearsal.
 
 The paired CI artifacts expire after 30 days and are rehearsal evidence, not release retention.
 For deployment, keep the previous immutable release image and its recorded digest. To rebuild

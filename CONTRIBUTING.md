@@ -656,8 +656,9 @@ exception. The reporting step resolves that one row only after reading the exact
 canonical Git requirement and packaged pin, and confirming Apache-2.0 for the `LICENSE` file
 at that upstream commit. The reporting step runs from the merge checkout and reads the exact
 PR base and head commits. If the canonical pin is new or changed, it verifies the same evidence
-even when the graph has no additions. It logs the commit and licence evidence. Other manifests,
-sources, registry requirements and unknown licences still fail the check.
+even when the graph has no additions. A terminology runtime requirement without a packaged pin
+fails even when the graph is silent. The step logs the commit and licence evidence. Other
+manifests, sources, registry requirements and unknown licences still fail the check.
 
 In [dry-run `51008309410`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410), the
 [Action bump](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410/job/157477953638)
