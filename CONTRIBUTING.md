@@ -925,10 +925,12 @@ client-impacting change of the release range: that review is human, and no check
 
 `scripts/release_notes.py prepare` runs in the Release workflow before the tool: it checks every
 fragment in the tree, asks the tool whether a release is due, and, if one is, fails before any tag
-when no valid fragment is pending. The `Release notes preview` workflow shows the body a pull
-request would produce, with read-only permissions. It evaluates a local squash with the PR
-title and a blank body, and reruns on title edits. For a manual preview, dispatch the workflow
-on the candidate branch with the intended squash title. The tool only tags (`--no-vcs-release`);
+when no valid fragment is pending. Release-notes help and usage errors use the command name
+`python -m scripts.release_notes` regardless of the interpreter's filename. The
+`Release notes preview` workflow shows the body a pull request would produce, with read-only
+permissions. It evaluates a local squash with the PR title and a blank body, and reruns on title
+edits. For a manual preview, dispatch the workflow on the candidate branch with the intended
+squash title. The tool only tags (`--no-vcs-release`);
 `recover` is the one creator of GitHub releases, always as a draft, and the Release workflow
 calls it for each newly pushed tag. The image job assembles the draft, and the `publish release`
 job runs `release_notes publish`: it refuses unless the release is still a draft with all three
