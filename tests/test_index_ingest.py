@@ -154,6 +154,42 @@ class IndexSourceTest(unittest.TestCase):
                     self.assertEqual(index.get_active_manifest(), active)
                     self.assertEqual(index.list_builds(), [active])
 
+    def test_sample_rejects_conflicting_duplicate_inputs_in_both_orders_without_writes(self):
+        good = self.concept
+        for bad, reason in (
+            (replace(good, terminology="other"), "source"),
+            (replace(good, release_version="v2"), "release version"),
+            (replace(good, raw={"terminology": "other"}), "raw identity"),
+            (replace(good, raw={"version": "v2"}), "raw identity"),
+            (replace(good, raw={"terminology": None}), "raw identity"),
+            (replace(good, raw={"version": None}), "raw identity"),
+        ):
+            for records in ((bad, good), (good, bad)):
+                with self.subTest(records=records), TemporaryDirectory() as path:
+                    index = LocalIndex(Path(path))
+                    index.upsert_concepts([good], None, self.provider)
+                    index.upsert_concepts([good], None, self.provider)
+                    index.build([good], None, self.provider)
+                    with index._connect() as conn:
+                        snapshot = list(conn.iterdump())
+
+                    with self.assertRaisesRegex(IndexBuildError, reason) as rejected:
+                        index.upsert_concepts(records, None, self.provider)
+                    self.assertIs(type(rejected.exception), IndexBuildError)
+                    with index._connect() as conn:
+                        self.assertEqual(list(conn.iterdump()), snapshot)
+
+    def test_sample_keeps_last_valid_duplicate_with_omitted_raw_identity(self):
+        first = replace(self.concept, raw={"terminology": "ncit", "version": "v1"})
+        last = replace(self.concept, preferred_name="Last")
+
+        active = self.index.upsert_concepts([first, last], None, self.provider)
+
+        manifest, result = self.index.get_concept_snapshot(last.code)
+        self.assertEqual(manifest, active)
+        self.assertEqual(active.concept_count, 1)
+        self.assertEqual(result, last)
+
     def test_a_live_foreign_builder_blocks_writes_but_its_abandoned_build_does_not(self):
         for operation in ("build", "upsert_concepts"):
             with self.subTest(operation=operation), TemporaryDirectory() as path:

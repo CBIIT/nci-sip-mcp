@@ -29,8 +29,9 @@ Its preferred name, exact-name, field deduplication, retirement and code rules a
 Reconciliation does not make
 schema 6 a generic text store: arbitrary labels are not new indexable kinds. One store holds one
 source across sample merges, activation and rollback. Those operators and rebuild reject stored
-NCIt raw identity conflicts before a build write or switch. Both writers also reject conflicting
-raw NCIt identities in supplied records during batch validation, before a build can complete.
+NCIt raw identity conflicts before a build write or switch. The stream writer checks the identity
+of each batch before writing it. Sample updates check every supplied identity before any write or
+deduplication; the last valid record for a duplicate code still wins.
 
 Today, CLI operators open the package directly through the small factory in `indexing.py`.
 NCIt rebuild, activation and evaluation pass the expected source to the package. The package checks

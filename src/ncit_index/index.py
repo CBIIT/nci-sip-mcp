@@ -64,19 +64,21 @@ def require_index_release(manifest: IndexManifest, requested: str | None) -> Non
 _SQL_CHUNK = 500
 
 
-def _distinct_concepts(concepts: Iterable[NcitConcept]) -> list[NcitConcept]:
-    """Keep one concept per code, as sample updates have always done."""
+def _sample_inputs(
+    concepts: Iterable[NcitConcept], release_date: str | None
+) -> tuple[SourceRelease, list[NcitConcept]]:
+    """Validate every input before keeping the last record for each code."""
 
     by_code: dict[str, NcitConcept] = {}
-    source: str | None = None
+    release: SourceRelease | None = None
     for item in concepts:
-        if source is not None and item.terminology != source:
-            raise IndexBuildError("Cannot merge sample concepts from different sources")
-        source = item.terminology
+        if release is None:
+            release = _build_release(item, release_date)
+        _require_build_identity(item, release.source, release.version)
         by_code[item.code] = item
-    if not by_code:
+    if release is None:
         raise IndexBuildError("No concepts were provided for indexing")
-    return list(by_code.values())
+    return release, list(by_code.values())
 
 
 def _build_release(first: NcitConcept, date: str | None) -> SourceRelease:
@@ -140,17 +142,14 @@ def _store_fields(
         )
 
 
-def _require_build_identity(concept: NcitConcept, manifest: IndexManifest) -> None:
-    if concept.terminology != manifest.terminology:
+def _require_build_identity(concept: NcitConcept, source: str, version: str) -> None:
+    if concept.terminology != source:
         raise IndexBuildError("Cannot mix concept sources in one index build")
-    if concept.release_version != manifest.release_version:
+    if concept.release_version != version:
         raise IndexBuildError("Cannot mix concept release versions in one index build")
-    if concept.terminology == "ncit" and any(
+    if source == "ncit" and any(
         key in concept.raw and concept.raw[key] != expected
-        for key, expected in (
-            ("terminology", manifest.terminology),
-            ("version", manifest.release_version),
-        )
+        for key, expected in (("terminology", source), ("version", version))
     ):
         raise IndexBuildError("The supplied NCIt concept has conflicting raw identity")
 
@@ -162,7 +161,7 @@ def _prepare_fields(
 ) -> list[tuple[str, str, str]]:
     fields = []
     for concept in concepts:
-        _require_build_identity(concept, manifest)
+        _require_build_identity(concept, manifest.terminology, manifest.release_version)
         if not concept.code or concept.code in seen:
             raise IndexBuildError("Index build contains a missing or duplicate concept code")
         seen.add(concept.code)
@@ -714,8 +713,7 @@ class LocalIndex:
         expected_release_version: str | None = None,
     ) -> IndexManifest:
         """Developer sample update: build the combined same-release sample, then activate."""
-        concepts = _distinct_concepts(raw_concepts)
-        release = _build_release(concepts[0], release_date)
+        release, concepts = _sample_inputs(raw_concepts, release_date)
         if expected_release_version is not None and release.version != expected_release_version:
             raise IndexCompatibilityError(
                 "Concept payload release did not match the selected release"
