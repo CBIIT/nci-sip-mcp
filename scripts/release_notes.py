@@ -570,7 +570,7 @@ def publish(tag: str, repository: str, commit: str, digest: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m scripts.release_notes", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("prepare").set_defaults(act=lambda _: prepare())
     show = commands.add_parser("preview")
