@@ -23,7 +23,7 @@ from nci_sip_mcp.audit import audited
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
 from nci_sip_mcp.cadsr import DATA_API, EXPORT_FOLDER, VM_MATCH, CaDSRClient
 from nci_sip_mcp.config import BASE_URL_VARIABLES, Settings
-from nci_sip_mcp.context import Context
+from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import PlatformError, correlated
 from nci_sip_mcp.http_client import (
     UpstreamRejectedError,
@@ -34,7 +34,6 @@ from nci_sip_mcp.invocation import call
 from nci_sip_mcp.models import live_provenance
 from nci_sip_mcp.registry import OPERATIONS, ToolSpec, invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
-from ncit_index.embeddings import HashingEmbeddingProvider
 from test_http_client import Reply, ServerTestCase
 
 CREDENTIAL = "fixture-user:fixture-pass"

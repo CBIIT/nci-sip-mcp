@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from itertools import batched
 from typing import Annotated, Any, cast, get_args
 
-from ncit_index.records import IndexManifest
+from terminology_semantic_index.records import IndexManifest
 
 from . import cursor as cursors
 from . import indexing

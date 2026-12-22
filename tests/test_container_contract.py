@@ -26,8 +26,8 @@ import yaml
 from scripts import container_smoke
 
 from fakes import concept
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.index import LocalIndex
+from nci_sip_mcp.context import HashingEmbeddingProvider
+from nci_sip_mcp.indexing import LocalIndex
 from test_index import normalized
 
 

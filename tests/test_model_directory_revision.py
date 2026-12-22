@@ -11,8 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ncit_index.embeddings import SentenceTransformersProvider
-from ncit_index.errors import IndexCompatibilityError
+from nci_sip_mcp.context import IndexCompatibilityError, SentenceTransformersProvider
 
 FILES = {
     "config.json": b'{"model_type": "bert"}',

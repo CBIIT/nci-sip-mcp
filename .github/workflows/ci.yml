@@ -597,18 +597,18 @@ jobs:
           shards=(unit-coverage/unit-coverage-*)
           test "${#shards[@]}" -eq 4
           pdm run coverage combine unit-coverage/unit-coverage-{0,1,2,3}/.coverage
-          pdm run coverage report --include='*/src/nci_sip_mcp/*,*/src/ncit_index/*,*/scripts/*' --omit='*/scripts/companion_entry.py' --fail-under=95
-          pdm run coverage report --include='*/src/nci_sip_mcp/*,*/src/ncit_index/*' --fail-under=95
+          pdm run coverage report --include='*/src/nci_sip_mcp/*,*/scripts/*' --omit='*/scripts/companion_entry.py' --fail-under=95
+          pdm run coverage report --include='*/src/nci_sip_mcp/*' --fail-under=95
       # Falling short of the aim is reported, not enforced (CONTRIBUTING.md, standard 3).
       - name: Report coverage against the aim
         run: |
-          total="$(pdm run coverage report --include='*/src/nci_sip_mcp/*,*/src/ncit_index/*,*/scripts/*' --omit='*/scripts/companion_entry.py' --fail-under=0 --format=total)"
+          total="$(pdm run coverage report --include='*/src/nci_sip_mcp/*,*/scripts/*' --omit='*/scripts/companion_entry.py' --fail-under=0 --format=total)"
           echo "Coverage ${total}% (the aim is above 98%)" >> "$GITHUB_STEP_SUMMARY"
           if awk -v total="$total" 'BEGIN { exit !(total <= 98) }'; then
             echo "::warning title=Coverage is not above 98%::${total}%. Cover the untested behaviour; do not pad."
           fi
       - name: Export measured server coverage
-        run: pdm run coverage json --include='*/src/nci_sip_mcp/*,*/src/ncit_index/*' -o tmp/coverage/server.json
+        run: pdm run coverage json --include='*/src/nci_sip_mcp/*' -o tmp/coverage/server.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: badge-coverage-server

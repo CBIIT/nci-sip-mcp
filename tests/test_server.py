@@ -47,18 +47,17 @@ from fakes import (
 from nci_sip_mcp.admission import Admission
 from nci_sip_mcp.audit import JsonFormatter
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.context import Context
+from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamTooLargeError, UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
+from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.server import INSTRUCTIONS, create_mcp
 from nci_sip_mcp.traffic_identity import product_user_agent
 from nci_sip_mcp.validation import MAX_QUERY_TEXT
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.index import LocalIndex
 from test_docs import QUICKSTART, bullet_names, section
 from test_traversal import complete_graph
 

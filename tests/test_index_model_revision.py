@@ -9,21 +9,22 @@ import sys
 import tempfile
 import types
 import unittest
+from collections.abc import Iterable
 from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from fakes import captured
 from nci_sip_mcp.cli import main
-from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
-from nci_sip_mcp.registry import invoke
-from ncit_index.embeddings import (
+from nci_sip_mcp.context import (
     EmbeddingProvider,
     HashingEmbeddingProvider,
+    IndexCompatibilityError,
+    LocalIndex,
     SentenceTransformersProvider,
 )
-from ncit_index.errors import IndexCompatibilityError
-from ncit_index.index import LocalIndex
+from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
+from nci_sip_mcp.registry import invoke
 from test_server import ServerFixture
 
 COMMIT = "a" * 40
@@ -228,7 +229,7 @@ class RevisionSourceTest(unittest.TestCase):
         class Custom(EmbeddingProvider):
             name, model = "custom", "custom"
 
-            def embed(self, texts):
+            def embed(self, texts: Iterable[str]) -> list[list[float]]:
                 return [[1.0] for _ in texts]
 
         self.assertEqual(

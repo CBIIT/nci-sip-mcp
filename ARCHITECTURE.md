@@ -111,7 +111,7 @@ flowchart TB
     Producers --> Clients["EVS / caDSR / Shared SI clients"]
     Producers --> Port["IndexPort: read-only"]
     Port --> Local["LocalIndexAdapter"]
-    Local --> Index["ncit_index: storage + exact scoring"]
+    Local --> Index["terminology-semantic-index: storage + exact scoring"]
     CLI --> Operators["indexing / evaluation operators"]
     Operators --> Index
     Clients --> Http["Bounded HTTP client"]
@@ -140,7 +140,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `installer_state.py` | Owns the versioned atomic installer state, POSIX exclusive lock, ordered reverification/resume and status projection. | Python standard library |
 | `terminology_pin.py` | Validates the packaged terminology index origin and full commit for Git installation and delivery checks. It does not import the installed index. | Python standard library |
 | `config_snapshot.py` | Opt-in local startup evidence from the actual serving settings; explicit safe-field allowlist, target instance/revision and owned-file cleanup. No live-state or remote discovery claim. | `config.py`, `validation.py` |
-| `container_entry.py` | Starts the same server with externally supplied assets, verifies the index and loads the model offline; startup failures name the asset (`settings`, `index`, `model`, `identity` or `context`) and error class and, for a `PlatformError`, its code and parameter, without library messages. It never builds or activates an index. | `context.py`, `ncit_index.embeddings`, `transport.py` |
+| `container_entry.py` | Starts the same server with externally supplied assets, verifies the index and loads the model offline; startup failures name the asset (`settings`, `index`, `model`, `identity` or `context`) and error class and, for a `PlatformError`, its code and parameter, without library messages. It never builds or activates an index. | `context.py`, the installed index, `transport.py` |
 | `transport.py` | Stateful or stateless HTTP over the shared adapter; SDK authentication and scope hooks, Host/Origin admission, body cap, local readiness and token-free auth diagnostics. Sessions belong to one process. | `server.py`, optional MCP/Starlette/Uvicorn |
 | `http_listener.py` | Validates the project-specific local HTTP descriptor handover against the configured TCP address and listening state; owns the child's copy and prevents inheritance by descendants. | `config.py`, stdlib sockets |
 | `traffic_identity.py` | Local `generate` and `show` commands for an installation identity; captures the raw configured value and installed-version snapshot once, then validates it when rendering the label. `user_agent` renders the server's `User-Agent` (A6.2b), which `Context` hands to every platform client; an unset id gives the product label alone, and `product_user_agent` renders that product-only form whatever is configured. It does not persist the generated value. | Python standard library, `errors.py` |
@@ -150,7 +150,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `server_permissions.py` | Caller-filtered MCP surfaces and session ownership | `permissions.py`, registry, caching, optional MCP package |
 | `http_auth.py` | Operator-installed authentication integration, verified issuer/identity binding and required-startup validation | `permissions.py`, optional MCP authentication package |
 | `registry.py` | Declares each operation once with its handler, output union, optional cache default and adapter exposure. Handlers can select their own cache policy; CLI-only operations do not emit cache hints. Derives input models, CLI arguments and MCP parameters from handler signatures; selects tools by profile and invokes all producers through one boundary. Carries each tool's group metadata and read-only, idempotent, non-destructive, open-world annotations (M1.4). | `handlers.py`, `invocation.py`, `caching.py`, `results.py` |
-| `context.py` | Holds injectable settings, clients, read-only index port and embedding provider; constructs the local read adapter by default. No operator accessor. | EVS client, `index_port.py`, `index_adapter.py`, `ncit_index.embeddings` |
+| `context.py` | Holds injectable settings, clients, read-only index port and embedding provider; constructs the local read adapter by default. Owns concrete model loading and revision checks for provider construction. No operator accessor. | EVS client, `index_port.py`, `index_adapter.py`, package embedding interface |
 | `admission.py` | Atomically checks the process's sliding tool-start window and shared tool/resource slots. A dispatcher returns an unclaimed slot; a worker returns a claimed slot on exit. | Python standard library, `errors.py` |
 | `audit.py` | Emits one redacted JSON completion record per invocation, classifies parameters from the registry, counts actual HTTP attempts in request-scoped state, and formats diagnostics. Completion records name withheld error-detail keys, including embedded errors, without recording their withheld values. | Correlation context, standard-library logging and SHA-256 |
 | `handlers.py` | Validates inputs, orchestrates use cases, pins EVS requests to the configured release channel, enforces index compatibility and implements lookup fallback. Owns tool contracts and pinned resource content; absent and mismatched indexes are explicit errors. | `context.py`, release, traversal, evaluation |
@@ -173,14 +173,14 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `release_selection.py` | A lazy invocation scope resolves omitted NCIt releases once, with synchronized first discovery in MCP session state. Explicit releases bypass that state; other terminologies require one. Unpinned exact Shared SI graph reads do not enter EVS selection or use an existing EVS pin as their release (X-22). Session withdrawal fails closed without rediscovery for EVS content. The SDK connection owns HTTP session state; a stdio lifespan owns its stream state. Stateless and CLI calls retain no pin. Audit records the effective EVS release and selection source, including content failures. Implicit EVS calls and unpinned exact graph calls are uncached/private; explicit calls keep their existing public policy only in trusted-local mode. Secured calls remain zero/private. | Release resolver, audit, context variables |
 | `release.py` | The release model. `resolve_evs_release` asks EVS for the one row that is latest and tagged with the channel and returns the `ReleaseContext` that one call threads through its requests; zero or several rows are `release_not_available`, with ambiguous versions in `found`. Selection serialization names terminology, version and date; channel is included only when selected through one, absent for an explicit content pin. The pinned path stays internal. Genuine discovery/resource channel metadata remains required. The implicit NCIt pin alone can survive within an MCP session (X-22). `registry_state` reports `published: false`, `generatedAt` and `sourceDistribution`. The export folder supplies local date-time at minute precision, preserved without an offset. Invalid metadata raises `RegistryMetadataError`, mapped to `upstream_unavailable`. | `evs.py`, `errors.py` |
 | `index_port.py` | Defines `IndexPort`: active manifest, readiness verification, concept snapshot and paged search only. | MCP records, embedding provider |
-| `index_adapter.py` | Implements `LocalIndexAdapter`: validates search, converts package records to MCP records, and supplies the event-to-audit callback. Exceptions reach the shared invocation mapping. | `ncit_index`, models, validation, audit |
-| `indexing.py` | Opens the package operator API through a small factory. Supplies pinned EVS pages to package reconciliation, projects NCIt build records and logs aggregate progress. | EVS client, `ncit_index`, adapter conversion/event helpers |
+| `index_adapter.py` | Implements `LocalIndexAdapter`: validates search, converts package records to MCP records, and supplies the event-to-audit callback. Exceptions reach the shared invocation mapping. | `terminology_semantic_index`, models, validation, audit |
+| `indexing.py` | Opens the package operator API through a small factory. Supplies pinned EVS pages to package reconciliation, projects NCIt build records and logs aggregate progress. | EVS client, `terminology_semantic_index`, adapter conversion/event helpers |
 | `traversal.py` | Resolves which edge types to follow and performs a breadth-first traversal of hierarchy, role, and association relations with deduplication and hard depth/node/edge limits, and gives each node and edge its traversal provenance and the walk its truncation record. | EVS client, shared models |
 | `models.py` | Owns serializable MCP concept, index, search-hit and traversal records, plus provenance and truncation. The index adapter converts package records into these views. | `errors.py`, validation |
 | `results.py` | Declares the serialized tool records as dependency-free TypedDicts, including optional wire keys and recursive truncation. Registry output declarations combine each success record with the shared error result; the MCP SDK generates their output schemas through a RootModel, preserving the top-level object. | `errors.py`, `validation.py` |
-| `evaluation.py` | MCP-distribution tooling for per-query rankings and Hit@1, Hit@5 and reciprocal-rank metrics; evaluates inactive candidates and stores build-specific gate evidence through the package operator API, not `IndexPort`. | `indexing.py`, `ncit_index`, embedding provider, evaluation sets |
+| `evaluation.py` | MCP-distribution tooling for per-query rankings and Hit@1, Hit@5 and reciprocal-rank metrics; evaluates inactive candidates and stores build-specific gate evidence through the package operator API, not `IndexPort`. | `indexing.py`, `terminology_semantic_index`, embedding provider, evaluation sets |
 | `evaluation_sets.py` | Validates versioned judgments, calibration identity and measured regression floors; distinguishes test-only calibration. | Standard library |
-| `config.py` | Loads the profile, the upstream mode and the five upstream base URLs (taken as a set: production defaults in live mode, all required in fixture mode), release channel, exclusion role codes, the two credentials (kept out of every string form), timeouts, EVS retry, batching, logging, data-directory and embedding settings from environment variables and validates them; whether the data directory is usable shows only when the index is opened. | Environment, `ncit_index.embeddings`, `validation.py` |
+| `config.py` | Loads the profile, the upstream mode and the five upstream base URLs (taken as a set: production defaults in live mode, all required in fixture mode), release channel, exclusion role codes, the two credentials (kept out of every string form), timeouts, EVS retry, batching, logging, data-directory and embedding settings from environment variables and validates them; whether the data directory is usable shows only when the index is opened. | Environment, `validation.py` |
 | `validation.py` | Defines the closed value sets (search modes, directions, edge types), the identifier forms of `spec/tools.yaml` (`NCIT_CODE_FORM`, `REGISTRY_ID_FORM`, `ITEM_VERSION_FORM`, `RELEASE_FORM`, `TERMINOLOGY_FORM`), normalizes NCIt codes, and validates search and traversal inputs. | Shared errors, limits in `bounds.py` |
 | `errors.py` | Defines validation errors, `PlatformError` with the specification's closed error-code set, correlation and `serialise`. Index exceptions belong to the package and are mapped by `invocation._ERROR_CODES`. | Python standard library |
 
@@ -197,16 +197,18 @@ for budgets and evidence.
 
 ## Portable index package
 
-The top-level `ncit_index` package ships in the same distribution but imports neither
-`nci_sip_mcp` nor MCP. Optional NumPy and sentence-transformers imports remain lazy.
+The installed `terminology_semantic_index` package owns the SQLite engine and does not import
+`nci_sip_mcp` or MCP. The server owns the sentence-transformers provider and the MCP evaluator.
+The package scorer loads NumPy on demand; the server loads the model libraries only when its
+concrete provider is constructed.
 
-| Module in `ncit_index` | Responsibility |
+| Module in `terminology_semantic_index` | Responsibility |
 | --- | --- |
 | `index.py` | `LocalIndex`: snapshot reads and the public build, upsert, rebuild, activation, build-listing and evaluation operator API. |
 | `ingest.py` | Reconciles source/version-pinned pages before index writes. Keeps opaque keys and labelled input fields independent of the schema-6 kind vocabulary. |
 | `storage.py` | Schema 6, migrations, float32 vector storage and per-build FTS tables. |
 | `scoring.py` | Exact field scoring, concept reduction and deterministic page selection. |
-| `embeddings.py` | Provider abstraction, hashing and optional sentence-transformers providers, configuration checks. The sentence-transformers provider loads a model directory or the cached Hub snapshot and records its revision (a directory's content hash, or the snapshot's commit); `LocalIndex` refuses a build whose stored revision differs. |
+| `embeddings.py` | Provider abstraction and deterministic hashing provider. The MCP provider loads a model directory or cached Hub snapshot and supplies its revision; `LocalIndex` verifies it against the stored revision. |
 | `records.py` | Package-owned stored concepts, manifests and search hits, without MCP provenance serialization. |
 | `errors.py` | Package exceptions, without protocol error codes or MCP imports. |
 
@@ -220,12 +222,13 @@ the known `indexFile`, `errorType` and correlation identifier with standard JSON
 not the SQLite message. CLI startup uses the same translation and credential-redaction
 scope; the operator learns the file on stderr, not from the public error record.
 
-All database access uses `LocalIndex._connect()`, which commits or rolls back and then closes.
+Index data access uses `LocalIndex._connect()`, which commits or rolls back and then closes.
 Constraint and usage errors propagate as bugs; failures of the database itself become
-`IndexStorageError`. Sample activation checks that no other writer changed the active build;
-on conflict it deletes the new inactive build before raising. Release mix, missing codes and
-duplicates are checked once per batch while preparing fields. Providers return float32 rows,
-stored by `vector_bytes` without converting them to Python floats. CLI operators and
+`IndexStorageError`. A sample stays `building` until one transaction checks its base and
+completes and activates it. If the base changed, that transaction discards only the sample's
+unfinished build before raising. Release mix, missing codes and duplicates are checked once
+per batch while preparing fields. The MCP sentence-transformers provider returns float32 rows;
+`vector_bytes` stores them without converting them to Python floats. CLI operators and
 `evaluation.py` open the public operator API through `indexing.py`, never through `Context.index`;
 `cursor.py` and EVS normalization remain MCP-owned.
 
@@ -234,9 +237,9 @@ stored by `vector_bytes` without converting them to Python floats. CLI operators
 ### Optional dependencies and SDK state
 
 The core declares one base dependency: `terminology-semantic-index` at an exact Git commit.
-The bundled index still serves requests; the installed package is not imported yet.
-MCP and sentence-transformers are imported inside
-`create_mcp()` and `SentenceTransformersProvider.__init__`. Because `cli.py` imports `server.py`,
+The installed package serves index requests. Ruff confines its imports to the eleven inventoried
+cutover modules. `create_mcp()` loads MCP on demand, and the MCP sentence-transformers provider
+loads its model library when constructed. Because `cli.py` imports `server.py`,
 the latter cannot import MCP at module scope. The package must be installed:
 `__version__` reads installed metadata.
 
@@ -692,7 +695,8 @@ for the index (the same record in `index-sample` and in the release report), and
 the release report. The correlation identifier is read from
 `errors.call_correlation_id`; the audit boundary supplies one shared by registry invocation, so
 that every item and error of a call carries the same. `indexing.stored_concept` projects to the
-[stored record](src/ncit_index/records.py), which keeps the full EVS payload. The result form
+[stored record](https://github.com/hniedner/terminology-semantic-index/blob/6c7c5d99d761a9f495670ca64d063d4477f94099/src/terminology_semantic_index/records.py),
+which keeps the full EVS payload. The result form
 leaves it out unless the CLI asks.
 
 `registry.invoke` binds `context.settings.upstream_mode` once through
@@ -735,7 +739,7 @@ The audit module adds no persistent store or invented upstream audit headers.
 
 ## Persistence schema
 
-`ncit_index.storage` owns this schema; extraction preserves its version and payloads.
+`terminology_semantic_index.storage` owns this schema; the cutover preserves its version and payloads.
 
 ```mermaid
 erDiagram

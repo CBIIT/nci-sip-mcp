@@ -21,7 +21,7 @@ class CoveragePolicyTest(unittest.TestCase):
                 "run": {
                     "data_file": "${PDM_PROJECT_ROOT?}/tmp/coverage/unit/.coverage",
                     "branch": True,
-                    "source": ["nci_sip_mcp", "ncit_index", "scripts"],
+                    "source": ["nci_sip_mcp", "scripts"],
                     "omit": ["*/scripts/companion_entry.py"],
                     "patch": ["subprocess"],
                 },

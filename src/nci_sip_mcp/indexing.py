@@ -8,9 +8,9 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from ncit_index.errors import IndexCompatibilityError
-from ncit_index.index import LocalIndex
-from ncit_index.ingest import (
+from terminology_semantic_index.errors import IndexCompatibilityError
+from terminology_semantic_index.index import LocalIndex
+from terminology_semantic_index.ingest import (
     DuplicateKeyError,
     IngestError,
     SourcePage,
@@ -18,7 +18,7 @@ from ncit_index.ingest import (
     SourceRelease,
     reconcile_pages,
 )
-from ncit_index.records import Concept, IndexManifest
+from terminology_semantic_index.records import Concept, IndexManifest
 
 from .audit import emit
 from .context import Context

@@ -11,11 +11,10 @@ from mcp.client import Client
 
 from fakes import FakeEVS, Reply, ServerTestCase, concept, release
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.context import Context
+from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.traffic_identity import product_user_agent
-from ncit_index.embeddings import HashingEmbeddingProvider
 
 RECORDING = Path(__file__).parents[1] / "acceptance/fixtures/recorded/evs/mapsets.json"
 PATH = "/api/v1/mapset?include=minimal"

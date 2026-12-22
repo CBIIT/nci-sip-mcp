@@ -1,4 +1,4 @@
-"""Package-owned ingestion and source identity, without MCP fixtures or policy."""
+"""Source identity and write isolation through MCP's local index boundary."""
 
 import json
 import unittest
@@ -8,96 +8,38 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.errors import IndexBuildError, IndexStateError
-from ncit_index.index import LocalIndex
-from ncit_index.ingest import IngestError, SourcePage, SourceRecord, SourceRelease, reconcile_pages
-from ncit_index.records import Concept
-from ncit_index.storage import build_lease
+from nci_sip_mcp.context import HashingEmbeddingProvider
+from nci_sip_mcp.index_adapter import PageQuery, SearchPin
+from nci_sip_mcp.indexing import (
+    Concept,
+    IngestError,
+    LocalIndex,
+    SourcePage,
+    SourceRecord,
+    SourceRelease,
+    reconcile_pages,
+)
+from nci_sip_mcp.invocation import IndexStateError
 
 
-class SourcePagesTest(unittest.TestCase):
-    release = SourceRelease("another-vocabulary", "bundle/26+rev:1")
-    first = SourceRecord("item/a.1", (("alias", "First"), ("annotation", "Details")))
-    second = SourceRecord("b:opaque", (("translation", "Second"),))
-
-    def pages(self):
-        return {
-            None: SourcePage(self.release, (self.first,), 2, "opaque/next+1"),
-            "opaque/next+1": SourcePage(self.release, (self.second,), 2),
-        }
-
-    def test_consumes_two_verified_opaque_pages_without_ncit_fields(self):
-        pages = self.pages()
-        requested = []
-
-        def read(cursor):
-            requested.append(cursor)
-            return pages[cursor]
-
-        with reconcile_pages(self.release, read) as records:
-            self.assertEqual(requested, [None, "opaque/next+1"])
-            self.assertEqual(list(records), [self.first, self.second])
-
-    def test_refuses_a_mixed_source_or_version_before_exposing_any_records(self):
-        for release in (
-            replace(self.release, source="other"),
-            replace(self.release, version="bundle/26+rev:2"),
-        ):
-            pages = self.pages()
-            pages["opaque/next+1"] = replace(pages["opaque/next+1"], release=release)
+class SourcePageErrorTest(unittest.TestCase):
+    def test_invalid_page_totals_use_the_general_ingest_error(self):
+        release = SourceRelease("another-vocabulary", "bundle/26+rev:1")
+        first = SourceRecord("first", ())
+        second = SourceRecord("second", ())
+        for total in (0, -1, True, 2.0, "2"):
+            pages = {
+                None: SourcePage(release, (first,), 2, "next"),
+                "next": SourcePage(release, (second,), total),
+            }
             with (
-                self.subTest(release=release),
-                self.assertRaisesRegex(IngestError, "source or version"),
-                reconcile_pages(self.release, pages.__getitem__),
+                self.subTest(total=total),
+                self.assertRaisesRegex(IngestError, "no positive integer total") as rejected,
+                reconcile_pages(release, pages.__getitem__),
             ):
                 self.fail("No record should be passed to a writer")
-
-    def test_refuses_unpinned_identity_before_requesting_a_page(self):
-        def unexpected_page(_cursor):
-            self.fail("An unpinned request must not read any pages")
-
-        for release in (replace(self.release, source=" \t"), replace(self.release, version="")):
-            with (
-                self.subTest(release=release),
-                self.assertRaisesRegex(IngestError, "source and release version must be pinned"),
-                reconcile_pages(release, unexpected_page),
-            ):
-                self.fail("No record should be passed to a writer")
-
-    def test_refuses_empty_keys_and_invalid_totals_before_exposing_any_records(self):
-        cases = [({"records": (replace(self.second, key=""),)}, "missing record key")]
-        cases.extend(
-            ({"total": total}, "no positive integer total") for total in (0, -1, True, 2.0, "2")
-        )
-        for change, reason in cases:
-            pages = self.pages()
-            pages["opaque/next+1"] = replace(pages["opaque/next+1"], **change)
-            with self.subTest(change=change):
-                with (
-                    self.assertRaisesRegex(IngestError, reason) as rejected,
-                    reconcile_pages(self.release, pages.__getitem__),
-                ):
-                    self.fail("No record should be passed to a writer")
-                self.assertIs(type(rejected.exception), IngestError)
-
-    def test_refuses_duplicate_keys_stalled_continuations_and_unverified_ends(self):
-        cases = (
-            ({"records": (self.first,)}, "duplicate"),
-            ({"continuation": "opaque/next+1"}, "continuation"),
-            ({"records": (), "continuation": "different"}, "continuation"),
-            ({"total": 3}, "total changed"),
-            ({"records": ()}, "incomplete"),
-        )
-        for change, reason in cases:
-            pages = self.pages()
-            pages["opaque/next+1"] = replace(pages["opaque/next+1"], **change)
-            with (
-                self.subTest(change=change),
-                self.assertRaisesRegex(IngestError, reason),
-                reconcile_pages(self.release, pages.__getitem__),
-            ):
-                self.fail("No record should be passed to a writer")
+            # The MCP adapter handles duplicate keys differently from other ingest failures.
+            self.assertIs(type(rejected.exception), IngestError)
 
 
 class IndexSourceTest(unittest.TestCase):
@@ -127,7 +69,7 @@ class IndexSourceTest(unittest.TestCase):
         self.index.activate(rebuilt.build_id)
 
         hits, total, manifest = self.index.search_page(
-            "One", self.provider, mode="bm25", requested_source="another-source"
+            PageQuery("One", 10, "bm25"), self.provider, pin=SearchPin(source="another-source")
         )
 
         self.assertEqual(
@@ -153,9 +95,9 @@ class IndexSourceTest(unittest.TestCase):
                     TemporaryDirectory() as path,
                 ):
                     index = LocalIndex(Path(path))
-                    with self.assertRaisesRegex(IndexBuildError, error) as rejected:
+                    with self.assertRaisesRegex(RuntimeError, error) as rejected:
                         getattr(index, operation)(records, None, self.provider)
-                    self.assertIs(type(rejected.exception), IndexBuildError)
+                    self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
                     self.assertIsNone(index.get_active_manifest())
                     self.assertEqual(index.list_builds(), [])
 
@@ -176,9 +118,9 @@ class IndexSourceTest(unittest.TestCase):
                     active = index.upsert_concepts([self.concept], None, self.provider)
                     bad = replace(self.concept, code="C2", raw={field: value})
 
-                    with self.assertRaisesRegex(IndexBuildError, "raw identity") as rejected:
+                    with self.assertRaisesRegex(RuntimeError, "raw identity") as rejected:
                         getattr(index, operation)([self.concept, bad], None, self.provider)
-                    self.assertIs(type(rejected.exception), IndexBuildError)
+                    self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
                     self.assertEqual(index.get_active_manifest(), active)
                     self.assertEqual(index.list_builds(), [active])
 
@@ -201,9 +143,9 @@ class IndexSourceTest(unittest.TestCase):
                     with index._connect() as conn:
                         snapshot = list(conn.iterdump())
 
-                    with self.assertRaisesRegex(IndexBuildError, reason) as rejected:
+                    with self.assertRaisesRegex(RuntimeError, reason) as rejected:
                         index.upsert_concepts(records, None, self.provider)
-                    self.assertIs(type(rejected.exception), IndexBuildError)
+                    self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
                     with index._connect() as conn:
                         self.assertEqual(list(conn.iterdump()), snapshot)
 
@@ -223,24 +165,27 @@ class IndexSourceTest(unittest.TestCase):
             with self.subTest(operation=operation), TemporaryDirectory() as path:
                 index = LocalIndex(Path(path))
                 foreign = replace(self.concept, terminology="other")
+                write = getattr(LocalIndex(Path(path)), operation)
+                builder = HashingEmbeddingProvider()
+
+                def try_to_write_during_foreign_build(_texts, write=write):
+                    with self.assertRaisesRegex(IndexStateError, "source"):
+                        write([self.concept], None, self.provider)
+                    raise KeyboardInterrupt
+
                 with (
-                    patch.object(self.provider, "embed", side_effect=KeyboardInterrupt),
+                    patch.object(builder, "embed", side_effect=try_to_write_during_foreign_build),
                     self.assertRaises(KeyboardInterrupt),
                 ):
-                    index.build([foreign], None, self.provider)
+                    index.build([foreign], None, builder)
                 with index._connect() as conn:
                     build = conn.execute("SELECT build_id FROM manifests WHERE state='building'")
                     (abandoned,) = build.fetchone()
-                write = getattr(index, operation)
-                with (
-                    build_lease(index.data_dir, abandoned),
-                    self.assertRaisesRegex(IndexStateError, "source"),
-                ):
-                    write([self.concept], None, self.provider)
 
                 result = write([self.concept], None, self.provider)
 
                 self.assertEqual(result.terminology, "ncit")
+                self.assertNotEqual(result.build_id, abandoned)
                 with index._connect() as conn:
                     self.assertEqual(
                         [row[0] for row in conn.execute("SELECT build_id FROM manifests")],
@@ -272,7 +217,9 @@ class IndexSourceTest(unittest.TestCase):
             statements.clear()
             with self.subTest(build=target.build_id), patch.object(LocalIndex, "_connect", traced):
                 for handle in (reader, self.index, reader):
-                    hits, total, manifest = handle.search_page("One", self.provider, mode="bm25")
+                    hits, total, manifest = handle.search_page(
+                        PageQuery("One", 10, "bm25"), self.provider
+                    )
                     self.assertEqual(([hit.concept.code for hit in hits], total), ([code], 1))
                     self.assertEqual(manifest.build_id, target.build_id)
                 self.assertEqual(reader.get_active_manifest().build_id, target.build_id)
@@ -356,13 +303,18 @@ class IndexSourceTest(unittest.TestCase):
         previous = self.index.upsert_concepts([self.concept], None, self.provider)
         active = self.index.upsert_concepts([self.concept], None, self.provider)
         self.corrupt_raw_identity(self.index, active, "version", None)
-        for operation, arguments in (
-            (self.index.rebuild, (active.build_id, self.provider)),
-            (self.index.upsert_concepts, ([replace(self.concept, code="C2")], None, self.provider)),
+        for operation, write in (
+            ("rebuild", lambda: self.index.rebuild(active.build_id, self.provider)),
+            (
+                "upsert_concepts",
+                lambda: self.index.upsert_concepts(
+                    [replace(self.concept, code="C2")], None, self.provider
+                ),
+            ),
         ):
-            with self.subTest(operation=operation.__name__):
+            with self.subTest(operation=operation):
                 with self.assertRaisesRegex(IndexStateError, "source and release"):
-                    operation(*arguments)
+                    write()
                 self.assertCountEqual(
                     self.index.list_builds(), [replace(previous, active=False), active]
                 )

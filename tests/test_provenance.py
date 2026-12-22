@@ -17,14 +17,13 @@ from pydantic import TypeAdapter
 from fakes import FakeEVS, concept, release
 from nci_sip_mcp import results
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.context import Context
+from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import call_correlation_id, correlated
 from nci_sip_mcp.http_client import UpstreamTooLargeError, UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, results_truncation
+from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.models import NcitConcept
 from nci_sip_mcp.registry import invoke
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.index import LocalIndex
 from test_index import normalized, synthetic_concepts
 from test_traversal import complete_graph
 

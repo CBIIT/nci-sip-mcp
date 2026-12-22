@@ -27,8 +27,8 @@ from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import HttpClient
 from nci_sip_mcp.index_adapter import LocalIndexAdapter
+from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.ssis import SSISClient
-from ncit_index.index import LocalIndex
 
 INSTALLATION = "0123456789abcdef0123456789abcdef"
 OTHER_INSTALLATION = "fedcba9876543210fedcba9876543210"

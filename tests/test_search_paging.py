@@ -7,11 +7,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from fakes import concept, release, terminology_row
 from nci_sip_mcp.bounds import Budget, budgeted
+from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
-from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.scoring import rank_page
 from test_evs_client import FakeResponse
 from test_index import normalized
 from test_release_cursor_validation import padded_token
@@ -137,11 +136,15 @@ class IndexedSearchTest(ServerFixture):
             self.context.embedding_provider,
         )
 
-        def activate_then_rank(*args, **kwargs):
-            self.local_index.activate(replacement.build_id)
-            return rank_page(*args, **kwargs)
+        provider = self.context.embedding_provider
+        embed = provider.embed
 
-        with patch("ncit_index.index.rank_page", side_effect=activate_then_rank):
+        def activate_then_embed(texts):
+            # Query embedding runs after the selected snapshot was read, before ranking it.
+            self.local_index.activate(replacement.build_id)
+            return embed(texts)
+
+        with patch.object(provider, "embed", side_effect=activate_then_embed):
             first = self.search()
         self.assertEqual(first["totalKnown"], 5)
         self.assertEqual([hit["concept"]["code"] for hit in first["results"]], ["C1", "C2"])
