@@ -649,7 +649,10 @@ In [dry-run `51008309410`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/510
 produced one addition and one removal. The
 [NumPy range-only edit](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410/job/157477953195)
 in `pyproject.toml` produced no graph rows, so no NumPy licence was evaluated. Do not rely on
-this check for range-only edits.
+this check for range-only edits. In
+[dry-run `51013329017`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51013329017/job/157494861826),
+adding `sqlite-vec` to `[dependency-groups].test` also produced no graph rows. That run does not
+show whether other dependency-group entries are visible.
 
 GitHub's dependency graph lists 19 manifests here: `pyproject.toml`, `acceptance/pyproject.toml`,
 the four pinned requirements exports, `docs/site-assets/package.json` and `package-lock.json`,
