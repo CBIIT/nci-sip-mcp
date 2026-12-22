@@ -11,7 +11,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
-    "terminology-semantic-index @ git+https://github.com/hniedner/terminology-semantic-index@74a63c5990ec739e8aba811f02af17e18b2cb22b",
+    "terminology-semantic-index @ git+https://github.com/hniedner/terminology-semantic-index@6c7c5d99d761a9f495670ca64d063d4477f94099",
 ]
 
 [project.optional-dependencies]
