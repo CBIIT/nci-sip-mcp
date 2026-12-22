@@ -91,6 +91,27 @@ class IndexSourceTest(unittest.TestCase):
                 self.assertEqual(self.index.get_active_manifest(), active)
                 self.assertEqual(self.index.list_builds(), [active])
 
+    def test_unbound_package_can_rebuild_and_activate_a_non_ncit_source(self):
+        candidate = self.index.build(
+            [replace(self.concept, terminology="another-source")], None, self.provider
+        )
+        rebuilt = self.index.rebuild(candidate.build_id, self.provider)
+        self.index.activate(rebuilt.build_id)
+
+        hits, total, manifest = self.index.search_page(
+            "One", self.provider, mode="bm25", requested_source="another-source"
+        )
+
+        self.assertEqual(
+            (manifest.build_id, manifest.terminology, total),
+            (
+                rebuilt.build_id,
+                "another-source",
+                1,
+            ),
+        )
+        self.assertEqual([hit.concept.code for hit in hits], [self.concept.code])
+
     def test_mixed_or_blank_input_sources_are_build_errors_on_an_empty_store(self):
         for operation in ("build", "upsert_concepts"):
             for records, error in (

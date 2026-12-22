@@ -276,6 +276,29 @@ class FullBuildTest(ServerFixture):
         self.local_index.activate(candidate.build_id)
         self.assertEqual(self.local_index.get_active_manifest().evaluation_report, result)
 
+    def test_evaluate_command_does_not_record_evidence_for_a_corrupt_candidate(self):
+        candidate = self.local_index.build(
+            normalized([concept("C1", "Target")]),
+            None,
+            self.context.embedding_provider,
+            build_kind="production",
+        )
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.raw.version', NULL) "
+                "WHERE build_id=?",
+                (candidate.build_id,),
+            )
+        with patch(
+            "nci_sip_mcp.handlers.production_set",
+            return_value=fixture_calibration("C1", "Target"),
+        ):
+            result = invoke(self.context, "evaluate", build_id=candidate.build_id)
+
+        self.assertIn("error", result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertCountEqual(self.local_index.list_builds(), [self.stored_active, candidate])
+
 
 class IndexOperatorResultTest(ServerFixture):
     def candidate(self):

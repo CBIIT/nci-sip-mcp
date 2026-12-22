@@ -191,14 +191,19 @@ _IDENTITY_CONFLICT = (
 )
 
 
-def _require_stored_identity(conn: sqlite3.Connection, manifest: IndexManifest) -> None:
+def _require_stored_identity(
+    conn: sqlite3.Connection, manifest: IndexManifest, *, requested_source: str | None = None
+) -> None:
+    if requested_source is not None and manifest.terminology != requested_source:
+        raise IndexIdentityError("The selected build does not contain the requested source")
     if conn.execute(
         f"SELECT 1 FROM concepts WHERE build_id = :build_id AND {_IDENTITY_CONFLICT} LIMIT 1",  # noqa: S608
         _identity_bindings(manifest),
     ).fetchone():
-        raise IndexStateError(
-            "The build contains stored records that do not match its source and release"
-        )
+        message = "The build contains stored records that do not match its source and release"
+        if requested_source is not None:
+            raise IndexIdentityError(message)
+        raise IndexStateError(message)
 
 
 def _identity_bindings(manifest: IndexManifest) -> dict[str, str]:
@@ -445,13 +450,21 @@ class LocalIndex:
             ]
 
     def evaluation_inputs(
-        self, build_id: str, expected_codes: set[str]
+        self, build_id: str | None, expected_codes: set[str], *, requested_source: str | None = None
     ) -> tuple[IndexManifest, list[str]]:
         """Read the candidate identity and missing judgments from one database snapshot."""
         with self._connect() as conn:
             conn.execute("BEGIN")
-            manifest = _completed_manifest(conn, build_id)
-            present = _concept_payloads(conn, build_id, sorted(expected_codes))
+            manifest = (
+                self._active_manifest(conn)
+                if build_id is None
+                else _completed_manifest(conn, build_id)
+            )
+            if manifest is None:
+                raise NoActiveIndexError("No active NCIt index is available")
+            if requested_source is not None:
+                _require_stored_identity(conn, manifest, requested_source=requested_source)
+            present = _concept_payloads(conn, manifest.build_id, sorted(expected_codes))
             return manifest, sorted(expected_codes - present.keys())
 
     def record_evaluation(self, build_id: str, report: dict[str, Any]) -> IndexManifest:
@@ -582,7 +595,9 @@ class LocalIndex:
         """
         return self.activate_and_report(build_id)[0]
 
-    def activate_and_report(self, build_id: str) -> tuple[IndexManifest, list[str]]:
+    def activate_and_report(
+        self, build_id: str, *, requested_source: str | None = None
+    ) -> tuple[IndexManifest, list[str]]:
         """Activate, then remove what the activation superseded; return the builds left over.
 
         The other completed builds are hidden in the same transaction and removed after it
@@ -594,7 +609,7 @@ class LocalIndex:
         """
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            activation = self._activate(conn, build_id)
+            activation = self._activate(conn, build_id, requested_source=requested_source)
         self._announce_activation(activation.manifest, activation.switched)
         return activation.manifest, self._remove_superseded(activation.superseded)
 
@@ -616,7 +631,9 @@ class LocalIndex:
                 return remaining
         return []
 
-    def _activate(self, conn: sqlite3.Connection, build_id: str) -> _Activation:
+    def _activate(
+        self, conn: sqlite3.Connection, build_id: str, *, requested_source: str | None = None
+    ) -> _Activation:
         row = conn.execute(
             "SELECT payload, active FROM manifests WHERE build_id = ? AND state = 'complete'",
             (build_id,),
@@ -626,8 +643,8 @@ class LocalIndex:
                 "Unknown completed build; list available builds with index-builds"
             )
         manifest = LocalIndex._manifest(row)
+        _require_stored_identity(conn, manifest, requested_source=requested_source)
         _require_store_source(conn, manifest.terminology)
-        _require_stored_identity(conn, manifest)
         _require_evaluated(manifest)
         if manifest.active:
             return _Activation(manifest, False, _superseded(conn))
@@ -649,7 +666,9 @@ class LocalIndex:
                 "index_activated", build_id=manifest.build_id, release=manifest.release_version
             )
 
-    def rebuild(self, build_id: str, provider: EmbeddingProvider) -> IndexManifest:
+    def rebuild(
+        self, build_id: str, provider: EmbeddingProvider, *, requested_source: str | None = None
+    ) -> IndexManifest:
         """Offline rebuild from stored payloads; explicit activation is a separate step."""
         with TemporaryFile(mode="w+t", encoding="utf-8") as spool:
             with self._connect() as conn:
@@ -662,7 +681,7 @@ class LocalIndex:
                 if not row:
                     raise IndexStateError("Unknown build; list available builds with index-builds")
                 old = self._manifest(row)
-                _require_stored_identity(conn, old)
+                _require_stored_identity(conn, old, requested_source=requested_source)
                 for item in conn.execute(
                     "SELECT payload FROM concepts WHERE build_id = ? ORDER BY code", (build_id,)
                 ):

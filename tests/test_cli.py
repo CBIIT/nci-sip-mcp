@@ -37,6 +37,7 @@ NEOPLASM = concept(
     ],
 )
 KINASE = concept("C40704", "Receptor Tyrosine Kinase Inhibition")
+NCIT_INDEX_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
 
 
 class ParserTest(unittest.TestCase):
@@ -215,6 +216,69 @@ class MainTest(unittest.TestCase):
                 [(active.build_id, "complete")],
             )
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM concepts").fetchone()[0], 65)
+
+    def test_ncit_operators_refuse_foreign_candidates_without_an_active_build(self, _):
+        provider = HashingEmbeddingProvider()
+        record = stored_concept(NEOPLASM | {"terminology": "other"}, None)
+        for operation, option in (
+            ("index-rebuild", ()),
+            ("index-activate", ()),
+            ("evaluate", ("--build-id",)),
+        ):
+            with self.subTest(operation=operation):
+                path = self.path / operation
+                index = LocalIndex(path)
+                candidate = index.build([record], None, provider)
+                standby = index.build([record], None, provider)
+
+                self.assert_ncit_operator_refusal(path, operation, *option, candidate.build_id)
+
+                self.assertIsNone(index.get_active_manifest())
+                code, result, _ = self.run_cli(
+                    "index-builds", context="real", NCI_SIP_DATA_DIR=str(path)
+                )
+                self.assertEqual(code, 0)
+                self.assertCountEqual(result["builds"], [candidate.to_dict(), standby.to_dict()])
+
+    def test_ncit_rollback_refuses_a_foreign_predecessor_without_pruning(self, _):
+        index = LocalIndex(self.path)
+        provider = HashingEmbeddingProvider()
+        record = stored_concept(NEOPLASM | {"terminology": "other"}, None)
+        previous = index.upsert_concepts([record], None, provider)
+        active = index.upsert_concepts([record], None, provider)
+        standby = index.build([record], None, provider)
+
+        self.assert_ncit_operator_refusal(self.path, "index-activate", previous.build_id)
+
+        self.assertEqual(index.get_active_manifest(), active)
+        self.assertCountEqual(
+            [item.build_id for item in index.list_builds()],
+            [previous.build_id, active.build_id, standby.build_id],
+        )
+
+    def test_ncit_evaluate_refuses_invalid_active_builds_by_default_and_explicitly(self, _):
+        provider = HashingEmbeddingProvider()
+        for source in ("other", "ncit"):
+            path = self.path / source
+            index = LocalIndex(path)
+            record = stored_concept(NEOPLASM | {"terminology": source}, None)
+            active = index.upsert_concepts([record], None, provider)
+            if source == "ncit":
+                with index._connect() as conn:
+                    conn.execute(
+                        "UPDATE concepts "
+                        "SET payload=json_set(payload, '$.raw.terminology', 'other')"
+                    )
+            for selection in ((), ("--build-id", active.build_id)):
+                with self.subTest(source=source, selection=selection):
+                    self.assert_ncit_operator_refusal(path, "evaluate", *selection)
+                    self.assertEqual(index.list_builds(), [active])
+
+    def assert_ncit_operator_refusal(self, path, *argv):
+        code, result, _ = self.run_cli(*argv, context="real", NCI_SIP_DATA_DIR=str(path))
+        self.assertEqual(code, 1, result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertTrue(result["error"]["message"].endswith(NCIT_INDEX_RECOVERY))
 
     def test_each_command_prints_its_result_and_exits_zero(self, _):
         code, manifest, _ = self.run_cli("index-sample", "C3262")

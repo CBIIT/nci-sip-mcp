@@ -32,6 +32,9 @@ source across sample merges, activation and rollback. Those operators and rebuil
 NCIt raw identity conflicts before a build write or switch.
 
 Today, CLI operators open the package directly through the small factory in `indexing.py`.
+NCIt rebuild, activation and evaluation pass the expected source to the package. The package checks
+the selected build, not just the active build, before those operations. `index-builds` still lists
+completed builds from any source for diagnosis.
 `evaluation.py` remains tooling in the MCP distribution and calls the package operator API,
 not the port. Context has no operator accessor. Future EVS operators own ingestion, sample/upsert,
 rebuild, activation/rollback, build listing, candidate search and evaluation records; these are
