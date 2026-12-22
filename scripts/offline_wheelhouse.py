@@ -1,19 +1,28 @@
 """Assemble an offline installation set using one MCP source tree and its locks."""
 
 import argparse
-import hashlib
 import json
 import shutil
 import subprocess
+import tomllib
 from collections.abc import Sequence
-from email.parser import BytesParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
 
-from scripts.terminology_wheel import build_python, build_wheel, read_wheel_pin, stage_wheel
-
-from nci_sip_mcp import terminology_pin
+from scripts.rehearse_wheelhouse import (
+    PACKAGED_RECORD,
+    McpWheel,
+    read_mcp_wheel,
+    sha256_file,
+    terminology_receipt,
+)
+from scripts.terminology_wheel import (
+    WHEEL_REQUIREMENTS,
+    build_python,
+    build_wheel,
+    read_wheel_pin,
+    stage_wheel,
+)
 
 
 def _run(arguments: Sequence[str], root: Path) -> str:
@@ -47,7 +56,30 @@ def export_runtime_locks(root: Path, output: Path) -> None:
             raise ValueError(f"{flavor} wheelhouse requires registry-only runtime pins")
 
 
-def _stage_mcp(root: Path, output: Path, python: Path, provided: Path | None) -> str:
+def _check_mcp_source(root: Path, wheel: Path) -> McpWheel:
+    record = root / "src" / PACKAGED_RECORD
+    source = tomllib.loads(record.read_text(encoding="utf-8")) if record.is_file() else None
+    mcp = read_mcp_wheel(wheel)
+    if source != mcp.pin:
+        raise ValueError("MCP wheel terminology pin differs from source record")
+    return mcp
+
+
+def verify_staged(root: Path, staging: Path) -> None:
+    """Check real image and wheelhouse inputs against the source pin without network."""
+    (mcp_wheel,) = staging.glob("nci_sip_mcp-*.whl")
+    _check_mcp_source(root, mcp_wheel)
+    pin = read_wheel_pin(root)
+    (wheel,) = staging.glob("terminology_semantic_index-*.whl")
+    if wheel.name != pin.filename or sha256_file(wheel) != pin.sha256:
+        raise ValueError("Staged terminology wheel differs from source pin")
+    expected = f"./{pin.filename} --hash=sha256:{pin.sha256}\n"
+    if (staging / WHEEL_REQUIREMENTS).read_text() != expected:
+        raise ValueError("Staged terminology install lock differs from source pin")
+    print(f"Verified staged terminology wheel {pin.commit} sha256:{pin.sha256}")
+
+
+def _stage_mcp(root: Path, output: Path, python: Path, provided: Path | None) -> McpWheel:
     if provided is None:
         _run(
             [
@@ -64,35 +96,21 @@ def _stage_mcp(root: Path, output: Path, python: Path, provided: Path | None) ->
             ],
             root,
         )
-    else:
-        (wheel,) = provided.glob("nci_sip_mcp-*.whl")
+    (wheel,) = (provided if provided is not None else output).glob("nci_sip_mcp-*.whl")
+    mcp = _check_mcp_source(root, wheel)
+    if provided is not None:
         shutil.copyfile(wheel, output / wheel.name)
-    (wheel,) = output.glob("nci_sip_mcp-*.whl")
-    with wheel.open("rb") as file:
-        digest = hashlib.file_digest(file, "sha256").hexdigest()
-    (output / "mcp.txt").write_text(f"./{wheel.name} --hash=sha256:{digest}\n")
-    with ZipFile(wheel) as archive:
-        (name,) = [
-            member for member in archive.namelist() if member.endswith(".dist-info/METADATA")
-        ]
-        metadata = BytesParser().parsebytes(archive.read(name))
-    version = metadata["Version"]
-    if metadata["Name"] != "nci-sip-mcp" or not version:
-        raise ValueError("Invalid MCP wheel for offline installation")
-    return version
+    (output / "mcp.txt").write_text(f"./{wheel.name} --hash=sha256:{mcp.sha256}\n")
+    return mcp
 
 
-def _stage_terminology(root: Path, output: Path, provided: Path | None) -> dict[str, str] | None:
-    if not (root / "src/nci_sip_mcp" / terminology_pin.MANIFEST.name).is_file():
-        if provided is not None:
-            raise ValueError("A supplied candidate wheel set requires a terminology pin")
-        return None  # The first predecessor predates the dependency.
+def _stage_terminology(root: Path, output: Path, provided: Path | None) -> None:
     if provided is None:
-        pin = build_wheel(root, output)
+        build_wheel(root, output)
     else:
         pin = read_wheel_pin(root)
         stage_wheel(provided / pin.filename, output, pin)
-    return {"commit": pin.commit, "wheel": pin.filename, "sha256": pin.sha256}
+    verify_staged(root, output)
 
 
 def prepare(root: Path, output: Path, provided: Path | None) -> None:
@@ -107,8 +125,11 @@ def prepare(root: Path, output: Path, provided: Path | None) -> None:
         staging = scratch / "set"
         staging.mkdir()
         python = build_python(root, scratch)
-        version = _stage_mcp(root, staging, python, provided)
-        terminology = _stage_terminology(root, staging, provided)
+        mcp = _stage_mcp(root, staging, python, provided)
+        if mcp.pin is not None:
+            _stage_terminology(root, staging, provided)
+        elif provided is not None:
+            raise ValueError("A supplied candidate wheel set requires a terminology pin")
         export_runtime_locks(root, staging)
         _run(
             [
@@ -129,8 +150,9 @@ def prepare(root: Path, output: Path, provided: Path | None) -> None:
             json.dumps(
                 {
                     "mcp_commit": commit,
-                    "mcp_version": version,
-                    "terminology": terminology,
+                    "mcp_version": mcp.version,
+                    "mcp_sha256": mcp.sha256,
+                    "terminology": terminology_receipt(mcp.pin),
                 },
                 indent=2,
             )
@@ -142,10 +164,15 @@ def prepare(root: Path, output: Path, provided: Path | None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--output", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output", type=Path)
+    mode.add_argument("--check-staged", type=Path)
     parser.add_argument("--verified-wheels", type=Path)
     args = parser.parse_args()
-    prepare(args.root.resolve(), args.output.resolve(), args.verified_wheels)
+    if args.check_staged is not None:
+        verify_staged(args.root.resolve(), args.check_staged.resolve())
+    else:
+        prepare(args.root.resolve(), args.output.resolve(), args.verified_wheels)
 
 
 if __name__ == "__main__":

@@ -190,9 +190,11 @@ PDM runtime versions drift; ordinary developer dependencies are unchanged.
 
 CI assembles a wheelhouse from the candidate's locks and rebuilds the predecessor from its
 own tag and locks. It runs the installation with Docker networking disabled, outside both
-source checkouts. It checks base, server-only and indexed installs, then installs the
-predecessor into a fresh environment. The first predecessor, `v0.58.0`, contains no terminology
-index dependency; the rollback check requires that distribution to be absent.
+source checkouts. The image and wheelhouse inputs must match the source pin, the MCP wheel's
+packaged pin and its base requirement. The rehearsal compares the receipt and installed wheel
+digests and checks MCP and NumPy membership for the base, server-only and indexed installs.
+It then installs the predecessor into a fresh environment. The first predecessor, `v0.58.0`,
+has no terminology index dependency; the rollback check requires that distribution to be absent.
 
 The paired CI artifacts expire after 30 days and are rehearsal evidence, not release retention.
 For deployment, keep the previous immutable release image and its recorded digest. To rebuild
