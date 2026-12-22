@@ -633,16 +633,19 @@ The PR-only `dependency licence` job in [Audit](.github/workflows/audit.yml) che
 reported by GitHub's dependency graph, including runtime, development and unknown scopes. An
 addition with a forbidden, unresolved or undetected licence fails the job. The job reports the
 compared PR commits and each graph change, including the reported licence. The existing
-`dependency review` vulnerability check stays separate. Making `dependency licence` required
-is a separate ruleset change.
+required `dependency review` vulnerability check stays separate from the required licence job.
 
 The shared allow list excludes proprietary licences. `MPL-2.0` is the only copyleft licence on
 the list; its files are used unmodified. Other copyleft licences need an approved, named
 test-only or unshipped package exception. The sole exception here is `pkg:npm/elkjs`: Mermaid
 installs it, but the [bundle build](docs/site-assets/build-mermaid.mjs) rejects ELK inputs and the
 [browser check](docs/site-assets/browser/journeys.spec.mjs) checks the published asset.
-[terminology-semantic-index](https://github.com/hniedner/terminology-semantic-index/blob/5ce365b8dc12baceac5f8c1288d206a2d4a5c68a/LICENSE)
-is first-party Apache-2.0; it does not need a package exception.
+For `terminology-semantic-index`, GitHub's graph can report one root `pyproject.toml` added
+pip runtime row with blank version, null source and null licence. This is not an action-level
+exception. The reporting step resolves that one row only after reading the exact PR head's
+canonical Git requirement and packaged pin, and confirming Apache-2.0 for the `LICENSE` file
+at that upstream commit. It logs the commit and licence evidence. Other manifests, sources,
+registry requirements and unknown licences still fail the check.
 
 In [dry-run `51008309410`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410), the
 [Action bump](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410/job/157477953638)

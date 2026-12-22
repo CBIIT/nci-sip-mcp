@@ -80,6 +80,17 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                 "permissions": {"contents": "read"},
                 "steps": [
                     {
+                        "uses": "actions/checkout@PIN",
+                        "with": {
+                            "ref": "${{ github.event.pull_request.head.sha }}",
+                            "persist-credentials": False,
+                        },
+                    },
+                    {
+                        "uses": "actions/setup-python@PIN",
+                        "with": {"python-version": "3.14"},
+                    },
+                    {
                         "uses": "actions/dependency-review-action@PIN",
                         "id": "licences",
                         "with": {
@@ -102,26 +113,9 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                             "HEAD": "${{ github.event.pull_request.head.sha }}",
                             "CHANGES": "${{ steps.licences.outputs.dependency-changes }}",
                             "INVALID": "${{ steps.licences.outputs.invalid-license-changes }}",
+                            "GH_TOKEN": "${{ github.token }}",
                         },
-                        "run": (
-                            'if [ -z "$CHANGES" ]; then\n'
-                            "  echo '::error::Dependency Review did not return graph changes.'\n"
-                            "  exit 1\n"
-                            "fi\n"
-                            'count=$(jq -es \'if length == 1 and (.[0] | type == "array") '
-                            'then .[0] | length else error("Expected one graph change array") '
-                            'end\' <<< "$CHANGES")\n'
-                            "printf 'Reviewed %s graph changes from %s to %s\\n' "
-                            '"$count" "$BASE" "$HEAD"\n'
-                            "jq -r '.[] | [.change_type, .manifest, .package_url, "
-                            '(.license // "not supplied")] | @tsv\' <<< "$CHANGES"\n'
-                            "if ! jq -es 'length == 1 and .[0].unlicensed == []' "
-                            '<<< "$INVALID" >/dev/null; then\n'
-                            "  echo '::error::Dependency Review did not establish a licence for "
-                            "every graph-reported addition.'\n"
-                            "  exit 1\n"
-                            "fi\n"
-                        ),
+                        "run": "python3 -m scripts.dependency_licence",
                     },
                 ],
             },

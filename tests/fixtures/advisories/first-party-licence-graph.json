@@ -1,0 +1,9 @@
+[
+  {"change_type":"added","manifest":"pyproject.toml","ecosystem":"pip","name":"terminology-semantic-index","version":"","package_url":"pkg:pypi/terminology-semantic-index","license":null,"source_repository_url":null,"scope":"runtime","vulnerabilities":[]},
+  {"change_type":"added","manifest":"src/nci_sip_mcp/server-requirements.txt","ecosystem":"pip","name":"hatchling","version":"1.33.0","package_url":"pkg:pypi/hatchling@1.33.0","license":"MIT","source_repository_url":null,"scope":"runtime","vulnerabilities":[]},
+  {"change_type":"added","manifest":"src/nci_sip_mcp/server-requirements.txt","ecosystem":"pip","name":"packaging","version":"26.4","package_url":"pkg:pypi/packaging@26.4","license":"Apache-2.0 OR BSD-2-Clause","source_repository_url":null,"scope":"runtime","vulnerabilities":[]},
+  {"change_type":"added","manifest":"src/nci_sip_mcp/server-requirements.txt","ecosystem":"pip","name":"pathspec","version":"1.1.1","package_url":"pkg:pypi/pathspec@1.1.1","license":"MPL-2.0","source_repository_url":null,"scope":"runtime","vulnerabilities":[]},
+  {"change_type":"added","manifest":"src/nci_sip_mcp/server-requirements.txt","ecosystem":"pip","name":"pluggy","version":"1.7.0","package_url":"pkg:pypi/pluggy@1.7.0","license":"MIT","source_repository_url":null,"scope":"runtime","vulnerabilities":[]},
+  {"change_type":"added","manifest":"src/nci_sip_mcp/server-requirements.txt","ecosystem":"pip","name":"tomlkit","version":"0.15.3","package_url":"pkg:pypi/tomlkit@0.15.3","license":"MIT","source_repository_url":null,"scope":"runtime","vulnerabilities":[]},
+  {"change_type":"added","manifest":"src/nci_sip_mcp/server-requirements.txt","ecosystem":"pip","name":"trove-classifiers","version":"2026.9.21.13","package_url":"pkg:pypi/trove-classifiers@2026.9.21.13","license":"Apache-2.0","source_repository_url":"https://github.com/pypa/trove-classifiers","scope":"runtime","vulnerabilities":[]}
+]

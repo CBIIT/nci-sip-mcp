@@ -1,5 +1,5 @@
 # Keep the packaged delivery pin in step with pyproject.toml and pdm.lock.
 repository = "https://github.com/hniedner/terminology-semantic-index"
-commit = "8f9c4a0ca1e83a79b409a57b559bd6d0a54e9f33"
+commit = "74a63c5990ec739e8aba811f02af17e18b2cb22b"
 wheel = "terminology_semantic_index-0.1.0-py3-none-any.whl"
-wheel_sha256 = "3f5acf43cb9b36ae5c079aba2b5a09398a0582d6147504a10a563ecd524fe30c"
+wheel_sha256 = "610c57df437032041d31d87306de34f2cdee9e4c62a92c6cee43568630547fdc"
