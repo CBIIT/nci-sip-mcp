@@ -145,6 +145,14 @@ def _require_build_identity(concept: NcitConcept, manifest: IndexManifest) -> No
         raise IndexBuildError("Cannot mix concept sources in one index build")
     if concept.release_version != manifest.release_version:
         raise IndexBuildError("Cannot mix concept release versions in one index build")
+    if concept.terminology == "ncit" and any(
+        key in concept.raw and concept.raw[key] != expected
+        for key, expected in (
+            ("terminology", manifest.terminology),
+            ("version", manifest.release_version),
+        )
+    ):
+        raise IndexBuildError("The supplied NCIt concept has conflicting raw identity")
 
 
 def _prepare_fields(

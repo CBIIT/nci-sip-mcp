@@ -131,6 +131,29 @@ class IndexSourceTest(unittest.TestCase):
                     self.assertIsNone(index.get_active_manifest())
                     self.assertEqual(index.list_builds(), [])
 
+    def test_writers_reject_conflicting_raw_identity_without_completing_a_build(self):
+        conflicts = (
+            ("terminology", "other"),
+            ("version", "other"),
+            ("terminology", None),
+            ("version", None),
+        )
+        for field, value in conflicts:
+            for operation in ("build", "upsert_concepts"):
+                with (
+                    self.subTest(field=field, value=value, operation=operation),
+                    TemporaryDirectory() as path,
+                ):
+                    index = LocalIndex(Path(path))
+                    active = index.upsert_concepts([self.concept], None, self.provider)
+                    bad = replace(self.concept, code="C2", raw={field: value})
+
+                    with self.assertRaisesRegex(IndexBuildError, "raw identity") as rejected:
+                        getattr(index, operation)([self.concept, bad], None, self.provider)
+                    self.assertIs(type(rejected.exception), IndexBuildError)
+                    self.assertEqual(index.get_active_manifest(), active)
+                    self.assertEqual(index.list_builds(), [active])
+
     def test_a_live_foreign_builder_blocks_writes_but_its_abandoned_build_does_not(self):
         for operation in ("build", "upsert_concepts"):
             with self.subTest(operation=operation), TemporaryDirectory() as path:
@@ -192,15 +215,23 @@ class IndexSourceTest(unittest.TestCase):
                 self.assertEqual(check_count(), cold)
 
     def assert_foreign_target_refused(self, target, active):
-        # A legacy manifest can be present without having passed the current source guard.
+        self.index.build([self.concept], None, self.provider)
+        # Keep the target internally consistent so only the whole-store rule can reject it.
         with self.index._connect() as conn:
             conn.execute(
                 "UPDATE manifests SET payload=? WHERE build_id=?",
                 (json.dumps(replace(target, terminology="other").to_dict()), target.build_id),
             )
-        with self.assertRaisesRegex(IndexStateError, "source"):
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', 'other') "
+                "WHERE build_id=?",
+                (target.build_id,),
+            )
+        before = self.index.list_builds()
+        with self.assertRaisesRegex(IndexStateError, "different source"):
             self.index.activate(target.build_id)
         self.assertEqual(self.index.get_active_manifest(), active)
+        self.assertCountEqual(self.index.list_builds(), before)
 
     def test_activation_refuses_a_candidate_from_another_source(self):
         active = self.index.upsert_concepts([self.concept], None, self.provider)
