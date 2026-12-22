@@ -41,7 +41,11 @@ test = [
 # Ruff and basedpyright are pinned exactly, so that `pdm update` does not move them:
 # a new release can add findings.
 lint = [
-    "actionlint-py==1.7.12.25",
+    # Build inputs for the scoped workflow-lint sync, not the installer build group.
+    "setuptools==84.2.1",
+    "wheel==0.48.0",
+    "requests==2.34.2",
+    "semver==3.2.2",
     "shellcheck-py==0.11.0.1",
     "ruff==0.16.10",
     "basedpyright==1.40.1",
@@ -49,6 +53,7 @@ lint = [
     "radon>=6.0",
     "vulture>=2.16",
 ]
+workflow-lint = ["actionlint-py==1.7.12.25"]
 # Known vulnerabilities across every locked group, in CI (.github/workflows/audit.yml).
 audit = [
     "pip-audit>=2.9",

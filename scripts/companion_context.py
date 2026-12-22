@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,18 +35,16 @@ def clean_commit(root: Path) -> str:
 
 
 def _wheels(root: Path, output: Path) -> None:
-    subprocess.run(  # noqa: S603 - fixed build command and owned output directory
-        ["pdm", "build", "--no-sdist", "--dest", str(output)],  # noqa: S607
-        cwd=root,
-        check=True,
-        timeout=120,
-    )
-    subprocess.run(  # noqa: S603 - fixed build command and owned output directory
-        ["pdm", "build", "-p", "acceptance", "--no-sdist", "--no-clean", "--dest", str(output)],  # noqa: S607
-        cwd=root,
-        check=True,
-        timeout=120,
-    )
+    # A nested PDM project may have its own saved Python without the locked backend.
+    env = os.environ | {"PDM_PYTHON": sys.executable}
+    for options in ([], ["-p", "acceptance", "--no-clean"]):
+        subprocess.run(  # noqa: S603 - fixed build command and owned output directory
+            ["pdm", "build", "--no-sdist", "--no-isolation", "--dest", str(output), *options],  # noqa: S607
+            cwd=root,
+            env=env,
+            check=True,
+            timeout=120,
+        )
     build_wheel(root, output)
     verify_staged(root, output)
 

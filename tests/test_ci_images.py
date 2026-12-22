@@ -17,6 +17,38 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ImageWorkflowTest(unittest.TestCase):
+    def test_only_quality_and_core_test_shards_select_the_workflow_linter(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        selected = {
+            name: step
+            for name, job in workflow["jobs"].items()
+            for step in job.get("steps", [])
+            if step.get("uses") == "$/.github/actions/setup"
+            and "workflow-lint" in step.get("with", {})
+        }
+        setup = {"uses": "$/.github/actions/setup", "with": {"workflow-lint": "true"}}
+        self.assertEqual(selected, {"quality": setup, "test": setup})
+
+    def test_server_wheel_uses_the_backend_installed_by_project_setup(self):
+        action = yaml.safe_load((ROOT / ".github/actions/image/action.yml").read_text())
+        self.assertEqual(
+            action["runs"]["steps"][:2],
+            [
+                {"uses": "$/.github/actions/setup"},
+                {
+                    "name": "Check dependency lock and build wheel",
+                    "shell": "bash",
+                    "run": (
+                        "pdm run python -m scripts.container_lock check\n"
+                        'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"\n'
+                        "pdm build --no-sdist --no-isolation\n"
+                        "pdm run python -m scripts.terminology_wheel --output dist\n"
+                        "pdm run python -m scripts.offline_wheelhouse --check-staged dist\n"
+                    ),
+                },
+            ],
+        )
+
     def test_server_scan_exports_a_clean_verdict_that_main_ci_records_for_release(self):
         action = yaml.safe_load((ROOT / ".github/actions/image/action.yml").read_text())
         self.assertEqual(

@@ -82,7 +82,10 @@ class TestReportWorkflowTest(unittest.TestCase):
                         "uses": "actions/checkout@PIN",
                         "with": {"fetch-depth": 0, "persist-credentials": False},
                     },
-                    {"uses": "$/.github/actions/setup"},
+                    {
+                        "uses": "$/.github/actions/setup",
+                        "with": {"workflow-lint": "true"},
+                    },
                     {
                         "name": "Test, including recorded retrieval evaluation",
                         "env": {

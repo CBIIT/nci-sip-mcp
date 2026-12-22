@@ -22,6 +22,8 @@ stop unrelated workloads, change shared VM settings or run a global prune during
 
 Commit source changes first: the worker archive, application wheels and public documentation
 must identify the same clean checkout. No Git metadata or host credentials enter the contexts.
+The companion builds both application wheels with the locked backend in the Python environment
+that runs `pdm run python -m scripts.companion_context`.
 
 Selecting neither profile starts nothing; selecting one never starts the other.
 

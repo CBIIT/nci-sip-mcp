@@ -1,5 +1,6 @@
 """Dependency selection and update automation cover every committed ecosystem."""
 
+import re
 import subprocess
 import tomllib
 import unittest
@@ -50,6 +51,39 @@ def registry_images(path):
 
 
 class DependencyLockPolicyTest(unittest.TestCase):
+    def test_workflow_lint_selects_only_the_hash_locked_wrapper(self):
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+        lock = tomllib.loads((ROOT / "pdm.lock").read_text())
+        groups = project["dependency-groups"]
+        wrappers = [package for package in lock["package"] if "workflow-lint" in package["groups"]]
+        self.assertEqual(
+            [(item["name"], item["groups"]) for item in wrappers],
+            [("actionlint-py", ["workflow-lint"])],
+        )
+        (wrapper,) = wrappers
+        self.assertRegex(wrapper["version"], r"^[0-9]+(?:\.[0-9]+){3}$")
+        self.assertEqual(groups["workflow-lint"], [f"actionlint-py=={wrapper['version']}"])
+        (archive,) = wrapper["files"]
+        self.assertEqual(archive["file"], f"actionlint_py-{wrapper['version']}.tar.gz")
+        self.assertRegex(archive["hash"], r"^sha256:[0-9a-f]{64}$")
+
+    def test_workflow_linter_backend_inputs_are_pinned_in_lint(self):
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+        lock = tomllib.loads((ROOT / "pdm.lock").read_text())
+        names = {"setuptools", "wheel", "requests", "semver"}
+        backend = {
+            item.split("==")[0]: item
+            for item in project["dependency-groups"]["lint"]
+            if item.split("==")[0] in names
+        }
+        self.assertEqual(set(backend), names)
+        locked = {
+            item["name"]: item["version"] for item in lock["package"] if "lint" in item["groups"]
+        }
+        for name, requirement in backend.items():
+            self.assertRegex(requirement, rf"^{re.escape(name)}==[0-9]+(?:\.[0-9]+)+$")
+            self.assertEqual(requirement, f"{name}=={locked[name]}")
+
     def test_native_lock_keeps_all_groups_without_a_script_alias(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
         scripts = project["tool"]["pdm"]["scripts"]
