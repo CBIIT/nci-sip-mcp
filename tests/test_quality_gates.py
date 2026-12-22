@@ -146,6 +146,52 @@ class AnalysisPolicyTest(unittest.TestCase):
                 self.assertEqual(result.returncode, int(bool(expected)), result.stderr)
                 self.assertEqual([row["code"] for row in json.loads(result.stdout)], expected)
 
+    def test_runtime_import_ban_applies_only_to_shipped_python(self):
+        path = self.ROOT / "ruff-runtime.toml"
+        self.assertTrue(path.is_file(), "Shipped Python needs a separate TID251 configuration")
+        self.assertEqual(
+            tomllib.loads(path.read_text(encoding="utf-8")),
+            {
+                "target-version": "py314",
+                "force-exclude": True,
+                "include": [
+                    "src/**/*.{py,pyi}",
+                    "scripts/**/*.{py,pyi}",
+                ],
+                "extend-exclude": [
+                    "scripts/acceptance_http.py",
+                    "scripts/assisted_evaluation.py",
+                    "scripts/benchmark.py",
+                    "scripts/benchmark_report.py",
+                    "scripts/evidence_acceptance.py",
+                    "scripts/inventory_records.py",
+                    "scripts/operator_inventory.py",
+                    "scripts/operator_worker.py",
+                    "scripts/portal_views.py",
+                    "scripts/upstream_requirements.py",
+                ],
+                "lint": {
+                    "select": ["TID251"],
+                    "flake8-tidy-imports": {
+                        "banned-api": {
+                            "acceptance": {"msg": "Runtime code must not import acceptance."},
+                            "nci_sip_acceptance": {
+                                "msg": "Runtime code must not import acceptance."
+                            },
+                            "test_support": {"msg": "Runtime code must not import test_support."},
+                        },
+                    },
+                },
+            },
+        )
+        scripts = self.tools["pdm"]["scripts"]
+        self.assertEqual(
+            scripts.get("runtime-imports"), "ruff check --no-cache --config ruff-runtime.toml ."
+        )
+        self.assertEqual(
+            scripts["lint"], {"composite": ["ruff check .", "runtime-imports", "basedpyright"]}
+        )
+
     @staticmethod
     def covers_import_rule(directive: re.Match[str]) -> bool:
         # A specific directive for an unrelated rule does not hide an import finding.
