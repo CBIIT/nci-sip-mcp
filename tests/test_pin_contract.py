@@ -45,7 +45,7 @@ class ActionPinContractTest(unittest.TestCase):
             ("actions/checkout@" + "a" * 41, " # v1.2.3"),
             ("actions/checkout@" + "a" * 40, ""),
             ("actions/checkout@" + "a" * 40, " # v1.2.3junk"),
-            ("github/codeql-action/analyze@" + "a" * 40, " # v1.2.3"),
+            ("github/codeql-action/autobuild@" + "a" * 40, " # v1.2.3"),
             ("ossf/other-action@" + "a" * 40, " # v1.2.3"),
         ):
             with self.subTest(action=action, comment=comment), self.assertRaises(AssertionError):

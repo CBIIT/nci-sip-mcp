@@ -76,6 +76,8 @@ class ScorecardWorkflowTest(unittest.TestCase):
         self.assertEqual(
             actual,
             {
+                # CodeQL Analyze uploads scan results to GitHub code scanning.
+                "codeql/analyze": {"security-events": "write"},
                 "scorecard/analysis": {"security-events": "write", "id-token": "write"},
                 "release/image": {"id-token": "write", "attestations": "write"},
                 "ci/pages-deploy": {"id-token": "write"},

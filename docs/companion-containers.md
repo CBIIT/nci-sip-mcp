@@ -47,6 +47,8 @@ its stylesheets, that each is served, and that the footer shows the contact link
 ships the `scripts` modules it runs (`python3.14 -m scripts.static_server` from `/app`).
 The documentation server emits a JSON `documentation_listening` record on stdout with its
 bound `host` and `port` before serving. With `--port 0`, the OS assigns the server's port.
+The listener requests `socket.SOMAXCONN` for bursts of connections waiting to be accepted.
+The operating system can cap that queue. Request timeouts are unchanged.
 A small ingress relay publishes port 8081 on host loopback and forwards bytes only to
 `administration:8081`; request headers cannot select its destination. It has no evidence
 volume or serving network. This extra process supports Docker engines that do not publish

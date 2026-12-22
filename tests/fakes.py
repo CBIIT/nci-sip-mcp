@@ -274,7 +274,13 @@ def external_action_pins(text):
         identity = match[1]
         if not (
             identity.startswith(("actions/", "pdm-project/"))
-            or identity in {"ossf/scorecard-action", "github/codeql-action/upload-sarif"}
+            or identity
+            in {
+                "ossf/scorecard-action",
+                "github/codeql-action/init",
+                "github/codeql-action/analyze",
+                "github/codeql-action/upload-sarif",
+            }
         ):
             raise AssertionError(f"Unapproved action identity: {identity}")
         pins.append((identity, match[2], version[1]))

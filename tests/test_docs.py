@@ -1232,8 +1232,8 @@ class DocumentationTest(unittest.TestCase):
             [
                 base + "/actions/workflows/ci.yml/badge.svg?branch=main",
                 base + "/actions/workflows/ci.yml?query=branch%3Amain",
-                base + "/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main",
-                base + "/actions/workflows/github-code-scanning/codeql?query=branch%3Amain",
+                base + "/actions/workflows/codeql.yml/badge.svg?branch=main",
+                base + "/actions/workflows/codeql.yml?query=branch%3Amain",
                 "https://api.scorecard.dev/projects/github.com/CBIIT/nci-sip-mcp/badge",
                 "https://scorecard.dev/viewer/?uri=github.com/CBIIT/nci-sip-mcp",
                 coverage + "server.json",
