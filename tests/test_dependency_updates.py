@@ -66,6 +66,50 @@ class DependencyLockPolicyTest(unittest.TestCase):
 
 
 class DependencyAuditWorkflowTest(unittest.TestCase):
+    def test_dependency_licence_checks_graph_additions_without_vulnerability_or_write_authority(
+        self,
+    ):
+        workflow = read_yaml(".github/workflows/audit.yml")
+        self.assertEqual(
+            workflow["jobs"].get("dependency-licence"),
+            {
+                "name": "dependency licence",
+                "if": "github.event_name == 'pull_request'",
+                "runs-on": "ubuntu-24.04",
+                "timeout-minutes": 10,
+                "permissions": {"contents": "read"},
+                "steps": [
+                    {
+                        "uses": "actions/dependency-review-action@PIN",
+                        "id": "licences",
+                        "with": {
+                            "vulnerability-check": False,
+                            "license-check": True,
+                            "fail-on-scopes": "runtime, development, unknown",
+                            "allow-licenses": (
+                                "MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-2-Clause-Views, "
+                                "BSD-3-Clause, 0BSD, ISC, PSF-2.0, Python-2.0, Python-2.0.1, "
+                                "MPL-2.0, Unlicense, Zlib, CC0-1.0, CNRI-Python"
+                            ),
+                            "allow-dependencies-licenses": "pkg:npm/elkjs",
+                        },
+                    },
+                    {
+                        "name": "Require a detected licence for graph additions",
+                        "if": (
+                            "${{ steps.licences.outputs.invalid-license-changes == '' || "
+                            "toJSON(fromJSON(steps.licences.outputs.invalid-license-changes)"
+                            ".unlicensed) != '[]' }}"
+                        ),
+                        "run": (
+                            "echo '::error::Dependency Review did not establish a licence for "
+                            "every graph-reported addition.'\nexit 1\n"
+                        ),
+                    },
+                ],
+            },
+        )
+
     def test_npm_audit_is_a_separate_visible_failure_without_required_authority(self) -> None:
         workflow = read_yaml(".github/workflows/audit.yml")
         self.assertEqual(
