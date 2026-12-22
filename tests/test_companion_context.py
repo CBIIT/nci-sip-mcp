@@ -31,7 +31,9 @@ class CompanionContextTest(unittest.TestCase):
             self.wheel_project(root / "acceptance", "nci-sip-acceptance", empty / "bin/python")
             output = scratch / "wheels"
             # Keep this probe offline while exercising the real PDM interpreter selection.
-            env = child_environment(scratch / "home", os.environ) | {"PDM_BUILD_ISOLATION": "0"}
+            index = scratch / "index"
+            index.mkdir()
+            env = child_environment(scratch / "home", os.environ) | {"PDM_PYPI_URL": index.as_uri()}
             with (
                 patch.dict(os.environ, env, clear=True),
                 patch("scripts.companion_context.build_wheel"),
