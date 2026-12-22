@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import update_wrapper
 from importlib.metadata import version
 from inspect import Parameter, Signature
@@ -34,8 +35,17 @@ if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
     from mcp.server.auth.settings import AuthSettings
 
+
+@dataclass(frozen=True, slots=True)
+class _ResourceCorrelation:
+    supplied: str | None
+    protected_http: bool
+
+
 _admission = Admission()
-_resource_correlation: ContextVar[str | None] = ContextVar("resource_refusal_id", default=None)
+_resource_correlation: ContextVar[_ResourceCorrelation | None] = ContextVar(
+    "resource_correlation", default=None
+)
 
 INSTRUCTIONS = (
     "NCI Thesaurus (NCIt) lookup and relationship traversal against live NCI EVS, "
@@ -172,7 +182,9 @@ def create_mcp(
         return _tool_result(result, text)
 
     def resource_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
-        result = invoke(context, spec.operation, **arguments)
+        request = _resource_correlation.get()
+        correlation = request.supplied if request and request.protected_http else None
+        result = invoke(context, spec.operation, _correlation_id=correlation, **arguments)
         if is_error_record(result):
             raise ResourceError(compact(result))
         return result
@@ -399,7 +411,8 @@ def _admission_refusal(
     from mcp.server.mcpserver.exceptions import ResourceError
 
     tool = spec.name is not None
-    correlation = None if tool else _resource_correlation.get()
+    request = _resource_correlation.get()
+    correlation = request.supplied if request and not tool else None
     with audited(spec.operation, {}, {}, hidden, correlation) as record:
         result = serialise(refused)
         record.result = result
@@ -411,10 +424,14 @@ def _admission_refusal(
     return _tool_result(result, compact(result))
 
 
-async def _audit_resource_read(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
-    # Do not set the audit correlation here. Only an admission refusal uses this ID;
-    # invoke and SDK diagnostics for ordinary reads keep their original scopes.
-    token = _resource_correlation.set(_request_correlation(ctx.meta))
+async def _audit_resource_read(
+    ctx: Any, call_next: Callable[[Any], Awaitable[Any]], *, protected: bool
+) -> Any:
+    # Carry metadata through authorization and URI resolution without binding the audit ID.
+    # Only the refusal or registry audit may bind it, not the SDK diagnostic after either.
+    token = _resource_correlation.set(
+        _ResourceCorrelation(_request_correlation(ctx.meta), protected and ctx.request is not None)
+    )
     try:
         return await call_next(ctx)
     finally:
@@ -431,7 +448,7 @@ def _audit_requests(
 
     async def record_call(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
         if ctx.method == "resources/read":
-            return await _audit_resource_read(ctx, call_next)
+            return await _audit_resource_read(ctx, call_next, protected=protected)
         if ctx.method != "tools/call":
             return await call_next(ctx)
         params = ctx.params or {}

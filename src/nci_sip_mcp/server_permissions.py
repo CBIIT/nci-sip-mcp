@@ -44,7 +44,7 @@ def authorization(
             emit(logger, logging.WARNING, "policy_unavailable", errorType=type(exc).__name__)
             authority = None
         correlation = current_correlation_id() or (ctx.meta or {}).get("correlationId")
-        # A supplied resource ID belongs to a refusal, not to an ordinary read.
+        # Resource producers bind their IDs inside the registry audit, not the SDK scope.
         with authority_scope(authority), _authorized_correlation(ctx.method, correlation):
             try:
                 current = require_current()

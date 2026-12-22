@@ -19,6 +19,13 @@ from fakes import (
     primary_element,
     records,
 )
+from nci_sip_acceptance.fixture_server import (
+    Fixture,
+    FixtureServer,
+    FixtureSet,
+    Response,
+    request_key,
+)
 from nci_sip_mcp import cadsr_content, cadsr_matching, seam, workflows
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.context import Context
@@ -39,7 +46,7 @@ from nci_sip_mcp.server import create_mcp
 from test_evs_client import FakeResponse
 from test_index import normalized
 from test_release_selection import initialize_http
-from test_server import ServerFixture, pinned
+from test_server import ServerFixture, pinned, sdk_diagnostics
 from test_transport import concept_response, http_app
 from test_transport import result as http_result
 from test_workflows import WorkflowFixture
@@ -910,6 +917,96 @@ class CompoundPermissionTest(WorkflowFixture):
 
 
 class ProtectedHTTPTest(ServerFixture):
+    @patch("nci_sip_mcp.server.configure_logging")
+    def test_authorized_http_resource_correlation_reaches_upstream_wire_and_audit(self, _):
+        supplied = "authorized-resource-42"
+        reply = Response(body=concept("C3262", "Neoplasm", active=True))
+        with captured() as stream:
+            envelope, upstream_id = self._read_authorized_concept(reply, supplied)
+
+        self.assertIn("result", envelope)
+        content = json.loads(envelope["result"]["contents"][0]["text"])
+        (completion,) = records(stream)
+        self.assertEqual(content["code"], "C3262")
+        self.assertEqual(
+            (completion["tool"], completion["responseCode"], completion["outboundRequests"]),
+            ("concept_resource", "ok", 1),
+        )
+        self.assertEqual(
+            (upstream_id, content["provenance"]["correlationId"], completion["correlationId"]),
+            (supplied, supplied, supplied),
+        )
+
+    @patch("nci_sip_mcp.server.configure_logging")
+    def test_authorized_http_resource_not_found_keeps_correlation_out_of_sdk_diagnostic(self, _):
+        marker = "resource-license-correlation-canary"
+        settings = replace(self.settings, evs_license_key=marker, http_sessions="stateless")
+        with captured() as stream, sdk_diagnostics() as diagnostics:
+            envelope, upstream_id = self._read_authorized_concept(
+                Response(status=404), marker, settings=settings
+            )
+
+        self.assertIn("error", envelope)
+        error = json.loads(envelope["error"]["message"])["error"]
+        self.assertEqual(
+            (error["code"], error["correlationId"], upstream_id), ("not_found", marker, marker)
+        )
+        (completion,) = records(stream)
+        self.assertEqual(
+            (
+                completion["responseCode"],
+                completion["correlationId"],
+                completion["outboundRequests"],
+            ),
+            ("not_found", "[redacted]", 1),
+        )
+        self.assertEqual(len(records(diagnostics, "diagnostic")), 1)
+        self.assertNotIn(marker, diagnostics.getvalue())
+        self.assertNotIn(marker, stream.getvalue())
+
+    def _read_authorized_concept(self, reply, supplied, *, settings=None):
+        request = request_key(
+            "evs",
+            "GET",
+            "/api/v1/concept/ncit_26.06e/C3262",
+            {"include": ["minimal,synonyms,definitions,properties"]},
+        )
+        answer = Fixture("pinned-concept", (reply,))
+
+        async def resolve():
+            return authority("get_concept")
+
+        async def read(context):
+            async with http_app(context.settings, context, authority_resolver=resolve) as client:
+                headers = await initialize_http(client)
+                self.assertEqual(
+                    "Mcp-Session-Id" in headers, context.settings.http_sessions == "stateful"
+                )
+                response = await client.post(
+                    "/mcp",
+                    headers=headers,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "resources/read",
+                        "params": {
+                            "uri": "ncit://concept/26.06e/C3262",
+                            "_meta": {"correlationId": supplied},
+                        },
+                    },
+                )
+                response.raise_for_status()
+                return response.json()
+
+        with FixtureServer(FixtureSet({request: answer}, {})) as upstream:
+            settings = replace(settings or self.settings, evs_base_url=upstream.base_url("evs"))
+            envelope = asyncio.run(read(Context(settings)))
+            (arrival,) = upstream.log()
+
+        self.assertEqual(arrival["fixture"], "pinned-concept")
+        headers = {key.lower(): value for key, value in arrival["headers"].items()}
+        return envelope, headers["x-correlation-id"]
+
     def test_modern_tool_results_keep_sdk_metadata_without_extra_result_keys(self):
         async def resolve():
             return authority("get_concept")
