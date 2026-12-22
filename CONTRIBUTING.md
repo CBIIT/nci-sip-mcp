@@ -637,6 +637,15 @@ Only `acceptance/src/nci_sip_acceptance/craft.py` (1,763) and `src/nci_sip_mcp/c
 (1,323) have separate module caps; their function and complexity limits still apply. The
 checker fails on incomplete scans and feeds the existing pre-commit `quality` → `required` route.
 
+### Runtime import boundary
+
+`pdm run runtime-imports` uses TID251 to reject static imports of `acceptance`,
+`nci_sip_acceptance` and `test_support` from the wheel's `src/` tree and the companion images'
+`scripts/` tree. It excludes the acceptance suite, tests, and named scripts that already consume
+the harness. The repository-wide Ruff pass still applies its own import bans to those files.
+Run both passes with `pdm run lint`; the commit hooks run both in CI. TID251 does not cover
+dynamic imports such as `importlib.import_module()`.
+
 ### Dependency licences
 
 The PR-only `dependency licence` job in [Audit](.github/workflows/audit.yml) checks additions

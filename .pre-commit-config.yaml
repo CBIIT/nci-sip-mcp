@@ -114,6 +114,14 @@ repos:
         types_or: [python, pyi]
         stages: [pre-commit]
 
+      - id: runtime-imports
+        name: Ruff runtime import boundary
+        entry: pdm run runtime-imports
+        language: system
+        files: ^(ruff-runtime\.toml|pyproject\.toml|(?:src|scripts)/.*\.pyi?)$
+        pass_filenames: false
+        stages: [pre-commit]
+
       # Every checked directory, not the staged files: a change to a model can
       # break a file that was not touched.
       - id: basedpyright

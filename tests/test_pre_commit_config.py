@@ -150,6 +150,14 @@ class CommitHookTest(unittest.TestCase):
                 },
                 common
                 | {
+                    "id": "runtime-imports",
+                    "name": "Ruff runtime import boundary",
+                    "entry": "pdm run runtime-imports",
+                    "files": r"^(ruff-runtime\.toml|pyproject\.toml|(?:src|scripts)/.*\.pyi?)$",
+                    "pass_filenames": False,
+                },
+                common
+                | {
                     "id": "basedpyright",
                     "name": "basedpyright",
                     "entry": "pdm run basedpyright",

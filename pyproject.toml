@@ -130,7 +130,8 @@ parse_squash_commits = true
 test = "pytest -n auto --dist worksteal --cov --cov-report=term-missing"
 pytest = "pytest"
 # The fast check before a commit; the commit itself runs every hook.
-lint = { composite = ["ruff check .", "basedpyright"] }
+runtime-imports = "ruff check --no-cache --config ruff-runtime.toml ."
+lint = { composite = ["ruff check .", "runtime-imports", "basedpyright"] }
 fmt = "ruff format ."
 # The acceptance suite against the server (fixture mode unless NCI_SIP_ACCEPTANCE_MODE says
 # otherwise), and the harness's own tests with its coverage minimum.
