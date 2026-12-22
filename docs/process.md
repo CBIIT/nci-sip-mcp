@@ -65,15 +65,18 @@ The Coordinator assigns slots, schedules gates and merges, and routes reviews to
    is required. Refactors: state "no behaviour change" in the plan and commit body; test before
    and after.
 3. **Verify.** Run focused tests and hooks locally; run targeted macOS proof for platform-sensitive
-   changes. Before every draft, delta or ready HANDOFF, run `pdm run lint` and the full docs test
-   module (`pdm run pytest tests/test_docs.py`); report both results in that HANDOFF.
+   changes. Before every draft, delta or ready HANDOFF, run `pdm run test` under the lock on the
+   exact head. If the PR diff changes `acceptance/` or `test_support/`, also run
+   `pdm run acceptance-selftest` under the lock. Use `--junitxml` for each suite. In the HANDOFF,
+   cite the full tested SHA and each required suite's JUnit file.
+
+   Before the same HANDOFF, run `pdm run lint` and the full docs test module
+   (`pdm run pytest tests/test_docs.py`); report both results.
    Fix failing hooks; never skip them with `--no-verify` or `SKIP=`. Before HANDOFF,
    run 50 independent pytest rounds under `-n 4` for each new or changed test that starts a
    process or thread or relies on real timing or ports. Count rounds from per-invocation JUnit.
    Required PR CI is the Verify of record, including coverage and the prepared fixture ratchet.
-   Server-result changes require the whole acceptance harness and fixture ratchet in CI. Beyond
-   the [periodic full review](#periodic-full-review), run a full local suite only for a distinct
-   verification context or specific regression, not every PR.
+   Server-result changes require the whole acceptance harness and fixture ratchet in CI.
 4. **Review locally.** On that same head, review code, silent failures, tests, types, and comments/docs
    once. In the type review, check the diff against the Typing conventions in CONTRIBUTING.md.
    Check reds against the [outside-in rules](../AGENTS.md#outside-in-test-design-and-review).
@@ -100,8 +103,8 @@ The Coordinator assigns slots, schedules gates and merges, and routes reviews to
 
    **Refresh.** Run commit hooks and require fresh passing PR CI on the merge result. Compare
    the before/after PR diffs and record the result. If the diff changes materially, obtain an
-   Advisor delta review. A refresh does not require full local Verify or another review of an
-   unchanged diff.
+   Advisor delta review. A refresh by itself does not require full local Verify or another review
+   of an unchanged diff. A HANDOFF on the refreshed head still requires the checks in step 3.
 6. **Review the ready PR.** [Copilot is advisory](https://github.com/CBIIT/nci-sip-mcp/issues/956#issuecomment-7779985472);
    it does not replace local review, CI or clearance.
    When marked ready and after every subsequent push, read all GraphQL `reviewThreads` and
