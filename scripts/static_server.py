@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
 import sys
 from contextlib import suppress
 from functools import partial
@@ -73,6 +74,9 @@ class _StaticHandler(SimpleHTTPRequestHandler):
 
 
 class _StaticServer(ThreadingHTTPServer):
+    # Give a browser's burst of parallel connections room to queue before accept.
+    request_queue_size = socket.SOMAXCONN  # noqa: V107 - read by TCPServer.server_activate
+
     def handle_error(self, request: Any, client_address: Any) -> None:
         del request, client_address  # Diagnostics omit request and client data.
         print(
