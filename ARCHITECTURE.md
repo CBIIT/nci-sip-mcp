@@ -507,8 +507,10 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    the exact NCIt index and requires the optional NumPy `index` extra. EVS-only selectors
    are refused before release/index work, with both word-search and client membership routes.
 2. Both callers use `IndexPort.search_page`. `LocalIndexAdapter` validates the search and
-   converts records; the package verifies embedding compatibility and the requested release
-   inside the read transaction. Package events reach audit through an injected callback.
+   converts records. The package checks the requested source before cursor and release checks.
+   The same read transaction verifies embedding compatibility and checks stored source and release
+   before the first score of an immutable build. Readers of that store in the process reuse that
+   verdict for the build ID. Package events reach audit through an injected callback.
 3. BM25 scores come from SQLite FTS5 without a candidate cap. Each concept's field vectors
    occupy one float32 BLOB; a single scan scores every field in bounded matrix chunks.
    Compact per-query numeric arrays retain cosines, concept indices and field kinds.

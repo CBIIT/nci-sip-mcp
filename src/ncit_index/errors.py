@@ -8,6 +8,10 @@ class IndexCompatibilityError(RuntimeError):
     """A schema, release or embedding space is incompatible."""
 
 
+class IndexIdentityError(IndexCompatibilityError):
+    """A serving snapshot or its records have an incompatible identity."""
+
+
 class IndexModelRevisionError(IndexCompatibilityError):
     """The serving model is not the revision the build was embedded with."""
 

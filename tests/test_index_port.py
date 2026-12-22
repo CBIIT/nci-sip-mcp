@@ -11,7 +11,7 @@ from nci_sip_mcp.indexing import stored_concept
 from nci_sip_mcp.models import IndexManifest, SearchHit
 from nci_sip_mcp.registry import invoke
 from ncit_index.errors import IndexCompatibilityError
-from test_server import NEOPLASM, ServerFixture
+from test_server import MORPHOLOGY, NEOPLASM, ServerFixture
 
 NCIT_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
 
@@ -209,6 +209,32 @@ class ReadPortTest(ServerFixture):
             (item["code"], item["provenance"]["release"]["identifier"]), ("C3262", "26.06e")
         )
 
+    def test_mcp_search_refuses_a_mixed_snapshot_even_when_the_first_hit_is_ncit(self):
+        build = self.local_index.upsert_concepts(
+            [stored_concept(raw, None) for raw in (NEOPLASM, MORPHOLOGY)],
+            None,
+            self.context.embedding_provider,
+        )
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', 'other') "
+                "WHERE build_id=? AND code=?",
+                (build.build_id, MORPHOLOGY["code"]),
+            )
+
+        failed, result = self.call(
+            "search_concepts",
+            terminology="ncit",
+            release="26.06e",
+            mode="semantic",
+            query="Neoplasm",
+            limit=1,
+        )
+
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
+
 
 class ForeignSourceReadTest(ServerFixture):
     def setUp(self):
@@ -238,6 +264,21 @@ class ForeignSourceReadTest(ServerFixture):
                 result = invoke(self.context, operation, **arguments)
                 self.assertIn("error", result)
                 self.assertEqual(result["error"]["code"], "internal_error")
+
+    def test_foreign_version_is_not_advertised_as_an_ncit_release_mismatch(self):
+        self.local_index.upsert_concepts(
+            [stored_concept(NEOPLASM | {"terminology": "other", "version": "26.07b"}, None)],
+            None,
+            self.context.embedding_provider,
+        )
+
+        failed, result = self.call(
+            "search_concepts", terminology="ncit", release="26.06e", mode="semantic", query="tumor"
+        )
+
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertNotIn("details", result["error"])
 
     def test_readiness_verification_refuses_a_foreign_source(self):
         with self.assertRaises(IndexCompatibilityError):

@@ -19,11 +19,10 @@ from ncit_index.ingest import (
     reconcile_pages,
 )
 from ncit_index.records import Concept, IndexManifest
-from ncit_index.storage import ncit_fields
 
 from .audit import emit
 from .context import Context
-from .evs import EVSClient, EVSResponseError, concept_evidence, normalize_concept
+from .evs import EVSClient, EVSResponseError, normalize_concept, object_list
 from .index_adapter import index_event
 from .release import ReleaseContext
 from .validation import NCIT_CODE_RE
@@ -91,25 +90,21 @@ def _source_page(
     )
 
 
-def _ncit_key_and_name(raw: dict[str, object]) -> tuple[str, str]:
+def _ncit_key(raw: dict[str, object]) -> str:
     code = raw.get("code")
     name = raw.get("name")
     if not isinstance(code, str) or not NCIT_CODE_RE.fullmatch(code):
         raise EVSResponseError("EVS index page contains a missing or invalid NCIt code")
     if not isinstance(name, str) or not name.strip():
         raise EVSResponseError("EVS index page contains a missing preferred name")
-    return code, name
+    return code
 
 
 def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
-    code, name = _ncit_key_and_name(raw)
+    code = _ncit_key(raw)
     if raw.get("version") != release.version or raw.get("terminology") != release.source:
         raise IndexCompatibilityError("Concept payload release did not match the selected release")
-    status = raw.get("conceptStatus")
-    return SourceRecord(
-        code,
-        tuple(ncit_fields(name, concept_evidence(raw))),
-        preferred_field="name",
-        status=status if isinstance(status, str) else None,
-        payload=raw,
-    )
+    # Refuse malformed evidence before storage opens; derive the index fields only when writing.
+    for key in ("properties", "definitions", "synonyms"):
+        object_list(raw, key)
+    return SourceRecord(code, (), payload=raw)

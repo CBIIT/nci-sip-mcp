@@ -4,7 +4,7 @@ import logging
 from typing import Any
 
 from ncit_index.embeddings import EmbeddingProvider
-from ncit_index.errors import IndexCompatibilityError, IndexReleaseError
+from ncit_index.errors import IndexIdentityError, IndexReleaseError
 from ncit_index.index import LocalIndex
 from ncit_index.records import Concept as StoredConcept
 from ncit_index.records import IndexManifest as StoredManifest
@@ -44,13 +44,9 @@ def manifest_record(manifest: StoredManifest) -> IndexManifest:
     )
 
 
-class NcitIndexIdentityError(IndexCompatibilityError):
-    """The snapshot or its payload cannot be served as the selected NCIt release."""
-
-
 def _ncit_manifest(manifest: StoredManifest) -> IndexManifest:
     if manifest.terminology != "ncit":
-        raise NcitIndexIdentityError("The active index does not contain NCIt")
+        raise IndexIdentityError("The active index does not contain NCIt")
     return manifest_record(manifest)
 
 
@@ -59,7 +55,7 @@ def _ncit_concept(concept: StoredConcept, manifest: IndexManifest | None) -> Nci
         manifest.terminology,
         manifest.release_version,
     ):
-        raise NcitIndexIdentityError("The stored concept does not match the NCIt index identity")
+        raise IndexIdentityError("The stored concept does not match the NCIt index identity")
     if any(
         key in concept.raw and concept.raw[key] != value
         for key, value in (
@@ -67,9 +63,7 @@ def _ncit_concept(concept: StoredConcept, manifest: IndexManifest | None) -> Nci
             ("version", manifest.release_version),
         )
     ):
-        raise NcitIndexIdentityError(
-            "The stored EVS payload does not match the NCIt index identity"
-        )
+        raise IndexIdentityError("The stored EVS payload does not match the NCIt index identity")
     return NcitConcept(**concept.to_stored())
 
 
@@ -151,6 +145,7 @@ class LocalIndexAdapter:
                 embedding_provider,
                 limit,
                 mode,
+                requested_source="ncit",
                 requested_release=requested_release,
                 offset=offset,
                 build_id=build_id,

@@ -2,15 +2,18 @@
 
 import json
 import unittest
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from ncit_index.embeddings import HashingEmbeddingProvider
-from ncit_index.errors import IndexStateError
+from ncit_index.errors import IndexBuildError, IndexStateError
 from ncit_index.index import LocalIndex
 from ncit_index.ingest import IngestError, SourcePage, SourceRecord, SourceRelease, reconcile_pages
 from ncit_index.records import Concept
+from ncit_index.storage import build_lease
 
 
 class SourcePagesTest(unittest.TestCase):
@@ -87,6 +90,78 @@ class IndexSourceTest(unittest.TestCase):
                     operation([foreign], None, self.provider)
                 self.assertEqual(self.index.get_active_manifest(), active)
                 self.assertEqual(self.index.list_builds(), [active])
+
+    def test_mixed_or_blank_input_sources_are_build_errors_on_an_empty_store(self):
+        for operation in ("build", "upsert_concepts"):
+            for records in (
+                [self.concept, replace(self.concept, terminology="other", code="C2")],
+                [replace(self.concept, terminology="")],
+            ):
+                with (
+                    self.subTest(operation=operation, records=records),
+                    TemporaryDirectory() as path,
+                ):
+                    index = LocalIndex(Path(path))
+                    with self.assertRaisesRegex(IndexBuildError, "source") as rejected:
+                        getattr(index, operation)(records, None, self.provider)
+                    self.assertIs(type(rejected.exception), IndexBuildError)
+                    self.assertIsNone(index.get_active_manifest())
+                    self.assertEqual(index.list_builds(), [])
+
+    def test_a_live_foreign_builder_blocks_writes_but_its_abandoned_build_does_not(self):
+        for operation in ("build", "upsert_concepts"):
+            with self.subTest(operation=operation), TemporaryDirectory() as path:
+                index = LocalIndex(Path(path))
+                foreign = replace(self.concept, terminology="other")
+                with (
+                    patch.object(self.provider, "embed", side_effect=KeyboardInterrupt),
+                    self.assertRaises(KeyboardInterrupt),
+                ):
+                    index.build([foreign], None, self.provider)
+                with index._connect() as conn:
+                    build = conn.execute("SELECT build_id FROM manifests WHERE state='building'")
+                    (abandoned,) = build.fetchone()
+                write = getattr(index, operation)
+                with (
+                    build_lease(index.data_dir, abandoned),
+                    self.assertRaisesRegex(IndexStateError, "source"),
+                ):
+                    write([self.concept], None, self.provider)
+
+                result = write([self.concept], None, self.provider)
+
+                self.assertEqual(result.terminology, "ncit")
+                with index._connect() as conn:
+                    self.assertEqual(
+                        [row[0] for row in conn.execute("SELECT build_id FROM manifests")],
+                        [result.build_id],
+                    )
+
+    def test_search_checks_each_active_build_once_across_handles(self):
+        first = self.index.upsert_concepts([self.concept], None, self.provider)
+        next_build = self.index.build([replace(self.concept, code="C2")], None, self.provider)
+        reader = LocalIndex(self.index.data_dir)
+        connect = LocalIndex._connect
+        statements = []
+
+        @contextmanager
+        def traced(index):
+            with connect(index) as conn:
+                conn.set_trace_callback(statements.append)
+                yield conn
+
+        for target, code, cold in ((first, "C1", 1), (next_build, "C2", 1), (first, "C1", 0)):
+            self.index.activate(target.build_id)
+            statements.clear()
+            with self.subTest(build=target.build_id), patch.object(LocalIndex, "_connect", traced):
+                for handle in (reader, self.index, reader):
+                    hits, total, manifest = handle.search_page("One", self.provider, mode="bm25")
+                    self.assertEqual(([hit.concept.code for hit in hits], total), ([code], 1))
+                    self.assertEqual(manifest.build_id, target.build_id)
+                self.assertEqual(
+                    len([sql for sql in statements if "MAX(" in sql and "$.terminology" in sql]),
+                    cold,
+                )
 
     def assert_foreign_target_refused(self, target, active):
         # A legacy manifest can be present without having passed the current source guard.
