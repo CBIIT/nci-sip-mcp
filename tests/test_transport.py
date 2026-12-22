@@ -20,7 +20,7 @@ from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.transport import create_http_app
 from ncit_index.embeddings import HashingEmbeddingProvider
 from test_release_selection import initialize_http, version
-from test_server import ServerFixture
+from test_server import HeldConcepts, ServerFixture, isolated_admission
 
 
 @asynccontextmanager
@@ -57,38 +57,74 @@ def result(response):
 
 
 class HTTPTest(ServerFixture):
-    def test_start_limit_is_shared_between_http_sessions_and_resource_reads_do_not_spend_starts(
+    def test_start_limit_is_shared_between_http_apps_and_resource_reads_do_not_spend_starts(
         self,
     ):
         async def scenario():
-            async with http_app(self.settings, self.context) as client:
-                first = await initialize_http(client)
-                second = await initialize_http(client)
-                self.assertNotEqual(first["Mcp-Session-Id"], second["Mcp-Session-Id"])
-                with patch.object(time, "monotonic_ns", return_value=0):
-                    for _ in range(290):
-                        allowed = result(await concept_response(client, first, release="26.06e"))
+            async with (
+                http_app(self.settings, self.context) as first,
+                http_app(self.settings, self.context) as second,
+            ):
+                first_headers = await initialize_http(first)
+                second_headers = await initialize_http(second)
+                for client, headers in ((first, first_headers), (second, second_headers)):
+                    for _ in range(145):
+                        allowed = result(await concept_response(client, headers, release="26.06e"))
                         self.assertFalse(allowed.get("isError", False))
-                    refused = result(await concept_response(client, second, release="26.06e"))
-                    response = await client.post(
-                        "/mcp",
-                        headers=second,
-                        json={
-                            "jsonrpc": "2.0",
-                            "id": 4,
-                            "method": "resources/read",
-                            "params": {"uri": "ncit://concept/26.06e/C3262"},
-                        },
-                    )
-                    return refused, result(response)
+                refused = result(await concept_response(second, second_headers, release="26.06e"))
+                response = await second.post(
+                    "/mcp",
+                    headers=second_headers,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "resources/read",
+                        "params": {"uri": "ncit://concept/26.06e/C3262"},
+                    },
+                )
+                return refused, result(response)
 
-        refused, resource = asyncio.run(scenario())
+        with isolated_admission(), patch.object(time, "monotonic_ns", return_value=0):
+            refused, resource = asyncio.run(scenario())
         self.assertTrue(refused["isError"])
         self.assertEqual(
             refused["structuredContent"]["error"]["details"]["bound"], "tool_starts_per_window"
         )
         self.assertEqual(json.loads(resource["contents"][0]["text"])["code"], "C3262")
         self.assertEqual(len(self.evs.calls), 291)
+
+    def test_concurrent_limit_is_shared_between_http_apps_and_readiness_stays_available(self):
+        settings = replace(self.settings, http_require_index=False)
+
+        async def scenario():
+            async with (
+                http_app(settings, self.context) as first,
+                http_app(settings, self.context) as second,
+                HeldConcepts(self.evs) as held,
+            ):
+                first_headers = await initialize_http(first)
+                second_headers = await initialize_http(second)
+                for client, headers in ((first, first_headers), (second, second_headers)):
+                    for _ in range(6):
+                        held.start(concept_response(client, headers, release="26.06e"))
+                for _ in range(12):
+                    await held.entered()
+                ready = await asyncio.wait_for(second.get("/ready"), 6)
+                self.assertEqual((ready.status_code, ready.json()), (200, {"status": "ready"}))
+                refused = result(await concept_response(second, second_headers, release="26.06e"))
+                self.assertTrue(refused.get("isError"), refused)
+                self.assertEqual(
+                    refused["structuredContent"]["error"]["details"],
+                    {
+                        "bound": "concurrent_mcp_calls",
+                        "limit": 12,
+                        "reached": 12,
+                    },
+                )
+                self.assertEqual(self.evs.calls, [])
+
+        with isolated_admission(), patch.object(time, "monotonic_ns", return_value=0):
+            asyncio.run(scenario())
 
     def test_health_answers_before_busy_worker_tokens_are_released(self):
         async def scenario():

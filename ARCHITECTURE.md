@@ -244,14 +244,17 @@ public accessor when upgrading. `server._serve_schemas` uses private `mcp._tool_
 `Tool.fn_metadata.output_schema`; a rename raises `AttributeError` at startup, and
 `tests/test_server.py` compares the published schemas.
 
-Registered MCP callbacks admit validated tool arguments or resolved resource URIs before
-`anyio.to_thread.run_sync` dispatches the producer. The shared per-process limiter checks tool
-starts and in-flight work together. A claimed slot ends in the worker's `finally`; an unclaimed
+Registered MCP callbacks check tool input size and argument-selected permissions before admission;
+resource reads reach admission after target authorization and URI resolution. All adapter instances
+in one process share the limiter, which checks tool starts and in-flight work together before
+`anyio.to_thread.run_sync` dispatches the producer. A claimed slot ends in the worker's `finally`; an unclaimed
 slot ends in the dispatcher. Client cancellation cannot return a claimed slot. `anyio` copies
 correlation, audit, permission, session release and cache context to the worker; `registry.invoke`
 opens deadlines and per-call release selection there. Worker assignments do not flow back.
-Mutable cache, audit and session-release carriers carry results back instead. Index operators and
-HTTP readiness do not pass through MCP admission.
+Mutable cache, audit and session-release carriers carry results back instead. The 40 default AnyIO
+worker tokens are not 40 admitted producers: MCP admits at most 12 producers. Index operators and
+HTTP readiness do not pass through MCP admission. Only a resource admission refusal uses the
+supplied correlation ID in its error and completion; ordinary reads keep their own correlation.
 
 ### One error path
 
@@ -715,8 +718,9 @@ precedence if a caller puts a credential in its correlation identifier. Diagnost
 messages and raw upstream bodies are excluded; external diagnostic messages are hashed.
 All records use strict JSON on stderr; nonfinite input numbers are represented as strings
 (`inf`, `-inf`, `nan`) in audit metadata. The diagnostic log-level setting does not suppress completion
-records. The platform still owns authoritative audit, quotas and authorisation; this module
-adds no persistent audit store, rate limiter or invented upstream audit headers.
+records. The platform still owns authoritative audit and authorisation, and the gateway enforces
+quotas per verified client. MCP admission protects the process; it does not enforce those quotas.
+The audit module adds no persistent store or invented upstream audit headers.
 
 ## Persistence schema
 

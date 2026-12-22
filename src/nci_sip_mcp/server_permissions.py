@@ -3,6 +3,7 @@
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from typing import Any
 
 # Server construction loads this SDK adapter; the CLI import does not.
@@ -42,10 +43,9 @@ def authorization(
             # Denying is right; the type alone tells an operator the backend is down.
             emit(logger, logging.WARNING, "policy_unavailable", errorType=type(exc).__name__)
             authority = None
-        with (
-            authority_scope(authority),
-            correlated(current_correlation_id() or (ctx.meta or {}).get("correlationId")),
-        ):
+        correlation = current_correlation_id() or (ctx.meta or {}).get("correlationId")
+        # A supplied resource ID belongs to a refusal, not to an ordinary read.
+        with authority_scope(authority), _authorized_correlation(ctx.method, correlation):
             try:
                 current = require_current()
                 _session_owner(session_state(ctx), current)
@@ -53,9 +53,14 @@ def authorization(
                 result = await call_next(ctx)
                 return _filter_result(ctx.method, result, specs)
             except PlatformError as exc:
-                return _refusal(ctx.method, exc)
+                with correlated(current_correlation_id() or correlation):
+                    return _refusal(ctx.method, exc)
 
     return authorize
+
+
+def _authorized_correlation(method: str, correlation: object):
+    return nullcontext() if method == "resources/read" else correlated(correlation)
 
 
 def _session_owner(state: dict[str, Any] | None, authority: Authority) -> None:

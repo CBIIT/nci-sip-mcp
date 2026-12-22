@@ -13,9 +13,9 @@ from .errors import PlatformError
 if TYPE_CHECKING:
     from .validation import AdmissionBound
 
-# 207/second refused the supported four-client fixture replay; 290 covered it with
-# headroom (#1383 comment 7929913567). Remeasure fast serial and shared-client bursts
-# before changing this policy; it is not a platform quota.
+# 207/second would have refused supported starts in the fixed-arrival replay
+# (#1383 comment 7929870678). The owner chose 290 with headroom (comment 7929913567).
+# Remeasure fast serial and shared-client bursts before changing this local limit.
 MAX_TOOL_STARTS = 290
 START_WINDOW_MS = 1000
 # The same decision reserves 12 slots across tools and resources for local overload

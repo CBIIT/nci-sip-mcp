@@ -86,7 +86,9 @@ A5:
     A5.9: >-
       Before dispatch, the MCP server admits at most 290 tool starts in a sliding second per
       process and at most 12 concurrent tools and resource reads combined. It checks both limits
-      together after authorization and validation and does not queue refusals. An admission
+      together across all adapters in the process, after target authorization, tool input-size
+      validation and argument-selected authorization, or resource URI resolution. It does not
+      queue refusals. An admission
       refusal is a correlated bound_exceeded naming tool_starts_per_window or concurrent_mcp_calls;
       no upstream request starts. A failed concurrency admission does not spend a tool start.
       A resource read does not spend a tool start. An admitted operation holds its slot through
@@ -94,7 +96,8 @@ A5:
   why:
     A5.9: >-
       The [owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929913567)
-      selects 290 after 207 would refuse supported four-client fixture work. Twelve combined slots
+      selects 290 after the [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678)
+      showed that 207 would have refused supported starts. Twelve combined slots
       protect local worker capacity, not provider quotas or caller fairness. Remeasure fast serial
       starts, shared clients, worker lifetimes and readiness before changing either bound.
     A5.2: >-
