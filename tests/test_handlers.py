@@ -662,20 +662,16 @@ class FailureHandlingTest(HandlerTestCase):
 
     def test_sample_activation_conflict_is_reported_and_keeps_the_other_writer(self):
         self.index()
-        replacement = self.local_index.build(
-            normalized([KINASE]), None, self.context.embedding_provider
-        )
-        build = self.local_index._build_stream
+        provider = self.context.embedding_provider
+        replacement = self.local_index.build(normalized([KINASE]), None, provider)
+        embed = provider.embed
 
-        def activate_after_build(*args, **kwargs):
-            candidate = build(*args, **kwargs)
+        def activate_during_embedding(texts):
+            # The sample already selected its base, but has not tried to activate yet.
             self.local_index.activate(replacement.build_id)
-            return candidate
+            return embed(texts)
 
-        with (
-            patch("nci_sip_mcp.indexing.open_index", return_value=self.local_index),
-            patch.object(self.local_index, "_build_stream", side_effect=activate_after_build),
-        ):
+        with patch.object(provider, "embed", side_effect=activate_during_embedding):
             result = invoke(self.context, "index_codes", ["C3262"])
         self.assert_error(result, "internal_error")
         self.assertIn("retry the sample", result["error"]["message"])
