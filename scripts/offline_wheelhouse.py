@@ -22,33 +22,29 @@ def _run(arguments: Sequence[str], root: Path) -> str:
     ).stdout.strip()
 
 
-def _runtime_locks(root: Path, output: Path, python: Path) -> None:
+def export_runtime_locks(root: Path, output: Path) -> None:
+    """Export only runtime extras; default Git and editable dev rows stay outside."""
     for flavor, groups in (
         ("server", ["-G", "server"]),
         ("indexed", ["-G", "server", "-G", "index"]),
     ):
         lock = output / f"{flavor}.txt"
         _run(
-            ["pdm", "export", "--project", str(root), *groups, "--no-default", "-o", str(lock)],
+            [
+                "pdm",
+                "export",
+                "--project",
+                str(root),
+                *groups,
+                "--prod",
+                "--no-default",
+                "-o",
+                str(lock),
+            ],
             root,
         )
         if any(" @ " in line or line.startswith("-e ") for line in lock.read_text().splitlines()):
             raise ValueError(f"{flavor} wheelhouse requires registry-only runtime pins")
-    _run(
-        [
-            str(python),
-            "-m",
-            "pip",
-            "download",
-            "--require-hashes",
-            "--only-binary=:all:",
-            "--dest",
-            str(output),
-            "-r",
-            str(output / "indexed.txt"),
-        ],
-        root,
-    )
 
 
 def _stage_mcp(root: Path, output: Path, python: Path, provided: Path | None) -> str:
@@ -113,7 +109,22 @@ def prepare(root: Path, output: Path, provided: Path | None) -> None:
         python = build_python(root, scratch)
         version = _stage_mcp(root, staging, python, provided)
         terminology = _stage_terminology(root, staging, provided)
-        _runtime_locks(root, staging, python)
+        export_runtime_locks(root, staging)
+        _run(
+            [
+                str(python),
+                "-m",
+                "pip",
+                "download",
+                "--require-hashes",
+                "--only-binary=:all:",
+                "--dest",
+                str(staging),
+                "-r",
+                str(staging / "indexed.txt"),
+            ],
+            root,
+        )
         (staging / "delivery.json").write_text(
             json.dumps(
                 {

@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from scripts.offline_wheelhouse import export_runtime_locks
 from scripts.terminology_wheel import WHEEL_REQUIREMENTS, WheelPin, stage_wheel
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,21 @@ def read_toml(path: str):
 
 
 class TerminologyDeliveryTest(unittest.TestCase):
+    def test_offline_runtime_exports_keep_hashes_and_exclude_checkout_dependencies(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            export_runtime_locks(ROOT, root)
+            server = (root / "server.txt").read_text()
+            indexed = (root / "indexed.txt").read_text()
+        for lock in (server, indexed):
+            self.assertRegex(lock, r"(?m)^mcp==")
+            self.assertIn("--hash=sha256:", lock)
+            self.assertNotIn("-e ", lock)
+            self.assertNotIn("terminology-semantic-index", lock)
+            self.assertNotIn("hatchling", lock)
+        self.assertNotIn("numpy==", server)
+        self.assertRegex(indexed, r"(?m)^numpy==")
+
     def test_default_lock_uses_the_packaged_git_pin(self):
         pin = read_toml("src/nci_sip_mcp/terminology-index.toml")
         self.assertEqual(pin["repository"], ORIGIN)
