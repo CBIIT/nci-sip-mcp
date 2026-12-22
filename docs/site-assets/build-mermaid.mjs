@@ -22,6 +22,8 @@ const result = await build({
       // Zensical initializes Mermaid; keep its options and set the site's layout.
       const initialize = mermaid.initialize.bind(mermaid);
       mermaid.initialize = (options) => initialize({ ...options, layout: "dagre" });
+      // Only Zensical reads the diagram text without the enclosing code tag.
+      mermaid.startOnLoad = false;
       globalThis.mermaid = mermaid;
     `,
     resolveDir: root,

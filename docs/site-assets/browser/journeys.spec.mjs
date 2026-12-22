@@ -84,6 +84,21 @@ test('every published Mermaid diagram renders without an error', async ({ page, 
       if (this.matches('div.mermaid')) window.diagramRoots.set(this, shadow);
       return shadow;
     };
+
+    // Let Mermaid's own load handler run before Zensical starts rendering.
+    const addListener = document.addEventListener;
+    document.addEventListener = function (event, listener, options) {
+      if (event === 'DOMContentLoaded' && /\/assets\/javascripts\/bundle\.[^/]+\.min\.js$/.test(document.currentScript?.src)) {
+        document.addEventListener = addListener;
+        return addListener.call(this, event, ready => {
+          window.addEventListener('load', () => {
+            window.diagramThemeStartedAtLoad = true;
+            listener.call(document, ready);
+          }, { once: true });
+        }, options);
+      }
+      return addListener.call(this, event, listener, options);
+    };
   });
 
   let diagrams = 0;
@@ -98,9 +113,18 @@ test('every published Mermaid diagram renders without an error', async ({ page, 
       errors.length = 0;
       await page.goto(surfaces.docs + '/' + file);
       const hosts = page.locator('article div.mermaid');
-      await expect.poll(async () => await hosts.count() + errors.length, {
+      // Mermaid may draw an error in the document before Zensical creates a host.
+      const errorSvgs = page.locator('svg:has(.error-icon, .error-text)');
+      await expect.poll(async () => await errorSvgs.count() > 0 || await hosts.count() + errors.length >= expected, {
         message: `${file}: wait for each diagram to render or report an error`,
-      }).toBeGreaterThanOrEqual(expected);
+      }).toBe(true);
+      expect(await page.evaluate(() => window.diagramThemeStartedAtLoad), `${file}: forced theme ordering`).toBe(true);
+
+      const renderedErrors = await errorSvgs.evaluateAll(nodes => nodes.map(svg =>
+        Array.from(svg.querySelectorAll('text.error-text'), line => line.textContent.trim()).join(' ')
+          || 'Mermaid error SVG without a message'));
+      expect.soft(renderedErrors, `${file}: Mermaid rendered an error SVG`).toEqual([]);
+      if (renderedErrors.length) return;
 
       const unrendered = await page.locator('article pre.mermaid').evaluateAll(nodes =>
         nodes.map(node => node.textContent.trim().split('\n').slice(0, 3).join('\n')));
