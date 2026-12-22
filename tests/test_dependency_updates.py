@@ -95,15 +95,32 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                         },
                     },
                     {
-                        "name": "Require a detected licence for graph additions",
-                        "if": (
-                            "${{ steps.licences.outputs.invalid-license-changes == '' || "
-                            "toJSON(fromJSON(steps.licences.outputs.invalid-license-changes)"
-                            ".unlicensed) != '[]' }}"
-                        ),
+                        "name": "Report reviewed graph changes and require detected licences",
+                        "if": "${{ !cancelled() }}",
+                        "env": {
+                            "BASE": "${{ github.event.pull_request.base.sha }}",
+                            "HEAD": "${{ github.event.pull_request.head.sha }}",
+                            "CHANGES": "${{ steps.licences.outputs.dependency-changes }}",
+                            "INVALID": "${{ steps.licences.outputs.invalid-license-changes }}",
+                        },
                         "run": (
-                            "echo '::error::Dependency Review did not establish a licence for "
-                            "every graph-reported addition.'\nexit 1\n"
+                            'if [ -z "$CHANGES" ]; then\n'
+                            "  echo '::error::Dependency Review did not return graph changes.'\n"
+                            "  exit 1\n"
+                            "fi\n"
+                            'count=$(jq -es \'if length == 1 and (.[0] | type == "array") '
+                            'then .[0] | length else error("Expected one graph change array") '
+                            'end\' <<< "$CHANGES")\n'
+                            "printf 'Reviewed %s graph changes from %s to %s\\n' "
+                            '"$count" "$BASE" "$HEAD"\n'
+                            "jq -r '.[] | [.change_type, .manifest, .package_url, "
+                            '(.license // "not supplied")] | @tsv\' <<< "$CHANGES"\n'
+                            "if ! jq -es 'length == 1 and .[0].unlicensed == []' "
+                            '<<< "$INVALID" >/dev/null; then\n'
+                            "  echo '::error::Dependency Review did not establish a licence for "
+                            "every graph-reported addition.'\n"
+                            "  exit 1\n"
+                            "fi\n"
                         ),
                     },
                 ],

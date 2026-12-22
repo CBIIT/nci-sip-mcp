@@ -185,12 +185,24 @@ jobs:
             Python-2.0.1, MPL-2.0, Unlicense, Zlib, CC0-1.0, CNRI-Python
           # ELK is installed with Mermaid but not shipped; the bundle build rejects elkjs inputs.
           allow-dependencies-licenses: pkg:npm/elkjs
-      # Dependency Review reports missing licences without failing. Only an explicit empty
-      # unlicensed array proves it found no such additions in the graph comparison.
-      - name: Require a detected licence for graph additions
-        if: >-
-          ${{ steps.licences.outputs.invalid-license-changes == '' ||
-          toJSON(fromJSON(steps.licences.outputs.invalid-license-changes).unlicensed) != '[]' }}
+      # Dependency Review reports missing licences without failing. Show the comparison
+      # even when the action has already failed, and require an explicit empty unlicensed list.
+      - name: Report reviewed graph changes and require detected licences
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          CHANGES: ${{ steps.licences.outputs.dependency-changes }}
+          INVALID: ${{ steps.licences.outputs.invalid-license-changes }}
         run: |
-          echo '::error::Dependency Review did not establish a licence for every graph-reported addition.'
-          exit 1
+          if [ -z "$CHANGES" ]; then
+            echo '::error::Dependency Review did not return graph changes.'
+            exit 1
+          fi
+          count=$(jq -es 'if length == 1 and (.[0] | type == "array") then .[0] | length else error("Expected one graph change array") end' <<< "$CHANGES")
+          printf 'Reviewed %s graph changes from %s to %s\n' "$count" "$BASE" "$HEAD"
+          jq -r '.[] | [.change_type, .manifest, .package_url, (.license // "not supplied")] | @tsv' <<< "$CHANGES"
+          if ! jq -es 'length == 1 and .[0].unlicensed == []' <<< "$INVALID" >/dev/null; then
+            echo '::error::Dependency Review did not establish a licence for every graph-reported addition.'
+            exit 1
+          fi

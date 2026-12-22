@@ -631,7 +631,8 @@ checker fails on incomplete scans and feeds the existing pre-commit `quality` â†
 
 The PR-only `dependency licence` job in [Audit](.github/workflows/audit.yml) checks additions
 reported by GitHub's dependency graph, including runtime, development and unknown scopes. An
-addition with a forbidden, unresolved or undetected licence fails the job. The existing
+addition with a forbidden, unresolved or undetected licence fails the job. The job reports the
+compared PR commits and each graph change, including the reported licence. The existing
 `dependency review` vulnerability check stays separate. Making `dependency licence` required
 is a separate ruleset change.
 
@@ -648,7 +649,15 @@ In [dry-run `51008309410`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/510
 produced one addition and one removal. The
 [NumPy range-only edit](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410/job/157477953195)
 in `pyproject.toml` produced no graph rows, so no NumPy licence was evaluated. Do not rely on
-this check for range-only edits. GitHub's dependency graph does not read `pdm.lock`.
+this check for range-only edits.
+
+GitHub's dependency graph lists 19 manifests here: `pyproject.toml`, `acceptance/pyproject.toml`,
+the four pinned requirements exports, `docs/site-assets/package.json` and `package-lock.json`,
+and the 11 files under `.github/workflows/`. The exports cover locked server, container,
+companion and PDM bootstrap dependencies. GitHub does not read `pdm.lock`, so changes recorded
+only in that file are outside this check. It also does not read composite actions under
+`.github/actions/`; an action used only there is not checked. Dockerfile base images and `dnf`
+packages are outside the graph.
 
 ### Advisory findings and publication
 
