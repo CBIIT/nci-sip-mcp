@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 
+from nci_sip_mcp import terminology_pin
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "dependency_age.py"
 NOW = datetime(2026, 10, 22, 12, tzinfo=UTC)
@@ -62,6 +64,36 @@ def lock_fixture(root):
 
 
 class DependencyAgeTest(unittest.TestCase):
+    def test_vcs_cooldown_exemption_requires_the_packaged_origin_and_commit(self):
+        module = checker()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline = lock_fixture(root)["pdm.lock"]
+            manifest = root / "src/nci_sip_mcp/terminology-index.toml"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_bytes(terminology_pin.MANIFEST.read_bytes())
+            commit = terminology_pin.read_commit()
+            row = (
+                f'[[package]]\nname = "{terminology_pin.NAME}"\nversion = "0.1.0"\n'
+                f'git = "{terminology_pin.REPOSITORY}"\nref = "{commit}"\n'
+                f'revision = "{commit}"\ngroups = ["default"]\n'
+            )
+            lock = root / "pdm.lock"
+            lock.write_text(baseline + row)
+            self.assertEqual(
+                module.inventories(root)["pdm.lock"],
+                [module.Package("pypi", "certifi", "2026.10.19")],
+            )
+            for candidate in (
+                row.replace(commit, "f" * 40),
+                row.replace("hniedner/", "fork/"),
+                row + 'dependencies = ["demo"]\n',
+            ):
+                with self.subTest(candidate=candidate):
+                    lock.write_text(baseline + candidate)
+                    with self.assertRaisesRegex(ValueError, "unsupported dependency entry"):
+                        module.inventories(root)
+
     def test_direct_wheel_inventory_preserves_filename_url_and_hash(self):
         module = checker()
         wheels = [

@@ -12,8 +12,10 @@ from tempfile import TemporaryDirectory
 
 from scripts.companion_lock import render
 from scripts.docs_site import build_site
+from scripts.offline_wheelhouse import verify_staged
 from scripts.operator_source import archive_source, head_commit, package_source
 from scripts.site_assets import FONT_FILES, PORTAL_FILES
+from scripts.terminology_wheel import build_wheel
 
 
 def clean_commit(root: Path) -> str:
@@ -43,6 +45,8 @@ def _wheels(root: Path, output: Path) -> None:
         check=True,
         timeout=120,
     )
+    build_wheel(root, output)
+    verify_staged(root, output)
 
 
 def prepare_context(root: Path, output: Path, *, site: Path | None = None) -> None:

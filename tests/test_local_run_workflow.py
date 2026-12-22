@@ -101,7 +101,7 @@ DOCUMENTS = {
     "Install Python and PDM (macOS)": "QUICKSTART.md",
     "Install uv (Linux)": "QUICKSTART.md",
     "Install Python and PDM (Linux)": "QUICKSTART.md",
-    "Install the project": "QUICKSTART.md",
+    "Install the project": "CONTRIBUTING.md",
     "Print the EVS release": "QUICKSTART.md",
     "Install released server and optional index environments": "docs/local-guide.md",
     "Verify the local server lifecycle": "docs/local-guide.md",
@@ -1183,7 +1183,10 @@ class LocalRunWorkflowTest(unittest.TestCase):
 
     def test_a_one_sided_edit_is_caught(self):
         step = next(s for s in steps() if s["name"] == "Install the project")
-        self.assertEqual(undocumented_lines(step["name"], step["run"], DOCUMENTS), [])
+        document = (ROOT / DOCUMENTS[step["name"]]).read_text(encoding="utf-8")
+        setup = document.split("\n## Set up\n", 1)[1].split("\n## ", 1)[0]
+        recipe = setup.split("```bash\n", 1)[1].split("```", 1)[0]
+        self.assertEqual(step["run"], recipe)
         self.assertEqual(
             undocumented_lines(step["name"], "pdm install --no-lock", DOCUMENTS),
             ["pdm install --no-lock"],

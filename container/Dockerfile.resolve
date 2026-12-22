@@ -2,7 +2,9 @@
 FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:9285a494aa14d4abba53a79af576ac2662b2a13a103beba224293707a8fd253d AS resolve
 RUN dnf -y upgrade --refresh
 RUN dnf -y install python3.14 python3.14-pip
+
+FROM resolve AS resolution
 COPY constraints.txt roots.txt /build/
 RUN python3.14 -m pip install --dry-run --ignore-installed --only-binary=:all: --report /resolution.json -r /build/roots.txt -c /build/constraints.txt
 FROM scratch AS report
-COPY --from=resolve /resolution.json /resolution.json
+COPY --from=resolution /resolution.json /resolution.json

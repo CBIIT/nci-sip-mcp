@@ -10,7 +10,9 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "terminology-semantic-index @ git+https://github.com/hniedner/terminology-semantic-index@6c7c5d99d761a9f495670ca64d063d4477f94099",
+]
 
 [project.optional-dependencies]
 server = [
@@ -57,10 +59,11 @@ docs = [
 release = [
     "python-semantic-release==10.7.0",
 ]
-# The local installer builds the exact application commit without build isolation; this backend
-# therefore belongs in its hash-locked requirements file.
+# The local installer builds both exact Git commits without build isolation; their backends
+# therefore belong in its hash-locked requirements file.
 build = [
     "pdm-backend==2.5.0",
+    "hatchling==1.33.0",
 ]
 mutation = [
     "mutmut==3.10.0",
@@ -225,9 +228,8 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# The standalone index may not depend on the server or MCP. Optional packages
-# may be imported on demand in src; the SDK adapters exempt individual lines.
-"!src/ncit_index/**" = ["TID251"]
+# Optional packages may be imported on demand in src; the SDK adapters exempt
+# individual lines. The standalone index has additional bans in its own config.
 "!src/**" = ["TID253"]
 # These public parameter spellings are mandated by spec/tools.yaml.
 "src/nci_sip_mcp/seam.py" = ["N803"]
@@ -249,8 +251,7 @@ ignore = [
 banned-module-level-imports = ["mcp", "numpy", "sentence_transformers"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"mcp" = { msg = "The standalone index must not depend on MCP." }
-"nci_sip_mcp" = { msg = "The standalone index must not depend on the server." }
+"terminology_semantic_index" = { msg = "The pinned index is not used until the import cutover." }
 
 # Dead code. The names listed are used in ways vulture cannot see: the MCP SDK
 # calls the decorated tools and resources, pytest its fixtures and hooks, http.server

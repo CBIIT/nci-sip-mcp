@@ -680,7 +680,8 @@ def suite_state(config: pytest.Config) -> dict[str, str]:
     if root != REPOSITORY:
         raise pytest.UsageError(
             f"this run is in the suite at {root}, but the harness is installed from {REPOSITORY}; "
-            "install the harness from the checkout under test (pdm install)"
+            "install the harness from the checkout under test; see "
+            "https://github.com/CBIIT/nci-sip-mcp/blob/main/CONTRIBUTING.md#set-up"
         )
     try:
         return identity(root)

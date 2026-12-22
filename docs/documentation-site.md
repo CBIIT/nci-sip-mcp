@@ -16,8 +16,8 @@ The portal command in that sequence is optional when you only need documentation
 [separate component sequence](local-guide.md#documentation-and-companion-containers).
 
 The build records the installed package version, derived from the nearest tag. On a clone
-without tags, run `git fetch --tags origin && pdm install` first; the builder refuses the fallback
-version. Each build needs a new output directory: use
+without tags, run `git fetch --tags origin` before [setting up the checkout](../CONTRIBUTING.md#set-up);
+the builder refuses the fallback version. Each build needs a new output directory: use
 `pdm run docs-build --output tmp/docs-site-next` for another build, then give that directory to
 the preview server. Remove an old generated directory only after stopping its preview. The
 builder never deletes existing output. No GitHub Pages, DNS or cloud settings are changed.

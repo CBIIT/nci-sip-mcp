@@ -6,7 +6,9 @@ RUN python3.14 -m venv /opt/venv
 COPY requirements.txt /build/requirements.txt
 RUN /opt/venv/bin/python -m pip install --require-hashes --only-binary=:all: --no-compile --no-cache-dir -r /build/requirements.txt
 COPY wheels/*.whl /build/
-RUN /opt/venv/bin/python -m pip install --no-deps --no-index --no-compile /build/*.whl
+COPY wheels/terminology-index.txt /build/terminology-index.txt
+RUN --network=none cd /build && /opt/venv/bin/python -m pip install --no-deps --no-index --no-compile --require-hashes -r terminology-index.txt
+RUN --network=none /opt/venv/bin/python -m pip install --no-deps --no-index --no-compile /build/nci_sip_mcp-*.whl /build/nci_sip_acceptance-*.whl
 # Package installation belongs to the build stage, not the running administrator.
 RUN /opt/venv/bin/python -m pip uninstall --yes pip
 FROM base AS runtime

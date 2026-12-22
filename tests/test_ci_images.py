@@ -232,6 +232,7 @@ class ImageSelectionTest(unittest.TestCase):
             "container/companion-requirements.txt",
             "container/pdm-bootstrap-requirements.txt",
             "src/nci_sip_mcp/server-requirements.txt",
+            "src/nci_sip_mcp/terminology-index.toml",
             "docs/site-assets/package.json",
             "docs/site-assets/package-lock.json",
             "Dockerfile",

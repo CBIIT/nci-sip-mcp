@@ -240,6 +240,7 @@ class InstallerSourceAuthorizationTest(unittest.TestCase):
                         "-m",
                         "pip",
                         "install",
+                        "--no-deps",
                         f"nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@{self.approved}",
                     ],
                 )

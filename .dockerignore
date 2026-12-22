@@ -5,3 +5,4 @@
 !container/requirements-amd64.txt
 !dist/
 !dist/*.whl
+!dist/terminology-index.txt

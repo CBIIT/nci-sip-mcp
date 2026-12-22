@@ -34,13 +34,19 @@ class InstallerGuidanceTest(unittest.TestCase):
             "required_input", "Repair the required input.", lambda: next(values)
         )
         stdout, stderr = io.StringIO(), io.StringIO()
-        release = installer.ReleaseIdentity("0.21.0", "a" * 40, Path(directory.name) / "lock")
+        terminology_commit = installer.terminology_pin.read_commit()
+        release = installer.ReleaseIdentity(
+            "0.21.0", "a" * 40, Path(directory.name) / "lock", terminology_commit
+        )
         with (
             patch.object(installer.sys, "stdin", stream),
             patch.object(installer, "local_prerequisites", return_value=(check,)),
             patch.object(installer, "__version__", "0.21.0"),
             patch.object(installer, "_release_identity", return_value=release),
             patch.object(installer, "_installed_release", return_value=("0.21.0", "a" * 40)),
+            patch.object(
+                installer, "_installed_terminology_commit", return_value=terminology_commit
+            ),
             patch.object(installer, "_verify_stdio", return_value=None),
             patch.object(
                 installer.subprocess,

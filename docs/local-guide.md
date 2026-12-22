@@ -104,10 +104,10 @@ full build, field/model policy, evaluation and activation procedure.
 
 ## Host documentation and companion
 
-Build the public site, then start its preview and the local validation portal in separate shells:
+After [setting up the checkout](../CONTRIBUTING.md#set-up), build the public site, then start
+its preview and the local validation portal in separate shells:
 
 ```bash
-pdm install -G docs
 npm ci --prefix docs/site-assets --ignore-scripts
 npm audit --prefix docs/site-assets --audit-level high
 npm run build --prefix docs/site-assets
@@ -121,11 +121,10 @@ Verify documentation at `http://127.0.0.1:8080/health` and the portal at
 
 ## Documentation and companion containers
 
-Build the allowlisted contexts and local images. This route builds the public site as part of
-context creation:
+After [setting up the checkout](../CONTRIBUTING.md#set-up), build the allowlisted contexts and
+local images. This route builds the public site as part of context creation:
 
 ```bash
-pdm install -G docs
 npm ci --prefix docs/site-assets --ignore-scripts
 npm run build --prefix docs/site-assets
 pdm run python -m scripts.companion_context

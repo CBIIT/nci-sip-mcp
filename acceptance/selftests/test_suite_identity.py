@@ -311,6 +311,10 @@ def test_a_run_in_another_checkout_than_the_installed_harness_is_refused_naming_
 
     assert str(tmp_path / "other") in str(refused.value)
     assert str(REPOSITORY) in str(refused.value)
+    assert "install the harness from the checkout under test" in str(refused.value)
+    assert "https://github.com/CBIIT/nci-sip-mcp/blob/main/CONTRIBUTING.md#set-up" in str(
+        refused.value
+    )
 
 
 def test_a_run_in_a_root_that_is_not_a_suite_is_a_usage_error_naming_it(monkeypatch, tmp_path):

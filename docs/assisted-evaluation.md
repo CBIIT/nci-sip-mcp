@@ -64,8 +64,9 @@ This selection covers ten stories from the [full acceptance catalogue](behaviour
 
 ## Reproduce and interpret
 
+After [setting up the checkout](../CONTRIBUTING.md#set-up):
+
 ```bash
-pdm install
 pdm run python -m scripts.assisted_evaluation --output tmp/assisted-evaluation.json
 ```
 

@@ -20,6 +20,8 @@ from pdm_stand_in import changed, hostile_selectors, outer_stand_in, tree
 from pip_audit._cli import audit
 from pip_audit._service.interface import Dependency, VulnerabilityID, VulnerabilityResult
 
+from nci_sip_mcp import terminology_pin
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_ACCEPTANCE = "-e ./acceptance\n"
 # The exporter may be real or provide bounded fixtures; the audit always runs its real CLI.
@@ -164,7 +166,7 @@ class DependencyAuditInputTest(unittest.TestCase):
         return {
             (canonicalize_name(package["name"]), package["version"])
             for package in packages
-            if "path" not in package
+            if "path" not in package and package["name"] != terminology_pin.NAME
         }
 
     def test_real_export_ignores_inherited_pdm_selectors(self):
@@ -196,6 +198,22 @@ class DependencyAuditInputTest(unittest.TestCase):
             json.loads(result.stdout),
             {"dependencies": [{"name": "audit-safe", "version": "1.0", "vulns": []}], "fixes": []},
         )
+
+    def test_only_the_exact_reviewed_git_reference_is_excluded(self):
+        commit = terminology_pin.read_commit()
+        accepted = terminology_pin.requirement(commit)
+        result, requirements, _ = execute_audit(accepted + "\naudit-safe==1.0\n")
+        self.assertEqual((result.returncode, requirements), (0, "audit-safe==1.0\n"))
+        self.assertIn("reviewed terminology index Git pin (no base requirements)", result.stderr)
+
+        for candidate in (
+            accepted.replace(commit, "f" * 40),
+            accepted.replace("hniedner/", "fork/"),
+        ):
+            with self.subTest(candidate=candidate):
+                result, requirements, _ = execute_audit(candidate + "\n")
+                self.assertEqual((result.returncode, requirements), (1, candidate + "\n"))
+                self.assertIn("URL requirements cannot be pinned", result.stderr)
 
     def test_foreign_platform_requirement_is_audited_instead_of_skipped(self):
         result, requirements, _ = execute_audit('audit-safe==1.0; sys_platform == "foreign"\n')

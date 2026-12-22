@@ -64,8 +64,11 @@ specification IDs.
 Read the relevant [implementation contracts](ARCHITECTURE.md#implementation-contracts) before
 changing these paths. Keep these boundaries intact:
 
-- The core has no dependencies. MCP, NumPy and sentence-transformers stay lazy; `server.py`
-  cannot import MCP at module scope because the CLI imports it. Check migration notes and
+- The core's only base dependency is `terminology-semantic-index`, pinned by full commit from
+  `https://github.com/hniedner/terminology-semantic-index` in the packaged `terminology-index.toml`.
+  Its wheel must have no base requirements. No module imports it until the cutover explicitly
+  changes the Ruff ban. MCP, NumPy and sentence-transformers stay lazy; `server.py` cannot import
+  MCP at module scope because the CLI imports it. Check migration notes and
   private SDK accessors before lifting the MCP bound; keep startup failures and real-SDK guards.
 - Registry signatures own inputs; handler docstrings describe the tool contract to clients.
   Update them with behaviour. Profiles select the surface and caller policy can only narrow it.

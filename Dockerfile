@@ -9,7 +9,9 @@ ARG REQUIREMENTS=container/requirements-amd64.txt
 COPY ${REQUIREMENTS} /build/requirements.txt
 RUN /opt/venv/bin/python -m pip install --require-hashes --only-binary=:all: --no-compile --no-cache-dir -r /build/requirements.txt
 COPY dist/*.whl /build/
-RUN /opt/venv/bin/python -m pip install --no-deps --no-index --no-compile /build/*.whl
+COPY dist/terminology-index.txt /build/terminology-index.txt
+RUN --network=none cd /build && /opt/venv/bin/python -m pip install --no-deps --no-index --no-compile --require-hashes -r terminology-index.txt
+RUN --network=none /opt/venv/bin/python -m pip install --no-deps --no-index --no-compile /build/nci_sip_mcp-*.whl
 # Installation belongs to the build stage; the server runtime needs no package installer.
 RUN /opt/venv/bin/python -m pip uninstall --yes pip
 

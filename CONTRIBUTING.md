@@ -12,9 +12,19 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 The [platforms and prerequisites](QUICKSTART.md#platforms-and-prerequisites) come first: Python 3.14 or newer and PDM.
 
 ```bash
-pdm install                    # .venv from pdm.lock, with the test and lint tools and the server and index extras
-pdm run pre-commit install     # install the commit gates
+pdm lock --check
+pdm sync --no-default --no-self -G build --without server --without index
+pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
+pdm install --check
 ```
+
+A fresh checkout or a changed terminology pin uses this order. The first sync installs the
+locked build tools. The second sync builds only the pinned Git dependency with those tools,
+without reusing a cached wheel. It leaves an already installed copy at the same commit in place.
+The final install adds the editable project, server and index extras, and test and lint tools
+to `.venv`; it keeps build isolation for the other packages.
+
+Install the commit gates with `pdm run pre-commit install`.
 
 A commit runs the file and project gates. After updating, an existing clone can remove the old
 full-suite hook with `pdm run pre-commit uninstall --hook-type pre-push`. Linked worktrees share
@@ -569,9 +579,9 @@ the generated document by hand.
 ### Typing conventions
 
 These are the target conventions for new and changed code, not a claim that legacy upstream
-dictionaries have already been migrated. Validate at the owning boundary; keep the core free
-of dependencies (`dependencies = []`). Existing typing escapes need a reason; the exact-count
-ratchet in `tests/test_typing_conventions.py` prevents growth and requires reductions to lower
+dictionaries have already been migrated. Validate at the owning boundary; the only core base
+dependency is the exact `terminology-semantic-index` Git pin. Existing typing escapes need a
+reason; the exact-count ratchet in `tests/test_typing_conventions.py` prevents growth and requires reductions to lower
 their recorded counts in the same commit.
 
 | Status | Situation | Use |
@@ -601,7 +611,7 @@ ignored `tmp/` directories.
 
 | Gate | What it enforces |
 | --- | --- |
-| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. `ncit_index` cannot import the server or MCP (TID251); `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
+| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. `terminology_semantic_index` cannot be imported before cutover, and `ncit_index` additionally cannot import the server or MCP (TID251); `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
 | basedpyright | Types, over `src`, `scripts` and `acceptance/src` |
 | Complexity and length | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support`. The same checker enforces the physical bounds below. |
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |
@@ -633,16 +643,24 @@ The PR-only `dependency licence` job in [Audit](.github/workflows/audit.yml) che
 reported by GitHub's dependency graph, including runtime, development and unknown scopes. An
 addition with a forbidden, unresolved or undetected licence fails the job. The job reports the
 compared PR commits and each graph change, including the reported licence. The existing
-`dependency review` vulnerability check stays separate. Making `dependency licence` required
-is a separate ruleset change.
+required `dependency review` vulnerability check stays separate from the required licence job.
 
 The shared allow list excludes proprietary licences. `MPL-2.0` is the only copyleft licence on
 the list; its files are used unmodified. Other copyleft licences need an approved, named
 test-only or unshipped package exception. The sole exception here is `pkg:npm/elkjs`: Mermaid
 installs it, but the [bundle build](docs/site-assets/build-mermaid.mjs) rejects ELK inputs and the
 [browser check](docs/site-assets/browser/journeys.spec.mjs) checks the published asset.
-[terminology-semantic-index](https://github.com/hniedner/terminology-semantic-index/blob/5ce365b8dc12baceac5f8c1288d206a2d4a5c68a/LICENSE)
-is first-party Apache-2.0; it does not need a package exception.
+For `terminology-semantic-index`, GitHub's graph can report one root `pyproject.toml` added
+pip runtime row with blank version, null source and null licence. This is not an action-level
+exception. The reporting step resolves that one row only after reading the exact PR head's
+canonical Git requirement and packaged pin, and confirming Apache-2.0 for the `LICENSE` file
+at that upstream commit. The reporting step runs from the merge checkout and reads the exact
+PR base and head commits. If the canonical pin is new or changed, it verifies the same evidence
+even when the graph has no additions. The step scans all keys and string values in the root
+`pyproject.toml` for the normalized package name. Only the exact canonical `project.dependencies`
+entry with its packaged pin and the Ruff import-ban key may name the package. Other mentions fail
+with their key path. The step logs the commit and licence evidence. Other manifests, sources,
+registry requirements and unknown licences still fail the check.
 
 In [dry-run `51008309410`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410), the
 [Action bump](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410/job/157477953638)
@@ -683,7 +701,7 @@ At A, `scripts/ci_images.py` matches these families, including both endpoints of
 | Family | Paths |
 | --- | --- |
 | Python manifests/lock | `pyproject.toml`, `pdm.lock`, `acceptance/pyproject.toml` |
-| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt` |
+| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt`, `src/nci_sip_mcp/terminology-index.toml` |
 | npm | `docs/site-assets/package.json`, `docs/site-assets/package-lock.json` |
 | Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
 
