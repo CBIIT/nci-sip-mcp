@@ -131,8 +131,9 @@ def create_mcp(
         from pydantic import Field, RootModel, TypeAdapter
     except ImportError as exc:
         raise RuntimeError(
-            "The MCP server needs the 'server' extra, which installs mcp>=2,<3 "
-            f"(pdm install). Import failed: {exc}"
+            "The MCP server needs the 'server' extra, which installs mcp>=2,<3. "
+            f"Import failed: {exc}; checkout setup: "
+            "https://github.com/CBIIT/nci-sip-mcp/blob/main/CONTRIBUTING.md#set-up"
         ) from exc
 
     _require_session_connection(ServerSession)

@@ -259,6 +259,10 @@ class ServerStartupTest(unittest.TestCase):
             create_mcp(Settings())
 
         self.assertIn("'server' extra", str(raised.exception))
+        self.assertIn(
+            "https://github.com/CBIIT/nci-sip-mcp/blob/main/CONTRIBUTING.md#set-up",
+            str(raised.exception),
+        )
         self.assertIn(f"Import failed: {raised.exception.__cause__}", str(raised.exception))
 
     def test_sdk_session_without_the_connection_seam_fails_at_startup(self, _):
