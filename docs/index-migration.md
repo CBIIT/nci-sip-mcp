@@ -7,19 +7,36 @@ technology or future command syntax.
 
 ## What moves and what stays
 
-Move the top-level `ncit_index` package (`index.py`, `storage.py`, `scoring.py`, `embeddings.py`,
-`records.py`, `errors.py`), its schema 6 data, and ownership of the build/evaluate/activate/rollback
+Move the top-level `ncit_index` package (`index.py`, `ingest.py`, `storage.py`, `scoring.py`,
+`embeddings.py`, `records.py`, `errors.py`), its schema 6 data, and ownership of the build/evaluate/activate/rollback
 cycle. Carry the embedding model assets and pinned revision, provider/model/dimensions identity,
 versioned evaluation judgments, calibration and build-specific reports. Preserve recorded EVS
 releases and retrieval timestamps. See the [schema and lifecycle](../ARCHITECTURE.md#index-lifecycle)
 and [evaluation protocol](retrieval-evaluation.md), including its model and full-corpus evidence.
 
-MCP keeps `IndexPort`, an adapter, request validation, cursor encoding, provenance projection,
-audit and `invocation._ERROR_CODES`. The local adapter converts package records and supplies an
-event-to-audit callback; the package imports no MCP code. EVS normalization stays in the MCP
-build orchestration until the future host supplies that ingestion step.
+MCP keeps `IndexPort`, its read records, an adapter, request validation, cursor encoding,
+provenance projection, audit and `invocation._ERROR_CODES`. The local adapter converts package
+records and supplies an event-to-audit callback. The package imports no MCP code; MCP still
+imports the installed index for settings, factories, operators and error translation.
+
+`ncit_index.ingest` reconciles pages before opening operator storage. Each page names its source,
+opaque version and total; duplicate keys, mixed identities, stalled continuations and incomplete
+totals fail before any build write. Sources can supply labelled text fields; dates, preferred fields
+and status are optional. The MCP NCIt source adapter checks the evidence values that normalization
+will use before staging the unchanged raw payload. Schema-6 field derivation runs once after
+reconciliation.
+Its preferred name, exact-name, field deduplication, retirement and code rules are unchanged.
+Reconciliation does not make
+schema 6 a generic text store: arbitrary labels are not new indexable kinds. One store holds one
+source across sample merges, activation and rollback. Those operators and rebuild reject stored
+NCIt raw identity conflicts before a build write or switch. The stream writer checks the identity
+of each batch before writing it. Sample updates check every supplied identity before any write or
+deduplication; the last valid record for a duplicate code still wins.
 
 Today, CLI operators open the package directly through the small factory in `indexing.py`.
+NCIt rebuild, activation and evaluation pass the expected source to the package. The package checks
+the selected build, not just the active build, before those operations. `index-builds` still lists
+completed builds from any source for diagnosis.
 `evaluation.py` remains tooling in the MCP distribution and calls the package operator API,
 not the port. Context has no operator accessor. Future EVS operators own ingestion, sample/upsert,
 rebuild, activation/rollback, build listing, candidate search and evaluation records; these are
@@ -42,6 +59,12 @@ are represented without changing retrieval behavior.
 - **Identity:** one build holds one recorded EVS release. Verify the requested release and
   embedding compatibility in the same snapshot as the result. Results name that release;
   an empty page still has a manifest and provenance. Never silently substitute another build.
+  The first serving read of each build checks stored source and version, plus any raw NCIt source
+  or version present, in the same snapshot. Startup or readiness normally runs the check; search
+  still checks a newly activated build before scoring if no other read has done so. The verdict is
+  shared while the store has open handles, including across rollback to a checked predecessor.
+  No marker is stored in the database. A missing raw version stays absent; indexed MCP projection
+  refuses a hit that lacks its raw terminology rather than supplying a replacement.
 - **Paging:** MCP owns opaque cursors binding applied arguments, release and build id. The
   adapter passes the expected build id and offset; a replacement expires the cursor even at
   the same release. Current indexed cursor identities require 32 lowercase hexadecimal characters.

@@ -4,13 +4,12 @@ import logging
 from dataclasses import replace
 from unittest.mock import patch
 
-from fakes import captured, concept, records, release
+from fakes import captured, concept, release
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.evaluation import GoldQuery, evaluate_build, evaluate_retrieval
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.indexing import full_build, open_index
 from nci_sip_mcp.registry import invoke
-from test_index import normalized
 from test_indexing import fixture_calibration
 from test_server import ServerFixture
 
@@ -90,24 +89,6 @@ class IndexBoundaryRecordsTest(ServerFixture):
         invoke(self.context, "index_activate", build_id=built.build_id)
         with self.subTest(build="full"):
             self.assert_cached_date("26.07d", "2026-07-27")
-
-    def test_embedding_progress_counts_every_sixteenth_batch_including_partial(self):
-        for count, reported in ((960, []), (1023, [1023]), (1025, [1024])):
-            with self.subTest(count=count), captured() as stream:
-                manifest = open_index(self.settings.data_dir).build(
-                    normalized(concept(f"C{i}") for i in range(1, count + 1)),
-                    None,
-                    self.context.embedding_provider,
-                )
-            progress = [
-                {key: row[key] for key in ("build_id", "concepts", "batches")}
-                for row in records(stream, "index_embedding_progress")
-            ]
-            expected = [
-                {"build_id": manifest.build_id, "concepts": concepts, "batches": 16}
-                for concepts in reported
-            ]
-            self.assertEqual(progress, expected)
 
     def test_evaluation_accepts_index_limit_not_cli_limit(self):
         invoke(self.context, "index_codes", ["C3262"])

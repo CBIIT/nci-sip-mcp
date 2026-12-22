@@ -2,19 +2,17 @@
 
 from typing import Protocol
 
-from ncit_index.embeddings import EmbeddingProvider
-
 from .models import IndexManifest, NcitConcept, SearchHit
 
 
-class IndexPort(Protocol):
+class IndexPort[Provider](Protocol):
     """Snapshot reads, never operator writes or evaluation."""
 
     def get_active_manifest(self) -> IndexManifest | None:
         """Return the active manifest, or None when no completed build is active."""
         ...
 
-    def verify_active(self, provider: EmbeddingProvider) -> IndexManifest:
+    def verify_active(self, provider: Provider) -> IndexManifest:
         """Return a usable active manifest; raise on absence or incompatible embeddings/schema."""
         ...
 
@@ -25,7 +23,7 @@ class IndexPort(Protocol):
     def search_page(
         self,
         query: str,
-        embedding_provider: EmbeddingProvider,
+        embedding_provider: Provider,
         limit: int = 10,
         mode: str = "hybrid",
         *,

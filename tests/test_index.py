@@ -7,11 +7,13 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from index_cases import RAW_CONCEPTS
+
 from fakes import concept
 from nci_sip_mcp.evaluation import evaluate_build
 from nci_sip_mcp.evaluation_sets import EvaluationSet, GoldQuery, MetricFloor
-from nci_sip_mcp.evs import normalize_concept
 from nci_sip_mcp.index_adapter import index_event
+from nci_sip_mcp.indexing import stored_concept
 from ncit_index.embeddings import EmbeddingProvider, HashingEmbeddingProvider
 from ncit_index.errors import (
     IndexBuildError,
@@ -25,7 +27,7 @@ from ncit_index.storage import fts_table
 
 
 def normalized(concepts, date=None):
-    return (normalize_concept(raw, release_date=date, source="active_cache") for raw in concepts)
+    return (stored_concept(raw, date) for raw in concepts)
 
 
 def update_manifest(index, manifest):
@@ -40,26 +42,6 @@ def concept_search_text(concept):
     return concept.preferred_name
 
 
-RAW_CONCEPTS = [
-    {
-        "code": "C40704",
-        "name": "Receptor Tyrosine Kinase Inhibition",
-        "terminology": "ncit",
-        "version": "26.06e",
-        "definitions": [{"definition": "Inhibition of receptor tyrosine kinase activity."}],
-        "synonyms": [{"name": "RTK Inhibition", "source": "NCI"}],
-        "properties": [{"type": "Semantic_Type", "value": "Molecular Function"}],
-    },
-    {
-        "code": "C3262",
-        "name": "Neoplasm",
-        "terminology": "ncit",
-        "version": "26.06e",
-        "definitions": [{"definition": "A benign or malignant tissue growth."}],
-        "synonyms": [{"name": "Tumor", "source": "NCI"}],
-        "properties": [{"type": "Semantic_Type", "value": "Neoplastic Process"}],
-    },
-]
 WORDS = [
     "alpha",
     "bravo",
@@ -554,9 +536,7 @@ class MigrationTest(IndexTestCase):
                 """
             )
             for release_version, raw in releases:
-                item = normalize_concept(
-                    dict(raw, version=release_version), release_date=None, source="active_cache"
-                )
+                item = stored_concept(dict(raw, version=release_version), None)
                 search_text = concept_search_text(item)
                 vectors[release_version] = self.provider.embed([search_text])[0]
                 manifest = {
@@ -762,9 +742,7 @@ class SearchTest(IndexTestCase):
         concepts = synthetic_concepts(60)
         index = self.build(concepts)
 
-        own_text = concept_search_text(
-            normalize_concept(concepts[7], release_date=None, source="active_cache")
-        )
+        own_text = concept_search_text(stored_concept(concepts[7], None))
         vector_hits = index.search(own_text, self.provider, limit=60, mode="vector")
         hybrid_hits = index.search("garnet1", self.provider, limit=60, mode="hybrid")
 

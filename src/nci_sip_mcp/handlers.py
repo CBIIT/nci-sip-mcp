@@ -7,7 +7,6 @@ from collections.abc import Callable, Mapping
 from itertools import batched
 from typing import Annotated, Any, cast, get_args
 
-from ncit_index.errors import NoActiveIndexError
 from ncit_index.records import IndexManifest
 
 from . import cursor as cursors
@@ -406,7 +405,7 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
             identifiers=missing_codes,
         )
     manifest = indexing.open_index(context.settings.data_dir).upsert_concepts(
-        raw_concepts=(normalize_concept(raw, release.date, "active_cache") for raw in raw_concepts),
+        raw_concepts=(indexing.stored_concept(raw, release.date) for raw in raw_concepts),
         release_date=release.date,
         embedding_provider=context.embedding_provider,
         expected_release_version=release.version,
@@ -437,9 +436,9 @@ def index_builds(context: Context) -> dict[str, Any]:
 
 
 def index_rebuild(context: Context, build_id: str) -> dict[str, Any]:
-    """Rebuild stored raw concepts offline; evaluate new production snapshots."""
+    """Rebuild a coherent NCIt snapshot offline; evaluate new production snapshots."""
     built = indexing.open_index(context.settings.data_dir).rebuild(
-        build_id, context.embedding_provider
+        build_id, context.embedding_provider, requested_source="ncit"
     )
     return _evaluated_build(context, built)
 
@@ -461,7 +460,7 @@ def _evaluated_build(context: Context, built: IndexManifest) -> dict[str, Any]:
 
 
 def index_activate(context: Context, build_id: str) -> dict[str, Any]:
-    """Activate a completed build; the replaced build is retained for rollback.
+    """Activate a completed NCIt build; retain the replaced build for rollback.
 
     `pendingRemoval` names builds the activation superseded but could not yet delete (a
     storage failure, logged as `index_build_removal_pending`); activating a build retries (the
@@ -469,7 +468,7 @@ def index_activate(context: Context, build_id: str) -> dict[str, Any]:
     first, so a retry names an evaluated build.
     """
     index = indexing.open_index(context.settings.data_dir)
-    active, pending = index.activate_and_report(build_id)
+    active, pending = index.activate_and_report(build_id, requested_source="ncit")
     return {
         "buildId": active.build_id,
         "manifest": manifest_record(active).to_result(),
@@ -686,16 +685,12 @@ def traverse(
 
 
 def evaluate(context: Context, build_id: str | None = None) -> dict[str, Any]:
-    """Score the versioned queries on a candidate or the active build; gate production only."""
+    """Score the versioned queries on a selected or active NCIt build; gate production only."""
     index = indexing.open_index(context.settings.data_dir)
-    if build_id is None:
-        active = index.get_active_manifest()
-        if active is None:
-            raise NoActiveIndexError("No active NCIt index is available")
-        build_id = active.build_id
     dataset = production_set()
     codes = {code for gold in dataset.queries for code in gold.expected_codes}
-    manifest, missing = index.evaluation_inputs(build_id, codes)
+    manifest, missing = index.evaluation_inputs(build_id, codes, requested_source="ncit")
+    build_id = manifest.build_id
     if manifest.build_kind not in {"sample", "legacy"}:
         evaluated = evaluate_build(index, context.embedding_provider, dataset, build_id)
         return cast("dict[str, Any]", evaluated.evaluation_report)

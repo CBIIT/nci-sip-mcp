@@ -4,10 +4,10 @@ import sqlite3
 from unittest.mock import patch
 
 import numpy as np
+from index_cases import RAW_CONCEPTS, PackageIndexCase
+from index_cases import index_payload as concept
+from index_cases import stored_rows as normalized
 
-from fakes import concept
-from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from ncit_index import index as index_module
 from ncit_index import scoring
 from ncit_index.embeddings import HashingEmbeddingProvider
@@ -20,10 +20,9 @@ from ncit_index.errors import (
 )
 from ncit_index.index import LocalIndex
 from ncit_index.storage import clean_stale_builds, fts_table, name_key
-from test_index import RAW_CONCEPTS, IndexTestCase, normalized
 
 
-class BuildLifecycleTest(IndexTestCase):
+class BuildLifecycleTest(PackageIndexCase):
     def test_candidate_search_does_not_change_active_build_or_rollback_target(self):
         index = self.build()
         active = index.get_active_manifest()
@@ -318,7 +317,7 @@ class BuildLifecycleTest(IndexTestCase):
         )
 
 
-class FieldSearchTest(IndexTestCase):
+class FieldSearchTest(PackageIndexCase):
     def test_name_wins_field_ties_and_exact_name_beats_an_adversarial_model(self):
         provider = HashingEmbeddingProvider(dimensions=2)
         rows = [
@@ -350,18 +349,6 @@ class FieldSearchTest(IndexTestCase):
                 [(hit.concept.code, hit.score, hit.matched_on) for hit in hits],
                 [("C9", 1.0, "name")],
             )
-
-    def test_public_manifest_excludes_operator_state(self):
-        index = self.build()
-        with correlated():
-            public = LocalIndexAdapter(index).get_active_manifest().to_result()
-        self.assertEqual(
-            set(public),
-            {"terminology", "version", "concepts", "embedding", "builtAt", "provenance"},
-        )
-        self.assertEqual(
-            public["embedding"], {"provider": "hashing", "model": "hashing-128", "dimensions": 128}
-        )
 
     def test_distinct_field_text_is_embedded_once_and_search_reports_its_kind(self):
         calls = []
@@ -410,7 +397,7 @@ class FieldSearchTest(IndexTestCase):
                 self.assertEqual(hits[0].matched_on, "name")
 
 
-class BuildStorageIntegrityTest(IndexTestCase):
+class BuildStorageIntegrityTest(PackageIndexCase):
     def test_expired_cursor_names_requested_and_current_releases(self):
         index = self.build([concept("C1")])
         old = index.get_active_manifest()
@@ -472,7 +459,7 @@ class BuildStorageIntegrityTest(IndexTestCase):
             clean_stale_builds(conn, self.path)
 
 
-class RankingBoundaryTest(IndexTestCase):
+class RankingBoundaryTest(PackageIndexCase):
     def test_scoring_batches_bound_field_work_without_dropping_the_remainder(self):
         query = "kinase"
         sample = concept(

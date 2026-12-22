@@ -276,23 +276,42 @@ class IndexCodesTest(HandlerTestCase):
 
     def test_missing_concepts_leave_the_index_unchanged(self):
         self.index("C3262")
-        before = self.context.index.get_active_manifest().to_dict()
+        before = self.local_index.get_active_manifest()
 
         result = invoke(self.context, "index_codes", ["C3262", "C999"])
 
         self.assert_error(result, "not_found")
         self.assertEqual(result["error"]["details"], {"identifiers": ["C999"]})
-        self.assertEqual(self.context.index.get_active_manifest().to_dict(), before)
+        self.assertEqual(self.local_index.get_active_manifest(), before)
 
     def test_payload_from_another_release_than_requested_changes_nothing(self):
         self.index("C3262")
-        before = self.context.index.get_active_manifest().to_dict()
+        before = self.local_index.get_active_manifest()
         self.evs.concepts["C40704"] = dict(KINASE, version="26.07a")
 
         for codes in (["C40704"], ["C3262", "C40704"]):
             with self.subTest(codes=codes):
                 self.assert_error(invoke(self.context, "index_codes", codes), "release_mismatch")
-                self.assertEqual(self.context.index.get_active_manifest().to_dict(), before)
+                self.assertEqual(self.local_index.get_active_manifest(), before)
+
+    def test_extending_a_legacy_mixed_sample_fails_without_starting_a_build(self):
+        self.index("C3262", "C40704")
+        before = self.local_index.get_active_manifest()
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', ?) "
+                "WHERE build_id=? AND code=?",
+                ("other", before.build_id, "C40704"),
+            )
+
+        result = invoke(self.context, "index_codes", ["C3262"])
+
+        self.assert_error(result, "internal_error")
+        self.assertIn("source", result["error"]["message"])
+        self.assertEqual(self.local_index.get_active_manifest(), before)
+        with self.local_index._connect() as conn:
+            states = [tuple(row) for row in conn.execute("SELECT build_id, state FROM manifests")]
+        self.assertEqual(states, [(before.build_id, "complete")])
 
     def test_concept_that_was_not_requested_is_an_evs_fault(self):
         class ExtraEVS(FakeEVS):

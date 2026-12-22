@@ -12,7 +12,8 @@ from mcp.shared.exceptions import MCPError
 from fakes import FakeResponse, FakeSSIS, captured, concept, records, terminology_row
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.context import Context
-from nci_sip_mcp.evs import EVSClient, normalize_concept
+from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.indexing import stored_concept
 from nci_sip_mcp.parameters import Terminology
 from nci_sip_mcp.registry import OPERATIONS, SPECS, invoke
 from nci_sip_mcp.ssis import NCIT_GRAPH
@@ -92,7 +93,7 @@ class InputContractTest(ServerFixture):
             (("unverified stored value", None), ("26.05d", ["26.05d"])), 1
         ):
             self.local_index.upsert_concepts(
-                [normalize_concept(concept("C3262", version=version), None, "active_cache")],
+                [stored_concept(concept("C3262", version=version), None)],
                 None,
                 self.context.embedding_provider,
             )

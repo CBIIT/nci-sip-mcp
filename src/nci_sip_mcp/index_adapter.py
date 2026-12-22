@@ -4,8 +4,9 @@ import logging
 from typing import Any
 
 from ncit_index.embeddings import EmbeddingProvider
-from ncit_index.errors import IndexReleaseError
+from ncit_index.errors import IndexIdentityError, IndexReleaseError
 from ncit_index.index import LocalIndex
+from ncit_index.records import Concept as StoredConcept
 from ncit_index.records import IndexManifest as StoredManifest
 
 from .audit import emit
@@ -30,7 +31,40 @@ def index_event(name: str, details: dict[str, Any]) -> None:
 
 
 def manifest_record(manifest: StoredManifest) -> IndexManifest:
-    return IndexManifest(**manifest.to_dict())
+    return IndexManifest(
+        terminology=manifest.terminology,
+        release_version=manifest.release_version,
+        release_date=manifest.release_date,
+        embedding_provider=manifest.embedding_provider,
+        embedding_model=manifest.embedding_model,
+        concept_count=manifest.concept_count,
+        built_at=manifest.built_at,
+        embedding_dimensions=manifest.embedding_dimensions,
+        build_id=manifest.build_id,
+    )
+
+
+def _ncit_manifest(manifest: StoredManifest) -> IndexManifest:
+    if manifest.terminology != "ncit":
+        raise IndexIdentityError("The active index does not contain NCIt")
+    return manifest_record(manifest)
+
+
+def _ncit_concept(concept: StoredConcept, manifest: IndexManifest | None) -> NcitConcept:
+    if manifest is None or (concept.terminology, concept.release_version) != (
+        manifest.terminology,
+        manifest.release_version,
+    ):
+        raise IndexIdentityError("The stored concept does not match the NCIt index identity")
+    if any(
+        key in concept.raw and concept.raw[key] != value
+        for key, value in (
+            ("terminology", manifest.terminology),
+            ("version", manifest.release_version),
+        )
+    ):
+        raise IndexIdentityError("The stored EVS payload does not match the NCIt index identity")
+    return NcitConcept(**concept.to_stored())
 
 
 def index_release_error(
@@ -82,17 +116,15 @@ class LocalIndexAdapter:
 
     def get_active_manifest(self) -> IndexManifest | None:
         manifest = self.local.get_active_manifest()
-        return manifest_record(manifest) if manifest else None
+        return _ncit_manifest(manifest) if manifest else None
 
     def verify_active(self, provider: EmbeddingProvider) -> IndexManifest:
-        return manifest_record(self.local.verify_active(provider))
+        return _ncit_manifest(self.local.verify_active(provider))
 
     def get_concept_snapshot(self, code: str) -> tuple[IndexManifest | None, NcitConcept | None]:
         manifest, concept = self.local.get_concept_snapshot(code)
-        return (
-            manifest_record(manifest) if manifest else None,
-            NcitConcept(**concept.to_stored()) if concept else None,
-        )
+        selected = _ncit_manifest(manifest) if manifest else None
+        return selected, _ncit_concept(concept, selected) if concept else None
 
     def search_page(
         self,
@@ -113,6 +145,7 @@ class LocalIndexAdapter:
                 embedding_provider,
                 limit,
                 mode,
+                requested_source="ncit",
                 requested_release=requested_release,
                 offset=offset,
                 build_id=build_id,
@@ -122,10 +155,11 @@ class LocalIndexAdapter:
             raise index_release_error(
                 error.details["requested"], error.details["served"][0]
             ) from None
+        selected = _ncit_manifest(manifest)
         return (
             [
                 SearchHit(
-                    NcitConcept(**hit.concept.to_stored()),
+                    _ncit_concept(hit.concept, selected),
                     hit.score,
                     hit.rank,
                     hit.matched_on,
@@ -134,5 +168,5 @@ class LocalIndexAdapter:
                 for hit in hits
             ],
             total,
-            manifest_record(manifest),
+            selected,
         )

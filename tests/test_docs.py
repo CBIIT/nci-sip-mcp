@@ -225,7 +225,17 @@ def operations_signals(settings):
     """Resolve the document's inventory through the interfaces that own the signals."""
     with patch("nci_sip_mcp.audit.emit") as completion:
         Audit("doc-contract", {}, {}, (), result={}).finish()
-    manifest = IndexManifest("ncit", "test", None, "hashing", "hashing", 0, "test", "test")
+    manifest = IndexManifest(
+        "ncit",
+        "test",
+        None,
+        "hashing",
+        "hashing",
+        0,
+        "test",
+        embedding_dimensions=None,
+        build_id="test",
+    )
     with correlated():
         manifest_fields = sorted(manifest.to_result())
     return {

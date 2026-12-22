@@ -41,7 +41,7 @@ class Context:
         evs: EVSClient | None = None,
         cadsr: CaDSRClient | None = None,
         ssis: SSISClient | None = None,
-        index: IndexPort | None = None,
+        index: IndexPort[EmbeddingProvider] | None = None,
         embedding_provider: EmbeddingProvider | None = None,
     ) -> None:
         self.settings = settings
@@ -60,7 +60,7 @@ class Context:
             license_key=settings.evs_license_key,
             user_agent=agent,
         )
-        self.index: IndexPort = index or LocalIndexAdapter(
+        self.index: IndexPort[EmbeddingProvider] = index or LocalIndexAdapter(
             LocalIndex(settings.data_dir, on_event=index_event)
         )
         self.fhir = HttpClient(

@@ -11,6 +11,7 @@ from ncit_index.errors import (
     IndexCompatibilityError,
     IndexCursorError,
     IndexEvaluationError,
+    IndexIdentityError,
     IndexModelRevisionError,
     IndexStateError,
     IndexStorageError,
@@ -95,6 +96,10 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     IndexStateError: (
         "internal_error",
         "Inspect `index-builds` and retry against an available completed build.",
+    ),
+    IndexIdentityError: (
+        "internal_error",
+        "Select a compatible NCIt snapshot or supply the correct NCIt data directory.",
     ),
     IndexModelRevisionError: (
         "internal_error",

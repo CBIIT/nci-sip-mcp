@@ -201,6 +201,23 @@ class HTTPTest(ServerFixture):
         self.assertEqual((blocked.status_code, blocked.json()), (503, {"status": "not_ready"}))
         self.assertEqual(records[0].structured["errorType"], "PlatformError")
 
+    def test_required_readiness_refuses_a_mixed_build_but_health_stays_live(self):
+        invoke(self.context, "index_codes", ["C3262", "C4741"])
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', 'other') "
+                "WHERE code='C4741'"
+            )
+
+        async def scenario():
+            settings = replace(self.settings, http_require_index=True)
+            async with http_app(settings, self.context) as client:
+                return [
+                    (await client.get(path)).status_code for path in ("/ready", "/ready", "/health")
+                ]
+
+        self.assertEqual(asyncio.run(scenario()), [503, 503, 200])
+
     def setUp(self):
         super().setUp()
         self.evs.concepts = deepcopy(self.evs.concepts)

@@ -13,9 +13,11 @@ from dataclasses import replace
 from itertools import batched, chain, groupby
 from pathlib import Path
 from tempfile import TemporaryFile
+from threading import Lock
 from time import monotonic
 from typing import Any, Literal, NamedTuple
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from .embeddings import EmbeddingProvider
 from .errors import (
@@ -24,12 +26,14 @@ from .errors import (
     IndexCompatibilityError,
     IndexCursorError,
     IndexEvaluationError,
+    IndexIdentityError,
     IndexModelRevisionError,
     IndexReleaseError,
     IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
 )
+from .ingest import SourceRelease
 from .records import Concept as NcitConcept
 from .records import IndexManifest, SearchHit, utc_now_iso
 from .scoring import rank_page
@@ -60,21 +64,30 @@ def require_index_release(manifest: IndexManifest, requested: str | None) -> Non
 _SQL_CHUNK = 500
 
 
-def _distinct_concepts(concepts: Iterable[NcitConcept]) -> list[NcitConcept]:
-    """Keep one concept per code, as sample updates have always done."""
+def _sample_inputs(
+    concepts: Iterable[NcitConcept], release_date: str | None
+) -> tuple[SourceRelease, list[NcitConcept]]:
+    """Validate every input before keeping the last record for each code."""
 
-    by_code = {item.code: item for item in concepts}
-    concepts = list(by_code.values())
-    if not concepts:
+    by_code: dict[str, NcitConcept] = {}
+    release: SourceRelease | None = None
+    for item in concepts:
+        if release is None:
+            release = _build_release(item, release_date)
+        _require_build_identity(item, release.source, release.version)
+        by_code[item.code] = item
+    if release is None:
         raise IndexBuildError("No concepts were provided for indexing")
-    return concepts
+    return release, list(by_code.values())
 
 
-def _build_release(first: NcitConcept) -> str:
-    """The release of a build, named by its first concept; `_prepare_fields` checks the rest."""
-    if not first.release_version:
+def _build_release(first: NcitConcept, date: str | None) -> SourceRelease:
+    """A build has one source and release; `_prepare_fields` checks the rest."""
+    if not (first.release_version or "").strip():
         raise IndexBuildError("Indexed concepts must include a release version")
-    return first.release_version
+    if not (first.terminology or "").strip():
+        raise IndexBuildError("Indexed concepts must include a source")
+    return SourceRelease(first.terminology, first.release_version, date)
 
 
 def _embed(embedding_provider: EmbeddingProvider, texts: list[str]) -> Sequence[Sequence[float]]:
@@ -129,15 +142,26 @@ def _store_fields(
         )
 
 
+def _require_build_identity(concept: NcitConcept, source: str, version: str) -> None:
+    if concept.terminology != source:
+        raise IndexBuildError("Cannot mix concept sources in one index build")
+    if concept.release_version != version:
+        raise IndexBuildError("Cannot mix concept release versions in one index build")
+    if source == "ncit" and any(
+        key in concept.raw and concept.raw[key] != expected
+        for key, expected in (("terminology", source), ("version", version))
+    ):
+        raise IndexBuildError("The supplied NCIt concept has conflicting raw identity")
+
+
 def _prepare_fields(
     concepts: tuple[NcitConcept, ...],
-    release: str,
+    manifest: IndexManifest,
     seen: set[str],
 ) -> list[tuple[str, str, str]]:
     fields = []
     for concept in concepts:
-        if concept.release_version != release:
-            raise IndexBuildError("Cannot mix concept release versions in one index build")
+        _require_build_identity(concept, manifest.terminology, manifest.release_version)
         if not concept.code or concept.code in seen:
             raise IndexBuildError("Index build contains a missing or duplicate concept code")
         seen.add(concept.code)
@@ -146,6 +170,100 @@ def _prepare_fields(
             raise IndexBuildError(f"Concept {concept.code} has no indexable text")
         fields.extend((concept.code, kind, text) for kind, text in text_fields)
     return fields
+
+
+def _require_store_source(
+    conn: sqlite3.Connection, source: str, *, include_building: bool = True
+) -> None:
+    # Activation and its pruning operate across the whole store, not just the active build.
+    if conn.execute(
+        "SELECT 1 FROM manifests WHERE json_extract(payload, '$.terminology') IS NOT ? "
+        "AND (? OR state != 'building') LIMIT 1",
+        (source, include_building),
+    ).fetchone():
+        raise IndexStateError("The index store contains builds from a different source")
+
+
+# Older writers could stamp one source on a manifest with mixed payloads.
+# For raw EVS fields, json_type distinguishes a JSON null from an omitted key.
+_IDENTITY_CONFLICT = (
+    "CASE WHEN json_valid(payload) THEN "
+    "json_extract(payload, '$.terminology') IS NOT :source OR "
+    "json_extract(payload, '$.release_version') IS NOT :release OR "
+    "(:source = 'ncit' AND ("
+    "(json_type(payload, '$.raw.terminology') IS NOT NULL AND "
+    "json_extract(payload, '$.raw.terminology') IS NOT :source) OR "
+    "(json_type(payload, '$.raw.version') IS NOT NULL AND "
+    "json_extract(payload, '$.raw.version') IS NOT :release))) ELSE 1 END"
+)
+
+
+def _require_stored_identity(
+    conn: sqlite3.Connection, manifest: IndexManifest, *, requested_source: str | None = None
+) -> None:
+    if requested_source is not None and manifest.terminology != requested_source:
+        raise IndexIdentityError("The selected build does not contain the requested source")
+    if conn.execute(
+        f"SELECT 1 FROM concepts WHERE build_id = :build_id AND {_IDENTITY_CONFLICT} LIMIT 1",  # noqa: S608
+        _identity_bindings(manifest),
+    ).fetchone():
+        message = "The build contains stored records that do not match its source and release"
+        if requested_source is not None:
+            raise IndexIdentityError(message)
+        raise IndexStateError(message)
+
+
+def _identity_bindings(manifest: IndexManifest) -> dict[str, str]:
+    return {
+        "build_id": manifest.build_id,
+        "source": manifest.terminology,
+        "release": manifest.release_version,
+    }
+
+
+class _ServingIdentity:
+    """Verdicts for immutable builds, shared while the store has open handles."""
+
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.conflicts: dict[str, bool] = {}
+
+    def require(self, conn: sqlite3.Connection, manifest: IndexManifest) -> None:
+        if manifest.build_id not in self.conflicts:
+            self._check(conn, manifest)
+        if self.conflicts[manifest.build_id]:
+            raise IndexIdentityError(
+                "The active build contains stored records that do not match its source and release"
+            )
+
+    def _check(self, conn: sqlite3.Connection, manifest: IndexManifest) -> None:
+        conflicts, retained_ids = conn.execute(
+            f"SELECT COALESCE(MAX({_IDENTITY_CONFLICT}), 0), "  # noqa: S608
+            "(SELECT json_group_array(build_id) FROM manifests WHERE state = 'complete') "
+            "FROM concepts WHERE build_id = :build_id",
+            _identity_bindings(manifest),
+        ).fetchone()
+        # A retained predecessor can be activated again; a superseded build cannot serve.
+        self.conflicts = {
+            build_id: self.conflicts[build_id]
+            for build_id in json.loads(retained_ids)
+            if build_id in self.conflicts
+        }
+        self.conflicts[manifest.build_id] = bool(conflicts)
+
+
+_SERVING_IDENTITIES: WeakValueDictionary[Path, _ServingIdentity] = WeakValueDictionary()
+_SERVING_IDENTITIES_LOCK = Lock()
+
+
+def _serving_identity(path: Path) -> _ServingIdentity:
+    key = path.resolve()
+    with _SERVING_IDENTITIES_LOCK:
+        cached = _SERVING_IDENTITIES.get(key)
+        if cached is None:
+            cached = _ServingIdentity()
+            _SERVING_IDENTITIES[key] = cached
+        return cached
 
 
 def _write_batch(
@@ -222,6 +340,7 @@ class LocalIndex:
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_dir / "nci_si.sqlite3"
+        self._serving_identity = _serving_identity(self.db_path)
         self._init_db()
 
     def _event(self, name: str, **details: Any) -> None:
@@ -303,12 +422,29 @@ class LocalIndex:
 
     def get_active_manifest(self) -> IndexManifest | None:
         with self._connect() as conn:
-            return self._active_manifest(conn)
+            conn.execute("BEGIN")
+            return self._serving_manifest(conn)
 
     def verify_active(self, provider: EmbeddingProvider) -> IndexManifest:
         """Open and validate the active search build without embedding or upstream I/O."""
         with self._connect() as conn:
+            conn.execute("BEGIN")
             return self._searchable_manifest(conn, provider, None, None)
+
+    def _serving_manifest(
+        self, conn: sqlite3.Connection, requested_source: str | None = None
+    ) -> IndexManifest | None:
+        # Pin the SQLite snapshot under this lock so delayed readers cannot evict
+        # cache entries for builds activated after their manifest read.
+        with self._serving_identity.lock:
+            manifest = self._active_manifest(conn)
+            if manifest is not None:
+                if requested_source is not None and manifest.terminology != requested_source:
+                    raise IndexIdentityError(
+                        "The active index does not contain the requested source"
+                    )
+                self._serving_identity.require(conn, manifest)
+            return manifest
 
     def list_builds(self) -> list[IndexManifest]:
         """Completed snapshots, including the rollback target and pending activation."""
@@ -321,13 +457,21 @@ class LocalIndex:
             ]
 
     def evaluation_inputs(
-        self, build_id: str, expected_codes: set[str]
+        self, build_id: str | None, expected_codes: set[str], *, requested_source: str | None = None
     ) -> tuple[IndexManifest, list[str]]:
         """Read the candidate identity and missing judgments from one database snapshot."""
         with self._connect() as conn:
             conn.execute("BEGIN")
-            manifest = _completed_manifest(conn, build_id)
-            present = _concept_payloads(conn, build_id, sorted(expected_codes))
+            manifest = (
+                self._active_manifest(conn)
+                if build_id is None
+                else _completed_manifest(conn, build_id)
+            )
+            if manifest is None:
+                raise NoActiveIndexError("No active NCIt index is available")
+            if requested_source is not None:
+                _require_stored_identity(conn, manifest, requested_source=requested_source)
+            present = _concept_payloads(conn, manifest.build_id, sorted(expected_codes))
             return manifest, sorted(expected_codes - present.keys())
 
     def record_evaluation(self, build_id: str, report: dict[str, Any]) -> IndexManifest:
@@ -364,25 +508,23 @@ class LocalIndex:
         first = next(concepts, None)
         if first is None:
             raise IndexBuildError("No concepts were provided for indexing")
-        release = _build_release(first)
-        if expected_release_version is not None and release != expected_release_version:
+        release = _build_release(first, release_date)
+        if expected_release_version is not None and release.version != expected_release_version:
             raise IndexCompatibilityError(
                 "Concept payload release did not match the selected release"
             )
         return self._build_stream(
             chain([first], concepts),
-            release_date,
-            embedding_provider,
             release,
+            embedding_provider,
             build_kind=build_kind,
         )
 
     def _build_stream(
         self,
         concepts: Iterable[NcitConcept],
-        release_date: str | None,
+        release: SourceRelease,
         provider: EmbeddingProvider,
-        release: str,
         compatible: IndexManifest | None = None,
         *,
         build_kind: Literal["legacy", "sample", "production"] = "sample",
@@ -390,9 +532,9 @@ class LocalIndex:
     ) -> IndexManifest:
         build_id = uuid4().hex
         manifest = IndexManifest(
-            terminology="ncit",
-            release_version=release,
-            release_date=release_date,
+            terminology=release.source,
+            release_version=release.version,
+            release_date=release.date,
             embedding_provider=provider.name,
             embedding_model=provider.model,
             concept_count=0,
@@ -418,6 +560,7 @@ class LocalIndex:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             clean_stale_builds(conn, self.data_dir)
+            _require_store_source(conn, manifest.terminology)
             create_fts(conn, manifest.build_id)
             conn.execute(
                 "INSERT INTO manifests VALUES (?, ?, 0, 'building')",
@@ -434,7 +577,7 @@ class LocalIndex:
         seen: set[str] = set()
         dimensions = 0
         for number, batch in enumerate(batched(concepts, 64, strict=False), 1):
-            fields = _prepare_fields(batch, manifest.release_version, seen)
+            fields = _prepare_fields(batch, manifest, seen)
             vectors = _embed(provider, [text for _, _, text in fields])
             width = len(vectors[0])
             _check_dimensions(dimensions, width, compatible)
@@ -459,7 +602,9 @@ class LocalIndex:
         """
         return self.activate_and_report(build_id)[0]
 
-    def activate_and_report(self, build_id: str) -> tuple[IndexManifest, list[str]]:
+    def activate_and_report(
+        self, build_id: str, *, requested_source: str | None = None
+    ) -> tuple[IndexManifest, list[str]]:
         """Activate, then remove what the activation superseded; return the builds left over.
 
         The other completed builds are hidden in the same transaction and removed after it
@@ -471,7 +616,7 @@ class LocalIndex:
         """
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            activation = self._activate(conn, build_id)
+            activation = self._activate(conn, build_id, requested_source=requested_source)
         self._announce_activation(activation.manifest, activation.switched)
         return activation.manifest, self._remove_superseded(activation.superseded)
 
@@ -493,7 +638,9 @@ class LocalIndex:
                 return remaining
         return []
 
-    def _activate(self, conn: sqlite3.Connection, build_id: str) -> _Activation:
+    def _activate(
+        self, conn: sqlite3.Connection, build_id: str, *, requested_source: str | None = None
+    ) -> _Activation:
         row = conn.execute(
             "SELECT payload, active FROM manifests WHERE build_id = ? AND state = 'complete'",
             (build_id,),
@@ -503,6 +650,8 @@ class LocalIndex:
                 "Unknown completed build; list available builds with index-builds"
             )
         manifest = LocalIndex._manifest(row)
+        _require_stored_identity(conn, manifest, requested_source=requested_source)
+        _require_store_source(conn, manifest.terminology)
         _require_evaluated(manifest)
         if manifest.active:
             return _Activation(manifest, False, _superseded(conn))
@@ -524,7 +673,9 @@ class LocalIndex:
                 "index_activated", build_id=manifest.build_id, release=manifest.release_version
             )
 
-    def rebuild(self, build_id: str, provider: EmbeddingProvider) -> IndexManifest:
+    def rebuild(
+        self, build_id: str, provider: EmbeddingProvider, *, requested_source: str | None = None
+    ) -> IndexManifest:
         """Offline rebuild from stored payloads; explicit activation is a separate step."""
         with TemporaryFile(mode="w+t", encoding="utf-8") as spool:
             with self._connect() as conn:
@@ -537,6 +688,7 @@ class LocalIndex:
                 if not row:
                     raise IndexStateError("Unknown build; list available builds with index-builds")
                 old = self._manifest(row)
+                _require_stored_identity(conn, old, requested_source=requested_source)
                 for item in conn.execute(
                     "SELECT payload FROM concepts WHERE build_id = ? ORDER BY code", (build_id,)
                 ):
@@ -545,9 +697,8 @@ class LocalIndex:
             concepts = (NcitConcept(**json.loads(line)) for line in spool)
             return self._build_stream(
                 concepts,
-                old.release_date,
+                SourceRelease(old.terminology, old.release_version, old.release_date),
                 provider,
-                old.release_version,
                 build_kind="sample" if old.build_kind == "sample" else "production",
                 unclassified_source_build=(
                     old.build_id if old.build_kind not in {"sample", "production"} else None
@@ -562,23 +713,26 @@ class LocalIndex:
         expected_release_version: str | None = None,
     ) -> IndexManifest:
         """Developer sample update: build the combined same-release sample, then activate."""
-        concepts = _distinct_concepts(raw_concepts)
-        release = _build_release(concepts[0])
-        if expected_release_version is not None and release != expected_release_version:
+        release, concepts = _sample_inputs(raw_concepts, release_date)
+        if expected_release_version is not None and release.version != expected_release_version:
             raise IndexCompatibilityError(
                 "Concept payload release did not match the selected release"
             )
         with self._connect() as conn:
             conn.execute("BEGIN")
+            # The write transaction reaps abandoned builds, then checks any live builders.
+            _require_store_source(conn, release.source, include_building=False)
             active = _stored_dimensions(conn, self._active_manifest(conn))
             if active and active.build_kind != "sample":
                 raise IndexEvaluationError(
                     f"Sample updates cannot modify {active.build_kind} build {active.build_id}; "
                     "recreate the sample with index-sample in a separate data directory"
                 )
-            combined = self._sample_concepts(conn, active, concepts, embedding_provider, release)
-        compatible = active if active and active.release_version == release else None
-        built = self._build_stream(combined, release_date, embedding_provider, release, compatible)
+            combined = self._sample_concepts(
+                conn, active, concepts, embedding_provider, release.version
+            )
+        compatible = active if active and active.release_version == release.version else None
+        built = self._build_stream(combined, release, embedding_provider, compatible)
         return self._activate_sample(built.build_id, active)
 
     def _activate_sample(self, build_id: str, base: IndexManifest | None) -> IndexManifest:
@@ -614,6 +768,7 @@ class LocalIndex:
             raise IndexCompatibilityError(
                 f"Embedding mismatch; rebuild {active.index_path} with index-rebuild"
             )
+        _require_stored_identity(conn, active)
         previous = {
             row["code"]: NcitConcept(**json.loads(row["payload"]))
             for row in conn.execute(
@@ -627,7 +782,7 @@ class LocalIndex:
         """Read the cache and the release used to validate it in one snapshot."""
         with self._connect() as conn:
             conn.execute("BEGIN")
-            manifest = self._active_manifest(conn)
+            manifest = self._serving_manifest(conn)
             row = conn.execute(
                 "SELECT concepts.payload FROM concepts JOIN manifests USING (build_id) "
                 "WHERE manifests.active = 1 AND concepts.code = ?",
@@ -651,6 +806,7 @@ class LocalIndex:
         limit: int = 10,
         mode: str = "hybrid",
         *,
+        requested_source: str | None = None,
         requested_release: str | None = None,
         offset: int = 0,
         build_id: str | None = None,
@@ -661,7 +817,7 @@ class LocalIndex:
             conn.execute("PRAGMA temp_store = FILE")
             conn.execute("BEGIN")
             manifest = self._searchable_manifest(
-                conn, embedding_provider, build_id, requested_release
+                conn, embedding_provider, build_id, requested_release, requested_source
             )
             require_index_release(manifest, requested_release)
             hits, total = _ranked_page(
@@ -693,8 +849,9 @@ class LocalIndex:
         provider: EmbeddingProvider,
         build_id: str | None,
         requested_release: str | None,
+        requested_source: str | None = None,
     ) -> IndexManifest:
-        manifest = self._active_manifest(conn)
+        manifest = self._serving_manifest(conn, requested_source)
         if manifest is None:
             raise NoActiveIndexError("No active NCIt index is available")
         if build_id is not None and build_id != manifest.build_id:

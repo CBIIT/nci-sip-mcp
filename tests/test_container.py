@@ -1,6 +1,7 @@
 import io
 import json
 import logging
+import runpy
 import sys
 import tempfile
 import types
@@ -13,7 +14,8 @@ from fakes import concept
 from nci_sip_mcp import container_entry
 from nci_sip_mcp.audit import JsonFormatter
 from ncit_index.embeddings import HashingEmbeddingProvider, SentenceTransformersProvider
-from ncit_index.errors import NoActiveIndexError
+from ncit_index.errors import IndexCompatibilityError, NoActiveIndexError
+from ncit_index.index import LocalIndex
 from test_index import normalized, update_manifest
 from test_server import ServerFixture
 
@@ -41,6 +43,14 @@ class ContainerTest(ServerFixture):
         self.assertEqual(
             container_entry.prepared_index(self.settings).get_active_manifest().concept_count, 1
         )
+
+    def test_startup_refuses_active_records_from_another_source(self):
+        self.index()
+        with self.local_index._connect() as conn:
+            conn.execute("UPDATE concepts SET payload=json_set(payload, '$.terminology', 'other')")
+
+        with self.assertRaisesRegex(IndexCompatibilityError, "stored records"):
+            container_entry.prepared_index(self.settings)
 
     def test_an_index_built_for_another_model_stops_startup_naming_the_index(self):
         logging.disable(logging.NOTSET)
@@ -178,24 +188,72 @@ class OfflineModel:
 
 
 @contextmanager
-def fake_sentence_transformers(model):
-    """Replace only the sentence_transformers entry of sys.modules, restoring only that entry.
+def fake_sentence_transformers(model, **submodules):
+    """Replace only the requested model modules, restoring only those entries.
 
     `patch.dict(sys.modules, ...)` restores the whole mapping, which evicts any module first
     imported inside it (NumPy, imported by `embed`); a later import of NumPy then fails.
     """
-    saved = sys.modules.get("sentence_transformers")
-    sys.modules["sentence_transformers"] = types.SimpleNamespace(SentenceTransformer=model)
+    modules = {
+        "sentence_transformers": types.SimpleNamespace(SentenceTransformer=model)
+    } | submodules
+    saved = {name: sys.modules.get(name) for name in modules}
+    sys.modules.update(modules)
     try:
         yield
     finally:
-        if saved is None:
-            del sys.modules["sentence_transformers"]
-        else:
-            sys.modules["sentence_transformers"] = saved
+        for name, module in saved.items():
+            if module is None:
+                del sys.modules[name]
+            else:
+                sys.modules[name] = module
+
+
+class SmokeAssetModel(OfflineModel):
+    def __init__(self, path=None, *, modules=None, local_files_only=False):
+        if modules is None:
+            super().__init__(path, local_files_only=local_files_only)
+
+    def save(self, path):
+        directory = Path(path)
+        directory.mkdir()
+        (directory / "config.json").write_text("{}")
 
 
 class ContainerOfflineTest(ServerFixture):
+    def test_prepare_script_writes_two_builds_and_a_searchable_active_index(self):
+        repository = Path(__file__).resolve().parents[1]
+        assets = self.settings.data_dir / "smoke-assets"
+        assets.mkdir()
+        mounts = {
+            "/assets": assets,
+            "/concept.json": repository / "acceptance/fixtures/recorded/evs/concepts/C3262.json",
+            "/root-write-probe": assets / "missing-parent" / "probe",
+        }
+        with (
+            fake_sentence_transformers(
+                SmokeAssetModel,
+                **{
+                    "sentence_transformers.sentence_transformer.modules": types.SimpleNamespace(
+                        BoW=tuple
+                    ),
+                },
+            ),
+            patch("pathlib.Path", new=lambda name: mounts.get(name, Path(name))),
+            patch("os.geteuid", return_value=65532),
+            patch("nci_sip_mcp.config.configure_logging"),
+        ):
+            runpy.run_path(str(repository / "container/smoke_assets.py"), run_name="__main__")
+
+        index = LocalIndex(assets / "data")
+        manifest = index.get_active_manifest()
+        builds = [item.build_id for item in index.list_builds()]
+        self.assertEqual(len(builds), 2)
+        self.assertIn(manifest.build_id, builds)
+        self.assertEqual(json.loads((assets / "builds.json").read_text()), builds)
+        self.assertEqual(json.loads((assets / "manifest.json").read_text()), manifest.to_dict())
+        self.assertEqual(index.get_concept_snapshot("C3262")[1].preferred_name, "Neoplasm")
+
     def model_directory(self):
         """An external model directory of its own: the data directory holds a live database."""
         directory = tempfile.TemporaryDirectory()
@@ -210,7 +268,7 @@ class ContainerOfflineTest(ServerFixture):
         self.local_index.upsert_concepts(
             normalized([concept("C1")]), None, HashingEmbeddingProvider()
         )
-        legacy = replace(self.context.index.get_active_manifest(), needs_rebuild=True)
+        legacy = replace(self.local_index.get_active_manifest(), needs_rebuild=True)
         update_manifest(self.local_index, legacy)
         logging.disable(logging.NOTSET)
         with (
@@ -224,7 +282,7 @@ class ContainerOfflineTest(ServerFixture):
             self.assertEqual(container_entry.main(), 1)
         self.assertEqual(captured.records[0].structured["asset"], "index")
         self.assertEqual(captured.records[0].structured["errorType"], "PlatformError")
-        self.assertEqual(self.context.index.get_active_manifest(), legacy)
+        self.assertEqual(self.local_index.get_active_manifest(), legacy)
 
     def test_startup_serves_an_external_model_with_network_loading_disabled(self):
         settings = replace(

@@ -39,6 +39,7 @@ class FullBuildTest(ServerFixture):
         super().setUp()
         invoke(self.context, "index_codes", ["C3262"])
         self.active = self.context.index.get_active_manifest()
+        self.stored_active = self.local_index.get_active_manifest()
         self.context.evs = EVSClient(
             "https://evs.invalid", max_attempts=1, user_agent=product_user_agent()
         )
@@ -77,6 +78,15 @@ class FullBuildTest(ServerFixture):
         )
         progress = records(stream, "index_download_progress")
         self.assertEqual([(row["pages"], row["concepts"]) for row in progress], [(2, 1001)])
+        (embedding_progress,) = records(stream, "index_embedding_progress")
+        self.assertEqual(
+            (
+                embedding_progress["build_id"],
+                embedding_progress["batches"],
+                embedding_progress["concepts"],
+            ),
+            (built.build_id, 16, 1001),
+        )
         self.assertEqual(built.build_kind, "production")
         with self.assertRaisesRegex(IndexBuildError, "passing evaluation"):
             self.local_index.activate(built.build_id)
@@ -100,9 +110,7 @@ class FullBuildTest(ServerFixture):
                     self.build_pages(
                         [{"total": 1001, "concepts": first}, {"total": total, "concepts": [row]}]
                     )
-                self.assertEqual(
-                    [m.to_dict() for m in self.local_index.list_builds()], [self.active.to_dict()]
-                )
+                self.assertEqual(self.local_index.list_builds(), [self.stored_active])
 
     def test_invalid_totals_and_page_shapes_leave_active_untouched(self):
         pages = [
@@ -123,9 +131,56 @@ class FullBuildTest(ServerFixture):
         for page in pages:
             with self.subTest(page=page), self.assertRaises(EVSResponseError):
                 self.build_pages([page])
-        self.assertEqual(
-            [m.to_dict() for m in self.local_index.list_builds()], [self.active.to_dict()]
+        self.assertEqual(self.local_index.list_builds(), [self.stored_active])
+
+    def test_malformed_evidence_in_row_65_leaves_no_build_or_written_rows(self):
+        first = [concept(f"C{number}") for number in range(1, 65)]
+        for field, evidence in (
+            ("synonyms", [{"name": {"text": "not a string"}}]),
+            ("definitions", [{"definition": 42}]),
+            ("synonyms", [None]),
+            ("definitions", [None]),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(EVSResponseError, field):
+                self.build_pages(
+                    [
+                        {
+                            "total": 65,
+                            "concepts": [*first, concept("C65") | {field: evidence}],
+                        }
+                    ]
+                )
+        with self.local_index._connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM manifests").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM concepts").fetchone()[0], 1)
+
+    def test_full_build_preserves_raw_falsy_evidence_but_only_indexes_usable_text(self):
+        ignored = (None, 0, False, [], {})
+        evidence = {
+            "synonyms": [{"name": "Alias"}, *({"name": value} for value in ignored)],
+            "definitions": [{"definition": "Body"}, *({"definition": value} for value in ignored)],
+        }
+        raw = concept("C65", "Preferred") | evidence
+        first = [concept(f"C{number}") for number in range(1, 65)]
+
+        built, _ = self.build_pages([{"total": 65, "concepts": [*first, raw]}])
+        hits, _ = self.local_index.search_build(
+            built.build_id, "Preferred", self.context.embedding_provider, limit=1, mode="bm25"
         )
+
+        self.assertEqual(built.concept_count, 65)
+        self.assertEqual(
+            json.dumps(hits[0].concept.raw, sort_keys=True), json.dumps(raw, sort_keys=True)
+        )
+        with self.local_index._connect() as conn:
+            fields = conn.execute(
+                "SELECT kind, text FROM fields WHERE build_id=? AND code=? ORDER BY position",
+                (built.build_id, "C65"),
+            )
+            self.assertEqual(
+                [tuple(field) for field in fields],
+                [("name", "Preferred"), ("synonym", "Alias"), ("definition", "Body")],
+            )
 
     def test_every_page_requires_pinned_payload_release(self):
         for raw in (concept("C1", version="old"), concept("C1", version="")):
@@ -219,7 +274,30 @@ class FullBuildTest(ServerFixture):
         self.assertEqual(result["build_id"], candidate.build_id)
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
         self.local_index.activate(candidate.build_id)
-        self.assertEqual(self.context.index.get_active_manifest().evaluation_report, result)
+        self.assertEqual(self.local_index.get_active_manifest().evaluation_report, result)
+
+    def test_evaluate_command_does_not_record_evidence_for_a_corrupt_candidate(self):
+        candidate = self.local_index.build(
+            normalized([concept("C1", "Target")]),
+            None,
+            self.context.embedding_provider,
+            build_kind="production",
+        )
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.raw.version', NULL) "
+                "WHERE build_id=?",
+                (candidate.build_id,),
+            )
+        with patch(
+            "nci_sip_mcp.handlers.production_set",
+            return_value=fixture_calibration("C1", "Target"),
+        ):
+            result = invoke(self.context, "evaluate", build_id=candidate.build_id)
+
+        self.assertIn("error", result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertCountEqual(self.local_index.list_builds(), [self.stored_active, candidate])
 
 
 class IndexOperatorResultTest(ServerFixture):

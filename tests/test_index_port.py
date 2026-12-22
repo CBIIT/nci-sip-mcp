@@ -1,18 +1,19 @@
-"""The server reads a port; the portable package can run without the server."""
+"""MCP read-side validation, projection and serialized operator boundaries."""
 
 import json
-import subprocess
-import sys
-import unittest
 from dataclasses import replace
 
 from fakes import FakeIndex
 from nci_sip_mcp.errors import InputValidationError
 from nci_sip_mcp.evs import normalize_concept
 from nci_sip_mcp.http_client import UpstreamUnavailableError
+from nci_sip_mcp.indexing import stored_concept
 from nci_sip_mcp.models import IndexManifest, SearchHit
 from nci_sip_mcp.registry import invoke
-from test_server import NEOPLASM, ServerFixture
+from ncit_index.errors import IndexCompatibilityError
+from test_server import MORPHOLOGY, NEOPLASM, ServerFixture
+
+NCIT_RECOVERY = "Select a compatible NCIt snapshot or supply the correct NCIt data directory."
 
 
 class ReadPortTest(ServerFixture):
@@ -89,7 +90,7 @@ class ReadPortTest(ServerFixture):
             "hashing-128",
             1,
             "2026-06-29T00:00:00Z",
-            "memory",
+            embedding_dimensions=None,
             build_id="a" * 32,
         )
         concept = normalize_concept(NEOPLASM, "2026-06-29", "active_cache", manifest.built_at)
@@ -133,37 +134,206 @@ class ReadPortTest(ServerFixture):
         self.assertEqual(complete["truncation"], {"occurred": False})
         self.assertEqual(len(complete["hits"]), 2)
 
-
-class PortablePackageTest(unittest.TestCase):
-    def test_bm25_operates_with_server_and_optional_imports_blocked(self):
-        script = """
-import importlib, importlib.abc, json, pkgutil, sys, tempfile
-from pathlib import Path
-class BlockImports(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'nci_sip_mcp', 'mcp', 'numpy', 'sentence_transformers'}:
-            raise RuntimeError('forbidden import: ' + fullname)
-sys.meta_path.insert(0, BlockImports())
-import ncit_index
-for module in pkgutil.walk_packages(ncit_index.__path__, ncit_index.__name__ + '.'):
-    importlib.import_module(module.name)
-from ncit_index.index import LocalIndex
-from ncit_index.records import Concept
-from dataclasses import replace
-from ncit_index.embeddings import HashingEmbeddingProvider
-with tempfile.TemporaryDirectory() as directory:
-    index = LocalIndex(Path(directory))
-    concept = Concept('C1', 'Neoplasm', 'NCI Thesaurus', 'ncit', '26.06e', None,
-                      '2026-06-29T00:00:00Z', 'active_cache')
-    provider = HashingEmbeddingProvider()
-    inputs = [concept, replace(concept, code='C2', preferred_name='Tumor')]
-    index.upsert_concepts(inputs, None, provider)
-    hits, total, manifest = index.search_page('Neoplasm', provider, mode='bm25')
-    print(json.dumps([[(hit.concept.code, hit.score, hit.rank, hit.matched_on)
-                      for hit in hits], total, manifest.release_version, manifest.concept_count]))
-"""
-        result = subprocess.run(  # noqa: S603 -- fixed script in the project interpreter
-            [sys.executable, "-c", script], capture_output=True, text=True, check=False
+    def test_public_manifest_excludes_operator_state(self):
+        invoke(self.context, "index_codes", ["C3262"])
+        public = invoke(self.context, "index_resource", release="26.06e")
+        self.assertEqual(
+            set(public),
+            {"terminology", "version", "concepts", "embedding", "builtAt", "provenance"},
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), [[["C1", 1.0, 1, "name"]], 1, "26.06e", 2])
+        self.assertEqual(
+            public["embedding"], {"provider": "hashing", "model": "hashing-128", "dimensions": 128}
+        )
+
+    def test_a_legacy_mixed_concept_is_not_served_under_an_ncit_manifest(self):
+        active = self.local_index.upsert_concepts(
+            [stored_concept(NEOPLASM, None)], None, self.context.embedding_provider
+        )
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', ?) "
+                "WHERE build_id=?",
+                ("other", active.build_id),
+            )
+        self.evs.errors["get_concept"] = UpstreamUnavailableError("offline")
+        for operation, arguments in (
+            ("lookup", {"code": "C3262"}),
+            ("search_concepts", {"query": "neoplasm", "mode": "semantic", "terminology": "ncit"}),
+        ):
+            with self.subTest(operation=operation):
+                result = invoke(self.context, operation, **arguments)
+                self.assertIn("error", result)
+                self.assertEqual(result["error"]["code"], "internal_error")
+
+    def test_mcp_indexed_modes_refuse_conflicting_raw_identity(self):
+        hit = stored_concept(NEOPLASM, None)
+        off_page = stored_concept(MORPHOLOGY, None)
+        for field, value in (
+            ("terminology", "other"),
+            ("version", "26.07b"),
+            ("terminology", None),
+            ("version", None),
+        ):
+            build = self.local_index.build([hit, off_page], None, self.context.embedding_provider)
+            self.local_index.activate(build.build_id)
+            # Emulate an older writer's active build before the first serving read.
+            with self.local_index._connect() as conn:
+                conn.execute(
+                    "UPDATE concepts SET payload=json_set(payload, ?, ?) "
+                    "WHERE build_id=? AND code=?",
+                    (f"$.raw.{field}", value, build.build_id, off_page.code),
+                )
+            for mode in ("semantic", "hybrid"):
+                with self.subTest(field=field, mode=mode):
+                    failed, result = self.call(
+                        "search_concepts",
+                        terminology="ncit",
+                        release="26.06e",
+                        mode=mode,
+                        query="Neoplasm",
+                        limit=1,
+                    )
+                    self.assertTrue(failed, result)
+                    self.assertEqual(result["error"]["code"], "internal_error")
+                    self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
+
+    def test_mcp_search_maps_missing_raw_terminology_without_backfilling(self):
+        record = stored_concept(NEOPLASM, None)
+        raw = {key: value for key, value in record.raw.items() if key != "terminology"}
+        self.local_index.upsert_concepts(
+            [replace(record, raw=raw)], None, self.context.embedding_provider
+        )
+        call = self.session(
+            lambda client: client.call_tool(
+                "search_concepts",
+                {
+                    "terminology": "ncit",
+                    "release": "26.06e",
+                    "mode": "semantic",
+                    "query": "Neoplasm",
+                },
+            )
+        )
+
+        self.assertTrue(call.is_error)
+        text = call.content[0].text
+        self.assertTrue(text.startswith("{"), text)
+        error = json.loads(text)["error"]
+        self.assertEqual(error["code"], "internal_error")
+        self.assertTrue(error["message"].endswith(NCIT_RECOVERY))
+
+    def test_manifest_refuses_a_mixed_snapshot(self):
+        self.local_index.upsert_concepts(
+            [stored_concept(raw, None) for raw in (NEOPLASM, MORPHOLOGY)],
+            None,
+            self.context.embedding_provider,
+        )
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.release_version', 'other') "
+                "WHERE code=?",
+                (MORPHOLOGY["code"],),
+            )
+
+        result = invoke(self.context, "index_resource", release="26.06e")
+
+        self.assertIn("error", result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
+
+    def test_indexed_search_allows_an_omitted_raw_version(self):
+        record = stored_concept(NEOPLASM, None)
+        raw = {key: value for key, value in record.raw.items() if key != "version"}
+        self.local_index.upsert_concepts(
+            [replace(record, raw=raw)],
+            None,
+            self.context.embedding_provider,
+        )
+
+        result = invoke(
+            self.context,
+            "search_concepts",
+            terminology="ncit",
+            mode="semantic",
+            query="neoplasm",
+        )
+
+        item = result["results"][0]["concept"]
+        self.assertEqual(
+            (item["code"], item["provenance"]["release"]["identifier"]), ("C3262", "26.06e")
+        )
+
+    def test_mcp_search_refuses_a_mixed_snapshot_even_when_the_first_hit_is_ncit(self):
+        build = self.local_index.upsert_concepts(
+            [stored_concept(raw, None) for raw in (NEOPLASM, MORPHOLOGY)],
+            None,
+            self.context.embedding_provider,
+        )
+        with self.local_index._connect() as conn:
+            conn.execute(
+                "UPDATE concepts SET payload=json_set(payload, '$.terminology', 'other') "
+                "WHERE build_id=? AND code=?",
+                (build.build_id, MORPHOLOGY["code"]),
+            )
+
+        failed, result = self.call(
+            "search_concepts",
+            terminology="ncit",
+            release="26.06e",
+            mode="semantic",
+            query="Neoplasm",
+            limit=1,
+        )
+
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
+
+
+class ForeignSourceReadTest(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        self.local_index.upsert_concepts(
+            [stored_concept(NEOPLASM | {"terminology": "other"}, None)],
+            None,
+            self.context.embedding_provider,
+        )
+
+    def test_mcp_semantic_search_refuses_a_foreign_source_at_the_selected_version(self):
+        failed, result = self.call(
+            "search_concepts", terminology="ncit", release="26.06e", mode="semantic", query="tumor"
+        )
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertTrue(result["error"]["message"].endswith(NCIT_RECOVERY))
+
+    def test_foreign_source_is_refused_for_manifest_lookup_and_empty_search(self):
+        self.evs.errors["get_concept"] = UpstreamUnavailableError("offline")
+        for operation, arguments in (
+            ("index_resource", {"release": "26.06e"}),
+            ("lookup", {"code": "C3262"}),
+            ("search", {"query": "no-match-here", "mode": "bm25"}),
+        ):
+            with self.subTest(operation=operation):
+                result = invoke(self.context, operation, **arguments)
+                self.assertIn("error", result)
+                self.assertEqual(result["error"]["code"], "internal_error")
+
+    def test_foreign_version_is_not_advertised_as_an_ncit_release_mismatch(self):
+        self.local_index.upsert_concepts(
+            [stored_concept(NEOPLASM | {"terminology": "other", "version": "26.07b"}, None)],
+            None,
+            self.context.embedding_provider,
+        )
+
+        failed, result = self.call(
+            "search_concepts", terminology="ncit", release="26.06e", mode="semantic", query="tumor"
+        )
+
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertNotIn("details", result["error"])
+
+    def test_readiness_verification_refuses_a_foreign_source(self):
+        with self.assertRaises(IndexCompatibilityError):
+            self.context.index.verify_active(self.context.embedding_provider)
