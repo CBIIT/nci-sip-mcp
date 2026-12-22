@@ -90,7 +90,7 @@ class IndexBoundaryRecordsTest(ServerFixture):
         with self.subTest(build="full"):
             self.assert_cached_date("26.07d", "2026-07-27")
 
-    def test_evaluation_accepts_index_limit_not_cli_limit(self):
+    def test_evaluation_uses_the_index_limit_and_reports_invalid_search_parameters(self):
         invoke(self.context, "index_codes", ["C3262"])
         index = open_index(self.settings.data_dir)
         queries = [GoldQuery("Neoplasm", ("C3262",))]
@@ -98,10 +98,16 @@ class IndexBoundaryRecordsTest(ServerFixture):
             index, self.context.embedding_provider, queries, modes=["bm25"], limit=1000
         )
         self.assertEqual(result[0].per_query[0].ranked_codes, ("C3262",))
-        with self.assertRaises(InputValidationError) as caught:
-            evaluate_retrieval(
-                index, self.context.embedding_provider, queries, modes=["bm25"], limit=1001
-            )
-        message = "Search limit must be between 1 and 1000"
-        self.assertEqual(str(caught.exception), message)
-        self.assertEqual(caught.exception.details, {"parameter": "limit", "reason": message})
+        invalid = (
+            ("limit", "Search limit must be between 1 and 1000", queries, ["bm25"], 1001),
+            ("mode", "Search mode must be one of: bm25, hybrid, vector", queries, ["other"], 10),
+            ("query", "Search query must not be blank", [GoldQuery(" ", ("C3262",))], ["bm25"], 10),
+        )
+        for parameter, message, gold, modes, limit in invalid:
+            with (
+                self.subTest(parameter=parameter),
+                self.assertRaises(InputValidationError) as caught,
+            ):
+                evaluate_retrieval(index, self.context.embedding_provider, gold, modes, limit)
+            self.assertEqual(str(caught.exception), message)
+            self.assertEqual(caught.exception.details, {"parameter": parameter, "reason": message})
