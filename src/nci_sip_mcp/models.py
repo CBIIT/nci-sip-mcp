@@ -43,7 +43,8 @@ class ProvenanceEnvelope[Release: dict[str, str] | None = dict[str, str]]:
     Index items carry neither `source_uri` nor `upstream`. Upstream answers retain their source
     facts when cached; `upstream` describes the item or the resource actually read, even when
     a filter leaves no items, and is absent when the answer supplied no origin (A4.3).
-    Release is required by default; only graph serialization admits an absent release.
+    Release is required by default. EVS mapset provenance and Shared SI graph provenance
+    without a published NCIt version omit it (A4.1).
     """
 
     release: Release

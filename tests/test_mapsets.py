@@ -221,9 +221,26 @@ class MapsetTest(ServerTestCase):
         self.assertNotIn("nextCursor", data)
         self.assertNotIn("release", data["provenance"])
 
+    def test_mapset_entries_refuse_a_different_detail_code_without_reading_the_page(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        upstream = self.upstream(
+            Reply(body=b'{"code":"another","version":"June2026"}'),
+            Reply(body=b'{"total":0}'),
+        )
+
+        result = self.session(
+            lambda client: client.call_tool("list_mapset_entries", {"mapsetCode": code})
+        )
+
+        self.assertTrue(result.is_error, result.content)
+        self.assertEqual(set(result.structured_content), {"error"})
+        self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+        self.assertEqual([path for path, _ in upstream.seen], [f"/api/v1/mapset/{code}"])
+
     def test_mapset_entries_fail_closed_on_a_conflicting_or_incomplete_page(self):
         code = "NCIt_to_ChEBI_Mapping"
         answers = (
+            {},
             {"total": 1},
             {"total": 1, "maps": [{"mapsetCode": "another"}]},
             {"total": False},
