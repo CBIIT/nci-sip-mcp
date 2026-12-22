@@ -22,6 +22,7 @@ runs:
         pdm run python -m scripts.container_lock check
         export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
         pdm build --no-sdist
+        pdm run python -m scripts.terminology_wheel --output dist
     - name: Build the image
       shell: bash
       env:

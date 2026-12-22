@@ -22,10 +22,10 @@ def direct_url(origin):
     return {"url": origin, "vcs_info": {"vcs": "git", "commit_id": COMMIT}}
 
 
-def write_distribution(record, direct, *, version="0.29.0"):
+def write_distribution(record, direct, *, version="0.29.0", name="nci-sip-mcp"):
     record.mkdir(parents=True, exist_ok=True)
     (record / "METADATA").write_text(
-        f"Metadata-Version: 2.4\nName: nci-sip-mcp\nVersion: {version}\n", encoding="utf-8"
+        f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n", encoding="utf-8"
     )
     (record / "direct_url.json").write_text(json.dumps(direct), encoding="utf-8")
 
@@ -71,6 +71,18 @@ class InstallerOriginsTest(unittest.TestCase):
             python.touch()
         if argv[1:4] == ["-m", "pip", "install"] and "--no-deps" in argv:
             write_distribution(self.installed, direct_url(self.installed_origin))
+            write_distribution(
+                self.installed.with_name("terminology_semantic_index-0.1.0.dist-info"),
+                {
+                    "url": installer.terminology_pin.REPOSITORY,
+                    "vcs_info": {
+                        "vcs": "git",
+                        "commit_id": installer.terminology_pin.read_commit(),
+                    },
+                },
+                version="0.1.0",
+                name=installer.terminology_pin.NAME,
+            )
         return subprocess.CompletedProcess(argv, 0)
 
     def invoke(self, command):

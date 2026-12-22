@@ -493,7 +493,6 @@ class DocumentationTest(unittest.TestCase):
         self.assertEqual(
             per_file,
             {
-                "!src/ncit_index/**": ["TID251"],
                 "!src/**": ["TID253"],
                 "src/nci_sip_mcp/seam.py": ["N803"],
                 "src/nci_sip_mcp/content.py": ["N803"],
@@ -1254,7 +1253,7 @@ class DocumentationTest(unittest.TestCase):
         self.assertEqual(
             commands,
             [
-                '"$INSTALLER_VENV/bin/python" -m pip install "nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"',
+                '"$INSTALLER_VENV/bin/python" -m pip install --no-deps "nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"',
                 '"$INSTALLER_VENV/bin/python" -m pip install "nci-si-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${PRE_SIP_TAG}"',
                 '"$INSTALLER_VENV/bin/python" -m pip install "nci-si-mcp @ git+https://github.com/CBIIT/nci-si-mcp@${LEGACY_RELEASE_TAG}"',
                 '"$SERVER_VENV/bin/python" -m pip install "nci-sip-mcp[server] @ git+https://github.com/CBIIT/nci-sip-mcp@vX.Y.Z"',

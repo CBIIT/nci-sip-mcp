@@ -92,11 +92,70 @@ class AnalysisPolicyTest(unittest.TestCase):
             {
                 "banned-module-level-imports": ["mcp", "numpy", "sentence_transformers"],
                 "banned-api": {
-                    "mcp": {"msg": "The standalone index must not depend on MCP."},
-                    "nci_sip_mcp": {"msg": "The standalone index must not depend on the server."},
+                    "terminology_semantic_index": {
+                        "msg": "The pinned index is not used until the import cutover."
+                    },
                 },
             },
         )
+        nested = tomllib.loads(
+            (self.ROOT / "src/ncit_index/.ruff.toml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            nested,
+            {
+                "extend": "../../pyproject.toml",
+                "lint": {
+                    "flake8-tidy-imports": {
+                        "banned-api": {
+                            "terminology_semantic_index": lint["flake8-tidy-imports"]["banned-api"][
+                                "terminology_semantic_index"
+                            ],
+                            "mcp": {"msg": "The standalone index must not depend on MCP."},
+                            "nci_sip_mcp": {
+                                "msg": "The standalone index must not depend on the server."
+                            },
+                        }
+                    }
+                },
+            },
+        )
+
+    def test_terminology_package_cannot_be_imported_before_cutover(self):
+        for filename in (
+            "src/nci_sip_mcp/tools.py",
+            "src/ncit_index/tools.py",
+            "acceptance/src/nci_sip_acceptance/tools.py",
+            "scripts/tools.py",
+            "tests/tools.py",
+        ):
+            with self.subTest(filename=filename):
+                result = subprocess.run(  # noqa: S603 - real Ruff on stdin with repository config
+                    [
+                        sys.executable,
+                        "-m",
+                        "ruff",
+                        "check",
+                        "--select",
+                        "TID251",
+                        "--stdin-filename",
+                        filename,
+                        "--output-format",
+                        "json",
+                        "-",
+                    ],
+                    cwd=self.ROOT,
+                    input="import terminology_semantic_index\nimport mcp\nimport nci_sip_mcp\n",
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                count = 3 if filename.startswith("src/ncit_index/") else 1
+                self.assertEqual(
+                    [row["code"] for row in json.loads(result.stdout)], ["TID251"] * count
+                )
 
     @staticmethod
     def covers_import_rule(directive: re.Match[str]) -> bool:

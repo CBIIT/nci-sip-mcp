@@ -147,7 +147,8 @@ not measurements of historical release images. Smoke and vulnerability checks re
 
 ### Local builds and dependency lock
 
-Run `pdm build --no-sdist` in a tagged checkout, then
+Run `pdm build --no-sdist` and `pdm run python -m scripts.terminology_wheel --output dist`
+in a tagged checkout, then
 `docker build --platform linux/amd64 --load -t nci-sip-mcp:local .`; `--load` puts the image in
 the local store, where a buildx `docker-container` builder would otherwise leave it in the build
 cache. The `docker` CLI on a Podman engine builds the OCI format, which drops the
@@ -156,7 +157,8 @@ The build downloads about 200 MB of torch from `download.pytorch.org` and produc
 about 1.6 GB, so it needs that network access, the disk and several minutes.
 The build trusts the PyTorch wheel index at `https://download.pytorch.org/whl/cpu` as an
 additional dependency source; the committed lock binds the selected wheel hashes.
-Keep exactly one current wheel in `dist/`. Run
+Keep one current MCP wheel and the verified terminology index wheel in `dist/`. The builder
+installs the terminology wheel by hash without network access or Git. Run
 `pdm run python -m scripts.container_smoke nci-sip-mcp:local` to check the image with an
 external, test-only model and a recorded concept. CI builds the same wheel/image and runs
 the same smoke check, including default-auth refusal, explicit local serving and Docker's
@@ -183,6 +185,25 @@ pdm run python -m scripts.container_lock check
 
 Remove `tmp/container-lock` afterwards. Installation requires hashes. The check fails if
 PDM runtime versions drift; ordinary developer dependencies are unchanged.
+
+### Offline install and rollback
+
+CI assembles a wheelhouse from the candidate's locks and rebuilds the predecessor from its
+own tag and locks. It runs the installation with Docker networking disabled, outside both
+source checkouts. It checks base, server-only and indexed installs, then installs the
+predecessor into a fresh environment. The first predecessor, `v0.58.0`, contains no terminology
+index dependency; the rollback check requires that distribution to be absent.
+
+The paired CI artifacts expire after 30 days and are rehearsal evidence, not release retention.
+For deployment, keep the previous immutable release image and its recorded digest. To rebuild
+a wheelhouse, use the predecessor's tagged source and build lock: its packaged record binds the
+terminology index commit to the wheel SHA-256. The wheel producer uses the locked Hatchling
+backend and the terminology commit's timestamp. The Linux runner checks the digest measured by a
+macOS build at a different path and time. A mismatch blocks the recipe-only route; retain
+the verified release wheel before adopting a non-reproducible recipe.
+
+Rebuilds still depend on the terminology repository retaining the commit and PyPI serving the
+hashed Hatchling build inputs. Revisit retention at EVS handover or on a repository transfer.
 
 ### Scan policy and publication
 

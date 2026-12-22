@@ -23,7 +23,10 @@ class LocalInstallerTest(unittest.TestCase):
         self.data_dir = Path(directory.name)
         requirements = self.data_dir / "server-requirements.txt"
         requirements.write_text(f"demo==1 \\\n+    --hash=sha256:{'a' * 64}\n")
-        self.release = installer.ReleaseIdentity("0.21.0", "a" * 40, requirements)
+        self.terminology_commit = installer.terminology_pin.read_commit()
+        self.release = installer.ReleaseIdentity(
+            "0.21.0", "a" * 40, requirements, self.terminology_commit
+        )
         self.identity = patch.object(installer, "_release_identity", return_value=self.release)
         self.identity.start()
         self.addCleanup(self.identity.stop)
@@ -44,6 +47,8 @@ class LocalInstallerTest(unittest.TestCase):
         version="0.21.0",
         revision="v0.21.0",
         commit="a" * 40,
+        *,
+        include_terminology=True,
     ):
         site = self.data_dir / "venv" / "lib" / "python3.14" / "site-packages"
         dist = site / "nci_sip_mcp-0.21.0.dist-info"
@@ -69,6 +74,21 @@ class LocalInstallerTest(unittest.TestCase):
         executable.parent.mkdir(parents=True, exist_ok=True)
         executable.touch()
         (self.data_dir / "venv" / ".installer-owned").touch()
+        if include_terminology:
+            self.write_terminology_distribution(site, self.terminology_commit)
+
+    @staticmethod
+    def write_terminology_distribution(
+        site, commit, *, origin=installer.terminology_pin.REPOSITORY
+    ):
+        record = site / "terminology_semantic_index-0.1.0.dist-info"
+        record.mkdir(exist_ok=True)
+        (record / "METADATA").write_text(
+            "Metadata-Version: 2.4\nName: terminology-semantic-index\nVersion: 0.1.0\n"
+        )
+        (record / "direct_url.json").write_text(
+            json.dumps({"url": origin, "vcs_info": {"vcs": "git", "commit_id": commit}})
+        )
 
     def write_completed_state(self, *, transport="stdio", profile="unified"):
         installer_state.write_state(
@@ -113,7 +133,9 @@ class LocalInstallerTest(unittest.TestCase):
             patch.object(
                 installer,
                 "_release_identity",
-                return_value=installer.ReleaseIdentity("0.21.0", commit, requirements),
+                return_value=installer.ReleaseIdentity(
+                    "0.21.0", commit, requirements, self.terminology_commit
+                ),
             ),
             patch.object(installer, "local_prerequisites", side_effect=self.passed_prerequisite),
             patch.object(installer.subprocess, "run", side_effect=command),
@@ -151,6 +173,7 @@ class LocalInstallerTest(unittest.TestCase):
                     "--no-build-isolation",
                     "--no-index",
                     "--no-cache-dir",
+                    installer.terminology_pin.requirement(self.terminology_commit),
                     f"nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@{commit}",
                 ],
             ],
@@ -193,6 +216,36 @@ class LocalInstallerTest(unittest.TestCase):
         )
 
         self.assertTrue(actions.verify("install"))
+
+    def test_status_does_not_reuse_an_install_without_the_pinned_index(self):
+        self.write_distribution(include_terminology=False)
+        self.write_completed_state()
+        with patch.object(installer, "local_prerequisites", side_effect=self.passed_prerequisite):
+            _, output, _ = self.run_main(
+                "status", "--target", "local", "--data-dir", str(self.data_dir)
+            )
+
+        self.assertEqual(json.loads(output)["completed"], ["check_prerequisites"])
+
+    def test_status_rejects_index_provenance_even_when_its_version_matches(self):
+        self.write_distribution()
+        self.write_completed_state()
+        site = self.data_dir / "venv/lib/python3.14/site-packages"
+        for commit, origin in (
+            ("f" * 40, installer.terminology_pin.REPOSITORY),
+            (self.terminology_commit, "https://example.invalid/terminology-semantic-index"),
+        ):
+            with (
+                self.subTest(commit=commit, origin=origin),
+                patch.object(
+                    installer, "local_prerequisites", side_effect=self.passed_prerequisite
+                ),
+            ):
+                self.write_terminology_distribution(site, commit, origin=origin)
+                _, output, _ = self.run_main(
+                    "status", "--target", "local", "--data-dir", str(self.data_dir)
+                )
+                self.assertEqual(json.loads(output)["completed"], ["check_prerequisites"])
 
     def test_failed_install_survives_status_until_a_successful_retry(self):
         injected_calls = []
@@ -482,7 +535,9 @@ class LocalInstallerTest(unittest.TestCase):
         ):
             self.assertEqual(
                 installer._release_identity(),
-                installer.ReleaseIdentity("0.21.0", "a" * 40, requirements),
+                installer.ReleaseIdentity(
+                    "0.21.0", "a" * 40, requirements, self.terminology_commit
+                ),
             )
 
         with patch.object(installer, "__version__", "0.21.1.dev1"):
@@ -746,7 +801,9 @@ class LocalInstallerTest(unittest.TestCase):
     def test_release_metadata_requires_one_distribution_and_a_commit_id(self):
         actions = installer.LocalActions(self.data_dir, transport="stdio", profile="unified")
         self.write_distribution()
-        direct = next((self.data_dir / "venv").glob("lib/python*/site-packages/*/direct_url.json"))
+        direct = next(
+            (self.data_dir / "venv").glob("lib/python*/site-packages/nci_sip_mcp-*/direct_url.json")
+        )
         direct.write_text('{"vcs_info":{}}')
         with patch.object(installer, "__version__", "0.21.0"):
             self.assertFalse(actions.verify("install"))

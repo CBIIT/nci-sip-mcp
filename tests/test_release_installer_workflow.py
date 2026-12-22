@@ -82,7 +82,7 @@ steps:
       PYTHON: ${{ steps.python.outputs.python-path }}
     run: |
       "$PYTHON" -m venv "$INSTALLER_VENV"
-      "$INSTALLER_VENV/bin/python" -m pip install "nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${INSTALL_REF}"
+      "$INSTALLER_VENV/bin/python" -m pip install --no-deps "nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${INSTALL_REF}"
   - name: Install the acceptance suite (CI only)
     env: {PYTHON: '${{ steps.python.outputs.python-path }}'}
     run: |
@@ -227,7 +227,7 @@ steps:
         sleep 0.1
       done
       "$PYTHON" -m venv "$NEGATIVE_INSTALLER_VENV"
-      "$NEGATIVE_INSTALLER_VENV/bin/python" -m pip install "nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${INSTALL_REF}"
+      "$NEGATIVE_INSTALLER_VENV/bin/python" -m pip install --no-deps "nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${INSTALL_REF}"
       git config --file "$RUNNER_TEMP/moved-tag.gitconfig" --add url."file://$GITHUB_WORKSPACE/".insteadOf https://github.com/CBIIT/nci-si-mcp
       git config --file "$RUNNER_TEMP/moved-tag.gitconfig" --add url."file://$GITHUB_WORKSPACE/".insteadOf https://github.com/CBIIT/nci-sip-mcp
       original_tag="$(git -C "$GITHUB_WORKSPACE" rev-parse "$RELEASE_TAG^{commit}")"
@@ -727,7 +727,7 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
         self.assertEqual(len(procedures), 3)
         public = procedures[0]
         released_install = (
-            '"$INSTALLER_VENV/bin/python" -m pip install "nci-sip-mcp @ '
+            '"$INSTALLER_VENV/bin/python" -m pip install --no-deps "nci-sip-mcp @ '
             'git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"'
         )
         pre_sip_install = (

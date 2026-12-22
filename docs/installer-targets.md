@@ -82,9 +82,13 @@ below. Run from a directory outside a
 source checkout. The HTTP commands inherit any configured upstream URLs; trusted-local HTTP remains
 on loopback.
 
+Bootstrap with `--no-deps`. The owned environment installs hashed registry and build inputs
+first, then installs the exact server and terminology Git commits without dependency resolution.
+The installer checks both installed Git origins and commit IDs before completing `install`.
+
 ```bash
 "$PYTHON" -m venv "$INSTALLER_VENV"
-"$INSTALLER_VENV/bin/python" -m pip install "nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"
+"$INSTALLER_VENV/bin/python" -m pip install --no-deps "nci-sip-mcp @ git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"
 "$INSTALLER_VENV/bin/nci-sip-install" check --target local
 "$INSTALLER_VENV/bin/nci-sip-install" run --target local --transport stdio --data-dir "$STDIO_ROOT" --non-interactive
 "$INSTALLER_VENV/bin/nci-sip-install" status --target local --transport stdio --data-dir "$STDIO_ROOT"

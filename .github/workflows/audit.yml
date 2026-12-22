@@ -79,7 +79,7 @@ jobs:
         run: python3 -m scripts.advisory_gate npm "$RUNNER_TEMP/npm-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE"
 
   # Audit every locked group and platform, not just the runner's installed packages.
-  # The local acceptance project has no external advisory identity; exclude only that line.
+  # Exclude only the local acceptance project and the reviewed first-party Git pin.
   # PDM's --no-markers filters to the current platform before stripping: normalize after export.
   pip-audit:
     name: pip-audit
@@ -94,14 +94,18 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - name: Reject dependencies released inside five days
-        run: pdm run python scripts/dependency_age.py
+        run: pdm run python -m scripts.dependency_age
+      - name: Verify the reviewed terminology index pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pdm run python -m scripts.terminology_audit verify-upstream
       - name: Audit every locked dependency group
         id: project
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
           pdm export -G :all --without-hashes --no-extras -o "$RUNNER_TEMP/all-requirements.txt"
-          sed -e '\|^-e \./acceptance$|d' -e 's/;.*//' "$RUNNER_TEMP/all-requirements.txt" > "$RUNNER_TEMP/requirements.txt"
+          pdm run python -m scripts.terminology_audit prepare-export "$RUNNER_TEMP/all-requirements.txt" "$RUNNER_TEMP/requirements.txt"
           set +e
           pdm run pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --strict --format=json > "$RUNNER_TEMP/project-audit.json"
           audit_exit=$?

@@ -569,9 +569,9 @@ the generated document by hand.
 ### Typing conventions
 
 These are the target conventions for new and changed code, not a claim that legacy upstream
-dictionaries have already been migrated. Validate at the owning boundary; keep the core free
-of dependencies (`dependencies = []`). Existing typing escapes need a reason; the exact-count
-ratchet in `tests/test_typing_conventions.py` prevents growth and requires reductions to lower
+dictionaries have already been migrated. Validate at the owning boundary; the only core base
+dependency is the exact `terminology-semantic-index` Git pin. Existing typing escapes need a
+reason; the exact-count ratchet in `tests/test_typing_conventions.py` prevents growth and requires reductions to lower
 their recorded counts in the same commit.
 
 | Status | Situation | Use |
@@ -601,7 +601,7 @@ ignored `tmp/` directories.
 
 | Gate | What it enforces |
 | --- | --- |
-| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. `ncit_index` cannot import the server or MCP (TID251); `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
+| Ruff format and lint | Style, imports, likely bugs, security patterns, ungrouped adjacent string literals in collections (ISC004), a bare `print` outside the gate scripts, a broad `except` that neither passes the exception on nor logs the traceback. `terminology_semantic_index` cannot be imported before cutover, and `ncit_index` additionally cannot import the server or MCP (TID251); `src` loads MCP, NumPy and sentence-transformers on demand (TID253), with individual MCP imports exempted only in the two on-demand SDK adapters. |
 | basedpyright | Types, over `src`, `scripts` and `acceptance/src` |
 | Complexity and length | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support`. The same checker enforces the physical bounds below. |
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |
@@ -648,7 +648,7 @@ At A, `scripts/ci_images.py` matches these families, including both endpoints of
 | Family | Paths |
 | --- | --- |
 | Python manifests/lock | `pyproject.toml`, `pdm.lock`, `acceptance/pyproject.toml` |
-| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt` |
+| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt`, `src/nci_sip_mcp/terminology-index.toml` |
 | npm | `docs/site-assets/package.json`, `docs/site-assets/package-lock.json` |
 | Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
 
