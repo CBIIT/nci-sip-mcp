@@ -21,7 +21,7 @@ runs:
       run: |
         pdm run python -m scripts.container_lock check
         export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-        pdm build --no-sdist
+        pdm build --no-sdist --no-isolation
         pdm run python -m scripts.terminology_wheel --output dist
         pdm run python -m scripts.offline_wheelhouse --check-staged dist
     - name: Build the image

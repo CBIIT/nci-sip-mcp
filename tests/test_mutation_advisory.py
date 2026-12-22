@@ -189,7 +189,10 @@ class AdvisoryWorkflowTest(unittest.TestCase):
                                 "persist-credentials": False,
                             },
                         },
-                        {"uses": "$/.github/actions/setup"},
+                        {
+                            "uses": "$/.github/actions/setup",
+                            "with": {"workflow-lint": "${{ matrix.domain == 'unit' }}"},
+                        },
                         {
                             "name": "Run stock Mutmut on touched functions",
                             "env": {

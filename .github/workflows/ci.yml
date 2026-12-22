@@ -530,6 +530,8 @@ jobs:
           fetch-depth: 0  # the package version is derived from the nearest tag
           persist-credentials: false
       - uses: $/.github/actions/setup
+        with:
+          workflow-lint: "true"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/pre-commit
@@ -553,6 +555,8 @@ jobs:
           fetch-depth: 0  # the package version is derived from the nearest tag
           persist-credentials: false
       - uses: $/.github/actions/setup
+        with:
+          workflow-lint: "true"
       # The minimum applies to the combined partitions in unit-coverage, not each partition.
       # Includes the recorded retrieval sample and activation gate with a test-only hashing
       # calibration. It tests execution and arithmetic, not real-model retrieval quality.

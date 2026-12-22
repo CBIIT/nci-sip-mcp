@@ -2,10 +2,10 @@
 # It is not intended for manual editing.
 
 [metadata]
-groups = ["default", "acceptance", "audit", "build", "docs", "embeddings", "index", "lint", "mutation", "release", "server", "test"]
+groups = ["default", "acceptance", "audit", "build", "docs", "embeddings", "index", "lint", "mutation", "release", "server", "test", "workflow-lint"]
 strategy = ["inherit_metadata"]
 lock_version = "4.6.0"
-content_hash = "sha256:4e85e0ad3d9d7015c87667a0d63adb3a778317ea0f07dc42d685b77d36f95191"
+content_hash = "sha256:cdf674f805ad08b2026dfd03250a706c0395e46bdd8ff6e61dd59a3b9db164d4"
 
 [[metadata.targets]]
 requires_python = ">=3.14"
@@ -15,7 +15,7 @@ name = "actionlint-py"
 version = "1.7.12.25"
 requires_python = ">=3.7"
 summary = "Python wrapper around invoking actionlint (https://github.com/rhysd/actionlint)"
-groups = ["lint"]
+groups = ["workflow-lint"]
 files = [
     {file = "actionlint_py-1.7.12.25.tar.gz", hash = "sha256:83f83be4cd317c79b15cbb7022787513a6994f00bfb2dd8da02fa4e62b4f640d"},
 ]
@@ -129,7 +129,7 @@ name = "certifi"
 version = "2026.11.20"
 requires_python = ">=3.7"
 summary = "Python package for providing Mozilla's CA Bundle."
-groups = ["audit", "release"]
+groups = ["audit", "lint", "release"]
 files = [
     {file = "certifi-2026.11.20-py3-none-any.whl", hash = "sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f"},
     {file = "certifi-2026.11.20.tar.gz", hash = "sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e"},
@@ -213,7 +213,7 @@ name = "charset-normalizer"
 version = "3.5.3"
 requires_python = ">=3.7"
 summary = "The Real First Universal Charset Detector. Open, modern and actively maintained alternative to Chardet."
-groups = ["audit", "release"]
+groups = ["audit", "lint", "release"]
 files = [
     {file = "charset_normalizer-3.5.3-cp314-cp314-android_24_arm64_v8a.whl", hash = "sha256:c39a4fe28a16e8fa667c55c154f62c6c3cd9ca2491cca9f16330dd7360d05b76"},
     {file = "charset_normalizer-3.5.3-cp314-cp314-android_24_x86_64.whl", hash = "sha256:9c1bd8321a840729a6b2620774cf4000fafe66c54cac9064972a10c4f607794b"},
@@ -1009,7 +1009,7 @@ name = "idna"
 version = "3.20"
 requires_python = ">=3.9"
 summary = "Internationalized Domain Names in Applications (IDNA)"
-groups = ["acceptance", "audit", "embeddings", "release", "server"]
+groups = ["acceptance", "audit", "embeddings", "lint", "release", "server"]
 files = [
     {file = "idna-3.20-py3-none-any.whl", hash = "sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c"},
     {file = "idna-3.20.tar.gz", hash = "sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44"},
@@ -2487,7 +2487,7 @@ name = "requests"
 version = "2.34.2"
 requires_python = ">=3.10"
 summary = "Python HTTP for Humans."
-groups = ["audit", "release"]
+groups = ["audit", "lint", "release"]
 dependencies = [
     "certifi>=2023.5.7",
     "charset-normalizer<4,>=2",
@@ -2745,6 +2745,17 @@ files = [
 ]
 
 [[package]]
+name = "semver"
+version = "3.2.2"
+requires_python = ">=3.11"
+summary = "Python helper for Semantic Versioning (https://semver.org)"
+groups = ["lint"]
+files = [
+    {file = "semver-3.2.2-py3-none-any.whl", hash = "sha256:7ae23e812c4c274ddc842d5a4283b24d0da11418c2957ffb0c29220c4c36012c"},
+    {file = "semver-3.2.2.tar.gz", hash = "sha256:ac792a1e542488942e6f13c86a5357c32aa2563a7c5f40b05fd5ff6ef6049dc1"},
+]
+
+[[package]]
 name = "sentence-transformers"
 version = "6.3.0"
 requires_python = ">=3.10"
@@ -2829,7 +2840,7 @@ name = "setuptools"
 version = "84.2.1"
 requires_python = ">=3.10"
 summary = "Most extensible Python build backend with support for C/C++ extension modules"
-groups = ["embeddings"]
+groups = ["embeddings", "lint"]
 files = [
     {file = "setuptools-84.2.1-py3-none-any.whl", hash = "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"},
     {file = "setuptools-84.2.1.tar.gz", hash = "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc"},
@@ -3253,7 +3264,7 @@ name = "urllib3"
 version = "2.8.0"
 requires_python = ">=3.10"
 summary = "HTTP library with thread-safe connection pooling, file post, and more."
-groups = ["audit", "release"]
+groups = ["audit", "lint", "release"]
 files = [
     {file = "urllib3-2.8.0-py3-none-any.whl", hash = "sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3"},
     {file = "urllib3-2.8.0.tar.gz", hash = "sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63"},
@@ -3307,6 +3318,20 @@ dependencies = [
 files = [
     {file = "vulture-2.16-py3-none-any.whl", hash = "sha256:6e0f1c312cef1c87856957e5c2ca9608834a7c794c2180477f30bf0e4cc58eee"},
     {file = "vulture-2.16.tar.gz", hash = "sha256:f8d9f6e2af03011664a3c6c240c9765b3f392917d3135fddca6d6a68d359f717"},
+]
+
+[[package]]
+name = "wheel"
+version = "0.48.0"
+requires_python = ">=3.9"
+summary = "Command line tool for manipulating wheel files"
+groups = ["lint"]
+dependencies = [
+    "packaging>=24.0",
+]
+files = [
+    {file = "wheel-0.48.0-py3-none-any.whl", hash = "sha256:3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab"},
+    {file = "wheel-0.48.0.tar.gz", hash = "sha256:94800765601e9171bf5d58d066e640662842bcedcbab982b2c90787a2c987322"},
 ]
 
 [[package]]

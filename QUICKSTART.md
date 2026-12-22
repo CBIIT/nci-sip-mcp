@@ -181,13 +181,13 @@ For a released version without a checkout, use the tagged server and index comma
 The package version is not written in any file. It is derived from the nearest `vX.Y.Z` git
 tag when the package is installed or built; a commit after the tag gets a development version
 such as `0.1.1.dev1+g<commit>`. Install from a git clone that has its tags: a clone without
-tags silently gets `0.1.devN`, and a source archive without git metadata gets `0.0.0`. Run
-`pdm install --check` again after a new tag to refresh the version.
+tags silently gets `0.1.devN`, and a source archive without git metadata gets `0.0.0`. Repeat
+[checkout setup](CONTRIBUTING.md#set-up) after a new tag to refresh the installed versions.
 
 For real embeddings, set both variables:
 
 ```bash
-pdm install -G embeddings
+pdm install --check --no-self --without acceptance --without workflow-lint -G embeddings
 export NCI_SIP_EMBEDDING_PROVIDER=sentence-transformers
 export NCI_SIP_EMBEDDING_MODEL=cambridgeltl/SapBERT-from-PubMedBERT-fulltext
 ```

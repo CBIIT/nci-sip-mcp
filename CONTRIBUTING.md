@@ -15,16 +15,24 @@ The [platforms and prerequisites](QUICKSTART.md#platforms-and-prerequisites) com
 pdm lock --check
 pdm sync --no-default --no-self -G build --without server --without index
 pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
-pdm install --check
+pdm install --check --no-self --without acceptance --without workflow-lint
+pdm --no-cache sync -G acceptance --without server --without index --no-isolation
 ```
 
 A fresh checkout or a changed terminology pin uses this order. The first sync installs the
 locked build tools. The second sync builds only the pinned Git dependency with those tools,
 without reusing a cached wheel. It leaves an already installed copy at the same commit in place.
-The final install adds the editable project, server and index extras, and test and lint tools
-to `.venv`; it keeps build isolation for the other packages.
+The registry install adds the server and index extras and test and lint tools to `.venv`,
+leaving both checkout projects and the workflow linter out. The final sync installs the MCP
+and acceptance editables with the locked backend.
 
-Install the commit gates with `pdm run pre-commit install`.
+For core tests and workflow lint, build the locked actionlint wrapper with the inputs that the
+registry install put in `.venv`, then install the commit gates:
+
+```bash
+pdm --no-cache sync --no-default --no-self -G workflow-lint --without server --without index --no-isolation
+pdm run pre-commit install
+```
 
 A commit runs the file and project gates. After updating, an existing clone can remove the old
 full-suite hook with `pdm run pre-commit uninstall --hook-type pre-push`. Linked worktrees share
@@ -617,7 +625,7 @@ ignored `tmp/` directories.
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |
 | Dead code | Vulture flags unused functions, classes and variables at confidence 60 or above in `src`, `scripts`, `tests`, `acceptance` and `test_support`, with explicit dynamic-use exceptions. |
 | gitleaks, zizmor | No secrets; safe GitHub Actions workflows |
-| actionlint, shellcheck | Workflow syntax, expressions and shell scripts; both binaries are pinned in the PDM lint group. Only the unsupported `$/` self-repository diagnostics are ignored in `.github/actionlint.yaml`; local target existence is tested separately. |
+| actionlint, shellcheck | Workflow syntax, expressions and shell scripts. `lint` supplies ShellCheck and the locked build inputs; `workflow-lint` supplies only the actionlint wrapper. Only the unsupported `$/` self-repository diagnostics are ignored in `.github/actionlint.yaml`; local target existence is tested separately. |
 | Upstream requirement packages | `docs/upstream/*.md` are the current render of `docs/upstream/catalogue.yaml` (`scripts/upstream_requirements.py --check`) |
 | Installer requirements | The package-shipped server lock is the current PDM export of the `server` and `build` groups: `pdm export -G server -G build --no-default -o src/nci_sip_mcp/server-requirements.txt` |
 | PDM bootstrap requirements | `container/pdm-bootstrap-requirements.txt` holds the four pinned PDM roots and their closure with wheel hashes, apart from `pdm.lock`; its header gives the refresh recipe, and the five-day age check covers it. Keep PDM, hishel, unearth and virtualenv as a compatible HTTP/cache stack; exercise real install, lock check and export when advancing it (#547) |
