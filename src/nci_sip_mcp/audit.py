@@ -182,6 +182,7 @@ class Audit:
     error_type: str | None = None
     release_source: ReleaseSelection | None = None
     selected_release: ReleaseSelectionRecord | None = None
+    admission_method: str | None = None
 
     def finish(self) -> None:
         outcome = _outcome(self.result, self.result_size)
@@ -205,9 +206,16 @@ class Audit:
             status="ok" if outcome["responseCode"] == "ok" else "error",
             errorType=self.error_type,
             outboundRequests=self.outbound_requests,
+            **self._admission_fields(),
             **outcome,
             elapsedMs=(time.perf_counter() - self.started) * 1000,
         )
+
+    def _admission_fields(self) -> dict[str, object]:
+        if self.admission_method is None or self.result is None:
+            return {}
+        details = self.result["error"]["details"]
+        return {"method": self.admission_method} | details
 
 
 _active: ContextVar[Audit | None] = ContextVar("audit_call", default=None)

@@ -150,6 +150,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `http_auth.py` | Operator-installed authentication integration, verified issuer/identity binding and required-startup validation | `permissions.py`, optional MCP authentication package |
 | `registry.py` | Declares each operation once with its handler, output union, optional cache default and adapter exposure. Handlers can select their own cache policy; CLI-only operations do not emit cache hints. Derives input models, CLI arguments and MCP parameters from handler signatures; selects tools by profile and invokes all producers through one boundary. Carries each tool's group metadata and read-only, idempotent, non-destructive, open-world annotations (M1.4). | `handlers.py`, `invocation.py`, `caching.py`, `results.py` |
 | `context.py` | Holds injectable settings, clients, read-only index port and embedding provider; constructs the local read adapter by default. No operator accessor. | EVS client, `index_port.py`, `index_adapter.py`, `ncit_index.embeddings` |
+| `admission.py` | Atomically checks the process's sliding tool-start window and shared tool/resource slots. A dispatcher returns an unclaimed slot; a worker returns a claimed slot on exit. | Python standard library, `errors.py` |
 | `audit.py` | Emits one redacted JSON completion record per invocation, classifies parameters from the registry, counts actual HTTP attempts in request-scoped state, and formats diagnostics. Completion records name withheld error-detail keys, including embedded errors, without recording their withheld values. | Correlation context, standard-library logging and SHA-256 |
 | `handlers.py` | Validates inputs, orchestrates use cases, pins EVS requests to the configured release channel, enforces index compatibility and implements lookup fallback. Owns tool contracts and pinned resource content; absent and mismatched indexes are explicit errors. | `context.py`, release, traversal, evaluation |
 | `catalogue.py` | Reads release-pinned roles and associations once per call, validates row identities and the configured terminology-specific exclusion set, and projects relationship records with polarity by code. Missing exclusions fail the listing and neighborhood call with internal_error and missingCodes; no startup reads or cross-call cache. | EVS client, models, configuration |
@@ -244,11 +245,19 @@ public accessor when upgrading. `server._serve_schemas` uses private `mcp._tool_
 `Tool.fn_metadata.output_schema`; a rename raises `AttributeError` at startup, and
 `tests/test_server.py` compares the published schemas.
 
-Synchronous callbacks run through `anyio.to_thread.run_sync`, which copies the caller's
-context. Correlation, audit, permission, session release and cache decisions reach handlers
-through that copy; `registry.invoke` opens deadlines and per-call release selection in the
-worker. Worker assignments do not flow back. Mutable carriers (`caching.cache_call`'s dict,
-the `audit.Audit` record and `release_selection.SessionRelease`) carry results back instead.
+Registered MCP callbacks check tool input size and argument-selected permissions before admission;
+resource reads reach admission after target authorization and URI resolution. All adapter instances
+in one process share the limiter, which checks tool starts and in-flight work together before
+`anyio.to_thread.run_sync` dispatches the producer. A claimed slot ends in the worker's `finally`; an unclaimed
+slot ends in the dispatcher. Client cancellation cannot return a claimed slot. `anyio` copies
+correlation, audit, permission, session release and cache context to the worker; `registry.invoke`
+opens deadlines and per-call release selection there. Worker assignments do not flow back.
+Mutable cache, audit and session-release carriers carry results back instead. The 40 default AnyIO
+worker tokens are not 40 admitted producers: MCP admits at most 12 producers. Index operators and
+HTTP readiness do not pass through MCP admission. An authorized read on a protected adapter uses
+a valid supplied correlation ID inside the registry audit, including upstream work and the wire
+result. Ordinary reads on public adapters ignore supplied IDs. A resource admission refusal uses
+its own audit scope. The SDK diagnostic after either scope does not inherit the supplied resource ID.
 
 ### One error path
 
@@ -717,8 +726,9 @@ precedence if a caller puts a credential in its correlation identifier. Diagnost
 messages and raw upstream bodies are excluded; external diagnostic messages are hashed.
 All records use strict JSON on stderr; nonfinite input numbers are represented as strings
 (`inf`, `-inf`, `nan`) in audit metadata. The diagnostic log-level setting does not suppress completion
-records. The platform still owns authoritative audit, quotas and authorisation; this module
-adds no persistent audit store, rate limiter or invented upstream audit headers.
+records. The platform still owns authoritative audit and authorisation, and the gateway enforces
+quotas per verified client. MCP admission protects the process; it does not enforce those quotas.
+The audit module adds no persistent store or invented upstream audit headers.
 
 ## Persistence schema
 

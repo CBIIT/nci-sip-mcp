@@ -84,11 +84,10 @@ does not synchronize local files or sessions across replicas.
 ## Gateway controls and outbound access
 
 The gateway must enforce rate limits and quotas per verified principal or authenticated client,
-never an untrusted forwarded identity header. The [implementation plan](implementation-plan.md)
-deliberately adds no local rate limiter. Per-call upstream request budgets, response size limits
-and session caps do not replace cross-request admission limits. Each upstream request has a
-timeout, but the server has no whole-call deadline: configure a gateway request timeout as the
-client-facing end-to-end bound; it does not guarantee cancellation of server work.
+never an untrusted forwarded identity header. The [MCP admission limits](../QUICKSTART.md#limits-and-reasons)
+protect one process, not one client. They do not replace gateway quotas or cap aggregate work across
+replicas. Configure a gateway request timeout as the client-facing end-to-end bound. An admitted
+MCP operation holds its concurrency slot until worker exit, even if the gateway disconnects.
 
 Restrict outbound traffic at the network layer to the origins configured by these settings:
 

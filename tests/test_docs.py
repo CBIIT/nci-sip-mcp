@@ -26,6 +26,7 @@ from jsonschema import Draft202012Validator
 from mcp.client import Client
 
 from nci_sip_acceptance import traffic_identity as acceptance_identity
+from nci_sip_mcp.admission import MAX_CONCURRENT_CALLS, MAX_TOOL_STARTS, START_WINDOW_MS
 from nci_sip_mcp.audit import Audit
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cli import build_parser
@@ -805,6 +806,8 @@ class DocumentationTest(unittest.TestCase):
                 f"{DEFAULT_CALL_DEADLINE_SECONDS:g} s default"
             ),
             "Outbound attempts per tool call": str(MAX_TRAVERSAL_REQUESTS),
+            "Tool starts per process": f"{MAX_TOOL_STARTS} per sliding {START_WINDOW_MS:,} ms",
+            "Concurrent MCP tools and resource reads per process": str(MAX_CONCURRENT_CALLS),
             "HTTP shutdown drain": f"{GRACEFUL_SHUTDOWN_SECONDS:g} s",
             "`search_concepts.query`": f"{MAX_QUERY_TEXT:,}",
             "`search_concepts.property`, `propertyValue`, `subset`": (

@@ -658,6 +658,7 @@ class InputContractTest(ServerFixture):
                         "bound",
                         "limit",
                         "reached",
+                        "windowMs",
                         "capability",
                         "cursorRelease",
                         "currentRelease",
@@ -670,6 +671,8 @@ class InputContractTest(ServerFixture):
                     {"type": "string", "enum": ["same_origin", "different_origin"]},
                 )
                 self.assertNotIn("redirectTarget", schema.get("required", []))
+                self.assertEqual(schema["properties"].get("windowMs"), {"type": "integer"})
+                self.assertNotIn("windowMs", schema.get("required", []))
 
     def test_http_date_leap_seconds_are_preserved_as_retry_metadata(self):
         self.licensed_context("configured-key")
