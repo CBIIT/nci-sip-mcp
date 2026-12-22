@@ -222,12 +222,13 @@ the known `indexFile`, `errorType` and correlation identifier with standard JSON
 not the SQLite message. CLI startup uses the same translation and credential-redaction
 scope; the operator learns the file on stderr, not from the public error record.
 
-All database access uses `LocalIndex._connect()`, which commits or rolls back and then closes.
+Index data access uses `LocalIndex._connect()`, which commits or rolls back and then closes.
 Constraint and usage errors propagate as bugs; failures of the database itself become
-`IndexStorageError`. Sample activation checks that no other writer changed the active build;
-on conflict it deletes the new inactive build before raising. Release mix, missing codes and
-duplicates are checked once per batch while preparing fields. Providers return float32 rows,
-stored by `vector_bytes` without converting them to Python floats. CLI operators and
+`IndexStorageError`. A sample stays `building` until one transaction checks its base and
+completes and activates it. If the base changed, that transaction discards only the sample's
+unfinished build before raising. Release mix, missing codes and duplicates are checked once
+per batch while preparing fields. The MCP sentence-transformers provider returns float32 rows;
+`vector_bytes` stores them without converting them to Python floats. CLI operators and
 `evaluation.py` open the public operator API through `indexing.py`, never through `Context.index`;
 `cursor.py` and EVS normalization remain MCP-owned.
 
@@ -236,9 +237,9 @@ stored by `vector_bytes` without converting them to Python floats. CLI operators
 ### Optional dependencies and SDK state
 
 The core declares one base dependency: `terminology-semantic-index` at an exact Git commit.
-The bundled index still serves requests; the installed package is not imported yet.
-MCP and sentence-transformers are imported inside
-`create_mcp()` and `SentenceTransformersProvider.__init__`. Because `cli.py` imports `server.py`,
+The installed package serves index requests. Ruff confines its imports to the eleven inventoried
+cutover modules. `create_mcp()` loads MCP on demand, and the MCP sentence-transformers provider
+loads its model library when constructed. Because `cli.py` imports `server.py`,
 the latter cannot import MCP at module scope. The package must be installed:
 `__version__` reads installed metadata.
 
@@ -694,7 +695,8 @@ for the index (the same record in `index-sample` and in the release report), and
 the release report. The correlation identifier is read from
 `errors.call_correlation_id`; the audit boundary supplies one shared by registry invocation, so
 that every item and error of a call carries the same. `indexing.stored_concept` projects to the
-[stored record](https://github.com/hniedner/terminology-semantic-index/blob/74a63c5990ec739e8aba811f02af17e18b2cb22b/src/terminology_semantic_index/records.py), which keeps the full EVS payload. The result form
+[stored record](https://github.com/hniedner/terminology-semantic-index/blob/6c7c5d99d761a9f495670ca64d063d4477f94099/src/terminology_semantic_index/records.py),
+which keeps the full EVS payload. The result form
 leaves it out unless the CLI asks.
 
 `registry.invoke` binds `context.settings.upstream_mode` once through

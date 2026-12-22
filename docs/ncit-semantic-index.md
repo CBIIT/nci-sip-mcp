@@ -38,9 +38,11 @@ other properties are not concatenated into an embedding. Raw EVS payloads remain
 an explicit offline rebuild; absent content is not filled in.
 
 The implementation is [`evs.py`](../src/nci_sip_mcp/evs.py) for extraction and
-the installed package's [`storage.py`](https://github.com/hniedner/terminology-semantic-index/blob/74a63c5990ec739e8aba811f02af17e18b2cb22b/src/terminology_semantic_index/storage.py) for field selection. The
-[index builder](https://github.com/hniedner/terminology-semantic-index/blob/74a63c5990ec739e8aba811f02af17e18b2cb22b/src/terminology_semantic_index/index.py) processes batches of **64 concepts**, encoding all
-of their selected fields outside write transactions. This is a concept-batch size, not an
+the installed package's [`storage.py`](https://github.com/hniedner/terminology-semantic-index/blob/6c7c5d99d761a9f495670ca64d063d4477f94099/src/terminology_semantic_index/storage.py)
+for field selection. The
+[index builder](https://github.com/hniedner/terminology-semantic-index/blob/6c7c5d99d761a9f495670ca64d063d4477f94099/src/terminology_semantic_index/index.py)
+processes batches of **64 concepts**, encoding all of their selected fields outside write
+transactions. This is a concept-batch size, not an
 explicit sentence-transformers inference batch size. It validates vector count and dimensions,
 and stores finite little-endian float32 vectors, grouped by concept with field positions.
 The complete query string is passed separately to the same provider/model, subject to that

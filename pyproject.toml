@@ -273,8 +273,8 @@ ignore_names = [
     "should_exit",
     # Principal equality binds the tenant too; dataclasses reads this field implicitly.
     "tenant",
-    "row_factory", "built_at", "index_path", "state",
-    "evaluation_version", "evaluation_score", "synonyms", "matchedOn", "totalKnown", "builtAt",
+    "row_factory", "built_at", "state",
+    "synonyms", "matchedOn", "totalKnown", "builtAt",
     # MCP TypedDict wire keys are consumed by schema generation and serialization.
     "correlationId", "servedBy", "retrievedAt", "sourceUri", "perKind", "nextCursor",
     "redirectTarget",
