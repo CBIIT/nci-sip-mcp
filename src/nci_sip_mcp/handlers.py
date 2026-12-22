@@ -46,13 +46,14 @@ from .invocation import error_record
 from .models import (
     attribution_of,
     live_provenance,
+    live_provenance_envelope,
     release_ref,
     upstream_origin,
     with_attribution,
 )
 from .parameters import Cursor, Described, Terminology, count_bound
 from .release import ReleaseContext, current_terminologies, resolve_evs_release, served_evs_release
-from .results import ReleaseFields
+from .results import MapsetEntry, ReleaseFields
 from .traversal import (
     select_edge_types,
     traverse_ncit,
@@ -183,7 +184,8 @@ def list_mapset_entries(
     """List one unfiltered page of a mapset in EVS order, without selecting an NCIt release.
 
     Returns entries, the mapset code and its verbatim detail version, and totalKnown if EVS
-    gave a total. nextCursor continues the same mapset and applied limit. A different mapset
+    gave a total. Each entry keeps its EVS fields and carries provenance without a release.
+    nextCursor continues the same mapset and applied limit. A different mapset
     version expires the cursor; restart without it. A continued page is not truncated. If an
     error or shared bound prevents reading a verified page, no partial entries are returned.
     """
@@ -244,19 +246,7 @@ def _entry_page(
     result: dict[str, object] = {
         "mapsetCode": args["mapsetCode"],
         "mapsetVersion": version,
-        "entries": [
-            row
-            | {
-                "provenance": live_provenance(
-                    None,
-                    "evs_rest",
-                    uri=page_uri,
-                    upstream={"mapset": identity, "entry": row},
-                    attribution=attribution_of(row, "evs") or attribution,
-                )
-            }
-            for row in rows
-        ],
+        "entries": [_mapset_entry(row, identity, page_uri, attribution) for row in rows],
     }
     if not rows:
         result["provenance"] = live_provenance(
@@ -268,6 +258,22 @@ def _entry_page(
     if following < total if total is not None else len(rows) == size:
         result["nextCursor"] = cursors.encode(args, following, fingerprint=fingerprint)
     return result
+
+
+def _mapset_entry(
+    row: dict[str, object], identity: dict[str, object], uri: str, attribution: str | None
+) -> MapsetEntry:
+    provenance = live_provenance_envelope(
+        None,
+        "evs_rest",
+        uri=uri,
+        upstream={"mapset": identity, "entry": row},
+        attribution=attribution_of(row, "evs") or attribution,
+    ).without_release()
+    # Keep EVS fields untouched; only the outer provenance key belongs to the server.
+    return MapsetEntry(
+        provenance=provenance, **{key: value for key, value in row.items() if key != "provenance"}
+    )
 
 
 def _mapset(row: dict[str, object], uri: str) -> dict[str, object]:
