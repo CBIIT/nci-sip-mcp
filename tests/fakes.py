@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import re
+import select
 import socket
 import threading
 import unittest
@@ -37,10 +39,36 @@ from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 
 if TYPE_CHECKING:
+    from subprocess import Popen
+
     from scripts.portal_jobs import JobController
 from nci_sip_mcp.traffic_identity import product_user_agent
 
 NCIT = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
+
+# Test cleanup watchdog, not a startup performance requirement. The prior 10,
+# 15 and 30 s waits expired under local suite load (#1427).
+STARTUP_WATCHDOG_SECONDS = 60
+STDERR_TAIL_BYTES = 8192
+
+
+def child_announcement(process: Popen[bytes], stderr: Path) -> bytes:
+    """Wait for one short, flushed readiness line from an owned child."""
+    stdout = process.stdout
+    if stdout is None:
+        raise AssertionError("Child has no readiness pipe")
+    if select.select([stdout], [], [], STARTUP_WATCHDOG_SECONDS)[0]:
+        # All three children flush one small line. Do not block on a partial line.
+        line, newline, _ = os.read(stdout.fileno(), 512).partition(b"\n")
+        if newline:
+            return line
+        reason = "wrote no complete readiness line"
+    else:
+        reason = f"did not announce readiness within {STARTUP_WATCHDOG_SECONDS} s"
+    with stderr.open("rb") as stream:
+        stream.seek(max(0, stream.seek(0, os.SEEK_END) - STDERR_TAIL_BYTES))
+        diagnostic = stream.read(STDERR_TAIL_BYTES).decode(errors="replace")
+    raise AssertionError(f"Child {reason} (exit={process.poll()}); stderr tail:\n{diagnostic}")
 
 
 def http_report():

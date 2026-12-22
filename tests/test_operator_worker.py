@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 import unittest
-from contextlib import redirect_stderr, suppress
+from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -15,33 +15,29 @@ from unittest.mock import patch
 from owned_http import SERVES_HEALTH
 from scripts.benchmark_limits import Limits
 from scripts.operator_worker import _server, clean_environment, fixture_benchmark
-from scripts.processes import wait_until
+from scripts.processes import stop, wait_until
+
+from fakes import child_announcement
 
 OWNED_SERVER_LOG = "Owned server log, last 65536 bytes:\n"  # the heading of the log tail on failure
 
 
-def children_of(pid: int) -> list[int]:
-    found = subprocess.run(  # noqa: S603 - fixed argv
-        ["/usr/bin/pgrep", "-P", str(pid)], capture_output=True, text=True, check=False
-    )
-    return [int(child) for child in found.stdout.split()]
+# Pause the real worker after OwnedServer has saved the real server child, before it
+# can finish. SIGTERM still uses the worker's own handler and real ownership cleanup.
+WORKER_BOOTSTRAP = """
+import faulthandler, runpy, signal, sys
+from nci_sip_acceptance.client import OwnedServer
 
+wait_ready = OwnedServer._wait_ready
+def announce(self, process):
+    print(process.pid, flush=True)
+    sys.stdin.buffer.read(1)
+    wait_ready(self, process)
 
-def kill_tree(worker: subprocess.Popen[bytes], children: list[int]) -> None:
-    """Leave no server behind when the test fails; an orphaned server is no longer a child."""
-    for pid in (*children, *children_of(worker.pid), worker.pid):
-        with suppress(ProcessLookupError):
-            os.kill(pid, signal.SIGKILL)
-    worker.wait(timeout=10)
-
-
-# Test-only bootstrap: the same worker module and argv, plus a nonfatal on-request stack dump
-# (SIGUSR1). The worker still installs its own SIGTERM handler in its `__main__` block (#661).
-WORKER_BOOTSTRAP = (
-    "import faulthandler, runpy, signal, sys; "
-    "faulthandler.register(signal.SIGUSR1, all_threads=True); "
-    "runpy.run_module('scripts.operator_worker', run_name='__main__', alter_sys=True)"
-)
+OwnedServer._wait_ready = announce
+faulthandler.register(signal.SIGUSR1, all_threads=True)
+runpy.run_module('scripts.operator_worker', run_name='__main__', alter_sys=True)
+"""
 EXCERPT = 8192  # bytes kept from each diagnostic file, so a failure report stays bounded
 
 
@@ -148,8 +144,9 @@ class OperatorEnvironmentTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             output = Path(directory) / "report.json"
             stderr = Path(directory) / "worker.stderr"
-            with stderr.open("wb") as stream:
-                worker = subprocess.Popen(  # noqa: S603 - fixed project worker in an owned directory
+            with (
+                stderr.open("wb") as stream,
+                subprocess.Popen(  # noqa: S603 - fixed project worker in an owned directory
                     [
                         sys.executable,
                         "-c",
@@ -158,24 +155,26 @@ class OperatorEnvironmentTest(unittest.TestCase):
                         "--output",
                         str(output),
                     ],
-                    stdout=subprocess.DEVNULL,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
                     stderr=stream,
-                )
-            children: list[int] = []
-            try:
-                # server.log is opened before the server starts, so wait for the child itself.
-                self.assertTrue(wait_until(lambda: children_of(worker.pid), 30, interval=0.05))
-                children = children_of(worker.pid)
-                worker.send_signal(signal.SIGTERM)
-                # Unwound as by Ctrl-C: Python then re-raises SIGINT for its own exit status.
-                code = wait_or_diagnose(worker, 30, stderr, Path(directory))
-                self.assertEqual(code, -signal.SIGINT)
-            except BaseException:
-                kill_tree(worker, children)
-                raise
-        self.assertEqual(len(children), 1)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(children[0], 0)
+                    start_new_session=True,
+                ) as worker,
+            ):
+                try:
+                    child = int(child_announcement(worker, stderr))
+                    self.assertGreater(child, 0)
+                    self.assertNotEqual(child, worker.pid)
+                    os.kill(child, 0)  # The worker announced a live server it owns.
+                    worker.send_signal(signal.SIGTERM)
+                    # Python re-raises SIGINT after the worker unwinds as for Ctrl-C.
+                    code = wait_or_diagnose(worker, 30, stderr, Path(directory))
+                    self.assertEqual(code, -signal.SIGINT)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(child, 0)
+                except BaseException:
+                    stop(worker, group=True)
+                    raise
 
     def registered_child(self, directory: Path, stderr: Path) -> subprocess.Popen[bytes]:
         """A small owned child that announces readiness only after registering its handler."""
