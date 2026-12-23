@@ -478,24 +478,55 @@ class CompactToolTest(ServerFixture):
         original = OPERATIONS["get_concept"]
         specs = tuple(replace(original, name=name, title=title) for name, title in fixtures)
         overlapping = ["c_both", "a_quartz", "b_jade", "quartz", "quartz_a"]
+        # Quartz matches five rows; adding jade makes b_jade a sixth match.
         cases = (
-            ("quartz", ["quartz", "quartz_a", "quartz_b", "a_quartz", "c_both"]),
-            ("quartz jade", overlapping),
-            ("jade jade quartz", overlapping),
-            ("unseenword", []),
+            ("quartz", ["quartz", "quartz_a", "quartz_b", "a_quartz", "c_both"], False),
+            ("quartz jade", overlapping, True),
+            ("jade jade quartz", overlapping, True),
+            ("unseenword", [], False),
         )
 
         async def interact(client):
-            for query, expected in cases:
+            for query, expected, truncated in cases:
                 with self.subTest(query=query):
                     result = await client.call_tool("search_tools", {"query": query})
+                    self.assertFalse(result.is_error, result.content)
+                    payload = result.structured_content
+                    self.assertEqual([row["name"] for row in payload["results"]], expected)
+                    self.assertIs(payload["truncated"], truncated)
+
+        with patch("nci_sip_mcp.server.SPECS", specs):
+            self.session(interact)
+
+    def test_search_ranks_group_token_overlap(self):
+        original = OPERATIONS["get_concept"]
+        specs = (
+            replace(original, name="a_reference", title="Quartz", group="evs"),
+            replace(original, name="b_reference", title="Quartz", group="cadsr"),
+        )
+        with patch("nci_sip_mcp.server.SPECS", specs):
+            result = self.session(
+                lambda client: client.call_tool("search_tools", {"query": "quartz cadsr"})
+            )
+        self.assertFalse(result.is_error, result.content)
+        self.assertEqual(
+            [row["name"] for row in result.structured_content["results"]],
+            ["b_reference", "a_reference"],
+        )
+
+    def test_schema_search_trims_without_folding_the_canonical_name(self):
+        async def interact(client):
+            for query, expected in ((" \tget_concept\n", ["get_concept"]), ("GET_CONCEPT", [])):
+                with self.subTest(query=query):
+                    result = await client.call_tool(
+                        "search_tools", {"query": query, "detail": "schema"}
+                    )
                     self.assertFalse(result.is_error, result.content)
                     self.assertEqual(
                         [row["name"] for row in result.structured_content["results"]], expected
                     )
 
-        with patch("nci_sip_mcp.server.SPECS", specs):
-            self.session(interact)
+        self.session(interact)
 
     def test_search_requires_its_grant_and_filters_dependencies_and_profiles(self):
         cases = (
