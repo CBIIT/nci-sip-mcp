@@ -23,7 +23,7 @@ from .permissions import (
     require_current,
 )
 from .registry import SPECS, servable_prompts
-from .server_targets import CALL_TOOL, ToolTargets
+from .server_targets import CALL_TOOL, SEARCH_TOOL, ToolTargets
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,8 @@ def _check_target(ctx: Any, specs: list[Any], targets: ToolTargets) -> None:
         return target is not None and permitted(target, specs)
 
     def permits_tool() -> bool:
+        if targets.is_search(params):
+            return permits(SEARCH_TOOL)
         if targets.compact:
             if params.get("name") != CALL_TOOL or not permits(CALL_TOOL):
                 return False

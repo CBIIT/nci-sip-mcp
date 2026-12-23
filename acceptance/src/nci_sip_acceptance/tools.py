@@ -145,8 +145,11 @@ class Tools:
         self.listing = session.list_tools()
         self.available = {tool.name: tool for tool in self.listing.tools}
         self._compact_parity = compact_parity
-        if compact_parity and [tool.name for tool in self.listing.tools] != ["call_tool"]:
-            pytest.fail("The compact parity server must list only call_tool")
+        if compact_parity and sorted(tool.name for tool in self.listing.tools) != [
+            "call_tool",
+            "search_tools",
+        ]:
+            pytest.fail("The compact parity server must list only call_tool and search_tools")
 
     @property
     def listing_bytes(self) -> int:

@@ -87,9 +87,9 @@ def _tool_names() -> frozenset[str]:
     # Registry remains the source of the supported surface; no wildcard or unknown
     # policy label becomes a grant. Import lazily to avoid a declaration cycle.
     from .registry import SPECS  # noqa: PLC0415 - registry producers import this module
-    from .server_targets import CALL_TOOL  # noqa: PLC0415 - adapter capability, not a producer
+    from .server_targets import COMPACT_TOOLS  # noqa: PLC0415 - adapter capabilities
 
-    return frozenset({CALL_TOOL, *(spec.name for spec in SPECS if spec.name)})
+    return COMPACT_TOOLS.union(spec.name for spec in SPECS if spec.name)
 
 
 def permits(capability: str) -> bool:
@@ -147,6 +147,12 @@ def require_operation(operation: str, arguments: dict[str, Any]) -> None:
         require(dependency)
     for dependency in _selected_dependencies(operation, arguments):
         require(dependency)
+
+
+def permits_discovery(operation: str) -> bool:
+    """An operation and its unconditional dependencies are visible to this caller."""
+
+    return permits(operation) and all(permits(name) for name in DEPENDENCIES.get(operation, ()))
 
 
 def _selected_dependencies(operation: str, arguments: dict[str, Any]) -> list[str]:

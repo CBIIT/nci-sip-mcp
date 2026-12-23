@@ -149,6 +149,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `permissions.py` | Immutable request authority, capability checks and compound dependencies | `errors.py`, registry, standard-library context variables |
 | `server_permissions.py` | Caller-filtered MCP surfaces and session ownership | `permissions.py`, registry, caching, optional MCP package |
 | `server_targets.py` | Resolves a typed name or compact dispatch envelope against one profile's MCP tool mapping. | `registry.py` |
+| `tool_search.py` | Ranks profile- and policy-filtered MCP targets and returns bounded summaries or an exact SDK schema pair. | `registry.py`, `permissions.py`, `caching.py` |
 | `http_auth.py` | Operator-installed authentication integration, verified issuer/identity binding and required-startup validation | `permissions.py`, optional MCP authentication package |
 | `registry.py` | Declares each operation once with its handler, output union, optional cache default and adapter exposure. Handlers can select their own cache policy; CLI-only operations do not emit cache hints. Derives input models, CLI arguments and MCP parameters from handler signatures; selects tools by profile and invokes all producers through one boundary. Carries each tool's group metadata and read-only, idempotent, non-destructive, open-world annotations (M1.4). | `handlers.py`, `invocation.py`, `caching.py`, `results.py` |
 | `context.py` | Holds injectable settings, clients, read-only index port and embedding provider; constructs the local read adapter by default. Owns concrete model loading and revision checks for provider construction. No operator accessor. | EVS client, `index_port.py`, `index_adapter.py`, package embedding interface |
@@ -237,11 +238,15 @@ handlers open the public operator API through `indexing.py`, never through `Cont
 ### Compact MCP dispatch
 
 Startup mode → public catalogue → audit and caller policy → input validation → original
-typed SDK callback. In compact mode the catalogue only names `call_tool`; middleware refuses
+typed SDK callback. In compact mode the catalogue names `search_tools` and `call_tool` only; middleware refuses
 direct target calls before SDK dispatch. The same profile lookup resolves the target for
 audit, authorization and validation. After wrapper and target checks, validation rewrites the
 SDK request context to the typed call. This keeps SDK output validation and returns its
 original result, without a second request, slot, audit completion or release scope.
+
+`search_tools` uses the actual published SDK schemas retained during typed registration. It
+checks current authority before ranking and never probes or changes a release pin. Its local
+producer uses one shared admission slot and a private, zero-TTL cache hint.
 
 ### Optional dependencies and SDK state
 

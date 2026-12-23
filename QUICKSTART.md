@@ -257,7 +257,7 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `NCI_SIP_PROFILE` | `unified` | `evs`, `cadsr` or `unified`. Selects the EVS group, the caDSR group, or all tools including cross-domain and workflows (see [MCP tools](#mcp-tools)). Unified also exposes four furnished prompts: the templates of `spec/prompts.yaml` with the arguments substituted, which make no content calls. Resources follow their group. CLI commands remain available in every profile |
-| `NCI_SIP_MCP_TOOL_MODE` | `typed` | `typed` lists the named tools above; `compact` lists only `call_tool` (subject to policy) and omits the typed prompts. Resources, profile limits and CLI commands are unchanged. Set at startup; use separate endpoints for both modes |
+| `NCI_SIP_MCP_TOOL_MODE` | `typed` | `typed` lists the named tools above; `compact` lists only `search_tools` and `call_tool` (subject to policy) and omits the typed prompts. Resources, profile limits and CLI commands are unchanged. Set at startup; use separate endpoints for both modes |
 | `NCI_SIP_UPSTREAM_MODE` | `live` | `live` or `fixture`; selects the five base URLs below as a set and the serving label of upstream reads (next paragraph) |
 | `NCI_SIP_EVS_BASE_URL` | `https://api-evsrest.nci.nih.gov` | EVS REST endpoint (`http` or `https`) |
 | `NCI_SIP_EVS_FHIR_BASE_URL` | `https://api-evsrest.nci.nih.gov/fhir/r4` | EVS FHIR endpoint; an operator-set URL must be on the platform that issued the EVS licence key, which is sent to both REST and FHIR |
@@ -317,13 +317,22 @@ cross-domain lookups or workflow tools. A caller policy can narrow the selected 
 further; selecting a profile grants no permission. See [response selection](#select-result-sections-and-pages)
 for choosing details within a call.
 
-Compact mode is opt-in and incomplete until tool search ships. Use the typed tool reference
-to choose a target. Send `call_tool` the arguments
+Compact mode is opt-in. Use `search_tools` with `{"query":"concept details"}` to find a target.
+Then pass its exact `name` as `query` with `"detail":"schema"` to inspect its argument and result
+schemas. Search sees only permitted targets and makes no upstream requests. Searching does not
+authorize execution. Send `call_tool` the arguments
 `{"name":"get_concept","arguments":{"terminology":"ncit","code":"C4817"}}`, for example.
 The result has the target's original shape, not an extra wrapper; its precise type is in the
 typed tool reference. Signature errors name a nested field such as `arguments.code`.
 Protected calls require both `call_tool` and the target's grants. Host consent for `call_tool`
 may cover every permitted target; it does not override server policy.
+
+| Compact search limit | Behavior |
+| --- | --- |
+| Query: 128 Unicode code points | Blank after trimming or longer than the limit is `invalid_request`; the input is never shortened. |
+| Summary: 5 results | Exact name, then prefix, then keyword overlap. `truncated` means refine the query; there is no cursor. |
+| Summary excerpt: 160 Unicode code points | A cut excerpt sets `summaryTruncated`. |
+| Schema detail: 64 KiB | An exact name returns both schemas or `bound_exceeded`; no partial schema. |
 
 Synchronous MCP producers use AnyIO's shared pool of 40 worker tokens per process. Admission
 caps MCP producers at 12 within that pool; it does not add worker tokens. Each worker holds its
