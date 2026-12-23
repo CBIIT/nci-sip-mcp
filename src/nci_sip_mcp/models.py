@@ -15,7 +15,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .errors import PlatformError, call_correlation_id
-from .validation import Polarity
+from .results import _ProvenanceFields
+from .validation import Polarity, ProvenanceSource, ServedBy
 
 _fixture_upstream: ContextVar[bool] = ContextVar("fixture_upstream", default=False)
 
@@ -47,16 +48,16 @@ class ProvenanceEnvelope[Release: dict[str, str] | None = dict[str, str]]:
     """
 
     release: Release
-    source: str
-    served_by: str
+    source: ProvenanceSource
+    served_by: ServedBy
     retrieved_at: str
     correlation_id: str
     source_uri: str | None = None
     upstream: dict[str, Any] | None = None
     attribution: str | None = None
 
-    def to_dict(self) -> dict[str, Any]:
-        data: dict[str, Any] = {
+    def without_release(self) -> _ProvenanceFields:
+        data: _ProvenanceFields = {
             "source": self.source,
             "servedBy": "fixture"
             if self.served_by == "live" and _fixture_upstream.get()
@@ -64,8 +65,6 @@ class ProvenanceEnvelope[Release: dict[str, str] | None = dict[str, str]]:
             "retrievedAt": self.retrieved_at,
             "correlationId": self.correlation_id,
         }
-        if self.release is not None:
-            data["release"] = self.release
         if self.source_uri:
             data["sourceUri"] = self.source_uri
         if self.upstream:
@@ -74,13 +73,19 @@ class ProvenanceEnvelope[Release: dict[str, str] | None = dict[str, str]]:
             data["attribution"] = self.attribution
         return data
 
+    def to_dict(self) -> dict[str, Any]:
+        data = dict(self.without_release())
+        if self.release is not None:
+            data["release"] = self.release
+        return data
+
 
 def live_provenance(
     release: dict[str, str] | None,
-    source: str,
+    source: ProvenanceSource,
     *,
     uri: str | None = None,
-    upstream: dict[str, Any] | None = None,
+    upstream: dict[str, object] | None = None,
     attribution: str | None = None,
 ) -> dict[str, Any]:
     """The provenance of an item read from the configured upstream in this call (A4.4).
@@ -88,9 +93,22 @@ def live_provenance(
     The retrieval time and correlation id are the server's own; everything else is carried
     forward from the call or from what upstream supplied, and a missing one stays missing.
     The registry's upstream mode makes servedBy fixture or live; index/cache labels are unchanged.
-    A graph with no published terminology version passes None and omits release entirely.
+    An unpinned graph or mapset passes None and omits release entirely.
     """
 
+    return live_provenance_envelope(
+        release, source, uri=uri, upstream=upstream, attribution=attribution
+    ).to_dict()
+
+
+def live_provenance_envelope(
+    release: dict[str, str] | None,
+    source: ProvenanceSource,
+    *,
+    uri: str | None = None,
+    upstream: dict[str, object] | None = None,
+    attribution: str | None = None,
+) -> ProvenanceEnvelope[dict[str, str] | None]:
     return ProvenanceEnvelope(
         release=release,
         source=source,
@@ -100,7 +118,7 @@ def live_provenance(
         source_uri=uri,
         upstream=upstream,
         attribution=attribution,
-    ).to_dict()
+    )
 
 
 def attribution_of(raw: dict[str, Any], surface: str, key: str = "licenseText") -> str | None:
@@ -205,7 +223,10 @@ def results_cut(
 
 
 # The surface and the way of serving that each stored `source` stands for.
-_ORIGINS = {"live_evs": ("evs_rest", "live"), "active_cache": ("evs_index", "index")}
+_ORIGINS: dict[str, tuple[ProvenanceSource, ServedBy]] = {
+    "live_evs": ("evs_rest", "live"),
+    "active_cache": ("evs_index", "index"),
+}
 
 
 def release_ref(terminology: str, identifier: str, date: str | None) -> dict[str, str]:

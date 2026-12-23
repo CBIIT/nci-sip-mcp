@@ -50,6 +50,24 @@ class SchemaTest(ServerFixture):
         self.assertEqual(result.structured_content, json.loads(result.content[0].text))
         return result.structured_content
 
+    def test_mapset_entry_schema_requires_release_less_provenance_and_allows_evs_fields(self):
+        validator = self.validators()["list_mapset_entries"]
+        page = {"mapsetCode": "NCIt_to_ChEBI_Mapping", "mapsetVersion": "June2026"}
+        entry = {"evsSpecific": {"flag": True}}
+        provenance = {
+            "source": "evs_rest",
+            "servedBy": "fixture",
+            "retrievedAt": "2026-12-21T00:00:00Z",
+            "correlationId": "mapsets",
+        }
+
+        validator.validate(page | {"entries": [entry | {"provenance": provenance}]})
+        self.assertFalse(
+            validator.is_valid(page | {"entries": [entry]}),
+            "The advertised mapset entry schema must require provenance",
+        )
+        self.assertFalse(validator.is_valid(page | {"entries": [entry | {"provenance": {}}]}))
+
     def test_every_schema_is_valid_and_rejects_malformed_errors(self):
         validators = self.validators()
         self.assertEqual(len(validators), 30)
