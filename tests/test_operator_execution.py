@@ -92,11 +92,33 @@ class OperatorExecutionTest(unittest.TestCase):
         for name in SOURCE_PATHS:
             source = ROOT / name
             if source.is_dir():
+                # The package identity tests can rebuild .pdm-build while this copy runs.
                 shutil.copytree(
-                    source, destination / name, ignore=shutil.ignore_patterns("__pycache__")
+                    source,
+                    destination / name,
+                    ignore=shutil.ignore_patterns("__pycache__", ".pdm-build"),
                 )
             else:
                 shutil.copy2(source, destination / name)
+
+    def test_snapshot_keeps_acceptance_source_without_pdm_build_output(self):
+        with TemporaryDirectory() as temporary:
+            checkout = Path(temporary) / "checkout"
+            acceptance = checkout / "acceptance"
+            build = acceptance / ".pdm-build"
+            build.mkdir(parents=True)
+            (build / "generated.txt").write_text("build output")
+            (acceptance / "pyproject.toml").write_text("[project]\n")
+            for name in SOURCE_PATHS:
+                if name != "acceptance":
+                    (checkout / name).touch()
+
+            destination = Path(temporary) / "snapshot"
+            with patch(f"{__name__}.ROOT", checkout):
+                self.snapshot(checkout, "a" * 40, destination)
+
+            self.assertEqual((destination / "acceptance/pyproject.toml").read_text(), "[project]\n")
+            self.assertFalse((destination / "acceptance/.pdm-build").exists())
 
     def test_fixture_pipeline_binds_real_http_measurements_to_original_inventory(self):
         with TemporaryDirectory() as temporary:
