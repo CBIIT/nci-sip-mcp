@@ -255,7 +255,8 @@ list_mapset_entries:
       maximum: 1000
       why: Align with expand_value_set. On 21 December 2026, 1,000 unfiltered ChEBI entries used 404,114 bytes and 2.26 seconds for the page GET, below the shared 10 MiB response cap and 50-second call deadline. Remeasure larger rows and the combined detail/page call across representative mapsets before raising either limit.
   summary: >-
-    One unfiltered page in EVS order. A continuation binds the mapset code, applied limit and
+    One unfiltered page in EVS order. Each entry preserves its EVS fields and requires
+    provenance without a release. A continuation binds the mapset code, applied limit and
     observed mapset version. No NCIt release is selected or returned. A bound that prevents
     verifying the whole page is a structured error, not partial success.
 

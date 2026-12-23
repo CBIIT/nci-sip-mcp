@@ -165,10 +165,16 @@ class MapsetsResult(TypedDict):
     provenance: NotRequired[_ProvenanceFields]
 
 
+class MapsetEntry(TypedDict):
+    """The server's required field; the remaining keys come from EVS."""
+
+    provenance: _ProvenanceFields
+
+
 class MapsetEntriesResult(TypedDict):
     mapsetCode: str  # noqa: V107 - consumed by the MCP output schema
     mapsetVersion: str  # noqa: V107 - consumed by the MCP output schema
-    entries: list[dict[str, object]]
+    entries: list[MapsetEntry]
     totalKnown: NotRequired[int]
     nextCursor: NotRequired[str]
     provenance: NotRequired[_ProvenanceFields]
