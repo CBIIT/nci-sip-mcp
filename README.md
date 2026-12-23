@@ -110,7 +110,13 @@ UAT/PROD administration.
 
 ## Start here
 
-- **Operators and integrators wiring an MCP host**: [opt in to compact mode](QUICKSTART.md#compact-tool-mode) with `NCI_SIP_MCP_TOOL_MODE=compact` for `search_tools` and `call_tool`; `typed` remains the default.
+- **Operators and integrators wiring an MCP host**: [opt in to compact mode](QUICKSTART.md#compact-tool-mode)
+  with `NCI_SIP_MCP_TOOL_MODE=compact` (`typed` is the default): its two MCP tools are `search_tools`,
+  which finds permitted typed tools, and `call_tool`, which runs one typed tool per invocation through
+  the same validation and policy checks.
+  Code Mode in a host such as OpenCode already works with the typed tools and runs model-written code
+  in the host's sandbox. The server offers compact mode, not Code Mode, because running model-written
+  code on the server would conflict with its lean-wrapper rule and add a sandbox attack surface.
 - **The EVS, caDSR and Shared SI teams**: [docs/specification.md](docs/specification.md) specifies the
   required tools and their behaviour (rendered from `spec/`); [docs/implementation-plan.md](docs/implementation-plan.md) records
   the work, phase by phase;
