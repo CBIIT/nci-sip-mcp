@@ -24,6 +24,9 @@ from nci_sip_acceptance.fixture_server import FixtureServer, FixtureSet, Respons
 from nci_sip_mcp import cli, http_client
 
 FURNISHED_PREFIX = Path(live_launcher.__file__).resolve().parents[3] / ".venv"
+# Loopback deadlock guard, not a latency assertion. urllib applies it to connect and response I/O.
+# When remeasuring under load, keep at least triple the slowest observed connect or response wait.
+LAUNCHER_REDIRECT_TIMEOUT_SECONDS = 15
 
 
 def test_real_furnished_child_ignores_ambient_os_proxy(tmp_path):
@@ -383,7 +386,7 @@ def test_imported_launcher_transport_never_proxies_or_forwards_redirects(
                 headers={"X-EVSRESTAPI-License-Key": "private-marker"},
             )
             with pytest.raises(HTTPError) as error:
-                http_client._OPENER.open(request, timeout=2)
+                http_client._OPENER.open(request, timeout=LAUNCHER_REDIRECT_TIMEOUT_SECONDS)
             with error.value:
                 assert proxy.log() == []
                 assert forbidden.log() == []
