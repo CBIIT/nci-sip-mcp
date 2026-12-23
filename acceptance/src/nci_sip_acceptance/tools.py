@@ -215,7 +215,9 @@ class Tools:
         return None
 
     def implemented(self, name: str) -> bool:
-        """Whether the server lists the required tool `name`."""
+        """In typed mode, whether tools/list names the tool; in compact parity, whether the
+        spec names it as a target. Spec membership does not prove that the server dispatches it.
+        """
 
         return name in TOOLS if self._compact_parity else name in self.available
 
@@ -223,6 +225,16 @@ class Tools:
         """Return the schema published for the operation the client actually sends."""
 
         return self.available["call_tool" if self._compact_parity else name].output_schema
+
+    def _dispatch(
+        self, name: str, arguments: dict[str, object], meta: types.RequestParamsMeta | None
+    ) -> types.CallToolResult:
+        if not self._compact_parity:
+            return self._session.call_tool(name, arguments, meta)
+        result = self._session.call_tool("call_tool", {"name": name, "arguments": arguments}, meta)
+        if result.structured_content is None:
+            pytest.fail(f"compact call_tool reply for {name} is missing structuredContent")
+        return result
 
     def call(
         self,
@@ -237,11 +249,7 @@ class Tools:
         if not self.implemented(name):
             raise NotImplementedSkip(name)
         before = self._requests() if self._requests else 0
-        result = (
-            self._session.call_tool("call_tool", {"name": name, "arguments": arguments}, meta)
-            if self._compact_parity
-            else self._session.call_tool(name, arguments, meta)
-        )
+        result = self._dispatch(name, arguments, meta)
         self._check_requests(name, before)
         return Result(
             name, bool(result.is_error), _content(result), result.meta or {}, _texts(result)

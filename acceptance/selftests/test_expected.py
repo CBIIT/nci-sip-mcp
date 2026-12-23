@@ -42,9 +42,12 @@ def report(tests, mode):
 def files(tmp_path):
     """Write the expected outcomes and a report; return the arguments of `check`."""
 
-    def write(expected, tests, mode="fixture"):
+    def write(expected, tests, mode="fixture", *, compact=False):
         (tmp_path / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
-        (tmp_path / "report.json").write_text(json.dumps(report(tests, mode)), encoding="utf-8")
+        document = report(tests, mode)
+        if compact:
+            document["compact_parity"] = True
+        (tmp_path / "report.json").write_text(json.dumps(document), encoding="utf-8")
         return [
             "check",
             str(tmp_path / "report.json"),
@@ -129,17 +132,33 @@ def test_equal_outcomes_are_no_difference(files, capsys):
     assert capsys.readouterr().out == "All 2 tests have the outcome expected.\n"
 
 
+@pytest.mark.parametrize("command", ["check", "update"])
+def test_typed_ratchet_refuses_a_compact_parity_report(files, tmp_path, command):
+    arguments = files(
+        {"typed.py::test_full": "passed"}, {"compact.py::test_subset": "passed"}, compact=True
+    )
+    expected = tmp_path / "expected.json"
+    before = expected.read_bytes()
+
+    with pytest.raises(SystemExit, match="compact-parity report requires check --compact-parity"):
+        main([command, *arguments[1:]])
+
+    assert expected.read_bytes() == before
+
+
 def test_compact_parity_compares_every_selected_typed_outcome(files, capsys):
     selected = dict.fromkeys(COMPACT_PARITY_NODES, "passed")
     node = "tests/test_crosscutting.py::test_every_item_carries_its_provenance[get_concept]"
     selected.update(dict.fromkeys(COMPACT_PARITY_FAMILIES, "passed"))
     selected[node] = "passed"
     expected = selected | {"unselected.py::test_typed": "passed", node: "failed"}
-    assert main([*files(expected, selected | {node: "failed"}), "--compact-parity"]) == 0
-    assert main([*files(expected, selected), "--compact-parity"]) == 1
+    assert (
+        main([*files(expected, selected | {node: "failed"}, compact=True), "--compact-parity"]) == 0
+    )
+    assert main([*files(expected, selected, compact=True), "--compact-parity"]) == 1
     assert f"| `{node}` | failed | passed |" in capsys.readouterr().out
     del selected[node]
-    assert main([*files(expected, selected), "--compact-parity"]) == 1
+    assert main([*files(expected, selected, compact=True), "--compact-parity"]) == 1
     assert f"| `{node}` | failed | {ABSENT_FROM_REPORT} |" in capsys.readouterr().out
 
 
@@ -147,7 +166,7 @@ def test_compact_parity_rejects_a_family_missing_from_both_report_and_baseline(f
     missing, *remaining = sorted(COMPACT_PARITY_FAMILIES)
     selected = dict.fromkeys((*COMPACT_PARITY_NODES, *remaining), "passed")
     with pytest.raises(SystemExit, match=f"missing compact parity families: {missing}"):
-        main([*files(selected, selected), "--compact-parity"])
+        main([*files(selected, selected, compact=True), "--compact-parity"])
 
 
 def test_a_changed_outcome_is_a_difference_in_a_table_with_the_hint(files, capsys):

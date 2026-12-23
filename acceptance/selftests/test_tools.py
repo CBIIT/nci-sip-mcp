@@ -76,6 +76,21 @@ def test_compact_parity_rejects_any_catalogue_other_than_the_wrapper(names):
         Tools(Session(names, None), compact_parity=True)
 
 
+def test_compact_parity_eligibility_uses_spec_targets_not_the_wrapper_listing():
+    tools = Tools(Session(["call_tool", "search_tools"], None), compact_parity=True)
+
+    assert tools.implemented("get_concept")
+    assert not tools.implemented("call_tool")
+    assert not tools.implemented("search_tools")
+
+
+def test_compact_parity_rejects_a_dispatch_reply_with_only_a_json_text_mirror():
+    session = Session(["call_tool", "search_tools"], answer(text('{"code": "C3262"}')))
+
+    with pytest.raises(pytest.fail.Exception, match=r"get_concept.*missing structuredContent"):
+        Tools(session, compact_parity=True).call("get_concept", {"code": "C3262"})
+
+
 def test_a_required_tool_the_server_has_is_called_by_its_own_name():
     session = Session(
         ["get_concept_neighborhood", "ncit_traverse"], answer(structured={"nodes": []})
