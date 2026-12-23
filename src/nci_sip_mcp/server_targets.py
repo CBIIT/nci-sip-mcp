@@ -6,12 +6,17 @@ from dataclasses import dataclass
 from .registry import ToolSpec
 
 CALL_TOOL = "call_tool"
+SEARCH_TOOL = "search_tools"
+COMPACT_TOOLS = frozenset({CALL_TOOL, SEARCH_TOOL})
 
 
 @dataclass(frozen=True, slots=True)
 class ToolTargets:
     specs: Mapping[str, ToolSpec]
     compact: bool
+
+    def is_search(self, params: Mapping[str, object]) -> bool:
+        return self.compact and params.get("name") == SEARCH_TOOL
 
     def dispatched_name(self, params: Mapping[str, object]) -> object:
         name = params.get("name", "")

@@ -52,9 +52,12 @@ def text(value):
 
 def test_compact_parity_wraps_target_arguments_and_uses_the_real_wrapper_schema():
     schema = {"type": "object"}
-    session = Session(["call_tool"], answer(structured={"code": "C3262"}))
+    session = Session(["call_tool", "search_tools"], answer(structured={"code": "C3262"}))
     session.list_tools = lambda: SimpleNamespace(
-        tools=[SimpleNamespace(name="call_tool", output_schema=schema)]
+        tools=[
+            SimpleNamespace(name="call_tool", output_schema=schema),
+            SimpleNamespace(name="search_tools"),
+        ]
     )
     tools = Tools(session, compact_parity=True)
     meta = {"correlationId": "compact-1"}

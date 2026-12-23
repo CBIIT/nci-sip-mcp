@@ -46,7 +46,9 @@ COMPACT_PARITY_NODES = (
 # Include all cases of these requirement families, including future parameter rows.
 COMPACT_PARITY_FAMILIES = frozenset(
     {
-        # P-6, P-12: catalogue stability and the published input contract.
+        # P-1, P-2, P-6, P-12: compact catalogue, schemas and stability.
+        "tests/test_protocol.py::test_tools_list_names_the_tools_of_the_profile_and_no_other",
+        "tests/test_protocol.py::test_every_output_schema_admits_the_error_record_and_refuses_a_malformed_one",
         "tests/test_protocol.py::test_tools_list_is_the_same_after_a_content_call",
         "tests/test_protocol.py::test_tools_list_is_the_same_while_the_platform_is_unavailable",
         "tests/test_protocol.py::test_each_tool_takes_the_parameters_the_specification_names",

@@ -139,7 +139,10 @@ def _listing(result) -> list[dict]:
 @pytest.mark.live_capable
 @pytest.mark.requirement("P-1")
 def test_tools_list_names_the_tools_of_the_profile_and_no_other(server, target):
-    assert set(server.available) == profile_tools(target.profile)
+    expected = (
+        {"call_tool", "search_tools"} if target.compact_parity else profile_tools(target.profile)
+    )
+    assert set(server.available) == expected
 
 
 @pytest.mark.gate
@@ -336,6 +339,14 @@ def test_each_tool_takes_the_parameters_the_specification_names(server, target):
         assert declared(wrapper) == ({"name", "arguments"}, {"name", "arguments"})
         properties = wrapper.input_schema["properties"]
         assert (properties["name"]["type"], properties["arguments"]["type"]) == ("string", "object")
+        search = server.available["search_tools"]
+        assert declared(search) == ({"query", "detail"}, {"query"})
+        fields = search.input_schema["properties"]
+        assert {
+            name: field["maxLength"] for name, field in fields.items() if "maxLength" in field
+        } == {"query": 128}
+        assert set(fields["detail"]["enum"]) == {"summary", "schema"}
+        assert fields["detail"]["default"] == "summary"
         return
 
     specified = {name: tool for name, tool in server.available.items() if name in TOOLS}
