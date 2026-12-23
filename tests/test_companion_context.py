@@ -3,7 +3,6 @@
 import ast
 import json
 import os
-import select
 import shutil
 import subprocess
 import sys
@@ -18,6 +17,8 @@ from pdm_launch import child_environment, create_project
 from scripts.companion_context import _wheels, prepare_context
 from scripts.operator_source import head_commit
 from scripts.processes import stop
+
+from fakes import child_announcement
 
 
 class CompanionContextTest(unittest.TestCase):
@@ -223,21 +224,19 @@ class DocsImageTest(unittest.TestCase):
         command = [_locally(argument, image) for argument in arguments]
         workdir = image / (_dockerfile_lines("WORKDIR") or ["/"])[0].lstrip("/")
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with subprocess.Popen(  # noqa: S603 - the interpreter and entrypoint are fixed above
-            command,
-            cwd=workdir,
-            env={"PATH": os.environ["PATH"]},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-        ) as server:
+        stderr = image / "docs.stderr"
+        with (
+            stderr.open("wb") as stream,
+            subprocess.Popen(  # noqa: S603 - the interpreter and entrypoint are fixed above
+                command,
+                cwd=workdir,
+                env={"PATH": os.environ["PATH"]},
+                stdout=subprocess.PIPE,
+                stderr=stream,
+            ) as server,
+        ):
             try:
-                if server.stdout is None:
-                    self.fail("Documentation child had no stdout pipe")
-                self.assertTrue(
-                    select.select([server.stdout], [], [], 10)[0],
-                    "Documentation child did not report its bound endpoint",
-                )
-                started = json.loads(server.stdout.readline())
+                started = json.loads(child_announcement(server, stderr))
                 port = started["port"]
                 self.assertIs(type(port), int)
                 self.assertGreaterEqual(port, 1)

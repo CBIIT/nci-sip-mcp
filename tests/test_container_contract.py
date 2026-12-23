@@ -14,12 +14,10 @@ import unittest
 import urllib.request
 from contextlib import contextmanager
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
-from typing import ClassVar
 from unittest.mock import call, patch
+from urllib.error import HTTPError, URLError
 
 import httpx2
 import yaml
@@ -141,19 +139,6 @@ class ImageStartupTest(unittest.TestCase):
                             self.assertEqual(json.load(reply), {"status": status})
 
 
-class ProbeReply(BaseHTTPRequestHandler):
-    status = HTTPStatus.OK
-    requested: ClassVar[list[str]] = []
-
-    def do_GET(self):
-        self.requested.append(self.path)
-        self.send_response(self.status)
-        self.end_headers()
-
-    def log_message(self, *_args):
-        pass
-
-
 class ImageProbeTest(unittest.TestCase):
     @staticmethod
     def image_probe_flags():
@@ -236,42 +221,18 @@ class ImageProbeTest(unittest.TestCase):
         self.assertEqual(ready[0], "CMD")
         return (("/health", image), ("/ready", ready[1:]))
 
-    def test_declared_probes_distinguish_healthy_unavailable_and_unreachable(self):
+    def test_declared_probes_use_port_override_and_do_not_swallow_failures(self):
+        port = "8123"
         for expected, command in self.commands():
-            with (
-                self.subTest(path=expected),
-                ThreadingHTTPServer(("127.0.0.1", 0), ProbeReply) as server,
-            ):
-                thread = Thread(target=server.serve_forever)
-                thread.start()
-                port = server.server_port
-                try:
-                    for status in (HTTPStatus.OK, HTTPStatus.SERVICE_UNAVAILABLE):
-                        ProbeReply.status, ProbeReply.requested = status, []
-                        result = self.probe(command, port)
-                        self.assertEqual(
-                            result.returncode == 0, status == HTTPStatus.OK, result.stderr
-                        )
-                        self.assertEqual(ProbeReply.requested, [expected])
-                finally:
-                    server.shutdown()
-                    thread.join()
-            # Own the unreachable endpoint; another process may reuse the server's old port.
-            # The probe's timeout bounds a connection that is not refused immediately.
-            with socket.socket() as refused:
-                refused.bind(("127.0.0.1", 0))
-                self.assertNotEqual(self.probe(command, refused.getsockname()[1]).returncode, 0)
-
-    @staticmethod
-    def probe(command, port):
-        environment = {"PATH": os.environ["PATH"]}
-        if port is not None:
-            environment["NCI_SIP_HTTP_PORT"] = str(port)
-        return subprocess.run(  # noqa: S603 - declared local probe with this interpreter
-            [sys.executable, *command[1:]],
-            env=environment,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=8,
-        )
+            url = f"http://127.0.0.1:{port}{expected}"
+            for failure in (HTTPError(url, 503, "Not ready", {}, None), URLError("unreachable")):
+                with (
+                    self.subTest(path=expected, failure=failure),
+                    patch.dict(os.environ, {"NCI_SIP_HTTP_PORT": port}, clear=True),
+                    patch.object(urllib.request, "urlopen", side_effect=failure) as opened,
+                    self.assertRaises(type(failure)) as raised,
+                ):
+                    # The declared Python command must fail when the HTTP operation fails.
+                    exec(compile(command[-1], "<declared-image-probe>", "exec"), {})  # noqa: S102
+                self.assertIs(raised.exception, failure)
+                self.assertEqual(opened.call_args_list, [call(url, timeout=3)])

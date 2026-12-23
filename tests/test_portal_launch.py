@@ -2,7 +2,6 @@
 refuses to start without a valid footer table."""
 
 import os
-import select
 import shutil
 import subprocess
 import sys
@@ -14,6 +13,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from scripts.processes import stop
+
+from fakes import child_announcement
 
 ROOT = Path(__file__).resolve().parents[1]
 # Keep the prior per-path wait budget after switching from retrying to one request.
@@ -49,25 +50,21 @@ def _get(port: int, path: str) -> tuple[int, str, str]:
         return response.status, response.headers["Content-Type"], response.read().decode()
 
 
-def _portal(root: Path, directory: str | Path) -> subprocess.Popen[bytes]:
+def _portal(
+    root: Path, directory: str | Path, *, stderr=subprocess.PIPE
+) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         [sys.executable, "-m", "scripts.portal", "serve", "--port", "0"],
         cwd=directory,
         env={**os.environ, "PYTHONPATH": str(root)},
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=stderr,
     )
 
 
 class PortalLaunchTest(unittest.TestCase):
-    def _bound_port(self, server: subprocess.Popen[bytes]) -> int:
-        if server.stdout is None:
-            self.fail("Portal child had no stdout pipe")
-        self.assertTrue(
-            select.select([server.stdout], [], [], PORTAL_WAIT_SECONDS)[0],
-            "Portal did not report its endpoint",
-        )
-        announced = server.stdout.readline().decode().strip()
+    def _bound_port(self, server: subprocess.Popen[bytes], stderr: Path) -> int:
+        announced = child_announcement(server, stderr).decode().strip()
         self.assertRegex(announced, r"\ALocal validation: http://127\.0\.0\.1:[1-9][0-9]*/\Z")
         port = int(announced.rsplit(":", 1)[1].removesuffix("/"))
         self.assertLessEqual(port, 65535)
@@ -75,13 +72,15 @@ class PortalLaunchTest(unittest.TestCase):
 
     def test_styled_page_with_footer_is_served_when_started_from_another_directory(self):
         project = tomllib.loads((ROOT / "docs/site-assets/zensical.toml").read_text())["project"]
-        with TemporaryDirectory() as directory, _portal(ROOT, directory) as server:
-            try:
-                port = self._bound_port(server)
-                page = _get(port, "/")
-                styles = [_get(port, f"/assets/{n}.css") for n in ("ncids", "portal")]
-            finally:
-                stop(server)
+        with TemporaryDirectory() as directory:
+            stderr = Path(directory) / "portal.stderr"
+            with stderr.open("wb") as stream, _portal(ROOT, directory, stderr=stream) as server:
+                try:
+                    port = self._bound_port(server, stderr)
+                    page = _get(port, "/")
+                    styles = [_get(port, f"/assets/{n}.css") for n in ("ncids", "portal")]
+                finally:
+                    stop(server)
         self.assertIn("footer", project.get("extra", {}))
         contact = project["extra"]["footer"]["contact_url"]
         self.assertIn(f'href="{contact}"', page[2])

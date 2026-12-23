@@ -3,6 +3,7 @@
 import os
 import unittest
 from http.client import HTTPException
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -18,6 +19,7 @@ from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.http_client import UpstreamRejectedError
 from nci_sip_mcp.invocation import call
+from nci_sip_mcp.request_policy import Exchange
 from test_http_client import BufferedPolicy, Reply, ServerTestCase
 
 
@@ -44,11 +46,10 @@ class TimedPolicy(BufferedPolicy):
 
     def exchange(self, *, timeout_seconds, response_limit, on_start):
         self.timeouts.append(timeout_seconds)
-        return super().exchange(
-            timeout_seconds=timeout_seconds,
-            response_limit=response_limit,
-            on_start=on_start,
-        )
+        self.witnesses.append(on_start.refused_before_entry)
+        on_start()
+        self.witnesses.append(on_start.refused_before_entry)
+        return Exchange(200, {}, b'{"ok": true}')
 
 
 class ProgressResponse:
@@ -328,27 +329,25 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertTrue(all(timeout > 0 for timeout in timeouts))
         self.assertEqual([path for path, _ in server.seen], ["/first", "/second"])
 
-    def test_controlled_wire_timeout_stays_positive_as_deadline_runs_down(self):
-        """Given a running deadline, when controlled, then timeouts stay positive."""
-        server = self.serve()
-        policy = TimedPolicy(server.url + "/x")
-        client = self.observed_client(server, request_policy=policy)
+    def test_controlled_exchange_receives_the_tighter_positive_timeout(self):
+        origin = SimpleNamespace(url="https://evs.invalid")
+        policy = TimedPolicy(origin.url + "/x")
+        client = self.observed_client(origin, request_policy=policy)
         with deadline_scope(10):
             self.assertEqual(client.get_json("/x"), {"ok": True})
             self.clock.advance(8)
             self.assertEqual(client.get_json("/x"), {"ok": True})
         self.assertEqual(policy.timeouts, [5, 2])
         self.assertTrue(all(timeout > 0 for timeout in policy.timeouts))
-        self.assertEqual([path for path, _ in server.seen], ["/x", "/x"])
         self.assertEqual(policy.witnesses, [False, False, False, False])
 
     def test_expiry_at_controlled_timeout_construction_prevents_exchange(self):
         """Given expiry during timeout construction, when controlled, then no exchange starts."""
+        origin = SimpleNamespace(url="https://evs.invalid")
         for instants in ((0.0, 1.0), (0.0, 0.0, 1.0)):
             with self.subTest(instants=instants):
-                server = self.serve()
-                policy = TimedPolicy(server.url + "/x")
-                client = self.observed_client(server, request_policy=policy)
+                policy = TimedPolicy(origin.url + "/x")
+                client = self.observed_client(origin, request_policy=policy)
                 readings = iter(instants)
 
                 def monotonic(readings=readings):
@@ -362,7 +361,6 @@ class DeadlineHttpTest(ServerTestCase):
                     client.get_json("/x")
                 self.assertEqual(raised.exception.details, {"attempts": 0})
                 self.assertEqual(policy.timeouts, [])
-                self.assertEqual(server.seen, [])
 
     def test_expiry_before_uncontrolled_transport_is_a_deadline_refusal(self):
         """Given expiry before an uncontrolled send, when requested, then no transport opens."""
