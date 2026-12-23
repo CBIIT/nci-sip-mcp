@@ -314,16 +314,20 @@ def compact_parity_node(node: str) -> bool:
     return node in COMPACT_PARITY_NODES or node.partition("[")[0] in COMPACT_PARITY_FAMILIES
 
 
+def _compact_expected(expected: dict[str, str]) -> dict[str, str]:
+    missing = COMPACT_PARITY_FAMILIES - {node.partition("[")[0] for node in expected}
+    if missing:
+        raise ValueError(f"missing compact parity families: {', '.join(sorted(missing))}")
+    selected = {*COMPACT_PARITY_NODES, *(node for node in expected if compact_parity_node(node))}
+    return {node: expected[node] for node in selected}
+
+
 def _check_with_current(
     expected_path: Path, report_path: Path, *, compact_parity: bool = False
 ) -> tuple[int, str, dict[str, str]]:
     expected = read_outcomes(expected_path, "expected outcomes")
     if compact_parity:
-        selected = {
-            *COMPACT_PARITY_NODES,
-            *(node for node in expected if compact_parity_node(node)),
-        }
-        expected = {node: expected[node] for node in selected}
+        expected = _compact_expected(expected)
     actual = outcomes_of(load_report(report_path, "fixture"))
     found = differences(expected, actual)
     if not found:

@@ -50,6 +50,29 @@ def text(value):
     return SimpleNamespace(type="text", text=value)
 
 
+def test_compact_parity_wraps_target_arguments_and_uses_the_real_wrapper_schema():
+    schema = {"type": "object"}
+    session = Session(["call_tool"], answer(structured={"code": "C3262"}))
+    session.list_tools = lambda: SimpleNamespace(
+        tools=[SimpleNamespace(name="call_tool", output_schema=schema)]
+    )
+    tools = Tools(session, compact_parity=True)
+    meta = {"correlationId": "compact-1"}
+    result = tools.call("get_concept", {"code": "C3262"}, meta)
+
+    assert session.calls == [
+        ("call_tool", {"name": "get_concept", "arguments": {"code": "C3262"}}, meta)
+    ]
+    assert (result.tool, result.content) == ("get_concept", {"code": "C3262"})
+    assert tools.output_schema("get_concept") == schema
+
+
+@pytest.mark.parametrize("names", [[], ["get_concept"], ["call_tool", "get_concept"]])
+def test_compact_parity_rejects_any_catalogue_other_than_the_wrapper(names):
+    with pytest.raises(pytest.fail.Exception, match="must list only call_tool"):
+        Tools(Session(names, None), compact_parity=True)
+
+
 def test_a_required_tool_the_server_has_is_called_by_its_own_name():
     session = Session(
         ["get_concept_neighborhood", "ncit_traverse"], answer(structured={"nodes": []})

@@ -302,6 +302,8 @@ class ProfileAndChannelTest(unittest.TestCase):
     def test_a_value_outside_the_closed_set_names_the_variable(self):
         for variable, value in (
             ("NCI_SIP_PROFILE", "everything"),
+            ("NCI_SIP_MCP_TOOL_MODE", "everything"),
+            ("NCI_SIP_MCP_TOOL_MODE", ""),
             ("NCI_SIP_PROFILE", "EVS"),
             ("NCI_SIP_PROFILE", ""),
             ("NCI_SIP_UPSTREAM_MODE", "mock"),
@@ -504,14 +506,31 @@ class SettingsEdgeCaseTest(unittest.TestCase):
     def test_a_closed_value_must_match_exactly(self):
         for variable, field in (
             ("NCI_SIP_PROFILE", "profile"),
+            ("NCI_SIP_MCP_TOOL_MODE", "mcp_tool_mode"),
             ("NCI_SIP_UPSTREAM_MODE", "upstream_mode"),
             ("NCI_SIP_RELEASE_CHANNEL", "release_channel"),
         ):
-            for value in ("EVS", "Live", "Weekly", " live", "live ", "all"):
+            for value in (
+                "EVS",
+                "Live",
+                "Weekly",
+                " live",
+                "live ",
+                "all",
+                "Typed",
+                " compact",
+                "typed ",
+            ):
                 with self.subTest(variable=variable, value=value):
                     self.assert_rejected(variable, **{field: value})
                     with self.assertRaises(ValueError):
                         settings_from(**{variable: value})
+
+    def test_mcp_tool_mode_defaults_to_typed_and_accepts_both_exact_values(self):
+        self.assertEqual(settings_from().mcp_tool_mode, "typed")
+        for mode in ("typed", "compact"):
+            with self.subTest(mode=mode):
+                self.assertEqual(settings_from(NCI_SIP_MCP_TOOL_MODE=mode).mcp_tool_mode, mode)
 
 
 REPOSITORY = Path(__file__).parent.parent

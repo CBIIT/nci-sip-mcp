@@ -268,7 +268,16 @@ def _register_dispatch(mcp: Any, error_detail_properties: dict[str, object]) -> 
         # request to the original SDK tool, not a second invocation boundary.
         raise RuntimeError("Compact tool dispatch middleware did not select a target")
 
-    dispatch.__annotations__["return"] = Annotated[CallToolResult, RootModel[record]]
+    dispatch.__annotations__.update(
+        {
+            "name": Annotated[str, Field(description="Exact MCP tool name in the active profile.")],
+            "arguments": Annotated[
+                dict[str, object],
+                Field(description="The selected tool's typed inputs as a JSON object."),
+            ],
+            "return": Annotated[CallToolResult, RootModel[record]],
+        }
+    )
     mcp.add_tool(
         dispatch,
         name=CALL_TOOL,

@@ -401,6 +401,87 @@ class CompactToolTest(ServerFixture):
         self.assertTrue(schema.is_valid(refused.structured_content))
         self.assertFalse(schema.is_valid({"error": {"code": "not_a_platform_code"}}))
 
+    def test_compact_input_schema_explains_both_wrapper_fields(self):
+        listing = self.session(lambda client: client.list_tools())
+        fields = listing.tools[0].input_schema["properties"]
+        self.assertEqual(
+            fields["name"].get("description"), "Exact MCP tool name in the active profile."
+        )
+        self.assertEqual(
+            fields["arguments"].get("description"),
+            "The selected tool's typed inputs as a JSON object.",
+        )
+
+    def test_compact_omits_prompts_and_refuses_a_granted_typed_prompt(self):
+        async def authority():
+            grants = {
+                "call_tool",
+                "resolve_release",
+                "find_data_elements_for_concept",
+                "get_data_element",
+                "get_form",
+            }
+            return Authority(
+                Principal("https://issuer.example", "subject"),
+                frozenset(grants),
+                "policy",
+                time.time() + 60,
+            )
+
+        async def interact(client):
+            self.assertEqual((await client.list_prompts()).prompts, [])
+            with self.assertRaises(MCPError) as refused:
+                await client.get_prompt("protocol_authoring", {"concepts": "C3262"})
+            self.assertEqual(refused.exception.error.data["error"]["code"], "permission_denied")
+
+        self.session(interact, authority_resolver=authority)
+
+    def test_sdk_rejects_an_invalid_target_success_even_if_the_wrapper_accepts_it(self):
+        invalid = {"not_a_concept": True}
+        arguments = pinned(code="C3262")
+        listing = self.session(lambda client: client.list_tools())
+        self.assertTrue(Draft202012Validator(listing.tools[0].output_schema).is_valid(invalid))
+        with patch("nci_sip_mcp.server.invoke", return_value=invalid):
+            compact_result = self.session(
+                lambda client: client.call_tool(
+                    "call_tool", {"name": "get_concept", "arguments": arguments}
+                )
+            )
+            self.settings = replace(self.settings, mcp_tool_mode="typed")
+            typed_result = self.session(lambda client: client.call_tool("get_concept", arguments))
+        self.assertTrue(compact_result.is_error)
+        self.assertTrue(typed_result.is_error)
+
+    def test_wrapper_rejects_wrong_keys_and_types_before_upstream(self):
+        async def authority():
+            return Authority(
+                Principal("https://issuer.example", "subject"),
+                frozenset({"call_tool"}),
+                "policy",
+                time.time() + 60,
+            )
+
+        for payload, parameter, protected in (
+            ({"name": "get_concept"}, "arguments", False),
+            ({"arguments": {}}, "arguments", False),
+            ({"name": "get_concept", "arguments": {}, "extra": True}, "arguments", False),
+            ({"name": 42, "arguments": {}}, "name", False),
+            ({"name": "get_concept", "arguments": []}, "arguments", False),
+            ({"name": "not_an_mcp_tool", "arguments": {}}, "name", False),
+            ({"name": 42, "arguments": {}}, "name", True),
+        ):
+            with self.subTest(payload=payload, protected=protected):
+                result = self.session(
+                    lambda client, payload=payload: client.call_tool("call_tool", payload),
+                    authority_resolver=authority if protected else None,
+                )
+                self.assertTrue(result.is_error)
+                error = result.structured_content["error"]
+                self.assertEqual(
+                    (error["code"], error["details"]["parameter"]), ("invalid_request", parameter)
+                )
+        self.assertEqual(self.evs.calls, [])
+
     def test_dispatch_returns_content_and_audits_the_real_target_once(self):
         with patch("nci_sip_mcp.server.configure_logging"), captured() as logs:
             result = self.session(

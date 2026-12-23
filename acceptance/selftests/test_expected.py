@@ -11,6 +11,7 @@ from pdm_stand_in import changed, hostile_selectors, outer_stand_in, tree
 from nci_sip_acceptance.expected import (
     ABSENT_FROM_EXPECTED,
     ABSENT_FROM_REPORT,
+    COMPACT_PARITY_FAMILIES,
     COMPACT_PARITY_NODES,
     EXPECTED,
     differences,
@@ -131,6 +132,7 @@ def test_equal_outcomes_are_no_difference(files, capsys):
 def test_compact_parity_compares_every_selected_typed_outcome(files, capsys):
     selected = dict.fromkeys(COMPACT_PARITY_NODES, "passed")
     node = "tests/test_crosscutting.py::test_every_item_carries_its_provenance[get_concept]"
+    selected.update(dict.fromkeys(COMPACT_PARITY_FAMILIES, "passed"))
     selected[node] = "passed"
     expected = selected | {"unselected.py::test_typed": "passed", node: "failed"}
     assert main([*files(expected, selected | {node: "failed"}), "--compact-parity"]) == 0
@@ -139,6 +141,13 @@ def test_compact_parity_compares_every_selected_typed_outcome(files, capsys):
     del selected[node]
     assert main([*files(expected, selected), "--compact-parity"]) == 1
     assert f"| `{node}` | failed | {ABSENT_FROM_REPORT} |" in capsys.readouterr().out
+
+
+def test_compact_parity_rejects_a_family_missing_from_both_report_and_baseline(files):
+    missing, *remaining = sorted(COMPACT_PARITY_FAMILIES)
+    selected = dict.fromkeys((*COMPACT_PARITY_NODES, *remaining), "passed")
+    with pytest.raises(SystemExit, match=f"missing compact parity families: {missing}"):
+        main([*files(selected, selected), "--compact-parity"])
 
 
 def test_a_changed_outcome_is_a_difference_in_a_table_with_the_hint(files, capsys):
