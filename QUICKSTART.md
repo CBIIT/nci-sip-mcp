@@ -317,6 +317,8 @@ cross-domain lookups or workflow tools. A caller policy can narrow the selected 
 further; selecting a profile grants no permission. See [response selection](#select-result-sections-and-pages)
 for choosing details within a call.
 
+<a id="compact-tool-mode"></a>
+
 Compact mode is opt-in. Use `search_tools` with `{"query":"concept details"}` to find a target.
 Then pass its exact `name` as `query` with `"detail":"schema"` to inspect its argument and result
 schemas. Search sees only permitted targets and makes no upstream requests. Searching does not
