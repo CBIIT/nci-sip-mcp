@@ -215,7 +215,9 @@ class Tools:
         return None
 
     def implemented(self, name: str) -> bool:
-        """Whether the server lists the required tool `name`."""
+        """In typed mode, whether tools/list names the tool; in compact parity, whether the
+        spec names it as a target. Spec membership does not prove that the server dispatches it.
+        """
 
         return name in TOOLS if self._compact_parity else name in self.available
 

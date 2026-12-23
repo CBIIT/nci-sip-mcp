@@ -76,6 +76,14 @@ def test_compact_parity_rejects_any_catalogue_other_than_the_wrapper(names):
         Tools(Session(names, None), compact_parity=True)
 
 
+def test_compact_parity_eligibility_uses_spec_targets_not_the_wrapper_listing():
+    tools = Tools(Session(["call_tool", "search_tools"], None), compact_parity=True)
+
+    assert tools.implemented("get_concept")
+    assert not tools.implemented("call_tool")
+    assert not tools.implemented("search_tools")
+
+
 def test_compact_parity_rejects_a_dispatch_reply_with_only_a_json_text_mirror():
     session = Session(["call_tool", "search_tools"], answer(text('{"code": "C3262"}')))
 
