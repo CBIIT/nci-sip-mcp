@@ -980,6 +980,8 @@ appropriate to your task. These are argument examples, not captured results or s
 | Mapset entry page | `list_mapset_entries` | `{"mapsetCode":"NCIt_to_ChEBI_Mapping","limit":5}` |
 | Subset member page | `expand_value_set` | `{"terminology":"ncit","release":"26.09d","code":"C54443","count":5,"offset":0}` |
 
+`list_mapset_entries` refuses an empty, `.` or `..` catalogue code as `invalid_request` on `mapsetCode` before any EVS request.
+
 For tools with `limit` and `cursor`, request the page size you need and pass a returned
 `nextCursor` unchanged as `cursor` to continue. Preserve the original query, options and
 effective terminology release, where applicable; changing them is not continuation. For omitted EVS releases,

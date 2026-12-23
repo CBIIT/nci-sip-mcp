@@ -99,6 +99,27 @@ class MapsetTest(ServerTestCase):
         self.assertFalse(result.is_error, result.content)
         self.assertIs(result.structured_content["mapsets"][0]["active"], False)
 
+    def test_an_empty_catalogue_code_is_preserved_but_cannot_select_an_entry_page(self):
+        row = {"code": "", "name": "Mapset without a code", "version": "June2026"}
+
+        async def interact(client):
+            listing = await client.call_tool("list_mapsets", {})
+            self.assertFalse(listing.is_error, listing.content)
+            (listed,) = listing.structured_content["mapsets"]
+            self.assertEqual(listed["code"], "")
+            self.assertEqual(listed["provenance"]["upstream"], row)
+            return await client.call_tool("list_mapset_entries", {"mapsetCode": listed["code"]})
+
+        with patch.object(self.evs, "get_mapsets", return_value=[row]):
+            refused = self.session(interact)
+
+        self.assertTrue(refused.is_error, refused.content)
+        self.assertEqual(set(refused.structured_content), {"error"})
+        error = refused.structured_content["error"]
+        self.assertEqual(
+            (error["code"], error["details"]["parameter"]), ("invalid_request", "mapsetCode")
+        )
+
     def test_a_failed_or_unusable_listing_is_not_an_empty_success(self):
         complete = {"code": "x", "name": "x", "version": "June2026"}
         bodies = [
