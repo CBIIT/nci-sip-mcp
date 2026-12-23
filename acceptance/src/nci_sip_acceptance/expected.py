@@ -43,6 +43,31 @@ COMPACT_PARITY_NODES = (
     "tests/test_evs.py::test_mapset_entries_page_with_the_detail_version_and_no_release",
     "tests/test_protocol.py::test_a_correlation_identifier_goes_upstream_and_comes_back",
 )
+# Include all cases of these requirement families, including future parameter rows.
+COMPACT_PARITY_FAMILIES = frozenset(
+    {
+        # P-6, P-12: catalogue stability and the published input contract.
+        "tests/test_protocol.py::test_tools_list_is_the_same_after_a_content_call",
+        "tests/test_protocol.py::test_tools_list_is_the_same_while_the_platform_is_unavailable",
+        "tests/test_protocol.py::test_each_tool_takes_the_parameters_the_specification_names",
+        # X-7: provenance and traversal metadata.
+        "tests/test_crosscutting.py::test_every_item_carries_its_provenance",
+        "tests/test_crosscutting.py::test_an_item_reached_by_traversal_says_how",
+        "tests/test_evs.py::test_a_discovered_release_identifies_the_concept_and_its_provenance",
+        "tests/test_evs.py::test_property_filters_return_the_platform_page",
+        "tests/test_evs.py::test_subset_code_and_star_preserve_the_platform_page",
+        # X-13: target cache hints.
+        "tests/test_crosscutting.py::test_a_release_pinned_result_may_be_cached",
+        "tests/test_crosscutting.py::test_a_cadsr_result_is_cached_as_what_it_holds_says",
+        # X-20: defaults and structured error details.
+        "tests/test_crosscutting.py::test_a_left_out_argument_is_its_stated_default",
+        "tests/test_error_details.py::test_a_release_mismatch_keeps_verified_versions_and_marks_only_received_omissions",
+        "tests/test_error_details.py::test_retry_after_is_exact_source_text_or_an_explicit_withheld_key",
+        # X-23: identifier validation and encoding before I/O.
+        "tests/test_crosscutting.py::test_an_identifier_off_its_stated_form_is_refused_before_any_request_carries_it",
+        "tests/test_crosscutting.py::test_a_code_of_a_terminology_without_a_stated_form_goes_upstream_as_one_segment",
+    }
+)
 ABSENT_FROM_REPORT = "(not in the report)"
 ABSENT_FROM_EXPECTED = "(not in the expected outcomes)"
 type AbsenceOutcome = Literal["absent"]
@@ -285,12 +310,20 @@ def render(rows: Iterable[tuple[str, str, str]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def compact_parity_node(node: str) -> bool:
+    return node in COMPACT_PARITY_NODES or node.partition("[")[0] in COMPACT_PARITY_FAMILIES
+
+
 def _check_with_current(
     expected_path: Path, report_path: Path, *, compact_parity: bool = False
 ) -> tuple[int, str, dict[str, str]]:
     expected = read_outcomes(expected_path, "expected outcomes")
     if compact_parity:
-        expected = {node: expected[node] for node in COMPACT_PARITY_NODES}
+        selected = {
+            *COMPACT_PARITY_NODES,
+            *(node for node in expected if compact_parity_node(node)),
+        }
+        expected = {node: expected[node] for node in selected}
     actual = outcomes_of(load_report(report_path, "fixture"))
     found = differences(expected, actual)
     if not found:

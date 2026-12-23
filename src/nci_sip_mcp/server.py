@@ -509,6 +509,19 @@ def _tool_targets(profile: str, *, compact: bool = False) -> ToolTargets:
     )
 
 
+def _hashed_target_name(targets: ToolTargets, params: Mapping[str, object]) -> str:
+    attempted = targets.dispatched_name(params) or params.get("name", "")
+    return compact(hashed(attempted))
+
+
+def _validation_label(
+    targets: ToolTargets, params: Mapping[str, object], spec: ToolSpec | None
+) -> str:
+    if not targets.compact:
+        return str(params.get("name", ""))
+    return (spec.name or spec.operation) if spec else _hashed_target_name(targets, params)
+
+
 def _audit_requests(
     targets: ToolTargets, hidden: tuple[str, ...], *, protected: bool
 ) -> Callable[..., Any]:
@@ -519,8 +532,9 @@ def _audit_requests(
     def identify(params: Mapping[str, object]) -> tuple[str, str]:
         spec = targets.resolve(params)
         name = spec.name if spec and spec.name else ""
-        attempted = targets.dispatched_name(params) or params.get("name", "")
-        return (name if name and not targets.compact else compact(hashed(attempted))), name
+        return (
+            name if name and not targets.compact else _hashed_target_name(targets, params)
+        ), name
 
     async def record_call(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
         if ctx.method == "resources/read":
@@ -578,10 +592,9 @@ def _validate_inputs(targets: ToolTargets) -> Callable[..., Any]:
     # registry fields first so invalid requests use the platform's one error path.
     models = {spec.operation: _input_model(spec) for spec in targets.specs.values()}
 
-    def target_params(params: Mapping[str, object]) -> dict[str, object]:
+    def target_params(params: Mapping[str, object], spec: ToolSpec | None) -> dict[str, object]:
         if targets.compact:
             _check_dispatch(params)
-        spec = targets.resolve(params)
         if spec is None:
             if targets.compact:
                 raise InputValidationError("Name an available MCP tool.", "name")
@@ -598,7 +611,8 @@ def _validate_inputs(targets: ToolTargets) -> Callable[..., Any]:
         if ctx.method != "tools/call":
             return await call_next(ctx)
         params = ctx.params or {}
-        result = call(params.get("name", ""), lambda: target_params(params))
+        spec = targets.resolve(params)
+        result = call(_validation_label(targets, params, spec), lambda: target_params(params, spec))
         if is_error_record(result):
             return _invalid_tool_result(result)
         return await call_next(replace(ctx, params=result) if result else ctx)

@@ -40,7 +40,7 @@ from nci_sip_acceptance.client import (
     server_environment,
 )
 from nci_sip_acceptance.environments import NATIVE_HANDOFF
-from nci_sip_acceptance.expected import COMPACT_PARITY_NODES
+from nci_sip_acceptance.expected import compact_parity_node
 from nci_sip_acceptance.fixture_server import (
     MANIFEST,
     FixtureServer,
@@ -158,9 +158,9 @@ def _select_typed_nodes(target: Target, items: list[pytest.Item]) -> None:
 
 
 def _select_compact_nodes(config: pytest.Config, items: list[pytest.Item]) -> None:
-    removed = [item for item in items if item.nodeid not in COMPACT_PARITY_NODES]
+    removed = [item for item in items if not compact_parity_node(item.nodeid)]
     config.hook.pytest_deselected(items=removed)
-    items[:] = [item for item in items if item.nodeid in COMPACT_PARITY_NODES]
+    items[:] = [item for item in items if compact_parity_node(item.nodeid)]
 
 
 @pytest.hookimpl(wrapper=True)

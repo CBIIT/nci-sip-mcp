@@ -130,7 +130,8 @@ def test_equal_outcomes_are_no_difference(files, capsys):
 
 def test_compact_parity_compares_every_selected_typed_outcome(files, capsys):
     selected = dict.fromkeys(COMPACT_PARITY_NODES, "passed")
-    node = COMPACT_PARITY_NODES[0]
+    node = "tests/test_crosscutting.py::test_every_item_carries_its_provenance[get_concept]"
+    selected[node] = "passed"
     expected = selected | {"unselected.py::test_typed": "passed", node: "failed"}
     assert main([*files(expected, selected | {node: "failed"}), "--compact-parity"]) == 0
     assert main([*files(expected, selected), "--compact-parity"]) == 1
