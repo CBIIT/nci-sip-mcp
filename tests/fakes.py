@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import re
+import select
 import socket
 import threading
 import unittest
@@ -16,6 +18,7 @@ from dataclasses import dataclass, field
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -37,10 +40,45 @@ from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 
 if TYPE_CHECKING:
+    from subprocess import Popen
+
     from scripts.portal_jobs import JobController
 from nci_sip_mcp.traffic_identity import product_user_agent
 
 NCIT = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
+
+# Test cleanup watchdog, not a startup performance requirement. The prior 10,
+# 15 and 30 s waits expired under local suite load (#1427).
+STARTUP_WATCHDOG_SECONDS = 60
+READINESS_LINE_BYTES = 512  # Includes the newline; all launcher records are well below this.
+STDERR_TAIL_BYTES = 8192
+
+
+def child_announcement(process: Popen[bytes], stderr: Path) -> bytes:
+    """Wait for one short, flushed readiness line from an owned child."""
+    stdout = process.stdout
+    if stdout is None:
+        raise AssertionError("Child has no readiness pipe")
+    deadline = monotonic() + STARTUP_WATCHDOG_SECONDS
+    received = bytearray()
+    reason = f"exceeded the {READINESS_LINE_BYTES}-byte readiness line limit"
+    while len(received) < READINESS_LINE_BYTES:
+        remaining = deadline - monotonic()
+        if remaining <= 0 or not select.select([stdout], [], [], remaining)[0]:
+            reason = f"did not announce readiness within {STARTUP_WATCHDOG_SECONDS} s"
+            break
+        chunk = os.read(stdout.fileno(), READINESS_LINE_BYTES - len(received))
+        if not chunk:
+            reason = "closed its pipe without a complete readiness line"
+            break
+        received.extend(chunk)
+        line, newline, _ = received.partition(b"\n")
+        if newline:
+            return bytes(line)
+    with stderr.open("rb") as stream:
+        stream.seek(max(0, stream.seek(0, os.SEEK_END) - STDERR_TAIL_BYTES))
+        diagnostic = stream.read(STDERR_TAIL_BYTES).decode(errors="replace")
+    raise AssertionError(f"Child {reason} (exit={process.poll()}); stderr tail:\n{diagnostic}")
 
 
 def http_report():

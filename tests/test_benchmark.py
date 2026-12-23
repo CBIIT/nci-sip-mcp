@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from contextlib import contextmanager, redirect_stdout
@@ -47,7 +48,7 @@ class BenchmarkTest(unittest.TestCase):
         with patch.dict(os.environ, {"NCI_SIP_ACCEPTANCE_MODE": "fixture"}, clear=True):
             self.assertEqual(client.Target.from_env().mode, "fixture")
 
-    def test_fixture_producer_ignores_acceptance_only_target_selectors(self):
+    def test_fixture_cli_ignores_acceptance_only_target_selectors(self):
         settings = {
             "NCI_SIP_ACCEPTANCE_MODE": "live",
             "NCI_SIP_ACCEPTANCE_ENVIRONMENT": "unreviewed",
@@ -58,12 +59,17 @@ class BenchmarkTest(unittest.TestCase):
         }
         with patch.dict(os.environ, settings), tempfile.TemporaryDirectory() as d:
             output = Path(d) / "report.json"
-            report = benchmark.run("fixture", ["match_data_elements"], 1, output)
-            self.assertEqual(json.loads(output.read_text()), report)
+            arguments = ["benchmark", "--mode", "fixture", "--case", "match_data_elements"]
+            with patch.object(
+                sys, "argv", [*arguments, "--repetitions", "1", "--output", str(output)]
+            ):
+                benchmark.main()
+            report = json.loads(output.read_text())
             self.assertEqual({key: os.environ[key] for key in settings}, settings)
         self.assertEqual(
             (report["mode"], report["transport"], report["complete"]), ("fixture", "stdio", True)
         )
+        self.assertEqual([row["tool"] for row in report["cases"]], ["match_data_elements"])
         self.assertNotIn("environment", report)
         self.assertEqual(
             report["conditions"]["index"],
