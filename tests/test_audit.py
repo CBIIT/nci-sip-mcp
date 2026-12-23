@@ -31,7 +31,7 @@ from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.registry import SPECS, invoke
-from nci_sip_mcp.server import _audit_requests, _validate_inputs
+from nci_sip_mcp.server import _audit_requests, _tool_targets, _validate_inputs
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_evs_client import FakeResponse, http_error
 from test_http_client import Reply, ServerTestCase
@@ -364,14 +364,15 @@ class AuditAdapterTest(ServerFixture):
 
         async def run():
             ctx = SimpleNamespace(method=message.method, params=message.params, meta={})
+            targets = _tool_targets("unified")
 
             async def unexpected_call(ctx):
                 raise AssertionError("Invalid arguments reached the handler")
 
             async def validate(ctx):
-                return await _validate_inputs("unified")(ctx, unexpected_call)
+                return await _validate_inputs(targets)(ctx, unexpected_call)
 
-            return await _audit_requests("unified", (), protected=False)(ctx, validate)
+            return await _audit_requests(targets, (), protected=False)(ctx, validate)
 
         def reject_constant(value):
             raise AssertionError(f"Non-JSON numeric constant: {value}")
@@ -662,7 +663,9 @@ class RegistryAuditPrivacyTest(ServerFixture):
             meta={"correlationId": "hidden-tool"},
         )
         with captured() as stream:
-            result = asyncio.run(_audit_requests("cadsr", (), protected=False)(request, rejected))
+            result = asyncio.run(
+                _audit_requests(_tool_targets("cadsr"), (), protected=False)(request, rejected)
+            )
         self.assertEqual(result, {"isError": True})
         (record,) = records(stream)
         self.assertEqual(
