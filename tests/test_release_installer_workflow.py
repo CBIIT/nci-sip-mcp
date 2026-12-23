@@ -41,15 +41,18 @@ strategy:
   fail-fast: false
   matrix: {os: [macos-latest, ubuntu-24.04]}
 env:
+  NCI_SIP_UPSTREAM_MODE: fixture
+  NCI_SIP_EVS_BASE_URL: http://127.0.0.1:8767/evs
+  NCI_SIP_EVS_FHIR_BASE_URL: http://127.0.0.1:8767/evs-fhir
   NCI_SIP_CADSR_BASE_URL: http://127.0.0.1:8767/cadsr
   NCI_SIP_CADSR_FTP_URL: http://127.0.0.1:8767/cadsr-ftp
   NCI_SIP_SSIS_SPARQL_URL: http://127.0.0.1:8767/ssis-sparql
-  no_proxy: 127.0.0.1,localhost,::1,cadsrapi.cancer.gov,cadsrapi-stage.cancer.gov,cadsr.nci.nih.gov,shared.semantics.cancer.gov
+  no_proxy: 127.0.0.1,localhost,::1,api-evsrest.nci.nih.gov,cadsrapi.cancer.gov,cadsrapi-stage.cancer.gov,cadsr.nci.nih.gov,shared.semantics.cancer.gov
 steps:
-  - name: Resolve prohibited caDSR and Shared SI hosts to loopback (CI only)
+  - name: Resolve production upstream hosts to loopback (CI only)
     run: |
       set -euo pipefail
-      hosts="cadsrapi.cancer.gov cadsrapi-stage.cancer.gov cadsr.nci.nih.gov shared.semantics.cancer.gov"
+      hosts="api-evsrest.nci.nih.gov cadsrapi.cancer.gov cadsrapi-stage.cancer.gov cadsr.nci.nih.gov shared.semantics.cancer.gov"
       printf '127.0.0.1 %s\n::1 %s\n' "$hosts" "$hosts" | sudo tee -a /etc/hosts
       if [ "$RUNNER_OS" = "macOS" ]; then sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; fi
       HOSTS="$hosts" python3 - <<'PY'
@@ -167,7 +170,7 @@ steps:
       import re, sys
       request = re.compile(r'"(?P<method>[A-Z]+) (?P<path>\S+) HTTP/1\.[01]" (?P<status>\d{3}) ')
       notice = re.compile(r"code 404, message File not found$")
-      allowed = re.compile(r"/(cadsr|cadsr-ftp|ssis-sparql)(/\S*)?")
+      allowed = re.compile(r"/(evs|evs-fhir|cadsr|cadsr-ftp|ssis-sparql)(/\S*)?")
       records = []
       for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
           found = request.search(line)
@@ -176,6 +179,7 @@ steps:
           else:
               assert notice.search(line), line
       assert all(method in ("GET", "HEAD") and allowed.fullmatch(path) and status == "404" for method, path, status in records), records
+      assert ("GET", "/evs", "404") in records, records
       assert ("GET", "/cadsr", "404") in records, records
       print("loopback requests:", records)
       PY
@@ -184,9 +188,9 @@ steps:
       python3 - "$RUNNER_TEMP/unreachable.json" <<'PY'
       import json, sys
       record = json.load(open(sys.argv[1], encoding="utf-8"))
-      assert record == {"target": "local", "components": ["server"], "status": "failed", "results": [{"name": "supported_os", "status": "passed"}, {"name": "git", "status": "passed"}, {"name": "python", "status": "passed"}, {"name": "evs_reachable", "status": "passed"}, {"name": "cadsr_reachable", "status": "failed", "fix": "Restore network access to NCI_SIP_CADSR_BASE_URL."}]}, record
+      assert record == {"target": "local", "components": ["server"], "status": "failed", "results": [{"name": "supported_os", "status": "passed"}, {"name": "git", "status": "passed"}, {"name": "python", "status": "passed"}, {"name": "evs_reachable", "status": "failed", "fix": "Restore network access to NCI_SIP_EVS_BASE_URL."}, {"name": "cadsr_reachable", "status": "failed", "fix": "Restore network access to NCI_SIP_CADSR_BASE_URL."}]}, record
+      print("stopped recorder:", [(item["name"], item["status"]) for item in record["results"][-2:]])
       PY
-      export NCI_SIP_UPSTREAM_MODE=fixture
       export NCI_SIP_EVS_BASE_URL=http://127.0.0.1:8766/evs
       export NCI_SIP_EVS_FHIR_BASE_URL=http://127.0.0.1:8766/evs-fhir
       export NCI_SIP_CADSR_BASE_URL=http://127.0.0.1:8766/cadsr
@@ -212,7 +216,6 @@ steps:
           assert set(actual.values()) == {"passed"}, (name, actual)
           assert actual == {key: expected[key] for key in actual}, (name, actual)
       PY
-      export NCI_SIP_UPSTREAM_MODE=fixture
       export NCI_SIP_EVS_BASE_URL=http://127.0.0.1:8767/evs
       export NCI_SIP_EVS_FHIR_BASE_URL=http://127.0.0.1:8767/evs-fhir
       export NCI_SIP_CADSR_BASE_URL=http://127.0.0.1:8767/cadsr
