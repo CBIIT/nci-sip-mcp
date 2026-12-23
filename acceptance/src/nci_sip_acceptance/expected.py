@@ -324,13 +324,24 @@ def _compact_expected(expected: dict[str, str]) -> dict[str, str]:
     return {node: expected[node] for node in selected}
 
 
+def _fixture_outcomes(report_path: Path, *, compact_parity: bool = False) -> dict[str, str]:
+    report = load_report(report_path, "fixture")
+    if report.get("compact_parity", False) is not compact_parity:
+        raise ValueError(
+            "check --compact-parity requires a compact-parity report"
+            if compact_parity
+            else "a compact-parity report requires check --compact-parity"
+        )
+    return outcomes_of(report)
+
+
 def _check_with_current(
     expected_path: Path, report_path: Path, *, compact_parity: bool = False
 ) -> tuple[int, str, dict[str, str]]:
     expected = read_outcomes(expected_path, "expected outcomes")
     if compact_parity:
         expected = _compact_expected(expected)
-    actual = outcomes_of(load_report(report_path, "fixture"))
+    actual = _fixture_outcomes(report_path, compact_parity=compact_parity)
     found = differences(expected, actual)
     if not found:
         return 0, f"All {len(actual)} tests have the outcome expected.\n", expected
@@ -346,7 +357,7 @@ def _check_with_current(
 def update(expected_path: Path, report_path: Path) -> int:
     """Rewrite the expected outcomes from a report; the number of tests written."""
 
-    written = outcomes_of(load_report(report_path, "fixture"))
+    written = _fixture_outcomes(report_path)
     expected_path.parent.mkdir(parents=True, exist_ok=True)
     expected_path.write_text(json.dumps(written, indent=2) + "\n", encoding="utf-8")
     return len(written)

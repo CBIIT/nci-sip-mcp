@@ -431,8 +431,9 @@ new snapshots must come from guarded runs and carry completion fields.
 ## CI: the ratchet on expected outcomes
 
 For compact dispatch parity, run the fixed prepared local subset and compare with the same
-typed expected outcomes. This is a separate read-only comparison; do not use its report to
-update the furnished ratchet. The harness keeps the actual compact catalogue and sends target
+typed expected outcomes. The runner marks the report with `"compact_parity": true`.
+`acceptance-expected` accepts that report only for the read-only `check --compact-parity`,
+not for a typed check or update. The harness keeps the actual compact catalogue and sends target
 calls through `call_tool`. Each compact dispatch reply must carry `structuredContent`; its JSON
 text mirror cannot substitute for that field.
 

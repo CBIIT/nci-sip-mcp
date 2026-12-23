@@ -170,7 +170,7 @@ def pytest_sessionfinish(session: pytest.Session) -> Iterator[None]:
         yield
         target = session.config.stash[TARGET]
         session.config.stash[COLLECTOR].transport = target.transport
-        write_report(session.config, target.mode, "completed")
+        write_report(session.config, target.mode, "completed", compact_parity=target.compact_parity)
         return
     native.before_teardown()
     try:

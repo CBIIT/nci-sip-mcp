@@ -696,7 +696,13 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         session.config.stash[SUITE] = suite_state(session.config)
 
 
-def write_report(config: pytest.Config, mode: str, completion: RunState | None = None) -> None:
+def write_report(
+    config: pytest.Config,
+    mode: str,
+    completion: RunState | None = None,
+    *,
+    compact_parity: bool = False,
+) -> None:
     """Publish the run's report where `--report` says, if it says. `completion` is how the run's
     lifecycle ended; a report written without it never counts as complete. Replacing the file is
     the commit point: a failed publication leaves the earlier file, never a partial or unclosed
@@ -706,6 +712,8 @@ def write_report(config: pytest.Config, mode: str, completion: RunState | None =
     # A worker holds part of the run; the controller writes the report.
     if path and not hasattr(config, "workerinput"):
         report = config.stash[COLLECTOR].report(mode, completion) | {"suite": config.stash[SUITE]}
+        if compact_parity:
+            report["compact_parity"] = True
         _publish_native(Path(path), json.dumps(withheld(report), indent=2) + "\n")
 
 
