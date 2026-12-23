@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -49,6 +50,7 @@ NCIT = "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl#"
 # Test cleanup watchdog, not a startup performance requirement. The prior 10,
 # 15 and 30 s waits expired under local suite load (#1427).
 STARTUP_WATCHDOG_SECONDS = 60
+READINESS_LINE_BYTES = 512  # Includes the newline; all launcher records are well below this.
 STDERR_TAIL_BYTES = 8192
 
 
@@ -57,14 +59,22 @@ def child_announcement(process: Popen[bytes], stderr: Path) -> bytes:
     stdout = process.stdout
     if stdout is None:
         raise AssertionError("Child has no readiness pipe")
-    if select.select([stdout], [], [], STARTUP_WATCHDOG_SECONDS)[0]:
-        # All three children flush one small line. Do not block on a partial line.
-        line, newline, _ = os.read(stdout.fileno(), 512).partition(b"\n")
+    deadline = monotonic() + STARTUP_WATCHDOG_SECONDS
+    received = bytearray()
+    reason = f"exceeded the {READINESS_LINE_BYTES}-byte readiness line limit"
+    while len(received) < READINESS_LINE_BYTES:
+        remaining = deadline - monotonic()
+        if remaining <= 0 or not select.select([stdout], [], [], remaining)[0]:
+            reason = f"did not announce readiness within {STARTUP_WATCHDOG_SECONDS} s"
+            break
+        chunk = os.read(stdout.fileno(), READINESS_LINE_BYTES - len(received))
+        if not chunk:
+            reason = "closed its pipe without a complete readiness line"
+            break
+        received.extend(chunk)
+        line, newline, _ = received.partition(b"\n")
         if newline:
-            return line
-        reason = "wrote no complete readiness line"
-    else:
-        reason = f"did not announce readiness within {STARTUP_WATCHDOG_SECONDS} s"
+            return bytes(line)
     with stderr.open("rb") as stream:
         stream.seek(max(0, stream.seek(0, os.SEEK_END) - STDERR_TAIL_BYTES))
         diagnostic = stream.read(STDERR_TAIL_BYTES).decode(errors="replace")
