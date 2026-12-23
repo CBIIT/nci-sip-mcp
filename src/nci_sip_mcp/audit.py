@@ -233,6 +233,13 @@ def result_text(text: str) -> None:
         active.result_size = len(text.encode("utf-8"))
 
 
+def identify_tool(name: str) -> None:
+    """Name the dispatched tool only after its authorization check."""
+
+    if active := _active.get():
+        active.tool = name
+
+
 def requested() -> None:
     """Count one completed HTTP attempt, independently of the traversal allowance."""
 

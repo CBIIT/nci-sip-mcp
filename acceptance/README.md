@@ -430,6 +430,16 @@ new snapshots must come from guarded runs and carry completion fields.
 
 ## CI: the ratchet on expected outcomes
 
+For compact dispatch parity, run the fixed prepared local subset and compare with the same
+typed expected outcomes. This is a separate read-only comparison; do not use its report to
+update the furnished ratchet. The harness keeps the actual compact catalogue and sends target
+calls through `call_tool`, without normalizing its answers.
+
+```bash
+NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")' pdm run acceptance --compact-parity --report=compact-fixture.json
+pdm run acceptance-expected check acceptance/compact-fixture.json --compact-parity
+```
+
 The `acceptance` job of `.github/workflows/ci.yml` runs the suite in fixture mode against the
 server built from the checkout (`pdm run acceptance -n 4 --dist worksteal --report=fixture.json` with the prepare
 step above), beside the `test` and `selftest` jobs and depending on none of them. Pytest's exit

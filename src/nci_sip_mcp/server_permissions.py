@@ -2,7 +2,7 @@
 
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from typing import Any
 
@@ -22,7 +22,8 @@ from .permissions import (
     permits,
     require_current,
 )
-from .registry import SPECS, ToolSpec, servable_prompts
+from .registry import SPECS, servable_prompts
+from .server_targets import CALL_TOOL, ToolTargets
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ def authorization(
     profile: str,
     resolver: AuthorityResolver | None,
     session_state: Callable[[Any], dict[str, Any] | None],
-    targets: Mapping[str, ToolSpec],
+    targets: ToolTargets,
 ) -> Callable[..., Any]:
     """Resolve fresh trusted authority per request, never from MCP arguments or metadata."""
 
@@ -88,7 +89,7 @@ def _matches(template: str, uri: str) -> bool:
     return re.fullmatch(pattern, uri) is not None
 
 
-def _check_target(ctx: Any, specs: list[Any], targets: Mapping[str, ToolSpec]) -> None:
+def _check_target(ctx: Any, specs: list[Any], targets: ToolTargets) -> None:
     params = ctx.params or {}
 
     def permits_target(key: str, permitted: Callable[[str, list[Any]], bool]) -> bool:
@@ -96,14 +97,18 @@ def _check_target(ctx: Any, specs: list[Any], targets: Mapping[str, ToolSpec]) -
         return target is not None and permitted(target, specs)
 
     def permits_tool() -> bool:
-        name = params.get("name")
-        spec = targets.get(name) if isinstance(name, str) else None
+        if targets.compact:
+            if params.get("name") != CALL_TOOL or not permits(CALL_TOOL):
+                return False
+            if not isinstance(targets.dispatched_name(params), str):
+                return True  # Leave malformed wrapper inputs to strict validation.
+        spec = targets.resolve(params)
         return spec is not None and permits(spec.operation)
 
     checks = {
         "tools/call": permits_tool,
         "resources/read": lambda: permits_target("uri", _resource_permitted),
-        "prompts/get": lambda: permits_target("name", _prompt_permitted),
+        "prompts/get": lambda: not targets.compact and permits_target("name", _prompt_permitted),
     }
     if ctx.method in checks and not checks[ctx.method]():
         deny()

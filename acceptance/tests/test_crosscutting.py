@@ -310,7 +310,7 @@ def test_a_cadsr_result_is_cached_as_what_it_holds_says(tools, pinned, name):
 def _schema_errors(tools, result):
     """How the result departs from the outputSchema its tool declares; no schema is one way."""
 
-    schema = tools.available[result.tool].output_schema
+    schema = tools.output_schema(result.tool)
     if schema is None:
         return ["the tool declares no outputSchema"]
     return [error.message for error in Draft202012Validator(schema).iter_errors(result.content)]

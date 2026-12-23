@@ -135,6 +135,8 @@ class Tools:
         session: Session,
         process: Process | None = None,
         requests: Callable[[], int] | None = None,
+        *,
+        compact_parity: bool = False,
     ) -> None:
         self._session = session
         self.process = process
@@ -142,6 +144,9 @@ class Tools:
         self._requests = requests
         self.listing = session.list_tools()
         self.available = {tool.name: tool for tool in self.listing.tools}
+        self._compact_parity = compact_parity
+        if compact_parity and [tool.name for tool in self.listing.tools] != ["call_tool"]:
+            pytest.fail("The compact parity server must list only call_tool")
 
     @property
     def listing_bytes(self) -> int:
@@ -209,7 +214,12 @@ class Tools:
     def implemented(self, name: str) -> bool:
         """Whether the server lists the required tool `name`."""
 
-        return name in self.available
+        return name in TOOLS if self._compact_parity else name in self.available
+
+    def output_schema(self, name: str) -> dict[str, object] | None:
+        """Return the schema published for the operation the client actually sends."""
+
+        return self.available["call_tool" if self._compact_parity else name].output_schema
 
     def call(
         self,
@@ -224,7 +234,11 @@ class Tools:
         if not self.implemented(name):
             raise NotImplementedSkip(name)
         before = self._requests() if self._requests else 0
-        result = self._session.call_tool(name, arguments, meta)
+        result = (
+            self._session.call_tool("call_tool", {"name": name, "arguments": arguments}, meta)
+            if self._compact_parity
+            else self._session.call_tool(name, arguments, meta)
+        )
         self._check_requests(name, before)
         return Result(
             name, bool(result.is_error), _content(result), result.meta or {}, _texts(result)

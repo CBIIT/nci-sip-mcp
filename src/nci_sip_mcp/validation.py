@@ -114,6 +114,8 @@ StoredValueConfidence = Literal["asserted", "none"]
 DatasetName = Literal["ncit", "ssis_ncit_graph", "ssis_cadsr_graph", "cadsr_export"]
 
 PROFILES = frozenset(get_args(Profile))
+McpToolMode = Literal["typed", "compact"]
+MCP_TOOL_MODES = frozenset(get_args(McpToolMode))
 UPSTREAM_MODES = frozenset(get_args(UpstreamMode))
 RELEASE_CHANNELS: frozenset[ReleaseChannel] = frozenset(get_args(ReleaseChannel))
 TRANSPORTS = frozenset(get_args(Transport))

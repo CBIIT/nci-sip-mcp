@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
@@ -24,6 +24,7 @@ from urllib.error import HTTPError
 
 import anyio
 import yaml
+from jsonschema import Draft202012Validator
 from mcp.client import Client
 from mcp.server.session import ServerSession
 from mcp.shared.exceptions import MCPError
@@ -45,7 +46,7 @@ from fakes import (
     vm_row,
 )
 from nci_sip_mcp.admission import Admission
-from nci_sip_mcp.audit import JsonFormatter
+from nci_sip_mcp.audit import JsonFormatter, compact, hashed
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
@@ -376,6 +377,256 @@ class ServerFixture(unittest.TestCase):
             raise result
         self.assertEqual(result.contents[0].mime_type, "application/json")
         return json.loads(result.contents[0].text)
+
+
+class CompactToolTest(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(isolated_admission())
+        with patch.dict(os.environ, {"NCI_SIP_MCP_TOOL_MODE": "compact"}, clear=True):
+            self.settings = replace(Settings.from_env(), data_dir=self.settings.data_dir)
+
+    def test_only_dispatch_is_listed_and_native_calls_are_platform_errors(self):
+        async def interact(client):
+            return await client.list_tools(), await client.call_tool(
+                "get_concept", pinned(code="C3262")
+            )
+
+        listing, refused = self.session(interact)
+        self.assertEqual([tool.name for tool in listing.tools], ["call_tool"])
+        self.assertTrue(refused.is_error)
+        self.assertEqual(refused.structured_content["error"]["code"], "invalid_request")
+        self.assertEqual(self.evs.calls, [])
+        schema = Draft202012Validator(listing.tools[0].output_schema)
+        self.assertTrue(schema.is_valid(refused.structured_content))
+        self.assertFalse(schema.is_valid({"error": {"code": "not_a_platform_code"}}))
+
+    def test_compact_input_schema_explains_both_wrapper_fields(self):
+        listing = self.session(lambda client: client.list_tools())
+        fields = listing.tools[0].input_schema["properties"]
+        self.assertEqual(
+            fields["name"].get("description"), "Exact MCP tool name in the active profile."
+        )
+        self.assertEqual(
+            fields["arguments"].get("description"),
+            "The selected tool's typed inputs as a JSON object.",
+        )
+
+    def test_compact_omits_prompts_and_refuses_a_granted_typed_prompt(self):
+        async def authority():
+            grants = {
+                "call_tool",
+                "resolve_release",
+                "find_data_elements_for_concept",
+                "get_data_element",
+                "get_form",
+            }
+            return Authority(
+                Principal("https://issuer.example", "subject"),
+                frozenset(grants),
+                "policy",
+                time.time() + 60,
+            )
+
+        async def interact(client):
+            self.assertEqual((await client.list_prompts()).prompts, [])
+            with self.assertRaises(MCPError) as refused:
+                await client.get_prompt("protocol_authoring", {"concepts": "C3262"})
+            self.assertEqual(refused.exception.error.data["error"]["code"], "permission_denied")
+
+        self.session(interact, authority_resolver=authority)
+
+    def test_sdk_rejects_an_invalid_target_success_even_if_the_wrapper_accepts_it(self):
+        invalid = {"not_a_concept": True}
+        arguments = pinned(code="C3262")
+        listing = self.session(lambda client: client.list_tools())
+        self.assertTrue(Draft202012Validator(listing.tools[0].output_schema).is_valid(invalid))
+        with patch("nci_sip_mcp.server.invoke", return_value=invalid):
+            compact_result = self.session(
+                lambda client: client.call_tool(
+                    "call_tool", {"name": "get_concept", "arguments": arguments}
+                )
+            )
+            self.settings = replace(self.settings, mcp_tool_mode="typed")
+            typed_result = self.session(lambda client: client.call_tool("get_concept", arguments))
+        self.assertTrue(compact_result.is_error)
+        self.assertTrue(typed_result.is_error)
+
+    def test_wrapper_rejects_wrong_keys_and_types_before_upstream(self):
+        async def authority():
+            return Authority(
+                Principal("https://issuer.example", "subject"),
+                frozenset({"call_tool"}),
+                "policy",
+                time.time() + 60,
+            )
+
+        for payload, parameter, protected in (
+            ({"name": "get_concept"}, "arguments", False),
+            ({"arguments": {}}, "arguments", False),
+            ({"name": "get_concept", "arguments": {}, "extra": True}, "arguments", False),
+            ({"name": 42, "arguments": {}}, "name", False),
+            ({"name": "get_concept", "arguments": []}, "arguments", False),
+            ({"name": "not_an_mcp_tool", "arguments": {}}, "name", False),
+            ({"name": 42, "arguments": {}}, "name", True),
+        ):
+            with self.subTest(payload=payload, protected=protected):
+                result = self.session(
+                    lambda client, payload=payload: client.call_tool("call_tool", payload),
+                    authority_resolver=authority if protected else None,
+                )
+                self.assertTrue(result.is_error)
+                error = result.structured_content["error"]
+                self.assertEqual(
+                    (error["code"], error["details"]["parameter"]), ("invalid_request", parameter)
+                )
+        self.assertEqual(self.evs.calls, [])
+
+    def test_dispatch_returns_content_and_audits_the_real_target_once(self):
+        with patch("nci_sip_mcp.server.configure_logging"), captured() as logs:
+            result = self.session(
+                lambda client: client.call_tool(
+                    "call_tool", {"name": "get_concept", "arguments": pinned(code="C3262")}
+                )
+            )
+        self.assertFalse(result.is_error, result.content)
+        content = result.structured_content
+        self.assertEqual(content["code"], "C3262")
+        self.assertEqual(content["provenance"]["release"]["identifier"], "26.06e")
+        self.assertEqual(json.loads(result.content[0].text), content)
+        self.assertEqual([record["tool"] for record in records(logs)], ["get_concept"])
+
+    def test_dispatch_rejects_bad_target_arguments_before_upstream(self):
+        result = self.session(
+            lambda client: client.call_tool(
+                "call_tool", {"name": "get_concept", "arguments": pinned(code=123)}
+            )
+        )
+        self.assertTrue(result.is_error)
+        error = result.structured_content or {}
+        self.assertEqual(error.get("error", {}).get("code"), "invalid_request")
+        self.assertEqual(error["error"]["details"]["parameter"], "arguments.code")
+        self.assertEqual(self.evs.calls, [])
+
+    def test_compact_validation_diagnostics_hide_guessed_names_and_name_known_targets(self):
+        guessed = "guessedPrivateTool"
+        stream = StringIO()
+        logging.disable(logging.NOTSET)
+
+        async def interact(client):
+            await client.call_tool(guessed, {})
+            await client.call_tool(
+                "call_tool", {"name": "get_concept", "arguments": pinned(code=123)}
+            )
+
+        with redirect_stderr(stream), patch.object(logging.getLogger(), "handlers", []):
+            self.session(interact)
+
+        text = stream.getvalue()
+        self.assertNotIn(guessed, text)
+        self.assertEqual(
+            [(entry["tool"], entry["responseCode"]) for entry in records(stream, "call_failed")],
+            [(compact(hashed(guessed)), "invalid_request"), ("get_concept", "invalid_request")],
+        )
+
+    def test_protected_compact_refusals_do_not_distinguish_restricted_targets(self):
+        self.settings = replace(self.settings, profile="evs")
+        allowed = {"call_tool", "get_concept"}
+        cases = (
+            ("native", "get_concept", pinned(code="C3262"), allowed, False),
+            ("unknown", "secretMissingTool", {}, allowed, False),
+            ("recursive", "call_tool", {}, allowed, False),
+            ("cli-only", "release_info", {}, allowed | {"release_info"}, False),
+            (
+                "profile-excluded",
+                "get_data_element",
+                {"publicId": "2200604"},
+                allowed | {"get_data_element"},
+                False,
+            ),
+            ("denied-target", "get_concept", pinned(code="C3262"), {"call_tool"}, False),
+            ("missing-wrapper", "get_concept", pinned(code="C3262"), {"get_concept"}, False),
+            ("expired", "get_concept", pinned(code="C3262"), allowed, True),
+        )
+        message = "Access is not permitted. Contact the service operator to review your access."
+        expected = {
+            "code": "permission_denied",
+            "message": message,
+            "correlationId": "compact-refusal",
+        }
+
+        def verify(case):
+            label, name, args, grants, expired = case
+            expiry = time.time() + 60
+
+            async def authority():
+                return Authority(
+                    Principal("https://issuer.example", "subject"),
+                    frozenset(grants),
+                    "policy",
+                    expiry,
+                )
+
+            outer, payload = (
+                (name, args)
+                if label == "native"
+                else ("call_tool", {"name": name, "arguments": args})
+            )
+
+            async def interact(client):
+                nonlocal expiry
+                if expired:
+                    expiry = 0
+                return await client.call_tool(
+                    outer, payload, meta={"correlationId": "compact-refusal"}
+                )
+
+            with patch("nci_sip_mcp.server.configure_logging"), captured() as logs:
+                result = self.session(interact, authority_resolver=authority)
+            self.assertTrue(result.is_error)
+            self.assertEqual(result.structured_content, {"error": expected})
+            self.assertEqual(result.meta, {"ttlMs": 0, "cacheScope": "private"})
+            (completion,) = records(logs)
+            self.assertEqual(completion["tool"], compact(hashed(name)))
+            self.assertEqual(completion["outboundRequests"], 0)
+            self.assertNotIn(name, logs.getvalue())
+            self.assertEqual(self.evs.calls, [])
+
+        # A bad profile check must fail the test, not contact caDSR.
+        with patch.object(self.context.cadsr, "get_data_element", side_effect=AssertionError):
+            for case in cases:
+                with self.subTest(case=case[0]):
+                    verify(case)
+
+    def test_dispatch_checks_both_grants_again_on_each_request(self):
+        grants = {"call_tool", "get_concept"}
+
+        async def authority():
+            return Authority(
+                Principal("https://issuer.example", "subject"),
+                frozenset(grants),
+                "policy",
+                time.time() + 60,
+            )
+
+        async def interact(client):
+            arguments = {"name": "get_concept", "arguments": pinned(code="C3262")}
+            allowed = await client.call_tool("call_tool", arguments)
+            grants.remove("get_concept")
+            denied_target = await client.call_tool("call_tool", arguments)
+            grants.symmetric_difference_update({"call_tool", "get_concept"})
+            denied_wrapper = await client.call_tool("call_tool", arguments)
+            return allowed, denied_target, denied_wrapper
+
+        allowed, denied_target, denied_wrapper = self.session(
+            interact, authority_resolver=authority
+        )
+        self.assertFalse(allowed.is_error, allowed.content)
+        for result in (denied_target, denied_wrapper):
+            self.assertTrue(result.is_error)
+            self.assertEqual(result.structured_content["error"]["code"], "permission_denied")
+            self.assertEqual(result.meta["cacheScope"], "private")
+        self.assertEqual(len(self.evs.calls), 1)
 
 
 @patch("nci_sip_mcp.server.configure_logging")

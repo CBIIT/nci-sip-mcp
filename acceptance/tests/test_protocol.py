@@ -326,10 +326,17 @@ def test_every_tool_is_annotated_read_only_idempotent_and_open_world(server):
 @pytest.mark.gate
 @pytest.mark.live_capable
 @pytest.mark.requirement("P-12")
-def test_each_tool_takes_the_parameters_the_specification_names(server):
+def test_each_tool_takes_the_parameters_the_specification_names(server, target):
     def declared(tool):
         schema = tool.input_schema
         return set(schema.get("properties", {})), set(schema.get("required", []))
+
+    if target.compact_parity:
+        wrapper = server.available["call_tool"]
+        assert declared(wrapper) == ({"name", "arguments"}, {"name", "arguments"})
+        properties = wrapper.input_schema["properties"]
+        assert (properties["name"]["type"], properties["arguments"]["type"]) == ("string", "object")
+        return
 
     specified = {name: tool for name, tool in server.available.items() if name in TOOLS}
     if not specified:

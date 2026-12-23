@@ -32,6 +32,42 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 EXPECTED = FIXTURES.parent / "expected" / "fixture.json"
+COMPACT_PARITY_NODES = (
+    "tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too[latest]",
+    "tests/test_cadsr.py::test_an_unknown_form_answered_inside_an_http_200_is_not_found",
+    "tests/test_crosscutting.py::test_a_call_without_release_names_the_resolved_ncit_release[get_concept]",
+    "tests/test_crosscutting.py::test_a_result_validates_against_the_declared_output_schema[get_concept]",
+    "tests/test_crosscutting.py::test_an_error_validates_against_the_declared_output_schema[get_concept]",
+    "tests/test_crosscutting.py::test_an_unavailable_platform_is_an_upstream_error[get_concept]",
+    "tests/test_evs.py::test_a_search_continuation_refuses_a_different_reported_subset",
+    "tests/test_evs.py::test_mapset_entries_page_with_the_detail_version_and_no_release",
+    "tests/test_protocol.py::test_a_correlation_identifier_goes_upstream_and_comes_back",
+)
+# Include all cases of these requirement families, including future parameter rows.
+COMPACT_PARITY_FAMILIES = frozenset(
+    {
+        # P-6, P-12: catalogue stability and the published input contract.
+        "tests/test_protocol.py::test_tools_list_is_the_same_after_a_content_call",
+        "tests/test_protocol.py::test_tools_list_is_the_same_while_the_platform_is_unavailable",
+        "tests/test_protocol.py::test_each_tool_takes_the_parameters_the_specification_names",
+        # X-7: provenance and traversal metadata.
+        "tests/test_crosscutting.py::test_every_item_carries_its_provenance",
+        "tests/test_crosscutting.py::test_an_item_reached_by_traversal_says_how",
+        "tests/test_evs.py::test_a_discovered_release_identifies_the_concept_and_its_provenance",
+        "tests/test_evs.py::test_property_filters_return_the_platform_page",
+        "tests/test_evs.py::test_subset_code_and_star_preserve_the_platform_page",
+        # X-13: target cache hints.
+        "tests/test_crosscutting.py::test_a_release_pinned_result_may_be_cached",
+        "tests/test_crosscutting.py::test_a_cadsr_result_is_cached_as_what_it_holds_says",
+        # X-20: defaults and structured error details.
+        "tests/test_crosscutting.py::test_a_left_out_argument_is_its_stated_default",
+        "tests/test_error_details.py::test_a_release_mismatch_keeps_verified_versions_and_marks_only_received_omissions",
+        "tests/test_error_details.py::test_retry_after_is_exact_source_text_or_an_explicit_withheld_key",
+        # X-23: identifier validation and encoding before I/O.
+        "tests/test_crosscutting.py::test_an_identifier_off_its_stated_form_is_refused_before_any_request_carries_it",
+        "tests/test_crosscutting.py::test_a_code_of_a_terminology_without_a_stated_form_goes_upstream_as_one_segment",
+    }
+)
 ABSENT_FROM_REPORT = "(not in the report)"
 ABSENT_FROM_EXPECTED = "(not in the expected outcomes)"
 type AbsenceOutcome = Literal["absent"]
@@ -274,14 +310,35 @@ def render(rows: Iterable[tuple[str, str, str]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _check_with_current(expected_path: Path, report_path: Path) -> tuple[int, str, dict[str, str]]:
+def compact_parity_node(node: str) -> bool:
+    return node in COMPACT_PARITY_NODES or node.partition("[")[0] in COMPACT_PARITY_FAMILIES
+
+
+def _compact_expected(expected: dict[str, str]) -> dict[str, str]:
+    missing = COMPACT_PARITY_FAMILIES - {node.partition("[")[0] for node in expected}
+    if missing:
+        raise ValueError(f"missing compact parity families: {', '.join(sorted(missing))}")
+    selected = {*COMPACT_PARITY_NODES, *(node for node in expected if compact_parity_node(node))}
+    return {node: expected[node] for node in selected}
+
+
+def _check_with_current(
+    expected_path: Path, report_path: Path, *, compact_parity: bool = False
+) -> tuple[int, str, dict[str, str]]:
     expected = read_outcomes(expected_path, "expected outcomes")
+    if compact_parity:
+        expected = _compact_expected(expected)
     actual = outcomes_of(load_report(report_path, "fixture"))
     found = differences(expected, actual)
     if not found:
         return 0, f"All {len(actual)} tests have the outcome expected.\n", expected
     heading = f"{len(found)} of {len(actual | expected)} tests differ from the expected outcomes.\n"
-    return 1, f"{heading}\n{render(found)}\n{HINT}\n", expected
+    guidance = (
+        "Do not update the typed expected outcomes from a compact report."
+        if compact_parity
+        else HINT
+    )
+    return 1, f"{heading}\n{render(found)}\n{guidance}\n", expected
 
 
 def update(expected_path: Path, report_path: Path) -> int:
@@ -317,15 +374,19 @@ def _valid_approvals(path: Path) -> list[Approval]:
         raise SystemExit(f"Invalid regression approvals: {error}") from error
 
 
-def _valid_check(expected_path: Path, report_path: Path) -> tuple[int, str, dict[str, str]]:
+def _valid_check(
+    expected_path: Path, report_path: Path, *, compact_parity: bool = False
+) -> tuple[int, str, dict[str, str]]:
     try:
-        return _check_with_current(expected_path, report_path)
+        return _check_with_current(expected_path, report_path, compact_parity=compact_parity)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise SystemExit(f"Invalid expected outcomes or fixture report: {error}") from error
 
 
 def _run_check(options: argparse.Namespace, historical: tuple[Path, str, Path] | None) -> int:
-    status, text, current = _valid_check(options.expected, options.report)
+    status, text, current = _valid_check(
+        options.expected, options.report, compact_parity=options.compact_parity
+    )
     if status or historical is None:
         sys.stdout.write(text)
         return status
@@ -358,8 +419,13 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--base", type=Path, help="the supplied base expected outcomes")
     parser.add_argument("--base-sha", help="the commit identifying the supplied base")
     parser.add_argument("--approvals", type=Path, help="the declared regression approvals")
+    parser.add_argument(
+        "--compact-parity", action="store_true", help="compare the fixed compact subset"
+    )
     options = parser.parse_args(arguments)
     historical = _historical_options(options)
+    if options.compact_parity and (options.command != "check" or historical is not None):
+        parser.error("--compact-parity is for a read-only check without historical arguments")
     if options.command == "update":
         return _run_update(options, historical)
     return _run_check(options, historical)
