@@ -334,7 +334,7 @@ may cover every permitted target; it does not override server policy.
 | Query: 128 Unicode code points | Blank after trimming or longer than the limit is `invalid_request`; the input is never shortened. |
 | Summary: 5 results | Exact name, then prefix, then keyword overlap. `truncated` means refine the query; there is no cursor. |
 | Summary excerpt: 160 Unicode code points | A cut excerpt sets `summaryTruncated`. |
-| Schema detail: 64 KiB | An exact name returns both schemas or `bound_exceeded`; no partial schema. |
+| Schema detail: 64 KiB | A permitted exact name returns both schemas or `bound_exceeded`; no partial schema. An unknown or hidden name returns an empty success. |
 
 Synchronous MCP producers use AnyIO's shared pool of 40 worker tokens per process. Admission
 caps MCP producers at 12 within that pool; it does not add worker tokens. Each worker holds its

@@ -10,7 +10,7 @@ from .caching import select_cache_hint
 from .context import Context
 from .errors import InputValidationError, PlatformError
 from .parameters import Described
-from .permissions import permits_discovery
+from .permissions import permits_discovery, require
 from .registry import ToolSpec
 from .results import ErrorResult
 from .server_targets import SEARCH_TOOL, ToolTargets
@@ -28,18 +28,24 @@ MAX_TOOL_SEARCH_SCHEMA_BYTES = 64 * 1024
 type ToolSchemas = tuple[dict[str, object], dict[str, object]]
 
 
-class SearchRow(TypedDict):
+class SearchIdentity(TypedDict):
     name: str
     title: str
     group: str
-    summary: NotRequired[str]
+
+
+class SearchSummaryRow(SearchIdentity):
+    summary: str
     summaryTruncated: NotRequired[bool]  # noqa: V107 - SDK result schema field
-    inputSchema: NotRequired[dict[str, object]]  # noqa: V107 - SDK result schema field
-    outputSchema: NotRequired[dict[str, object]]  # noqa: V107 - SDK result schema field
+
+
+class SearchSchemaRow(SearchIdentity):
+    inputSchema: dict[str, object]  # noqa: V107 - SDK result schema field
+    outputSchema: dict[str, object]  # noqa: V107 - SDK result schema field
 
 
 class SearchResult(TypedDict):
-    results: list[SearchRow]
+    results: list[SearchSummaryRow | SearchSchemaRow]
     truncated: bool
 
 
@@ -56,7 +62,7 @@ def _words(text: str) -> set[str]:
 
 
 def _rank(
-    query: str, tokens: set[str], row: SearchRow, description: str
+    query: str, tokens: set[str], row: SearchIdentity, description: str
 ) -> tuple[int, int, str] | None:
     name = row["name"]
     if name.casefold() == query:
@@ -67,12 +73,12 @@ def _rank(
     return (2, -len(overlap), name) if overlap else None
 
 
-def _summary(row: SearchRow, description: str) -> SearchRow:
+def _summary(row: SearchIdentity, description: str) -> SearchSummaryRow:
     excerpt = " ".join(description.split())
-    row["summary"] = excerpt[:MAX_TOOL_SEARCH_SUMMARY]
+    summary: SearchSummaryRow = {**row, "summary": excerpt[:MAX_TOOL_SEARCH_SUMMARY]}
     if len(excerpt) > MAX_TOOL_SEARCH_SUMMARY:
-        row["summaryTruncated"] = True
-    return row
+        summary["summaryTruncated"] = True
+    return summary
 
 
 def _summaries(query: str, visible: Mapping[str, ToolSpec]) -> SearchResult:
@@ -91,7 +97,7 @@ def _summaries(query: str, visible: Mapping[str, ToolSpec]) -> SearchResult:
     }
 
 
-def _identity(name: str, spec: ToolSpec) -> SearchRow:
+def _identity(name: str, spec: ToolSpec) -> SearchIdentity:
     return {"name": name, "title": spec.title or name, "group": spec.group}
 
 
@@ -101,7 +107,11 @@ def _schema(
     if (spec := visible.get(query)) is None:
         return {"results": [], "truncated": False}
     inputs, outputs = schemas[query]
-    row: SearchRow = {**_identity(query, spec), "inputSchema": inputs, "outputSchema": outputs}
+    row: SearchSchemaRow = {
+        **_identity(query, spec),
+        "inputSchema": inputs,
+        "outputSchema": outputs,
+    }
     result: SearchResult = {"results": [row], "truncated": False}
     if len(compact(result).encode()) > MAX_TOOL_SEARCH_SCHEMA_BYTES:
         raise PlatformError(
@@ -122,6 +132,7 @@ def search_spec(targets: ToolTargets, schemas: Mapping[str, ToolSchemas]) -> Too
     ) -> dict[str, object]:
         """Find MCP targets by keyword or fetch an exact permitted tool schema."""
 
+        require(SEARCH_TOOL)
         select_cache_hint(resolution=False, computed=True)
         visible = {
             name: spec for name, spec in targets.specs.items() if permits_discovery(spec.operation)

@@ -45,7 +45,7 @@ from fakes import (
     terminology_row,
     vm_row,
 )
-from nci_sip_mcp.admission import Admission
+from nci_sip_mcp.admission import Admission, Slot
 from nci_sip_mcp.audit import JsonFormatter, compact, hashed
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context, HashingEmbeddingProvider
@@ -425,6 +425,29 @@ class CompactToolTest(ServerFixture):
         self.assertEqual(row["outputSchema"], target.output_schema)
         self.assertEqual(self.evs.calls, [])
 
+    def test_published_search_schema_requires_a_summary_or_both_schemas(self):
+        listing = self.session(lambda client: client.list_tools())
+        search = next(tool for tool in listing.tools if tool.name == "search_tools")
+        validator = Draft202012Validator(search.output_schema)
+        identity = {"name": "get_concept", "title": "Concept details", "group": "evs"}
+        summary = {"summary": "Read a concept"}
+        inputs = {"inputSchema": {"type": "object"}}
+        outputs = {"outputSchema": {"type": "object"}}
+        cases = (
+            ({}, False),
+            (inputs, False),
+            (outputs, False),
+            (summary | inputs, False),
+            (summary | outputs, False),
+            (summary | inputs | outputs, False),
+            (summary, True),
+            (inputs | outputs, True),
+        )
+        for fields, valid in cases:
+            with self.subTest(fields=tuple(fields)):
+                result = {"results": [identity | fields], "truncated": False}
+                self.assertIs(validator.is_valid(result), valid)
+
     def test_search_refuses_invalid_queries_and_oversized_schemas_without_partial_results(self):
         async def interact(client):
             invalid = [
@@ -463,6 +486,58 @@ class CompactToolTest(ServerFixture):
         self.assertFalse(repeated.is_error, repeated.content)
         self.assertEqual(single.structured_content, repeated.structured_content)
         self.assertEqual(limited.structured_content["error"]["code"], "bound_exceeded")
+        self.assertEqual(self.evs.calls, [])
+
+    def test_search_refuses_policy_that_expires_before_the_worker_produces(self):
+        now = 0.0
+        expiry = 1.0
+        run = Slot.run
+
+        async def authority():
+            return Authority(
+                Principal("https://issuer.example", "subject"),
+                frozenset({"search_tools", "get_concept"}),
+                "policy",
+                expiry,
+            )
+
+        async def interact(client):
+            nonlocal now
+            query = {"query": "get_concept"}
+            permitted = await client.call_tool("search_tools", query)
+            self.assertFalse(permitted.is_error, permitted.content)
+            (row,) = permitted.structured_content["results"]
+            self.assertEqual(row["name"], "get_concept")
+
+            loop = asyncio.get_running_loop()
+            worker_entered = asyncio.Event()
+            allow_produce = Event()
+
+            def hold_worker(slot, produce):
+                def after_claim():
+                    loop.call_soon_threadsafe(worker_entered.set)
+                    if not allow_produce.wait(20):
+                        raise AssertionError("Search worker was not released")
+                    return produce()
+
+                return run(slot, after_claim)
+
+            with patch.object(Slot, "run", hold_worker):
+                async with asyncio.TaskGroup() as tasks:
+                    pending = tasks.create_task(client.call_tool("search_tools", query))
+                    try:
+                        await asyncio.wait_for(worker_entered.wait(), 6)
+                        now = expiry
+                    finally:
+                        allow_produce.set()
+            return pending.result()
+
+        with patch("nci_sip_mcp.permissions.time", lambda: now):
+            refused = self.session(interact, authority_resolver=authority)
+        self.assertTrue(refused.is_error, refused.structured_content)
+        self.assertEqual(set(refused.structured_content), {"error"})
+        self.assertEqual(refused.structured_content["error"]["code"], "permission_denied")
+        self.assertEqual((refused.meta["ttlMs"], refused.meta["cacheScope"]), (0, "private"))
         self.assertEqual(self.evs.calls, [])
 
     def test_search_ranks_exact_prefix_and_distinct_overlap_then_canonical_name(self):
