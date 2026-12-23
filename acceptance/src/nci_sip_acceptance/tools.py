@@ -224,6 +224,16 @@ class Tools:
 
         return self.available["call_tool" if self._compact_parity else name].output_schema
 
+    def _dispatch(
+        self, name: str, arguments: dict[str, object], meta: types.RequestParamsMeta | None
+    ) -> types.CallToolResult:
+        if not self._compact_parity:
+            return self._session.call_tool(name, arguments, meta)
+        result = self._session.call_tool("call_tool", {"name": name, "arguments": arguments}, meta)
+        if result.structured_content is None:
+            pytest.fail(f"compact call_tool reply for {name} is missing structuredContent")
+        return result
+
     def call(
         self,
         name: str,
@@ -237,11 +247,7 @@ class Tools:
         if not self.implemented(name):
             raise NotImplementedSkip(name)
         before = self._requests() if self._requests else 0
-        result = (
-            self._session.call_tool("call_tool", {"name": name, "arguments": arguments}, meta)
-            if self._compact_parity
-            else self._session.call_tool(name, arguments, meta)
-        )
+        result = self._dispatch(name, arguments, meta)
         self._check_requests(name, before)
         return Result(
             name, bool(result.is_error), _content(result), result.meta or {}, _texts(result)

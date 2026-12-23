@@ -433,7 +433,8 @@ new snapshots must come from guarded runs and carry completion fields.
 For compact dispatch parity, run the fixed prepared local subset and compare with the same
 typed expected outcomes. This is a separate read-only comparison; do not use its report to
 update the furnished ratchet. The harness keeps the actual compact catalogue and sends target
-calls through `call_tool`, without normalizing its answers.
+calls through `call_tool`. Each compact dispatch reply must carry `structuredContent`; its JSON
+text mirror cannot substitute for that field.
 
 ```bash
 NCI_SIP_ACCEPTANCE_PREPARE='nci-sip-mcp index-sample $(cat "$NCI_SIP_ACCEPTANCE_INDEX_CODES")' pdm run acceptance --compact-parity --report=compact-fixture.json
