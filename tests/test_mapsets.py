@@ -330,6 +330,23 @@ class MapsetTest(ServerTestCase):
             [text, "Entry licence. "],
         )
 
+    def test_mapset_entries_keep_colliding_evs_provenance_in_the_raw_row(self):
+        code = "NCIt_to_ChEBI_Mapping"
+        detail = {"code": code, "version": "June2026"}
+        row = {"mapsetCode": code, "sourceCode": "C118886", "provenance": {"origin": "EVS"}}
+        page = {"total": 1, "maps": [row]}
+        self.upstream(*(Reply(body=json.dumps(value).encode()) for value in (detail, page)))
+
+        result = self.session(
+            lambda client: client.call_tool("list_mapset_entries", {"mapsetCode": code})
+        )
+
+        self.assertFalse(result.is_error, result.content)
+        (entry,) = result.structured_content["entries"]
+        provenance = entry["provenance"]
+        self.assertEqual(provenance["source"], "evs_rest")
+        self.assertEqual(provenance["upstream"]["entry"], row)
+
     def test_mapset_entries_refuse_invalid_page_licence_or_boolean_window(self):
         code = "NCIt_to_ChEBI_Mapping"
         detail = {"code": code, "version": "June2026"}
