@@ -493,8 +493,7 @@ class DocumentationTest(unittest.TestCase):
             per_file,
             {
                 "!src/**": ["TID253"],
-                "src/nci_sip_mcp/{cli,config,container_entry,content,context,"
-                "handlers,index_adapter,indexing,invocation,transport}.py": ["TID251"],
+                "src/nci_sip_mcp/{context,index_adapter,index_errors,indexing}.py": ["TID251"],
                 "src/nci_sip_mcp/seam.py": ["N803"],
                 "src/nci_sip_mcp/content.py": ["N803"],
                 "src/nci_sip_mcp/cadsr_matching.py": ["N803"],

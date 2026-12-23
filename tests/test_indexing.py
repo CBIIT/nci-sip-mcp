@@ -202,7 +202,8 @@ class FullBuildTest(ServerFixture):
         with (
             patch("nci_sip_mcp.http_client._open", side_effect=replies) as opened,
             patch(
-                "nci_sip_mcp.handlers.production_set", return_value=fixture_calibration("C1", "C1")
+                "nci_sip_mcp.indexing.evaluation_sets.production_set",
+                return_value=fixture_calibration("C1", "C1"),
             ),
         ):
             result = invoke(self.context, "index_build")
@@ -240,7 +241,7 @@ class FullBuildTest(ServerFixture):
             candidate.build_id,
         )
         with patch(
-            "nci_sip_mcp.handlers.production_set",
+            "nci_sip_mcp.indexing.evaluation_sets.production_set",
             return_value=fixture_calibration("C2", "Missing"),
         ):
             result = invoke(self.context, "index_rebuild", candidate.build_id)
@@ -262,7 +263,7 @@ class FullBuildTest(ServerFixture):
             build_kind="production",
         )
         with patch(
-            "nci_sip_mcp.handlers.production_set",
+            "nci_sip_mcp.indexing.evaluation_sets.production_set",
             return_value=fixture_calibration("C1", "Target"),
         ):
             result = invoke(self.context, "evaluate", build_id=candidate.build_id)
@@ -286,7 +287,7 @@ class FullBuildTest(ServerFixture):
                 (candidate.build_id,),
             )
         with patch(
-            "nci_sip_mcp.handlers.production_set",
+            "nci_sip_mcp.indexing.evaluation_sets.production_set",
             return_value=fixture_calibration("C1", "Target"),
         ):
             result = invoke(self.context, "evaluate", build_id=candidate.build_id)

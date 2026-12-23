@@ -7,11 +7,10 @@ from collections.abc import Iterable
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from terminology_semantic_index import evaluation, evaluation_sets
 from terminology_semantic_index.embeddings import EmbeddingProvider
-from terminology_semantic_index.errors import IndexCompatibilityError
 from terminology_semantic_index.index import LocalIndex
 from terminology_semantic_index.ingest import (
     DuplicateKeyError,
@@ -27,7 +26,8 @@ from .audit import emit
 from .context import Context
 from .errors import InputValidationError
 from .evs import EVSClient, EVSResponseError, normalize_concept, object_list
-from .index_adapter import index_event
+from .index_adapter import index_event, manifest_record
+from .index_errors import IndexCompatibilityError
 from .release import ReleaseContext
 from .validation import MAX_INDEX_SEARCH_LIMIT, NCIT_CODE_RE, validate_search
 
@@ -93,6 +93,48 @@ def full_build(context: Context, release: ReleaseContext) -> IndexManifest:
         ) from None
     except IngestError as error:
         raise EVSResponseError(f"EVS {error}") from None
+
+
+def build_result(context: Context, built: IndexManifest) -> dict[str, Any]:
+    """Report a finished build; evaluate it first when it is a production build."""
+    if built.build_kind == "production":
+        built = evaluation.evaluate_build(
+            open_index(context.settings.data_dir),
+            context.embedding_provider,
+            evaluation_sets.production_set(),
+            built.build_id,
+        )
+        return {
+            "buildId": built.build_id,
+            "manifest": manifest_record(built).to_result(),
+            "evaluation": built.evaluation_report,
+        }
+    return {"buildId": built.build_id, "manifest": manifest_record(built).to_result()}
+
+
+def evaluation_result(context: Context, build_id: str | None) -> dict[str, Any]:
+    """Gate a production build with the versioned queries; only measure a sample or legacy one."""
+    index = open_index(context.settings.data_dir)
+    dataset = evaluation_sets.production_set()
+    codes = {code for gold in dataset.queries for code in gold.expected_codes}
+    manifest, missing = index.evaluation_inputs(build_id, codes, requested_source="ncit")
+    build_id = manifest.build_id
+    if manifest.build_kind not in {"sample", "legacy"}:
+        evaluated = evaluation.evaluate_build(index, context.embedding_provider, dataset, build_id)
+        return cast("dict[str, Any]", evaluated.evaluation_report)
+    results = evaluate_retrieval(
+        index,
+        context.embedding_provider,
+        dataset.queries,
+        options=evaluation_options(build_id=build_id),
+    )
+    return {
+        "build_id": build_id,
+        "evaluation_version": dataset.version,
+        "gate_applies": False,
+        "results": [result.to_dict() for result in results],
+        "gold_codes_not_indexed": missing,
+    }
 
 
 def _progress(release: str, pages: int, concepts: int, total: int) -> None:

@@ -100,20 +100,11 @@ class AnalysisPolicyTest(unittest.TestCase):
         )
 
     def test_pinned_index_imports_are_only_allowed_in_the_cutover_modules(self):
-        allowed = (
-            "cli",
-            "config",
-            "container_entry",
-            "content",
-            "context",
-            "handlers",
-            "index_adapter",
-            "indexing",
-            "invocation",
-            "transport",
-        )
+        allowed = ("context", "index_adapter", "index_errors", "indexing")
         paths = [(f"src/nci_sip_mcp/{name}.py", []) for name in allowed] + [
             ("src/nci_sip_mcp/new_reader.py", ["TID251"]),
+            ("src/nci_sip_mcp/handlers.py", ["TID251"]),
+            ("src/nci_sip_mcp/transport.py", ["TID251"]),
             ("src/nci_sip_mcp/evaluation.py", ["TID251"]),
             ("acceptance/src/nci_sip_acceptance/tools.py", ["TID251"]),
             ("tests/test_new_reader.py", ["TID251"]),

@@ -13,15 +13,14 @@ from types import ModuleType
 from typing import NamedTuple, Protocol, override
 
 from terminology_semantic_index.embeddings import EmbeddingProvider, HashingEmbeddingProvider
-from terminology_semantic_index.errors import IndexCompatibilityError
-from terminology_semantic_index.index import LocalIndex
 
 from .audit import emit
 from .cadsr import CaDSRClient
 from .config import Settings, normalize_embedding_settings
 from .evs import LICENSE_KEY_HEADER, EVSClient
 from .http_client import HttpClient
-from .index_adapter import LocalIndexAdapter, index_event
+from .index_adapter import open_read_index
+from .index_errors import IndexCompatibilityError
 from .index_port import IndexPort
 from .ssis import SSISClient
 from .traffic_identity import capture_identity, user_agent
@@ -253,9 +252,7 @@ class Context:
             license_key=settings.evs_license_key,
             user_agent=agent,
         )
-        self.index: IndexPort[EmbeddingProvider] = index or LocalIndexAdapter(
-            LocalIndex(settings.data_dir, on_event=index_event)
-        )
+        self.index: IndexPort[EmbeddingProvider] = index or open_read_index(settings.data_dir)
         self.fhir = HttpClient(
             settings.evs_fhir_base_url,
             label="EVS_FHIR",

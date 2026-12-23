@@ -557,6 +557,19 @@ class RetrievedAtTest(ProvenanceTestCase):
         )
         self.assertEqual((manifest["retrievedAt"], empty["retrievedAt"]), (built, built))
 
+    def test_concepts_added_to_one_index_later_keep_their_own_retrieval_times(self):
+        times = {"C3262": "2026-06-29T13:14:15Z", "C4741": "2026-07-02T08:09:10Z"}
+        for code, retrieved_at in times.items():
+            with patch("nci_sip_mcp.evs.utc_now_iso", return_value=retrieved_at):
+                invoke(self.context, "index_codes", [code])
+
+        hits = invoke(self.context, "search", "neoplasm")["hits"]
+
+        self.assertEqual(
+            {hit["concept"]["code"]: hit["concept"]["provenance"]["retrievedAt"] for hit in hits},
+            times,
+        )
+
     def test_a_live_item_was_retrieved_during_its_call(self):
         clock = ReadClock()
         lookup_at = "2026-06-29T13:14:01Z"

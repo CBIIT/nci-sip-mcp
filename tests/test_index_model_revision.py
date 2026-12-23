@@ -20,10 +20,10 @@ from nci_sip_mcp.context import (
     EmbeddingProvider,
     HashingEmbeddingProvider,
     IndexCompatibilityError,
-    LocalIndex,
     SentenceTransformersProvider,
 )
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
+from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.registry import invoke
 from test_server import ServerFixture
 

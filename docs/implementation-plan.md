@@ -47,7 +47,7 @@ These hold today and continue to hold:
 
 - The only base dependency is `terminology-semantic-index`, pinned to a full Git commit in
   `terminology-index.toml`. Its wheel must have no base requirements. The installed package
-  supplies the index engine and evaluator, and Ruff confines its imports to the ten inventoried cutover
+  supplies the index engine and evaluator, and Ruff confines its imports to four boundary
   modules. Revisit the dependency at EVS handover, on repository transfer, before adding a base
   requirement, or if index fixes repeatedly suffer from release delay. Once PyPI publication is
   approved, switch to an exact PyPI version and hash with the five-day cooldown. `mcp` and

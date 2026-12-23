@@ -5,11 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from itertools import batched
-from typing import Annotated, Any, cast, get_args
-
-from terminology_semantic_index.evaluation import evaluate_build
-from terminology_semantic_index.evaluation_sets import production_set
-from terminology_semantic_index.records import IndexManifest
+from typing import Annotated, Any, get_args
 
 from . import cursor as cursors
 from . import indexing
@@ -429,7 +425,7 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
 def index_build(context: Context) -> dict[str, Any]:
     """Build and evaluate all NCIt from the configured channel without activation."""
     built = full_build(context, _release(context))
-    return _evaluated_build(context, built)
+    return indexing.build_result(context, built)
 
 
 def index_builds(context: Context) -> dict[str, Any]:
@@ -446,23 +442,7 @@ def index_rebuild(context: Context, build_id: str) -> dict[str, Any]:
     built = indexing.open_index(context.settings.data_dir).rebuild(
         build_id, context.embedding_provider, requested_source="ncit"
     )
-    return _evaluated_build(context, built)
-
-
-def _evaluated_build(context: Context, built: IndexManifest) -> dict[str, Any]:
-    if built.build_kind == "production":
-        built = evaluate_build(
-            indexing.open_index(context.settings.data_dir),
-            context.embedding_provider,
-            production_set(),
-            built.build_id,
-        )
-        return {
-            "buildId": built.build_id,
-            "manifest": manifest_record(built).to_result(),
-            "evaluation": built.evaluation_report,
-        }
-    return {"buildId": built.build_id, "manifest": manifest_record(built).to_result()}
+    return indexing.build_result(context, built)
 
 
 def index_activate(context: Context, build_id: str) -> dict[str, Any]:
@@ -692,27 +672,7 @@ def traverse(
 
 def evaluate(context: Context, build_id: str | None = None) -> dict[str, Any]:
     """Score the versioned queries on a selected or active NCIt build; gate production only."""
-    index = indexing.open_index(context.settings.data_dir)
-    dataset = production_set()
-    codes = {code for gold in dataset.queries for code in gold.expected_codes}
-    manifest, missing = index.evaluation_inputs(build_id, codes, requested_source="ncit")
-    build_id = manifest.build_id
-    if manifest.build_kind not in {"sample", "legacy"}:
-        evaluated = evaluate_build(index, context.embedding_provider, dataset, build_id)
-        return cast("dict[str, Any]", evaluated.evaluation_report)
-    results = indexing.evaluate_retrieval(
-        index,
-        context.embedding_provider,
-        dataset.queries,
-        options=indexing.evaluation_options(build_id=build_id),
-    )
-    return {
-        "build_id": build_id,
-        "evaluation_version": dataset.version,
-        "gate_applies": False,
-        "results": [result.to_dict() for result in results],
-        "gold_codes_not_indexed": missing,
-    }
+    return indexing.evaluation_result(context, build_id)
 
 
 def concept_resource(context: Context, release: str, code: str) -> dict[str, Any]:

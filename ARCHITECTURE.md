@@ -176,7 +176,8 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `release.py` | The release model. `resolve_evs_release` asks EVS for the one row that is latest and tagged with the channel and returns the `ReleaseContext` that one call threads through its requests; zero or several rows are `release_not_available`, with ambiguous versions in `found`. Selection serialization names terminology, version and date; channel is included only when selected through one, absent for an explicit content pin. The pinned path stays internal. Genuine discovery/resource channel metadata remains required. The implicit NCIt pin alone can survive within an MCP session (X-22). `registry_state` reports `published: false`, `generatedAt` and `sourceDistribution`. The export folder supplies local date-time at minute precision, preserved without an offset. Invalid metadata raises `RegistryMetadataError`, mapped to `upstream_unavailable`. | `evs.py`, `errors.py` |
 | `index_port.py` | Defines `IndexPort`: active manifest, readiness verification, concept snapshot and paged search only. | MCP records, embedding provider |
 | `index_adapter.py` | Implements `LocalIndexAdapter`: validates search, converts package records to MCP records, and supplies the event-to-audit callback. Exceptions reach the shared invocation mapping. | `terminology_semantic_index`, models, validation, audit |
-| `indexing.py` | Opens the package operator API through a small factory. Supplies pinned EVS pages to package reconciliation, projects NCIt build records and logs aggregate progress. | EVS client, `terminology_semantic_index`, adapter conversion/event helpers |
+| `index_errors.py` | Names the package's error classes once for every module that catches or raises them. | `terminology_semantic_index` |
+| `indexing.py` | Opens the package operator API through a small factory. Supplies pinned EVS pages to package reconciliation, projects NCIt build records, evaluates builds for the operator commands and logs aggregate progress. | EVS client, `terminology_semantic_index`, adapter conversion/event helpers |
 | `traversal.py` | Resolves which edge types to follow and performs a breadth-first traversal of hierarchy, role, and association relations with deduplication and hard depth/node/edge limits, and gives each node and edge its traversal provenance and the walk its truncation record. | EVS client, shared models |
 | `models.py` | Owns serializable MCP concept, index, search-hit and traversal records, plus provenance and truncation. The index adapter converts package records into these views. | `errors.py`, validation |
 | `results.py` | Declares the serialized tool records as dependency-free TypedDicts, including optional wire keys and recursive truncation. Registry output declarations combine each success record with the shared error result; the MCP SDK generates their output schemas through a RootModel, preserving the top-level object. | `errors.py`, `validation.py` |
@@ -251,8 +252,9 @@ producer uses one shared admission slot and a private, zero-TTL cache hint.
 ### Optional dependencies and SDK state
 
 The core declares one base dependency: `terminology-semantic-index` at an exact Git commit.
-The installed package serves index requests. Ruff confines its imports to the ten inventoried
-cutover modules. `create_mcp()` loads MCP on demand, and the MCP sentence-transformers provider
+The installed package serves index requests. Ruff confines its imports to four modules:
+`context` (embedding providers), `index_adapter` (serving reads), `indexing` (operator commands)
+and `index_errors`, from which every other module takes the package's error classes. `create_mcp()` loads MCP on demand, and the MCP sentence-transformers provider
 loads its model library when constructed. Because `cli.py` imports `server.py`,
 the latter cannot import MCP at module scope. The package must be installed:
 `__version__` reads installed metadata.

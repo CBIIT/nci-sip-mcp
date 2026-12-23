@@ -103,6 +103,34 @@ class ReadPortTest(ServerFixture):
             ),
         )
 
+    def test_a_release_that_only_the_kept_build_holds_is_refused(self):
+        kept = self.local_index.upsert_concepts(
+            [stored_concept(NEOPLASM, None)], None, self.context.embedding_provider
+        )
+        newer = self.local_index.build(
+            [stored_concept(NEOPLASM | {"version": "26.07d"}, None)],
+            None,
+            self.context.embedding_provider,
+        )
+        self.local_index.activate(newer.build_id)
+        self.assertIn(kept.build_id, [build.build_id for build in self.local_index.list_builds()])
+        for mode in ("semantic", "hybrid"):
+            with self.subTest(mode=mode):
+                result = invoke(
+                    self.context,
+                    "search_concepts",
+                    terminology="ncit",
+                    release="26.06e",
+                    mode=mode,
+                    query="Neoplasm",
+                )
+                self.assertIn("error", result)
+                self.assertEqual(result["error"]["code"], "release_mismatch")
+                self.assertEqual(
+                    result["error"]["details"],
+                    {"requested": "26.06e", "served": ["26.07d"], "source": "index"},
+                )
+
     def test_registry_reads_in_memory_snapshots_without_operator_methods(self):
         manifest = IndexManifest(
             "ncit",

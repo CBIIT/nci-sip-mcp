@@ -7,8 +7,6 @@ from itertools import batched
 from typing import Annotated, Any, NoReturn, get_args
 from urllib.parse import urlsplit
 
-from terminology_semantic_index.errors import IndexIdentityError, NoActiveIndexError
-
 from . import cursor as cursors
 from . import fhir
 from .bounds import (
@@ -35,6 +33,7 @@ from .evs import (
     replacements_path,
     search_request,
 )
+from .index_errors import IndexIdentityError, NoActiveIndexError
 from .models import (
     TraversalEdge,
     TraversalProvenance,
