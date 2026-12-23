@@ -1,4 +1,7 @@
-"""The index failures this server handles: the one place that names the package's error classes."""
+"""The package's storage, selection and retrieval errors, named once for this server.
+
+Ingestion errors stay in `indexing`, their only user.
+"""
 
 from terminology_semantic_index.errors import (
     IndexCapabilityError,

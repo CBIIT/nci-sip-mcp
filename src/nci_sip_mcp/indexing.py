@@ -95,7 +95,7 @@ def full_build(context: Context, release: ReleaseContext) -> IndexManifest:
         raise EVSResponseError(f"EVS {error}") from None
 
 
-def build_result(context: Context, built: IndexManifest) -> dict[str, Any]:
+def build_result(context: Context, built: IndexManifest) -> dict[str, object]:
     """Report a finished build; evaluate it first when it is a production build."""
     if built.build_kind == "production":
         built = evaluation.evaluate_build(
@@ -112,7 +112,7 @@ def build_result(context: Context, built: IndexManifest) -> dict[str, Any]:
     return {"buildId": built.build_id, "manifest": manifest_record(built).to_result()}
 
 
-def evaluation_result(context: Context, build_id: str | None) -> dict[str, Any]:
+def evaluation_result(context: Context, build_id: str | None) -> dict[str, object]:
     """Gate a production build with the versioned queries; only measure a sample or legacy one."""
     index = open_index(context.settings.data_dir)
     dataset = evaluation_sets.production_set()
@@ -121,7 +121,7 @@ def evaluation_result(context: Context, build_id: str | None) -> dict[str, Any]:
     build_id = manifest.build_id
     if manifest.build_kind not in {"sample", "legacy"}:
         evaluated = evaluation.evaluate_build(index, context.embedding_provider, dataset, build_id)
-        return cast("dict[str, Any]", evaluated.evaluation_report)
+        return cast("dict[str, object]", evaluated.evaluation_report)
     results = evaluate_retrieval(
         index,
         context.embedding_provider,
