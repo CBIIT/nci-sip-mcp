@@ -2,7 +2,7 @@
 
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import nullcontext
 from typing import Any
 
@@ -22,7 +22,7 @@ from .permissions import (
     permits,
     require_current,
 )
-from .registry import SPECS, servable_prompts
+from .registry import SPECS, ToolSpec, servable_prompts
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ def authorization(
     profile: str,
     resolver: AuthorityResolver | None,
     session_state: Callable[[Any], dict[str, Any] | None],
+    targets: Mapping[str, ToolSpec],
 ) -> Callable[..., Any]:
     """Resolve fresh trusted authority per request, never from MCP arguments or metadata."""
 
@@ -49,7 +50,7 @@ def authorization(
             try:
                 current = require_current()
                 _session_owner(session_state(ctx), current)
-                _check_target(ctx, specs)
+                _check_target(ctx, specs, targets)
                 result = await call_next(ctx)
                 return _filter_result(ctx.method, result, specs)
             except PlatformError as exc:
@@ -87,19 +88,20 @@ def _matches(template: str, uri: str) -> bool:
     return re.fullmatch(pattern, uri) is not None
 
 
-def _check_target(ctx: Any, specs: list[Any]) -> None:
+def _check_target(ctx: Any, specs: list[Any], targets: Mapping[str, ToolSpec]) -> None:
     params = ctx.params or {}
 
     def permits_target(key: str, permitted: Callable[[str, list[Any]], bool]) -> bool:
         target = params.get(key)
         return target is not None and permitted(target, specs)
 
+    def permits_tool() -> bool:
+        name = params.get("name")
+        spec = targets.get(name) if isinstance(name, str) else None
+        return spec is not None and permits(spec.operation)
+
     checks = {
-        "tools/call": lambda: any(
-            spec.name == params.get("name") and permits(spec.operation)
-            for spec in specs
-            if spec.name
-        ),
+        "tools/call": permits_tool,
         "resources/read": lambda: permits_target("uri", _resource_permitted),
         "prompts/get": lambda: permits_target("name", _prompt_permitted),
     }

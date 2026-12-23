@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import update_wrapper
@@ -147,6 +147,7 @@ def create_mcp(
     ]
     protected = authority_resolver is not None or auth is not None
     hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
+    targets = _tool_targets(resolved_settings.profile)
     mcp = MCPServer(
         "nci-sip-mcp",
         instructions=INSTRUCTIONS,
@@ -164,14 +165,18 @@ def create_mcp(
             CacheHint(ttl_ms=LONG_TTL_MS, scope="public"),
         ),
         middleware=[
-            _audit_requests(resolved_settings.profile, hidden, protected=protected),
+            _audit_requests(targets, hidden, protected=protected),
             *(
-                [authorization(resolved_settings.profile, authority_resolver, _session_state)]
+                [
+                    authorization(
+                        resolved_settings.profile, authority_resolver, _session_state, targets
+                    )
+                ]
                 if protected
                 else []
             ),
             _cache_results,
-            _validate_inputs(resolved_settings.profile),
+            _validate_inputs(targets),
             _release_session,
         ],
     )
@@ -439,13 +444,18 @@ async def _audit_resource_read(
         _resource_correlation.reset(token)
 
 
+def _tool_targets(profile: str) -> dict[str, ToolSpec]:
+    """Resolve public MCP tool names within one adapter's profile."""
+
+    return {spec.name: spec for spec in SPECS if spec.name and spec.visible_in(profile)}
+
+
 def _audit_requests(
-    profile: str, hidden: tuple[str, ...], *, protected: bool
+    targets: Mapping[str, ToolSpec], hidden: tuple[str, ...], *, protected: bool
 ) -> Callable[..., Any]:
-    specs = {spec.name: spec for spec in SPECS if spec.name and spec.visible_in(profile)}
     # Secured calls hash every argument: identifiers are not disclosed in telemetry
     # (docs/caller-permissions.md).
-    fields = {name: {} if protected else spec.audit for name, spec in specs.items()}
+    fields = {name: {} if protected else spec.audit for name, spec in targets.items()}
 
     async def record_call(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
         if ctx.method == "resources/read":
@@ -454,7 +464,7 @@ def _audit_requests(
             return await call_next(ctx)
         params = ctx.params or {}
         name = params.get("name", "")
-        spec = specs.get(name)
+        spec = targets.get(name)
         audit_tool = name if spec else compact(hashed(name))
         arguments = params.get("arguments", {})
         with audited(
@@ -500,20 +510,19 @@ def _tool_result(result: Any, text: str) -> Any:
     )
 
 
-def _validate_inputs(profile: str) -> Callable[..., Any]:
+def _validate_inputs(targets: Mapping[str, ToolSpec]) -> Callable[..., Any]:
     # The SDK renders argument-validation failures as plain text. Validate the same
     # registry fields first so invalid requests use the platform's one error path.
-    models = {
-        spec.name: _input_model(spec) for spec in SPECS if spec.name and spec.visible_in(profile)
-    }
+    models = {spec.operation: _input_model(spec) for spec in targets.values()}
 
     async def validate(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
         params = ctx.params or {}
-        model = models.get(params.get("name", "")) if ctx.method == "tools/call" else None
-        if model is not None:
+        name = params.get("name", "")
+        spec = targets.get(name) if ctx.method == "tools/call" else None
+        if spec is not None:
             result = call(
-                params["name"],
-                lambda: _check_arguments(model, params.get("arguments", {})),
+                name,
+                lambda: _check_arguments(models[spec.operation], params.get("arguments", {})),
             )
             if is_error_record(result):
                 return _invalid_tool_result(result)
