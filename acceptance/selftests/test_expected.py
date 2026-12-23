@@ -11,6 +11,7 @@ from pdm_stand_in import changed, hostile_selectors, outer_stand_in, tree
 from nci_sip_acceptance.expected import (
     ABSENT_FROM_EXPECTED,
     ABSENT_FROM_REPORT,
+    COMPACT_PARITY_NODES,
     EXPECTED,
     differences,
     main,
@@ -125,6 +126,18 @@ def test_equal_outcomes_are_no_difference(files, capsys):
 
     assert main(arguments) == 0
     assert capsys.readouterr().out == "All 2 tests have the outcome expected.\n"
+
+
+def test_compact_parity_compares_every_selected_typed_outcome(files, capsys):
+    selected = dict.fromkeys(COMPACT_PARITY_NODES, "passed")
+    node = COMPACT_PARITY_NODES[0]
+    expected = selected | {"unselected.py::test_typed": "passed", node: "failed"}
+    assert main([*files(expected, selected | {node: "failed"}), "--compact-parity"]) == 0
+    assert main([*files(expected, selected), "--compact-parity"]) == 1
+    assert f"| `{node}` | failed | passed |" in capsys.readouterr().out
+    del selected[node]
+    assert main([*files(expected, selected), "--compact-parity"]) == 1
+    assert f"| `{node}` | failed | {ABSENT_FROM_REPORT} |" in capsys.readouterr().out
 
 
 def test_a_changed_outcome_is_a_difference_in_a_table_with_the_hint(files, capsys):

@@ -17,6 +17,7 @@ from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .validation import (
     HTTP_AUTH_MODES,
     HTTP_SESSIONS,
+    MCP_TOOL_MODES,
     PROFILES,
     RELEASE_CHANNELS,
     TRANSPORTS,
@@ -348,9 +349,11 @@ class Settings:
     http_require_index: bool = False
     http_auth_mode: str = "trusted-local"
     http_auth_factory: str | None = None
+    mcp_tool_mode: str = "typed"
 
     def __post_init__(self) -> None:
         _require_choice("NCI_SIP_PROFILE", self.profile, PROFILES)
+        _require_choice("NCI_SIP_MCP_TOOL_MODE", self.mcp_tool_mode, MCP_TOOL_MODES)
         _require_choice("NCI_SIP_UPSTREAM_MODE", self.upstream_mode, UPSTREAM_MODES)
         _require_choice("NCI_SIP_RELEASE_CHANNEL", self.release_channel, RELEASE_CHANNELS)
         _resolve_base_urls(self)
@@ -392,6 +395,7 @@ class Settings:
         urls = {name: _env_url(variable) for name, variable in BASE_URL_VARIABLES.items()}
         return cls(
             profile=os.getenv("NCI_SIP_PROFILE", "unified"),
+            mcp_tool_mode=os.getenv("NCI_SIP_MCP_TOOL_MODE", "typed"),
             upstream_mode=os.getenv("NCI_SIP_UPSTREAM_MODE", "live"),
             **urls,
             release_channel=os.getenv("NCI_SIP_RELEASE_CHANNEL", "monthly"),

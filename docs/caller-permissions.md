@@ -27,6 +27,11 @@ configured origins, and application permission cannot override upstream authoriz
 
 ## What a permission grants
 
+Compact MCP requires an explicit `call_tool` grant as well as the target and dependency
+grants below. Granting the wrapper never grants a target on the server. A single host approval
+of the wrapper may cover all permitted targets; native tool names cannot be called directly
+on the compact endpoint. Compact mode does not list the typed prompts.
+
 Each MCP tool name is a permission for that operation's intrinsic reads. Resolving
 a release or obtaining metadata required to validate its content does not require an additional
 discovery permission. Composition requires the separately exposed producers below; all selected

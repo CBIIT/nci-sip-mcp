@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -39,6 +40,7 @@ from nci_sip_acceptance.client import (
     server_environment,
 )
 from nci_sip_acceptance.environments import NATIVE_HANDOFF
+from nci_sip_acceptance.expected import COMPACT_PARITY_NODES
 from nci_sip_acceptance.fixture_server import (
     MANIFEST,
     FixtureServer,
@@ -81,6 +83,9 @@ NATIVE: pytest.StashKey[NativeRun] = pytest.StashKey()
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
+        "--compact-parity", action="store_true", help="run the local compact parity subset"
+    )
+    parser.addoption(
         "--controlled-run-dir",
         metavar="PATH",
         help="create an explicitly guarded serial run beneath PATH",
@@ -96,6 +101,7 @@ def pytest_configure(config: pytest.Config) -> None:
     if config.stash[TARGET].url and config.getoption("numprocesses", None):
         # Workers would each run the probe and the state-change hook against the one server.
         raise pytest.UsageError("a remote server (NCI_SIP_ACCEPTANCE_URL) is tested by one process")
+    _compact_parity(config)
     if config.getoption("controlled_run_dir") is not None:
         # Furnished opt-in keeps ordinary fixture installs independent of the core.
         from nci_sip_acceptance.request_native import NativeRun  # noqa: PLC0415
@@ -118,8 +124,29 @@ def pytest_collection_finish(session: pytest.Session) -> None:
             raise
 
 
+def _compact_parity(config: pytest.Config) -> None:
+    if not config.getoption("compact_parity"):
+        return
+    target = config.stash[TARGET]
+    if (
+        target.mode != "fixture"
+        or target.url
+        or not target.prepare
+        or config.getoption("controlled_run_dir") is not None
+    ):
+        raise pytest.UsageError("compact parity requires a prepared local fixture server")
+    config.stash[TARGET] = replace(target, compact_parity=True)
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     target = config.stash[TARGET]
+    if target.compact_parity:
+        _select_compact_nodes(config, items)
+        return
+    _select_typed_nodes(target, items)
+
+
+def _select_typed_nodes(target: Target, items: list[pytest.Item]) -> None:
     if target.mode == "live":
         skip_fixture_only(items)
     if not target.has_index:
@@ -128,6 +155,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         skip_remote_own_servers(items, target.state_hook is not None)
         if target.state_hook:
             order_for_state_changes(items)
+
+
+def _select_compact_nodes(config: pytest.Config, items: list[pytest.Item]) -> None:
+    removed = [item for item in items if item.nodeid not in COMPACT_PARITY_NODES]
+    config.hook.pytest_deselected(items=removed)
+    items[:] = [item for item in items if item.nodeid in COMPACT_PARITY_NODES]
 
 
 @pytest.hookimpl(wrapper=True)
@@ -303,9 +336,15 @@ def server(
         yield tools
 
 
-def _make_tools(session: Session, upstream: FixtureServer | None, process: Process) -> Tools:
+def _make_tools(
+    session: Session,
+    upstream: FixtureServer | None,
+    process: Process,
+    *,
+    compact_parity: bool = False,
+) -> Tools:
     counted = (lambda: len(upstream.log())) if upstream else None
-    return Tools(session, process, counted)
+    return Tools(session, process, counted, compact_parity=compact_parity)
 
 
 @contextmanager
@@ -356,8 +395,7 @@ def _tools(
     environment = server_environment(
         target.mode, data, url, environment=target.environment, denied_url=target.denied_url
     )
-    if target.handoff is not None:
-        environment[NATIVE_HANDOFF] = target.handoff
+    environment.update(_adapter_settings(target))
     log = tmp_path_factory.mktemp("server") / "stderr.log"
     try:
         with (
@@ -372,7 +410,12 @@ def _tools(
         ):
             startup = _startup_requests(upstream)
             if not (unmatched := unmatched_requests(startup)):
-                yield _make_tools(session, upstream, Process(log, data, tuple(startup)))
+                yield _make_tools(
+                    session,
+                    upstream,
+                    Process(log, data, tuple(startup)),
+                    compact_parity=target.compact_parity,
+                )
                 return
     finally:
         # The server's standard error, shown with a failing test's other output.
@@ -380,6 +423,12 @@ def _tools(
     # Failing outside the session: inside it, the failure would reach pytest wrapped
     # in the session's exception group.
     raise UnmatchedUpstream(unmatched, " while the server started")
+
+
+def _adapter_settings(target: Target) -> dict[str, str]:
+    if target.compact_parity:
+        return {"NCI_SIP_MCP_TOOL_MODE": "compact"}
+    return {NATIVE_HANDOFF: target.handoff} if target.handoff is not None else {}
 
 
 def _startup_requests(upstream: FixtureServer | None) -> list[dict[str, Any]]:

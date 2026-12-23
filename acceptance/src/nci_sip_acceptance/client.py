@@ -145,6 +145,7 @@ class Target:
     denied_url: str | None = field(default=None, repr=False)
     controller: SupervisedRun | None = field(default=None, repr=False)
     handoff: str | None = field(default=None, repr=False)
+    compact_parity: bool = False
 
     @classmethod
     def from_env(

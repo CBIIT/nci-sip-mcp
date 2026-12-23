@@ -87,8 +87,9 @@ def _tool_names() -> frozenset[str]:
     # Registry remains the source of the supported surface; no wildcard or unknown
     # policy label becomes a grant. Import lazily to avoid a declaration cycle.
     from .registry import SPECS  # noqa: PLC0415 - registry producers import this module
+    from .server_targets import CALL_TOOL  # noqa: PLC0415 - adapter capability, not a producer
 
-    return frozenset(spec.name for spec in SPECS if spec.name)
+    return frozenset({CALL_TOOL, *(spec.name for spec in SPECS if spec.name)})
 
 
 def permits(capability: str) -> bool:
