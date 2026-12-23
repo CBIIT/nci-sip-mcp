@@ -110,6 +110,7 @@ UAT/PROD administration.
 
 ## Start here
 
+- **Operators and integrators wiring an MCP host**: [opt in to compact mode](QUICKSTART.md#compact-tool-mode) with `NCI_SIP_MCP_TOOL_MODE=compact` for `search_tools` and `call_tool`; `typed` remains the default.
 - **The EVS, caDSR and Shared SI teams**: [docs/specification.md](docs/specification.md) specifies the
   required tools and their behaviour (rendered from `spec/`); [docs/implementation-plan.md](docs/implementation-plan.md) records
   the work, phase by phase;
