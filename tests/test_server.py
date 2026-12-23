@@ -55,7 +55,7 @@ from nci_sip_mcp.http_client import UpstreamTooLargeError, UpstreamUnavailableEr
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
 from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.permissions import Authority, Principal
-from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.registry import OPERATIONS, invoke
 from nci_sip_mcp.server import INSTRUCTIONS, create_mcp
 from nci_sip_mcp.traffic_identity import product_user_agent
 from nci_sip_mcp.validation import MAX_QUERY_TEXT
@@ -393,17 +393,229 @@ class CompactToolTest(ServerFixture):
             )
 
         listing, refused = self.session(interact)
-        self.assertEqual([tool.name for tool in listing.tools], ["call_tool"])
+        self.assertEqual({tool.name for tool in listing.tools}, {"call_tool", "search_tools"})
         self.assertTrue(refused.is_error)
         self.assertEqual(refused.structured_content["error"]["code"], "invalid_request")
         self.assertEqual(self.evs.calls, [])
-        schema = Draft202012Validator(listing.tools[0].output_schema)
+        wrapper = next(tool for tool in listing.tools if tool.name == "call_tool")
+        schema = Draft202012Validator(wrapper.output_schema)
         self.assertTrue(schema.is_valid(refused.structured_content))
         self.assertFalse(schema.is_valid({"error": {"code": "not_a_platform_code"}}))
 
+    def test_search_ranks_the_exact_name_and_returns_the_original_schemas(self):
+        async def interact(client):
+            query = {"query": "get_concept"}
+            summary = await client.call_tool("search_tools", query)
+            detail = await client.call_tool("search_tools", query | {"detail": "schema"})
+            return summary, detail
+
+        summary, detail = self.session(interact)
+        self.assertFalse(summary.is_error, summary.content)
+        self.assertFalse(detail.is_error, detail.content)
+        found = summary.structured_content
+        self.assertEqual(found["results"][0]["name"], "get_concept")
+        self.assertEqual(len(found["results"]), 5)
+        self.assertTrue(found["truncated"])
+        self.assertEqual((summary.meta["ttlMs"], summary.meta["cacheScope"]), (0, "private"))
+        self.settings = replace(self.settings, mcp_tool_mode="typed")
+        listing = self.session(lambda client: client.list_tools())
+        target = next(tool for tool in listing.tools if tool.name == "get_concept")
+        (row,) = detail.structured_content["results"]
+        self.assertEqual(row["inputSchema"], target.input_schema)
+        self.assertEqual(row["outputSchema"], target.output_schema)
+        self.assertEqual(self.evs.calls, [])
+
+    def test_search_refuses_invalid_queries_and_oversized_schemas_without_partial_results(self):
+        async def interact(client):
+            invalid = [
+                await client.call_tool("search_tools", {"query": query})
+                for query in ("  ", "x" * 129)
+            ]
+            with patch("nci_sip_mcp.tool_search.MAX_TOOL_SEARCH_SCHEMA_BYTES", 1):
+                oversized = await client.call_tool(
+                    "search_tools", {"query": "get_concept", "detail": "schema"}
+                )
+            return invalid, oversized
+
+        invalid, oversized = self.session(interact)
+        for result in invalid:
+            error = result.structured_content["error"]
+            self.assertEqual(
+                (error["code"], error["details"]["parameter"]), ("invalid_request", "query")
+            )
+        self.assertEqual(set(oversized.structured_content), {"error"})
+        self.assertEqual(oversized.structured_content["error"]["code"], "bound_exceeded")
+        self.assertEqual(self.evs.calls, [])
+
+    def test_search_spends_one_admission(self):
+        async def interact(client):
+            single = await client.call_tool("search_tools", {"query": "concept"})
+            repeated = await client.call_tool("search_tools", {"query": "concept"})
+            limited = await client.call_tool("search_tools", {"query": "concept"})
+            return single, repeated, limited
+
+        with (
+            patch("nci_sip_mcp.admission.MAX_TOOL_STARTS", 2),
+            patch.object(time, "monotonic_ns", return_value=0),
+        ):
+            single, repeated, limited = self.session(interact)
+        self.assertFalse(single.is_error, single.content)
+        self.assertFalse(repeated.is_error, repeated.content)
+        self.assertEqual(single.structured_content, repeated.structured_content)
+        self.assertEqual(limited.structured_content["error"]["code"], "bound_exceeded")
+        self.assertEqual(self.evs.calls, [])
+
+    def test_search_ranks_exact_prefix_and_distinct_overlap_then_canonical_name(self):
+        fixtures = (
+            ("quartz", "Quartz"),
+            ("quartz_b", "Quartz"),
+            ("quartz_a", "Quartz"),
+            ("a_quartz", "Quartz"),
+            ("b_jade", "Jade"),
+            ("c_both", "Quartz jade"),
+            ("z_none", "Unrelated"),
+        )
+        original = OPERATIONS["get_concept"]
+        specs = tuple(replace(original, name=name, title=title) for name, title in fixtures)
+        overlapping = ["c_both", "a_quartz", "b_jade", "quartz", "quartz_a"]
+        cases = (
+            ("quartz", ["quartz", "quartz_a", "quartz_b", "a_quartz", "c_both"]),
+            ("quartz jade", overlapping),
+            ("jade jade quartz", overlapping),
+            ("unseenword", []),
+        )
+
+        async def interact(client):
+            for query, expected in cases:
+                with self.subTest(query=query):
+                    result = await client.call_tool("search_tools", {"query": query})
+                    self.assertFalse(result.is_error, result.content)
+                    self.assertEqual(
+                        [row["name"] for row in result.structured_content["results"]], expected
+                    )
+
+        with patch("nci_sip_mcp.server.SPECS", specs):
+            self.session(interact)
+
+    def test_search_requires_its_grant_and_filters_dependencies_and_profiles(self):
+        cases = (
+            ("unified", {"call_tool", "get_concept"}, "get_concept", None),
+            ("unified", {"search_tools", "ground_value", "get_concept"}, "ground_value", []),
+            (
+                "unified",
+                {"search_tools", "ground_value", "get_concept", "find_data_elements_for_concept"},
+                "ground_value",
+                ["ground_value", "find_data_elements_for_concept"],
+            ),
+            ("evs", {"search_tools", "get_form"}, "get_form", []),
+            ("cadsr", {"search_tools", "get_form"}, "get_form", ["get_form"]),
+        )
+
+        def verify(profile, grants, query, expected):
+            self.settings = replace(self.settings, profile=profile)
+
+            async def authority():
+                return Authority(
+                    Principal("https://issuer.example", "subject"),
+                    frozenset(grants),
+                    "policy",
+                    time.time() + 60,
+                )
+
+            result = self.session(
+                lambda client: client.call_tool("search_tools", {"query": query}),
+                authority_resolver=authority,
+            )
+            if expected is None:
+                self.assertTrue(result.is_error)
+                self.assertEqual(result.structured_content["error"]["code"], "permission_denied")
+            else:
+                self.assertFalse(result.is_error, result.content)
+                self.assertEqual(
+                    [row["name"] for row in result.structured_content["results"]], expected
+                )
+
+        for case in cases:
+            with self.subTest(profile=case[0], grants=case[1], query=case[2]):
+                verify(*case)
+        self.assertEqual(self.evs.calls, [])
+
+    def test_search_counts_query_and_excerpt_characters_and_complete_schema_bytes(self):
+        async def check_text(client):
+            for length, rejected in ((127, False), (128, False), (129, True)):
+                with self.subTest(query_length=length):
+                    result = await client.call_tool("search_tools", {"query": "é".ljust(length)})
+                    self.assertEqual(result.is_error, rejected)
+            for length, cut in ((159, False), (160, False), (161, True)):
+                with (
+                    self.subTest(excerpt_length=length),
+                    patch.object(OPERATIONS["get_concept"].handler, "__doc__", "x" * length),
+                ):
+                    result = await client.call_tool("search_tools", {"query": "get_concept"})
+                    row = result.structured_content["results"][0]
+                    self.assertEqual(row["summary"], "x" * min(length, 160))
+                    self.assertEqual("summaryTruncated" in row, cut)
+                    if cut:
+                        self.assertIs(row["summaryTruncated"], True)
+
+        async def check_schema(client):
+            args = {"query": "get_concept", "detail": "schema"}
+            original = await client.call_tool("search_tools", args)
+            encoded = json.dumps(
+                original.structured_content, ensure_ascii=False, separators=(",", ":")
+            )
+            size = len(encoded.encode("utf-8"))
+            self.assertGreater(size, len(encoded))
+            for limit, rejected in ((size, False), (size - 1, True)):
+                with (
+                    self.subTest(schema_byte_limit=limit),
+                    patch("nci_sip_mcp.tool_search.MAX_TOOL_SEARCH_SCHEMA_BYTES", limit),
+                ):
+                    result = await client.call_tool("search_tools", args)
+                    self.assertEqual(result.is_error, rejected)
+                    if rejected:
+                        self.assertEqual(set(result.structured_content), {"error"})
+                    else:
+                        self.assertEqual(result.structured_content, original.structured_content)
+
+        self.session(check_text)
+        target = replace(OPERATIONS["get_concept"], title="Concept details — café")
+        with patch("nci_sip_mcp.server.SPECS", (target,)):
+            self.session(check_schema)
+
+    def test_search_filters_fresh_target_grants_and_hides_exact_schema_misses(self):
+        grants = {"search_tools", "get_concept"}
+
+        async def authority():
+            return Authority(
+                Principal("https://issuer.example", "subject"),
+                frozenset(grants),
+                "policy",
+                time.time() + 60,
+            )
+
+        async def interact(client):
+            listing = await client.list_tools()
+            self.assertEqual([tool.name for tool in listing.tools], ["search_tools"])
+            self.assertEqual((listing.ttl_ms, listing.cache_scope), (0, "private"))
+            query = {"query": "get_concept", "detail": "schema"}
+            visible = await client.call_tool("search_tools", query)
+            grants.remove("get_concept")
+            hidden = await client.call_tool("search_tools", query)
+            unknown = await client.call_tool("search_tools", query | {"query": "unknown_name"})
+            return visible, hidden, unknown
+
+        visible, hidden, unknown = self.session(interact, authority_resolver=authority)
+        self.assertFalse(visible.is_error, visible.content)
+        self.assertEqual(visible.structured_content["results"][0]["name"], "get_concept")
+        self.assertEqual(hidden.structured_content, {"results": [], "truncated": False})
+        self.assertEqual(hidden.structured_content, unknown.structured_content)
+        self.assertEqual(self.evs.calls, [])
+
     def test_compact_input_schema_explains_both_wrapper_fields(self):
         listing = self.session(lambda client: client.list_tools())
-        fields = listing.tools[0].input_schema["properties"]
+        wrapper = next(tool for tool in listing.tools if tool.name == "call_tool")
+        fields = wrapper.input_schema["properties"]
         self.assertEqual(
             fields["name"].get("description"), "Exact MCP tool name in the active profile."
         )
@@ -440,7 +652,8 @@ class CompactToolTest(ServerFixture):
         invalid = {"not_a_concept": True}
         arguments = pinned(code="C3262")
         listing = self.session(lambda client: client.list_tools())
-        self.assertTrue(Draft202012Validator(listing.tools[0].output_schema).is_valid(invalid))
+        wrapper = next(tool for tool in listing.tools if tool.name == "call_tool")
+        self.assertTrue(Draft202012Validator(wrapper.output_schema).is_valid(invalid))
         with patch("nci_sip_mcp.server.invoke", return_value=invalid):
             compact_result = self.session(
                 lambda client: client.call_tool(

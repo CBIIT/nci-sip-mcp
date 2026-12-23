@@ -196,7 +196,7 @@ M1:
     M1.5: A server serves one profile, which selects the maximum MCP surface; caller policy may narrow it (M1.6). The profile evs serves the EVS tools, cadsr the caDSR tools, and unified all four groups; the cross-domain and workflow tools need both modules, so only unified has them (A1.4).
     M1.6: In secured mode the profile is an upper bound on exposed tools, prompts and resources. Every invocation and continuation reauthorizes from a verified identity and current immutable policy snapshot, including issuer, subject, applicable tenant/client, permissions, policy version and expiry. Missing, unavailable or expired policy fails closed. Unknown permissions grant nothing. Restricted targets, including guessed names, return permission_denied with a generic next step and correlationId, without restricted identifiers or required permissions. Compound operations check all argument-selected dependencies before restricted reads, including direct internal producer calls; new child operations cannot start after policy expiry. Upstream authorization remains authoritative.
     M1.7: >-
-      The default MCP tool mode is typed. An adapter started in compact mode lists only call_tool
+      The default MCP tool mode is typed. An adapter started in compact mode lists only call_tool and search_tools
       (subject to caller policy), omits prompts requiring typed tool names, and leaves resources
       and their authorization unchanged. call_tool requires name (an exact MCP tool name in the
       active profile) and arguments (a JSON object of that tool's inputs); there are no other
@@ -207,7 +207,30 @@ M1:
       the typed admission, validation and output checks and returns its original result, including
       structured errors, cache policy and provenance. The wrapper's advertised schema describes an
       object success or the common error record, not every target's shape. Audit names the authorized
-      target once, with the usual redaction and correlation. Discovery is not yet available in compact mode.
+      target once, with the usual redaction and correlation.
+    M1.8: >-
+      search_tools takes query and optional detail (summary by default, or schema). It uses the
+      current profile's named typed tools whose own and unconditional dependency grants are current.
+      Secured callers also need search_tools. It does not probe the platform or grant execution.
+      Summary ranks case-insensitive exact names, then name prefixes, then decreasing count of
+      distinct query words shared with name, title, group or description; ties use canonical name.
+      Zero overlap without a name match yields no row. The result names results and truncated;
+      there is no cursor. Schema detail matches one exact canonical name after trimming and returns
+      its original inputSchema and outputSchema. A hidden or unknown target yields empty success.
+      Search spends one local admission and returns a private, zero-TTL hint.
+    M1.9: >-
+      Query is at most 128 Unicode code points before trimming; longer or blank input is
+      invalid_request. Summary returns at most five rows, and flags omitted rows with truncated.
+      Each excerpt has at most 160 Unicode code points and carries summaryTruncated when cut.
+      Schema detail is at most 64 KiB of compact UTF-8 structured content; a larger pair gives
+      bound_exceeded, never a partial schema. The input schema declares maxLength only for query.
+  why:
+    M1.9: >-
+      128 characters keeps the input to tool keywords; review query examples before raising it.
+      Five rows bound the choice set; review relevant targets ranked below the cut before raising it.
+      160 characters keeps descriptions small; review excerpts for distinctness before raising it.
+      64 KiB keeps exact schemas bounded; remeasure all served pairs when schemas grow. The
+      c8b85a7b-based PR2b SDK scan measured 11,848 bytes for the largest pair, harmonize_data_dictionary.
 M2:
   # Owner-approved D1-D3, Phase 6 issue 176.
   title: Caching hints
