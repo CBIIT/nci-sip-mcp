@@ -218,7 +218,18 @@ class ImageProbeTest(unittest.TestCase):
         ]
         self.assertIn("healthcheck", compose, "The local MCP service must declare readiness")
         ready = compose["healthcheck"]["test"]
-        self.assertEqual(ready[0], "CMD")
+        self.assertEqual(
+            ready,
+            [
+                "CMD",
+                "python",
+                "-c",
+                (
+                    "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + "
+                    "os.getenv('NCI_SIP_HTTP_PORT', '8000') + '/ready', timeout=3).close()"
+                ),
+            ],
+        )
         return (("/health", image), ("/ready", ready[1:]))
 
     def test_declared_probes_use_port_override_and_do_not_swallow_failures(self):

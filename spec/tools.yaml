@@ -256,9 +256,13 @@ list_mapset_entries:
       why: Align with expand_value_set. On 21 December 2026, 1,000 unfiltered ChEBI entries used 404,114 bytes and 2.26 seconds for the page GET, below the shared 10 MiB response cap and 50-second call deadline. Remeasure larger rows and the combined detail/page call across representative mapsets before raising either limit.
   summary: >-
     One unfiltered page in EVS order. Each entry preserves its EVS fields and requires
-    provenance without a release. A continuation binds the mapset code, applied limit and
+    provenance without a release. If an EVS entry has its own provenance field, the server's
+    provenance occupies the outer key and the EVS field stays unchanged in
+    provenance.upstream.entry.provenance. A continuation binds the mapset code, applied limit and
     observed mapset version. No NCIt release is selected or returned. A bound that prevents
     verifying the whole page is a structured error, not partial success.
+    `list_mapset_entries` refuses an empty, `.` or `..` catalogue code as `invalid_request` on
+    `mapsetCode` before any EVS request.
 
 resolve_registry_release:
   title: Registry content state
