@@ -22,6 +22,7 @@ from terminology_semantic_index.ingest import (
 )
 from terminology_semantic_index.profile import Profile, TextKind, TextPolicy
 from terminology_semantic_index.results import BuildStatus
+from terminology_semantic_index.words import is_storable
 
 from .audit import emit
 from .context import Context
@@ -33,6 +34,7 @@ from .index_adapter import (
     open_semantic_index,
 )
 from .index_errors import IndexCompatibilityError, IndexStateError, NoActiveIndexError
+from .models import NcitConcept
 from .release import ReleaseContext
 from .validation import NCIT_CODE_RE
 
@@ -53,7 +55,7 @@ _PRODUCTION_SET = Path(__file__).with_name("data") / "ncit-26.11e-sapbert-mcp-v1
 
 
 def production_set() -> evaluation_sets.EvaluationSet:
-    """The shipped engineering calibration, measured on full NCIt 26.11e with SapBERT."""
+    """The shipped engineering calibration for full NCIt 26.11e with SapBERT."""
     return evaluation_sets.load_set(_PRODUCTION_SET)
 
 
@@ -66,6 +68,21 @@ def source_release(release: ReleaseContext) -> SourceRelease:
     return SourceRelease(release.terminology, release.version, release.date)
 
 
+def _concept_texts(concept: NcitConcept) -> tuple[tuple[str, Any], ...]:
+    """The texts of a concept with their kinds. EVS text that no store can hold is refused."""
+    texts = (
+        ("name", concept.preferred_name),
+        *(("synonym", item["name"]) for item in object_list(concept.evidence, "synonyms")),
+        *(
+            ("definition", item["definition"])
+            for item in object_list(concept.evidence, "definitions")
+        ),
+    )
+    if not all(is_storable(text) for _, text in texts if isinstance(text, str)):
+        raise EVSResponseError(f"EVS concept {concept.code} contains text that cannot be indexed")
+    return texts
+
+
 def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
     """One NCIt concept: its texts for the index, its unchanged payload and when it was read."""
     if raw.get("version") != release.version or raw.get("terminology") != release.source:
@@ -74,14 +91,7 @@ def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
     status = raw.get("conceptStatus")
     return SourceRecord(
         concept.code,
-        (
-            ("name", concept.preferred_name),
-            *(("synonym", item["name"]) for item in object_list(concept.evidence, "synonyms")),
-            *(
-                ("definition", item["definition"])
-                for item in object_list(concept.evidence, "definitions")
-            ),
-        ),
+        _concept_texts(concept),
         payload={"retrievedAt": concept.retrieved_at, "raw": raw},
         attributes={STATUS_ATTRIBUTE: (status,)} if isinstance(status, str) else {},
     )

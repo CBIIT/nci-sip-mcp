@@ -228,7 +228,8 @@ not the SQLite message. CLI startup uses the same translation and credential-red
 scope; the operator learns the file on stderr, not from the public error record.
 
 The server reads and writes the store only through `SemanticIndex`. A missing file means that there
-is no index; a file that disappears, is damaged or has another schema is an `IndexStorageError`.
+is no index. A damaged or unusable file is an `IndexStorageError`, and one of another schema an
+`IndexCompatibilityError`; the server refuses to start with either.
 A sample update activates only if the active build is still the one it started from; otherwise the
 command fails and the other build stays active.
 
@@ -537,7 +538,8 @@ snapshots in the same transaction and deletes them after the commit. Distributio
 2. Both callers use `IndexPort.search_page`. `LocalIndexAdapter` validates the search and
    converts records. It checks the source, release and cursor build of the active manifest before
    the query is embedded, and again on the manifest of the page, because the active build can
-   change between. The package verifies the embedding model and that the build was admitted, and
+   change between. If the build of a search is removed meanwhile, which takes two activations,
+   the search fails with an error that asks for a retry. The package verifies the embedding model and that the build was admitted, and
    counts the rows of a build before its first use by a handle. Each returned concept must hold an
    EVS payload of the manifest's terminology and release. Package events reach audit through an
    injected callback.

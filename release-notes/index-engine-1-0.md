@@ -8,14 +8,15 @@ What callers can notice:
 
 - Until an operator builds a new index, semantic and hybrid search answer as they do without an index.
 - Words are split differently, for example at accents, so scores and the order of close results can change.
-- With a retirement filter, scores are scaled over the concepts that pass the filter, no longer over the whole index.
-- `builtAt` of the index is now the time at which its build started, no longer the time at which it ended.
+- With a retirement filter, the word part of a score is scaled over the concepts that pass the filter, as the vector part already was.
 
 What operators can notice:
 
 - `evaluate`, `index-build` and `index-rebuild` return the evaluation report of the new engine. Its modes are called `lexical`, `vector` and `hybrid`, and missing concepts are listed under `missing`.
 - `evaluate` on a sample measures without floors and reports `gate_applies: false`.
-- `index-builds` adds `admitted`: whether a production build may be activated with this server's weights.
+- `index-builds` adds `admitted`: whether a production build may be activated with this server's weights. It no longer returns `index_path`, `needs_rebuild`, `evaluation_version`, `evaluation_score` and `unclassified_source_build`; the version and score are in `evaluation_report`.
+- The evaluation of a production build is now also bound to the exact revision of the embedding model. A build made with another revision of SapBERT cannot be activated.
+- Once a production build was activated, a sample can no longer replace it, also not as a rollback. Keep samples in their own data directory.
 - The log no longer has the events `index_model_revision_mismatch`, `index_migration_started` and `index_migration_finished`. A server with another model revision still refuses, with an `IndexModelRevisionError` record.
 
 ## Upgrade

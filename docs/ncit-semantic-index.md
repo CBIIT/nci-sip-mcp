@@ -136,10 +136,13 @@ The shipped calibration now uses [the 7 December 26.11e measurement](evaluation/
 historical receipt, so its numerical floors are unchanged. The new candidate was inactive when
 measured; that receipt is not a claim about a currently installed or deployed index.
 
-**These floors were measured with the engine of the earlier server versions.** The current engine
-splits words differently, for example at accents, so its scores can differ. It uses the same questions, floors, weights and
-model in a set of its own, `ncit-26.11e-sapbert-mcp-v1`: a build must reach the old floors to be
-activated. No full NCIt build has been measured with the current engine yet.
+**The floors come from the engine of the earlier server versions.** The current engine splits words
+differently, for example at accents. Its authors
+[repeated the measurement](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/examples/ncit/README.md#the-measured-sets)
+on full NCIt 26.11e with the weights 0.55 and 0.45 on 23 December 2026 and report the same figures. That run used
+the package's own example, not this server's build command, so it supports the floors but does not replace the
+evaluation of your build. The server keeps the questions and floors in a set of its own,
+`ncit-26.11e-sapbert-mcp-v1`, bound to the model revision above, the texts and the weights.
 
 ## Build, evaluate and activate
 
@@ -162,7 +165,7 @@ pdm run nci-sip-mcp release-info
 ```
 
 **Stop and inspect the selected release before building.** The shipped calibration matches
-NCIt 26.11e/SapBERT/768 dimensions. If the selected release or model differs, do not start a full
+NCIt 26.11e and the SapBERT revision named above, with 768 dimensions. If the selected release, model or revision differs, do not start a full
 build under those floors: agree a separately reviewed [full-corpus calibration](retrieval-evaluation.md#calibration-and-ci)
 first. For a
 smoke check only, use the separate sample path instead. `index-build` resolves the configured
@@ -210,7 +213,7 @@ needed evidence/backups before activation; do not assume every listed candidate 
 available. Verify search/readiness with the same embedding settings
 and intended release after activating; distribute matching assets separately to any serving replica.
 
-For rollback, set `PREVIOUS_BUILD_ID` to the retained predecessor, keep its matching embedding
+A production build cannot be rolled back to a sample. For rollback, set `PREVIOUS_BUILD_ID` to the retained predecessor, keep its matching embedding
 settings and model files (the revision check applies to a rollback too), and explicitly
 activate it:
 

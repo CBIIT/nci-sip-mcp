@@ -56,7 +56,7 @@ a diagnosis of the underlying TLS failure.
 | Command | What it does |
 | --- | --- |
 | `pdm run test` | The whole core-and-scripts suite with the coverage minimum; see the [HANDOFF checks](docs/process.md#how-work-is-done) |
-| `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
+| `pdm run pytest tests/test_index_store.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
 | `pdm run fmt` | Format with Ruff |
 | `pdm lock --exclude-newer 5d` | Refresh every Python group to the newest version admitted by the five-day release-age policy |

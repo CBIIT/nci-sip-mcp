@@ -2,17 +2,21 @@
 
 import json
 import logging
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 from index_cases import activate_sample, inactive_build, judged, open_test_index, rewrite_payload
 
 from fakes import captured, concept, records
-from nci_sip_mcp.context import Context, EmbeddingProvider
+from nci_sip_mcp.context import Context, EmbeddingProvider, HashingEmbeddingProvider
 from nci_sip_mcp.errors import PlatformError
 from nci_sip_mcp.index_adapter import STORE_NAME, LocalIndexAdapter, index_event
+from nci_sip_mcp.indexing import SemanticIndex
 from nci_sip_mcp.invocation import IndexCompatibilityError, IndexStorageError
 from nci_sip_mcp.registry import invoke
 from test_server import ServerFixture
@@ -140,6 +144,51 @@ class StoreBoundaryTest(ServerFixture):
             caught.exception.details, {"cursorRelease": "26.06e", "currentRelease": "26.07d"}
         )
 
+    def test_an_activation_after_the_first_check_never_returns_the_other_builds_hits(self):
+        find_page = SemanticIndex.search_page
+        for version, pinned, code in (
+            ("26.06e", True, "cursor_expired"),
+            ("26.07d", False, "release_mismatch"),
+        ):
+            path = Path(self.enterContext(TemporaryDirectory()))
+            index = open_test_index(path)
+            first = activate_sample(index, [concept("C1", "Target")])
+            other = inactive_build(index, [concept("C1", "Target", version=version)])
+
+            def activate_first(*args, index=index, other=other, **kwargs):
+                index.activate(other.build_id)
+                return find_page(*args, **kwargs)
+
+            with (
+                self.subTest(code=code),
+                patch.object(SemanticIndex, "search_page", activate_first),
+                self.assertRaises(PlatformError) as caught,
+            ):
+                LocalIndexAdapter(path).search_page(
+                    "Target",
+                    HashingEmbeddingProvider(),
+                    requested_release="26.06e",
+                    build_id=first.build_id if pinned else None,
+                )
+            self.assertEqual(caught.exception.code, code)
+
+    def test_evs_text_that_cannot_be_stored_is_an_upstream_error(self):
+        self.evs.concepts["C3262"] = concept(
+            "C3262", "Neoplasm", definitions=[{"definition": "nul\x00byte"}]
+        )
+        error = invoke(self.context, "index_codes", ["C3262"])["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        self.assertIn("C3262", error["message"])
+        self.assertIsNone(self.context.index.get_active_manifest())
+
+    def test_a_store_of_another_format_asks_for_a_new_index(self):
+        invoke(self.context, "index_codes", ["C3262"])
+        with closing(sqlite3.connect(self.local_index.store.path)) as conn:
+            conn.execute("PRAGMA user_version = 6")
+        message = invoke(self.context, "search", "tumor")["error"]["message"]
+        self.assertTrue(message.endswith("Build a new index with this version and activate it."))
+        self.assertNotIn(str(self.settings.data_dir), message)
+
     def test_a_text_the_engine_cannot_search_is_an_invalid_query(self):
         invoke(self.context, "index_codes", ["C3262"])
         for query in ("nul\x00byte", "x" * 10_001):
@@ -150,7 +199,10 @@ class StoreBoundaryTest(ServerFixture):
 
     def test_a_sample_never_replaces_an_active_production_build(self):
         build = inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
-        self.local_index.evaluate(build.build_id, judged("C1", "Target"))
+        self.assertFalse(invoke(self.context, "index_builds")["builds"][0]["admitted"])
+        with patch("nci_sip_mcp.indexing.production_set", return_value=judged("C1", "Target")):
+            invoke(self.context, "evaluate", build.build_id)
+        self.assertTrue(invoke(self.context, "index_builds")["builds"][0]["admitted"])
         invoke(self.context, "index_activate", build.build_id)
         error = invoke(self.context, "index_codes", ["C3262"])["error"]
         self.assertEqual(error["code"], "internal_error")
@@ -165,12 +217,18 @@ class StoreBoundaryTest(ServerFixture):
 
     def test_a_model_mismatch_does_not_expose_the_packages_details(self):
         path = Path(self.enterContext(TemporaryDirectory()))
-        activate_sample(
-            open_test_index(path, PlaneProvider({"Target": [1, 0]})), [concept("C1", "Target")]
-        )
+        private = PlaneProvider({"Target": [1, 0]})
+        private.model = "/srv/private/model"
+        activate_sample(open_test_index(path, private), [concept("C1", "Target")])
         self.context.index = LocalIndexAdapter(path)
         error = invoke(self.context, "search", "Target")["error"]
         self.assertEqual(set(error), {"code", "message", "correlationId"})
+        self.assertTrue(
+            error["message"].startswith(
+                "The index was embedded with another model than the configured one. "
+            ),
+            error,
+        )
 
 
 class IndexEventTest(ServerFixture):
@@ -189,3 +247,11 @@ class IndexEventTest(ServerFixture):
         self.assertEqual(progress["concepts"], 1024)
         self.assertEqual((pending["level"], pending["build_ids"]), ("WARNING", ["b"]))
         self.assertNotIn("/private/path", json.dumps(pending))
+
+    def test_events_an_operator_must_act_on_are_warnings(self):
+        logging.disable(logging.NOTSET)
+        for name in ("index_build_unfinished", "index_evaluation_regressed"):
+            with self.subTest(name=name), captured() as stream:
+                index_event(name, {"build_id": "b", "reason": "/private/path"})
+                (event,) = records(stream, name)
+                self.assertEqual((event["level"], "reason" in event), ("WARNING", False))

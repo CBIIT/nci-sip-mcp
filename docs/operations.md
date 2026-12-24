@@ -41,7 +41,7 @@ index age; it does not measure upstream release currency or install a freshness 
 Existing behavior owners remain `tests/test_transport.py` (health, required/optional index,
 storage responsiveness, transition warnings), `tests/test_audit.py` (completion, redaction,
 latency, bytes, retries and truncation), `tests/test_server.py` (release-bound resources),
-and `tests/test_index_builds.py` (public manifest). The documentation contract adds no
+and `tests/test_indexing.py` (operator records). The documentation contract adds no
 replacement runtime health or audit suite.
 
 ## Operational settings

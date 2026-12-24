@@ -129,10 +129,23 @@ def _public_details(exc: Exception) -> dict[str, object]:
     return details
 
 
+def _public_text(exc: Exception) -> str:
+    """The package names the models, and a model can be a private directory."""
+    if type(exc) is IndexCompatibilityError and "differences" in exc.details:
+        return "The index was embedded with another model than the configured one."
+    return str(exc)
+
+
+def _next_step(exc: Exception) -> tuple[ErrorCode, str]:
+    if isinstance(exc, SemanticIndexError) and exc.code == "unsupported_format":
+        return "internal_error", "Build a new index with this version and activate it."
+    return next(_ERROR_CODES[cls] for cls in type(exc).__mro__ if cls in _ERROR_CODES)
+
+
 def platform_error(exc: Exception) -> PlatformError:
     if isinstance(exc, PlatformError):
         return exc
-    code, next_step = next(_ERROR_CODES[cls] for cls in type(exc).__mro__ if cls in _ERROR_CODES)
+    code, next_step = _next_step(exc)
     if isinstance(exc, IndexStorageError):
         # A typed file path is private operator context, not an exception message.
         # Never log str(exc): SQLite prose and file context do not belong in public errors.
@@ -148,7 +161,7 @@ def platform_error(exc: Exception) -> PlatformError:
         text = IndexStorageError.public_message
     else:
         details = _public_details(exc)
-        text = str(exc)
+        text = _public_text(exc)
     message = with_next_step(text, next_step) if next_step else text
     return PlatformError(code, message, **details)
 
