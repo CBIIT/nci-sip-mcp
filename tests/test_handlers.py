@@ -5,7 +5,10 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
+from index_cases import inactive_build
+
 from fakes import FakeEVS, captured, concept, records, release, terminology_row
+from nci_sip_mcp import indexing
 from nci_sip_mcp import invocation as invocation_module
 from nci_sip_mcp.bounds import RequestBudgetError
 from nci_sip_mcp.config import Settings
@@ -32,8 +35,7 @@ from nci_sip_mcp.http_client import (
     UpstreamTooLargeError,
     UpstreamUnavailableError,
 )
-from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
-from nci_sip_mcp.indexing import LocalIndex
+from nci_sip_mcp.indexing import SemanticIndex
 from nci_sip_mcp.invocation import (
     IndexCompatibilityError,
     IndexEvaluationError,
@@ -43,7 +45,6 @@ from nci_sip_mcp.invocation import (
 )
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import RegistryMetadataError
-from test_index import normalized
 from test_server import ServerFixture
 from test_traversal import complete_graph
 
@@ -79,13 +80,13 @@ class HandlerTestCase(unittest.TestCase):
         self.context = self.make_context()
 
     def make_context(self, provider=None, **settings):
-        self.local_index = LocalIndex(self.path, on_event=index_event)
-        return Context(
+        context = Context(
             Settings(data_dir=self.path, **settings),
             evs=self.evs,
-            index=LocalIndexAdapter(self.local_index),
             embedding_provider=provider or HashingEmbeddingProvider(),
         )
+        self.local_index = indexing.open_index(context)
+        return context
 
     def index(self, *codes):
         result = invoke(self.context, "index_codes", codes or ["C3262", "C40704"])
@@ -203,7 +204,7 @@ class LookupTest(HandlerTestCase):
 
     def test_live_only_does_not_read_the_index(self):
         self.index()
-        (self.path / "nci_si.sqlite3").write_bytes(b"not a database" * 100)
+        self.local_index.store.path.write_bytes(b"not a database" * 100)
 
         self.assert_error(invoke(self.context, "lookup", "C3262"), "internal_error")
         live = invoke(self.context, "lookup", "C3262", live_only=True)
@@ -292,25 +293,6 @@ class IndexCodesTest(HandlerTestCase):
                 self.assert_error(invoke(self.context, "index_codes", codes), "release_mismatch")
                 self.assertEqual(self.local_index.get_active_manifest(), before)
 
-    def test_extending_a_legacy_mixed_sample_fails_without_starting_a_build(self):
-        self.index("C3262", "C40704")
-        before = self.local_index.get_active_manifest()
-        with self.local_index._connect() as conn:
-            conn.execute(
-                "UPDATE concepts SET payload=json_set(payload, '$.terminology', ?) "
-                "WHERE build_id=? AND code=?",
-                ("other", before.build_id, "C40704"),
-            )
-
-        result = invoke(self.context, "index_codes", ["C3262"])
-
-        self.assert_error(result, "internal_error")
-        self.assertIn("source", result["error"]["message"])
-        self.assertEqual(self.local_index.get_active_manifest(), before)
-        with self.local_index._connect() as conn:
-            states = [tuple(row) for row in conn.execute("SELECT build_id, state FROM manifests")]
-        self.assertEqual(states, [(before.build_id, "complete")])
-
     def test_concept_that_was_not_requested_is_an_evs_fault(self):
         class ExtraEVS(FakeEVS):
             def get_concepts_by_codes(self, codes, release, include=""):
@@ -345,17 +327,15 @@ class IndexCodesTest(HandlerTestCase):
 class SearchTest(HandlerTestCase):
     def test_empty_search_keeps_its_release_during_concurrent_activation(self):
         self.index()
-        replacement = self.local_index.build(
-            normalized([dict(KINASE, version="26.07a")]), None, self.context.embedding_provider
-        )
-        search_page = self.local_index.search_page
+        replacement = inactive_build(self.local_index, [dict(KINASE, version="26.07a")])
+        find_page = SemanticIndex.search_page
 
         def activate_after_search(*args, **kwargs):
-            result = search_page(*args, **kwargs)
+            result = find_page(*args, **kwargs)
             self.local_index.activate(replacement.build_id)
             return result
 
-        with patch.object(self.local_index, "search_page", side_effect=activate_after_search):
+        with patch.object(SemanticIndex, "search_page", activate_after_search):
             result = invoke(self.context, "search", "zzzz", mode="bm25")
         self.assertEqual(result["hits"], [])
         self.assertEqual(result["provenance"]["release"]["identifier"], "26.06e")
@@ -588,12 +568,12 @@ class StatusTest(HandlerTestCase):
             "evaluate",
         )
 
-        self.assertEqual([item["mode"] for item in result["results"]], ["bm25", "vector", "hybrid"])
+        self.assertEqual(set(result["results"]), {"lexical", "vector", "hybrid"})
         self.assertEqual(
-            result["gold_codes_not_indexed"],
-            ["C116938", "C2869", "C2991", "C3038", "C4817"],
+            {record["key"] for record in result["missing"]["records"]},
+            {"C116938", "C2869", "C2991", "C3038", "C4817"},
         )
-        self.assertEqual(result["results"][0]["query_count"], 12)
+        self.assertEqual(len(result["results"]["lexical"]["queries"]), 12)
         self.assertFalse(result["gate_applies"])
 
     def test_index_manifest_requires_an_active_index(self):
@@ -663,7 +643,7 @@ class FailureHandlingTest(HandlerTestCase):
     def test_sample_activation_conflict_is_reported_and_keeps_the_other_writer(self):
         self.index()
         provider = self.context.embedding_provider
-        replacement = self.local_index.build(normalized([KINASE]), None, provider)
+        replacement = inactive_build(self.local_index, [KINASE])
         embed = provider.embed
 
         def activate_during_embedding(texts):
@@ -674,13 +654,13 @@ class FailureHandlingTest(HandlerTestCase):
         with patch.object(provider, "embed", side_effect=activate_during_embedding):
             result = invoke(self.context, "index_codes", ["C3262"])
         self.assert_error(result, "internal_error")
-        self.assertIn("retry the sample", result["error"]["message"])
+        self.assertIn("retry the update of the sample", result["error"]["message"])
         self.assertEqual(self.context.index.get_active_manifest().build_id, replacement.build_id)
         self.assertIsNone(self.context.index.get_concept_snapshot("C3262")[1])
 
     def test_unusable_database_has_private_operator_path_and_safe_errors(self):
         self.index()
-        database = self.path / "nci_si.sqlite3"
+        database = self.local_index.store.path
         database.write_bytes(b"not a database" * 100)
         calls = {
             "index_codes": lambda: invoke(self.context, "index_codes", ["C3262"]),
@@ -711,11 +691,11 @@ class FailureHandlingTest(HandlerTestCase):
     def test_misuse_of_the_index_is_not_disguised_as_a_result(self):
         # IndexBuildError is a bug at the boundary, not an expected failure: it propagates.
         with self.assertRaisesRegex(
-            RuntimeError, "No concepts were provided for indexing"
+            RuntimeError, "No records were provided for indexing"
         ) as rejected:
             invocation_module.call(
                 "index_codes",
-                lambda: self.local_index.upsert_concepts([], None, HashingEmbeddingProvider()),
+                lambda: indexing.upsert_sample(self.context, [], release()),
             )
         self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
 
@@ -912,9 +892,7 @@ class OperatorErrorRemedyTest(ServerFixture):
             with (
                 self.subTest(error=error),
                 patch("nci_sip_mcp.indexing.open_index", return_value=self.local_index),
-                patch.object(
-                    self.local_index, "activate_and_report", side_effect=error("Rejected build.")
-                ),
+                patch.object(self.local_index, "list_builds", side_effect=error("Rejected build.")),
             ):
                 result = invoke(self.context, "index_activate", "a" * 32)
                 self.assertEqual(result["error"]["code"], "internal_error")

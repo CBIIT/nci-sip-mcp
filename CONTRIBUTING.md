@@ -56,7 +56,7 @@ a diagnosis of the underlying TLS failure.
 | Command | What it does |
 | --- | --- |
 | `pdm run test` | The whole core-and-scripts suite with the coverage minimum; see the [HANDOFF checks](docs/process.md#how-work-is-done) |
-| `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
+| `pdm run pytest tests/test_index_store.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
 | `pdm run fmt` | Format with Ruff |
 | `pdm lock --exclude-newer 5d` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
@@ -263,9 +263,14 @@ from nci_sip_mcp.traffic_identity import product_user_agent
 
 with SupervisedRun.create(authorization, owned_directory) as owner:
     client = HttpClient(
-        base_url, label="diagnostic", timeout_seconds=10, max_attempts=2,
-        retry_backoff_seconds=0.25, max_response_bytes=65536,
-        size_bound="diagnostic_response", request_policy=ControlledHttpPolicy(owner.run),
+        base_url,
+        label="diagnostic",
+        timeout_seconds=10,
+        max_attempts=2,
+        retry_backoff_seconds=0.25,
+        max_response_bytes=65536,
+        size_bound="diagnostic_response",
+        request_policy=ControlledHttpPolicy(owner.run),
         user_agent=product_user_agent(),
     )
     result = client.get_json(path)
@@ -602,7 +607,7 @@ their recorded counts in the same commit.
 | Standard | Interfaces | Structural `Protocol`, without `@abstractmethod`; use an ABC only when its base supplies shared behavior. |
 | Project convention | Closed sets | `Literal`, once in `validation.py` (error codes in `errors.py`), checked through `get_args`; `StrEnum` only for named runtime constants. |
 | Standard | Distinct identifiers | `NewType` where mixing identifiers is a bug; migration is separate work. |
-| Project convention | Storage | stdlib `sqlite3` through `LocalIndex._connect`, parameterized SQL, and index dataclasses at the storage edge. |
+| Project convention | Storage | The index store only through the package's `SemanticIndex`; no SQL of our own against it. |
 | Project convention | Escapes | No new `cast`, `pyright: ignore`, `type: ignore`, or `dict[str, Any]` outside upstream parsing. Remove an escape rather than replace it with an alias; existing counts only go down. |
 
 ## The gates

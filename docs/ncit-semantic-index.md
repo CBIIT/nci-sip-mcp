@@ -30,21 +30,18 @@ and definition entries supply no field. Nonblank text becomes a separate field v
 | Synonym | Each returned nonempty synonym name | `synonym` |
 | Definition | Each returned nonempty definition | `definition` |
 
-Identical text is embedded once **within a concept**, with name before synonym before definition
+Identical text is stored once **within a concept**, with name before synonym before definition
 when the same string occurs in several fields. Whitespace-only fields are excluded. Text is
 otherwise preserved: deduplication is exact-string, not case folding or whitespace normalization,
 and equal text in different concepts remains separate. Concept codes, relations, hierarchy and
 other properties are not concatenated into an embedding. Raw EVS payloads remain available for
 an explicit offline rebuild; absent content is not filled in.
 
-The implementation is [`evs.py`](../src/nci_sip_mcp/evs.py) for extraction and
-the installed package's [`storage.py`](https://github.com/hniedner/terminology-semantic-index/blob/6c7c5d99d761a9f495670ca64d063d4477f94099/src/terminology_semantic_index/storage.py)
-for field selection. The
-[index builder](https://github.com/hniedner/terminology-semantic-index/blob/6c7c5d99d761a9f495670ca64d063d4477f94099/src/terminology_semantic_index/index.py)
-processes batches of **64 concepts**, encoding all of their selected fields outside write
-transactions. This is a concept-batch size, not an
-explicit sentence-transformers inference batch size. It validates vector count and dimensions,
-and stores finite little-endian float32 vectors, grouped by concept with field positions.
+[`indexing.py`](../src/nci_sip_mcp/indexing.py) selects the texts (`index_record`, `PROFILE`), and the
+installed package's [engine](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/src/terminology_semantic_index/engine.py)
+stores them. It processes batches of **64 concepts**, encoding all of their selected fields outside
+write transactions. This is a concept-batch size, not an explicit sentence-transformers inference
+batch size. It validates vector count and dimensions, and stores finite little-endian float32 vectors.
 The complete query string is passed separately to the same provider/model, subject to that
 model's tokenization and truncation limits.
 
@@ -81,13 +78,12 @@ from the same cache (a Hub model's `snapshots/<commit>` folder; no download or H
 call is added for it). The cases:
 
 - Stored and runtime revisions known and equal: served.
-- Both known and different: search, evaluation and `/ready` refuse with an
-  `IndexModelRevisionError` naming both, and one `index_model_revision_mismatch` record per build
-  and process is logged. Serve the model files the build was embedded with, or run `index-rebuild`
+- Both known and different: search and evaluation refuse with an error that names both; `/ready`
+  and container start-up refuse with an `IndexModelRevisionError` record. Serve the model files the build was embedded with, or run `index-rebuild`
   with the serving model and activate its evaluated build.
 - Stored known, runtime unknown (a custom provider that cannot tell): refused the same way,
   because the two cannot be compared.
-- Stored unknown (a build made before this check): served after the
+- Stored unknown (built with a custom provider that cannot tell): served after the
   checks above, and one `index_model_revision_unknown` record per build and process is logged. A
   stored build is never backfilled; rebuild to record a revision. `index-builds` shows
   `embedding_revision` (`null` when unknown). The hashing provider's revision names its algorithm.
@@ -106,8 +102,7 @@ when the directory it finds then differs from the one the index was embedded wit
 including the targets of its links, must stay unchanged while a process runs: a later or
 concurrent change is not detected. On one proxy sample (the cached `all-mpnet-base-v2` snapshot,
 438.7 MB in 11 files, warm file cache, one machine; not the SapBERT model) hashing took about
-0.17 s; this is not an upper bound, since a cold cache or network storage can be slower. A build made before this check stores no
-revision and stays in the "stored unknown" case until it is rebuilt. Preserve the actual
+0.17 s; this is not an upper bound, since a cold cache or network storage can be slower. Preserve the actual
 software versions and evaluation data externally when reproducing a run; the commands below
 alone do not provide a byte-reproducible model pin.
 
@@ -116,7 +111,8 @@ alone do not provide a byte-reproducible model pin.
 MCP lexical/typeahead queries retain EVS ordering and do not use this index. The CLI's local
 `bm25` mode uses SQLite FTS5; semantic mode (internally `vector`) scores every indexed field
 against the query vector. Hybrid combines per-query normalized components as
-`0.55 * BM25 + 0.45 * vector`. Local lexical candidate selection uses only the first 64 tokens;
+`0.55 * BM25 + 0.45 * vector`. The package's own default weights differ (0.3 and 0.7); this server keeps the ones its evaluation
+floors were measured with. Local lexical candidate selection uses only the first 64 tokens;
 this 64-token preselection does not apply to the string passed to the vector encoder. The exact scan has no approximate-neighbor candidate cap.
 
 Each concept appears once, with its winning field in `matchedOn`. Field-score ties prefer name,
@@ -140,6 +136,14 @@ The shipped calibration now uses [the 7 December 26.11e measurement](evaluation/
 historical receipt, so its numerical floors are unchanged. The new candidate was inactive when
 measured; that receipt is not a claim about a currently installed or deployed index.
 
+**The floors come from the engine of the earlier server versions.** The current engine splits words
+differently, for example at accents. Its authors
+[repeated the measurement](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/examples/ncit/README.md#the-measured-sets)
+on full NCIt 26.11e with the weights 0.55 and 0.45 on 23 December 2026 and report the same figures. That run used
+the package's own example, not this server's build command, so it supports the floors but does not replace the
+evaluation of your build. The server keeps the questions and floors in a set of its own,
+`ncit-26.11e-sapbert-mcp-v1`, bound to the model revision above, the texts and the weights.
+
 ## Build, evaluate and activate
 
 Use a Git checkout with its tags and complete [checkout setup](../CONTRIBUTING.md#set-up)
@@ -161,7 +165,7 @@ pdm run nci-sip-mcp release-info
 ```
 
 **Stop and inspect the selected release before building.** The shipped calibration matches
-NCIt 26.11e/SapBERT/768 dimensions. If the selected release or model differs, do not start a full
+NCIt 26.11e and the SapBERT revision named above, with 768 dimensions. If the selected release, model or revision differs, do not start a full
 build under those floors: agree a separately reviewed [full-corpus calibration](retrieval-evaluation.md#calibration-and-ci)
 first. For a
 smoke check only, use the separate sample path instead. `index-build` resolves the configured
@@ -209,7 +213,7 @@ needed evidence/backups before activation; do not assume every listed candidate 
 available. Verify search/readiness with the same embedding settings
 and intended release after activating; distribute matching assets separately to any serving replica.
 
-For rollback, set `PREVIOUS_BUILD_ID` to the retained predecessor, keep its matching embedding
+A production build cannot be rolled back to a sample. For rollback, set `PREVIOUS_BUILD_ID` to the retained predecessor, keep its matching embedding
 settings and model files (the revision check applies to a rollback too), and explicitly
 activate it:
 
@@ -218,7 +222,7 @@ pdm run nci-sip-mcp index-activate "$PREVIOUS_BUILD_ID"
 ```
 
 A developer `index-sample` instead activates its named subset and has no production evaluation
-claim. It refuses to update an active production or unclassified build. Use its
+claim. It cannot replace an active production build. Use its
 [separate sample data path](local-guide.md#index); do not treat a successful five-concept smoke
 run as a complete NCIt candidate. Plain `evaluate` reports on the active build, while
 `evaluate --build-id` selects a completed candidate explicitly.
@@ -228,15 +232,58 @@ run as a complete NCIt candidate. Plain `evaluate` reports on the active build, 
 To re-embed stored raw concepts with selected settings, set `SOURCE_BUILD_ID` to a completed
 snapshot and run `pdm run nci-sip-mcp index-rebuild "$SOURCE_BUILD_ID"`. This avoids an EVS download,
 not model loading; make the model assets available. It creates another inactive build and
-requires fresh evaluation for production classification before explicit activation. Rebuilding
-an unclassified legacy snapshot creates a production candidate; retain the original for rollback.
-For an old developer sample, recreate it separately with `index-sample` instead.
+requires fresh evaluation before explicit activation if the source was a production build. For
+the recorded SQLite page-layout experiment, see the
+[calibration reproduction notes](evaluation/ncit-v1-notes.md#reproducing-the-evidence).
 
-Legacy schema migration preserves cached lookup data, but old concatenated vectors require
-explicit rebuild before field search (`capability_unavailable`). Opening a database never
-re-embeds it. A migration on open logs `index_migration_started` and
-`index_migration_finished` (see [deployment](deployment.md)). For the recorded SQLite page-layout experiment and conversion precautions, use
-the [calibration reproduction notes](evaluation/ncit-v1-notes.md#reproducing-the-evidence).
+### Move from an earlier version
+
+Earlier versions keep their index in `nci_si.sqlite3`, this one in `terminology_index.sqlite3`. It does
+not convert the old file, and neither reads nor changes it. So both can lie in one data directory, and
+you can build the new index while the old server still answers.
+
+**Before you start**
+
+- **Release:** `index-build` takes the release that EVS serves now, and the shipped evaluation admits only
+  NCIt 26.11e. Run `release-info`. If it names another release, stay on the old version until an evaluation
+  set for that release exists: the new version could build that index but not activate it.
+- **Model:** the SapBERT revision named [above](#model-rationale-and-reproducibility-limits). Another revision
+  is refused, but only after the build.
+- **Disk:** keep room for the old file and the new one. One full build took 4.2 GB in the old format; the
+  authors of the engine measured 3.4 GB in the new one. The new file grows to three builds during later
+  builds and does not shrink, so plan about 14 GB for it, besides the old file and temporary space.
+- **Time:** download and build took 34 minutes with the earlier version on an Apple M2 Pro, and the
+  evaluation 4 minutes. The new version has not been timed here.
+
+**Switch**
+
+1. Leave the old server running. Install the new version in an environment of its own.
+2. With the new version, the data directory and the model settings of the old server, run `index-build`.
+   It evaluates the build. For a developer sample run `index-sample`, which activates at once, and go to step 4.
+3. Check the report, then run `index-activate` with the new build id. The old server does not notice.
+4. Check with `index-builds` that the new build is active. Stop the old server and start the new one on the same
+   data directory. `/ready` must answer 200, and a semantic search must return results.
+
+Semantic and hybrid search are missing only while the server restarts. If you start the new server
+first, they answer `capability_unavailable` until a build is active, and everything else works. With
+`NCI_SIP_HTTP_REQUIRE_INDEX=1`, `/ready` answers 503 until then, and the container refuses to start.
+
+**Containers and replicas:** do steps 1 to 3 in an operator workspace. Then copy the store into a new, empty
+directory for each replica; this command also works while the store is in use:
+
+```bash
+pdm run python -m sqlite3 /build/terminology_index.sqlite3 "VACUUM INTO '/replica/terminology_index.sqlite3'"
+```
+
+**Go back:** stop the new server and start the old version on the same data directory. It serves the old
+file as before, and the new file does not disturb it. You can change forward again in the same way. Two
+limits apply: the old index still holds its old release, and cursors do not survive a change of version.
+
+**If a store cannot be used:** commands and server refuse to start with a damaged file or one of another
+format. Move `terminology_index.sqlite3` with its `-wal` and `-shm` files out of the data directory, or
+select another directory, and build again.
+
+**Clean up:** delete `nci_si.sqlite3` and its `-wal` and `-shm` files only when you no longer need the way back.
 
 Recalibrate after model/release/field-policy or judgment changes; retain full per-query reports,
 asset/software identities and approval evidence. Historical 26.09d results cannot certify a newer

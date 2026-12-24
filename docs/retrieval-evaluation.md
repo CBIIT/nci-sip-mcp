@@ -9,7 +9,7 @@ For the full operator task and field/model policy, use the [NCIt index guide](nc
 
 ## Metrics and evidence
 
-Every query contributes once to each metric. Hit@1 and Hit@5 are the fractions of queries with
+Every query contributes once to each metric. The report calls the third one `mrr_at_10`. Hit@1 and Hit@5 are the fractions of queries with
 at least one expected code in the first one or five results. MRR@10 is the mean of the reciprocal
 rank of the first expected code in the first ten results; a miss contributes zero. Multiple
 expected codes are alternatives for ranking. Nevertheless, every listed expected code must
@@ -18,9 +18,9 @@ passing gate, even if another alternative ranks first. Missing queries or concep
 the denominator.
 
 The report retains the ranked codes and first expected rank for every query, all three modes
-(BM25, semantic, hybrid), the evaluation version, candidate build id, release, provider, model,
-dimensions, corpus size, thresholds and pass/fail result. Semantic search is named `vector` in
-the internal scorer and its report. The score summary is the smaller of semantic and hybrid
+(BM25, semantic, hybrid), the evaluation set, candidate build id, release, model with its
+revision, text profile, ranking, floors and pass/fail result. The report names the modes `lexical`,
+`vector` and `hybrid`. The score summary is the smaller of semantic and hybrid
 MRR@10. Detailed reports live in the index database; public `index_manifest` records gain no
 fields.
 
@@ -28,10 +28,8 @@ Evaluation reads an explicit completed candidate without activating it. A concur
 cannot substitute a different candidate's data. If retention removes the candidate during
 evaluation, evaluation fails instead of storing a mixed or partial report. Production rebuilds
 retain their classification but require fresh evaluation. Developer samples remain samples;
-sample updates cannot modify an active production index. Older unclassified manifests remain
-usable for rollback and are never described as evaluated. Rebuilding an unclassified snapshot
-creates a production build requiring evaluation; the refusal identifies the original snapshot
-and offers evaluation or explicit recreation with `index-sample` in a separate data directory.
+sample updates cannot modify an active production index. `evaluate` on a sample asks the same
+questions and reports `gate_applies: false` without floors or a pass/fail result.
 
 ## Calibration and CI
 
@@ -59,15 +57,14 @@ also explain how to select the old set explicitly under the new default.
 
 CI runs `tests/test_evaluation_sample.py` as part of `pdm run test`. It builds the 146-concept
 recorded sample with hashing embeddings and uses the explicitly test-only set in
-`tests/fixtures/evaluation/test-only-v1.json`. This checks the production scoring, reporting,
+the questions of `tests/fixtures/evaluation/test-only-v1.json`. This checks the production scoring, reporting,
 persistence and activation paths; it does not measure semantic quality. The test asserts the
-BM25 baseline and exact-name rankings directly. Separate gate tests cover missing evidence,
-failed metrics, missing expected codes, calibration mismatches, rebuilds and rollback.
+BM25 baseline and exact-name rankings directly. The installed package tests its own scorer and gate.
 
 Run these checks locally with:
 
 ```bash
-pdm run pytest tests/test_evaluation_sample.py tests/test_evaluation_gate.py tests/test_evaluation.py tests/test_evaluation_sets.py
+pdm run pytest tests/test_evaluation_sample.py tests/test_indexing.py
 ```
 
 ## NCI SME validation protocol

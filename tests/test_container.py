@@ -10,13 +10,13 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from index_cases import activate_sample, build_ids, inactive_build, open_test_index
+
 from fakes import concept
 from nci_sip_mcp import container_entry
 from nci_sip_mcp.audit import JsonFormatter
-from nci_sip_mcp.context import HashingEmbeddingProvider, SentenceTransformersProvider
-from nci_sip_mcp.indexing import LocalIndex
-from nci_sip_mcp.invocation import IndexCompatibilityError, NoActiveIndexError
-from test_index import normalized, update_manifest
+from nci_sip_mcp.context import SentenceTransformersProvider
+from nci_sip_mcp.invocation import IndexCompatibilityError, IndexStorageError, NoActiveIndexError
 from test_server import ServerFixture
 
 
@@ -26,17 +26,21 @@ class ContainerTest(ServerFixture):
         self.settings = replace(self.settings, http_require_index=True, transport="streamable-http")
 
     def index(self):
-        self.local_index.upsert_concepts(
-            normalized([concept("C1")]), None, HashingEmbeddingProvider()
-        )
+        activate_sample(self.local_index, [concept("C1")])
 
     def test_missing_required_index_is_rejected_without_creating_one(self):
-        self.local_index.db_path.unlink()
         with self.assertRaises(NoActiveIndexError):
             container_entry.prepared_index(self.settings)
-        self.assertFalse(self.local_index.db_path.exists())
+        self.assertFalse(self.local_index.store.path.exists())
 
-    def test_empty_or_incompatible_index_is_rejected(self):
+    def test_an_unusable_store_is_named_as_the_cause_also_when_an_index_is_required(self):
+        self.local_index.store.path.mkdir()
+        settings = replace(self.settings, transport="streamable-http", http_require_index=True)
+        with self.assertRaises(IndexStorageError):
+            container_entry.prepared_index(settings)
+
+    def test_an_index_without_an_active_build_is_rejected(self):
+        inactive_build(self.local_index, [concept("C1")])
         with self.assertRaises(NoActiveIndexError):
             container_entry.prepared_index(self.settings)
         self.index()
@@ -44,12 +48,10 @@ class ContainerTest(ServerFixture):
             container_entry.prepared_index(self.settings).get_active_manifest().concept_count, 1
         )
 
-    def test_startup_refuses_active_records_from_another_source(self):
-        self.index()
-        with self.local_index._connect() as conn:
-            conn.execute("UPDATE concepts SET payload=json_set(payload, '$.terminology', 'other')")
+    def test_startup_refuses_an_index_of_another_source(self):
+        activate_sample(self.local_index, [concept("C1") | {"terminology": "other"}])
 
-        with self.assertRaisesRegex(IndexCompatibilityError, "stored records"):
+        with self.assertRaisesRegex(IndexCompatibilityError, "does not contain NCIt"):
             container_entry.prepared_index(self.settings)
 
     def test_an_index_built_for_another_model_stops_startup_naming_the_index(self):
@@ -246,14 +248,18 @@ class ContainerOfflineTest(ServerFixture):
         ):
             runpy.run_path(str(repository / "container/smoke_assets.py"), run_name="__main__")
 
-        index = LocalIndex(assets / "data")
+        index = open_test_index(assets / "data")
         manifest = index.get_active_manifest()
-        builds = [item.build_id for item in index.list_builds()]
+        builds = build_ids(index)
         self.assertEqual(len(builds), 2)
         self.assertIn(manifest.build_id, builds)
-        self.assertEqual(json.loads((assets / "builds.json").read_text()), builds)
-        self.assertEqual(json.loads((assets / "manifest.json").read_text()), manifest.to_dict())
-        self.assertEqual(index.get_concept_snapshot("C3262")[1].preferred_name, "Neoplasm")
+        self.assertEqual(set(json.loads((assets / "builds.json").read_text())), builds)
+        written = json.loads((assets / "manifest.json").read_text())
+        self.assertEqual(written["release_version"], manifest.releases[0].version)
+        self.assertEqual(written["embedding_revision"], manifest.embedding.revision)
+        self.assertEqual(
+            index.get_record_snapshot("C3262").record.payload["raw"]["name"], "Neoplasm"
+        )
 
     def model_directory(self):
         """An external model directory of its own: the data directory holds a live database."""
@@ -264,26 +270,21 @@ class ContainerOfflineTest(ServerFixture):
         (path / "weights.bin").write_bytes(b"w1")
         return path
 
-    def test_legacy_active_index_fails_startup_until_operator_rebuilds_it(self):
+    def test_startup_ignores_the_store_of_an_earlier_version_and_leaves_it_alone(self):
+        old = self.settings.data_dir / "nci_si.sqlite3"
+        old.write_bytes(b"schema 6")
         settings = replace(self.settings, transport="streamable-http", http_require_index=True)
-        self.local_index.upsert_concepts(
-            normalized([concept("C1")]), None, HashingEmbeddingProvider()
-        )
-        legacy = replace(self.local_index.get_active_manifest(), needs_rebuild=True)
-        update_manifest(self.local_index, legacy)
         logging.disable(logging.NOTSET)
         with (
             patch.object(container_entry.Settings, "from_env", return_value=settings),
             patch.object(container_entry, "configure_logging"),
-            patch.object(
-                container_entry, "run_http", side_effect=AssertionError("Cannot serve legacy index")
-            ),
+            patch.object(container_entry, "run_http", side_effect=AssertionError("No index")),
             self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as captured,
         ):
             self.assertEqual(container_entry.main(), 1)
-        self.assertEqual(captured.records[0].structured["asset"], "index")
-        self.assertEqual(captured.records[0].structured["errorType"], "PlatformError")
-        self.assertEqual(self.local_index.get_active_manifest(), legacy)
+        self.assertEqual(captured.records[0].structured["errorType"], "NoActiveIndexError")
+        self.assertEqual(old.read_bytes(), b"schema 6")
+        self.assertEqual([path.name for path in self.settings.data_dir.iterdir()], [old.name])
 
     def test_startup_serves_an_external_model_with_network_loading_disabled(self):
         settings = replace(
@@ -300,7 +301,7 @@ class ContainerOfflineTest(ServerFixture):
 
         with fake_sentence_transformers(OfflineModel):
             provider = SentenceTransformersProvider(settings.embedding_model, local_files_only=True)
-            self.local_index.upsert_concepts(normalized([concept("C1")]), None, provider)
+            activate_sample(open_test_index(self.settings.data_dir, provider), [concept("C1")])
             before = self.context.index.get_active_manifest()
             with (
                 patch.object(container_entry.Settings, "from_env", return_value=settings),
@@ -322,7 +323,7 @@ class ContainerOfflineTest(ServerFixture):
         logging.disable(logging.NOTSET)
         with fake_sentence_transformers(OfflineModel):
             provider = SentenceTransformersProvider(str(model), local_files_only=True)
-        self.local_index.upsert_concepts(normalized([concept("C1")]), None, provider)
+        activate_sample(open_test_index(self.settings.data_dir, provider), [concept("C1")])
         served = []
         with (
             fake_sentence_transformers(OfflineModel),
@@ -332,14 +333,8 @@ class ContainerOfflineTest(ServerFixture):
         ):
             self.assertEqual((container_entry.main(), served), (0, ["served"]))
             (model / "weights.bin").write_bytes(b"w2")
-            with (
-                self.assertLogs("nci_sip_mcp.index", level="INFO") as logs,
-                self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as startup,
-            ):
+            with self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as startup:
                 code = container_entry.main()
-        mismatch = [
-            r.structured for r in logs.records if r.structured["event"].endswith("_mismatch")
-        ]
         self.assertEqual((code, served), (1, ["served"]))
         self.assertEqual(
             [
@@ -348,7 +343,3 @@ class ContainerOfflineTest(ServerFixture):
             ],
             [("container_startup_failed", "index", "IndexModelRevisionError")],
         )
-        self.assertEqual(len(mismatch), 1)
-        stored, runtime = mismatch[0]["stored_revision"], mismatch[0]["runtime_revision"]
-        self.assertTrue(stored.startswith("sha256:") and runtime.startswith("sha256:"))
-        self.assertNotEqual(stored, runtime)

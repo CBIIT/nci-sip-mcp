@@ -1,83 +1,145 @@
 """The read-side index port and its single local adapter."""
 
 import logging
-from copy import deepcopy
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Any
 
+from terminology_semantic_index.catalog import Manifest
 from terminology_semantic_index.embeddings import EmbeddingProvider
-from terminology_semantic_index.index import LocalIndex, PageQuery, SearchPin
-from terminology_semantic_index.records import Concept as StoredConcept
-from terminology_semantic_index.records import IndexManifest as StoredManifest
+from terminology_semantic_index.engine import SemanticIndex
+from terminology_semantic_index.fusion import Mode, Ranking
+from terminology_semantic_index.results import Hit, Record
+from terminology_semantic_index.sqlite_store import SqliteStore
+from terminology_semantic_index.store import Filter
 
 from .audit import emit
-from .errors import PlatformError
-from .index_errors import IndexIdentityError, IndexReleaseError
+from .errors import InputValidationError, PlatformError
+from .evs import normalize_concept
+from .index_errors import (
+    IndexIdentityError,
+    IndexQueryError,
+    IndexStateError,
+    IndexStorageError,
+    NoActiveIndexError,
+)
 from .models import IndexManifest, NcitConcept, SearchHit, Truncation
 from .validation import MAX_INDEX_SEARCH_LIMIT, release_value, validate_search
 
+# A name of its own: the engine before 1.0.0 kept schema 6 in `nci_si.sqlite3`, which this one
+# cannot read. That file stays as it is, so an earlier server version can still serve it.
+STORE_NAME = "terminology_index.sqlite3"
+# The weights callers have always had, named because the package's defaults differ. An evaluation
+# counts only for the weights it was measured with: changing them needs new floors.
+RANKING = Ranking(lexical_weight=0.55, vector_weight=0.45)
+STATUS_ATTRIBUTE = "status"
+
+_MODES: dict[str, Mode] = {"bm25": "lexical", "vector": "vector", "hybrid": "hybrid"}
 # Events an operator must act on, not just read.
 _WARNING_EVENTS = frozenset(
     {
         "index_build_removal_pending",
-        "index_model_revision_mismatch",
+        "index_build_unfinished",
+        "index_evaluation_regressed",
         "index_model_revision_unknown",
     }
 )
+# Diagnostics carry no exception text: it can name paths.
+_PRIVATE_DETAILS = frozenset({"reason", "reasons"})
 
 
-def index_event(name: str, details: dict[str, Any]) -> None:
-    """Preserve the existing audit logger and event fields for local operations."""
+def index_event(name: str, details: dict[str, object]) -> None:
+    """Log an event of the package under the field names this server's audit records have."""
+    fields = {key: value for key, value in details.items() if key not in _PRIVATE_DETAILS}
+    if "records" in fields:
+        fields["concepts"] = fields.pop("records")
+    match fields.pop("releases", None):
+        case {"ncit": str(version)}:
+            fields["release"] = version
+        case _:
+            pass
     level = logging.WARNING if name in _WARNING_EVENTS else logging.INFO
-    emit(logging.getLogger("nci_sip_mcp.index"), level, name, **details)
+    emit(logging.getLogger("nci_sip_mcp.index"), level, name, **fields)
 
 
-def manifest_record(manifest: StoredManifest) -> IndexManifest:
+def open_semantic_index(data_dir: Path, provider: EmbeddingProvider | None = None) -> SemanticIndex:
+    """Open the store with this server's ranking, for the read port and for operators alike."""
+    return SemanticIndex(
+        SqliteStore(data_dir / STORE_NAME), provider, ranking=RANKING, on_event=index_event
+    )
+
+
+@contextmanager
+def missing_store_is_inactive() -> Generator[None]:
+    """Before the first build there is no store, which is the absence of an index, not damage."""
+    try:
+        yield
+    except IndexStorageError as error:
+        if error.code != "no_collection":
+            raise
+        raise NoActiveIndexError("No active NCIt index is available") from None
+
+
+def manifest_record(manifest: Manifest) -> IndexManifest:
+    """The manifest of a completed NCIt build, or a refusal of any other source."""
+    if [release.source for release in manifest.releases] != ["ncit"]:
+        raise IndexIdentityError("The index build does not contain NCIt")
+    if manifest.embedding is None or manifest.counts is None:
+        raise IndexStateError(f"Build {manifest.build_id} is not complete")
+    (release,) = manifest.releases
     return IndexManifest(
-        terminology=manifest.terminology,
-        release_version=manifest.release_version,
-        release_date=manifest.release_date,
-        embedding_provider=manifest.embedding_provider,
-        embedding_model=manifest.embedding_model,
-        concept_count=manifest.concept_count,
-        built_at=manifest.built_at,
-        embedding_dimensions=manifest.embedding_dimensions,
+        terminology=release.source,
+        release_version=release.version,
+        release_date=release.date,
+        embedding_provider=manifest.embedding.provider,
+        embedding_model=manifest.embedding.model,
+        concept_count=manifest.counts.records,
+        built_at=manifest.started_at,
+        embedding_dimensions=manifest.embedding.dimensions,
         build_id=manifest.build_id,
     )
 
 
-def _ncit_manifest(manifest: StoredManifest) -> IndexManifest:
-    if manifest.terminology != "ncit":
-        raise IndexIdentityError("The active index does not contain NCIt")
-    return manifest_record(manifest)
-
-
-def _ncit_concept(concept: StoredConcept, manifest: IndexManifest | None) -> NcitConcept:
-    if manifest is None or (concept.terminology, concept.release_version) != (
+def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
+    match record.payload:
+        case {"raw": dict(raw), "retrievedAt": str(retrieved_at)}:
+            pass
+        case _:
+            raise IndexIdentityError("The stored concept was not written by this server")
+    if (raw.get("terminology"), raw.get("version")) != (
         manifest.terminology,
         manifest.release_version,
     ):
-        raise IndexIdentityError("The stored concept does not match the NCIt index identity")
-    if any(
-        key in concept.raw and concept.raw[key] != value
-        for key, value in (
-            ("terminology", manifest.terminology),
-            ("version", manifest.release_version),
-        )
-    ):
         raise IndexIdentityError("The stored EVS payload does not match the NCIt index identity")
-    return NcitConcept(
-        code=concept.code,
-        preferred_name=concept.preferred_name,
-        source_vocabulary=concept.source_vocabulary,
-        terminology=concept.terminology,
-        release_version=concept.release_version,
-        release_date=concept.release_date,
-        retrieved_at=concept.retrieved_at,
-        source=concept.source,
-        evidence=deepcopy(concept.evidence),
-        raw=deepcopy(concept.raw),
+    return normalize_concept(raw, manifest.release_date, "active_cache", retrieved_at)
+
+
+def _search_hit(hit: Hit, manifest: IndexManifest) -> SearchHit:
+    return SearchHit(
+        _ncit_concept(hit.record, manifest),
+        hit.score,
+        hit.rank,
+        hit.matched_on,
+        {"bm25": hit.lexical, "vector": hit.vector},
     )
+
+
+def _require_expected(
+    manifest: IndexManifest, requested_release: str | None, build_id: str | None
+) -> None:
+    """Refuse another build than the caller expects.
+
+    Not the package's pin: that one also answers from the build kept for a rollback.
+    """
+    if build_id is not None and build_id != manifest.build_id:
+        raise PlatformError(
+            "cursor_expired",
+            "The active index build changed. Restart the search against the active build.",
+            cursorRelease=requested_release or manifest.release_version,
+            currentRelease=manifest.release_version,
+        )
+    if requested_release is not None and requested_release != manifest.release_version:
+        raise index_release_error(requested_release, manifest.release_version)
 
 
 def index_release_error(
@@ -124,20 +186,43 @@ def results_truncation(scored: int, limit: int) -> Truncation:
 
 
 class LocalIndexAdapter:
-    def __init__(self, index: LocalIndex) -> None:
-        self.local = index
+    """Serve reads from the local store; operators open theirs with `indexing.open_index`."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self._data_dir = data_dir
+        self._reader = open_semantic_index(data_dir)
+        self._searcher: SemanticIndex | None = None
+        # A data directory or store that cannot be used stops the start, not the first search.
+        with suppress(NoActiveIndexError), missing_store_is_inactive():
+            _ = self._reader.get_active_manifest()
+
+    def _index_for(self, provider: EmbeddingProvider) -> SemanticIndex:
+        """One handle for each provider in use, so that a build's rows are counted only once."""
+        searcher = self._searcher
+        if searcher is None or searcher.provider is not provider:
+            searcher = self._searcher = open_semantic_index(self._data_dir, provider)
+        return searcher
 
     def get_active_manifest(self) -> IndexManifest | None:
-        manifest = self.local.get_active_manifest()
-        return _ncit_manifest(manifest) if manifest else None
+        try:
+            with missing_store_is_inactive():
+                manifest = self._reader.get_active_manifest()
+        except NoActiveIndexError:
+            return None
+        return manifest_record(manifest) if manifest else None
 
     def verify_active(self, provider: EmbeddingProvider) -> IndexManifest:
-        return _ncit_manifest(self.local.verify_active(provider))
+        with missing_store_is_inactive():
+            return manifest_record(self._index_for(provider).verify_active().manifest)
 
     def get_concept_snapshot(self, code: str) -> tuple[IndexManifest | None, NcitConcept | None]:
-        manifest, concept = self.local.get_concept_snapshot(code)
-        selected = _ncit_manifest(manifest) if manifest else None
-        return selected, _ncit_concept(concept, selected) if concept else None
+        try:
+            with missing_store_is_inactive():
+                snapshot = self._reader.get_record_snapshot(code)
+        except NoActiveIndexError:
+            return None, None
+        manifest = manifest_record(snapshot.manifest)
+        return manifest, _ncit_concept(snapshot.record, manifest) if snapshot.record else None
 
     def search_page(
         self,
@@ -152,35 +237,22 @@ class LocalIndexAdapter:
         retired_status: str | None = None,
     ) -> tuple[list[SearchHit], int, IndexManifest]:
         query, limit, mode = validate_search(query, limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
-        try:
-            hits, total, manifest = self.local.search_page(
-                PageQuery(query, limit, mode, offset, retired_status),
-                embedding_provider,
-                pin=SearchPin(source="ncit", release=requested_release, build_id=build_id),
-            )
-        except IndexReleaseError as error:
-            match error.details:
-                case {"requested": str(requested), "served": [served]}:
-                    raise index_release_error(requested, served) from None
-                case _:
-                    raise
-        selected = _ncit_manifest(manifest)
-        return (
-            [
-                SearchHit(
-                    _ncit_concept(hit.concept, selected),
-                    hit.score,
-                    hit.rank,
-                    hit.matched_on,
-                    hit.score_components,
-                )
-                for hit in hits
-            ],
-            total,
-            selected,
+        active = self.get_active_manifest()
+        if active is None:
+            raise NoActiveIndexError("No active NCIt index is available")
+        # Before the query is embedded, and again on the page: the active build can change between.
+        _require_expected(active, requested_release, build_id)
+        condition = (
+            Filter()
+            if retired_status is None
+            else Filter(any_of={STATUS_ATTRIBUTE: (retired_status,)})
         )
-
-
-def open_read_index(data_dir: Path) -> LocalIndexAdapter:
-    """Open the local index for serving; operators open theirs with `indexing.open_index`."""
-    return LocalIndexAdapter(LocalIndex(data_dir, on_event=index_event))
+        try:
+            page = self._index_for(embedding_provider).search_page(
+                query, limit=limit, mode=_MODES[mode], offset=offset, condition=condition
+            )
+        except IndexQueryError as error:
+            raise InputValidationError(str(error), "query") from None
+        manifest = manifest_record(page.manifest)
+        _require_expected(manifest, requested_release, build_id)
+        return [_search_hit(hit, manifest) for hit in page.hits], page.total, manifest

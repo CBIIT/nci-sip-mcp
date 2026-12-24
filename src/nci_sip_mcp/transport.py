@@ -15,6 +15,8 @@ from .http_listener import inherited_listener
 from .index_errors import (
     IndexCapabilityError,
     IndexCompatibilityError,
+    IndexEvaluationError,
+    IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
 )
@@ -123,6 +125,8 @@ def _readiness_error(context: Context, require_index: bool) -> str | None:
     except (
         IndexStorageError,
         IndexCompatibilityError,
+        IndexEvaluationError,
+        IndexStateError,
         NoActiveIndexError,
         IndexCapabilityError,
         PlatformError,

@@ -84,7 +84,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 Evidence (linked request/response files retain their original form):
 
-- [docs/retrieval-evaluation.md](../../docs/retrieval-evaluation.md) — document; SHA-256 `285a131c542dce0db8ea27aaddc174d9b044508d6a8af66210f09ee725c52507`.
+- [docs/retrieval-evaluation.md](../../docs/retrieval-evaluation.md) — document; SHA-256 `a8d168135e521369d6c6e7b626efc837d8e403970e35a8a676ab960ff2404016`.
 - [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `d9dae2900ddd33df640ed5e3aedcbd114dc207f99581c997a7c7e7fa0a87a9b8`.
 
 | Affected test function | Fixture | Live |

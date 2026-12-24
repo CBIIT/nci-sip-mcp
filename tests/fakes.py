@@ -746,27 +746,3 @@ def captured():
 def records(stream, event="call_completed"):
     found = [json.loads(line) for line in stream.getvalue().splitlines()]
     return [record for record in found if record["event"] == event]
-
-
-def schema_five(conn):
-    statements = (
-        (
-            "CREATE TABLE manifests (build_id TEXT PRIMARY KEY, payload TEXT NOT NULL, "
-            "active INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'complete')"
-        ),
-        "CREATE UNIQUE INDEX manifests_single_active ON manifests(active) WHERE active = 1",
-        (
-            "CREATE TABLE concepts (build_id TEXT, code TEXT, payload TEXT, name_key TEXT, "
-            "PRIMARY KEY (build_id, code))"
-        ),
-        "CREATE INDEX concepts_name ON concepts(build_id, name_key)",
-        (
-            "CREATE TABLE fields (id INTEGER PRIMARY KEY, build_id TEXT, code TEXT, "
-            "kind TEXT, text TEXT, vector TEXT)"
-        ),
-        "CREATE INDEX fields_concept ON fields(build_id, code)",
-        "CREATE TABLE vector_lsh (field_id INTEGER, table_id INTEGER, bucket INTEGER)",
-        "PRAGMA user_version = 5",
-    )
-    for statement in statements:
-        conn.execute(statement)

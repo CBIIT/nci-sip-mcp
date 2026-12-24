@@ -11,13 +11,15 @@ from unittest.mock import patch
 
 import anyio
 import httpx2
+from index_cases import activate_sample, inactive_build, judged
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 
-from fakes import release
+from fakes import concept, release
 from nci_sip_mcp.audit import JsonFormatter
 from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.evs import EVSReleaseNotFoundError
+from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.transport import create_http_app
 from test_release_selection import initialize_http, version
@@ -179,35 +181,31 @@ class HTTPTest(ServerFixture):
 
         self.assertEqual((manager.session_idle_timeout, manager.max_sessions), (1800, 10_000))
 
-    def test_legacy_index_readiness_keeps_the_previous_error_identity(self):
+    def test_readiness_refuses_a_build_that_is_not_admitted_under_the_servers_ranking(self):
         logging.disable(logging.NOTSET)
-        invoke(self.context, "index_codes", ["C3262"])
+        index = self.local_index
+        build = inactive_build(index, [concept("C3262", "Neoplasm")], kind="production")
+        index.evaluate(build.build_id, judged("C3262", "Neoplasm"))
+        index.activate(build.build_id)
 
         async def scenario():
             async with http_app(self.settings, self.context) as client:
                 ready = await client.get("/ready")
-                manifest = self.local_index.get_active_manifest()
-                with self.local_index._connect() as connection:
-                    connection.execute(
-                        "UPDATE manifests SET payload = ?",
-                        (json.dumps(replace(manifest, needs_rebuild=True).to_dict()),),
-                    )
-                with self.assertLogs("nci_sip_mcp.transport", level="WARNING") as captured:
+                with (
+                    patch("nci_sip_mcp.index_adapter.RANKING", type(index.ranking)()),
+                    self.assertLogs("nci_sip_mcp.transport", level="WARNING") as captured,
+                ):
+                    self.context.index = LocalIndexAdapter(self.settings.data_dir)
                     blocked = await client.get("/ready")
                 return ready, blocked, captured.records
 
         ready, blocked, records = asyncio.run(scenario())
         self.assertEqual((ready.status_code, ready.json()), (200, {"status": "ready"}))
         self.assertEqual((blocked.status_code, blocked.json()), (503, {"status": "not_ready"}))
-        self.assertEqual(records[0].structured["errorType"], "PlatformError")
+        self.assertEqual(records[0].structured["errorType"], "IndexEvaluationError")
 
-    def test_required_readiness_refuses_a_mixed_build_but_health_stays_live(self):
-        invoke(self.context, "index_codes", ["C3262", "C4741"])
-        with self.local_index._connect() as conn:
-            conn.execute(
-                "UPDATE concepts SET payload=json_set(payload, '$.terminology', 'other') "
-                "WHERE code='C4741'"
-            )
+    def test_required_readiness_refuses_a_foreign_build_but_health_stays_live(self):
+        activate_sample(self.local_index, [concept("C1") | {"terminology": "other"}])
 
         async def scenario():
             settings = replace(self.settings, http_require_index=True)
@@ -413,27 +411,19 @@ class HTTPTest(ServerFixture):
                 return answers
 
         logging.disable(logging.NOTSET)
-        with self.assertLogs("nci_sip_mcp.index", level="INFO") as logs:
+        with self.assertLogs("nci_sip_mcp.transport", level="WARNING") as logs:
             answers = asyncio.run(scenario())
         self.assertEqual([a.status_code for a in answers], [200, 503, 503, 200])
         self.assertEqual(
-            [
-                (
-                    r.structured["event"],
-                    r.structured["stored_revision"],
-                    r.structured["runtime_revision"],
-                )
-                for r in logs.records
-                if r.structured["event"] == "index_model_revision_mismatch"
-            ],
-            [("index_model_revision_mismatch", "r1", "r2")],
+            {(r.structured["event"], r.structured["errorType"]) for r in logs.records},
+            {("http_not_ready", "IndexModelRevisionError")},
         )
 
     def test_optional_index_allows_live_tools_but_a_corrupt_database_is_not_ready(self):
         async def scenario():
             async with http_app(self.settings, self.context) as client:
                 ready = await client.get("/ready")
-                self.local_index.db_path.write_bytes(b"not SQLite" * 1000)
+                self.local_index.store.path.write_bytes(b"not SQLite" * 1000)
                 corrupt = await client.get("/ready")
                 return ready, corrupt
 
@@ -494,7 +484,7 @@ class HTTPTest(ServerFixture):
             [record["errorType"] for record in records],
             ["NoActiveIndexError", "IndexCompatibilityError"],
         )
-        self.assertNotIn(str(self.local_index.db_path), json.dumps(records))
+        self.assertNotIn(str(self.local_index.store.path), json.dumps(records))
 
     def test_host_and_origin_allow_lists_cover_health_and_mcp_even_on_wildcard_bind(self):
         settings = replace(self.settings, http_host="0.0.0.0")  # noqa: S104 - ASGI test, no socket

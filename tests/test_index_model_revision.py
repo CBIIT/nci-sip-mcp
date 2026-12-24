@@ -4,13 +4,12 @@ import io
 import json
 import logging
 import os
-import sqlite3
 import sys
 import tempfile
 import types
 import unittest
 from collections.abc import Iterable
-from contextlib import closing, redirect_stdout
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,8 +21,6 @@ from nci_sip_mcp.context import (
     IndexCompatibilityError,
     SentenceTransformersProvider,
 )
-from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
-from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.registry import invoke
 from test_server import ServerFixture
 
@@ -49,7 +46,7 @@ class ModelRevisionTest(ServerFixture):
 
     def revision_records(self, logs):
         """The revision events with their own fields (not timestamp, level or correlation)."""
-        own = {"build_id", "stored_revision", "runtime_revision"}
+        own = {"build_id", "runtime_revision"}
         return [
             (row.structured["event"], {k: v for k, v in row.structured.items() if k in own})
             for row in logs.records
@@ -59,81 +56,18 @@ class ModelRevisionTest(ServerFixture):
     def search(self):
         return invoke(self.context, "search", query="Neoplasm", mode="bm25")
 
-    def test_a_different_runtime_revision_refuses_search_and_names_both(self):
-        build = self.index_with("r1")
-        self.assertEqual(build.to_dict().get("embedding_revision", "absent"), "r1")
-        with captured(), self.assertLogs("nci_sip_mcp.index", level="INFO") as logs:
-            self.assertIn("hits", self.search())
-            self.context.embedding_provider = provider("r2")
-            first, second = self.search(), self.search()
-        for answer in (first, second):
-            self.assertEqual(answer["error"]["code"], "internal_error")
-            self.assertEqual(
-                answer["error"]["message"],
-                "Index model revision r1 does not match the serving model revision r2. "
-                + NEXT_STEP,
-            )
-        # Once per build in this process, however often it is asked.
-        self.assertEqual(
-            self.revision_records(logs),
-            [
-                (
-                    "index_model_revision_mismatch",
-                    {
-                        "build_id": build.build_id,
-                        "stored_revision": "r1",
-                        "runtime_revision": "r2",
-                    },
-                )
-            ],
-        )
-
-    def test_both_revision_records_are_warnings(self):
+    def test_another_runtime_revision_refuses_search_and_names_both(self):
         self.index_with("r1")
-        with closing(sqlite3.connect(self.local_index.db_path)) as conn, conn:
-            payload = json.loads(conn.execute("SELECT payload FROM manifests").fetchone()[0])
-            payload.pop("embedding_revision", None)
-            conn.execute("UPDATE manifests SET payload = ?", (json.dumps(payload),))
-        self.context.index = LocalIndexAdapter(
-            LocalIndex(self.settings.data_dir, on_event=index_event)
-        )
-        with captured(), self.assertLogs("nci_sip_mcp.index", level="INFO") as unknown:
-            self.search()
-        self.index_with("r1")  # a build that stores a revision
-        self.context.embedding_provider = provider("r2")
-        self.context.index = LocalIndexAdapter(
-            LocalIndex(self.settings.data_dir, on_event=index_event)
-        )
-        with captured(), self.assertLogs("nci_sip_mcp.index", level="INFO") as mismatch:
-            self.search()
-        levels = [(r.structured["event"], r.levelno) for r in unknown.records + mismatch.records]
-        self.assertEqual(
-            [pair for pair in levels if pair[0].startswith("index_model_revision_")],
-            [
-                ("index_model_revision_unknown", logging.WARNING),
-                ("index_model_revision_mismatch", logging.WARNING),
-            ],
-        )
-
-    def test_an_unknown_runtime_revision_cannot_be_compared_with_a_known_one(self):
-        build = self.index_with("r1")
-        self.context.embedding_provider = provider(None)
-        with captured(), self.assertLogs("nci_sip_mcp.index", level="INFO") as logs:
-            answer = self.search()
-        self.assertEqual(
-            answer["error"]["message"],
-            "Index model revision r1 cannot be compared: the serving model revision cannot be "
-            "determined. " + NEXT_STEP,
-        )
-        self.assertEqual(
-            self.revision_records(logs),
-            [
-                (
-                    "index_model_revision_mismatch",
-                    {"build_id": build.build_id, "stored_revision": "r1", "runtime_revision": None},
-                )
-            ],
-        )
+        self.assertIn("hits", self.search())
+        for runtime in ("r2", None):
+            with self.subTest(runtime=runtime):
+                self.context.embedding_provider = provider(runtime)
+                error = self.search()["error"]
+                self.assertEqual(error["code"], "internal_error")
+                self.assertIn("r1", error["message"])
+                self.assertIn(runtime or "does not know", error["message"])
+                self.assertTrue(error["message"].endswith(NEXT_STEP))
+                self.assertNotIn("details", error)
 
     def test_the_evaluate_command_refuses_a_build_under_another_model_revision(self):
         build = self.index_with("r1")
@@ -146,29 +80,15 @@ class ModelRevisionTest(ServerFixture):
             redirect_stdout(stdout),
         ):
             code = main()
-        error = json.loads(stdout.getvalue()).get("error", {})
-        self.assertEqual(
-            (code, error.get("code"), error.get("message")),
-            (
-                1,
-                "internal_error",
-                "Index model revision r1 does not match the serving model revision r2. "
-                + NEXT_STEP,
-            ),
-        )
+        error = json.loads(stdout.getvalue())["error"]
+        self.assertEqual((code, error["code"]), (1, "internal_error"))
+        self.assertTrue(error["message"].endswith(NEXT_STEP))
 
-    def test_a_legacy_build_without_a_revision_is_served_and_noted_once_never_backfilled(self):
-        build = self.index_with("r1")
-        with closing(sqlite3.connect(self.local_index.db_path)) as conn, conn:
-            payload = json.loads(conn.execute("SELECT payload FROM manifests").fetchone()[0])
-            payload.pop("embedding_revision", None)
-            conn.execute("UPDATE manifests SET payload = ?", (json.dumps(payload),))
-        for runtime, expected in (("r1", "r1"), (None, None)):
+    def test_a_build_without_a_revision_is_served_and_noted_once_never_backfilled(self):
+        build = self.index_with(None)
+        for runtime in ("r1", None):
             with self.subTest(runtime=runtime):
                 self.context.embedding_provider = provider(runtime)
-                # A new reader per case: the once-per-build memory belongs to one process.
-                reader = LocalIndex(self.settings.data_dir, on_event=index_event)
-                self.context.index = LocalIndexAdapter(reader)
                 with captured(), self.assertLogs("nci_sip_mcp.index", level="INFO") as logs:
                     self.assertIn("hits", self.search())
                     self.assertIn("hits", self.search())
@@ -177,13 +97,13 @@ class ModelRevisionTest(ServerFixture):
                     [
                         (
                             "index_model_revision_unknown",
-                            {"build_id": build.build_id, "runtime_revision": expected},
+                            {"build_id": build.build_id, "runtime_revision": runtime},
                         )
                     ],
                 )
-        with closing(sqlite3.connect(self.local_index.db_path)) as conn:
-            stored = json.loads(conn.execute("SELECT payload FROM manifests").fetchone()[0])
-        self.assertNotIn("embedding_revision", stored)
+                self.assertEqual([row.levelno for row in logs.records], [logging.WARNING])
+        (listed,) = invoke(self.context, "index_builds")["builds"]
+        self.assertIsNone(listed["embedding_revision"])
 
     def test_index_builds_lists_the_stored_revision(self):
         self.index_with("r1")

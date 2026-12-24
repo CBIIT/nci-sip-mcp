@@ -2,20 +2,25 @@
 
 import json
 import sys
+import unittest
 from functools import partial
 from json.scanner import py_make_scanner
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
+
+from index_cases import activate_sample, open_test_index
 
 from fakes import concept, release
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.context import EmbeddingProvider
+from nci_sip_mcp.context import EmbeddingProvider, HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.index_adapter import LocalIndexAdapter
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_http_client import BufferedPolicy, Reply, ServerTestCase
-from test_index import IndexTestCase
 
 NESTING_ERROR_MESSAGE = "The upstream error body exceeds JSON nesting limits. Retry later."
 
@@ -146,7 +151,12 @@ class TailProvider(EmbeddingProvider):
         return [[0.0, 1.0] if text.split()[-1] == "tail" else [1.0, 0.0] for text in texts]
 
 
-class QueryParsingTest(IndexTestCase):
+class QueryParsingTest(unittest.TestCase):
+    def build(self, rows, provider=None):
+        path = Path(self.enterContext(TemporaryDirectory()))
+        activate_sample(open_test_index(path, provider), rows)
+        return LocalIndexAdapter(path)
+
     def test_lexical_search_uses_exactly_the_first_64_tokens(self):
         # Given matches at positions 1, 64 and 65, only the first two are lexical hits.
         index = self.build(
@@ -161,7 +171,9 @@ class QueryParsingTest(IndexTestCase):
         )
         for tokens, expected in cases:
             with self.subTest(tokens=len(tokens), expected=expected):
-                hits = index.search(", ".join(tokens), self.provider, mode="bm25", limit=10)
+                hits, _, _ = index.search_page(
+                    ", ".join(tokens), HashingEmbeddingProvider(), mode="bm25"
+                )
                 self.assertEqual(sorted(hit.concept.code for hit in hits), expected)
 
     def test_vector_and_hybrid_embedding_receive_the_query_beyond_token_64(self):
@@ -171,7 +183,7 @@ class QueryParsingTest(IndexTestCase):
         for mode in ("vector", "hybrid"):
             for query, expected in (("head " * 64, "C1"), ("head " * 64 + "tail", "C2")):
                 with self.subTest(mode=mode, expected=expected):
-                    hits = index.search(query, provider, mode=mode)
+                    hits, _, _ = index.search_page(query, provider, mode=mode)
                     self.assertEqual(
                         {hit.concept.code: hit.score_components["vector"] for hit in hits},
                         {"C1": float(expected == "C1"), "C2": float(expected == "C2")},

@@ -16,7 +16,7 @@ Copy a completed index directory to **local writable storage** before starting t
 Preserve the whole SQLite database, including the active build and its retained predecessor;
 use a consistent backup, not a copy of a live database without its journal/WAL. Do not share
 the serving database over a network filesystem. SQLite opens transactions and may need
-journal/WAL files beside `nci_si.sqlite3`; UID/GID 65532 must be able to write this directory.
+journal/WAL files beside `terminology_index.sqlite3`; UID/GID 65532 must be able to write this directory.
 Serving never builds or activates an index.
 
 Supply the embedding model separately in a read-only Hugging Face cache mounted at
