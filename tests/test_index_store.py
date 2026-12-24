@@ -2,6 +2,7 @@
 
 import json
 import logging
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -9,10 +10,10 @@ import numpy as np
 from index_cases import activate_sample, inactive_build, judged, open_test_index, rewrite_payload
 
 from fakes import captured, concept, records
-from nci_sip_mcp.context import EmbeddingProvider
+from nci_sip_mcp.context import Context, EmbeddingProvider
 from nci_sip_mcp.errors import PlatformError
-from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
-from nci_sip_mcp.invocation import IndexCompatibilityError
+from nci_sip_mcp.index_adapter import STORE_NAME, LocalIndexAdapter, index_event
+from nci_sip_mcp.invocation import IndexCompatibilityError, IndexStorageError
 from nci_sip_mcp.registry import invoke
 from test_server import ServerFixture
 
@@ -105,6 +106,13 @@ class StoreBoundaryTest(ServerFixture):
         invoke(self.context, "index_codes", ["C3262"])
         self.assertEqual(self.context.index.get_active_manifest().concept_count, 1)
         self.assertEqual(old.read_bytes(), b"schema 6")
+
+    def test_a_store_that_cannot_be_used_stops_the_start_of_the_server(self):
+        damaged = self.settings.data_dir / STORE_NAME
+        damaged.write_bytes(b"not a database" * 100)
+        for data_dir in (damaged, self.settings.data_dir):
+            with self.subTest(data_dir=data_dir.name), self.assertRaises(IndexStorageError):
+                Context(replace(self.settings, data_dir=data_dir))
 
     def test_before_the_first_build_every_read_says_there_is_no_index(self):
         self.assertEqual(self.context.index.get_concept_snapshot("C3262"), (None, None))

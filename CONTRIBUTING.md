@@ -263,9 +263,14 @@ from nci_sip_mcp.traffic_identity import product_user_agent
 
 with SupervisedRun.create(authorization, owned_directory) as owner:
     client = HttpClient(
-        base_url, label="diagnostic", timeout_seconds=10, max_attempts=2,
-        retry_backoff_seconds=0.25, max_response_bytes=65536,
-        size_bound="diagnostic_response", request_policy=ControlledHttpPolicy(owner.run),
+        base_url,
+        label="diagnostic",
+        timeout_seconds=10,
+        max_attempts=2,
+        retry_backoff_seconds=0.25,
+        max_response_bytes=65536,
+        size_bound="diagnostic_response",
+        request_policy=ControlledHttpPolicy(owner.run),
         user_agent=product_user_agent(),
     )
     result = client.get_json(path)

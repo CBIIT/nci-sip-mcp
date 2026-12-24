@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from terminology_semantic_index.catalog import Manifest
@@ -192,6 +192,9 @@ class LocalIndexAdapter:
         self._data_dir = data_dir
         self._reader = open_semantic_index(data_dir)
         self._searcher: SemanticIndex | None = None
+        # A data directory or store that cannot be used stops the start, not the first search.
+        with suppress(NoActiveIndexError), missing_store_is_inactive():
+            _ = self._reader.get_active_manifest()
 
     def _index_for(self, provider: EmbeddingProvider) -> SemanticIndex:
         """One handle for each provider in use, so that a build's rows are counted only once."""
