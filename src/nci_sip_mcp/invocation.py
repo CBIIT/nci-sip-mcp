@@ -30,6 +30,7 @@ from .http_client import (
     UpstreamTimeoutError,
     UpstreamTooLargeError,
 )
+from .index_adapter import STORE_NAME
 from .index_errors import (
     IndexCapabilityError,
     IndexCompatibilityError,
@@ -138,7 +139,10 @@ def _public_text(exc: Exception) -> str:
 
 def _next_step(exc: Exception) -> tuple[ErrorCode, str]:
     if isinstance(exc, SemanticIndexError) and exc.code == "unsupported_format":
-        return "internal_error", "Build a new index with this version and activate it."
+        return "internal_error", (
+            f"Move `{STORE_NAME}` out of the data directory, or select another directory, then "
+            "build and activate a new index."
+        )
     return next(_ERROR_CODES[cls] for cls in type(exc).__mro__ if cls in _ERROR_CODES)
 
 

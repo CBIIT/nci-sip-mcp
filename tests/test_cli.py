@@ -2,11 +2,12 @@ import io
 import json
 import logging
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -458,6 +459,18 @@ class MainTest(unittest.TestCase):
                 self.assertNotIn(str(data_dir), result["error"]["message"])
                 self.assertIn(str(data_dir / STORE_NAME), diagnostics.getvalue())
                 self.assertNotIn("not a database", diagnostics.getvalue())
+
+    def test_a_store_of_another_format_names_the_file_to_move_at_startup(self, _):
+        index = open_test_index(self.path)
+        activate_sample(index, [NEOPLASM])
+        with closing(sqlite3.connect(index.store.path)) as conn:
+            conn.execute("PRAGMA user_version = 6")
+        code, result, _ = self.run_cli(
+            "index-builds", context="real", NCI_SIP_DATA_DIR=str(self.path)
+        )
+        self.assertEqual((code, result["error"]["code"]), (1, "internal_error"))
+        self.assertIn(f"Move `{STORE_NAME}` out", result["error"]["message"])
+        self.assertNotIn(str(self.path), result["error"]["message"])
 
     def test_value_error_at_startup_is_reported(self, _):
         with (

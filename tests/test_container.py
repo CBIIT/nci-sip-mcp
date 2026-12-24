@@ -16,7 +16,7 @@ from fakes import concept
 from nci_sip_mcp import container_entry
 from nci_sip_mcp.audit import JsonFormatter
 from nci_sip_mcp.context import SentenceTransformersProvider
-from nci_sip_mcp.invocation import IndexCompatibilityError, NoActiveIndexError
+from nci_sip_mcp.invocation import IndexCompatibilityError, IndexStorageError, NoActiveIndexError
 from test_server import ServerFixture
 
 
@@ -32,6 +32,12 @@ class ContainerTest(ServerFixture):
         with self.assertRaises(NoActiveIndexError):
             container_entry.prepared_index(self.settings)
         self.assertFalse(self.local_index.store.path.exists())
+
+    def test_an_unusable_store_is_named_as_the_cause_also_when_an_index_is_required(self):
+        self.local_index.store.path.mkdir()
+        settings = replace(self.settings, transport="streamable-http", http_require_index=True)
+        with self.assertRaises(IndexStorageError):
+            container_entry.prepared_index(settings)
 
     def test_an_index_without_an_active_build_is_rejected(self):
         inactive_build(self.local_index, [concept("C1")])

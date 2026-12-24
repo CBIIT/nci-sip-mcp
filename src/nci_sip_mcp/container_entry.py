@@ -9,7 +9,7 @@ from .audit import emit
 from .config import Settings, configure_logging, require_local_stdio_access
 from .context import Context, HashingEmbeddingProvider, create_embedding_provider
 from .errors import PlatformError
-from .index_adapter import STORE_NAME, LocalIndexAdapter
+from .index_adapter import LocalIndexAdapter
 from .index_errors import IndexCapabilityError, IndexCompatibilityError, NoActiveIndexError
 from .server import create_mcp
 from .traffic_identity import capture_identity, user_agent
@@ -42,13 +42,11 @@ def startup_failure(asset: str, error: Exception) -> None:
 
 
 def prepared_index(settings: Settings) -> LocalIndexAdapter:
-    if settings.http_require_index and not (settings.data_dir / STORE_NAME).is_file():
-        raise NoActiveIndexError("Supply the index in NCI_SIP_DATA_DIR")
     index = LocalIndexAdapter(settings.data_dir)
     manifest = index.get_active_manifest()
     if manifest is None:
         if settings.http_require_index:
-            raise NoActiveIndexError("Supply a completed active index")
+            raise NoActiveIndexError("Supply a completed active index in NCI_SIP_DATA_DIR")
         return index
     # Checked by name before the model loads: an image holds no cache for a wrong model, and
     # that failure would otherwise be reported as the model's rather than the index's.

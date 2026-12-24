@@ -21,9 +21,11 @@ What operators can notice:
 
 ## Upgrade
 
-Build a new index: the new version uses the file `terminology_index.sqlite3` and does not convert an existing `nci_si.sqlite3`. Run `index-build`, check its evaluation, then run `index-activate`; for a developer sample run `index-sample`. Allow disk space for both files. A container that requires an index does not start without the new file.
+The new version needs a new index. It uses the file `terminology_index.sqlite3` and neither reads nor changes an existing `nci_si.sqlite3`. You can build the new index with `index-build` and `index-activate` while the old server still runs, and then change the server, so that search by meaning is missing only during the restart. Without a new index, a container that requires one does not start.
 
-The old file stays unchanged, so the earlier server version can still serve it. Delete it only when you no longer need that way back.
+Check the release first: the shipped evaluation admits only NCIt 26.11e. If EVS serves another release, the new version cannot activate a full index until an evaluation set for it exists; stay on the old version until then.
+
+Allow disk space for both files. To go back, start the earlier server version on the same data directory. The [operator steps](https://github.com/CBIIT/nci-sip-mcp/blob/main/docs/ncit-semantic-index.md#move-from-an-earlier-version) have the order, disk space and times.
 
 ## Security
 

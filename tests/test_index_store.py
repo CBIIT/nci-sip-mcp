@@ -172,21 +172,25 @@ class StoreBoundaryTest(ServerFixture):
                 )
             self.assertEqual(caught.exception.code, code)
 
-    def test_evs_text_that_cannot_be_stored_is_an_upstream_error(self):
-        self.evs.concepts["C3262"] = concept(
-            "C3262", "Neoplasm", definitions=[{"definition": "nul\x00byte"}]
-        )
-        error = invoke(self.context, "index_codes", ["C3262"])["error"]
-        self.assertEqual(error["code"], "upstream_unavailable")
-        self.assertIn("C3262", error["message"])
-        self.assertIsNone(self.context.index.get_active_manifest())
+    def test_evs_values_that_cannot_be_indexed_are_an_upstream_error(self):
+        for field, value in (
+            ("definitions", [{"definition": "nul\x00byte"}]),
+            ("synonyms", [{"name": 7}]),
+            ("conceptStatus", "nul\x00byte"),
+            ("name", " "),
+        ):
+            with self.subTest(field=field):
+                self.evs.concepts["C3262"] = concept("C3262", "Neoplasm") | {field: value}
+                error = invoke(self.context, "index_codes", ["C3262"])["error"]
+                self.assertEqual(error["code"], "upstream_unavailable")
+                self.assertIsNone(self.context.index.get_active_manifest())
 
     def test_a_store_of_another_format_asks_for_a_new_index(self):
         invoke(self.context, "index_codes", ["C3262"])
         with closing(sqlite3.connect(self.local_index.store.path)) as conn:
             conn.execute("PRAGMA user_version = 6")
         message = invoke(self.context, "search", "tumor")["error"]["message"]
-        self.assertTrue(message.endswith("Build a new index with this version and activate it."))
+        self.assertIn(f"Move `{STORE_NAME}` out of the data directory", message)
         self.assertNotIn(str(self.settings.data_dir), message)
 
     def test_a_text_the_engine_cannot_search_is_an_invalid_query(self):

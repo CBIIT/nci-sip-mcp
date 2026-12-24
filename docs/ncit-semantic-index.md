@@ -238,15 +238,52 @@ the recorded SQLite page-layout experiment, see the
 
 ### Move from an earlier version
 
-Versions before this engine keep their index in `nci_si.sqlite3`. This version uses
-`terminology_index.sqlite3` in the same data directory and does not convert the old file, so
-indexed search has no index until you build one:
+Earlier versions keep their index in `nci_si.sqlite3`, this one in `terminology_index.sqlite3`. It does
+not convert the old file, and neither reads nor changes it. So both can lie in one data directory, and
+you can build the new index while the old server still answers.
 
-1. Leave `nci_si.sqlite3` where it is. The new version neither reads nor changes it.
-2. Run `index-build` with the serving model, check its evaluation, and run `index-activate`. For a
-   developer sample run `index-sample` instead. Allow disk space for both files.
-3. To go back, start the earlier server version on the same data directory. It serves the old file.
-4. Delete `nci_si.sqlite3` and its `-wal` and `-shm` files only when you no longer need that way back.
+**Before you start**
+
+- **Release:** `index-build` takes the release that EVS serves now, and the shipped evaluation admits only
+  NCIt 26.11e. Run `release-info`. If it names another release, stay on the old version until an evaluation
+  set for that release exists: the new version could build that index but not activate it.
+- **Model:** the SapBERT revision named [above](#model-rationale-and-reproducibility-limits). Another revision
+  is refused, but only after the build.
+- **Disk:** keep room for the old file and the new one. One full build took 4.2 GB in the old format; the
+  authors of the engine measured 3.4 GB in the new one. The new file grows to three builds during later
+  builds and does not shrink, so plan about 14 GB for it, besides the old file and temporary space.
+- **Time:** download and build took 34 minutes with the earlier version on an Apple M2 Pro, and the
+  evaluation 4 minutes. The new version has not been timed here.
+
+**Switch**
+
+1. Leave the old server running. Install the new version in an environment of its own.
+2. With the new version, the data directory and the model settings of the old server, run `index-build`.
+   It evaluates the build. For a developer sample run `index-sample`, which activates at once, and go to step 4.
+3. Check the report, then run `index-activate` with the new build id. The old server does not notice.
+4. Check with `index-builds` that the new build is active. Stop the old server and start the new one on the same
+   data directory. `/ready` must answer 200, and a semantic search must return results.
+
+Semantic and hybrid search are missing only while the server restarts. If you start the new server
+first, they answer `capability_unavailable` until a build is active, and everything else works. With
+`NCI_SIP_HTTP_REQUIRE_INDEX=1`, `/ready` answers 503 until then, and the container refuses to start.
+
+**Containers and replicas:** do steps 1 to 3 in an operator workspace. Then copy the store into a new, empty
+directory for each replica; this command also works while the store is in use:
+
+```bash
+pdm run python -m sqlite3 /build/terminology_index.sqlite3 "VACUUM INTO '/replica/terminology_index.sqlite3'"
+```
+
+**Go back:** stop the new server and start the old version on the same data directory. It serves the old
+file as before, and the new file does not disturb it. You can change forward again in the same way. Two
+limits apply: the old index still holds its old release, and cursors do not survive a change of version.
+
+**If a store cannot be used:** commands and server refuse to start with a damaged file or one of another
+format. Move `terminology_index.sqlite3` with its `-wal` and `-shm` files out of the data directory, or
+select another directory, and build again.
+
+**Clean up:** delete `nci_si.sqlite3` and its `-wal` and `-shm` files only when you no longer need the way back.
 
 Recalibrate after model/release/field-policy or judgment changes; retain full per-query reports,
 asset/software identities and approval evidence. Historical 26.09d results cannot certify a newer

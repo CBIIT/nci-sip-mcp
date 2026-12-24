@@ -89,6 +89,8 @@ def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
         raise IndexCompatibilityError("Concept payload release did not match the selected release")
     concept = normalize_concept(raw, release.date, "active_cache")
     status = raw.get("conceptStatus")
+    if isinstance(status, str) and not is_storable(status):
+        raise EVSResponseError(f"EVS concept {concept.code} has a status that cannot be indexed")
     return SourceRecord(
         concept.code,
         _concept_texts(concept),
@@ -103,7 +105,7 @@ def upsert_sample(
     """Add concepts to the active sample, or start one, and activate the result."""
     identity = source_release(release)
     return open_index(context).upsert_records(
-        [index_record(raw, identity) for raw in raw_concepts], [identity], PROFILE
+        [_source_record(raw, identity) for raw in raw_concepts], [identity], PROFILE
     )
 
 
@@ -271,9 +273,9 @@ def _ncit_key(raw: dict[str, object]) -> None:
     code = raw.get("code")
     name = raw.get("name")
     if not isinstance(code, str) or not NCIT_CODE_RE.fullmatch(code):
-        raise EVSResponseError("EVS index page contains a missing or invalid NCIt code")
+        raise EVSResponseError("EVS returned a missing or invalid NCIt code")
     if not isinstance(name, str) or not name.strip():
-        raise EVSResponseError("EVS index page contains a missing preferred name")
+        raise EVSResponseError("EVS returned a missing preferred name")
 
 
 def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
@@ -285,5 +287,5 @@ def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
             text = item.get(text_key)
             # EVS normalization drops falsy text values; the raw payload stays unchanged.
             if text and not isinstance(text, str):
-                raise EVSResponseError(f"EVS index page contains non-text {field}")
+                raise EVSResponseError(f"EVS returned non-text {field}")
     return index_record(raw, release)
