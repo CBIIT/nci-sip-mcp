@@ -5,10 +5,17 @@ import sqlite3
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.index_adapter import open_semantic_index
-from nci_sip_mcp.indexing import PROFILE, SourceRelease, evaluation_sets, index_record
+from nci_sip_mcp.indexing import (
+    PROFILE,
+    SemanticIndex,
+    SourceRelease,
+    evaluation_sets,
+    index_record,
+)
 
 
 def open_test_index(path, provider=None):
@@ -34,6 +41,16 @@ def inactive_build(index, rows, date=None, kind="sample"):
 
 def build_ids(index):
     return {build.manifest.build_id for build in index.list_builds() if build.state == "complete"}
+
+
+def no_hits():
+    """Let indexed searches run as usual and then find nothing."""
+    find_page = SemanticIndex.search_page
+
+    def empty(*args, **kwargs):
+        return replace(find_page(*args, **kwargs), hits=(), total=0)
+
+    return patch.object(SemanticIndex, "search_page", empty)
 
 
 def rewrite_payload(index, key, path, value):

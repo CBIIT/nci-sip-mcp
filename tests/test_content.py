@@ -1,7 +1,6 @@
-from dataclasses import replace
 from unittest.mock import patch
 
-from index_cases import activate_sample
+from index_cases import activate_sample, no_hits
 from jsonschema import Draft202012Validator
 
 from fakes import catalogue_rows, concept, release
@@ -9,7 +8,6 @@ from nci_sip_mcp import content
 from nci_sip_mcp.bounds import Budget, current_budget
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient
-from nci_sip_mcp.indexing import SemanticIndex
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
 from nci_sip_mcp.traversal import traverse_ncit
@@ -175,12 +173,7 @@ class ContentTest(ServerFixture):
 
     def test_empty_search_has_provenance_and_detects_a_replaced_index(self):
         self.index()
-        find_page = SemanticIndex.search_page
-
-        def no_hits(*args, **kwargs):
-            return replace(find_page(*args, **kwargs), hits=(), total=0)
-
-        with patch.object(SemanticIndex, "search_page", no_hits):
+        with no_hits():
             result = self.content("search_concepts", query="No match", mode="semantic")
             self.assertEqual(result["results"], [])
             self.assertEqual(result["provenance"]["release"]["identifier"], "26.06e")

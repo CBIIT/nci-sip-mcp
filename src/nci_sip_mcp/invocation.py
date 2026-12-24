@@ -121,9 +121,9 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
 _EXPECTED_ERRORS = (*_ERROR_CODES, PlatformError)
 
 
-def _public_details(exc: Exception) -> dict[str, Any]:
+def _public_details(exc: Exception) -> dict[str, object]:
     """The package's own details stay private, except the capability callers are told about."""
-    details: dict[str, Any] = getattr(exc, "details", {})
+    details: dict[str, object] = getattr(exc, "details", {})
     if isinstance(exc, SemanticIndexError):
         return {key: value for key, value in details.items() if key == "capability"}
     return details

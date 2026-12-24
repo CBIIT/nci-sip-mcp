@@ -4,8 +4,8 @@ from copy import deepcopy
 from dataclasses import replace
 from itertools import product
 from typing import get_args
-from unittest.mock import patch
 
+from index_cases import no_hits
 from jsonschema import Draft202012Validator
 
 from fakes import release
@@ -134,7 +134,7 @@ class SchemaTest(ServerFixture):
     def test_empty_search_and_concept_optional_fields_validate(self):
         invoke(self.context, "index_codes", ["C3262"])
         validators = self.validators()
-        with patch("terminology_semantic_index.index.rank_page", return_value=([], 0)):
+        with no_hits():
             empty = self.result("search_concepts", query="zzzzzz", mode="semantic")
         validators["search_concepts"].validate(empty)
         self.assertEqual(empty["results"], [])
