@@ -93,27 +93,18 @@ class AnalysisPolicyTest(unittest.TestCase):
                 "banned-module-level-imports": ["mcp", "numpy", "sentence_transformers"],
                 "banned-api": {
                     "terminology_semantic_index": {
-                        "msg": "The pinned index is confined to the inventoried cutover modules."
+                        "msg": "Import the pinned index only in its four boundary modules."
                     },
                 },
             },
         )
 
-    def test_pinned_index_imports_are_only_allowed_in_the_cutover_modules(self):
-        allowed = (
-            "cli",
-            "config",
-            "container_entry",
-            "content",
-            "context",
-            "handlers",
-            "index_adapter",
-            "indexing",
-            "invocation",
-            "transport",
-        )
+    def test_pinned_index_imports_are_only_allowed_in_the_boundary_modules(self):
+        allowed = ("context", "index_adapter", "index_errors", "indexing")
         paths = [(f"src/nci_sip_mcp/{name}.py", []) for name in allowed] + [
             ("src/nci_sip_mcp/new_reader.py", ["TID251"]),
+            ("src/nci_sip_mcp/handlers.py", ["TID251"]),
+            ("src/nci_sip_mcp/transport.py", ["TID251"]),
             ("src/nci_sip_mcp/evaluation.py", ["TID251"]),
             ("acceptance/src/nci_sip_acceptance/tools.py", ["TID251"]),
             ("tests/test_new_reader.py", ["TID251"]),

@@ -7,18 +7,17 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.request import parse_http_list
 
-from terminology_semantic_index.errors import (
-    IndexCapabilityError,
-    IndexCompatibilityError,
-    IndexStorageError,
-    NoActiveIndexError,
-)
-
 from .audit import emit
 from .config import Settings
 from .context import Context
 from .errors import PlatformError
 from .http_listener import inherited_listener
+from .index_errors import (
+    IndexCapabilityError,
+    IndexCompatibilityError,
+    IndexStorageError,
+    NoActiveIndexError,
+)
 from .permissions import AuthorityResolver
 from .server import create_mcp
 

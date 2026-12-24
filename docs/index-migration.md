@@ -37,7 +37,7 @@ Today, CLI operators open the package directly through the small factory in `ind
 NCIt rebuild, activation and evaluation pass the expected source to the package. The package checks
 the selected build, not just the active build, before those operations. `index-builds` still lists
 completed builds from any source for diagnosis.
-The MCP CLI's `evaluate` handler in `handlers.py` calls the installed
+The MCP CLI's `evaluate` handler delegates to `indexing.py`, which calls the installed
 `terminology_semantic_index.evaluation` evaluator through the operator API, not the read port.
 Context has no operator accessor. Future EVS operators own ingestion, sample/upsert,
 rebuild, activation/rollback, build listing, candidate search and evaluation records; these are

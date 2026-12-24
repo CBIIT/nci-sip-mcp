@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LIMITS = {
-    "src/nci_sip_mcp": (420, 11, 1, 0),
+    "src/nci_sip_mcp": (419, 11, 1, 0),
     "scripts": (188, 9, 0, 0),
     "acceptance/src": (161, 0, 0, 0),
 }

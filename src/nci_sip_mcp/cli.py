@@ -13,13 +13,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, TextIO
 
-from terminology_semantic_index.errors import IndexStorageError
-
 from .audit import audited, emit, secrets
 from .config import Settings, configure_logging, require_local_stdio_access
 from .config_snapshot import serving_snapshot
 from .context import Context
 from .errors import PlatformError, correlated, is_error_record, serialise, with_next_step
+from .index_errors import IndexStorageError
 from .invocation import platform_error
 from .registry import OPERATIONS, SPECS, cli_arguments, invoke
 from .server import create_mcp

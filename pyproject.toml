@@ -236,8 +236,8 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Optional packages may be imported on demand in src; SDK adapters exempt individual lines.
 "!src/**" = ["TID253"]
-# The engine dependency is confined to the approved cutover boundary.
-"src/nci_sip_mcp/{cli,config,container_entry,content,context,handlers,index_adapter,indexing,invocation,transport}.py" = ["TID251"]
+# The engine dependency is confined to the index boundary.
+"src/nci_sip_mcp/{context,index_adapter,index_errors,indexing}.py" = ["TID251"]
 # These public parameter spellings are mandated by spec/tools.yaml.
 "src/nci_sip_mcp/seam.py" = ["N803"]
 "src/nci_sip_mcp/content.py" = ["N803"]
@@ -256,7 +256,7 @@ ignore = [
 banned-module-level-imports = ["mcp", "numpy", "sentence_transformers"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"terminology_semantic_index" = { msg = "The pinned index is confined to the inventoried cutover modules." }
+"terminology_semantic_index" = { msg = "Import the pinned index only in its four boundary modules." }
 
 # Dead code. The names listed are used in ways vulture cannot see: the MCP SDK
 # calls the decorated tools and resources, pytest its fixtures and hooks, http.server

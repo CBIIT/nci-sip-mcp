@@ -2,16 +2,17 @@
 
 import logging
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from terminology_semantic_index.embeddings import EmbeddingProvider
-from terminology_semantic_index.errors import IndexIdentityError, IndexReleaseError
 from terminology_semantic_index.index import LocalIndex, PageQuery, SearchPin
 from terminology_semantic_index.records import Concept as StoredConcept
 from terminology_semantic_index.records import IndexManifest as StoredManifest
 
 from .audit import emit
 from .errors import PlatformError
+from .index_errors import IndexIdentityError, IndexReleaseError
 from .models import IndexManifest, NcitConcept, SearchHit, Truncation
 from .validation import MAX_INDEX_SEARCH_LIMIT, release_value, validate_search
 
@@ -178,3 +179,8 @@ class LocalIndexAdapter:
             total,
             selected,
         )
+
+
+def open_read_index(data_dir: Path) -> LocalIndexAdapter:
+    """Open the local index for serving; operators open theirs with `indexing.open_index`."""
+    return LocalIndexAdapter(LocalIndex(data_dir, on_event=index_event))

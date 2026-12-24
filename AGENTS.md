@@ -66,7 +66,7 @@ changing these paths. Keep these boundaries intact:
 
 - The core's only base dependency is `terminology-semantic-index`, pinned by full commit from
   `https://github.com/hniedner/terminology-semantic-index` in the packaged `terminology-index.toml`.
-  Its wheel must have no base requirements. Only the ten inventoried cutover modules may
+  Its wheel must have no base requirements. Only `context`, `index_adapter`, `index_errors` and `indexing` may
   import it; Ruff bans all other imports. MCP, NumPy and sentence-transformers stay lazy.
   `server.py` cannot import MCP at module scope because the CLI imports it. Check migration notes and
   private SDK accessors before lifting the MCP bound; keep startup failures and real-SDK guards.

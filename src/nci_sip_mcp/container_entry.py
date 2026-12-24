@@ -5,19 +5,12 @@ from __future__ import annotations
 import logging
 import re
 
-from terminology_semantic_index.embeddings import HashingEmbeddingProvider
-from terminology_semantic_index.errors import (
-    IndexCapabilityError,
-    IndexCompatibilityError,
-    NoActiveIndexError,
-)
-from terminology_semantic_index.index import LocalIndex
-
 from .audit import emit
 from .config import Settings, configure_logging, require_local_stdio_access
-from .context import Context, create_embedding_provider
+from .context import Context, HashingEmbeddingProvider, create_embedding_provider
 from .errors import PlatformError
-from .index_adapter import LocalIndexAdapter, index_event
+from .index_adapter import LocalIndexAdapter, open_read_index
+from .index_errors import IndexCapabilityError, IndexCompatibilityError, NoActiveIndexError
 from .server import create_mcp
 from .traffic_identity import capture_identity, user_agent
 from .transport import run_http
@@ -51,7 +44,7 @@ def startup_failure(asset: str, error: Exception) -> None:
 def prepared_index(settings: Settings) -> LocalIndexAdapter:
     if settings.http_require_index and not (settings.data_dir / "nci_si.sqlite3").is_file():
         raise NoActiveIndexError("Supply the index in NCI_SIP_DATA_DIR")
-    index = LocalIndexAdapter(LocalIndex(settings.data_dir, on_event=index_event))
+    index = open_read_index(settings.data_dir)
     manifest = index.get_active_manifest()
     if manifest is None:
         if settings.http_require_index:

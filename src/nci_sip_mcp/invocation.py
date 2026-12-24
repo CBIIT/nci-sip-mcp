@@ -6,18 +6,6 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from terminology_semantic_index.errors import (
-    IndexCapabilityError,
-    IndexCompatibilityError,
-    IndexCursorError,
-    IndexEvaluationError,
-    IndexIdentityError,
-    IndexModelRevisionError,
-    IndexStateError,
-    IndexStorageError,
-    NoActiveIndexError,
-)
-
 from .audit import emit
 from .bounds import (
     RequestBudgetError,
@@ -41,6 +29,17 @@ from .http_client import (
     UpstreamRejectedError,
     UpstreamTimeoutError,
     UpstreamTooLargeError,
+)
+from .index_errors import (
+    IndexCapabilityError,
+    IndexCompatibilityError,
+    IndexCursorError,
+    IndexEvaluationError,
+    IndexIdentityError,
+    IndexModelRevisionError,
+    IndexStateError,
+    IndexStorageError,
+    NoActiveIndexError,
 )
 from .release import RegistryMetadataError
 
