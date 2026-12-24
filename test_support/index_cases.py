@@ -1,66 +1,106 @@
-"""Shared package-owned index fixtures, independent of the MCP test modules."""
+"""Index builds for tests, written through the server's own records and the package's index."""
 
-import unittest
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from nci_sip_mcp.context import HashingEmbeddingProvider
-from nci_sip_mcp.indexing import Concept, LocalIndex
-
-RAW_CONCEPTS = [
-    {
-        "code": "C40704",
-        "name": "Receptor Tyrosine Kinase Inhibition",
-        "terminology": "ncit",
-        "version": "26.06e",
-        "definitions": [{"definition": "Inhibition of receptor tyrosine kinase activity."}],
-        "synonyms": [{"name": "RTK Inhibition", "source": "NCI"}],
-        "properties": [{"type": "Semantic_Type", "value": "Molecular Function"}],
-    },
-    {
-        "code": "C3262",
-        "name": "Neoplasm",
-        "terminology": "ncit",
-        "version": "26.06e",
-        "definitions": [{"definition": "A benign or malignant tissue growth."}],
-        "synonyms": [{"name": "Tumor", "source": "NCI"}],
-        "properties": [{"type": "Semantic_Type", "value": "Neoplastic Process"}],
-    },
-]
+from nci_sip_mcp.index_adapter import open_semantic_index
+from nci_sip_mcp.indexing import PROFILE, SourceRelease, evaluation_sets, index_record
 
 
-def index_payload(code, name=None, version="26.06e", **fields):
-    return {
-        "code": code,
-        "name": name or f"Concept {code}",
-        "terminology": "ncit",
-        "version": version,
-    } | fields
+def open_test_index(path, provider=None):
+    return open_semantic_index(path, provider or HashingEmbeddingProvider())
 
 
-def stored_rows(rows, date=None):
-    """Direct stored input. EVS shape and derivation are a separate MCP contract."""
-    for raw in rows:
-        yield Concept(
-            raw["code"],
-            raw["name"],
-            "NCI Thesaurus",
-            raw["terminology"],
-            raw["version"],
-            date,
-            "2026-06-29T00:00:00Z",
-            "active_cache",
-            {name: raw[name] for name in ("definitions", "synonyms") if name in raw},
-            raw,
+def _inputs(rows, date):
+    rows = list(rows)
+    release = SourceRelease(rows[0]["terminology"], rows[0]["version"], date)
+    policies = {release.source: PROFILE.policies["ncit"]}
+    records = [index_record(raw, release) for raw in rows]
+    return records, [release], replace(PROFILE, policies=policies)
+
+
+def activate_sample(index, rows, date=None):
+    """Add the concepts to the active sample, or start one, as `index-sample` does."""
+    return index.upsert_records(*_inputs(rows, date))
+
+
+def inactive_build(index, rows, date=None, kind="sample"):
+    return index.build(*_inputs(rows, date), kind=kind)
+
+
+def build_ids(index):
+    return {build.manifest.build_id for build in index.list_builds() if build.state == "complete"}
+
+
+def rewrite_payload(index, key, path, value):
+    """Change a stored payload behind the engine, as only damage or a foreign writer could."""
+    with closing(sqlite3.connect(index.store.path)) as conn, conn:
+        changed = conn.execute(
+            "UPDATE records SET payload = json_set(payload, ?, ?) WHERE key = ?", (path, value, key)
         )
+        if changed.rowcount < 1:
+            raise AssertionError(f"No stored record {key}")
 
 
-class PackageIndexCase(unittest.TestCase):
-    def setUp(self):
-        self.path = Path(self.enterContext(TemporaryDirectory()))
-        self.provider = HashingEmbeddingProvider()
+def judged(code, name, release="26.06e", *, test_only=False, **parts):
+    """An evaluation set for the hashing model: one question, with floors only a first hit passes.
 
-    def build(self, concepts=RAW_CONCEPTS, date="2026-06-29", provider=None):
-        index = LocalIndex(self.path)
-        index.upsert_concepts(stored_rows(concepts, date), date, provider or self.provider)
-        return index
+    `code` may be a list. Not `test_only`, so a production build can be admitted with it.
+    """
+    floor = {"hit_at_5": 1.0, "mrr_at_10": 0.95}
+    index = open_test_index(Path())
+    document = {
+        "format": 1,
+        "version": "test-v1",
+        "test_only": test_only,
+        "releases": {"ncit": [release]},
+        "model": {
+            "provider": "hashing",
+            "model": "hashing-128",
+            "revision": "hashing-v1",
+            "dimensions": 128,
+            "similarity": "cosine",
+        },
+        "profile": PROFILE.digest,
+        "ranking": json.loads(index.ranking.identity(index.store.ranking)),
+        "floors": {"vector": floor, "hybrid": floor},
+        "queries": [
+            {
+                "query": name,
+                "category": "name",
+                "expected": [code] if isinstance(code, str) else code,
+            }
+        ],
+    }
+    return evaluation_sets.read_set(json.dumps(document | parts).encode())
+
+
+_WORDS = (
+    "alpha",
+    "bravo",
+    "carbon",
+    "delta",
+    "ember",
+    "fjord",
+    "garnet",
+    "harbor",
+    "indigo",
+    "jasper",
+)
+
+
+def synthetic_concepts(count):
+    """Concepts whose names are distinct three-word combinations."""
+    return [
+        {
+            "code": f"C{number}",
+            "name": " ".join(_WORDS[number // step % 10] + str(step) for step in (1, 10, 100)),
+            "terminology": "ncit",
+            "version": "26.06e",
+        }
+        for number in range(count)
+    ]

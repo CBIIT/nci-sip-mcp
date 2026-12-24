@@ -27,7 +27,6 @@ from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import HttpClient
 from nci_sip_mcp.index_adapter import LocalIndexAdapter
-from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.ssis import SSISClient
 
 INSTALLATION = "0123456789abcdef0123456789abcdef"
@@ -342,7 +341,7 @@ class ContainerEntryTest(ReceiverCase):
     def test_a_malformed_id_stops_startup_naming_only_the_setting(self):
         logging.disable(logging.NOTSET)
         settings = Settings(data_dir=self.path, transport="streamable-http")
-        index = LocalIndexAdapter(LocalIndex(self.path))
+        index = LocalIndexAdapter(self.path)
         with (
             patch.dict(os.environ, {"NCI_SIP_INSTALLATION_ID": "not-an-id-secret"}),
             patch.object(container_entry.Settings, "from_env", return_value=settings),
@@ -373,7 +372,7 @@ class ContainerEntryTest(ReceiverCase):
     def test_an_unsafe_installed_version_stops_startup_naming_the_version(self):
         logging.disable(logging.NOTSET)
         settings = Settings(data_dir=self.path, transport="streamable-http")
-        index = LocalIndexAdapter(LocalIndex(self.path))
+        index = LocalIndexAdapter(self.path)
         with (
             patch.object(container_entry.Settings, "from_env", return_value=settings),
             patch.object(container_entry, "configure_logging"),

@@ -12,6 +12,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import yaml
+from index_cases import activate_sample, open_test_index, synthetic_concepts
 from pydantic import TypeAdapter
 
 from fakes import FakeEVS, concept, release
@@ -21,10 +22,8 @@ from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import call_correlation_id, correlated
 from nci_sip_mcp.http_client import UpstreamTooLargeError, UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter, results_truncation
-from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.models import NcitConcept
 from nci_sip_mcp.registry import invoke
-from test_index import normalized, synthetic_concepts
 from test_traversal import complete_graph
 
 RECORDS = yaml.safe_load((Path(__file__).parent.parent / "spec/records.yaml").read_text())
@@ -77,7 +76,6 @@ class ProvenanceTestCase(unittest.TestCase):
         self.context = Context(
             Settings(data_dir=self.path),
             evs=self.evs,
-            index=LocalIndexAdapter(LocalIndex(self.path)),
             embedding_provider=HashingEmbeddingProvider(),
         )
 
@@ -814,18 +812,14 @@ class EdgeTypeProvenanceTest(ProvenanceTestCase):
 
 class ExactnessBoundaryTest(ProvenanceTestCase):
     def search(self, index, limit, mode):
-        _, total, _ = LocalIndexAdapter(index).search_page(
+        _, total, _ = LocalIndexAdapter(index.store.path.parent).search_page(
             "alpha1", HashingEmbeddingProvider(), limit, mode
         )
         return results_truncation(total, limit)
 
     def build(self, count):
-        index = LocalIndex(self.path)
-        index.upsert_concepts(
-            normalized(synthetic_concepts(count), "2026-06-29"),
-            "2026-06-29",
-            HashingEmbeddingProvider(),
-        )
+        index = open_test_index(self.path)
+        activate_sample(index, synthetic_concepts(count), "2026-06-29")
         return index
 
     def test_vector_truncation_counts_every_indexed_concept(self):

@@ -1,16 +1,17 @@
 """CI exercises real ranking and reporting, without claiming semantic quality from hashing."""
 
 import json
-import tempfile
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from index_cases import activate_sample, inactive_build, judged, open_test_index
 
 from fakes import concept
-from nci_sip_mcp.context import HashingEmbeddingProvider
-from nci_sip_mcp.indexing import LocalIndex, evaluation, evaluation_sets
+from nci_sip_mcp.index_adapter import RANKING
+from nci_sip_mcp.indexing import PROFILE, production_set
 from nci_sip_mcp.invocation import IndexEvaluationError
 from nci_sip_mcp.registry import invoke
-from test_index import normalized
 from test_server import ServerFixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,62 +29,85 @@ def recorded_sample():
     ]
 
 
-class RecordedEvaluationTests(unittest.TestCase):
-    def test_recorded_sample_runs_through_the_gate_with_explicit_test_only_calibration(self):
-        dataset = evaluation_sets.load_set(FIXTURES / "test-only-v1.json")
-        self.assertTrue(dataset.test_only)
-        self.assertEqual(dataset.embedding_provider, "hashing")
-        with tempfile.TemporaryDirectory() as directory:
-            index = LocalIndex(directory)
-            provider = HashingEmbeddingProvider()
-            candidate = index.build(
-                normalized(recorded_sample()), None, provider, build_kind="production"
-            )
-            with self.assertRaises(IndexEvaluationError):
-                index.activate(candidate.build_id)
-            evaluated = evaluation.evaluate_build(index, provider, dataset, candidate.build_id)
-            report = json.loads(json.dumps(evaluated.evaluation_report))
-            self.assertTrue(report["passed"])
-            self.assertEqual(report["gold_codes_not_indexed"], [])
-            # Includes 19 cohort descendants and two source-specific status/history concepts.
-            self.assertEqual(report["concept_count"], 167)
-            self.assertEqual(report["evaluation_version"], "test-only-ncit-v1")
-            self.assertEqual(report["release"], "26.09d")
-            self.assertEqual(report["embedding_dimensions"], 128)
-            self.assertIsNone(index.get_active_manifest())
-            self.assertTrue(index.activate(candidate.build_id).active)
-        bm25 = report["results"][0]
-        self.assertEqual(bm25["mode"], "bm25")
-        self.assertEqual(bm25["hit_at_1"], 11 / 12)
-        self.assertEqual(bm25["hit_at_5"], 11 / 12)
-        self.assertEqual(bm25["mean_reciprocal_rank"], 11 / 12)
-        self.assert_exact_names(report)
-
-    def assert_exact_names(self, report):
-        for mode in report["results"]:
-            for query in mode["per_query"]:
-                if query["category"] == "preferred-name":
-                    with self.subTest(mode=mode["mode"], query=query["query"]):
-                        self.assertEqual(query["first_expected_rank"], 1)
-                        self.assertIn(query["ranked_codes"][0], query["expected_codes"])
-
-
-class LegacyEvaluationTest(ServerFixture):
-    def candidate(self):
-        return self.local_index.build(
-            normalized([concept("C1", "One", active=True)]), None, self.context.embedding_provider
+class ShippedEvaluationSetTest(unittest.TestCase):
+    def test_shipped_floors_use_the_full_corpus_measurement_and_agreed_margins(self):
+        shipped = production_set()
+        evidence = json.loads((ROOT / "docs/evaluation/ncit-26.11e-sapbert-v1.json").read_text())
+        measured = {row["mode"]: row["mean_reciprocal_rank"] for row in evidence["results"]}
+        self.assertEqual(
+            (shipped.releases, shipped.test_only, len(shipped.judgments)),
+            ({"ncit": ("26.11e",)}, False, 12),
+        )
+        self.assertEqual(
+            [
+                (judgment.query, [record.key for record in judgment.expected])
+                for judgment in shipped.judgments
+            ],
+            [
+                (query["query"], query["expected_codes"])
+                for query in evidence["results"][0]["per_query"]
+            ],
+        )
+        self.assertEqual(
+            (shipped.vector.hit_at_5, shipped.vector.mrr_at_10),
+            (10 / 12, measured["vector"] - 0.05),
+        )
+        self.assertEqual(
+            (shipped.hybrid.hit_at_5, shipped.hybrid.mrr_at_10),
+            (11 / 12, measured["hybrid"] - 0.05),
         )
 
-    def test_legacy_build_is_scored_without_the_gate(self):
-        # A snapshot written before builds were classified has no build_kind in its manifest.
-        candidate = self.candidate()
-        payload = candidate.to_dict()
-        del payload["build_kind"]
-        with self.local_index._connect() as conn:
-            conn.execute("UPDATE manifests SET payload = ?", (json.dumps(payload),))
-        result = invoke(self.context, "evaluate", candidate.build_id)
-        self.assertEqual(result["build_id"], candidate.build_id)
-        self.assertEqual(result["evaluation_version"], evaluation_sets.production_set().version)
+    def test_shipped_set_is_bound_to_the_texts_and_weights_this_server_uses(self):
+        shipped = production_set()
+        store = open_test_index(ROOT / "absent").store
+        self.assertEqual(shipped.profile, PROFILE.digest)
+        self.assertEqual(shipped.ranking, RANKING.identity(store.ranking))
+
+
+class RecordedEvaluationTest(unittest.TestCase):
+    def test_recorded_sample_passes_the_gate_and_only_then_activates(self):
+        questions = json.loads((FIXTURES / "test-only-v1.json").read_text())
+        index = open_test_index(Path(self.enterContext(TemporaryDirectory())))
+        candidate = inactive_build(index, recorded_sample(), kind="production")
+        # Includes 19 cohort descendants and two source-specific status/history concepts.
+        self.assertEqual(candidate.counts.records, 167)
+        with self.assertRaises(IndexEvaluationError):
+            index.activate(candidate.build_id)
+
+        # A test-only set measures a production build and never admits it.
+        measured = index.evaluate(
+            candidate.build_id, judged("", "", "26.09d", test_only=True, **questions)
+        )
+        self.assertFalse(measured["passed"])
+        with self.assertRaises(IndexEvaluationError):
+            index.activate(candidate.build_id)
+
+        report = index.evaluate(candidate.build_id, judged("", "", "26.09d", **questions))
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["missing"], {"count": 0, "records": []})
+        self.assertIsNone(index.get_active_manifest())
+        self.assertEqual(index.activate(candidate.build_id).manifest.build_id, candidate.build_id)
+        words = report["results"]["lexical"]
+        self.assertEqual(
+            (words["hit_at_1"], words["hit_at_5"], words["mrr_at_10"]), (11 / 12, 11 / 12, 11 / 12)
+        )
+        for mode, result in report["results"].items():
+            for query in result["queries"]:
+                if query["category"] == "preferred-name":
+                    with self.subTest(mode=mode, query=query["query"]):
+                        self.assertEqual(query["first_expected_rank"], 1)
+
+
+class SampleMeasurementTest(ServerFixture):
+    def test_a_sample_is_measured_with_the_shipped_questions_without_the_gate(self):
+        sample = activate_sample(self.local_index, [concept("C3262", "Neoplasm")])
+        result = invoke(self.context, "evaluate")
+        self.assertEqual(result["build_id"], sample.build_id)
+        self.assertEqual(result["set"]["version"], production_set().version)
         self.assertFalse(result["gate_applies"])
-        self.assertEqual([item["mode"] for item in result["results"]], ["bm25", "vector", "hybrid"])
-        self.assertIsNone(self.local_index.list_builds()[0].evaluation_report)
+        self.assertTrue({"passed", "floors", "score"}.isdisjoint(result))
+        self.assertEqual(set(result["results"]), {"lexical", "vector", "hybrid"})
+        self.assertNotIn({"source": "ncit", "key": "C3262"}, result["missing"]["records"])
+        self.assertIn({"source": "ncit", "key": "C4817"}, result["missing"]["records"])
+        (listed,) = invoke(self.context, "index_builds")["builds"]
+        self.assertIsNone(listed["evaluation_report"])

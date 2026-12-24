@@ -4,11 +4,11 @@ import json
 from dataclasses import replace
 from unittest.mock import patch
 
+from index_cases import inactive_build
 from mcp.shared.exceptions import MCPError
 
 from fakes import concept, terminology_row
 from nci_sip_mcp.registry import invoke
-from test_index import normalized
 from test_server import ServerFixture
 
 
@@ -136,11 +136,7 @@ class ResourceTest(ServerFixture):
         self.assertEqual(absent["details"], {"capability": "NCIt index"})
         self.assertIn("index-build", absent["message"])
         invoke(self.context, "index_codes", ["C3262"])
-        candidate = self.local_index.build(
-            normalized([concept("C3262", version="25.12e")]),
-            None,
-            self.context.embedding_provider,
-        )
+        candidate = inactive_build(self.local_index, [concept("C3262", version="25.12e")])
         mismatch = self.error("ncit://index/manifest/25.12e")
         self.assertEqual(mismatch["code"], "release_mismatch")
         self.assertEqual(

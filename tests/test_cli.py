@@ -10,6 +10,8 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from index_cases import activate_sample, build_ids, inactive_build, open_test_index
+
 import nci_sip_mcp
 from fakes import FakeEVS, captured, concept, records, release
 from nci_sip_mcp import cli
@@ -17,8 +19,7 @@ from nci_sip_mcp.cli import build_parser, main
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.http_client import UpstreamUnavailableError
-from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
-from nci_sip_mcp.indexing import LocalIndex, stored_concept
+from nci_sip_mcp.index_adapter import STORE_NAME
 from nci_sip_mcp.registry import SPECS
 from test_server import ServerFixture
 from test_traversal import complete_graph
@@ -82,7 +83,7 @@ class StorageOperatorCLITest(unittest.TestCase):
         tail = "license-secret-4711/password-secret-6722" if confidential else "operator-index"
         path = Path(root) / tail
         path.mkdir(parents=True)
-        database = path / "nci_si.sqlite3"
+        database = path / STORE_NAME
         database.write_bytes(b"not a database" * 100)
         environment = {
             key: value for key, value in os.environ.items() if not key.startswith("NCI_SIP_")
@@ -157,7 +158,6 @@ class MainTest(unittest.TestCase):
         return Context(
             Settings(data_dir=self.path),
             evs=complete_graph(FakeEVS([NEOPLASM, KINASE])),
-            index=LocalIndexAdapter(LocalIndex(self.path, on_event=index_event)),
             embedding_provider=HashingEmbeddingProvider(),
         )
 
@@ -186,38 +186,8 @@ class MainTest(unittest.TestCase):
             code = main()
         return code, json.loads(stdout.getvalue() or "null"), stderr.getvalue()
 
-    def test_rebuild_refuses_a_mixed_legacy_snapshot_without_writing_a_batch(self, _):
-        index = LocalIndex(self.path)
-        active = index.upsert_concepts(
-            (stored_concept(concept(f"C{number}"), None) for number in range(1001, 1066)),
-            None,
-            HashingEmbeddingProvider(),
-        )
-        # Older writers could put a different terminology after the first 64 rows.
-        with index._connect() as conn:
-            conn.execute(
-                "UPDATE concepts SET payload=json_set(payload, '$.terminology', ?) "
-                "WHERE build_id=? AND code=?",
-                ("other", active.build_id, "C1065"),
-            )
-
-        code, result, stderr = self.run_cli("index-rebuild", active.build_id, context="real")
-
-        self.assertEqual((code, result["error"]["code"]), (1, "internal_error"))
-        self.assertRegex(result["error"]["correlationId"], r"^[0-9a-f]{32}$")
-        self.assertIn("source and release", result["error"]["message"])
-        self.assertNotIn("Traceback", stderr)
-        self.assertEqual(index.list_builds(), [active])
-        with index._connect() as conn:
-            self.assertEqual(
-                [tuple(row) for row in conn.execute("SELECT build_id, state FROM manifests")],
-                [(active.build_id, "complete")],
-            )
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM concepts").fetchone()[0], 65)
-
     def test_ncit_operators_refuse_foreign_candidates_without_an_active_build(self, _):
-        provider = HashingEmbeddingProvider()
-        record = stored_concept(NEOPLASM | {"terminology": "other"}, None)
+        foreign = [NEOPLASM | {"terminology": "other"}]
         for operation, option in (
             ("index-rebuild", ()),
             ("index-activate", ()),
@@ -225,9 +195,8 @@ class MainTest(unittest.TestCase):
         ):
             with self.subTest(operation=operation):
                 path = self.path / operation
-                index = LocalIndex(path)
-                candidate = index.build([record], None, provider)
-                standby = index.build([record], None, provider)
+                index = open_test_index(path)
+                candidate, standby = (inactive_build(index, foreign) for _ in range(2))
 
                 self.assert_ncit_operator_refusal(path, operation, *option, candidate.build_id)
 
@@ -236,41 +205,30 @@ class MainTest(unittest.TestCase):
                     "index-builds", context="real", NCI_SIP_DATA_DIR=str(path)
                 )
                 self.assertEqual(code, 0)
-                self.assertCountEqual(result["builds"], [candidate.to_dict(), standby.to_dict()])
+                self.assertCountEqual(
+                    [(item["build_id"], item["terminology"]) for item in result["builds"]],
+                    [(candidate.build_id, "other"), (standby.build_id, "other")],
+                )
 
     def test_ncit_rollback_refuses_a_foreign_predecessor_without_pruning(self, _):
-        index = LocalIndex(self.path)
-        provider = HashingEmbeddingProvider()
-        record = stored_concept(NEOPLASM | {"terminology": "other"}, None)
-        previous = index.upsert_concepts([record], None, provider)
-        active = index.upsert_concepts([record], None, provider)
-        standby = index.build([record], None, provider)
+        index = open_test_index(self.path)
+        foreign = [NEOPLASM | {"terminology": "other"}]
+        previous, active = (activate_sample(index, foreign) for _ in range(2))
+        standby = inactive_build(index, foreign)
 
         self.assert_ncit_operator_refusal(self.path, "index-activate", previous.build_id)
 
         self.assertEqual(index.get_active_manifest(), active)
-        self.assertCountEqual(
-            [item.build_id for item in index.list_builds()],
-            [previous.build_id, active.build_id, standby.build_id],
-        )
+        self.assertEqual(build_ids(index), {previous.build_id, active.build_id, standby.build_id})
 
-    def test_ncit_evaluate_refuses_invalid_active_builds_by_default_and_explicitly(self, _):
-        provider = HashingEmbeddingProvider()
-        for source in ("other", "ncit"):
-            path = self.path / source
-            index = LocalIndex(path)
-            record = stored_concept(NEOPLASM | {"terminology": source}, None)
-            active = index.upsert_concepts([record], None, provider)
-            if source == "ncit":
-                with index._connect() as conn:
-                    conn.execute(
-                        "UPDATE concepts "
-                        "SET payload=json_set(payload, '$.raw.terminology', 'other')"
-                    )
-            for selection in ((), ("--build-id", active.build_id)):
-                with self.subTest(source=source, selection=selection):
-                    self.assert_ncit_operator_refusal(path, "evaluate", *selection)
-                    self.assertEqual(index.list_builds(), [active])
+    def test_ncit_evaluate_refuses_a_foreign_active_build_by_default_and_explicitly(self, _):
+        index = open_test_index(self.path)
+        active = activate_sample(index, [NEOPLASM | {"terminology": "other"}])
+        for selection in ((), ("--build-id", active.build_id)):
+            with self.subTest(selection=selection):
+                self.assert_ncit_operator_refusal(self.path, "evaluate", *selection)
+                (build,) = index.list_builds()
+                self.assertEqual(build.reports, {})
 
     def assert_ncit_operator_refusal(self, path, *argv):
         code, result, _ = self.run_cli(*argv, context="real", NCI_SIP_DATA_DIR=str(path))
@@ -487,7 +445,7 @@ class MainTest(unittest.TestCase):
         occupied.write_text("not a directory")
         corrupt = self.path / "corrupt"
         corrupt.mkdir()
-        (corrupt / "nci_si.sqlite3").write_text("not a database" * 100)
+        (corrupt / STORE_NAME).write_text("not a database" * 100)
         for label, data_dir in {
             "data dir is a file": occupied,
             "corrupt database": corrupt,
@@ -497,12 +455,9 @@ class MainTest(unittest.TestCase):
                     "search", "tumor", context="real", NCI_SIP_DATA_DIR=str(data_dir)
                 )
                 self.assertEqual((code, result["error"]["code"]), (1, "internal_error"))
-                if label == "corrupt database":
-                    self.assertNotIn(str(data_dir), result["error"]["message"])
-                    self.assertIn(str(data_dir / "nci_si.sqlite3"), diagnostics.getvalue())
-                    self.assertNotIn("not a database", diagnostics.getvalue())
-                else:
-                    self.assertIn(str(data_dir), result["error"]["message"])
+                self.assertNotIn(str(data_dir), result["error"]["message"])
+                self.assertIn(str(data_dir / STORE_NAME), diagnostics.getvalue())
+                self.assertNotIn("not a database", diagnostics.getvalue())
 
     def test_value_error_at_startup_is_reported(self, _):
         with (

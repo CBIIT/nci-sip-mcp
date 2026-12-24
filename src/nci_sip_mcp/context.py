@@ -19,7 +19,7 @@ from .cadsr import CaDSRClient
 from .config import Settings, normalize_embedding_settings
 from .evs import LICENSE_KEY_HEADER, EVSClient
 from .http_client import HttpClient
-from .index_adapter import open_read_index
+from .index_adapter import LocalIndexAdapter
 from .index_errors import IndexCompatibilityError
 from .index_port import IndexPort
 from .ssis import SSISClient
@@ -252,7 +252,7 @@ class Context:
             license_key=settings.evs_license_key,
             user_agent=agent,
         )
-        self.index: IndexPort[EmbeddingProvider] = index or open_read_index(settings.data_dir)
+        self.index: IndexPort[EmbeddingProvider] = index or LocalIndexAdapter(settings.data_dir)
         self.fhir = HttpClient(
             settings.evs_fhir_base_url,
             label="EVS_FHIR",

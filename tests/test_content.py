@@ -1,5 +1,7 @@
+from dataclasses import replace
 from unittest.mock import patch
 
+from index_cases import activate_sample
 from jsonschema import Draft202012Validator
 
 from fakes import catalogue_rows, concept, release
@@ -7,10 +9,10 @@ from nci_sip_mcp import content
 from nci_sip_mcp.bounds import Budget, current_budget
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.indexing import SemanticIndex
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
 from nci_sip_mcp.traversal import traverse_ncit
-from test_index import normalized
 from test_server import ServerFixture, pinned
 
 
@@ -173,14 +175,17 @@ class ContentTest(ServerFixture):
 
     def test_empty_search_has_provenance_and_detects_a_replaced_index(self):
         self.index()
-        with patch("terminology_semantic_index.index.rank_page", return_value=([], 0)):
+        find_page = SemanticIndex.search_page
+
+        def no_hits(*args, **kwargs):
+            return replace(find_page(*args, **kwargs), hits=(), total=0)
+
+        with patch.object(SemanticIndex, "search_page", no_hits):
             result = self.content("search_concepts", query="No match", mode="semantic")
             self.assertEqual(result["results"], [])
             self.assertEqual(result["provenance"]["release"]["identifier"], "26.06e")
             self.evs.concepts = {"C3": concept("C3", version="new", active=True)}
-            self.local_index.upsert_concepts(
-                normalized(self.evs.concepts.values()), None, self.context.embedding_provider
-            )
+            activate_sample(self.local_index, self.evs.concepts.values())
             result = self.content("search_concepts", query="No match", mode="semantic")
             self.assertEqual(result["error"]["code"], "release_mismatch")
 
@@ -244,12 +249,7 @@ class ContentTest(ServerFixture):
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
     def index(self):
-        self.local_index.upsert_concepts(
-            normalized(self.evs.concepts.values()),
-            None,
-            self.context.embedding_provider,
-            expected_release_version="26.06e",
-        )
+        activate_sample(self.local_index, self.evs.concepts.values())
 
     def test_search_preserves_indexed_status_and_refuses_other_release(self):
         self.index()

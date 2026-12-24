@@ -21,12 +21,10 @@ from urllib.error import HTTPError, URLError
 
 import httpx2
 import yaml
+from index_cases import activate_sample, open_test_index
 from scripts import container_smoke
 
 from fakes import concept
-from nci_sip_mcp.context import HashingEmbeddingProvider
-from nci_sip_mcp.indexing import LocalIndex
-from test_index import normalized
 
 
 def image_environment():
@@ -58,8 +56,8 @@ def startup(process, port):
 @contextmanager
 def entry_point(environment):
     with TemporaryDirectory() as directory, socket.create_server(("127.0.0.1", 0)) as listener:
-        index = LocalIndex(Path(directory))
-        index.upsert_concepts(normalized([concept("C1")]), None, HashingEmbeddingProvider())
+        index = open_test_index(Path(directory))
+        activate_sample(index, [concept("C1")])
         port = listener.getsockname()[1]
         controlled = environment | {
             "PATH": os.environ["PATH"],

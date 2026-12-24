@@ -5,7 +5,7 @@
 groups = ["default", "acceptance", "audit", "build", "docs", "embeddings", "index", "lint", "mutation", "release", "server", "test", "workflow-lint"]
 strategy = ["inherit_metadata"]
 lock_version = "4.6.0"
-content_hash = "sha256:cdf674f805ad08b2026dfd03250a706c0395e46bdd8ff6e61dd59a3b9db164d4"
+content_hash = "sha256:8a181dbbb9b593c8683d12a64c4fcf1534b8dbcdba76c588c775f5e115f4bd42"
 
 [[metadata.targets]]
 requires_python = ">=3.14"
@@ -2950,10 +2950,10 @@ files = [
 [[package]]
 name = "terminology-semantic-index"
 version = "0.1.0"
-requires_python = ">=3.14"
+requires_python = ">=3.12"
 git = "https://github.com/hniedner/terminology-semantic-index"
-ref = "6c7c5d99d761a9f495670ca64d063d4477f94099"
-revision = "6c7c5d99d761a9f495670ca64d063d4477f94099"
+ref = "e51d020368fd7ae7c192337ca204ee2a534312f2"
+revision = "e51d020368fd7ae7c192337ca204ee2a534312f2"
 summary = "Semantic index for terminology records"
 groups = ["default"]
 

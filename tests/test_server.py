@@ -45,6 +45,7 @@ from fakes import (
     terminology_row,
     vm_row,
 )
+from nci_sip_mcp import indexing
 from nci_sip_mcp.admission import Admission, Slot
 from nci_sip_mcp.audit import JsonFormatter, compact, hashed
 from nci_sip_mcp.config import Settings
@@ -52,8 +53,7 @@ from nci_sip_mcp.context import Context, HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamTooLargeError, UpstreamUnavailableError
-from nci_sip_mcp.index_adapter import LocalIndexAdapter, index_event
-from nci_sip_mcp.indexing import LocalIndex
+from nci_sip_mcp.index_adapter import STORE_NAME
 from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.registry import OPERATIONS, invoke
 from nci_sip_mcp.server import INSTRUCTIONS, create_mcp
@@ -330,13 +330,10 @@ class ServerFixture(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.settings = Settings(data_dir=Path(directory.name))
         self.evs = complete_graph(FakeEVS(deepcopy([NEOPLASM, MORPHOLOGY])))
-        self.local_index = LocalIndex(self.settings.data_dir, on_event=index_event)
         self.context = Context(
-            self.settings,
-            evs=self.evs,
-            index=LocalIndexAdapter(self.local_index),
-            embedding_provider=HashingEmbeddingProvider(),
+            self.settings, evs=self.evs, embedding_provider=HashingEmbeddingProvider()
         )
+        self.local_index = indexing.open_index(self.context)
 
     def session(self, interaction, **options):
         """Run `interaction(client)` against the server over an in-process MCP session."""
@@ -2126,7 +2123,7 @@ class ServerTest(ServerFixture):
                 self.assertTrue(envelope["error"]["message"])
 
         invoke(self.context, "index_codes", ["C3262"])
-        (self.settings.data_dir / "nci_si.sqlite3").write_bytes(b"not a database" * 100)
+        (self.settings.data_dir / STORE_NAME).write_bytes(b"not a database" * 100)
         is_error, envelope = self.call("search_concepts", query="tumor", mode="hybrid")
         self.assertTrue(is_error)
         self.assertEqual(envelope["error"]["code"], "internal_error")
@@ -2278,7 +2275,7 @@ class ServerTest(ServerFixture):
             ("upstream_unavailable", "down. Retry later."),
         )
 
-        (self.settings.data_dir / "nci_si.sqlite3").write_bytes(b"not a database" * 100)
+        (self.settings.data_dir / STORE_NAME).write_bytes(b"not a database" * 100)
         for uri in ("ncit://index/manifest/26.06e",):
             with self.subTest(uri):
                 with self.assertRaises(MCPError) as raised:

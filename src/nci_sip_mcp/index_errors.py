@@ -6,25 +6,30 @@ Ingestion errors stay in `indexing`, their only user.
 from terminology_semantic_index.errors import (
     IndexCapabilityError,
     IndexCompatibilityError,
-    IndexCursorError,
     IndexEvaluationError,
-    IndexIdentityError,
     IndexModelRevisionError,
-    IndexReleaseError,
+    IndexQueryError,
     IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
+    SemanticIndexError,
 )
 
 __all__ = [
     "IndexCapabilityError",
     "IndexCompatibilityError",
-    "IndexCursorError",
     "IndexEvaluationError",
     "IndexIdentityError",
     "IndexModelRevisionError",
-    "IndexReleaseError",
+    "IndexQueryError",
     "IndexStateError",
     "IndexStorageError",
     "NoActiveIndexError",
+    "SemanticIndexError",
 ]
+
+
+class IndexIdentityError(IndexCompatibilityError):
+    """A serving build or its records are not those of one NCIt release."""
+
+    code: str = "other_identity"

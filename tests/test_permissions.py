@@ -9,6 +9,7 @@ from tempfile import TemporaryFile
 from time import time
 from unittest.mock import patch
 
+from index_cases import activate_sample
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
@@ -48,7 +49,6 @@ from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import RegistryState
 from nci_sip_mcp.server import create_mcp
 from test_evs_client import FakeResponse
-from test_index import normalized
 from test_release_selection import initialize_http
 from test_server import ServerFixture, pinned, sdk_diagnostics
 from test_transport import concept_response, http_app
@@ -1255,12 +1255,9 @@ class ProtectedHTTPTest(ServerFixture):
 
 class CursorPermissionTest(ServerFixture):
     def test_a_replayed_or_tampered_cursor_cannot_grant_indexed_content(self):
-        self.local_index.upsert_concepts(
-            normalized(
-                [concept("C1", "Kinase", active=True), concept("C2", "Kinase", active=True)]
-            ),
-            None,
-            self.context.embedding_provider,
+        activate_sample(
+            self.local_index,
+            [concept("C1", "Kinase", active=True), concept("C2", "Kinase", active=True)],
         )
         arguments = pinned(query="Kinase", mode="semantic", limit=1)
         with authority_scope(authority("search_concepts")):
