@@ -602,7 +602,7 @@ their recorded counts in the same commit.
 | Standard | Interfaces | Structural `Protocol`, without `@abstractmethod`; use an ABC only when its base supplies shared behavior. |
 | Project convention | Closed sets | `Literal`, once in `validation.py` (error codes in `errors.py`), checked through `get_args`; `StrEnum` only for named runtime constants. |
 | Standard | Distinct identifiers | `NewType` where mixing identifiers is a bug; migration is separate work. |
-| Project convention | Storage | stdlib `sqlite3` through `LocalIndex._connect`, parameterized SQL, and index dataclasses at the storage edge. |
+| Project convention | Storage | The index store only through the package's `SemanticIndex`; no SQL of our own against it. |
 | Project convention | Escapes | No new `cast`, `pyright: ignore`, `type: ignore`, or `dict[str, Any]` outside upstream parsing. Remove an escape rather than replace it with an alias; existing counts only go down. |
 
 ## The gates

@@ -198,21 +198,24 @@ for budgets and evidence.
 
 ## Portable index package
 
-The installed `terminology_semantic_index` package owns the SQLite engine and does not import
-`nci_sip_mcp` or MCP. The package also owns retrieval evaluation and its shipped calibrations.
-The server owns the sentence-transformers provider and preserves MCP validation and report envelopes.
-The package scorer loads NumPy on demand; the server loads the model libraries only when its
-concrete provider is constructed.
+The installed `terminology_semantic_index` package owns the SQLite engine and the evaluation of a
+build, and does not import `nci_sip_mcp` or MCP. The server owns what makes the index NCIt's: the
+texts of a concept (`indexing.PROFILE`), the score weights (`index_adapter.RANKING`), the evaluation
+set, the sentence-transformers provider, validation and result envelopes. NumPy loads for vector and
+hybrid search only; the model libraries load only when the concrete provider is constructed.
+
+The server uses these modules of the package. Its
+[design](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/docs/design.md) explains the rest.
 
 | Module in `terminology_semantic_index` | Responsibility |
 | --- | --- |
-| `index.py` | `LocalIndex`: snapshot reads and the public build, upsert, rebuild, activation, build-listing and evaluation operator API. |
-| `ingest.py` | Reconciles source/version-pinned pages before index writes. Keeps opaque keys and labelled input fields independent of the schema-6 kind vocabulary. |
-| `storage.py` | Schema 6, migrations, float32 vector storage and per-build FTS tables. |
-| `scoring.py` | Exact field scoring, concept reduction and deterministic page selection. |
-| `embeddings.py` | Provider abstraction and deterministic hashing provider. The MCP provider loads a model directory or cached Hub snapshot and supplies its revision; `LocalIndex` verifies it against the stored revision. |
-| `records.py` | Package-owned stored concepts, manifests and search hits, without MCP provenance serialization. |
-| `errors.py` | Package exceptions, without protocol error codes or MCP imports. |
+| `engine.py` | `SemanticIndex`: reads, build, sample update, rebuild, activation, build listing and evaluation. |
+| `sqlite_store.py` | `SqliteStore`: one file of schema 7 with a write-ahead log. Refuses any other schema. |
+| `ingest.py`, `profile.py` | Reconcile pinned pages before any index write; select the texts of a record. |
+| `fusion.py`, `store.py` | Score weights, and the filter by an attribute such as the concept status. |
+| `catalog.py`, `results.py` | Manifests, records, hits and build states, without MCP provenance. |
+| `evaluation_sets.py` | Read an evaluation set, which is bound to a release, model, profile and ranking. |
+| `embeddings.py`, `errors.py` | Provider interface and hashing provider; exceptions without protocol codes. |
 
 Storage failure flow:
 `SQLite/file → IndexStorageError (package context) → invocation.platform_error → MCP/CLI error`;
@@ -224,15 +227,10 @@ the known `indexFile`, `errorType` and correlation identifier with standard JSON
 not the SQLite message. CLI startup uses the same translation and credential-redaction
 scope; the operator learns the file on stderr, not from the public error record.
 
-Index data access uses `LocalIndex._connect()`, which commits or rolls back and then closes.
-Constraint and usage errors propagate as bugs; failures of the database itself become
-`IndexStorageError`. A sample stays `building` until one transaction checks its base and
-completes and activates it. If the base changed, that transaction discards only the sample's
-unfinished build before raising. Release mix, missing codes and duplicates are checked once
-per batch while preparing fields. The MCP sentence-transformers provider returns float32 rows;
-`vector_bytes` stores them without converting them to Python floats. CLI index and evaluation
-handlers open the public operator API through `indexing.py`, never through `Context.index`;
-`cursor.py` and EVS normalization remain MCP-owned.
+The server reads and writes the store only through `SemanticIndex`. A missing file means that there
+is no index; a file that disappears, is damaged or has another schema is an `IndexStorageError`.
+A sample update activates only if the active build is still the one it started from; otherwise the
+command fails and the other build stays active.
 
 ## Implementation contracts
 
@@ -465,14 +463,14 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    NCIt release of the configured channel, then retrieves the concepts from EVS in bounded
    batches, each request pinned to that release. If EVS does not return every
    code, nothing is indexed.
-3. The NCIt source adapter normalizes EVS concepts into package records. `LocalIndex` enforces
-   one source per store and verifies the payload release and embedding provider/model/dimensions.
+3. The NCIt source adapter turns each EVS concept into a package record: its texts, its status,
+   and a payload with the unchanged EVS response and the time it was read. It refuses a payload of
+   another terminology or release.
 4. Preferred name, synonyms and definitions become separate field rows, deduplicated
    by identical text within each concept. Embeddings are computed in batches of 64
-   concepts outside write transactions. Each batch commits under a `building` manifest;
-   a final short transaction marks it complete. Partial builds never serve reads or activate.
-   The next start deletes stale building rows. A small separate SQLite lease distinguishes
-   a running builder from an interrupted one without holding the index write lock.
+   concepts outside write transactions. Partial builds never serve reads or activate. A lease
+   file beside the store distinguishes a running builder from an interrupted one, whose rows
+   the next build removes.
 5. The developer sample command combines existing same-release concepts and activates
    the new snapshot. `index-build` instead reads unfiltered pinned search pages of 1000,
    verifies each release, and passes identified pages to package reconciliation. The package
@@ -485,8 +483,7 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    are deleted after the commit, one transaction each, on every activation (so an interrupted
    removal is retried by the next one). The result's `pendingRemoval` lists any not yet gone; a
    storage failure while deleting is logged as the warning `index_build_removal_pending` and
-   never undoes the activation. Activating the predecessor is rollback. An older schema-6 binary
-   hides superseded rows (its reads require state `complete`) but never deletes them.
+   never undoes the activation. Activating the predecessor is rollback.
    `index-rebuild` embeds stored payloads offline into an inactive snapshot.
 
 ### Index lifecycle
@@ -538,16 +535,15 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    the exact NCIt index and requires the optional NumPy `index` extra. EVS-only selectors
    are refused before release/index work, with both word-search and client membership routes.
 2. Both callers use `IndexPort.search_page`. `LocalIndexAdapter` validates the search and
-   converts records. The first serving read of a build checks stored source and release, including
-   present raw EVS identities for NCIt, in its read transaction. Startup, readiness and manifest
-   reads can do that check; a search of a newly activated build checks before scoring if no read
-   has already checked it. Open handles for one store share the verdict by build ID. Search checks
-   the requested source before cursor and release checks and verifies embedding compatibility in
-   the scoring snapshot. Package events reach audit through an injected callback.
-3. BM25 scores come from SQLite FTS5 without a candidate cap. Each concept's field vectors
-   occupy one float32 BLOB; a single scan scores every field in bounded matrix chunks.
-   Compact per-query numeric arrays retain cosines, concept indices and field kinds.
-   Hybrid scatters matching BM25 scores into those arrays. No vector matrix is cached.
+   converts records. It checks the source, release and cursor build of the active manifest before
+   the query is embedded, and again on the manifest of the page, because the active build can
+   change between. The package verifies the embedding model and that the build was admitted, and
+   counts the rows of a build before its first use by a handle. Each returned concept must hold an
+   EVS payload of the manifest's terminology and release. Package events reach audit through an
+   injected callback.
+3. BM25 scores come from SQLite FTS5 without a candidate cap, over the first 64 words of the
+   query. The package splits texts and queries into words itself. Vector search is exact: it
+   scans every vector of the build. No vector matrix is cached.
 4. Each component is min-max normalized over the fields scored for the query
    and combined as BM25, vector, or a `0.55 * BM25 + 0.45 * vector` hybrid
    score. Scores order the hits of one query; they are not comparable across
@@ -556,7 +552,8 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    case-insensitively after Unicode NFC and whitespace collapsing, scores 1 and wins
    ties before other concepts. Code orders remaining ties, including ties at a partition
    boundary. `totalKnown` counts all matches after the retirement filter, in the same
-   snapshot as the page and manifest. Retired-only selection uses the pinned terminology's
+   snapshot as the page and manifest. With that filter, scores are scaled over the concepts
+   that pass it. Retired-only selection uses the pinned terminology's
    advertised status; an unsupported selection is invalid, never silently unfiltered.
 5. Ranked `SearchHit` objects are returned. Each hit's concept carries its provenance
    (`source: evs_index`), and raw EVS payloads are left out unless the CLI's
@@ -710,9 +707,8 @@ looked-up or indexed concept, the `_Walk` for traversal nodes and edges, `IndexM
 for the index (the same record in `index-sample` and in the release report), and the handlers for
 the release report. The correlation identifier is read from
 `errors.call_correlation_id`; the audit boundary supplies one shared by registry invocation, so
-that every item and error of a call carries the same. `indexing.stored_concept` projects to the
-[stored record](https://github.com/hniedner/terminology-semantic-index/blob/6c7c5d99d761a9f495670ca64d063d4477f94099/src/terminology_semantic_index/records.py),
-which keeps the full EVS payload. The result form
+that every item and error of a call carries the same. `indexing.index_record` keeps the full EVS
+payload in the index. The result form
 leaves it out unless the CLI asks.
 
 `registry.invoke` binds `context.settings.upstream_mode` once through
@@ -755,67 +751,52 @@ The audit module adds no persistent store or invented upstream audit headers.
 
 ## Persistence schema
 
-`terminology_semantic_index.storage` owns this schema; the cutover preserves its version and payloads.
+The package owns this schema, number 7, in `terminology_index.sqlite3`. The server never reads the
+tables itself.
 
 ```mermaid
 erDiagram
-    MANIFESTS {
-        text build_id PK
-        text payload "JSON IndexManifest"
-        integer active
-        text state "building, complete or superseded"
+    CATALOG {
+        text version "changes with every write"
+        text document "JSON: builds, manifests, states, reports"
     }
-    CONCEPTS {
-        text build_id PK
-        text code PK
-        text payload "JSON NcitConcept"
-        text name_key
-        text status
+    BUILDS {
+        integer id PK
+        text name "build id"
+    }
+    RECORDS {
+        integer id PK
+        integer build FK
+        text key "NCIt code"
+        text source
+        text payload "JSON: raw EVS concept, retrievedAt"
     }
     FIELDS {
-        integer id PK
-        text build_id
-        text code
-        text kind
-        text text
-        integer position
+        text text "name, synonym or definition"
     }
-    CONCEPT_VECTORS {
-        text build_id PK
-        text code PK
-        blob kinds
-        blob vector "little-endian float32 fields"
+    VECTORS {
+        blob vector "float32"
     }
-    MANIFESTS ||--o{ CONCEPTS : build_id
-    CONCEPTS ||--o{ FIELDS : "build_id, code"
-    CONCEPTS ||--o| CONCEPT_VECTORS : "build_id, code"
+    ATTRIBUTES {
+        text value "concept status"
+    }
+    BUILDS ||--o{ RECORDS : build
+    RECORDS ||--o{ FIELDS : record
+    RECORDS ||--o| VECTORS : record
+    RECORDS ||--o{ ATTRIBUTES : record
 ```
 
-Schema 6 retains completed build snapshots. One partial unique index permits only one active
-manifest. Each build has its own FTS5 table, keyed by field id, so inactive builds cannot change
-the active BM25 corpus statistics. Activation retains exactly the new active snapshot and
-its predecessor; the others are marked `superseded` (no schema change) and removed after commit. Embedding runs outside transactions; bounded writes accumulate under a `building` row.
-Only a final completion transaction makes it eligible for evaluation. Production activation
-also requires a passing report bound to that build, release and embedding configuration;
-samples are exempt. Rebuilt unclassified snapshots become production builds, while their
-originals remain available for rollback. The next build start
-removes stale rows, while a separate SQLite lease protects concurrently running builders.
-Field vectors are grouped per concept, with their kinds and positions linking them to FTS.
-A concept has at most one vector row: a build migrated from an earlier schema (`needs_rebuild`) keeps
-its concept rows and has none until an explicit rebuild.
-The manifest supplies the dimension; malformed BLOB lengths are storage failures.
-New SQLite files use 64 KiB pages to reduce overflow-page I/O for vector scans. Existing files
-keep their page size; conversion requires an explicit offline `VACUUM` as described in QUICKSTART.
+Every change of the catalog replaces its one row under a new version, so of two concurrent changes
+one fails instead of overwriting the other. Each build has its own full-text table, so inactive
+builds cannot change the word statistics of the active one. Activation keeps the new active build
+and its predecessor; the others are marked `superseded` and removed afterwards. Production
+activation requires a passing evaluation bound to the build's release, model, profile and ranking;
+samples are exempt, and cannot replace an active production build.
 
-Schema-5 migration preserves raw concepts, manifests, activation, FTS ids and retirement status,
-converting its JSON vectors to float32 without embedding again. Earlier-schema migration
-preserves raw concepts and manifests and marks them rebuild-required.
-Their cached lookup remains available; search returns `capability_unavailable` naming
-`index-rebuild`. That command embeds stored payloads into a new inactive build without
-network access; activation is explicit. No embedding runs while opening a database.
+Earlier server versions keep schema 6 in `nci_si.sqlite3`. This version neither reads nor changes
+that file: the index must be [built again](docs/ncit-semantic-index.md#move-from-an-earlier-version).
 
-A cached concept keeps the `retrieved_at` time at which it was fetched from EVS
-for indexing.
+A cached concept keeps the time at which it was fetched from EVS for indexing.
 
 ## Current boundaries
 
