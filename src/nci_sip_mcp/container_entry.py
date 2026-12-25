@@ -27,7 +27,8 @@ def startup_failure(asset: str, error: Exception) -> None:
         # Its code and parameter are static names the specification lists, never the value.
         fields = {"code": error.code, "parameter": error.details.get("parameter")}
     else:
-        parameter = re.search(r"NCI_SIP_[A-Z_]+", str(error)) if asset == "settings" else None
+        named = asset in {"settings", "server"}
+        parameter = re.search(r"NCI_SIP_[A-Z_]+", str(error)) if named else None
         fields = {"parameter": parameter.group() if parameter else None}
     emit(
         logger,
@@ -86,13 +87,15 @@ def main() -> int:
         user_agent(capture_identity())
         asset = "context"
         context = Context(settings, index=index, embedding_provider=provider)
+        asset = "server"
+        if settings.transport == "streamable-http":
+            run_http(settings, context)
+            return 0
+        server = create_mcp(settings, context=context)
     except (RuntimeError, ValueError, OSError, PlatformError) as exc:
         startup_failure(asset, exc)
         return 1
-    if settings.transport == "streamable-http":
-        run_http(settings, context)
-    else:
-        create_mcp(settings, context=context).run()
+    server.run()
     return 0
 
 

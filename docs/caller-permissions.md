@@ -15,7 +15,8 @@ The resolver runs for every request and returns an immutable `Authority`: verifi
 `Principal` (issuer, subject and applicable tenant/client), a set of permitted tool names,
 policy version and finite expiry as Unix seconds. It must use an authenticated transport identity,
 such as the SDK's verified access token, never tool arguments, `_meta`, a cursor or forwarded
-headers. Return `None`, or raise `PolicyUnavailableError`, when current policy is unavailable.
+headers. Return `None`, or raise `PolicyUnavailableError`, when current policy is unavailable; any other
+exception denies, too, and only its type is logged.
 An unknown permission grants nothing. There are no wildcard permissions.
 
 The deployment profile limits the surface; policy can only reduce it. Denied calls return

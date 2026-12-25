@@ -27,7 +27,12 @@ from mcp.client import Client
 
 from nci_sip_acceptance import traffic_identity as acceptance_identity
 from nci_sip_mcp.admission import MAX_CONCURRENT_CALLS, MAX_TOOL_STARTS, START_WINDOW_MS
-from nci_sip_mcp.audit import Audit
+from nci_sip_mcp.audit import (
+    MAX_AUDITED_LIST_TEXT,
+    MAX_AUDITED_TEXT,
+    MAX_AUDITED_UNCLASSIFIED,
+    Audit,
+)
 from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cli import build_parser
 from nci_sip_mcp.config import DEFAULT_CALL_DEADLINE_SECONDS, DEFAULT_EXCLUSION_ROLE_CODES, Settings
@@ -40,10 +45,19 @@ from nci_sip_mcp.models import IndexManifest
 from nci_sip_mcp.registry import SPECS
 from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.traffic_identity import IdentitySnapshot, installation_label, user_agent
-from nci_sip_mcp.transport import GRACEFUL_SHUTDOWN_SECONDS, create_http_app
+from nci_sip_mcp.transport import (
+    GRACEFUL_SHUTDOWN_SECONDS,
+    MAX_INITIALIZE_BYTES,
+    MAX_INITIALIZE_ENTRIES,
+    MAX_REQUEST_ENTRIES,
+    create_http_app,
+)
 from nci_sip_mcp.validation import (
+    MAX_ARGUMENT_ENTRIES,
     MAX_DESCENDANT_CLOSURE_CONCEPTS,
     MAX_DICTIONARY_TEXT,
+    MAX_HEADER_TEXT,
+    MAX_IDENTIFIER_TEXT,
     MAX_MATCH_TEXT,
     MAX_PERMISSIBLE_VALUES_PER_ENTITY,
     MAX_QUERY_TEXT,
@@ -832,6 +846,23 @@ class DocumentationTest(unittest.TestCase):
             "`find_data_elements_for_concept` descendant closure": (
                 f"{MAX_DESCENDANT_CLOSURE_CONCEPTS:,} distinct concepts, start included"
             ),
+            "Plain argument text in an audit record": f"{MAX_AUDITED_TEXT} Unicode code points",
+            "Unclassified arguments with an audit entry of their own, per call": str(
+                MAX_AUDITED_UNCLASSIFIED
+            ),
+            "Entries of any one list or object in tool arguments": f"{MAX_ARGUMENT_ENTRIES:,}",
+            "Codes, ids, releases, versions and terminologies in tool arguments": (
+                f"{MAX_IDENTIFIER_TEXT} Unicode code points"
+            ),
+            "One caDSR match header (a filter, or all of `terminologyScope` joined)": (
+                f"{MAX_HEADER_TEXT:,} characters"
+            ),
+            "Entries in any one HTTP request": f"{MAX_REQUEST_ENTRIES:,}",
+            "HTTP `initialize` request, stateful sessions": f"{MAX_INITIALIZE_BYTES:,} bytes",
+            "Entries in an HTTP `initialize` request, stateful sessions": str(
+                MAX_INITIALIZE_ENTRIES
+            ),
+            "Plain argument list in an audit record": f"{MAX_AUDITED_LIST_TEXT:,} characters",
             "Supplied `_meta.correlationId`": f"Full match `{CORRELATION_ID_FORM}`",
         }
         self.assertEqual(documented, expected)

@@ -1,8 +1,11 @@
 """The read-side index port and its single local adapter."""
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
+from threading import TIMEOUT_MAX, Lock
 from typing import Any
 
 from terminology_semantic_index.embeddings import EmbeddingProvider
@@ -11,6 +14,7 @@ from terminology_semantic_index.records import Concept as StoredConcept
 from terminology_semantic_index.records import IndexManifest as StoredManifest
 
 from .audit import emit
+from .bounds import Deadline, check_deadline, current_deadline
 from .errors import PlatformError
 from .index_errors import IndexIdentityError, IndexReleaseError
 from .models import IndexManifest, NcitConcept, SearchHit, Truncation
@@ -123,6 +127,30 @@ def results_truncation(scored: int, limit: int) -> Truncation:
     )
 
 
+# One for the process: every adapter's searches compete for the same interpreter.
+_search_turn = Lock()
+
+
+def _wait(deadline: Deadline) -> float:
+    """The time left, within what a lock accepts; the setting allows more."""
+    return min(max(deadline.remaining(), 0), TIMEOUT_MAX)
+
+
+@contextmanager
+def _one_search_at_a_time() -> Iterator[None]:
+    """Wait for a turn, and work in it, only within the call's elapsed-time budget."""
+    check_deadline()
+    deadline = current_deadline()
+    # Work outside a call has no deadline: -1 waits without a limit.
+    while not _search_turn.acquire(timeout=_wait(deadline) if deadline else -1):
+        check_deadline()
+    try:
+        yield
+    finally:
+        _search_turn.release()
+    check_deadline()
+
+
 class LocalIndexAdapter:
     def __init__(self, index: LocalIndex) -> None:
         self.local = index
@@ -153,11 +181,12 @@ class LocalIndexAdapter:
     ) -> tuple[list[SearchHit], int, IndexManifest]:
         query, limit, mode = validate_search(query, limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
         try:
-            hits, total, manifest = self.local.search_page(
-                PageQuery(query, limit, mode, offset, retired_status),
-                embedding_provider,
-                pin=SearchPin(source="ncit", release=requested_release, build_id=build_id),
-            )
+            with _one_search_at_a_time():
+                hits, total, manifest = self.local.search_page(
+                    PageQuery(query, limit, mode, offset, retired_status),
+                    embedding_provider,
+                    pin=SearchPin(source="ncit", release=requested_release, build_id=build_id),
+                )
         except IndexReleaseError as error:
             match error.details:
                 case {"requested": str(requested), "served": [served]}:

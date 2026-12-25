@@ -49,7 +49,7 @@ SUCCEEDS = {
     "resolve_retired_code": (PINNED | {"code": "C3262"}, (), LONG),
     "get_concept_subsets": (PINNED | {"code": "C3262"}, (), LONG),
     "get_concept_mappings": (PINNED | {"code": "C3262"}, (), LONG),
-    "search_concepts": (PINNED | {"query": "Neoplasm", "mode": "semantic"}, (), LONG),
+    "search_concepts": (PINNED | {"query": "Neoplasm", "mode": "semantic"}, (), (0, "public")),
     "get_concept_hierarchy": (PINNED | {"code": "C3262", "direction": "child"}, (), LONG),
     "get_concept_neighborhood": (PINNED | {"code": "C3262"}, (), LONG),
     "expand_value_set": (

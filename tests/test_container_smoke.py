@@ -219,7 +219,10 @@ class AuthRefusalEngine:
 
 class DefaultAuthRefusalTest(unittest.TestCase):
     def test_only_nonzero_with_auth_diagnostic_counts_as_refusal(self):
-        message = "Required HTTP authentication needs an installed integration"
+        message = (
+            '{"asset":"server","errorType":"ValueError","event":"container_startup_failed",'
+            '"parameter":"NCI_SIP_HTTP_AUTH_FACTORY"}'
+        )
         for status, diagnostic, accepted in (
             (1, message, True),
             (0, message, False),

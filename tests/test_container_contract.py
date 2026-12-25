@@ -115,9 +115,11 @@ class ImageStartupTest(unittest.TestCase):
             )
             self.assertNotEqual(process.returncode, 0)
             stderr.seek(0)
-            self.assertIn(
-                "Required HTTP authentication needs an installed integration", stderr.read()
-            )
+            refusal = json.loads(stderr.read())
+            self.assertEqual(refusal["event"], "container_startup_failed")
+            self.assertEqual(refusal["parameter"], "NCI_SIP_HTTP_AUTH_FACTORY")
+            # The image check of the release looks for this text.
+            self.assertIn(container_smoke.AUTH_REFUSAL, json.dumps(refusal, separators=(",", ":")))
 
     def test_explicit_local_consumers_serve_health_and_readiness(self):
         compose = yaml.safe_load(Path("container/compose.local.yaml").read_text())["services"][

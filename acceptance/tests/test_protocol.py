@@ -588,8 +588,11 @@ def test_a_resource_read_carries_the_caching_hint_of_what_it_holds(
 
     # M2.5: the hint is a field of the result. Its class is M2.2's, the tool's own hint aside.
     assert read.carried
-    held = RESOURCES[key]["holds"] == "release-pinned"
-    assert hint_fits(read.ttl_ms, read.cache_scope, pinned=held), (read.ttl_ms, read.cache_scope)
+    held, hint = RESOURCES[key]["holds"], (read.ttl_ms, read.cache_scope)
+    fits = (
+        hint == (0, "public") if held == "current" else hint_fits(*hint, held == "release-pinned")
+    )
+    assert fits, hint
 
 
 MANIFESTS = [key for key, resource in SERVED.items() if resource["returns"] == "index_manifest"]

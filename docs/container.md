@@ -34,6 +34,8 @@ exits with `container_startup_failed` for the `index` asset), so mount the snaps
 was built with. The image sets `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`;
 the container entry point additionally requests local files only. Missing or incompatible
 assets fail startup with one JSON diagnostic identifying the asset and error class.
+A failure to prepare the HTTP application or to listen is the `server` asset, and `parameter` names
+the setting to check, such as `NCI_SIP_HTTP_AUTH_FACTORY` or `NCI_SIP_HTTP_PORT`.
 
 Use the digest recorded on the GitHub release, for example:
 
@@ -47,8 +49,8 @@ docker run --rm --read-only --stop-timeout 20 --cap-drop=ALL --security-opt=no-n
 The environment file is supplied by the operator, never built into the image. It must configure
 the approved `NCI_SIP_HTTP_AUTH_FACTORY` integration, or explicitly set
 `NCI_SIP_HTTP_AUTH_MODE=trusted-local` for a trusted local deployment with loopback-only publishing
-(`-p 127.0.0.1:...`, as above). Otherwise startup refuses before listening with
-`Required HTTP authentication needs an installed integration factory`. Host allow-lists are
+(`-p 127.0.0.1:...`, as above). Otherwise startup refuses before listening with the
+diagnostic `container_startup_failed` that names `NCI_SIP_HTTP_AUTH_FACTORY`. Host allow-lists are
 not authentication: a reachable client can supply an allowed Host header. Set the
 model identity, upstream endpoints/credentials and the public Host/Origin allow-lists
 from [QUICKSTART](../QUICKSTART.md#settings). The model needs no download access; runtime

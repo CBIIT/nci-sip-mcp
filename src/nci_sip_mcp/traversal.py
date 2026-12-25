@@ -202,7 +202,16 @@ def _fetch_concepts(
 # provenance). Anything else EVS sends is dropped as the batch is extracted, so a frontier
 # of hub concepts does not keep megabytes of relation payload while its kinds are followed.
 # A malformed relation list therefore fails here, at fetch time, not when a kind reads it.
-_NODE_FIELDS = ("code", "name", "active", "conceptStatus", "terminology", "version", "licenseText")
+_NODE_FIELDS = (
+    "code",
+    "name",
+    "active",
+    "conceptStatus",
+    "leaf",
+    "terminology",
+    "version",
+    "licenseText",
+)
 _ITEM_FIELDS = (
     "code",
     "name",
@@ -721,10 +730,25 @@ class _Walk:
             return True
         return False
 
-    def _drops(self, edge: TraversalEdge, key: tuple[str, str, str, str], new: bool) -> bool:
+    def _bound_for(self, edge: TraversalEdge, new: bool) -> str | None:
         bound = self.budget.node_bound(len(self.nodes), edge.edge_type) if new else None
         if bound is None and len(self.edges) >= self.budget.edges:
-            bound = "edges"
+            return "edges"
+        return bound
+
+    def _adds_no_page_node(self, edge: TraversalEdge, new: bool) -> bool:
+        """Whether a page, which shows nodes only, has no use for the edge and must not keep it."""
+
+        if new and len(self.nodes) >= self.budget.nodes:
+            # One mark for all of them, in the edge form: a kind's own key records unread lists.
+            self.bounds_reached.setdefault(("", "", edge.edge_type, ""), "nodes")
+            return True
+        return not new
+
+    def _drops(self, edge: TraversalEdge, key: tuple[str, str, str, str], new: bool) -> bool:
+        if self.budget.paged:
+            return self._adds_no_page_node(edge, new)
+        bound = self._bound_for(edge, new)
         if bound is None:
             return False
         self.dropped_by_kind.setdefault(edge.edge_type, {}).setdefault(key, edge)

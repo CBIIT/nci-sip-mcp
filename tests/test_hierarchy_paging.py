@@ -1,3 +1,4 @@
+import tracemalloc
 from unittest.mock import patch
 
 from fakes import concept, release
@@ -46,6 +47,24 @@ class HierarchyPagingTest(ServerFixture):
         self.assertNotIn("nextCursor", second)
         self.assertEqual(first["truncation"], {"occurred": False})
         self.assertNotIn("get_terminologies", [call[0] for call in self.evs.calls])
+
+    def test_the_leaf_flag_of_a_node_does_not_depend_on_the_page_size(self):
+        leaf = {"C2": True, "C3": False, "C4": True, "C5": False}
+        for code, flag in leaf.items():
+            self.evs.concepts[code]["leaf"] = flag
+        for limit in (2, 4, 100):
+            for depth in (1, 2):
+                with self.subTest(limit=limit, depth=depth):
+                    nodes = self.page(limit=limit, depth=depth)["nodes"]
+                    self.assertEqual(
+                        [node.get("leaf") for node in nodes], [leaf[node["code"]] for node in nodes]
+                    )
+
+    def test_neighbourhood_nodes_carry_the_leaf_flag_only_where_evs_gives_it(self):
+        self.evs.concepts["C2"]["leaf"] = False
+        arguments = pinned(code="C1", kinds=["child"])
+        nodes = invoke(self.context, "get_concept_neighborhood", **arguments)["nodes"]
+        self.assertEqual([(n["code"], n["leaf"]) for n in nodes if "leaf" in n], [("C2", False)])
 
     def test_withdrawn_cursor_resolves_current_only_after_pinned_failure(self):
         first = self.page()
@@ -199,6 +218,28 @@ class HierarchyPagingTest(ServerFixture):
                     )
                     self.assertNotIn("error", continued)
                     self.assertEqual([node["code"] for node in continued["nodes"]], ["C3"])
+
+    def test_a_far_cursor_position_does_not_keep_the_whole_hierarchy_in_memory(self):
+        # 100 children with the same 1,000 targets each: 100,000 edges to 1,100 concepts.
+        targets = [{"code": f"C{number}", "name": "Target"} for number in range(1000, 2000)]
+        middle = [{"code": f"C{number}", "name": "Middle"} for number in range(2, 102)]
+        self.evs.concepts = {
+            "C1": concept("C1", active=True, children=middle),
+            **{item["code"]: concept(item["code"], active=True) for item in targets},
+            **{
+                item["code"]: concept(item["code"], active=True, children=targets)
+                for item in middle
+            },
+        }
+        arguments = {"depth": 2, "limit": 2}
+        first = self.page(**arguments)
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        last = self.page(**arguments, cursor=reposition(first["nextCursor"], 1098))
+        peak = tracemalloc.get_traced_memory()[1]
+        self.assertEqual([node["code"] for node in last["nodes"]], ["C1998", "C1999"])
+        self.assertNotIn("nextCursor", last)
+        self.assertLess(peak, 60_000_000)
 
 
 class HierarchyContinuationTest(ServerFixture):

@@ -4,8 +4,12 @@ import asyncio
 import json
 import logging
 import os
+import socket
+import subprocess
+import sys
 import unittest
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import httpx2
@@ -168,3 +172,60 @@ class StartupBoundaryTest(ServerFixture):
             asyncio.run(scenario()),
             [{"type": "lifespan.startup.complete"}, {"type": "lifespan.shutdown.complete"}],
         )
+
+
+class ServingFailureTest(ServerFixture):
+    """A start that fails while the application or its port is prepared."""
+
+    def start(self, module, *arguments, **environment):
+        inherited = {k: v for k, v in os.environ.items() if not k.startswith("NCI_SIP_")}
+        package = Path(container_entry.__file__).parents[1]
+        process = subprocess.run(  # noqa: S603 - this interpreter and fixed arguments
+            [sys.executable, "-m", f"nci_sip_mcp.{module}", *arguments],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            env=inherited
+            | {
+                "PYTHONPATH": os.pathsep.join((str(package), str(self.settings.data_dir))),
+                "NCI_SIP_DATA_DIR": str(self.settings.data_dir),
+                "NCI_SIP_TRANSPORT": "streamable-http",
+                "NCI_SIP_HTTP_HOST": "127.0.0.1",
+            }
+            | environment,
+        )
+        self.assertEqual(process.returncode, 1)
+        self.assertNotIn("Traceback", process.stderr)
+        self.assertNotIn("private-factory-secret", process.stderr)
+        return process.stderr
+
+    def failure(self, stderr):
+        found = [json.loads(line) for line in stderr.splitlines() if "startup_failed" in line]
+        self.assertEqual(len(found), 1, stderr)
+        return found[0]["event"], found[0]["asset"], found[0]["parameter"]
+
+    def test_a_broken_login_factory_is_one_safe_diagnostic(self):
+        (self.settings.data_dir / "deployment_login.py").write_text(
+            "def make(settings):\n    raise KeyError('private-factory-secret')\n", encoding="utf-8"
+        )
+        for factory in ("no_such_module:make", "deployment_login:absent", "deployment_login:make"):
+            settings = {
+                "NCI_SIP_HTTP_AUTH_MODE": "required",
+                "NCI_SIP_HTTP_AUTH_FACTORY": factory,
+            }
+            with self.subTest(factory=factory):
+                self.assertEqual(
+                    self.failure(self.start("container_entry", **settings)),
+                    ("container_startup_failed", "server", "NCI_SIP_HTTP_AUTH_FACTORY"),
+                )
+                self.assertIn("NCI_SIP_HTTP_AUTH_FACTORY", self.start("cli", "serve", **settings))
+
+    def test_a_port_in_use_names_the_setting(self):
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            settings = {"NCI_SIP_HTTP_PORT": str(listener.getsockname()[1])}
+            self.assertEqual(
+                self.failure(self.start("container_entry", **settings)),
+                ("container_startup_failed", "server", "NCI_SIP_HTTP_PORT"),
+            )
+            self.assertIn("NCI_SIP_HTTP_PORT", self.start("cli", "serve", **settings))

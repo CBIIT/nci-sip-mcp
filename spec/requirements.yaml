@@ -33,7 +33,7 @@ P-8:
   statement: prompts/list lists exactly the prompts of spec/prompts.yaml that the profile under test has every tool of, each with its arguments as stated, and prompts/get returns messages naming, in order of first mention, exactly the tools the prompt states, in their stated order, all of them tools of the profile; resources/list lists exactly the concrete resources (URIs without a variable) and resources/templates/list exactly the URI templates of spec/resources.yaml that the profile serves. A server without the prompts or resources capability fails, even where the profile lists no prompt.
   basis: [M5.1]
 P-9:
-  statement: resources/read of each resource the profile serves returns JSON content in the resource's MIME type (parameters aside), compared with the answer of the tool the resource names on identity and release, not section by section; carries a provenance record with the fields X-7 requires and those spec/resources.yaml states for it, and for a caDSR resource the registry form of release; and carries ttlMs and cacheScope as fields of the result, of the class M2.2 gives what the resource holds (release-pinned content ttlMs above 0 and cacheScope public, unpinned content ttlMs above 0 and at most 3,600,000 and cacheScope public). The index manifest states its concepts, embedding and builtAt. resources/read of a URI that no listed resource or template matches is an error, never content.
+  statement: resources/read of each resource the profile serves returns JSON content in the resource's MIME type (parameters aside), compared with the answer of the tool the resource names on identity and release, not section by section; carries a provenance record with the fields X-7 requires and those spec/resources.yaml states for it, and for a caDSR resource the registry form of release; and carries ttlMs and cacheScope as fields of the result, of the class M2.2 gives what the resource holds (release-pinned content ttlMs above 0 and cacheScope public, unpinned content ttlMs above 0 and at most 3,600,000 and cacheScope public, the index manifest ttlMs 0 and cacheScope public). The index manifest states its concepts, embedding and builtAt. resources/read of a URI that no listed resource or template matches is an error, never content.
   basis: [M2.1, M2.2, M2.5, A4.1, M4.1, M5.1]
 P-10:
   statement: Every tool declares readOnlyHint true, destructiveHint false, idempotentHint true and openWorldHint true.
@@ -122,9 +122,10 @@ X-22:
     release once per call, by tag and exactly one row, or fails with release_not_available.
     Every request is pinned and every result names the effective release. Within an MCP
     session the first successfully resolved implicit release is reused, even after a content
-    error; an explicit release applies only to its call and never changes that pin. A session
-    release no longer served fails with release_not_available naming it and asking the caller
-    to start a new session or name a release, never silently re-resolving. Other terminologies
+    error; an explicit release applies only to its call and never changes that pin. A call that
+    reads EVS with a session release no longer served fails with release_not_available naming it
+    and asking the caller to start a new session or name a release, never silently re-resolving.
+    A search that the local index answers alone does not ask EVS; it names the release it holds. Other terminologies
     require an explicit release (invalid_request naming release). CLI invocations and requests
     without a session resolve per call; no process-wide default is kept. HTTP requests on
     sessionless protocol versions (2026-07-28 and later) are requests without a session,

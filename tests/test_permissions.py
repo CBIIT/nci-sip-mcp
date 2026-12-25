@@ -14,6 +14,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 
 from fakes import (
+    FakeResponse,
     captured,
     cde_response,
     cde_row,
@@ -47,7 +48,6 @@ from nci_sip_mcp.permissions import (
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import RegistryState
 from nci_sip_mcp.server import create_mcp
-from test_evs_client import FakeResponse
 from test_index import normalized
 from test_release_selection import initialize_http
 from test_server import ServerFixture, pinned, sdk_diagnostics
@@ -475,6 +475,42 @@ class SurfacePermissionTest(ServerFixture):
                 )
 
         asyncio.run(run())
+
+    def test_an_unexpected_policy_failure_denies_without_its_text(self):
+        disabled = logging.root.manager.disable
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, disabled)
+
+        broken = False
+
+        async def resolve():
+            if broken:
+                raise KeyError("private policy backend information")
+            return authority("get_concept")
+
+        async def run(mode):
+            nonlocal broken
+            broken = False
+            server = create_mcp(self.settings, context=self.context, authority_resolver=resolve)
+            async with Client(server, mode=mode) as client:
+                broken = True
+                failed = await client.call_tool("get_concept", pinned(code="C3262"))
+                self.assertEqual(failed.structured_content["error"]["code"], "permission_denied")
+                self.assertNotIn("backend", str(failed))
+                with self.assertRaises(MCPError) as listed:
+                    await client.list_tools()
+                self.assertNotIn("backend", str(listed.exception))
+
+        for mode in ("auto", "legacy"):
+            with (
+                self.subTest(mode=mode),
+                self.assertLogs("nci_sip_mcp.server_permissions", level="WARNING") as logs,
+            ):
+                asyncio.run(run(mode))
+            for entry in logs.records:
+                self.assertEqual(json.loads(entry.getMessage())["errorType"], "KeyError")
+                self.assertNotIn("backend", entry.getMessage())
+        self.assertEqual(self.evs.calls, [])
 
     def test_guessed_tools_are_generic_denials_before_any_request(self):
         async def inspect(client):

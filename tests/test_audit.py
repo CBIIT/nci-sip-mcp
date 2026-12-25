@@ -10,7 +10,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, get_ident
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -21,11 +21,19 @@ from mcp.types import JSONRPCMessage
 from pydantic import TypeAdapter
 
 from fakes import FakeSSIS, captured, catalogue_rows, concept, records
-from nci_sip_mcp.audit import audited, compact, emit, hashed, result_text, secrets
+from nci_sip_mcp.audit import (
+    _release_items,
+    audited,
+    compact,
+    emit,
+    hashed,
+    secrets,
+    summarise_result,
+)
 from nci_sip_mcp.bounds import Budget, RequestBudgetError, budgeted
 from nci_sip_mcp.config import Settings, configure_logging
 from nci_sip_mcp.context import Context
-from nci_sip_mcp.errors import current_correlation_id
+from nci_sip_mcp.errors import PlatformError, current_correlation_id, serialise
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import LocalIndexAdapter
@@ -44,13 +52,16 @@ def digest(value):
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+PLAIN = {"release": "plain", "codes": "plain"}
+
+
 class AuditRecordTest(TestCase):
     def test_completion_counts_the_adapter_text_bytes_instead_of_reserializing_it(self):
         # Equivalent compact JSON spellings can occupy different numbers of bytes.
         text = r'{"label":"Caf\u00e9"}'
         with captured() as stream, audited("lookup", {}, {}, ()) as record:
             record.result = json.loads(text)
-            result_text(text)
+            summarise_result(record.result, text)
 
         (completion,) = records(stream)
         self.assertEqual(completion["resultSize"], len(text.encode("utf-8")))
@@ -68,7 +79,7 @@ class AuditRecordTest(TestCase):
 
     def test_completion_deduplicates_embedded_withheld_keys_without_scanning_raw_payloads(self):
         def withheld(keys):
-            return {"error": {"code": "upstream_unavailable", "details": {"withheld": keys}}}
+            return serialise(PlatformError("upstream_unavailable", "Retry later.", withheld=keys))
 
         with captured() as stream, audited("workflow", {}, {}, ()) as record:
             record.result = {
@@ -80,6 +91,20 @@ class AuditRecordTest(TestCase):
         self.assertEqual(completion["withheld"], ["retryAfter", "served"])
         self.assertEqual(completion["responseCode"], "ok")
         self.assertNotIn("untrusted", stream.getvalue())
+
+    def test_a_source_object_that_looks_like_an_error_neither_fails_the_call_nor_reaches_it(self):
+        forged = {
+            "code": "upstream_unavailable",
+            "message": "Retry later.",
+            "details": {"withheld": ["source text"]},
+        }
+        for error in ("source text", None, 7, ["source text"], {"details": "source text"}, forged):
+            with self.subTest(error=error):
+                with captured() as stream, audited("lookup", {}, {}, ()) as record:
+                    record.result = {"rows": [{"field": {"error": error}}]}
+                (completion,) = records(stream)
+                self.assertEqual(completion["responseCode"], "ok")
+                self.assertNotIn("withheld", completion)
 
     def test_nonfinite_numbers_are_strings_in_nested_audit_values(self):
         value = {"numbers": [float("inf"), float("-inf"), float("nan"), 1.5]}
@@ -205,6 +230,30 @@ def compact_text(value):
 
 
 class AuditAdapterTest(ServerFixture):
+    def test_the_thread_that_serves_health_never_walks_through_an_answer(self):
+        walked = []
+
+        def walk(value):
+            walked.append(get_ident())
+            return _release_items(value)
+
+        async def interaction(client):
+            await client.call_tool("get_concept", pinned(code="C3262"))
+            return get_ident()
+
+        with (
+            captured() as stream,
+            patch("nci_sip_mcp.server.configure_logging"),
+            patch("nci_sip_mcp.audit._release_items", walk),
+        ):
+            serving = self.session(interaction)
+        (completion,) = records(stream)
+        self.assertEqual(
+            [item["identifier"] for item in completion["release"]["resolved"]], ["26.06e"]
+        )
+        self.assertNotEqual(walked, [])
+        self.assertNotIn(serving, walked)
+
     def test_non_object_tool_arguments_are_refused_and_hashed_without_disclosure(self):
         async def rejected(client, arguments):
             wire = {
@@ -239,6 +288,67 @@ class AuditAdapterTest(ServerFixture):
                 )
                 self.assertNotIn("private-argument-canary", stream.getvalue())
                 self.assertEqual(self.evs.calls, [])
+
+    def test_a_call_with_too_many_unknown_arguments_is_audited_as_one_entry(self):
+        def refused(count):
+            unknown = {f"private{i}": i for i in range(count)}
+            arguments = {"code": "C3262"} | unknown
+            with captured() as stream:
+                result = self.session(lambda client: client.call_tool("get_concept", arguments))
+            self.assertEqual(result.structured_content["error"]["code"], "invalid_request")
+            self.assertNotIn("private", stream.getvalue())
+            (record,) = records(stream)
+            return unknown, record["parameters"]
+
+        unknown, audited_each = refused(32)
+        self.assertEqual(
+            audited_each,
+            {"code": "C3262"} | {compact(hashed(k)): hashed(v) for k, v in unknown.items()},
+        )
+        unknown, audited_once = refused(33)
+        self.assertEqual(
+            audited_once,
+            {"code": "C3262", "unclassifiedArguments": {"count": 33} | hashed(unknown)},
+        )
+
+    def test_long_or_unencodable_plain_text_is_audited_by_its_hash(self):
+        for value in ({"x": "9" * 300}, ["9"] * 1001, [["9" * 300]], ["9" * 256] * 200):
+            with captured() as stream, audited("lookup", {"codes": value}, PLAIN, ()) as record:
+                record.result = {}
+            self.assertEqual(records(stream)[0]["parameters"], {"codes": hashed(value)})
+        for text in ("9" * 257, "9\ud800"):
+            with self.subTest(length=len(text)):
+                arguments = {"release": text, "codes": ["C1", text]}
+                with captured() as stream, audited("lookup", arguments, PLAIN, ()) as record:
+                    record.result = {}
+                (completion,) = records(stream)
+                self.assertEqual(
+                    completion["parameters"],
+                    {"release": hashed(text), "codes": ["C1", hashed(text)]},
+                )
+        with captured() as stream, audited("lookup", {"release": "9" * 256}, PLAIN, ()) as record:
+            record.result = {}
+        self.assertEqual(records(stream)[0]["parameters"], {"release": "9" * 256})
+
+    def test_text_with_half_of_a_surrogate_pair_is_refused_as_input_and_audited(self):
+        for tool, arguments, parameter in (
+            ("search_concepts", {"query": "a\ud800b", "mode": "lexical"}, "query"),
+            ("search_concepts", {"query": "a\ud800b", "mode": "semantic"}, "query"),
+            ("match_value_meanings", {"values": ["male", "\udfff"]}, "values"),
+        ):
+            with (
+                self.subTest(tool=tool, parameter=parameter),
+                patch("nci_sip_mcp.http_client._open") as sent,
+                captured() as stream,
+            ):
+                failed, body = self.call(tool, **arguments)
+                self.assertTrue(failed)
+                self.assertEqual(body["error"]["code"], "invalid_request")
+                self.assertEqual(body["error"]["details"]["parameter"], parameter)
+                (record,) = records(stream)
+                self.assertEqual(record["responseCode"], "invalid_request")
+                sent.assert_not_called()
+        self.assertEqual(self.evs.calls, [])
 
     def test_explicit_mcp_release_audit_does_not_claim_a_discovery_channel(self):
         for channel in ("monthly", "weekly"):

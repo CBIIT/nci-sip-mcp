@@ -9,6 +9,7 @@
 # M2.5), of the class M2.2 gives what the resource holds, not the tool's own hint:
 #   release-pinned content   ttlMs above 0, long (above 3,600,000) allowed, cacheScope public
 #   unpinned content         ttlMs above 0 and at most 3,600,000, cacheScope public
+#   current state            ttlMs 0, cacheScope public (the manifest of the active index build)
 #   computed content         ttlMs 0, cacheScope private (no resource holds any today)
 #
 #   uri        the URI templates; each `{name}` is a variable the caller fills. A URI without
@@ -23,7 +24,8 @@
 #              argument whose variable the template lacks is left out (the latest version)
 #   selects    variables that name which release the content is of, and are no argument
 #   holds      the class of what the content is: release-pinned (EVS content, which the release
-#              in the URI pins) or unpinned (caDSR registry content, which no release pins, X-21)
+#              in the URI pins), unpinned (caDSR registry content, which no release pins, X-21) or
+#              current (what is active now: another index build can replace it for one release)
 #   compared   what the content is compared on: identity and release (the default), or identity
 #              alone, where the record is not the tool's answer
 #   provenance fields the resource's provenance record must carry, beyond those X-7 requires
@@ -72,7 +74,7 @@ index_manifest:
   tool: resolve_release
   arguments: {terminology: ncit}
   selects: [release]
-  holds: release-pinned
+  holds: current
   compared: identity
   provenance: {source: evs_index, servedBy: index}
   prepared: true

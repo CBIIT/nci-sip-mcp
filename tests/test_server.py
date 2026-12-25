@@ -1646,17 +1646,34 @@ class ServerTest(ServerFixture):
         self.assertEqual(self.evs.calls, [])
 
     def test_a_tool_name_does_not_resolve_as_a_prompt(self, _):
-        async def unknown_prompt():
+        async def unknown_prompt(mode):
             server = create_mcp(self.settings, context=self.context)
-            async with Client(server, mode="legacy") as client:
+            async with Client(server, mode=mode) as client:
                 with self.assertRaises(MCPError) as raised:
                     await client.get_prompt("get_concept")
                 self.assertEqual(
                     raised.exception.error.model_dump(exclude_none=True),
-                    {"code": 0, "message": "Unknown prompt: get_concept"},
+                    {"code": -32602, "message": "Unknown prompt: get_concept"},
                 )
 
-        asyncio.run(unknown_prompt())
+        for mode in ("auto", "legacy"):
+            with self.subTest(mode=mode):
+                asyncio.run(unknown_prompt(mode))
+
+    def test_a_missing_prompt_argument_is_an_invalid_request(self, _):
+        async def incomplete(mode):
+            server = create_mcp(self.settings, context=self.context)
+            async with Client(server, mode=mode) as client:
+                with self.assertRaises(MCPError) as raised:
+                    await client.get_prompt("protocol_authoring")
+                self.assertEqual(
+                    raised.exception.error.model_dump(exclude_none=True),
+                    {"code": -32602, "message": "Missing required prompt arguments: concepts"},
+                )
+
+        for mode in ("auto", "legacy"):
+            with self.subTest(mode=mode):
+                asyncio.run(incomplete(mode))
 
     def test_server_reports_its_version_and_its_instructions(self, _):
         async def server_info(client):

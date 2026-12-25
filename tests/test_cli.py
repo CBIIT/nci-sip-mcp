@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -623,6 +624,50 @@ class ProcessTest(unittest.TestCase):
         self.assertEqual(
             records[1]["correlationId"], json.loads(process.stdout)["error"]["correlationId"]
         )
+
+
+class ServedCorrelationTest(unittest.TestCase):
+    def test_a_served_process_gives_each_call_its_own_correlation_identifier(self):
+        def line(method, number=None, **params):
+            message = {"jsonrpc": "2.0", "method": method, "params": params}
+            return json.dumps(message | ({"id": number} if number else {})) + "\n"
+
+        invalid = {"name": "get_concept", "arguments": {"code": "not a code"}}
+        conversation = (
+            line(
+                "initialize",
+                1,
+                protocolVersion="2025-11-25",
+                capabilities={},
+                clientInfo={"name": "test", "version": "1"},
+            )
+            + line("notifications/initialized")
+            + line("tools/call", 2, **invalid)
+            + line("tools/call", 3, **invalid)
+        )
+        with tempfile.TemporaryDirectory() as data_dir:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "nci_sip_mcp.cli", "serve", "--transport", "stdio"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                env={
+                    "PYTHONPATH": str(Path(nci_sip_mcp.__file__).parents[1]),
+                    "NCI_SIP_DATA_DIR": data_dir,
+                },
+            )
+            stuck = threading.Timer(60, process.kill)
+            stuck.start()
+            self.addCleanup(stuck.cancel)
+            with process:
+                process.stdin.write(conversation)
+                process.stdin.flush()
+                answers = [json.loads(process.stdout.readline()) for _ in range(3)]
+                process.stdin.close()
+        errors = [answer["result"]["structuredContent"]["error"] for answer in answers[1:]]
+        self.assertEqual({error["code"] for error in errors}, {"invalid_request"})
+        self.assertEqual(len({error["correlationId"] for error in errors}), 2)
 
 
 class CommandValidationTest(ServerFixture):

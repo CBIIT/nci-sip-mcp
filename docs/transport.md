@@ -102,8 +102,13 @@ reverse proxy; forwarded headers are not trusted automatically. A missing Origin
 Deploy the [gateway admission and network egress controls](container.md#gateway-controls-and-outbound-access)
 separately from these server checks.
 Bodies over the configured cap return HTTP 413 before JSON parsing or tool execution, whether
-they declare Content-Length or arrive chunked. Raw HTTP access logging is disabled; application
-and HTTP-runner diagnostics are JSON on stderr in both transports.
+they declare Content-Length or arrive chunked. So does a body with more than 10,000 entries (opening
+brackets and commas outside text). In stateful mode an `initialize` request over
+65,536 bytes or 256 entries also returns 413, because the session keeps its client data. Raw HTTP access
+logging is disabled; application and HTTP-runner diagnostics are JSON on stderr in both transports.
+
+The server publishes no change notifications: it offers none in its capabilities and answers
+`subscriptions/listen` with method not found.
 
 `GET /health` returns `{"status":"ok"}` when the process answers. `GET /ready` returns
 `{"status":"ready"}` or HTTP 503 with `{"status":"not_ready"}`. Neither calls upstream or

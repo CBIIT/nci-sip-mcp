@@ -422,6 +422,6 @@ def expand_cohort(
     )
     with budgeted(budget):
         selected = seam._selected(context, release)
-        result = _cohort(context, selected, conceptCode, budget, includeNegative)
-    select_cache_hint(resolution=False, implicit=implicit_selection())
-    return result
+        # Before the walks, which withdraw it when the deadline cuts them.
+        select_cache_hint(resolution=False, implicit=implicit_selection())
+        return _cohort(context, selected, conceptCode, budget, includeNegative)

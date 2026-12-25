@@ -24,6 +24,7 @@ from .parameters import (
 from .permissions import require
 from .validation import (
     ITEM_VERSION_FORM,
+    MAX_HEADER_TEXT,
     REGISTRY_ID_FORM,
     MatchedItemType,
     MatchStrictness,
@@ -96,6 +97,10 @@ def _header_text(value: Any, parameter: str) -> str:
     # Header transport cannot preserve control characters or arbitrary Unicode.
     if not text.isascii() or not text.isprintable():
         raise InputValidationError("Use printable ASCII for this upstream header", parameter)
+    if len(text) > MAX_HEADER_TEXT:
+        raise InputValidationError(
+            f"Use at most {MAX_HEADER_TEXT:,} characters for this upstream header", parameter
+        )
     return text
 
 
@@ -142,11 +147,24 @@ def _score(raw: dict[str, Any]) -> int | float:
     return value
 
 
+def _brings(sent: int, announced: str, limit: int) -> bool:
+    """Whether all announced matches came; the request asks for `limit`, so more may exist."""
+    if not announced.isdecimal():
+        return False
+    # Python refuses to read thousands of digits; more digits than the limit has are above it.
+    above = len(announced) > len(str(limit))
+    return sent >= (limit if above else min(int(announced), limit))
+
+
 def _cde_matches(
     raw: dict[str, Any], entity: str, limit: int, provenance: dict[str, Any]
 ) -> list[dict[str, Any]]:
     if raw.get("entity") != entity or "matches" not in raw:
         records._malformed("matched entity or matches")
+    rows = records._rows(raw, "matches")
+    announced = raw.get("numberOfMatches")
+    if announced is not None and not _brings(len(rows), str(announced), limit):
+        records._malformed("matches: fewer than announced")
     return [
         {
             "entity": entity,
@@ -155,7 +173,7 @@ def _cde_matches(
             "rule": _required_text(row, "ruleDescription"),
             "matchedText": _required_text(row, "matchedText"),
         }
-        for row in records._rows(raw, "matches")[:limit]
+        for row in rows[:limit]
     ]
 
 
@@ -272,7 +290,8 @@ def _vm_headers(strictness: str, scope: list[str] | None) -> dict[str, str]:
     if scope is not None:
         if not isinstance(scope, list) or not scope:
             raise InputValidationError("Give a nonempty list of codes", "terminologyScope")
-        headers["evsTerminologyCodes"] = ",".join(_terminology(code) for code in scope)
+        codes = ",".join(_terminology(code) for code in scope)
+        headers["evsTerminologyCodes"] = _header_text(codes, "terminologyScope")
     return headers
 
 
@@ -354,7 +373,7 @@ def match_value_meanings(
         list[str] | None,
         Described(
             "Names of the EVS code systems to match against. Leave unset to use the "
-            "platform's default."
+            f"platform's default. At most {MAX_HEADER_TEXT:,} characters for all names together."
         ),
     ] = None,
 ) -> dict[str, Any]:

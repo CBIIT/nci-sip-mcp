@@ -306,6 +306,10 @@ match_data_elements:
     entities[].name: &match_text {maxLength: 2000, why: "Owner-selected bound for individual matching names, tips or values in request bodies, not dictionary documents; reassess legitimate matching inputs and body work before changing it."}
     entities[].userTip: *match_text
     entities[].permissibleValues[]: *match_text
+    filters.context: &header_text {maxLength: 1000, why: "Server policy for text sent as one caDSR match header, aligned with the filter bound, not a measured caDSR maximum; reassess with real context names before raising it."}
+    filters.workflowStatus: *header_text
+    filters.registrationStatus: *header_text
+    filters.valueDomainType: *header_text
   returns: "{ matches[data_element_match] }"
   items: ["matches[].dataElement"]
   values: {filters: [context, workflowStatus, registrationStatus, classificationScheme, valueDomainType]}
@@ -591,6 +595,10 @@ harmonize_data_dictionary:
     columns[].name: &dictionary_text {maxLength: 10000, why: "Owner-selected body-field budget for richer dictionary metadata and sample values; reassess real dictionaries and matching work before changing it."}
     columns[].description: *dictionary_text
     columns[].sampleValues[]: *dictionary_text
+    filters.context: *header_text
+    filters.workflowStatus: *header_text
+    filters.registrationStatus: *header_text
+    filters.valueDomainType: *header_text
   returns: "{ columns[{ name, matches[data_element_match], permissibleValueAlignment[value_meaning_match] }], unmatched[], provenance }"
   items: ["columns[].matches[].dataElement"]
   computed: true

@@ -678,7 +678,8 @@ SPECS = (
         handlers.index_resource,
         "evs",
         IndexManifestResult | ErrorResult,
-        False,
+        # It describes the build that is active now, which another build can replace.
+        True,
         uri="ncit://index/manifest/{release}",
         audit={"release": "plain"},
     ),

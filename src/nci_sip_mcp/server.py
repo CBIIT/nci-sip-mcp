@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
 
 from . import __version__
 from .admission import Admission, AdmissionRefusedError
-from .audit import audited, compact, hashed, identify_tool, result_text, secrets
+from .audit import audited, compact, hashed, identify_tool, secrets, summarise_result
 from .caching import LONG_TTL_MS, cache_call, private_cache_hint
 from .config import Settings, configure_logging
 from .context import Context
@@ -38,7 +38,7 @@ from .tool_search import (
     search_spec,
     validate_tool_query,
 )
-from .validation import validate_input_sizes
+from .validation import validate_entry_counts, validate_input_sizes
 
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
@@ -166,6 +166,8 @@ def create_mcp(
         version=__version__,
         auth=auth,
         token_verifier=token_verifier,
+        # Nothing here publishes changes; a listener would only hold memory and outlive its token.
+        subscriptions=False,
         cache_hints=dict.fromkeys(
             (
                 "tools/list",
@@ -189,6 +191,7 @@ def create_mcp(
             ),
             _cache_results,
             _validate_inputs(targets, search),
+            _known_prompts(resolved_settings.profile, targets.compact),
             _release_session,
         ],
     )
@@ -200,7 +203,7 @@ def create_mcp(
             else invoke(context, spec.operation, **arguments)
         )
         text = compact(result)
-        result_text(text)
+        summarise_result(result, text)
         return _tool_result(result, text)
 
     def resource_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
@@ -360,7 +363,7 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
     The server refuses any argument the tool does not declare, so the schema says so."""
 
     from .parameters import FIELD_DESCRIPTIONS
-    from .validation import LIST_LIMITS, TEXT_LIMITS
+    from .validation import LIST_LIMITS, MAX_ARGUMENT_ENTRIES, TEXT_LIMITS, identifier_limit
 
     definitions = {
         name: _described_record(record, FIELD_DESCRIPTIONS.get(name, {}))
@@ -370,6 +373,8 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
     def bounded_text(node: Any, path: str) -> Any:
         maximum = TEXT_LIMITS.get(path)
         if maximum is None:
+            if node.get("type") == "string" and (limit := identifier_limit(path)):
+                node["maxLength"] = limit
             return node
         if node.get("type") == "string":
             node["maxLength"] = maximum
@@ -399,6 +404,7 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
                     "not measured platform capacity); excess is invalid_request before "
                     "any upstream work, never truncated. Omitted and empty lists are unchanged."
                 )
+            node.setdefault("maxItems", MAX_ARGUMENT_ENTRIES)
             node["items"] = project(node["items"], path)
         return node
 
@@ -720,6 +726,7 @@ def _input_model(spec: ToolSpec) -> Any:
 def _check_arguments(model: Any, arguments: Any, *, prefix: str = "") -> dict[str, Any]:
     from pydantic import ValidationError
 
+    validate_entry_counts(arguments, prefix)
     try:
         model.model_validate(arguments)
     except ValidationError as exc:
@@ -753,6 +760,34 @@ async def _cache_results(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -
         if ctx.method == "tools/call":
             return {**result, "_meta": {**result.get("_meta", {}), **hint}}
         return {**result, **hint}
+
+
+def _known_prompts(profile: str, compact_mode: bool) -> Callable[..., Any]:
+    """Answer an unknown prompt or a missing argument as invalid parameters, not as a failure."""
+    tools = {spec.name for spec in SPECS if spec.name and spec.visible_in(profile)}
+    known = {} if compact_mode else servable_prompts(tools)
+
+    def fault(name: str, given: dict[str, str]) -> str | None:
+        if name not in known:
+            return f"Unknown prompt: {name}"
+        required = [a["name"] for a in known[name]["arguments"] if a["required"]]
+        missing = ", ".join(argument for argument in required if argument not in given)
+        return f"Missing required prompt arguments: {missing}" if missing else None
+
+    async def check(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+        params = ctx.params or {}
+        name, given = params.get("name"), params.get("arguments")
+        # Values of a wrong type are left to the validation of the SDK.
+        if ctx.method != "prompts/get" or not isinstance(name, str):
+            return await call_next(ctx)
+        if isinstance(given, dict | None) and (message := fault(name, given or {})):
+            from mcp.shared.exceptions import MCPError
+            from mcp.types import INVALID_PARAMS
+
+            raise MCPError(INVALID_PARAMS, message)
+        return await call_next(ctx)
+
+    return check
 
 
 async def _release_session(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:

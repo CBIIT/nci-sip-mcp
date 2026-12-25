@@ -533,6 +533,143 @@ class HTTPTest(ServerFixture):
             asyncio.run(scenario())
         self.assertEqual(self.evs.calls, [])
 
+    def test_a_session_cannot_keep_a_large_initialize_request(self):
+        def opening(padding):
+            return {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {"experimental": {"padding": {"text": padding}}},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            }
+
+        async def scenario():
+            async with http_app(self.settings, self.context) as client:
+                headers = {"Accept": "application/json, text/event-stream"}
+                accepted = await client.post("/mcp", headers=headers, json=opening("x" * 60_000))
+                self.assertEqual(accepted.status_code, 200)
+                refused = await client.post("/mcp", headers=headers, json=opening("x" * 70_000))
+                self.assertEqual(
+                    (refused.status_code, refused.text), (413, "Initialize request too large")
+                )
+                self.assertNotIn("mcp-session-id", refused.headers)
+                # An open session keeps its state too, so it cannot be filled later.
+                session = {**headers, "Mcp-Session-Id": accepted.headers["mcp-session-id"]}
+                again = await client.post("/mcp", headers=session, json=opening("x" * 70_000))
+                self.assertEqual(again.status_code, 413)
+                many = await client.post("/mcp", headers=headers, json=opening([[]] * 300))
+                self.assertEqual(many.status_code, 413)
+                # Other requests keep the configured body limit.
+                call = await concept_response(client, session, padding="x" * 70_000)
+                self.assertEqual(call.status_code, 200)
+
+        asyncio.run(scenario())
+
+    def test_prompt_arguments_that_are_no_object_are_an_invalid_request(self):
+        async def scenario():
+            async with http_app(self.settings, self.context) as client:
+                headers = await initialize_http(client)
+                for request_id, arguments in enumerate((5, True, "x", ["concepts"]), start=2):
+                    message = {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "prompts/get",
+                        "params": {"name": "protocol_authoring", "arguments": arguments},
+                    }
+                    response = await client.post("/mcp", headers=headers, json=message)
+                    with self.subTest(arguments=arguments):
+                        error = response.json()["error"]
+                        self.assertEqual(error["code"], -32602)
+                        self.assertNotIn("Missing", error["message"])
+
+        asyncio.run(scenario())
+
+    def test_nested_lists_cannot_multiply_the_entries_of_one_request(self):
+        def body(codes, text=""):
+            arguments = {"terminology": "ncit", "release": "26.06e", "codes": codes}
+            return {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_concepts",
+                    "arguments": arguments,
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                        "text": text,
+                    },
+                },
+            }
+
+        async def scenario(mode):
+            settings = replace(self.settings, http_sessions=mode)
+            async with http_app(settings, self.context) as client:
+                headers = {
+                    "Accept": "application/json, text/event-stream",
+                    "MCP-Protocol-Version": "2026-07-28",
+                    "Mcp-Method": "tools/call",
+                    "Mcp-Name": "get_concepts",
+                }
+                nested = [[{}] * 1000] * 6
+                refused = await client.post("/mcp", headers=headers, json=body(nested))
+                self.assertEqual(
+                    (refused.status_code, refused.text), (413, "Request has too many entries")
+                )
+                # Commas and brackets inside text are not entries.
+                text = '{"[,' * 60_000
+                accepted = await client.post("/mcp", headers=headers, json=body(["C3262"], text))
+                self.assertEqual(accepted.status_code, 200)
+                self.assertFalse(accepted.json()["result"].get("isError", False), accepted.text)
+
+        for mode in ("stateful", "stateless"):
+            with self.subTest(mode=mode):
+                asyncio.run(scenario(mode))
+
+    def test_no_client_can_hold_a_stream_for_changes_the_server_never_publishes(self):
+        namespace = "io.modelcontextprotocol"
+        request = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "subscriptions/listen",
+            "params": {
+                "notifications": {"resourceSubscriptions": ["ncit://concept/26.06e/C3262"]},
+                "_meta": {
+                    f"{namespace}/protocolVersion": "2026-07-28",
+                    f"{namespace}/clientInfo": {"name": "test", "version": "1"},
+                    f"{namespace}/clientCapabilities": {},
+                },
+            },
+        }
+        headers = {
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2026-07-28",
+            "Mcp-Method": "subscriptions/listen",
+        }
+
+        async def scenario():
+            async with http_app(self.settings, self.context) as client:
+                # An accepted stream stays open; the limit only ends a failing test.
+                async with asyncio.timeout(5):
+                    return await client.post("/mcp", headers=headers, json=request)
+
+        self.assertEqual(asyncio.run(scenario()).json()["error"]["code"], -32601)
+
+    def test_clients_are_not_offered_change_notifications(self):
+        async def offered(client):
+            found = client.server_capabilities
+            return (
+                found.resources.subscribe,
+                found.resources.list_changed,
+                found.tools.list_changed,
+                found.prompts.list_changed,
+            )
+
+        self.assertEqual(self.session(offered), (False, False, False, False))
+
 
 class Verifier:
     async def verify_token(self, token):

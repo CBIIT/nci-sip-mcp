@@ -29,6 +29,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from fakes import (
     FakeEVS,
+    FakeResponse,
     Reply,
     ServerTestCase,
     captured,
@@ -63,7 +64,6 @@ from nci_sip_mcp.invocation import call
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 
 KEY = "placeholder-licence-key"
 OK = b'{"ok": true}'

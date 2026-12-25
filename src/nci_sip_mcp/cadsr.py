@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from collections.abc import Mapping
 from functools import partial
 from html.parser import HTMLParser
 from http import HTTPStatus
@@ -67,6 +68,16 @@ def _empty_error_form(data: Any) -> bool:
         return False
     envelope = data.get("apiResponse")
     return isinstance(envelope, dict) and envelope.get("type") == "E"
+
+
+def _states_its_matches(group: Mapping[str, object], envelope: object) -> bool:
+    """Whether a value-match group brings what it announces; caDSR omits the list for none."""
+    announced = group.get("numberOfMatches")
+    if "matches" not in group:
+        return announced == "0" and isinstance(envelope, dict) and envelope.get("type") == "S"
+    rows = group["matches"]
+    # The record builder reports a list of the wrong type itself.
+    return announced is None or not isinstance(rows, list) or str(announced) == str(len(rows))
 
 
 class _ExportListing(HTMLParser):
@@ -276,11 +287,7 @@ class CaDSRClient:
         envelope = response.get("apiResponse")
         for group in groups:
             # Classify omissions while the upstream envelope is still available.
-            if "matches" not in group and not (
-                group.get("numberOfMatches") == "0"
-                and isinstance(envelope, dict)
-                and envelope.get("type") == "S"
-            ):
+            if not _states_its_matches(group, envelope):
                 raise PlatformError(
                     "upstream_unavailable",
                     "caDSR returned malformed matches. Ask the operator to check the API.",

@@ -270,10 +270,10 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_CADSR_CREDENTIAL` | unset | caDSR credential as `user:password` (the password at least 8 characters); handled like the licence key |
 | `NCI_SIP_TIMEOUT_SECONDS` | `30` | Per-request timeout |
 | `NCI_SIP_MATCH_TIMEOUT_SECONDS` | `45` | Timeout of a caDSR match request |
-| `NCI_SIP_CALL_DEADLINE_SECONDS` | `50` | Shared elapsed-time budget per call, including release discovery, retries and workflow hops; finite and positive, no disable switch. Index operator commands are outside this deadline. DNS resolution and connection setup are bounded only by the per-request timeout: this is not a hard real-time cutoff |
+| `NCI_SIP_CALL_DEADLINE_SECONDS` | `50` | Shared elapsed-time budget per call, including release discovery, retries and workflow hops; finite and positive, no disable switch. Index operator commands are outside this deadline. Semantic and hybrid searches run one at a time in a server process; the wait counts against this budget, and a search that ends after it is an error. DNS resolution and connection setup are bounded only by the per-request timeout: this is not a hard real-time cutoff |
 | `NCI_SIP_EVS_MAX_ATTEMPTS` | `2` | Total attempts per EVS REST or FHIR GET. `1` means no retry. Values `3`–`10` are accepted with an `evs_retry_attempts_capped` startup warning and an effective limit of two. Snapshots show requested `evs_max_attempts` and derived `evs_effective_max_attempts`; retry diagnostics show `requestedMaxAttempts` and effective `maxAttempts` |
 | `NCI_SIP_EVS_RETRY_BACKOFF_SECONDS` | `0.25` | Retry backoff base, jittered between half and all of it. The wait is capped at 60 seconds. If a valid `Retry-After` exceeds that cap or the wait cannot fit the call deadline, no retry is sent |
-| `NCI_SIP_EVS_MAX_RESPONSE_BYTES` | `10485760` | Maximum accepted EVS REST or FHIR response, up to 1 GiB |
+| `NCI_SIP_EVS_MAX_RESPONSE_BYTES` | `10485760` | Maximum accepted EVS REST or FHIR response, up to 1 GiB; also the most content `get_concepts` returns when codes repeat |
 | `NCI_SIP_INDEX_BATCH_SIZE` | `100` | Codes per EVS indexing request |
 | `NCI_SIP_LOG_LEVEL` | `INFO` | Stderr diagnostic level; per-call audit records remain enabled at every level |
 | `NCI_SIP_TRANSPORT` | `stdio` | Serve over stdio or streamable-http; `serve --transport` overrides this setting |
@@ -288,8 +288,8 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_HTTP_ALLOWED_ORIGINS` | `http://127.0.0.1:*,http://localhost:*,http://[::1]:*` | Permitted Origin authorities, exact or wildcard port; requests without Origin are allowed |
 | `NCI_SIP_HTTP_REQUIRE_INDEX` | `0` | Boolean switch, read as `0` or `1` only (anything else is a configuration error). Set to 1 when deployment supplies an index: readiness requires an active build compatible with the configured embedding model. With 0 an absent index permits live tools; an existing active build is still verified |
 
-The eligible retry failures for GET and Shared SI's fixed SELECT POSTs are HTTP 429 or 5xx
-and transport failures, including incomplete responses. TLS certificate verification failures
+The eligible retry failures for GET and Shared SI's fixed SELECT POSTs are HTTP 429 or 5xx,
+HTTP 202 or 206 (an unfinished answer) and transport failures, including incomplete responses. TLS certificate verification failures
 are terminal. caDSR GET and Shared SI SELECT allow two total attempts; caDSR CDE Match and
 vmMatch POST make one attempt and are never replayed automatically. The terminal HTTP status
 is retained: an HTTP 504 is not a socket `timeout`. Every entered attempt counts against the
@@ -390,6 +390,9 @@ never truncated; omitted and empty lists retain their meaning.
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial and shared-client bursts before changing the limit. |
 | Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit. Remeasure shared clients, worker lifetimes and readiness before raising it; not a provider quota or a fairness guarantee. |
+| Plain argument text in an audit record | 256 Unicode code points | Codes, versions and choices are shorter (longest recorded code: 47); longer text is refused input and appears as its `sha256`. Reassess if a real identifier is longer |
+| Plain argument list in an audit record | 32,768 characters | The longest accepted list of the longest recorded codes has 30,550; a longer list appears as its `sha256`. Reassess with those two numbers |
+| Unclassified arguments with an audit entry of their own, per call | 32 | Bounds the audit work of a call that will be refused; no tool has more than 10 arguments. A call with more gets one `unclassifiedArguments` entry with their `count` and one `sha256`. Reassess if a tool needs more arguments |
 | Outbound attempts per tool call | 200 | Shared across origins, release discovery, retries and child calls. Deadline and local request bounds are checked first. If neither stops the call, the shared count refuses attempt 201 before sending it: `bound_exceeded`, `bound: requests`, `limit: 200`, `reached: 200`. Index operator commands are excluded ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | HTTP shutdown drain | 20 s | Deployment SIGTERM drain policy, not a request timeout; coordinate with the deployment termination grace period ([transport](docs/transport.md#admission-and-readiness)) |
 | `search_concepts.query` | 1,000 | Search phrases, with bounded search work; reassess real queries and encoding ([field reasons](spec/tools.yaml)) |
@@ -403,6 +406,12 @@ never truncated; omitted and empty lists retain their meaning.
 | URL-carried free text: complete encoded request target, including filters/pins | 7,000 bytes | Existing conservative EVS policy (HTTP 400 observed at 8,046 bytes); caDSR is conservative server policy, not measured capacity; remeasure deployment capacity and encoding ([evidence](ARCHITECTURE.md#public-concept-batches), [policy](spec/tools.yaml)) |
 | Local lexical FTS expression | First 64 tokens, in order | Bounds FTS work; reassess ranking/cost; vector search uses the whole text ([search contract](spec/tools.yaml)) |
 | `find_data_elements_for_concept` descendant closure | 1,000 distinct concepts, start included | Counted before any data-element join; above the fixed bound is `bound_exceeded` (`closure_concepts`), not partial content. Exact-code calls do not count closure. Owner-selected work policy, not platform capacity; remeasure closure-check time against the call deadline before changing it ([reason](spec/tools.yaml)) |
+| Entries of any one list or object in tool arguments | 1,000 | Validation reports on every wrong entry, so a small request could use hundreds of times its size in memory. The longest accepted list is 650 codes; remeasure the memory of a refused call before raising it |
+| Codes, ids, releases, versions and terminologies in tool arguments | 256 Unicode code points | `commons` included. They reach upstream paths, answers and audit records; the longest recorded code has 47. Longer text is `invalid_request`. Recheck published codes before lowering it |
+| One caDSR match header (a filter, or all of `terminologyScope` joined) | 1,000 characters | These arguments travel as HTTP headers. Longer text is `invalid_request`. Server policy, not a measured caDSR maximum; recheck real context names and scopes before raising it |
+| Entries in any one HTTP request | 10,000 | Counts each opening bracket and comma outside text. The body is parsed whole before any argument check, and nested lists multiply the limit for one list. Larger requests get HTTP 413. The largest call the input schemas allow has under 2,000; re-measure the health check before raising it |
+| HTTP `initialize` request, stateful sessions | 65,536 bytes | A session keeps this client data until it ends; larger requests get HTTP 413. The size leaves room for an embedded client icon; stateless mode keeps nothing and has only the body limit |
+| Entries in an HTTP `initialize` request, stateful sessions | 256 | Many small entries cost over 20 times their size in memory; more get HTTP 413. Real requests have a few dozen at most; reassess with a real client that needs more |
 | Supplied `_meta.correlationId` | Full match `[A-Za-z0-9._:-]{1,128}` | Header-safe, bounded audit context; reassess transport/audit budgets; invalid values are refused under a fresh safe ID without echoing them ([A6.2](docs/specification.md#a6-audit-context-correlation-and-telemetry)) |
 
 Connection-level timeout refresh is deferred until EVS/caDSR live timings show a mid-body
@@ -863,6 +872,7 @@ retrieved content snapshot instead of an EVS release. Keep `release` omitted whe
 such a cursor. In grounding, `concept.provenance.release` names the EVS release; the
 result-level graph provenance does not.
 Unpinned exact graph calls retain `ttlMs: 0`, `cacheScope: private` without resolving EVS.
+An answer that the call deadline cut has `ttlMs: 0`: a repeated call can return more.
 Matching NCIt versions do not establish caDSR graph freshness; use `get_release_alignment`
 to inspect the independent dataset dates.
 EVS CLI invocations and HTTP calls without a session resolve independently. Discovery operations
@@ -953,6 +963,10 @@ field identifies sample values in dictionary `permissibleValueAlignment` records
 contributes no match records; matches for other values remain in platform order. An
 all-unmatched call returns `matches: []` with the usual provenance. Every other omission and
 every present malformed list remains `upstream_unavailable`, never a partial success.
+
+An answer that its source shows to be incomplete is `upstream_unavailable` too, never an empty or
+shorter result: HTTP 202 or 206; fewer data element matches than caDSR announces, unless
+`matchLimit` explains it; and another number of value meaning matches than it announces.
 
 ### Select result sections and pages
 
@@ -1108,12 +1122,15 @@ content. Explicitly release-pinned content uses 86,400,000 ms/public; unpinned c
 empty results) uses 3,600,000 ms/public. Implicit NCIt calls and computed matching results use 0/private.
 Explicit-release cross-domain joins use the shorter 3,600,000 ms/public because the joined caDSR
 sources are unpinned; `expand_cohort`, which reads EVS only, keeps 86,400,000 ms/public.
+Semantic and hybrid searches use 0, because another index build can replace the active one for the
+same release. So does an answer that the call deadline or the request budget cut.
 Discovery tools use 0 and `public`; tool errors use 0 and
 `private`. The hints describe freshness and sharing; they do not add a server-side cache.
 
 The four list methods and `server/discover` carry 86,400,000 ms and `public` as result
 fields. Resource reads carry the same fields on the read result: concept content and
-version-addressed EVS release/index content use 86,400,000 ms and `public`.
+version-addressed EVS release content use 86,400,000 ms and `public`. The index manifest uses 0 and
+`public`: another build can replace the active one for the same release.
 The unpinned caDSR resources use 3,600,000 ms/public, including registry state: the resource
 holds content, while the resolver tool is an uncached status operation.
 
@@ -1132,7 +1149,9 @@ When a result withholds error details, the completion record's optional `withhel
 names only the affected detail keys, including errors embedded in a workflow result.
 
 Parameter audit classes are declared with the tool: identifiers, closed values and limits
-may be recorded; free text and unknown parameters are SHA-256 hashed. Hashes let operators
+may be recorded; free text and unknown parameters are SHA-256 hashed. A call with more than 32
+parameters outside those classes gets one `unclassifiedArguments` entry for them, with a count
+and one hash. Hashes let operators
 correlate repeated inputs. They do **not** keep short, guessable terminology queries secret.
 Credentials and echoed credentials are redacted, even in correlation metadata and upstream
 `Retry-After` error details; redaction does not change the actual retry delay. Exception
