@@ -3,7 +3,7 @@
 import json
 from unittest.mock import patch
 
-from fakes import FakeResponse, Reply, ServerTestCase, cde_row, vm_row
+from fakes import BufferedPolicy, FakeResponse, Reply, ServerTestCase, cde_row, vm_row
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from test_server import ServerFixture
 
@@ -15,6 +15,50 @@ class IncompleteStatusTest(ServerTestCase):
                 client = self.client(self.serve(Reply(status, b"[]")), max_attempts=1)
                 error = self.failure(client, UpstreamUnavailableError)
                 self.assertEqual(error.details["status"], status)
+
+    def controlled(self, *script):
+        """A client whose exchanges run through a request policy, and its server."""
+        server = self.serve(*script)
+        policy = BufferedPolicy(server.url + "/x")
+        return self.client(server, request_policy=policy), server
+
+    def attempts(self, logs):
+        rows = [json.loads(record.getMessage()) for record in logs.records]
+        return [
+            (row["attempt"], row["status"], row["failure"])
+            for row in rows
+            if row["event"] == "upstream_request"
+        ]
+
+    def test_a_controlled_read_of_an_unfinished_answer_is_tried_once_more_and_refused(self):
+        for status in (202, 206):
+            with self.subTest(status=status):
+                client, server = self.controlled(Reply(status, b"[]"), Reply(status, b"[]"))
+                with self.assertLogs("nci_sip_mcp", level="DEBUG") as logs:
+                    error = self.failure(client, UpstreamUnavailableError)
+                self.assertEqual(error.details["status"], status)
+                self.assertEqual(len(server.seen), 2)
+                self.assertEqual(
+                    self.attempts(logs), [(1, status, "http_status"), (2, status, "http_status")]
+                )
+
+    def test_a_controlled_read_returns_the_complete_answer_of_its_retry(self):
+        client, server = self.controlled(Reply(202, b"[]"))
+        self.assertEqual(client.get_json("/x"), {"ok": True})
+        self.assertEqual(len(server.seen), 2)
+
+    def test_a_controlled_post_with_an_unfinished_answer_is_refused_and_not_repeated(self):
+        for status in (202, 206):
+            with self.subTest(status=status):
+                client, server = self.controlled(Reply(status, b"[]"))
+                with (
+                    self.assertLogs("nci_sip_mcp", level="DEBUG") as logs,
+                    self.assertRaises(UpstreamUnavailableError) as raised,
+                ):
+                    client.post_json("/x", {})
+                self.assertEqual(raised.exception.details["status"], status)
+                self.assertEqual(len(server.seen), 1)
+                self.assertEqual(self.attempts(logs), [(1, status, "http_status")])
 
     def test_an_answer_passed_on_by_a_proxy_is_still_accepted(self):
         client = self.client(self.serve(Reply(203, b'{"ok": true}')), max_attempts=1)

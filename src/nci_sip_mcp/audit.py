@@ -30,8 +30,8 @@ MAX_AUDITED_UNCLASSIFIED = 32
 # Plain arguments are codes, versions and choices; the longest recorded code has 47 characters.
 # Longer text is refused input, so its hash is enough. Reassess if a real identifier is longer.
 MAX_AUDITED_TEXT = 256
-# The longest accepted list, 650 codes of the longest recorded length, 47, has 30,550 characters.
-# Reassess with those two numbers.
+# An accepted list of codes stays below the 7,000-byte request, so a longer list than this is
+# refused input and its hash is enough. Reassess if a tool sends plain lists in a request body.
 MAX_AUDITED_LIST_TEXT = 32_768
 
 

@@ -629,6 +629,28 @@ class HTTPTest(ServerFixture):
             with self.subTest(mode=mode):
                 asyncio.run(scenario(mode))
 
+    def test_a_request_may_hold_as_many_entries_as_the_limit_and_not_one_more(self):
+        head = b'{"jsonrpc":"2.0","id":2,"method":"ping","params":{"padding":[0'
+
+        def ping(entries):
+            # Every brace, bracket and comma here is outside text, so each is one entry.
+            marks = sum(head.count(mark) for mark in (b"{", b"[", b","))
+            return head + b",0" * (entries - marks) + b"]}}"
+
+        async def scenario():
+            async with http_app(self.settings, self.context) as client:
+                headers = await initialize_http(client)
+                headers["Content-Type"] = "application/json"
+                return [
+                    await client.post("/mcp", headers=headers, content=ping(entries))
+                    for entries in (10_000, 10_001)
+                ]
+
+        accepted, refused = asyncio.run(scenario())
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(accepted.json(), {"jsonrpc": "2.0", "id": 2, "result": {}})
+        self.assertEqual((refused.status_code, refused.text), (413, "Request has too many entries"))
+
     def test_no_client_can_hold_a_stream_for_changes_the_server_never_publishes(self):
         namespace = "io.modelcontextprotocol"
         request = {

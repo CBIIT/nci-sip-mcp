@@ -293,6 +293,17 @@ class SurfacePermissionTest(ServerFixture):
         with patch("nci_sip_mcp.registry._templates", return_value=catalogue):
             self.secured_session(["get_concept"], inspect)
 
+    def test_an_unknown_prompt_under_a_caller_policy_is_denied_not_reported_unknown(self):
+        async def inspect(client):
+            with self.assertRaises(MCPError) as raised:
+                await client.get_prompt("no_such_prompt")
+            self.assertEqual(raised.exception.code, -32001)
+            self.assertEqual(
+                (raised.exception.data or {}).get("error", {}).get("code"), "permission_denied"
+            )
+
+        self.secured_session(["get_concept"], inspect)
+
     def test_denied_tool_shares_its_generated_correlation_with_the_completion_record(self):
         async def inspect(client):
             return await client.call_tool("get_concept", {"code": "C3262"})

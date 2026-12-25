@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
+from contextlib import ExitStack
+from typing import Any
 
 from .audit import emit
 from .config import Settings, configure_logging, require_local_stdio_access
@@ -13,7 +16,7 @@ from .index_adapter import LocalIndexAdapter, open_read_index
 from .index_errors import IndexCapabilityError, IndexCompatibilityError, NoActiveIndexError
 from .server import create_mcp
 from .traffic_identity import capture_identity, user_agent
-from .transport import run_http
+from .transport import HTTPStartError, prepared_http
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +67,23 @@ def prepared_index(settings: Settings) -> LocalIndexAdapter:
 
 
 def main() -> int:
+    with ExitStack() as held:
+        serve = _prepared(held)
+        return 1 if serve is None else _served(serve)
+
+
+def _served(serve: Callable[[], None]) -> int:
+    """An error after a good start leaves with its traceback; only a failed start is one record."""
+    try:
+        serve()
+    except HTTPStartError as exc:
+        startup_failure("server", exc)
+        return 1
+    return 0
+
+
+def _prepared(held: ExitStack[Any]) -> Callable[[], None] | None:
+    """Everything that can fail before serving, reported as one safe diagnostic."""
     asset = "settings"
     try:
         settings = Settings.from_env()
@@ -89,14 +109,11 @@ def main() -> int:
         context = Context(settings, index=index, embedding_provider=provider)
         asset = "server"
         if settings.transport == "streamable-http":
-            run_http(settings, context)
-            return 0
-        server = create_mcp(settings, context=context)
+            return held.enter_context(prepared_http(settings, context))
+        return create_mcp(settings, context=context).run
     except (RuntimeError, ValueError, OSError, PlatformError) as exc:
         startup_failure(asset, exc)
-        return 1
-    server.run()
-    return 0
+        return None
 
 
 if __name__ == "__main__":

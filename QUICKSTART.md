@@ -391,7 +391,7 @@ never truncated; omitted and empty lists retain their meaning.
 | Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial and shared-client bursts before changing the limit. |
 | Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit. Remeasure shared clients, worker lifetimes and readiness before raising it; not a provider quota or a fairness guarantee. |
 | Plain argument text in an audit record | 256 Unicode code points | Codes, versions and choices are shorter (longest recorded code: 47); longer text is refused input and appears as its `sha256`. Reassess if a real identifier is longer |
-| Plain argument list in an audit record | 32,768 characters | The longest accepted list of the longest recorded codes has 30,550; a longer list appears as its `sha256`. Reassess with those two numbers |
+| Plain argument list in an audit record | 32,768 characters | An accepted list of codes stays below the 7,000-byte request; a longer list than this appears as its `sha256`. Reassess if a tool sends plain lists in a request body |
 | Unclassified arguments with an audit entry of their own, per call | 32 | Bounds the audit work of a call that will be refused; no tool has more than 10 arguments. A call with more gets one `unclassifiedArguments` entry with their `count` and one `sha256`. Reassess if a tool needs more arguments |
 | Outbound attempts per tool call | 200 | Shared across origins, release discovery, retries and child calls. Deadline and local request bounds are checked first. If neither stops the call, the shared count refuses attempt 201 before sending it: `bound_exceeded`, `bound: requests`, `limit: 200`, `reached: 200`. Index operator commands are excluded ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | HTTP shutdown drain | 20 s | Deployment SIGTERM drain policy, not a request timeout; coordinate with the deployment termination grace period ([transport](docs/transport.md#admission-and-readiness)) |
@@ -965,7 +965,7 @@ all-unmatched call returns `matches: []` with the usual provenance. Every other 
 every present malformed list remains `upstream_unavailable`, never a partial success.
 
 An answer that its source shows to be incomplete is `upstream_unavailable` too, never an empty or
-shorter result: HTTP 202 or 206; fewer data element matches than caDSR announces, unless
+shorter result: HTTP 202 or 206 (a GET is sent once more first); fewer data element matches than caDSR announces, unless
 `matchLimit` explains it; and another number of value meaning matches than it announces.
 
 ### Select result sections and pages

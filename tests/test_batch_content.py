@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -49,6 +50,23 @@ class BatchContentTest(ServerFixture):
         details = refused["error"]["details"]
         self.assertEqual((details["bound"], details["limit"]), ("response_bytes", limit))
         self.assertGreater(details["reached"], limit)
+        # The figure adds up the repeated records; it is not the size of the answer.
+        message = refused["error"]["message"]
+        self.assertIn("records total more than", message)
+        self.assertNotIn("answer larger than", message)
+
+    def test_repeated_records_may_total_exactly_the_response_limit_and_not_one_byte_more(self):
+        self.evs.concepts["C1"]["synonyms"] = [{"name": "x" * 2_000}]
+
+        def with_limit(limit):
+            self.context.settings = replace(self.context.settings, evs_max_response_bytes=limit)
+            return self.batch(["C1", "C1"], include=["synonyms"])
+
+        total = with_limit(1_000)["error"]["details"]["reached"]
+        accepted = with_limit(total)
+        self.assertNotIn("error", accepted)
+        self.assertEqual(len(accepted["concepts"]), 2)
+        self.assertEqual(with_limit(total - 1)["error"]["details"]["reached"], total)
 
     def test_a_repeated_code_is_measured_in_the_bytes_the_answer_has(self):
         # Two bytes for each character in the answer, six in escaped JSON.

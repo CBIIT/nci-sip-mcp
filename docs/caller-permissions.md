@@ -63,7 +63,8 @@ Resource aliases use the same authority, not separate grants:
 
 Each furnished prompt is listed and rendered only when all the tools named in
 [`spec/prompts.yaml`](../spec/prompts.yaml) are permitted within the profile. Tool calls made
-from that prompt still undergo their own argument-dependent checks. A hidden name or URI
+from that prompt still undergo their own argument-dependent checks. A prompt name the server does not
+know is `permission_denied` as well, not the unknown-prompt error (-32602) of a server without a policy. A hidden name or URI
 cannot be invoked by guessing it.
 
 ## Freshness and isolation

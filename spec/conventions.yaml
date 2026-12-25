@@ -109,6 +109,12 @@ A5:
       weigh client and gateway timeouts before raising it. No mid-body stall has been observed;
       connection-level timeout refresh is deferred until recorded EVS/caDSR live timings show
       one, because custom HTTP/HTTPS connections add TLS-sensitive transport complexity.
+      One HTTP request may have 10,000 entries, because its body is parsed whole before any
+      argument check and the largest call the input schemas allow has under 2,000; remeasure
+      the health check before raising it. A stateful session keeps the client data of its
+      initialize request, so that request may have 65,536 bytes and 256 entries: server policy
+      with room for an embedded icon, not a measured client maximum. Remeasure the memory per
+      session before raising either.
     A5.7: "NCIt's exclusion relationships are exactly eight roles, R135 to R142. Matching their names fails open: a renamed label turns an exclusion into the assertion that the disease has the very finding it rules out."
 A6:
   title: Audit context, correlation and telemetry
@@ -130,6 +136,12 @@ A6:
       honour 429 and Retry-After with bounded jittered backoff and the remaining deadline.
       Count only attempts that enter transport against the request budget, including retries.
   why:
+    A6.4: >-
+      The audit record of a refused call is bounded as well: 32 unclassified arguments have an
+      entry of their own (no tool has more than 10 arguments), a plain text 256 characters (the
+      longest recorded code has 47) and a plain list 32,768 (an accepted list of codes stays
+      below the 7,000-byte request). Beyond that a hash identifies the input. Reassess with
+      real arguments, codes and lists.
     A6.2: A bounded header-safe identifier prevents header encoding failures and unbounded audit amplification; reassess header transport and audit budgets before changing its form or length.
     A6.2a: One question may cross both modules; without a shared correlation identifier the two audit trails cannot be joined.
     A6.5: >-

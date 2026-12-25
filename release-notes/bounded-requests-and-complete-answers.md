@@ -11,19 +11,21 @@ session may have 65,536 bytes and 256 entries; a larger one gets HTTP 413. Codes
 get_concepts count against the answer size, once for each time they are returned.
 
 An answer that a platform leaves unfinished is an error instead of a short or empty result: HTTP
-202 or 206, or fewer caDSR matches than the answer announces. The call deadline now also covers
+202 or 206 (a GET is sent once more first), or fewer caDSR matches than the answer announces. The call deadline now also covers
 the time in which a platform sends its response, and an index search that ends after the deadline
 is an error. Searches of the local index run one after another.
 
 An answer that the call deadline or the request budget cut, a semantic or hybrid search, and the
 manifest of the active index have ttlMs 0, so clients do not keep them. The server no longer offers change subscriptions, because it never
 publishes a change. An unknown prompt or a
-missing prompt argument is answered with the JSON-RPC error -32602. An
+missing prompt argument is answered with the JSON-RPC error -32602; with a caller policy, an
+unknown prompt is permission_denied. An
 embedding model that is given by a path is shown by its name only, except a relative path of two
 parts, which looks like a published name.
 
 The health check stays prompt while many large answers are built. A container that cannot start
-names the setting to correct, also for the sign-in integration and a port in use. Each call of
+names the setting to correct, also for the sign-in integration, a port in use and a host that is
+not on the machine. A port in use ends the server with exit code 1 instead of 3. Each call of
 `nci-sip-mcp serve` has its own correlation identifier.
 
 Nodes of a hierarchy or neighbourhood carry the leaf flag wherever EVS gives it, whatever the page

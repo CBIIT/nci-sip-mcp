@@ -348,7 +348,7 @@ class ContainerEntryTest(ReceiverCase):
             patch.object(container_entry.Settings, "from_env", return_value=settings),
             patch.object(container_entry, "configure_logging"),
             patch.object(container_entry, "prepared_index", return_value=index),
-            patch.object(container_entry, "run_http") as serve,
+            patch.object(container_entry, "prepared_http") as serve,
             self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as logs,
         ):
             code = container_entry.main()
@@ -378,7 +378,7 @@ class ContainerEntryTest(ReceiverCase):
             patch.object(container_entry.Settings, "from_env", return_value=settings),
             patch.object(container_entry, "configure_logging"),
             patch.object(container_entry, "prepared_index", return_value=index),
-            patch.object(container_entry, "run_http") as serve,
+            patch.object(container_entry, "prepared_http") as serve,
             patch.object(traffic_identity, "version", return_value="not a version"),
             self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as logs,
         ):

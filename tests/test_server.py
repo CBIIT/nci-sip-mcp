@@ -1675,6 +1675,29 @@ class ServerTest(ServerFixture):
             with self.subTest(mode=mode):
                 asyncio.run(incomplete(mode))
 
+    def test_a_surface_without_prompts_answers_every_prompt_request_as_unknown(self, _):
+        async def refusal(name, arguments):
+            server = create_mcp(self.settings, context=self.context)
+            async with Client(server) as client:
+                with self.assertRaises(MCPError) as raised:
+                    await client.get_prompt(name, arguments)
+                return raised.exception.error.model_dump(exclude_none=True)
+
+        unified = self.settings
+        requests = (
+            ("no_such_prompt", None),
+            ("protocol_authoring", None),
+            ("protocol_authoring", {"concepts": "C3262"}),
+        )
+        for surface in ({"mcp_tool_mode": "compact"}, {"profile": "evs"}):
+            self.settings = replace(unified, **surface)
+            for name, arguments in requests:
+                with self.subTest(surface=surface, name=name, arguments=arguments):
+                    self.assertEqual(
+                        asyncio.run(refusal(name, arguments)),
+                        {"code": -32602, "message": f"Unknown prompt: {name}"},
+                    )
+
     def test_server_reports_its_version_and_its_instructions(self, _):
         async def server_info(client):
             return client.server_info, client.instructions

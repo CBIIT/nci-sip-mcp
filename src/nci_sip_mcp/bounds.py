@@ -135,7 +135,7 @@ def _utf8_size(record: Mapping[str, Any]) -> int:
 def check_repeated_size(
     requested: Sequence[str], found: Mapping[str, Mapping[str, Any]], limit: int
 ) -> None:
-    """Hold an answer that repeats records to the limit its upstream response had to meet."""
+    """Hold repeated source records to the limit their upstream response had to meet."""
     if len(requested) == len(set(requested)):
         return
     sizes = {code: _utf8_size(raw) for code, raw in found.items()}
@@ -143,8 +143,8 @@ def check_repeated_size(
     if reached > limit:
         raise PlatformError(
             "bound_exceeded",
-            f"The repeated codes make the answer larger than {limit:,} bytes. Ask for each code "
-            "once, or split the codes.",
+            f"The repeated records total more than {limit:,} bytes, the response limit. Ask for "
+            "each code once, or split the codes.",
             bound="response_bytes",
             limit=limit,
             reached=reached,

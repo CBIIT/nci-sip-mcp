@@ -6,10 +6,11 @@ from time import time
 from unittest.mock import patch
 from uuid import UUID
 
+import httpx2
 from mcp.server.auth.middleware.auth_context import get_access_token
 
 from nci_sip_mcp.permissions import Authority
-from nci_sip_mcp.transport import SessionRequestGuard
+from nci_sip_mcp.transport import SessionRequestGuard, create_http_app
 from test_http_access import GovernedFixture, LocalPolicy
 from test_release_selection import initialize_http
 from test_transport import concept_response, http_app, result
@@ -97,6 +98,59 @@ class SessionRequestTest(GovernedFixture):
                 self.assertEqual(second.json()["error"]["code"], -32600)
                 self.assertIn("already in use", second.json()["error"]["message"])
                 self.assertEqual(second.headers["cache-control"], "no-store")
+
+    def test_a_request_id_in_use_in_one_session_is_free_in_another_of_the_same_owner(self):
+        async def scenario():
+            async with self.running_call() as (client, headers, call, release):
+                other = await initialize_http(client)
+                self.assertNotEqual(other["Mcp-Session-Id"], headers["Mcp-Session-Id"])
+                ping = {"jsonrpc": "2.0", "id": RUNNING_ID, "method": "ping"}
+                second = await asyncio.wait_for(client.post("/mcp", headers=other, json=ping), 10)
+                self.assertFalse(call.done(), "the first request must still be running")
+                release.set()
+                self.assert_answered(await asyncio.wait_for(call, 10))
+                return second
+
+        second = asyncio.run(scenario())
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(second.json(), {"jsonrpc": "2.0", "id": RUNNING_ID, "result": {}})
+
+    def test_the_signed_in_owner_can_listen_to_a_session_and_end_it(self):
+        policy = SessionPolicy("tenant")
+
+        async def scenario():
+            app = create_http_app(self.configured(), context=self.context)
+            opened = asyncio.get_running_loop().create_future()
+
+            async def observed(scope, receive, send):
+                async def report(message):
+                    if scope.get("method") == "GET" and message["type"] == "http.response.start":
+                        opened.set_result(message["status"])
+                    await send(message)
+
+                await app(scope, receive, report)
+
+            async with (
+                app.router.lifespan_context(app),
+                httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(observed),
+                    base_url="http://127.0.0.1:8000",
+                    headers={"Authorization": "Bearer own"},
+                ) as client,
+            ):
+                headers = await initialize_http(client)
+                listening = asyncio.create_task(client.get("/mcp", headers=headers))
+                try:
+                    # The stream stays open until the session ends.
+                    self.assertEqual(await asyncio.wait_for(opened, 10), 200)
+                    ended = await asyncio.wait_for(client.delete("/mcp", headers=headers), 10)
+                    self.assertEqual(ended.status_code, 200)
+                    self.assertEqual((await asyncio.wait_for(listening, 10)).status_code, 200)
+                finally:
+                    listening.cancel()
+
+        with patch("test_http_access.integration", return_value=policy.bundle):
+            asyncio.run(scenario())
 
     def test_a_session_refuses_every_message_of_another_tenant(self):
         messages = (

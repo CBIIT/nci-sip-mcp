@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import re
 import socket
 import sys
 from contextlib import contextmanager, suppress
+from functools import partial
 from itertools import islice
 from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.request import parse_http_list
@@ -27,7 +29,7 @@ from .permissions import AuthorityResolver
 from .server import create_mcp
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Iterator
+    from collections.abc import Awaitable, Callable, Iterator
 
     from mcp.server.auth.provider import TokenVerifier
     from mcp.server.auth.settings import AuthSettings
@@ -248,9 +250,7 @@ class EntryLimit:
 
         # The enclosing SDK limit delivers the whole body, already bounded, in one message.
         message = await receive()
-        entries = _ENTRY.finditer(message.get("body", b""))
-        beyond = next(islice(entries, MAX_REQUEST_ENTRIES, None), None)
-        if beyond and beyond[1]:
+        if _has_too_many_entries(message.get("body", b"")):
             refusal = PlainTextResponse("Request has too many entries", status_code=413)
             await refusal(scope, receive, send)
             return
@@ -276,10 +276,22 @@ class InitializeLimit:
         await self.app(scope, _first(message, receive), send)
 
 
+def _most_entries(body: bytes) -> int:
+    """Each entry follows one of these characters; text can hold them too."""
+    return sum(body.count(mark) for mark in (b"{", b"[", b","))
+
+
+def _has_too_many_entries(body: bytes) -> bool:
+    # The scan takes about six times as long as this count, so only a body that needs it pays.
+    if _most_entries(body) <= MAX_REQUEST_ENTRIES:
+        return False
+    beyond = next(islice(_ENTRY.finditer(body), MAX_REQUEST_ENTRIES, None), None)
+    return bool(beyond and beyond[1])
+
+
 def _may_be_large(body: bytes) -> bool:
-    """Spare ordinary requests the parsing: each entry follows one of these characters."""
-    entries = sum(body.count(mark) for mark in (b"{", b"[", b","))
-    return len(body) > MAX_INITIALIZE_BYTES or entries > MAX_INITIALIZE_ENTRIES
+    """Spare ordinary requests the parsing."""
+    return len(body) > MAX_INITIALIZE_BYTES or _most_entries(body) > MAX_INITIALIZE_ENTRIES
 
 
 def _is_large_initialize(body: bytes) -> bool:
@@ -435,6 +447,10 @@ class _HTTPOptions(TypedDict):
     timeout_graceful_shutdown: int
 
 
+class HTTPStartError(RuntimeError):
+    """The server never answered a request, so an entry point reports a failed start."""
+
+
 def _run_listener(app: Starlette, listener: socket.socket, options: _HTTPOptions) -> None:
     import uvicorn
 
@@ -442,19 +458,33 @@ def _run_listener(app: Starlette, listener: socket.socket, options: _HTTPOptions
     with suppress(KeyboardInterrupt):
         server.run(sockets=[listener])
     if not server.started:
-        raise RuntimeError("HTTP server failed to start")
+        raise HTTPStartError("HTTP server failed to start")
+
+
+def _listen_errors(host: str, port: int) -> Iterator[OSError]:
+    """Why each address of the host refuses a listener; a name can have several."""
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        yield exc
+        return
+    for family, _, _, _, address in addresses:
+        try:
+            socket.create_server(address, family=family).close()
+        except OSError as exc:
+            yield exc
 
 
 def _require_free_address(settings: Settings) -> None:
-    """Name the reason when Uvicorn gave up because it could not listen."""
-    family = socket.AF_INET6 if ":" in settings.http_host else socket.AF_INET
-    try:
-        socket.create_server((settings.http_host, settings.http_port), family=family).close()
-    except OSError as exc:
-        raise RuntimeError(
-            f"Cannot listen at NCI_SIP_HTTP_PORT {settings.http_port} of NCI_SIP_HTTP_HOST "
-            f"{settings.http_host}: {exc.strerror}"
-        ) from exc
+    """Name the setting to change when Uvicorn gave up because it could not listen."""
+    host = f"NCI_SIP_HTTP_HOST {settings.http_host}"
+    port = f"NCI_SIP_HTTP_PORT {settings.http_port}"
+    errors = list(_listen_errors(settings.http_host, settings.http_port))
+    # Uvicorn passes over an address this machine lacks if the name has another one.
+    port_errors = [error for error in errors if error.errno in (errno.EADDRINUSE, errno.EACCES)]
+    for error in port_errors or errors:
+        named = f"{port} of {host}" if port_errors else f"{host} with {port}"
+        raise HTTPStartError(f"Cannot listen at {named}: {error.strerror}") from error
 
 
 @contextmanager
@@ -468,10 +498,9 @@ def _short_thread_turns() -> Iterator[None]:
         sys.setswitchinterval(previous)
 
 
-def run_http(settings: Settings, context: Context) -> None:
-    """One process owns its sessions; a supervisor can start independent replicas."""
-    import uvicorn
-
+@contextmanager
+def prepared_http(settings: Settings, context: Context) -> Iterator[Callable[[], None]]:
+    """Prepare the application and any inherited listener; the caller then starts serving."""
     options = _HTTPOptions(
         host=settings.http_host,
         port=settings.http_port,
@@ -482,10 +511,22 @@ def run_http(settings: Settings, context: Context) -> None:
     with _short_thread_turns(), inherited_listener(settings) as listener:
         app = create_http_app(settings, context=context)
         if listener is None:
-            try:
-                uvicorn.run(app, log_config=UVICORN_LOG_CONFIG, **options)
-            except SystemExit:
-                _require_free_address(settings)
-                raise
+            yield partial(_run_address, app, settings, options)
         else:
-            _run_listener(app, listener, options)
+            yield partial(_run_listener, app, listener, options)
+
+
+def _run_address(app: Starlette, settings: Settings, options: _HTTPOptions) -> None:
+    import uvicorn
+
+    try:
+        uvicorn.run(app, log_config=UVICORN_LOG_CONFIG, **options)
+    except SystemExit:
+        _require_free_address(settings)
+        raise
+
+
+def run_http(settings: Settings, context: Context) -> None:
+    """One process owns its sessions; a supervisor can start independent replicas."""
+    with prepared_http(settings, context) as serve:
+        serve()

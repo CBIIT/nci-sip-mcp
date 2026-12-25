@@ -165,6 +165,15 @@ class HierarchyPagingTest(ServerFixture):
         self.assertEqual(result["truncation"]["bound"], "upstream_cap")
         self.assertEqual(result["truncation"]["omitted"], 1)
 
+    def test_a_full_page_reports_no_depth_cut_for_a_concept_that_is_within_the_depth(self):
+        # C4 is a child of C1, so within depth 1, and is met again below C2.
+        self.evs.concepts["C1"]["children"] = [{"code": f"C{i}"} for i in (2, 3, 4)]
+        self.evs.concepts["C2"]["children"] = [{"code": "C4"}]
+        first = self.page(limit=1)
+        self.assertEqual([node["code"] for node in first["nodes"]], ["C2"])
+        self.assertIn("nextCursor", first)
+        self.assertEqual(first["truncation"], {"occurred": False})
+
     def test_shared_descendants_and_cycles_are_not_repeated_across_pages(self):
         self.evs.concepts["C2"]["children"] = [{"code": "C5"}, {"code": "C1"}]
         self.evs.concepts["C3"]["children"] = [{"code": "C5"}]

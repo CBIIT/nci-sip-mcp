@@ -16,12 +16,15 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from email.message import Message
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 import yaml
 from scripts.benchmark_records import summarize
@@ -35,8 +38,9 @@ from nci_sip_mcp.evs import (
     EVSNotFoundError,
     verify_content,
 )
-from nci_sip_mcp.http_client import HttpClient, UpstreamUnavailableError
+from nci_sip_mcp.http_client import HttpClient, RequestPolicyError, UpstreamUnavailableError
 from nci_sip_mcp.release import ReleaseContext
+from nci_sip_mcp.request_policy import Exchange
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 
 if TYPE_CHECKING:
@@ -770,3 +774,47 @@ def schema_five(conn):
     )
     for statement in statements:
         conn.execute(statement)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    # urllib calls this by name in the independent buffered-provider double.
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class BufferedPolicy:
+    """An explicit local transport double for the core protocol's independent contract."""
+
+    def __init__(self, url, *, unreadable=False, deny_wait=False):
+        self.url, self.unreadable, self.deny_wait = url, unreadable, deny_wait
+        self.waits = []
+        self.reads = []
+        self.witnesses = []
+
+    @contextmanager
+    def request(self, request):
+        if request.full_url != self.url:
+            raise RequestPolicyError("authorization")
+        self.selected = request
+        yield self
+
+    def check_wait(self, delay_seconds):
+        self.waits.append(delay_seconds)
+        if self.deny_wait:
+            raise RequestPolicyError("deadline")
+
+    def exchange(self, *, timeout_seconds, response_limit, on_start):
+        opener = build_opener(ProxyHandler({}), NoRedirect())
+        self.witnesses.append(on_start.refused_before_entry)
+        on_start()
+        self.witnesses.append(on_start.refused_before_entry)
+        try:
+            response = opener.open(self.selected, timeout=timeout_seconds)
+        except HTTPError as error:
+            response = error
+        with response:
+            limit = 4096 if response.status >= HTTPStatus.BAD_REQUEST else response_limit + 1
+            self.reads.append(limit)
+            payload = response.read(limit)
+            state = "unreadable" if self.unreadable else "complete"
+            return Exchange(response.status, dict(response.headers), payload, state)

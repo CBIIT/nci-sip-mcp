@@ -990,7 +990,6 @@ def _hierarchy(
     # A page allowance, not a total one: reserve the seed and a lookahead node. Every node is
     # read, so more nodes than the requests can carry always end in that bound: hold no more.
     budget.nodes = min(offset + arguments["limit"] + 2, budget.requests * BATCH_SIZE)
-    budget.edges = budget.nodes
     graph = _hierarchy_replay(
         context, selected, arguments["code"], arguments["direction"], budget, cursor
     )

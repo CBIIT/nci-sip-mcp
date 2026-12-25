@@ -1,4 +1,5 @@
 import copy
+import json
 import tempfile
 import unittest
 from functools import partial
@@ -536,6 +537,16 @@ class StatusTest(HandlerTestCase):
         self.assertNotIn("raw", result["selected_release"])
         self.assertEqual(result["active_index"]["concepts"], 2)
         self.assertEqual(result["embedding"]["provider"], "hashing")
+
+    def test_release_info_shows_a_model_configured_by_path_by_its_name_only(self):
+        self.context.embedding_provider.model = "/srv/private-assets/models/all-mini"
+        self.index()
+
+        result = invoke(self.context, "release_info")
+
+        self.assertEqual(result["embedding"]["model"], "all-mini")
+        self.assertTrue(result["embedding"]["active_index_compatible"])
+        self.assertNotIn("private-assets", json.dumps(result))
 
     def test_release_info_survives_a_masked_evs_failure(self):
         masked = PlatformError("upstream_unavailable", "EVS answered with an HTML page.")
