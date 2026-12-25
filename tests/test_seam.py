@@ -254,6 +254,22 @@ class SeamTest(unittest.TestCase):
         result = self.call(conceptCode="C1", release="26.06e", limit=1, cursor=first["nextCursor"])
         self.assertEqual(result["error"]["code"], "cursor_expired")
 
+    def test_a_new_date_or_version_of_a_graph_expires_the_cursor(self):
+        self.ssis.elements = [element(123), element(456)]
+        for field, value in (("date", "2031-01-01"), ("version", "next")):
+            with self.subTest(field=field):
+                first = self.call(conceptCode="C1", release="26.06e", limit=1)
+                # A changed NCIt version is refused earlier, as another release.
+                changed = [
+                    graph | {field: value} if graph["graph"] == CADSR_GRAPH else graph
+                    for graph in self.ssis.graphs
+                ]
+                with patch.object(self.ssis, "graphs", changed):
+                    result = self.call(
+                        conceptCode="C1", release="26.06e", limit=1, cursor=first["nextCursor"]
+                    )
+                self.assertEqual(result["error"]["code"], "cursor_expired")
+
     def test_permissible_value_identifier_is_explicitly_unsupported(self):
         result = self.call(
             "get_concept_for_permissible_value", permissibleValueId="123", release="26.06e"

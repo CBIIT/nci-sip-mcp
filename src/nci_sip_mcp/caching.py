@@ -4,6 +4,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 
+from .bounds import Budget
+from .models import TraversalResult
 from .permissions import secured
 
 LONG_TTL_MS = 86_400_000
@@ -43,6 +45,28 @@ def select_cache_hint(
         return
     ttl = 0 if resolution else SHORT_TTL_MS if unpinned else LONG_TTL_MS
     decision.update(ttlMs=ttl, cacheScope="public")
+
+
+def kept_if_complete(graph: TraversalResult, budget: Budget) -> TraversalResult:
+    """Do not offer a graph for keeping that the deadline or the request budget cut.
+
+    Both depend on how the platform answered this call; retries count against the budget. A
+    repeated call can hold more. The truncation record names only the first bound reached.
+    """
+
+    return not_kept(graph) if graph.deadline_exhausted or budget.exhausted else graph
+
+
+def not_kept[Answer](answer: Answer) -> Answer:
+    """Set the hint of this answer to 0; who may share it stays as declared.
+
+    An index search needs this too: another build can replace the active one for its release.
+    """
+
+    decision = _decision.get(None)  # absent when a caller works outside a tool call
+    if decision is not None:
+        decision["ttlMs"] = 0
+    return answer
 
 
 @contextmanager

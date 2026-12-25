@@ -1,11 +1,13 @@
 """Invocation deadlines, tool attempt ceilings and local traversal limits (A5)."""
 
+import json
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from time import monotonic
+from typing import Any
 
 from .errors import PlatformError
 
@@ -123,6 +125,30 @@ def clamp_limits(max_depth: int, max_nodes: int) -> tuple[int, int]:
 
 def clamp_edge_limit(max_edges: int) -> int:
     return min(max(max_edges, 1), HARD_MAX_EDGES)
+
+
+def _utf8_size(record: Mapping[str, Any]) -> int:
+    text = json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+    return len(text.encode("utf-8", "surrogatepass"))
+
+
+def check_repeated_size(
+    requested: Sequence[str], found: Mapping[str, Mapping[str, Any]], limit: int
+) -> None:
+    """Hold repeated records, as returned, to the limit their upstream response had to meet."""
+    if len(requested) == len(set(requested)):
+        return
+    sizes = {code: _utf8_size(raw) for code, raw in found.items()}
+    reached = sum(sizes.get(code, 0) for code in requested)
+    if reached > limit:
+        raise PlatformError(
+            "bound_exceeded",
+            f"The repeated records total more than {limit:,} bytes, the response limit. Ask for "
+            "each code once, or split the codes.",
+            bound="response_bytes",
+            limit=limit,
+            reached=reached,
+        )
 
 
 class RequestBudgetError(RuntimeError):

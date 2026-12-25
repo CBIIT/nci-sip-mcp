@@ -306,7 +306,11 @@ match_data_elements:
     entities[].name: &match_text {maxLength: 2000, why: "Owner-selected bound for individual matching names, tips or values in request bodies, not dictionary documents; reassess legitimate matching inputs and body work before changing it."}
     entities[].userTip: *match_text
     entities[].permissibleValues[]: *match_text
-  returns: "{ matches[data_element_match] }"
+    filters.context: &header_text {maxLength: 1000, why: "Server policy for text sent as one caDSR match header, aligned with the filter bound, not a measured caDSR maximum; reassess with real context names before raising it."}
+    filters.workflowStatus: *header_text
+    filters.registrationStatus: *header_text
+    filters.valueDomainType: *header_text
+  returns: "{ matches[data_element_match], warning? }"
   items: ["matches[].dataElement"]
   values: {filters: [context, workflowStatus, registrationStatus, classificationScheme, valueDomainType]}
   bounds: {matchLimit: {default: 10, maximum: 100}}
@@ -332,7 +336,9 @@ match_data_elements:
     statuses with those filters.
     Data elements matched to described entities are scored and rule-attributed, at most
     matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this
-    specification's, the contract stating none. The classificationScheme filter takes both
+    specification's, the contract stating none. A warning names each entity for which caDSR
+    announced another number of matches than it sent, unless matchLimit explains it; announced
+    matches without any row are upstream_unavailable. The classificationScheme filter takes both
     publicId and version. modelVariant and similarityThreshold, which the
     platform does not take, are an invalid request when given. At most 10 entities a call: the
     contract states no maximum, and one entity took 28.9 s (10 September 2026) against a match
@@ -349,7 +355,7 @@ match_value_meanings:
   inputs: (values[], strictness?, terminologyScope?)
   free_text: ["values[]"]
   text_limits: {"values[]": *match_text}
-  returns: "{ matches[value_meaning_match] }"
+  returns: "{ matches[value_meaning_match], warning? }"
   items: ["matches[].item"]
   values: {strictness: [restricted, unrestricted]}
   defaults: {strictness: restricted}
@@ -363,7 +369,9 @@ match_value_meanings:
     and matching rule, with its crosswalk and
     with the matched item's definition where vmMatch gives one; strictness is vmMatch's matchType, terminologyScope its evsTerminologyCodes. At most 10
     values a call: the contract states no maximum, and one value took 15.5 s (10 September
-    2026) against a match timeout of 45 s.
+    2026) against a match timeout of 45 s. A warning names each value for which caDSR announced
+    another number of matches than it sent; announced matches without any row are
+    upstream_unavailable.
 get_form:
   title: Form details
   group: cadsr
@@ -591,7 +599,11 @@ harmonize_data_dictionary:
     columns[].name: &dictionary_text {maxLength: 10000, why: "Owner-selected body-field budget for richer dictionary metadata and sample values; reassess real dictionaries and matching work before changing it."}
     columns[].description: *dictionary_text
     columns[].sampleValues[]: *dictionary_text
-  returns: "{ columns[{ name, matches[data_element_match], permissibleValueAlignment[value_meaning_match] }], unmatched[], provenance }"
+    filters.context: *header_text
+    filters.workflowStatus: *header_text
+    filters.registrationStatus: *header_text
+    filters.valueDomainType: *header_text
+  returns: "{ columns[{ name, matches[data_element_match], permissibleValueAlignment[value_meaning_match] }], unmatched[], warning?, provenance }"
   items: ["columns[].matches[].dataElement"]
   computed: true
   lists: {columns: 10}

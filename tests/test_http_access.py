@@ -9,6 +9,7 @@ from urllib.request import parse_http_list, parse_keqv_list
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.mcpserver import MCPServer
 from starlette.applications import Starlette
 from starlette.responses import Response
 from starlette.routing import Route
@@ -61,6 +62,17 @@ class LocalPolicy:
 
 def integration(settings):
     return LocalPolicy().bundle
+
+
+def answering_with(app):
+    """Serve `app` in place of the SDK's own, whose session manager the server still adapts."""
+    build = MCPServer.streamable_http_app
+
+    def built(server, **options):
+        build(server, **options)
+        return app
+
+    return patch.object(MCPServer, "streamable_http_app", built)
 
 
 class GovernedFixture(ServerFixture):
@@ -158,7 +170,7 @@ class OAuthDiscoveryTest(GovernedFixture):
                 return Response(status_code=status, headers={"WWW-Authenticate": original})
 
             app = Starlette(routes=[Route("/mcp", reply, methods=["POST"])])
-            with patch("mcp.server.mcpserver.MCPServer.streamable_http_app", return_value=app):
+            with answering_with(app):
                 async with http_app(self.configured(), self.context) as client:
                     response = await concept_response(client, {})
                     self.assertEqual(response.status_code, status)
@@ -196,7 +208,7 @@ class OAuthDiscoveryTest(GovernedFixture):
         app = Starlette(routes=[Route("/mcp", reply, methods=["POST"])])
         settings = self.configured() if protected else self.settings
         with (
-            patch("mcp.server.mcpserver.MCPServer.streamable_http_app", return_value=app),
+            answering_with(app),
             patch("test_http_access.integration", return_value=self.policy().bundle),
         ):
             async with http_app(settings, self.context) as client:
@@ -282,22 +294,37 @@ class RequiredAccessTest(GovernedFixture):
         self.assertEqual(self.evs.calls, [])
 
     def test_wrong_issuer_is_an_authentication_refusal_before_any_read(self):
+        for issuer in (
+            "https://other.example",
+            "https://issuer.example/",
+            "https://issuer.example.attacker.example",
+            "HTTPS://ISSUER.EXAMPLE",
+        ):
+            with self.subTest(issuer=issuer):
+                self.assertEqual(self.refused_issuer(issuer), (401, "no-store"))
+        self.assertEqual(self.evs.calls, [])
+
+    def refused_issuer(self, issuer):
         policy = LocalPolicy()
-        policy.token.claims["iss"] = "https://other.example"
+        policy.token.claims["iss"] = issuer
 
         async def scenario():
             async with http_app(self.configured(), self.context) as client:
                 response = await concept_response(client, {"Authorization": "Bearer synthetic"})
-                self.assertEqual(response.status_code, 401)
-                self.assertEqual(response.headers["cache-control"], "no-store")
+                return response.status_code, response.headers["cache-control"]
 
         with patch("test_http_access.integration", return_value=policy.bundle):
-            asyncio.run(scenario())
-        self.assertEqual(self.evs.calls, [])
+            return asyncio.run(scenario())
 
     def test_policy_for_another_principal_is_refused(self):
+        for field in ("issuer", "subject", "tenant", "client"):
+            with self.subTest(field=field):
+                self.assertEqual(self.policy_of_another(field), "permission_denied")
+        self.assertEqual(self.evs.calls, [])
+
+    def policy_of_another(self, field):
         policy = LocalPolicy()
-        policy.principal = replace(policy.principal, tenant="other")
+        policy.principal = replace(policy.principal, **{field: "other"})
 
         async def scenario():
             async with http_app(self.configured(), self.context) as client:
@@ -309,13 +336,10 @@ class RequiredAccessTest(GovernedFixture):
                         "MCP-Protocol-Version": "2025-11-25",
                     },
                 )
-                self.assertEqual(
-                    result(response)["structuredContent"]["error"]["code"], "permission_denied"
-                )
+                return result(response)["structuredContent"]["error"]["code"]
 
         with patch("test_http_access.integration", return_value=policy.bundle):
-            asyncio.run(scenario())
-        self.assertEqual(self.evs.calls, [])
+            return asyncio.run(scenario())
 
     def test_required_mode_without_an_integration_fails_before_serving(self):
         settings = replace(self.settings, http_auth_mode="required")

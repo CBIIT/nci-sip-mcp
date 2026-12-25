@@ -16,7 +16,6 @@ from .errors import PlatformError, correlated, current_correlation_id, serialise
 from .permissions import (
     Authority,
     AuthorityResolver,
-    PolicyUnavailableError,
     authority_scope,
     deny,
     permits,
@@ -41,7 +40,7 @@ def authorization(
     async def authorize(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
         try:
             authority = await resolver() if resolver else None
-        except PolicyUnavailableError as exc:
+        except Exception as exc:  # noqa: BLE001 - deployment code; its text must not escape
             # Denying is right; the type alone tells an operator the backend is down.
             emit(logger, logging.WARNING, "policy_unavailable", errorType=type(exc).__name__)
             authority = None

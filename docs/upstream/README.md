@@ -77,6 +77,7 @@ None.
 | [Clarify Engine controls and Match 2.0 compatibility](cadsr.md#cadsr-match-parameters) | caDSR | C-6; OP-M01 |
 | [Provide access for CDE Match and lists of values](cadsr.md#cadsr-access) | caDSR | C-6; OP-M01; OP-C13 |
 | [Reconcile matching request and sentinel semantics](cadsr.md#cadsr-match-wire) | caDSR | C-6; OP-M01; OP-M02 |
+| [State what numberOfMatches counts in CDE Match](cadsr.md#cadsr-match-count) | caDSR | OP-M01 |
 | [Clarify whether vmMatch results are NCIt-grounded or NCIt-only](cadsr.md#cadsr-vmmatch-result-semantics) | caDSR | OP-M02 |
 | [Improve matching response times so input limits can be measured](cadsr.md#cadsr-match-latency) | caDSR | C-6; OP-M01; OP-M02 |
 | [Publish vmMatch ranking or stable result-size controls](cadsr.md#cadsr-vmmatch-ranking) | caDSR | C-6; OP-M02 |

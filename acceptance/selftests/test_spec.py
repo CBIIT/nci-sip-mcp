@@ -278,7 +278,11 @@ def test_a_resource_states_the_class_of_what_it_holds_and_what_it_is_compared_on
     resource = RESOURCES[key]
 
     # EVS content is pinned by the release in its URI; caDSR registry content is pinned by none.
-    assert resource["holds"] == ("release-pinned" if resource["group"] == "evs" else "unpinned")
+    # The index manifest describes the build that is active now.
+    classes = {"evs": "release-pinned", "cadsr": "unpinned"}
+    assert resource["holds"] == (
+        "current" if key == "index_manifest" else classes[resource["group"]]
+    )
     assert resource.get("compared", "identity and release") in ("identity", "identity and release")
     # What the provenance adds to X-7 is fields of the record, with values of their closed sets.
     stated = resource.get("provenance", {})

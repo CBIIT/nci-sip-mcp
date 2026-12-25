@@ -44,6 +44,7 @@ from .models import (
     live_provenance,
     live_provenance_envelope,
     release_ref,
+    shown_model,
     upstream_origin,
     with_attribution,
 )
@@ -349,7 +350,7 @@ def release_info(context: Context) -> dict[str, Any]:
         "active_index": manifest.to_result() if manifest else None,
         "embedding": {
             "provider": context.embedding_provider.name,
-            "model": context.embedding_provider.model,
+            "model": shown_model(context.embedding_provider.model),
             "active_index_compatible": bool(
                 manifest
                 and manifest.embedding_matches(

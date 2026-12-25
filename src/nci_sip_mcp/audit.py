@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
@@ -16,13 +17,22 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from .errors import correlated, current_correlation_id, is_error_record
-from .validation import ReleaseSelection
+from .validation import MAX_ARGUMENT_ENTRIES, ReleaseSelection
 
 if TYPE_CHECKING:
     from .results import ReleaseSelectionRecord
 
 type AuditClass = Literal["plain", "hash"]
 logger = logging.getLogger(__name__)
+# An entry of its own for each unclassified argument costs two hashes and about 160 bytes. No tool
+# has more than 10 arguments, so more than this is no real call. Reassess if a tool needs more.
+MAX_AUDITED_UNCLASSIFIED = 32
+# Plain arguments are codes, versions and choices; the longest recorded code has 47 characters.
+# Longer text is refused input, so its hash is enough. Reassess if a real identifier is longer.
+MAX_AUDITED_TEXT = 256
+# An accepted list of codes stays below the 7,000-byte request, so a longer list than this is
+# refused input and its hash is enough. Reassess if a tool sends plain lists in a request body.
+MAX_AUDITED_LIST_TEXT = 32_768
 
 
 def compact(value: Any) -> str:
@@ -48,7 +58,28 @@ def _finite_numbers(value: Any) -> Any:
 
 
 def hashed(value: Any) -> dict[str, str]:
-    return {"sha256": hashlib.sha256(compact(value).encode("utf-8")).hexdigest()}
+    # Text can hold half of a surrogate pair, which plain UTF-8 refuses.
+    encoded = compact(value).encode("utf-8", "surrogatepass")
+    return {"sha256": hashlib.sha256(encoded).hexdigest()}
+
+
+def _plain(value: Any) -> Any:
+    """Short scalars and lists of them in clear; anything else is refused input, so its hash."""
+    if isinstance(value, list) and _plain_list(value):
+        return [_plain(item) for item in value]
+    return value if _writable(value) else hashed(value)
+
+
+def _writable(value: Any) -> bool:
+    if isinstance(value, str):
+        return len(value) <= MAX_AUDITED_TEXT and not re.search("[\ud800-\udfff]", value)
+    return not isinstance(value, list | dict)
+
+
+def _plain_list(value: list[Any]) -> bool:
+    if len(value) > MAX_ARGUMENT_ENTRIES or any(isinstance(item, list | dict) for item in value):
+        return False
+    return sum(len(str(item)) for item in value) <= MAX_AUDITED_LIST_TEXT
 
 
 def timestamp() -> str:
@@ -76,13 +107,20 @@ def _redact(value: Any, hidden: tuple[str, ...]) -> Any:
 
 
 def parameters(arguments: Mapping[str, Any], classes: Mapping[str, AuditClass]) -> dict[str, Any]:
-    # Unknown fields are untrusted too: neither their names nor values become free text.
-    return {
-        name if name in classes else compact(hashed(name)): (
-            value if classes.get(name) == "plain" else hashed(value)
-        )
+    known = {
+        name: _plain(value) if classes[name] == "plain" else hashed(value)
         for name, value in arguments.items()
+        if name in classes
     }
+    unclassified = {name: value for name, value in arguments.items() if name not in classes}
+    return known | _unclassified_entries(unclassified)
+
+
+def _unclassified_entries(arguments: Mapping[str, object]) -> dict[str, object]:
+    # Unknown fields are untrusted too: neither their names nor values become free text.
+    if len(arguments) > MAX_AUDITED_UNCLASSIFIED:
+        return {"unclassifiedArguments": {"count": len(arguments), **hashed(arguments)}}
+    return {compact(hashed(name)): hashed(value) for name, value in arguments.items()}
 
 
 def emit(destination: logging.Logger, level: int, event: str, **fields: Any) -> None:
@@ -144,16 +182,42 @@ def _release_ref(provenance: Any) -> dict[str, Any] | None:
     return release if isinstance(release, dict) else None
 
 
-def _outcome(result: dict[str, Any] | None, size: int | None) -> dict[str, Any]:
-    if result is None:
-        return {"responseCode": "internal_error", "resultSize": None, "truncation": None}
-    withheld = sorted(_withheld_keys(result))
+@dataclass(frozen=True)
+class _Summary:
+    """What the record states of a whole result; making it reads every value of the result."""
+
+    size: int
+    releases: list[dict[str, Any]]
+    withheld: list[str]
+
+
+def _summary(result: object, text: str) -> _Summary:
+    return _Summary(len(text.encode("utf-8")), _releases(result), sorted(_withheld_keys(result)))
+
+
+def _outcome(result: Mapping[str, Any], summary: _Summary) -> dict[str, Any]:
     return {
         "responseCode": result["error"]["code"] if is_error_record(result) else "ok",
-        "resultSize": len(compact(result).encode("utf-8")) if size is None else size,
+        "resultSize": summary.size,
         "truncation": result.get("truncation"),
-        **({"withheld": withheld} if withheld else {}),
+        # match_data_elements, match_value_meanings, harmonize_data_dictionary and
+        # get_release_alignment set it: numbers and positions, never caller or source text.
+        **({"warning": result["warning"]} if "warning" in result else {}),
+        **({"withheld": summary.withheld} if summary.withheld else {}),
     }
+
+
+_NO_RESULT = {"responseCode": "internal_error", "resultSize": None, "truncation": None}
+
+
+def _own_error(value: Mapping[str, Any]) -> bool:
+    """Whether this call serialised the record; a source object may also hold only an "error"."""
+    error = value.get("error")
+    return (
+        is_error_record(value)
+        and isinstance(error, dict)
+        and error.get("correlationId") == current_correlation_id()
+    )
 
 
 def _withheld_keys(value: object) -> set[str]:
@@ -161,9 +225,8 @@ def _withheld_keys(value: object) -> set[str]:
         return set().union(*(_withheld_keys(item) for item in value))
     if not isinstance(value, dict):
         return set()
-    if is_error_record(value):
+    if _own_error(value):
         return set(value["error"].get("details", {}).get("withheld", []))
-    # Raw source objects are not error envelopes, even when they contain an "error" key.
     return set().union(
         *(_withheld_keys(item) for key, item in value.items() if key not in {"raw", "provenance"})
     )
@@ -178,14 +241,17 @@ class Audit:
     started: float = field(default_factory=time.perf_counter)
     outbound_requests: int = 0
     result: dict[str, Any] | None = None
-    result_size: int | None = None
+    summary: _Summary | None = None
     error_type: str | None = None
     release_source: ReleaseSelection | None = None
     selected_release: ReleaseSelectionRecord | None = None
     admission_method: str | None = None
 
     def finish(self) -> None:
-        outcome = _outcome(self.result, self.result_size)
+        outcome, releases = _NO_RESULT, []
+        if self.result is not None:
+            summary = self._finished_summary(self.result)
+            outcome, releases = _outcome(self.result, summary), summary.releases
         safe = parameters(self.arguments, self.classes)
         emit(
             logger,
@@ -196,7 +262,7 @@ class Audit:
             target={key: safe[key] for key in ("terminology", "context") if key in safe},
             release={
                 "requested": safe.get("release"),
-                "resolved": _releases(self.result),
+                "resolved": releases,
                 **(
                     {"selection": self.release_source, "selected": self.selected_release}
                     if self.release_source
@@ -210,6 +276,12 @@ class Audit:
             **outcome,
             elapsedMs=(time.perf_counter() - self.started) * 1000,
         )
+
+    def _finished_summary(self, result: Mapping[str, Any]) -> _Summary:
+        # A late error replaces the result that was summarised; it is small.
+        if self.summary is None or is_error_record(result):
+            return _summary(result, compact(result))
+        return self.summary
 
     def _admission_fields(self) -> dict[str, object]:
         if self.admission_method is None or self.result is None:
@@ -227,10 +299,14 @@ def release_selection(source: ReleaseSelection, selected: ReleaseSelectionRecord
         active.release_source, active.selected_release = source, selected
 
 
-def result_text(text: str) -> None:
-    """Take the result size from the compact text an adapter sends; it is not serialised again."""
+def summarise_result(result: object, text: str) -> None:
+    """Summarise a result and its compact text in the worker thread that made them.
+
+    The record is finished on the thread that serves every request, /health included. There, a
+    walk through a large result would hold all of them.
+    """
     if active := _active.get():
-        active.result_size = len(text.encode("utf-8"))
+        active.summary = _summary(result, text)
 
 
 def identify_tool(name: str) -> None:
@@ -264,7 +340,7 @@ def audited(
         try:
             yield record
         except BaseException as exc:
-            record.result = record.result_size = None
+            record.result = record.summary = None
             record.error_type = type(exc).__name__
             raise
         finally:

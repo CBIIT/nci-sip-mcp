@@ -75,26 +75,25 @@ class CachingTest(ServerFixture):
     def test_governed_tool_content_has_long_public_protocol_metadata(self, _):
         invoke(self.context, "index_codes", ["C3262"])
         calls = [
-            ("get_concept", pinned(code="C3262")),
-            ("search_concepts", pinned(query="Neoplasm", mode="semantic")),
-            ("get_concept_neighborhood", pinned(code="C3262", depth=1)),
+            ("get_concept", pinned(code="C3262"), 86_400_000),
+            # Another build can replace the active one for the same release.
+            ("search_concepts", pinned(query="Neoplasm", mode="semantic"), 0),
+            ("get_concept_neighborhood", pinned(code="C3262", depth=1), 86_400_000),
         ]
-        for name, arguments in calls:
+        for name, arguments, ttl in calls:
             with self.subTest(tool=name):
                 result = self.session(
                     lambda client, name=name, arguments=arguments: client.call_tool(name, arguments)
                 )
                 self.assertFalse(result.is_error)
-                self.assertEqual(
-                    (result.meta["ttlMs"], result.meta["cacheScope"]), (86_400_000, "public")
-                )
+                self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (ttl, "public"))
                 self.assertNotIn("ttlMs", result.model_dump(by_alias=True))
                 self.assertNotIn("_meta", json.loads(result.content[0].text))
                 self.assertEqual(
                     result.meta["io.modelcontextprotocol/serverInfo"]["name"], "nci-sip-mcp"
                 )
 
-    def test_empty_retired_search_is_successful_cacheable_content(self, _):
+    def test_empty_retired_search_is_successful_content(self, _):
         # Filtering an active-only index gives a genuine empty result, without
         # replacing the ranker. The MCP response owns both success and cache policy.
         invoke(self.context, "index_codes", ["C3262"])
@@ -119,7 +118,7 @@ class CachingTest(ServerFixture):
         self.assertNotIn("nextCursor", content)
         self.assertEqual(content["provenance"]["release"]["identifier"], "26.06e")
         self.assertEqual(content["provenance"]["servedBy"], "index")
-        self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (86_400_000, "public"))
+        self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (0, "public"))
 
     def test_failed_release_read_is_a_protocol_error_not_cacheable_content(self, _):
         self.evs.errors = {"get_terminologies": UpstreamUnavailableError("down")}
@@ -142,12 +141,12 @@ class CachingTest(ServerFixture):
         self.assertTrue(result.is_error)
         self.assertEqual((result.meta["ttlMs"], result.meta["cacheScope"]), (0, "private"))
 
-    def test_pinned_resource_content_has_long_public_result_hints(self, _):
+    def test_resources_have_public_hints_and_the_manifest_of_the_active_build_is_not_kept(self, _):
         invoke(self.context, "index_codes", ["C3262"])
         cases = {
             "ncit://concept/26.06e/C3262": 86_400_000,
             "ncit://release/26.06e": 86_400_000,
-            "ncit://index/manifest/26.06e": 86_400_000,
+            "ncit://index/manifest/26.06e": 0,
         }
         for uri, ttl in cases.items():
             with self.subTest(uri=uri):

@@ -127,6 +127,12 @@ def correlated(correlation_id: object = None) -> Iterator[str]:
         _correlation_id.reset(token)
 
 
+def _readable(text: str) -> str:
+    """The text with half of a surrogate pair written out, because UTF-8 cannot carry it."""
+
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def serialise(error: PlatformError) -> dict[str, Any]:
     """Return the error record `{"error": {code, message, details?, correlationId}}`.
 
@@ -139,9 +145,13 @@ def serialise(error: PlatformError) -> dict[str, Any]:
     `server._validate_inputs` and does come through here.
     """
 
-    record: dict[str, Any] = {"code": error.code, "message": error.message}
+    # An argument name comes from the caller, so a detail can hold any text.
+    record: dict[str, Any] = {"code": error.code, "message": _readable(error.message)}
     if error.details:
-        record["details"] = error.details
+        record["details"] = {
+            key: _readable(value) if isinstance(value, str) else value
+            for key, value in error.details.items()
+        }
     record["correlationId"] = current_correlation_id() or uuid4().hex
     return {"error": record}
 

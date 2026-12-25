@@ -3,8 +3,14 @@
 from unittest.mock import patch
 
 from fakes import concept
-from nci_sip_mcp.bounds import check_deadline
-from test_server import ServerFixture
+from nci_sip_mcp.bounds import check_deadline, current_budget
+from test_server import ServerFixture, pinned
+
+
+def spend_request_budget():
+    budget = current_budget()
+    budget.attempts = budget.requests
+    budget.check_request()
 
 
 class DeadlineTraversalTest(ServerFixture):
@@ -55,6 +61,73 @@ class DeadlineTraversalTest(ServerFixture):
         self.assertTrue(failed)
         self.assertEqual(result["error"]["code"], "upstream_unavailable")
         self.assertNotIn("nodes", result)
+
+    def test_an_answer_cut_by_the_deadline_or_request_budget_is_not_offered_for_keeping(self):
+        self.evs.concepts["C3262"] = concept(
+            "C3262", active=True, children=[{"code": "C1", "name": "One"}]
+        )
+        self.evs.concepts["C1"] = concept("C1", active=True)
+        fetch = self.evs.get_concepts_by_codes
+        cases = (
+            ("get_concept_hierarchy", pinned(code="C3262", direction="child", depth=2)),
+            ("get_concept_neighborhood", pinned(code="C3262", kinds=["child"], depth=2)),
+            ("expand_cohort", {"conceptCode": "C3262", "maxDepth": 2, "release": "26.06e"}),
+        )
+        for tool, arguments in cases:
+            cuts = [(None, 86_400_000), ("deadline", 0), ("requests", 0)]
+            if tool == "get_concept_hierarchy":
+                cuts.pop()  # Its page fails instead when the request budget is spent.
+            for cut, expected in cuts:
+                now = [0.0]
+
+                def read(codes, *, bound=cut, clock=now, **options):
+                    if bound == "deadline" and "C1" in codes:
+                        clock[0] = 51.0
+                    if bound == "requests" and "C1" in codes:
+                        spend_request_budget()
+                    return fetch(codes, **options)
+
+                with (
+                    self.subTest(tool=tool, cut=cut),
+                    patch("nci_sip_mcp.bounds.monotonic", side_effect=lambda clock=now: clock[0]),
+                    patch.object(self.evs, "get_concepts_by_codes", side_effect=read),
+                ):
+                    result = self.session(
+                        lambda client, name=tool, given=arguments: client.call_tool(name, given)
+                    )
+                    self.assertFalse(result.is_error, result.structured_content)
+                    bound = result.structured_content["truncation"].get("bound")
+                    self.assertEqual(bound, cut)
+                    self.assertEqual(result.meta["ttlMs"], expected)
+
+    def test_a_request_cut_behind_an_earlier_bound_is_not_offered_for_keeping(self):
+        codes = [f"C{number}" for number in range(1, 120)]
+        self.evs.concepts["C3262"] = concept(
+            "C3262", active=True, children=[{"code": code, "name": code} for code in codes]
+        )
+        self.evs.concepts |= {code: concept(code, active=True) for code in codes}
+        fetch = self.evs.get_concepts_by_codes
+        for cut, expected in ((False, 86_400_000), (True, 0)):
+
+            def read(batch, *, spent=cut, **options):
+                if spent and "C60" in batch:
+                    spend_request_budget()
+                return fetch(batch, **options)
+
+            arguments = pinned(code="C3262", kinds=["child"], maxNodes=100)
+            with (
+                self.subTest(cut=cut),
+                patch.object(self.evs, "get_concepts_by_codes", side_effect=read),
+            ):
+                result = self.session(
+                    lambda client, given=arguments: client.call_tool(
+                        "get_concept_neighborhood", given
+                    )
+                )
+                self.assertFalse(result.is_error, result.structured_content)
+                self.assertEqual(result.structured_content["truncation"]["bound"], "nodes")
+                self.assertEqual(len(result.structured_content["nodes"]), 51 if cut else 100)
+                self.assertEqual(result.meta["ttlMs"], expected)
 
     def test_hierarchy_deadline_preserves_available_nodes_without_a_cursor(self):
         self.evs.concepts["C3262"] = concept(

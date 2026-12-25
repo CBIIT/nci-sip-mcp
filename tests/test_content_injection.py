@@ -240,3 +240,13 @@ class ContentInjectionErrorTest(ServerFixture):
                     self.assertNotIn("X29-", str(result))
                     self.assertNotIn("X29-", "".join(logs.output))
                     self.assertEqual(set(result.structured_content), {"error"})
+
+
+class SourceTextTest(ServerFixture):
+    def test_unusual_characters_in_a_concept_name_reach_the_caller_unchanged(self):
+        # Zero-width, direction, control and compatibility characters, and outer spaces.
+        name = " A\u200b\u202eB\u0007\u00a0\ufb01 <b>&amp;\r\n\U0001f9ec "
+        self.evs.concepts["C1"] = concept("C1", name, active=True)
+        failed, result = self.call("get_concept", code="C1")
+        self.assertFalse(failed, result)
+        self.assertEqual(result["name"], name)

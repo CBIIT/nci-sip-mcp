@@ -102,8 +102,13 @@ reverse proxy; forwarded headers are not trusted automatically. A missing Origin
 Deploy the [gateway admission and network egress controls](container.md#gateway-controls-and-outbound-access)
 separately from these server checks.
 Bodies over the configured cap return HTTP 413 before JSON parsing or tool execution, whether
-they declare Content-Length or arrive chunked. Raw HTTP access logging is disabled; application
-and HTTP-runner diagnostics are JSON on stderr in both transports.
+they declare Content-Length or arrive chunked. So does a body with more than 10,000 entries (opening
+brackets and commas outside text). In stateful mode an `initialize` request over
+65,536 bytes or 256 entries also returns 413, because the session keeps its client data. Raw HTTP access
+logging is disabled; application and HTTP-runner diagnostics are JSON on stderr in both transports.
+
+The server publishes no change notifications: it offers none in its capabilities and answers
+`subscriptions/listen` with method not found.
 
 `GET /health` returns `{"status":"ok"}` when the process answers. `GET /ready` returns
 `{"status":"ready"}` or HTTP 503 with `{"status":"not_ready"}`. Neither calls upstream or
@@ -118,13 +123,26 @@ With the setting at 0, an absent active index permits live tools; indexed tools 
 explicitly when unavailable. An existing active build is always verified. Readiness does not
 claim that upstream services are currently reachable.
 
+## Request ids in a session
+
+MCP requires a new JSON-RPC id for every request of a session. While a request runs, a second
+one with the same id in the same stateful session gets HTTP 400 with JSON-RPC error -32600 and is
+not executed; `7`, `"7"` and `"07"` count as the same id. This also
+applies to a client that repeats a request after losing the connection: use a new id. Protocol
+2026-07-28 has no sessions, so this does not apply to it.
+
+A session belongs to one user, client and tenant. Every token of that owner can use the session,
+cancel its requests and end it.
+
 ## Authentication and authorization hooks
 
 The local default is trusted-local. The [required-auth entry point](governed-http.md) loads an
 operator-installed integration with SDK `AuthSettings`, `TokenVerifier` and a caller-policy
 resolver. It refuses startup without all three and binds policy to verified token identity.
 The SDK enforces audience and required scopes before MCP dispatch; session ownership also
-includes the applicable tenant. Embedders can supply these collaborators to `create_http_app`.
+includes the applicable tenant: another tenant gets HTTP 404 for every use of the session,
+cancellation, GET and DELETE included. Embedders can supply these collaborators to
+`create_http_app`.
 This server does not choose a production identity provider or store a transport credential.
 
 Missing/invalid credentials return HTTP 401; insufficient scope returns HTTP 403. Refused

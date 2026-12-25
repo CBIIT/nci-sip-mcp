@@ -116,6 +116,10 @@ def request(port: int, path: str) -> dict:
         return json.load(response)
 
 
+# The field of the start diagnostic that names the missing setting.
+AUTH_REFUSAL = '"parameter":"NCI_SIP_HTTP_AUTH_FACTORY"'
+
+
 def default_auth_refusal(image: str, assets: Path) -> None:
     name = "nci-si-auth-" + uuid.uuid4().hex
     command = mounted(image, assets, "--name", name, "--network", "none")
@@ -123,7 +127,7 @@ def default_auth_refusal(image: str, assets: Path) -> None:
     del command[explicit - 1 : explicit + 1]  # Exercise the image default, not the smoke opt-out.
     try:
         result = docker(*command, check=False)
-        if result.returncode == 0 or "Required HTTP authentication needs" not in result.stderr:
+        if result.returncode == 0 or AUTH_REFUSAL not in result.stderr:
             raise RuntimeError("Image did not refuse startup without its auth integration")
     finally:
         docker("rm", "-f", name, check=False)

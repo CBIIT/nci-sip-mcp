@@ -5,7 +5,7 @@ import runpy
 import sys
 import tempfile
 import types
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, nullcontext, redirect_stderr
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -66,7 +66,7 @@ class ContainerTest(ServerFixture):
                 "nci_sip_mcp.context.SentenceTransformersProvider",
                 side_effect=OSError("not cached"),
             ),
-            patch.object(container_entry, "run_http") as serve,
+            patch.object(container_entry, "prepared_http") as serve,
             self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as logs,
         ):
             self.assertEqual(container_entry.main(), 1)
@@ -99,10 +99,11 @@ class ContainerTest(ServerFixture):
 
         def serve(settings, context):
             seen.append((settings.transport, context.index.get_active_manifest()))
+            return nullcontext(lambda: None)
 
         with (
             patch.object(container_entry.Settings, "from_env", return_value=self.settings),
-            patch.object(container_entry, "run_http", side_effect=serve),
+            patch.object(container_entry, "prepared_http", side_effect=serve),
         ):
             self.assertEqual(container_entry.main(), 0)
         self.assertEqual(seen, [("streamable-http", before)])
@@ -276,7 +277,9 @@ class ContainerOfflineTest(ServerFixture):
             patch.object(container_entry.Settings, "from_env", return_value=settings),
             patch.object(container_entry, "configure_logging"),
             patch.object(
-                container_entry, "run_http", side_effect=AssertionError("Cannot serve legacy index")
+                container_entry,
+                "prepared_http",
+                side_effect=AssertionError("Cannot serve legacy index"),
             ),
             self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as captured,
         ):
@@ -297,6 +300,7 @@ class ContainerOfflineTest(ServerFixture):
 
         def serve(_settings, context):
             served.append([row.tolist() for row in context.embedding_provider.embed(["abc"])])
+            return nullcontext(lambda: None)
 
         with fake_sentence_transformers(OfflineModel):
             provider = SentenceTransformersProvider(settings.embedding_model, local_files_only=True)
@@ -304,7 +308,7 @@ class ContainerOfflineTest(ServerFixture):
             before = self.context.index.get_active_manifest()
             with (
                 patch.object(container_entry.Settings, "from_env", return_value=settings),
-                patch.object(container_entry, "run_http", serve),
+                patch.object(container_entry, "prepared_http", serve),
             ):
                 self.assertEqual(container_entry.main(), 0)
         self.assertEqual(served, [[[3.0, 1.0]]])
@@ -328,7 +332,11 @@ class ContainerOfflineTest(ServerFixture):
             fake_sentence_transformers(OfflineModel),
             patch.object(container_entry.Settings, "from_env", return_value=settings),
             patch.object(container_entry, "configure_logging"),
-            patch.object(container_entry, "run_http", lambda *_: served.append("served")),
+            patch.object(
+                container_entry,
+                "prepared_http",
+                lambda *_: nullcontext(lambda: served.append("served")),
+            ),
         ):
             self.assertEqual((container_entry.main(), served), (0, ["served"]))
             (model / "weights.bin").write_bytes(b"w2")

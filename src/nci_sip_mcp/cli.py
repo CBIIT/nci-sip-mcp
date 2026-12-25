@@ -95,6 +95,9 @@ def _startup_error(args: argparse.Namespace, settings: Settings, exc: Exception)
 
 def main() -> int:
     args = build_parser().parse_args()
+    if args.command == "serve":
+        # Each served call has its own correlation identifier.
+        return _main(args)
     # One correlation identifier for the whole command.
     with correlated():
         return _main(args)

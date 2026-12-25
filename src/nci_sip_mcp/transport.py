@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import errno
+import json
 import logging
-from contextlib import suppress
+import re
+import socket
+import sys
+from contextlib import contextmanager, suppress
+from functools import partial
+from itertools import islice
 from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.request import parse_http_list
 
@@ -22,17 +29,22 @@ from .permissions import AuthorityResolver
 from .server import create_mcp
 
 if TYPE_CHECKING:
-    import socket
+    from collections.abc import Awaitable, Callable, Iterator
 
     from mcp.server.auth.provider import TokenVerifier
     from mcp.server.auth.settings import AuthSettings
     from starlette.applications import Starlette
+    from starlette.requests import Request
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
 # Match the deployment policy's SIGTERM drain window; this is not a request timeout.
 # Coordinate changes with the orchestrator's termination grace period.
 GRACEFUL_SHUTDOWN_SECONDS = 20
+# How long one thread may run before Python lets another. With 5 ms, its default, the thread that
+# serves /health waited up to 3.1 s behind 12 calls with 8.6 MB answers; with this and the audit
+# summary made in the worker, 1.6 s. Re-measure /health and small calls before changing it.
+THREAD_TURN_SECONDS = 0.001
 
 # Reclaim inactive SDK sessions; the interval is unmeasured. Re-measure client idle
 # durations and session retention before changing it.
@@ -40,6 +52,22 @@ SESSION_IDLE_TIMEOUT_SECONDS = 1800
 # Bound process-local session state; the capacity is unmeasured. Re-measure concurrent
 # session counts and per-session memory before changing it.
 MAX_HTTP_SESSIONS = 10_000
+# The body is parsed whole on the thread that serves all requests, before any argument check, and
+# nesting multiplies the entries that one list may have. An entry is an
+# opening bracket or a comma outside text. The largest call the input schemas allow has under 2,000.
+# Re-measure the health check during such a request before raising it.
+MAX_REQUEST_ENTRIES = 10_000
+# Text up to the next bracket or comma outside a string: one match for each entry. The possessive
+# parts and the match at the end of the body keep the scan linear for malformed JSON too.
+_ENTRY = re.compile(
+    rb'(?:[^{\[,"]|"[^"\\]*+(?:\\.[^"\\]*+)*+(?:"|\\?\Z))*+(?:([{\[,])|\Z)', re.DOTALL
+)
+# A stateful session keeps the client data of its initialize request until it ends. The size leaves
+# room for an icon embedded in clientInfo. Small entries cost over 20 times their size in memory, so
+# their number has its own bound. Both are server policy, not measured client maxima; re-measure
+# memory per session before raising them.
+MAX_INITIALIZE_BYTES = 65_536
+MAX_INITIALIZE_ENTRIES = 256
 # Both launch paths keep the application's JSON diagnostic configuration.
 UVICORN_LOG_CONFIG = None
 
@@ -92,6 +120,209 @@ class HTTPBoundary:
             await refused(scope, receive, report)
             return
         await self.app(scope, receive, report)
+
+
+class SessionRequestGuard:
+    """Refuse a request id that is still in use in the session, and a token of another tenant.
+
+    MCP requires a new id for every request of a session. A session belongs to one user, client
+    and tenant; every token of that owner can use the session, cancel its requests and end it.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        # Imported here so that a renamed SDK name stops the start, not a request.
+        from mcp.server.streamable_http import GET_STREAM_KEY
+        from mcp.shared.dispatcher import coerce_request_id
+        from mcp.types.version import HANDSHAKE_PROTOCOL_VERSIONS
+
+        self.app = app
+        self._running: set[tuple[Any, ...]] = set()
+        # A reserved id, never free for a request.
+        self._get_stream = GET_STREAM_KEY
+        # Later protocol versions have no sessions, whatever headers a request carries.
+        self._with_sessions = (None, *HANDSHAKE_PROTOCOL_VERSIONS)
+        self._sdk_id = coerce_request_id
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from starlette.requests import ClientDisconnect, Request
+        from starlette.responses import JSONResponse
+
+        scope, owner = _with_tenant(scope)
+        request = Request(scope, receive)
+        session = self._session(request)
+        if session is None:
+            await self.app(scope, receive, send)
+            return
+        # The enclosing SDK limit has already bounded and buffered this body.
+        try:
+            body = await request.body()
+        except ClientDisconnect:
+            return  # Nobody is left to answer.
+        request_id = _request_id(body)
+        replayed = _replay(body, receive)
+        if request_id is None:
+            await self.app(scope, replayed, send)
+            return
+        # The owner is part of the key: nobody else can block the ids of this session.
+        # 7, "7" and "07" count as the same id.
+        key = (session, owner, str(self._sdk_id(request_id)))
+        if key in self._running or request_id == self._get_stream:
+            await JSONResponse(_in_use(request_id), status_code=400)(scope, receive, send)
+            return
+        await self._run(key, self.app(scope, replayed, send))
+
+    def _session(self, request: Request) -> str | None:
+        """The session that a message is sent to, if it is sent to one."""
+        versions = self._with_sessions
+        if request.method != "POST" or request.headers.get("mcp-protocol-version") not in versions:
+            return None
+        return request.headers.get("mcp-session-id")
+
+    async def _run(self, key: tuple[Any, ...], request: Awaitable[None]) -> None:
+        self._running.add(key)
+        try:
+            await request
+        finally:
+            self._running.discard(key)
+
+
+def _with_tenant(scope: Scope) -> tuple[Scope, tuple[str | None, ...] | None]:
+    """Make the tenant part of the session owner.
+
+    The verified token that handlers and policy read stays unchanged.
+    """
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+    from mcp.server.auth.provider import principal_components
+
+    user = scope.get("user")
+    if not isinstance(user, AuthenticatedUser):
+        return scope, None
+    token = user.access_token
+    subject = json.dumps([token.subject, (token.claims or {}).get("tenant")], default=str)
+    bound = token.model_copy(update={"subject": subject})
+    return {**scope, "user": AuthenticatedUser(bound)}, principal_components(bound)
+
+
+def _request_id(body: bytes) -> str | int | None:
+    """The id of a request; None for any other message."""
+    import pydantic_core
+    from mcp.types import JSONRPCRequest, jsonrpc_message_adapter
+
+    try:
+        message = jsonrpc_message_adapter.validate_python(
+            pydantic_core.from_json(body), by_name=False
+        )
+    except ValueError:
+        return None
+    return message.id if isinstance(message, JSONRPCRequest) else None
+
+
+def _in_use(request_id: str | int) -> dict[str, object]:
+    message = "Request id is already in use in this session. Use a new id for every request."
+    return {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "error": {"code": -32600, "message": message},
+    }
+
+
+def _replay(body: bytes, receive: Receive) -> Receive:
+    sent = False
+
+    async def replay() -> Any:
+        nonlocal sent
+        if sent:
+            return await receive()
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return replay
+
+
+class EntryLimit:
+    """Refuse a request with too many entries before the SDK parses it."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from starlette.responses import PlainTextResponse
+
+        # The enclosing SDK limit delivers the whole body, already bounded, in one message.
+        message = await receive()
+        if _has_too_many_entries(message.get("body", b"")):
+            refusal = PlainTextResponse("Request has too many entries", status_code=413)
+            await refusal(scope, receive, send)
+            return
+        await self.app(scope, _first(message, receive), send)
+
+
+class InitializeLimit:
+    """Refuse a large initialize request, whose client data the SDK keeps with the session."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from starlette.responses import PlainTextResponse
+
+        # The enclosing SDK limit delivers the whole body, already bounded, in one message.
+        message = await receive()
+        body = message.get("body", b"")
+        if _may_be_large(body) and _is_large_initialize(body):
+            refusal = PlainTextResponse("Initialize request too large", status_code=413)
+            await refusal(scope, receive, send)
+            return
+        await self.app(scope, _first(message, receive), send)
+
+
+def _most_entries(body: bytes) -> int:
+    """Each entry follows one of these characters; text can hold them too."""
+    return sum(body.count(mark) for mark in (b"{", b"[", b","))
+
+
+def _has_too_many_entries(body: bytes) -> bool:
+    # The scan takes about six times as long as this count, so only a body that needs it pays.
+    if _most_entries(body) <= MAX_REQUEST_ENTRIES:
+        return False
+    beyond = next(islice(_ENTRY.finditer(body), MAX_REQUEST_ENTRIES, None), None)
+    return bool(beyond and beyond[1])
+
+
+def _may_be_large(body: bytes) -> bool:
+    """Spare ordinary requests the parsing."""
+    return len(body) > MAX_INITIALIZE_BYTES or _most_entries(body) > MAX_INITIALIZE_ENTRIES
+
+
+def _is_large_initialize(body: bytes) -> bool:
+    import pydantic_core
+
+    try:
+        message = pydantic_core.from_json(body)
+    except ValueError:
+        return False
+    if not isinstance(message, dict) or message.get("method") != "initialize":
+        return False
+    return len(body) > MAX_INITIALIZE_BYTES or _entry_count(message) > MAX_INITIALIZE_ENTRIES
+
+
+def _entry_count(message: object) -> int:
+    count, waiting = 0, [message]
+    while waiting:
+        value = waiting.pop()
+        if isinstance(value, dict | list):
+            count += len(value)
+            waiting.extend(value.values() if isinstance(value, dict) else value)
+    return count
+
+
+def _first(message: Message, receive: Receive) -> Receive:
+    waiting = [message]
+
+    async def replay() -> Message:
+        return waiting.pop() if waiting else await receive()
+
+    return replay
 
 
 def _auth_refusal(message: Message) -> bool:
@@ -173,6 +404,11 @@ def create_http_app(
         session_idle_timeout=SESSION_IDLE_TIMEOUT_SECONDS,
         max_sessions=MAX_HTTP_SESSIONS,
     )
+    # Inside the SDK's body limit, before its session handling.
+    limited = mcp.session_manager.asgi_app
+    if settings.http_sessions == "stateful":
+        limited.app = InitializeLimit(SessionRequestGuard(limited.app))
+    limited.app = EntryLimit(limited.app)
 
     async def health(request: Any) -> JSONResponse:
         return JSONResponse({"status": "ok"})
@@ -211,6 +447,10 @@ class _HTTPOptions(TypedDict):
     timeout_graceful_shutdown: int
 
 
+class HTTPStartError(RuntimeError):
+    """The server never answered a request, so an entry point reports a failed start."""
+
+
 def _run_listener(app: Starlette, listener: socket.socket, options: _HTTPOptions) -> None:
     import uvicorn
 
@@ -218,13 +458,56 @@ def _run_listener(app: Starlette, listener: socket.socket, options: _HTTPOptions
     with suppress(KeyboardInterrupt):
         server.run(sockets=[listener])
     if not server.started:
-        raise RuntimeError("HTTP server failed to start")
+        raise HTTPStartError("HTTP server failed to start")
 
 
-def run_http(settings: Settings, context: Context) -> None:
-    """One process owns its sessions; a supervisor can start independent replicas."""
-    import uvicorn
+def _probe_addresses(host: str, port: int) -> Iterator[OSError | None]:
+    """Why each address of the host refuses a listener, None if it does not."""
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        yield exc
+        return
+    for family, _, _, _, address in addresses:
+        try:
+            socket.create_server(address, family=family).close()
+            yield None
+        except OSError as exc:
+            yield exc
 
+
+def _listen_errors(host: str, port: int) -> list[OSError]:
+    """What stops Uvicorn: it passes over an address this machine lacks if it has another one."""
+    probes = list(_probe_addresses(host, port))
+    passed_over = errno.EADDRNOTAVAIL if None in probes else None
+    return [error for error in probes if error and error.errno != passed_over]
+
+
+def _require_free_address(settings: Settings) -> None:
+    """Name the setting to change when Uvicorn gave up because it could not listen."""
+    host = f"NCI_SIP_HTTP_HOST {settings.http_host}"
+    port = f"NCI_SIP_HTTP_PORT {settings.http_port}"
+    errors = _listen_errors(settings.http_host, settings.http_port)
+    port_errors = [error for error in errors if error.errno in (errno.EADDRINUSE, errno.EACCES)]
+    for error in port_errors or errors:
+        named = f"{port} of {host}" if port_errors else f"{host} with {port}"
+        raise HTTPStartError(f"Cannot listen at {named}: {error.strerror}") from error
+
+
+@contextmanager
+def _short_thread_turns() -> Iterator[None]:
+    """Set the turns only in a process of our own server, not in one that embeds the app."""
+    previous = sys.getswitchinterval()
+    sys.setswitchinterval(THREAD_TURN_SECONDS)
+    try:
+        yield
+    finally:
+        sys.setswitchinterval(previous)
+
+
+@contextmanager
+def prepared_http(settings: Settings, context: Context) -> Iterator[Callable[[], None]]:
+    """Prepare the application and any inherited listener; the caller then starts serving."""
     options = _HTTPOptions(
         host=settings.http_host,
         port=settings.http_port,
@@ -232,9 +515,25 @@ def run_http(settings: Settings, context: Context) -> None:
         proxy_headers=False,
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
-    with inherited_listener(settings) as listener:
+    with _short_thread_turns(), inherited_listener(settings) as listener:
         app = create_http_app(settings, context=context)
         if listener is None:
-            uvicorn.run(app, log_config=UVICORN_LOG_CONFIG, **options)
+            yield partial(_run_address, app, settings, options)
         else:
-            _run_listener(app, listener, options)
+            yield partial(_run_listener, app, listener, options)
+
+
+def _run_address(app: Starlette, settings: Settings, options: _HTTPOptions) -> None:
+    import uvicorn
+
+    try:
+        uvicorn.run(app, log_config=UVICORN_LOG_CONFIG, **options)
+    except SystemExit:
+        _require_free_address(settings)
+        raise
+
+
+def run_http(settings: Settings, context: Context) -> None:
+    """One process owns its sessions; a supervisor can start independent replicas."""
+    with prepared_http(settings, context) as serve:
+        serve()

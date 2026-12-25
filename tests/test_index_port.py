@@ -3,7 +3,7 @@
 import json
 import unittest
 from dataclasses import replace
-from unittest.mock import create_autospec
+from unittest.mock import create_autospec, patch
 
 from fakes import FakeIndex
 from nci_sip_mcp.context import HashingEmbeddingProvider
@@ -194,6 +194,26 @@ class ReadPortTest(ServerFixture):
         self.assertEqual(
             public["embedding"], {"provider": "hashing", "model": "hashing-128", "dimensions": 128}
         )
+
+    def shown_model(self, model):
+        with patch.object(self.context.embedding_provider, "model", model):
+            invoke(self.context, "index_codes", ["C3262"])
+            return invoke(self.context, "index_resource", release="26.06e")["embedding"]["model"]
+
+    def test_public_manifest_names_a_local_model_without_its_directory(self):
+        self.assertEqual(self.shown_model("/private/operator/models/local-model"), "local-model")
+
+    def test_public_manifest_names_a_model_given_by_relative_path_without_its_directory(self):
+        self.assertEqual(self.shown_model("./operator/local-model"), "local-model")
+
+    def test_public_manifest_names_a_model_given_by_home_path_without_its_directory(self):
+        self.assertEqual(self.shown_model("~/operator/local-model"), "local-model")
+
+    def test_public_manifest_names_a_model_in_a_deeper_folder_without_its_directory(self):
+        self.assertEqual(self.shown_model("models/private/local-model"), "local-model")
+
+    def test_public_manifest_keeps_the_full_name_of_a_published_model(self):
+        self.assertEqual(self.shown_model("organisation/hub-model"), "organisation/hub-model")
 
     def test_a_legacy_mixed_concept_is_not_served_under_an_ncit_manifest(self):
         active = self.local_index.upsert_concepts(

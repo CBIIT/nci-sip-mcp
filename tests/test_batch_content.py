@@ -1,15 +1,15 @@
 import json
+from dataclasses import replace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
 
-from fakes import concept
+from fakes import FakeResponse, concept
 from nci_sip_mcp.bounds import HARD_MAX_BATCH_CODES, MAX_BATCH_TARGET_BYTES
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 from test_server import ServerFixture
 
 
@@ -38,6 +38,54 @@ class BatchContentTest(ServerFixture):
             self.evs.calls,
             [("get_concepts_by_codes", "ncit_26.06e", ["C2", "C9", "C1", "C8"])],
         )
+
+    def test_repeated_codes_cannot_multiply_the_answer_beyond_the_response_limit(self):
+        self.evs.concepts["C1"]["synonyms"] = [{"name": "x" * 100_000}]
+        limit = self.context.settings.evs_max_response_bytes
+        accepted = self.batch(["C1"] * 100, include=["synonyms"])
+        self.assertEqual(len(accepted["concepts"]), 100)
+        refused = self.batch(["C1"] * 110, include=["synonyms"])
+        self.assertNotIn("concepts", refused)
+        self.assertEqual(refused["error"]["code"], "bound_exceeded")
+        details = refused["error"]["details"]
+        self.assertEqual((details["bound"], details["limit"]), ("response_bytes", limit))
+        self.assertGreater(details["reached"], limit)
+        # The figure adds up the repeated records; it is not the size of the answer.
+        message = refused["error"]["message"]
+        self.assertIn("records total more than", message)
+        self.assertNotIn("answer larger than", message)
+
+    def test_repeated_records_may_total_exactly_the_response_limit_and_not_one_byte_more(self):
+        self.evs.concepts["C1"]["synonyms"] = [{"name": "x" * 2_000}]
+
+        def with_limit(limit):
+            self.context.settings = replace(self.context.settings, evs_max_response_bytes=limit)
+            return self.batch(["C1", "C1"], include=["synonyms"])
+
+        total = with_limit(1_000)["error"]["details"]["reached"]
+        accepted = with_limit(total)
+        self.assertNotIn("error", accepted)
+        self.assertEqual(len(accepted["concepts"]), 2)
+        self.assertEqual(with_limit(total - 1)["error"]["details"]["reached"], total)
+
+    def test_repeated_records_are_measured_as_returned_and_not_as_received(self):
+        # A semantic type stands in two requested sections, so the answer holds it twice.
+        self.evs.concepts["C1"]["properties"] = [{"code": "P106", "value": "x" * 80_000}]
+        sections = ["properties", "semanticType"]
+        one = self.batch(["C1"], include=sections)["concepts"][0]
+        size = len(json.dumps(one))
+        self.assertGreater(size, 160_000)
+        limit = self.context.settings.evs_max_response_bytes
+        refused = self.batch(["C1"] * 100, include=sections)
+        self.assertEqual(refused.get("error", {}).get("code"), "bound_exceeded")
+        self.assertGreater(100 * size, limit)
+        self.assertGreater(refused["error"]["details"]["reached"], 100 * 160_000)
+
+    def test_a_repeated_code_is_measured_in_the_bytes_the_answer_has(self):
+        # Two bytes for each character in the answer, six in escaped JSON.
+        self.evs.concepts["C1"]["synonyms"] = [{"name": "\u00e9" * 3_000_000}]
+        result = self.batch(["C1", "C2", "C2"], include=["synonyms"])
+        self.assertEqual([item["code"] for item in result["concepts"]], ["C1", "C2", "C2"])
 
     def test_empty_input_is_empty_without_upstream_work(self):
         result = self.batch([])
@@ -174,24 +222,30 @@ class BatchBoundaryTest(ServerFixture):
 
     def test_encoded_target_bound_includes_base_path_release_and_selected_details(self):
         self.assertEqual(MAX_BATCH_TARGET_BYTES, 7000)
-        params = {"list": "C1", "include": "minimal,synonyms,definitions,properties"}
+        codes = [f"C1{number:0>242}" for number in range(27)]
+        params = {
+            "list": ",".join([*codes, "C1"]),
+            "include": "minimal,synonyms,definitions,properties",
+        }
         url = urlsplit(self.client.uri("/api/v1/concept/ncit_26.06e", params))
         length = len(f"{url.path}?{url.query}".encode())
-        code = "C" + "1" * (MAX_BATCH_TARGET_BYTES - length + 1)
+        last = "C1" + "1" * (MAX_BATCH_TARGET_BYTES - length)
+        self.assertLess(len(last), 256)
+        sections = ["synonyms", "definitions", "properties"]
         with patch("nci_sip_mcp.http_client._open", return_value=FakeResponse(b"[]")) as opened:
-            accepted = self.batch([code], include=["synonyms", "definitions", "properties"])
-            refused = self.batch([code + "1"], include=["synonyms", "definitions", "properties"])
+            accepted = self.batch([*codes, last], include=sections)
+            refused = self.batch([*codes, last + "1"], include=sections)
         self.assertEqual(accepted["concepts"], [])
-        self.assertEqual(accepted["missing"], [code])
+        self.assertEqual(accepted["missing"], [*codes, last])
         self.assertEqual(refused["error"]["code"], "invalid_request")
         self.assertEqual(opened.call_count, 1)
         target = urlsplit(opened.call_args.args[0].full_url)
         self.assertEqual(len(f"{target.path}?{target.query}".encode()), 7000)
 
     def test_percent_encoding_counts_bytes_instead_of_input_characters(self):
-        code = "é" * 1200
+        codes = [f"{number}{'é' * 200}" for number in range(6)]
         with patch("nci_sip_mcp.http_client._open") as opened:
-            result = self.batch([code], terminology="other")
+            result = self.batch(codes, terminology="other")
         self.assertEqual(result["error"]["code"], "invalid_request")
         self.assertEqual(opened.call_count, 0)
 

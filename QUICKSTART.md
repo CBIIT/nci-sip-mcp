@@ -270,10 +270,10 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_CADSR_CREDENTIAL` | unset | caDSR credential as `user:password` (the password at least 8 characters); handled like the licence key |
 | `NCI_SIP_TIMEOUT_SECONDS` | `30` | Per-request timeout |
 | `NCI_SIP_MATCH_TIMEOUT_SECONDS` | `45` | Timeout of a caDSR match request |
-| `NCI_SIP_CALL_DEADLINE_SECONDS` | `50` | Shared elapsed-time budget per call, including release discovery, retries and workflow hops; finite and positive, no disable switch. Index operator commands are outside this deadline. DNS resolution and connection setup are bounded only by the per-request timeout: this is not a hard real-time cutoff |
+| `NCI_SIP_CALL_DEADLINE_SECONDS` | `50` | Shared elapsed-time budget per call, including release discovery, retries and workflow hops; finite and positive, no disable switch. Index operator commands are outside this deadline. Semantic and hybrid searches run one at a time in a server process; the wait counts against this budget, and a search that ends after it is an error. DNS resolution and connection setup are bounded only by the per-request timeout: this is not a hard real-time cutoff |
 | `NCI_SIP_EVS_MAX_ATTEMPTS` | `2` | Total attempts per EVS REST or FHIR GET. `1` means no retry. Values `3`–`10` are accepted with an `evs_retry_attempts_capped` startup warning and an effective limit of two. Snapshots show requested `evs_max_attempts` and derived `evs_effective_max_attempts`; retry diagnostics show `requestedMaxAttempts` and effective `maxAttempts` |
 | `NCI_SIP_EVS_RETRY_BACKOFF_SECONDS` | `0.25` | Retry backoff base, jittered between half and all of it. The wait is capped at 60 seconds. If a valid `Retry-After` exceeds that cap or the wait cannot fit the call deadline, no retry is sent |
-| `NCI_SIP_EVS_MAX_RESPONSE_BYTES` | `10485760` | Maximum accepted EVS REST or FHIR response, up to 1 GiB |
+| `NCI_SIP_EVS_MAX_RESPONSE_BYTES` | `10485760` | Maximum accepted EVS REST or FHIR response, up to 1 GiB; also the most content `get_concepts` returns when codes repeat |
 | `NCI_SIP_INDEX_BATCH_SIZE` | `100` | Codes per EVS indexing request |
 | `NCI_SIP_LOG_LEVEL` | `INFO` | Stderr diagnostic level; per-call audit records remain enabled at every level |
 | `NCI_SIP_TRANSPORT` | `stdio` | Serve over stdio or streamable-http; `serve --transport` overrides this setting |
@@ -288,8 +288,8 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_HTTP_ALLOWED_ORIGINS` | `http://127.0.0.1:*,http://localhost:*,http://[::1]:*` | Permitted Origin authorities, exact or wildcard port; requests without Origin are allowed |
 | `NCI_SIP_HTTP_REQUIRE_INDEX` | `0` | Boolean switch, read as `0` or `1` only (anything else is a configuration error). Set to 1 when deployment supplies an index: readiness requires an active build compatible with the configured embedding model. With 0 an absent index permits live tools; an existing active build is still verified |
 
-The eligible retry failures for GET and Shared SI's fixed SELECT POSTs are HTTP 429 or 5xx
-and transport failures, including incomplete responses. TLS certificate verification failures
+The eligible retry failures for GET and Shared SI's fixed SELECT POSTs are HTTP 429 or 5xx,
+HTTP 202 or 206 (an unfinished answer) and transport failures, including incomplete responses. TLS certificate verification failures
 are terminal. caDSR GET and Shared SI SELECT allow two total attempts; caDSR CDE Match and
 vmMatch POST make one attempt and are never replayed automatically. The terminal HTTP status
 is retained: an HTTP 504 is not a socket `timeout`. Every entered attempt counts against the
@@ -390,6 +390,9 @@ never truncated; omitted and empty lists retain their meaning.
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial and shared-client bursts before changing the limit. |
 | Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit. Remeasure shared clients, worker lifetimes and readiness before raising it; not a provider quota or a fairness guarantee. |
+| Plain argument text in an audit record | 256 Unicode code points | Codes, versions and choices are shorter (longest recorded code: 47); longer text is refused input and appears as its `sha256`. Reassess if a real identifier is longer |
+| Plain argument list in an audit record | 32,768 characters | An accepted list of codes stays below the 7,000-byte request; a longer list than this appears as its `sha256`. Reassess if a tool sends plain lists in a request body |
+| Unclassified arguments with an audit entry of their own, per call | 32 | Bounds the audit work of a call that will be refused; no tool has more than 10 arguments. A call with more gets one `unclassifiedArguments` entry with their `count` and one `sha256`. Reassess if a tool needs more arguments |
 | Outbound attempts per tool call | 200 | Shared across origins, release discovery, retries and child calls. Deadline and local request bounds are checked first. If neither stops the call, the shared count refuses attempt 201 before sending it: `bound_exceeded`, `bound: requests`, `limit: 200`, `reached: 200`. Index operator commands are excluded ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | HTTP shutdown drain | 20 s | Deployment SIGTERM drain policy, not a request timeout; coordinate with the deployment termination grace period ([transport](docs/transport.md#admission-and-readiness)) |
 | `search_concepts.query` | 1,000 | Search phrases, with bounded search work; reassess real queries and encoding ([field reasons](spec/tools.yaml)) |
@@ -403,6 +406,12 @@ never truncated; omitted and empty lists retain their meaning.
 | URL-carried free text: complete encoded request target, including filters/pins | 7,000 bytes | Existing conservative EVS policy (HTTP 400 observed at 8,046 bytes); caDSR is conservative server policy, not measured capacity; remeasure deployment capacity and encoding ([evidence](ARCHITECTURE.md#public-concept-batches), [policy](spec/tools.yaml)) |
 | Local lexical FTS expression | First 64 tokens, in order | Bounds FTS work; reassess ranking/cost; vector search uses the whole text ([search contract](spec/tools.yaml)) |
 | `find_data_elements_for_concept` descendant closure | 1,000 distinct concepts, start included | Counted before any data-element join; above the fixed bound is `bound_exceeded` (`closure_concepts`), not partial content. Exact-code calls do not count closure. Owner-selected work policy, not platform capacity; remeasure closure-check time against the call deadline before changing it ([reason](spec/tools.yaml)) |
+| Entries of any one list or object in tool arguments | 1,000 | Validation reports on every wrong entry, so a small request could use hundreds of times its size in memory. The longest accepted list is 650 codes; remeasure the memory of a refused call before raising it |
+| Codes, ids, releases, versions and terminologies in tool arguments | 256 Unicode code points | `commons` included. They reach upstream paths, answers and audit records; the longest recorded code has 47. Longer text is `invalid_request`. Recheck published codes before lowering it |
+| One caDSR match header (a filter, or all of `terminologyScope` joined) | 1,000 characters | These arguments travel as HTTP headers. Longer text is `invalid_request`. Server policy, not a measured caDSR maximum; recheck real context names and scopes before raising it |
+| Entries in any one HTTP request | 10,000 | Counts each opening bracket and comma outside text. The body is parsed whole before any argument check, and nested lists multiply the limit for one list. Larger requests get HTTP 413. The largest call the input schemas allow has under 2,000; re-measure the health check before raising it |
+| HTTP `initialize` request, stateful sessions | 65,536 bytes | A session keeps this client data until it ends; larger requests get HTTP 413. The size leaves room for an embedded client icon; stateless mode keeps nothing and has only the body limit |
+| Entries in an HTTP `initialize` request, stateful sessions | 256 | Many small entries cost over 20 times their size in memory; more get HTTP 413. Real requests have a few dozen at most; reassess with a real client that needs more |
 | Supplied `_meta.correlationId` | Full match `[A-Za-z0-9._:-]{1,128}` | Header-safe, bounded audit context; reassess transport/audit budgets; invalid values are refused under a fresh safe ID without echoing them ([A6.2](docs/specification.md#a6-audit-context-correlation-and-telemetry)) |
 
 Connection-level timeout refresh is deferred until EVS/caDSR live timings show a mid-body
@@ -863,6 +872,7 @@ retrieved content snapshot instead of an EVS release. Keep `release` omitted whe
 such a cursor. In grounding, `concept.provenance.release` names the EVS release; the
 result-level graph provenance does not.
 Unpinned exact graph calls retain `ttlMs: 0`, `cacheScope: private` without resolving EVS.
+An answer that the call deadline cut has `ttlMs: 0`: a repeated call can return more.
 Matching NCIt versions do not establish caDSR graph freshness; use `get_release_alignment`
 to inspect the independent dataset dates.
 EVS CLI invocations and HTTP calls without a session resolve independently. Discovery operations
@@ -900,8 +910,8 @@ The tools, generated from `spec/tools.yaml` by `pdm run quickstart-tools`:
 | `list_mapset_entries` | EVS | One unfiltered page in EVS order. Each entry preserves its EVS fields and requires provenance without a release. If an EVS entry has its own provenance field, the server's provenance occupies the outer key and the EVS field stays unchanged in provenance.upstream.entry.provenance. A continuation binds the mapset code, applied limit and observed mapset version. No NCIt release is selected or returned. A bound that prevents verifying the whole page is a structured error, not partial success. `list_mapset_entries` refuses an empty, `.` or `..` catalogue code as `invalid_request` on `mapsetCode` before any EVS request. |
 | `resolve_registry_release` | caDSR | The caDSR export's generation date and distribution, with published false and no registry release identifier. |
 | `get_data_element` | caDSR | One data element, at its latest version or the version given, with the sections include selects; without include, the record's own fields. questionText finds it by its preferred question text, an invalid request naming the candidates where several have it and not_found where none has; longName is capability_unavailable until the platform serves that lookup (OP-C02). Item versions compare by exact numeric value (4 equals 4.0); request spelling and the upstream version string in content and provenance are preserved. Latest means highest version regardless of workflow or registration status, including retired and draft. valueDomain preserves raw type and referenceTerminology; URI values stay unchanged. Request valueDomain alongside permissibleValues: an empty value list alone does not distinguish non-enumerated from empty enumerated domains. |
-| `match_data_elements` | caDSR | caDSR has deprecated the CDE Match operation used for data-element matching; no replacement is available. These calls continue while caDSR serves the operation. Withdrawal is reported as upstream_unavailable. Use these results as candidates for curator review, not as approved mappings. The server passes workflowStatus and registrationStatus (a free string, for example Standard, Superceded or Superseded) unchanged as CDE Match headers and does not compare returned statuses with those filters. Data elements matched to described entities are scored and rule-attributed, at most matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this specification's, the contract stating none. The classificationScheme filter takes both publicId and version. modelVariant and similarityThreshold, which the platform does not take, are an invalid request when given. At most 10 entities a call: the contract states no maximum, and one entity took 28.9 s (10 September 2026) against a match timeout of 45 s. Requires a caDSR credential accepted by the configured endpoint; the credential issued to this project is for caDSR staging and must be paired with the staging address and the NIH VPN. Each entity may supply at most 10 permissible values. An oversized nested list is invalid_request naming entities.permissibleValues before any upstream call, never silently truncated; omitted and empty lists retain their meaning. |
-| `match_value_meanings` | caDSR | Use these results as candidates for curator review, not as approved mappings. Value meanings and concepts matched to values, each naming its exact input `value` and matching rule, with its crosswalk and with the matched item's definition where vmMatch gives one; strictness is vmMatch's matchType, terminologyScope its evsTerminologyCodes. At most 10 values a call: the contract states no maximum, and one value took 15.5 s (10 September 2026) against a match timeout of 45 s. |
+| `match_data_elements` | caDSR | caDSR has deprecated the CDE Match operation used for data-element matching; no replacement is available. These calls continue while caDSR serves the operation. Withdrawal is reported as upstream_unavailable. Use these results as candidates for curator review, not as approved mappings. The server passes workflowStatus and registrationStatus (a free string, for example Standard, Superceded or Superseded) unchanged as CDE Match headers and does not compare returned statuses with those filters. Data elements matched to described entities are scored and rule-attributed, at most matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this specification's, the contract stating none. A warning names each entity for which caDSR announced another number of matches than it sent, unless matchLimit explains it; announced matches without any row are upstream_unavailable. The classificationScheme filter takes both publicId and version. modelVariant and similarityThreshold, which the platform does not take, are an invalid request when given. At most 10 entities a call: the contract states no maximum, and one entity took 28.9 s (10 September 2026) against a match timeout of 45 s. Requires a caDSR credential accepted by the configured endpoint; the credential issued to this project is for caDSR staging and must be paired with the staging address and the NIH VPN. Each entity may supply at most 10 permissible values. An oversized nested list is invalid_request naming entities.permissibleValues before any upstream call, never silently truncated; omitted and empty lists retain their meaning. |
+| `match_value_meanings` | caDSR | Use these results as candidates for curator review, not as approved mappings. Value meanings and concepts matched to values, each naming its exact input `value` and matching rule, with its crosswalk and with the matched item's definition where vmMatch gives one; strictness is vmMatch's matchType, terminologyScope its evsTerminologyCodes. At most 10 values a call: the contract states no maximum, and one value took 15.5 s (10 September 2026) against a match timeout of 45 s. A warning names each value for which caDSR announced another number of matches than it sent; announced matches without any row are upstream_unavailable. |
 | `get_form` | caDSR | A form or case report form by public id, with its definition, type, dates, instructions and classification schemes as the platform gives them, and its modules and questions; a keyword is an invalid request saying the platform needs an identifier (Form/query takes a public or protocol id only). Item versions compare by exact numeric value (1 equals 1.0); request spelling and the upstream version string in content and provenance are preserved. |
 | `get_permissible_value` | caDSR | A permissible value by the identifier caDSR REST publishes for it; capability_unavailable until the platform retrieves a value by it (OP-C10). |
 | `get_code_map` | caDSR | Code maps between source code systems and registered value sets, one per data element of the CRDC crosswalk with the contexts and commons that use it; targetContext selects those a context or commons uses, dataElementId one data element. |
@@ -953,6 +963,16 @@ field identifies sample values in dictionary `permissibleValueAlignment` records
 contributes no match records; matches for other values remain in platform order. An
 all-unmatched call returns `matches: []` with the usual provenance. Every other omission and
 every present malformed list remains `upstream_unavailable`, never a partial success.
+
+An answer that its source shows to be incomplete is `upstream_unavailable` too, never an empty or
+shorter result: HTTP 202 or 206 (a GET is sent once more first), and caDSR matches that are announced
+without any row, where the message names the announced number.
+
+If caDSR announces another number of matches than it sends, the matching tools and
+`harmonize_data_dictionary` return the rows with a `warning`. It names the input by position and both
+numbers, for example `entities[0]: 50 announced, 25 received`. Fewer rows get no warning when
+`matchLimit` explains them. With a warning, the number and the rows disagree, so the list cannot be
+confirmed as complete. What caDSR counts is an [open question](docs/upstream/cadsr.md#cadsr-match-count).
 
 ### Select result sections and pages
 
@@ -1108,12 +1128,15 @@ content. Explicitly release-pinned content uses 86,400,000 ms/public; unpinned c
 empty results) uses 3,600,000 ms/public. Implicit NCIt calls and computed matching results use 0/private.
 Explicit-release cross-domain joins use the shorter 3,600,000 ms/public because the joined caDSR
 sources are unpinned; `expand_cohort`, which reads EVS only, keeps 86,400,000 ms/public.
+Semantic and hybrid searches use 0, because another index build can replace the active one for the
+same release. So does an answer that the call deadline or the request budget cut.
 Discovery tools use 0 and `public`; tool errors use 0 and
 `private`. The hints describe freshness and sharing; they do not add a server-side cache.
 
 The four list methods and `server/discover` carry 86,400,000 ms and `public` as result
 fields. Resource reads carry the same fields on the read result: concept content and
-version-addressed EVS release/index content use 86,400,000 ms and `public`.
+version-addressed EVS release content use 86,400,000 ms and `public`. The index manifest uses 0 and
+`public`: another build can replace the active one for the same release.
 The unpinned caDSR resources use 3,600,000 ms/public, including registry state: the resource
 holds content, while the resolver tool is an uncached status operation.
 
@@ -1132,7 +1155,9 @@ When a result withholds error details, the completion record's optional `withhel
 names only the affected detail keys, including errors embedded in a workflow result.
 
 Parameter audit classes are declared with the tool: identifiers, closed values and limits
-may be recorded; free text and unknown parameters are SHA-256 hashed. Hashes let operators
+may be recorded; free text and unknown parameters are SHA-256 hashed. A call with more than 32
+parameters outside those classes gets one `unclassifiedArguments` entry for them, with a count
+and one hash. Hashes let operators
 correlate repeated inputs. They do **not** keep short, guessable terminology queries secret.
 Credentials and echoed credentials are redacted, even in correlation metadata and upstream
 `Retry-After` error details; redaction does not change the actual retry delay. Exception

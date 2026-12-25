@@ -1231,11 +1231,13 @@ def _read_call(key: str, template: str, values: dict[str, str]) -> tuple[str, di
 
 def _hint(key: str) -> dict:
     """The caching hint of a resource: the class M2.2 gives what it holds (a long ttlMs for
-    release-pinned content, a short one for content no release pins), as the defects alter it."""
+    release-pinned content, a short one for content no release pins, 0 for what is current), as
+    the defects alter it."""
 
-    pinned = RESOURCES[key]["holds"] == "release-pinned"
+    held = RESOURCES[key]["holds"]
+    pinned = held == "release-pinned"
     other = DEFECT == "resource-other-ttl"
-    ttl = LONG_TTL if pinned else SHORT_TTL
+    ttl = {"release-pinned": LONG_TTL, "unpinned": SHORT_TTL, "current": 0}[held]
     scope = "private" if DEFECT == "resource-private-scope" else "public"
     return {"ttl_ms": (0 if pinned else LONG_TTL) if other else ttl, "cache_scope": scope}
 

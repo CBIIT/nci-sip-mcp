@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from itertools import batched
 from typing import Annotated, Any, NoReturn, get_args
 from urllib.parse import urlsplit
@@ -20,8 +21,10 @@ from .bounds import (
     CallDeadlineError,
     RequestBudgetError,
     budgeted,
+    check_repeated_size,
     current_budget,
 )
+from .caching import kept_if_complete, not_kept
 from .catalogue import exclusion_codes, load_catalogue
 from .context import Context
 from .errors import InputValidationError, PlatformError, call_correlation_id
@@ -407,8 +410,9 @@ def get_concepts(
     input returns two empty lists.
 
     invalid_request when there are more than 650 codes or the encoded request exceeds 7000
-    bytes; bound_exceeded when the response is too large, never partial concepts (split the
-    codes and call again). A nonempty batch is one platform call.
+    bytes; bound_exceeded when the response, or the answer with its repeated codes, is too
+    large, never partial concepts (split the codes and call again). A nonempty batch is one
+    platform call.
     """
     requested = _batch_codes(codes, terminology)
     unique = list(dict.fromkeys(requested))
@@ -419,12 +423,11 @@ def get_concepts(
     _batch_target(context, selected, unique, upstream)
     raw = context.evs.get_concepts_by_codes(unique, selected, include=upstream)
     found = _reconcile_batch(raw, set(unique))
+    project = partial(project_concept, context, selected, sections=sections)
+    concepts = dict(zip(found, map(project, found.values()), strict=True))
+    check_repeated_size(requested, concepts, context.settings.evs_max_response_bytes)
     result = {
-        "concepts": [
-            project_concept(context, selected, found[code], sections)
-            for code in requested
-            if code in found
-        ],
+        "concepts": [concepts[code] for code in requested if code in found],
         "missing": [code for code in requested if code not in found],
     }
     if not found:
@@ -714,7 +717,7 @@ def _indexed_search(
     result = _search_page(results, total, arguments, position, manifest.build_id)
     if not results:
         result["provenance"] = manifest.provenance().to_dict()
-    return result
+    return not_kept(result)
 
 
 def _live_search(
@@ -983,10 +986,9 @@ def _hierarchy(
     budget: Budget,
 ) -> dict[str, Any]:
     offset = cursors.decode(cursor, arguments).offset
-    # The hierarchy has a page allowance, not a total node or edge allowance.
-    # Reserve the seed and a lookahead node; replay remains request-bounded.
-    budget.nodes = offset + arguments["limit"] + 2
-    budget.edges = budget.nodes**2
+    # A page allowance, not a total one: reserve the seed and a lookahead node. Every node is
+    # read, so more nodes than the requests can carry always end in that bound: hold no more.
+    budget.nodes = min(offset + arguments["limit"] + 2, budget.requests * BATCH_SIZE)
     graph = _hierarchy_replay(
         context, selected, arguments["code"], arguments["direction"], budget, cursor
     )
@@ -1196,7 +1198,7 @@ def _graph(
             exclusions=exclusions,
             include_negative=include_negative,
         )
-        return _hydrate(context, graph, release, budget, kinds)
+        return kept_if_complete(_hydrate(context, graph, release, budget, kinds), budget)
 
 
 def _graph_record(graph: TraversalResult) -> dict[str, Any]:
