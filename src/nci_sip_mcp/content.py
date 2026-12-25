@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from itertools import batched
 from typing import Annotated, Any, NoReturn, get_args
 from urllib.parse import urlsplit
@@ -422,13 +423,11 @@ def get_concepts(
     _batch_target(context, selected, unique, upstream)
     raw = context.evs.get_concepts_by_codes(unique, selected, include=upstream)
     found = _reconcile_batch(raw, set(unique))
-    check_repeated_size(requested, found, context.settings.evs_max_response_bytes)
+    project = partial(project_concept, context, selected, sections=sections)
+    concepts = dict(zip(found, map(project, found.values()), strict=True))
+    check_repeated_size(requested, concepts, context.settings.evs_max_response_bytes)
     result = {
-        "concepts": [
-            project_concept(context, selected, found[code], sections)
-            for code in requested
-            if code in found
-        ],
+        "concepts": [concepts[code] for code in requested if code in found],
         "missing": [code for code in requested if code not in found],
     }
     if not found:

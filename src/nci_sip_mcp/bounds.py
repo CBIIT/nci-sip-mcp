@@ -135,7 +135,7 @@ def _utf8_size(record: Mapping[str, Any]) -> int:
 def check_repeated_size(
     requested: Sequence[str], found: Mapping[str, Mapping[str, Any]], limit: int
 ) -> None:
-    """Hold repeated source records to the limit their upstream response had to meet."""
+    """Hold repeated records, as returned, to the limit their upstream response had to meet."""
     if len(requested) == len(set(requested)):
         return
     sizes = {code: _utf8_size(raw) for code, raw in found.items()}

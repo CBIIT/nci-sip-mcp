@@ -145,6 +145,8 @@ def _one_search_at_a_time() -> Iterator[None]:
     while not _search_turn.acquire(timeout=_wait(deadline) if deadline else -1):
         check_deadline()
     try:
+        # The turn can come in time and the thread still go on after the deadline.
+        check_deadline()
         yield
     finally:
         _search_turn.release()

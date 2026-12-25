@@ -112,10 +112,10 @@ def count_difference(
 
 def _require_matches(group: Mapping[str, object], envelope: object) -> None:
     """Refuse a value-match group without a list; caDSR omits the list only for no match."""
-    if "matches" in group:
+    if group.get("matches") is not None:
         return
     success = isinstance(envelope, dict) and envelope.get("type") == "S"
-    if group.get("numberOfMatches") != "0" or not success:
+    if "matches" in group or group.get("numberOfMatches") != "0" or not success:
         count_difference(group, 0)
         raise _unusable("returned malformed matches")
 

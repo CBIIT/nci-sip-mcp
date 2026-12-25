@@ -51,6 +51,20 @@ class IncompleteStatusTest(ServerTestCase):
                     self.attempts(logs), [(1, status, "http_status"), (2, status, "http_status")]
                 )
 
+    def test_the_retry_of_an_unfinished_answer_waits_as_long_as_the_platform_asks(self):
+        for path in ("direct", "controlled"):
+            for asked, waits in (("7", [7]), ("3600", [])):
+                with self.subTest(path=path, asked=asked):
+                    script = [Reply(202, b"[]", {"Retry-After": asked}) for _ in range(2)]
+                    if path == "direct":
+                        client = self.client(self.serve(*script))
+                    else:
+                        client, _ = self.controlled(*script)
+                    slept = []
+                    client.sleep = slept.append
+                    self.failure(client, UpstreamUnavailableError)
+                    self.assertEqual(slept, waits)
+
     def test_a_controlled_read_returns_the_complete_answer_of_its_retry(self):
         client, server = self.controlled(Reply(202, b"[]"))
         self.assertEqual(client.get_json("/x"), {"ok": True})
@@ -261,6 +275,47 @@ class CountedAnswerTest(ServerFixture):
         for received in (0, None):
             with self.subTest(tool="match_value_meanings", received=received):
                 self.assert_refused(self.values(("Q", "37", received)), names=r"\b37\b")
+
+    def test_announced_matches_are_named_when_the_list_is_absent_or_null(self):
+        for fields in ({}, {"matches": None}):
+            element = {"matchResults": {"entity": "Q", "numberOfMatches": "37"} | fields}
+            group = {"name": "Q", "numberOfMatches": "37"} | fields
+            meaning = {"matchResults": [group], "apiResponse": {"type": "S"}}
+            for tool, body, arguments in (
+                ("match_data_elements", element, {"entities": [{"name": "Q"}]}),
+                ("harmonize_data_dictionary", element, {"columns": [{"name": "Q"}]}),
+                ("match_value_meanings", meaning, {"values": ["Q"]}),
+            ):
+                with (
+                    self.subTest(tool=tool, fields=fields),
+                    patch(
+                        "nci_sip_mcp.http_client._open",
+                        return_value=FakeResponse(json.dumps(body).encode()),
+                    ),
+                ):
+                    result = self.session(
+                        lambda client, tool=tool, arguments=arguments: client.call_tool(
+                            tool, arguments
+                        )
+                    )
+                    self.assert_refused(result, names=r"\b37\b")
+
+    def test_an_absent_list_without_an_announced_match_is_still_refused(self):
+        for count in ({}, {"numberOfMatches": "0"}):
+            body = {"matchResults": {"entity": "Q"} | count}
+            with (
+                self.subTest(count=count),
+                patch(
+                    "nci_sip_mcp.http_client._open",
+                    return_value=FakeResponse(json.dumps(body).encode()),
+                ),
+            ):
+                result = self.session(
+                    lambda client: client.call_tool(
+                        "match_data_elements", {"entities": [{"name": "Q"}]}
+                    )
+                )
+                self.assert_refused(result, names="malformed")
 
     def test_a_number_too_long_to_read_with_no_row_is_refused_as_an_upstream_fault(self):
         self.assert_refused(self.entities(("Q", "9" * 5000, 0)))

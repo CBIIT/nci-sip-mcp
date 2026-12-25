@@ -176,8 +176,11 @@ def difference_warning(differences: Mapping[str, CountDifference]) -> dict[str, 
 def _cde_matches(
     raw: dict[str, Any], entity: str, limit: int, provenance: dict[str, Any]
 ) -> EntityMatches:
-    if raw.get("entity") != entity or "matches" not in raw:
-        records._malformed("matched entity or matches")
+    if raw.get("entity") != entity:
+        records._malformed("matched entity")
+    if raw.get("matches") is None:
+        count_difference(raw, 0)  # names an announced number that came without a list
+        records._malformed("matches")
     rows = records._rows(raw, "matches")
     # Counted before our own cut to the limit.
     difference = count_difference(raw, len(rows), limit)

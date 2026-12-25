@@ -56,6 +56,40 @@ class IndexSearchTurnTest(ServerFixture):
         # The refused call leaves the next turn free.
         self.assertEqual(len(self.search("Neoplasm")["results"]), 1)
 
+    def test_a_turn_that_comes_after_the_deadline_starts_no_search(self):
+        now = [0.0]
+        searched = []
+
+        class CountingProvider(HashingEmbeddingProvider):
+            def embed(self, texts):
+                searched.append(list(texts))
+                return super().embed(texts)
+
+        class LateTurn:
+            """The turn is given in time, but the waiting thread goes on after its deadline."""
+
+            held = False
+
+            def acquire(self, **_options):
+                now[0] += 51
+                self.held = True
+                return True
+
+            def release(self):
+                self.held = False
+
+        turn = LateTurn()
+        self.context.embedding_provider = CountingProvider()
+        with (
+            patch("nci_sip_mcp.bounds.monotonic", side_effect=lambda: now[0]),
+            patch("nci_sip_mcp.index_adapter._search_turn", turn),
+        ):
+            is_error, body = self.call("search_concepts", query="Neoplasm", mode="semantic")
+        self.assertTrue(is_error, json.dumps(body))
+        self.assertIn("elapsed-time budget", body["error"]["message"])
+        self.assertEqual(searched, [])
+        self.assertFalse(turn.held)
+
     def test_a_deadline_longer_than_a_lock_can_wait_still_allows_a_search(self):
         self.assertEqual(len(self.search("Neoplasm", threading.TIMEOUT_MAX * 2)["results"]), 1)
 

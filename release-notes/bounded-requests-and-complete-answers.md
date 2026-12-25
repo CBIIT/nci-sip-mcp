@@ -11,7 +11,8 @@ session may have 65,536 bytes and 256 entries; a larger one gets HTTP 413. Codes
 get_concepts count against the answer size, once for each time they are returned.
 
 An answer that a platform leaves unfinished is an error instead of a short or empty result: HTTP
-202 or 206 (a GET is sent once more first), or caDSR matches that are announced without any row. If
+202 or 206 (a GET is sent once more first,
+after the wait that Retry-After asks for), or caDSR matches that are announced without any row. If
 caDSR announces another number of matches than it sends, match_data_elements, match_value_meanings and
 harmonize_data_dictionary return the matches with a warning that names both numbers. The audit record of a call now holds this
 warning, and also the warning that get_release_alignment already returned. The call deadline now also covers

@@ -14,7 +14,7 @@ import httpx2
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 
-from fakes import release
+from fakes import captured, records, release
 from nci_sip_mcp.audit import JsonFormatter
 from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.evs import EVSReleaseNotFoundError
@@ -650,6 +650,46 @@ class HTTPTest(ServerFixture):
         self.assertEqual(accepted.status_code, 200, accepted.text)
         self.assertEqual(accepted.json(), {"jsonrpc": "2.0", "id": 2, "result": {}})
         self.assertEqual((refused.status_code, refused.text), (413, "Request has too many entries"))
+
+    def test_a_name_with_half_of_a_surrogate_pair_is_refused_as_input_and_audited(self):
+        # The parser for this protocol accepts such text; the one for sessions refuses it.
+        namespace, name = "io.modelcontextprotocol", "a\ud800"
+        meta = {
+            f"{namespace}/protocolVersion": "2026-07-28",
+            f"{namespace}/clientInfo": {"name": "test", "version": "1"},
+            f"{namespace}/clientCapabilities": {},
+        }
+        too_long = {name: [0] * 1001}
+        cases = (
+            ("search_concepts", {"query": "x"} | too_long),
+            ("match_data_elements", {"entities": [{"name": "Sex"}], "filters": too_long}),
+        )
+
+        async def refusal(tool, arguments):
+            request = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments, "_meta": meta},
+            }
+            headers = {
+                "Accept": "application/json, text/event-stream",
+                "Content-Type": "application/json",
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": tool,
+            }
+            async with http_app(self.settings, self.context) as client:
+                return await client.post("/mcp", headers=headers, content=json.dumps(request))
+
+        for tool, arguments in cases:
+            with self.subTest(tool=tool), captured() as stream:
+                answer = result(asyncio.run(refusal(tool, arguments)))
+                error = answer["structuredContent"]["error"]
+                self.assertEqual(error["code"], "invalid_request")
+                self.assertTrue(error["details"]["parameter"].endswith("a\\ud800"), error)
+                completed = [r for r in records(stream) if r["event"] == "call_completed"]
+                self.assertEqual([r["responseCode"] for r in completed], ["invalid_request"])
 
     def test_no_client_can_hold_a_stream_for_changes_the_server_never_publishes(self):
         namespace = "io.modelcontextprotocol"

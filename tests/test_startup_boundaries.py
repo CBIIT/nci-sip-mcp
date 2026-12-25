@@ -323,6 +323,22 @@ class ServingFailureTest(ServerFixture):
         )
         self.assertEqual(ended.returncode, 1)
 
+    def test_a_missing_address_is_not_blamed_while_another_can_listen(self):
+        # Uvicorn passes over the missing address and listens at the other one; then the
+        # application itself refuses to start.
+        unrelated = (
+            "entry = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '')\n"
+            "socket.getaddrinfo = lambda *_args, **_options: "
+            "[(*entry, ('192.0.2.1', 0)), (*entry, ('127.0.0.1', 0))]\n"
+            "async def give_up(self, sockets=None):\n"
+            "    self.should_exit = True\n"
+            "uvicorn.Server.startup = give_up\n"
+        )
+        ended = self.serve_with(unrelated, {"NCI_SIP_HTTP_HOST": "localhost"})
+        self.assertNotIn("NCI_SIP_HTTP_HOST", ended.stderr)
+        self.assertNotIn("NCI_SIP_HTTP_PORT", ended.stderr)
+        self.assertNotIn(ended.returncode, (0, 1))
+
     def test_a_port_in_use_names_the_setting(self):
         with socket.create_server(("127.0.0.1", 0)) as listener:
             settings = {"NCI_SIP_HTTP_PORT": str(listener.getsockname()[1])}

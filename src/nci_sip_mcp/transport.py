@@ -461,8 +461,8 @@ def _run_listener(app: Starlette, listener: socket.socket, options: _HTTPOptions
         raise HTTPStartError("HTTP server failed to start")
 
 
-def _listen_errors(host: str, port: int) -> Iterator[OSError]:
-    """Why each address of the host refuses a listener; a name can have several."""
+def _probe_addresses(host: str, port: int) -> Iterator[OSError | None]:
+    """Why each address of the host refuses a listener, None if it does not."""
     try:
         addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError as exc:
@@ -471,16 +471,23 @@ def _listen_errors(host: str, port: int) -> Iterator[OSError]:
     for family, _, _, _, address in addresses:
         try:
             socket.create_server(address, family=family).close()
+            yield None
         except OSError as exc:
             yield exc
+
+
+def _listen_errors(host: str, port: int) -> list[OSError]:
+    """What stops Uvicorn: it passes over an address this machine lacks if it has another one."""
+    probes = list(_probe_addresses(host, port))
+    passed_over = errno.EADDRNOTAVAIL if None in probes else None
+    return [error for error in probes if error and error.errno != passed_over]
 
 
 def _require_free_address(settings: Settings) -> None:
     """Name the setting to change when Uvicorn gave up because it could not listen."""
     host = f"NCI_SIP_HTTP_HOST {settings.http_host}"
     port = f"NCI_SIP_HTTP_PORT {settings.http_port}"
-    errors = list(_listen_errors(settings.http_host, settings.http_port))
-    # Uvicorn passes over an address this machine lacks if the name has another one.
+    errors = _listen_errors(settings.http_host, settings.http_port)
     port_errors = [error for error in errors if error.errno in (errno.EADDRINUSE, errno.EACCES)]
     for error in port_errors or errors:
         named = f"{port} of {host}" if port_errors else f"{host} with {port}"

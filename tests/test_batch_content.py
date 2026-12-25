@@ -68,6 +68,19 @@ class BatchContentTest(ServerFixture):
         self.assertEqual(len(accepted["concepts"]), 2)
         self.assertEqual(with_limit(total - 1)["error"]["details"]["reached"], total)
 
+    def test_repeated_records_are_measured_as_returned_and_not_as_received(self):
+        # A semantic type stands in two requested sections, so the answer holds it twice.
+        self.evs.concepts["C1"]["properties"] = [{"code": "P106", "value": "x" * 80_000}]
+        sections = ["properties", "semanticType"]
+        one = self.batch(["C1"], include=sections)["concepts"][0]
+        size = len(json.dumps(one))
+        self.assertGreater(size, 160_000)
+        limit = self.context.settings.evs_max_response_bytes
+        refused = self.batch(["C1"] * 100, include=sections)
+        self.assertEqual(refused.get("error", {}).get("code"), "bound_exceeded")
+        self.assertGreater(100 * size, limit)
+        self.assertGreater(refused["error"]["details"]["reached"], 100 * 160_000)
+
     def test_a_repeated_code_is_measured_in_the_bytes_the_answer_has(self):
         # Two bytes for each character in the answer, six in escaped JSON.
         self.evs.concepts["C1"]["synonyms"] = [{"name": "\u00e9" * 3_000_000}]

@@ -637,7 +637,9 @@ class HttpClient:
             **(redirect or {}),
         )
 
-    def _require_finished(self, status: int, path: str, attempt: _Attempt) -> None:
+    def _require_finished(
+        self, status: int, retry_after: str | None, path: str, attempt: _Attempt
+    ) -> None:
         if status in _UNFINISHED:
             attempt.failure = "http_status"
             raise _Transient(
@@ -646,13 +648,14 @@ class HttpClient:
                     f"{_status_reason(status)} is not a complete answer"
                 ),
                 status=status,
+                retry_after=retry_after,
             )
 
     def _buffered(self, exchange: Exchange, path: str, attempt: _Attempt) -> bytes:
         attempt.status = exchange.status
         if HTTPStatus.MULTIPLE_CHOICES <= exchange.status < HTTPStatus.BAD_REQUEST:
             raise RequestPolicyError("authorization")
-        self._require_finished(exchange.status, path, attempt)
+        self._require_finished(exchange.status, exchange.headers.get("retry-after"), path, attempt)
         if exchange.status >= HTTPStatus.BAD_REQUEST:
             attempt.failure = "http_status"
             try:
@@ -690,7 +693,9 @@ class HttpClient:
             self._enter(attempt)
             with _open(request, timeout) as response:
                 attempt.status = response.status
-                self._require_finished(response.status, path, attempt)
+                self._require_finished(
+                    response.status, response.headers.get("Retry-After"), path, attempt
+                )
                 return self._read(response, path, attempt)
         except HTTPError as exc:
             attempt.status, attempt.failure = exc.code, "http_status"
