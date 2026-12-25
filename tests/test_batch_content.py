@@ -4,12 +4,11 @@ from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
 
-from fakes import concept
+from fakes import FakeResponse, concept
 from nci_sip_mcp.bounds import HARD_MAX_BATCH_CODES, MAX_BATCH_TARGET_BYTES
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 from test_server import ServerFixture
 
 

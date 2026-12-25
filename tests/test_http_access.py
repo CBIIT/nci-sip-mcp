@@ -9,6 +9,7 @@ from urllib.request import parse_http_list, parse_keqv_list
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.mcpserver import MCPServer
 from starlette.applications import Starlette
 from starlette.responses import Response
 from starlette.routing import Route
@@ -61,6 +62,17 @@ class LocalPolicy:
 
 def integration(settings):
     return LocalPolicy().bundle
+
+
+def answering_with(app):
+    """Serve `app` in place of the SDK's own, whose session manager the server still adapts."""
+    build = MCPServer.streamable_http_app
+
+    def built(server, **options):
+        build(server, **options)
+        return app
+
+    return patch.object(MCPServer, "streamable_http_app", built)
 
 
 class GovernedFixture(ServerFixture):
@@ -158,7 +170,7 @@ class OAuthDiscoveryTest(GovernedFixture):
                 return Response(status_code=status, headers={"WWW-Authenticate": original})
 
             app = Starlette(routes=[Route("/mcp", reply, methods=["POST"])])
-            with patch("mcp.server.mcpserver.MCPServer.streamable_http_app", return_value=app):
+            with answering_with(app):
                 async with http_app(self.configured(), self.context) as client:
                     response = await concept_response(client, {})
                     self.assertEqual(response.status_code, status)
@@ -196,7 +208,7 @@ class OAuthDiscoveryTest(GovernedFixture):
         app = Starlette(routes=[Route("/mcp", reply, methods=["POST"])])
         settings = self.configured() if protected else self.settings
         with (
-            patch("mcp.server.mcpserver.MCPServer.streamable_http_app", return_value=app),
+            answering_with(app),
             patch("test_http_access.integration", return_value=self.policy().bundle),
         ):
             async with http_app(settings, self.context) as client:

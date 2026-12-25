@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, TypedDict
@@ -23,10 +24,12 @@ from .server import create_mcp
 
 if TYPE_CHECKING:
     import socket
+    from collections.abc import Awaitable
 
     from mcp.server.auth.provider import TokenVerifier
     from mcp.server.auth.settings import AuthSettings
     from starlette.applications import Starlette
+    from starlette.requests import Request
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
@@ -92,6 +95,123 @@ class HTTPBoundary:
             await refused(scope, receive, report)
             return
         await self.app(scope, receive, report)
+
+
+class SessionRequestGuard:
+    """Refuse a request id that is still in use in the session, and a token of another tenant.
+
+    MCP requires a new id for every request of a session. A session belongs to one user, client
+    and tenant; every token of that owner can use the session, cancel its requests and end it.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        # Imported here so that a renamed SDK name stops the start, not a request.
+        from mcp.server.streamable_http import GET_STREAM_KEY
+        from mcp.shared.dispatcher import coerce_request_id
+        from mcp.types.version import HANDSHAKE_PROTOCOL_VERSIONS
+
+        self.app = app
+        self._running: set[tuple[Any, ...]] = set()
+        # A reserved id, never free for a request.
+        self._get_stream = GET_STREAM_KEY
+        # Later protocol versions have no sessions, whatever headers a request carries.
+        self._with_sessions = (None, *HANDSHAKE_PROTOCOL_VERSIONS)
+        self._sdk_id = coerce_request_id
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from starlette.requests import ClientDisconnect, Request
+        from starlette.responses import JSONResponse
+
+        scope, owner = _with_tenant(scope)
+        request = Request(scope, receive)
+        session = self._session(request)
+        if session is None:
+            await self.app(scope, receive, send)
+            return
+        # The enclosing SDK limit has already bounded and buffered this body.
+        try:
+            body = await request.body()
+        except ClientDisconnect:
+            return  # Nobody is left to answer.
+        request_id = _request_id(body)
+        replayed = _replay(body, receive)
+        if request_id is None:
+            await self.app(scope, replayed, send)
+            return
+        # The owner is part of the key: nobody else can block the ids of this session.
+        # 7, "7" and "07" count as the same id.
+        key = (session, owner, str(self._sdk_id(request_id)))
+        if key in self._running or request_id == self._get_stream:
+            await JSONResponse(_in_use(request_id), status_code=400)(scope, receive, send)
+            return
+        await self._run(key, self.app(scope, replayed, send))
+
+    def _session(self, request: Request) -> str | None:
+        """The session that a message is sent to, if it is sent to one."""
+        versions = self._with_sessions
+        if request.method != "POST" or request.headers.get("mcp-protocol-version") not in versions:
+            return None
+        return request.headers.get("mcp-session-id")
+
+    async def _run(self, key: tuple[Any, ...], request: Awaitable[None]) -> None:
+        self._running.add(key)
+        try:
+            await request
+        finally:
+            self._running.discard(key)
+
+
+def _with_tenant(scope: Scope) -> tuple[Scope, tuple[str | None, ...] | None]:
+    """Make the tenant part of the session owner.
+
+    The verified token that handlers and policy read stays unchanged.
+    """
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+    from mcp.server.auth.provider import principal_components
+
+    user = scope.get("user")
+    if not isinstance(user, AuthenticatedUser):
+        return scope, None
+    token = user.access_token
+    subject = json.dumps([token.subject, (token.claims or {}).get("tenant")], default=str)
+    bound = token.model_copy(update={"subject": subject})
+    return {**scope, "user": AuthenticatedUser(bound)}, principal_components(bound)
+
+
+def _request_id(body: bytes) -> str | int | None:
+    """The id of a request; None for any other message."""
+    import pydantic_core
+    from mcp.types import JSONRPCRequest, jsonrpc_message_adapter
+
+    try:
+        message = jsonrpc_message_adapter.validate_python(
+            pydantic_core.from_json(body), by_name=False
+        )
+    except ValueError:
+        return None
+    return message.id if isinstance(message, JSONRPCRequest) else None
+
+
+def _in_use(request_id: str | int) -> dict[str, object]:
+    message = "Request id is already in use in this session. Use a new id for every request."
+    return {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "error": {"code": -32600, "message": message},
+    }
+
+
+def _replay(body: bytes, receive: Receive) -> Receive:
+    sent = False
+
+    async def replay() -> Any:
+        nonlocal sent
+        if sent:
+            return await receive()
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return replay
 
 
 def _auth_refusal(message: Message) -> bool:
@@ -173,6 +293,10 @@ def create_http_app(
         session_idle_timeout=SESSION_IDLE_TIMEOUT_SECONDS,
         max_sessions=MAX_HTTP_SESSIONS,
     )
+    if settings.http_sessions == "stateful":
+        # Inside the SDK's body limit, before its session handling.
+        limited = mcp.session_manager.asgi_app
+        limited.app = SessionRequestGuard(limited.app)
 
     async def health(request: Any) -> JSONResponse:
         return JSONResponse({"status": "ok"})

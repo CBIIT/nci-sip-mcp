@@ -1,0 +1,217 @@
+import asyncio
+import threading
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from time import time
+from unittest.mock import patch
+from uuid import UUID
+
+from mcp.server.auth.middleware.auth_context import get_access_token
+
+from nci_sip_mcp.permissions import Authority
+from nci_sip_mcp.transport import SessionRequestGuard
+from test_http_access import GovernedFixture, LocalPolicy
+from test_release_selection import initialize_http
+from test_transport import concept_response, http_app, result
+
+RUNNING_ID = 7
+
+
+class SessionPolicy(LocalPolicy):
+    """One user with a token in each of two tenants."""
+
+    def __init__(self, tenant):
+        super().__init__()
+        self.tenant = tenant
+        self.bundle = replace(self.bundle, authority_resolver=self.resolve)
+
+    async def verify_token(self, token):
+        tenant = {"own": self.tenant, "foreign": "other"}.get(token)
+        if tenant is None:
+            return None
+        claims = {**(self.token.claims or {}), "tenant": tenant}
+        return self.token.model_copy(update={"token": token, "claims": claims})
+
+    async def resolve(self):
+        token = get_access_token()
+        if token is None:
+            return None
+        principal = replace(self.principal, tenant=(token.claims or {})["tenant"])
+        return Authority(principal, self.capabilities, "v1", time() + 60)
+
+
+class SessionRequestTest(GovernedFixture):
+    def configured(self):
+        return replace(super().configured(), http_sessions="stateful")
+
+    @asynccontextmanager
+    async def running_call(self, tenant="tenant"):
+        """A client, its session and a call that waits in EVS until `release` is set."""
+        policy = SessionPolicy(tenant)
+        entered, release = threading.Event(), threading.Event()
+        read = self.evs.get_concept
+
+        def held(*args, **kwargs):
+            entered.set()
+            release.wait(10)
+            return read(*args, **kwargs)
+
+        with (
+            patch("test_http_access.integration", return_value=policy.bundle),
+            patch.object(self.evs, "get_concept", held),
+        ):
+            async with http_app(self.configured(), self.context) as client:
+                client.headers["Authorization"] = "Bearer own"
+                headers = await initialize_http(client)
+                call = asyncio.create_task(
+                    concept_response(client, headers, request_id=RUNNING_ID, release="26.06e")
+                )
+                self.assertTrue(await asyncio.to_thread(entered.wait, 10))
+                try:
+                    yield client, headers, call, release
+                finally:
+                    release.set()
+                    call.cancel()
+
+    async def send_while_running(self, token, message):
+        """Send one message while the first call runs, then let that call finish."""
+        async with self.running_call() as (client, headers, call, release):
+            sent = {**headers, "Authorization": f"Bearer {token}"}
+            answer = await asyncio.wait_for(client.post("/mcp", headers=sent, json=message), 10)
+            release.set()
+            return await asyncio.wait_for(call, 10), answer
+
+    def assert_answered(self, response):
+        self.assertEqual(response.json()["id"], RUNNING_ID)
+        self.assertEqual(result(response)["structuredContent"]["code"], "C3262")
+
+    def test_a_request_id_that_is_still_in_use_in_the_session_is_refused(self):
+        # 7, "7" and "07" count as the same id; the last one is reserved.
+        for request_id in (RUNNING_ID, str(RUNNING_ID), f"0{RUNNING_ID}", "_GET_stream"):
+            with self.subTest(request_id=request_id):
+                ping = {"jsonrpc": "2.0", "id": request_id, "method": "ping"}
+                first, second = asyncio.run(self.send_while_running("own", ping))
+                self.assert_answered(first)
+                self.assertEqual(second.status_code, 400)
+                self.assertEqual(second.json()["id"], request_id)
+                self.assertEqual(second.json()["error"]["code"], -32600)
+                self.assertIn("already in use", second.json()["error"]["message"])
+                self.assertEqual(second.headers["cache-control"], "no-store")
+
+    def test_a_session_refuses_every_message_of_another_tenant(self):
+        messages = (
+            {"jsonrpc": "2.0", "id": RUNNING_ID, "method": "ping"},
+            {"jsonrpc": "2.0", "id": 99, "method": "tools/list"},
+            {
+                "jsonrpc": "2.0",
+                "method": "notifications/cancelled",
+                "params": {"requestId": RUNNING_ID},
+            },
+        )
+        for message in messages:
+            with self.subTest(method=message["method"], id=message.get("id")):
+                first, second = asyncio.run(self.send_while_running("foreign", message))
+                self.assert_answered(first)
+                self.assertEqual(second.status_code, 404)
+
+    def test_a_session_refuses_delete_and_get_of_another_tenant(self):
+        async def scenario():
+            async with self.running_call() as (client, headers, call, release):
+                foreign = {**headers, "Authorization": "Bearer foreign"}
+                ended = await client.delete("/mcp", headers=foreign)
+                self.assertEqual(ended.status_code, 404)
+                listening = await asyncio.wait_for(client.get("/mcp", headers=foreign), 5)
+                self.assertEqual(listening.status_code, 404)
+                release.set()
+                self.assert_answered(await asyncio.wait_for(call, 5))
+
+        asyncio.run(scenario())
+
+    def test_a_client_that_leaves_while_sending_ends_quietly(self):
+        parts = iter(
+            (
+                {"type": "http.request", "body": b'{"jsonrpc"', "more_body": True},
+                {"type": "http.disconnect"},
+            )
+        )
+        scope = {"type": "http", "method": "POST", "headers": [(b"mcp-session-id", b"any")]}
+        reached, sent = [], []
+
+        async def app(inner_scope, _receive, _send):
+            reached.append(inner_scope)
+
+        async def receive():
+            return next(parts)
+
+        async def send(message):
+            sent.append(message)
+
+        asyncio.run(SessionRequestGuard(app)(scope, receive, send))
+        self.assertEqual((reached, sent), ([], []))
+
+    def test_a_protocol_without_sessions_may_repeat_a_request_id(self):
+        entered, release = threading.Semaphore(0), threading.Event()
+        read = self.evs.get_concept
+
+        def held(*args, **kwargs):
+            entered.release()
+            release.wait(10)
+            return read(*args, **kwargs)
+
+        message = {
+            "jsonrpc": "2.0",
+            "id": RUNNING_ID,
+            "method": "tools/call",
+            "params": {
+                "name": "get_concept",
+                "arguments": {"terminology": "ncit", "code": "C3262", "release": "26.06e"},
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                },
+            },
+        }
+        headers = {
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2026-07-28",
+            "Mcp-Method": "tools/call",
+            "Mcp-Name": "get_concept",
+            "Mcp-Session-Id": "left-over",
+        }
+
+        async def scenario():
+            async with http_app(self.settings, self.context) as client:
+                calls = [
+                    asyncio.create_task(client.post("/mcp", headers=headers, json=message))
+                    for _ in range(2)
+                ]
+                try:
+                    for _ in calls:
+                        await asyncio.to_thread(entered.acquire, timeout=5)
+                finally:
+                    release.set()
+                for call in calls:
+                    self.assert_answered(await call)
+
+        with patch.object(self.evs, "get_concept", held):
+            asyncio.run(scenario())
+
+    def test_a_tenant_claim_that_is_no_text_does_not_break_the_request(self):
+        async def scenario():
+            async with self.running_call(tenant=UUID(int=7)) as (_, _, call, release):
+                release.set()
+                self.assert_answered(await call)
+
+        asyncio.run(scenario())
+
+    def test_a_request_id_is_free_again_after_its_answer(self):
+        async def scenario():
+            async with self.running_call() as (client, headers, call, release):
+                release.set()
+                self.assert_answered(await call)
+                again = await concept_response(
+                    client, headers, request_id=RUNNING_ID, release="26.06e"
+                )
+                self.assert_answered(again)
+
+        asyncio.run(scenario())
