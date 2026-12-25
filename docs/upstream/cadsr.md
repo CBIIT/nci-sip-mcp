@@ -219,6 +219,34 @@ Evidence (linked request/response files retain their original form):
 | `acceptance/tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says` | 1 passed | 1 not_live |
 | `acceptance/tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule` | 1 passed | 1 not_live |
 
+## cadsr-match-count
+
+**State what numberOfMatches counts in CDE Match**
+
+Platform requirement/operation: **OP-M01**.
+Specification requirements: `match_data_elements-1`, `harmonize_data_dictionary-1`.
+Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/1461).
+
+**Observation.** The contract describes numberOfMatches only as "number of Matches" and matchLimit as "Maximum number of matches returned". It does not say whether the number is counted before or after the filter headers and matchLimit. No successful CDE Match reply that shows how the two numbers relate is recorded in this repository, and no wrong reply was seen. The five recorded vmMatch groups agree with their number.
+
+**Reproduction.** With approved access, send one entity with different values of matchLimit, with and without a filter header, and compare numberOfMatches with the number of rows, as the linked issue shows.
+
+**Expected.** State what numberOfMatches counts when more matches exist than matchLimit allows and when filters are set, whether the service has a maximum of its own, and whether more rows than announced can come.
+
+**Impact.** The contract has no paging parameter. If the numbers differ without an explanation, a client cannot tell a complete answer from a cut one.
+
+**Workaround.** match_data_elements, match_value_meanings and harmonize_data_dictionary return the rows with a warning that names both numbers when fewer rows arrive than both the announced number and our matchLimit, or more than announced. Announced matches without any row are upstream_unavailable naming the number.
+
+**Acceptance criteria.** The meaning is answered in the linked issue and recorded here, and the warning is adjusted if needed.
+
+Evidence (linked request/response files retain their original form):
+
+- [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json](../../acceptance/fixtures/recorded/cadsr-contracts/cde-match.json) — recorded on 2026-10-03; GET cadsr-contracts /pub.swagger:getSwaggerJsonDoc; SHA-256 `1086ef480d7afa2137b9ad67ce45a07a63ba85e3ec44769c008d4556110941b6`.
+
+| Affected test function | Fixture | Live |
+|---|---|---|
+| `acceptance/tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says` | 1 passed | 1 not_live |
+
 ## cadsr-vmmatch-result-semantics
 
 **Clarify whether vmMatch results are NCIt-grounded or NCIt-only**
@@ -275,7 +303,7 @@ Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/cadsr/vm-match-male.json](../../acceptance/fixtures/recorded/cadsr/vm-match-male.json) — recorded on 2026-10-03; POST cadsr /vmMatch/v1/vmMatch; SHA-256 `739daa720101c52a2d6749e112dd98ec2097a8faa5b97c46d40d74824403502e`.
 - [acceptance/request-forms/cadsr.md](../../acceptance/request-forms/cadsr.md) — document; SHA-256 `52263522685c11e5d3179e33230a5a9cfd88a3f0a06b6dde38c5c31216449c80`.
-- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `a8f6ca3b70c04a59dc6fa1ecc5639446e39f9cdaea69406778bd046859d661ec`.
+- [spec/tools.yaml](../../spec/tools.yaml) — document; SHA-256 `30c1a7f18eced2ac92d7ded63010d3b02ea76858f25788c98c025e465929bbb7`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|

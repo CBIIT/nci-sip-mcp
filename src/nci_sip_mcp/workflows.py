@@ -8,6 +8,7 @@ from typing import Annotated, Any, NotRequired, TypedDict
 from . import cadsr_matching, content, seam
 from .bounds import HARD_MAX_EDGES, Budget, budgeted, current_budget
 from .caching import select_cache_hint
+from .cadsr import CountDifference
 from .catalogue import exclusion_codes, load_catalogue
 from .context import Context
 from .errors import InputValidationError, PlatformError
@@ -220,17 +221,21 @@ def _column(column: DictionaryColumn) -> tuple[dict[str, Any], list[str]]:
     return entity, samples
 
 
-def _align_columns(context: Context, samples: list[list[str]]) -> list[list[dict[str, Any]]]:
+def _align_columns(context: Context, samples: list[list[str]]) -> list[cadsr_matching.ValueMatches]:
     headers = cadsr_matching._vm_headers("restricted", None)
-    responses: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    responses: dict[tuple[str, ...], cadsr_matching.ValueMatches] = {}
     aligned = []
     for values in samples:
-        matches = []
-        for batch in batched(values, 10, strict=False):
+        column = cadsr_matching.ValueMatches([], {})
+        for start, batch in enumerate(batched(values, 10, strict=False)):
             if batch not in responses:
                 responses[batch], _ = cadsr_matching.match_values(context, list(batch), headers)
-            matches.extend(responses[batch])
-        aligned.append(matches)
+            found = responses[batch]
+            column.matches.extend(found.matches)
+            column.differences.update(
+                (10 * start + index, difference) for index, difference in found.differences.items()
+            )
+        aligned.append(column)
     return aligned
 
 
@@ -268,7 +273,9 @@ def harmonize_data_dictionary(
     lists keep their meaning. Existing vmMatch batching is unchanged.
 
     Returns the columns in caller order, each with every platform match and its aligned sample
-    values, plus the names that matched nothing. Results are computed from the text given.
+    values, plus the names that matched nothing. Results are computed from the text given. A
+    warning names each column or sample value for which caDSR announced another number of matches
+    than it sent, with both numbers, unless the 10 matches asked for each column explain it.
 
     A sample-value group without matches is empty only when vmMatch reports the string
     numberOfMatches "0" and apiResponse.type "S"; other malformed groups still fail the call.
@@ -290,19 +297,29 @@ def harmonize_data_dictionary(
 
 def _dictionary_result(
     columns: list[DictionaryColumn],
-    groups: list[list[dict[str, Any]]],
-    alignment: list[list[dict[str, Any]]],
+    groups: list[cadsr_matching.EntityMatches],
+    alignment: list[cadsr_matching.ValueMatches],
     provenance: dict[str, Any],
 ) -> dict[str, Any]:
     results = [
-        {"name": column["name"], "matches": matches, "permissibleValueAlignment": aligned}
-        for column, matches, aligned in zip(columns, groups, alignment, strict=True)
+        {
+            "name": column["name"],
+            "matches": group.matches,
+            "permissibleValueAlignment": aligned.matches,
+        }
+        for column, group, aligned in zip(columns, groups, alignment, strict=True)
     ]
+    differences: dict[str, CountDifference] = {}
+    for index, (group, aligned) in enumerate(zip(groups, alignment, strict=True)):
+        if group.difference:
+            differences[f"columns[{index}]"] = group.difference
+        for sample in sorted(aligned.differences):
+            differences[f"columns[{index}].sampleValues[{sample}]"] = aligned.differences[sample]
     return {
         "columns": results,
         "unmatched": [column["name"] for column in results if not column["matches"]],
         "provenance": provenance,
-    }
+    } | cadsr_matching.difference_warning(differences)
 
 
 def _exclusions(graph: dict[str, Any], code: str) -> list[dict[str, Any]]:

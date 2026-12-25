@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import math
-from collections import Counter
-from collections.abc import Callable
-from typing import Annotated, Any, NotRequired, TypedDict, get_args
+from collections import Counter, defaultdict
+from collections.abc import Callable, Mapping
+from typing import Annotated, Any, NamedTuple, NotRequired, TypedDict, get_args
 
 from . import cadsr_content as records
 from .caching import select_cache_hint
-from .cadsr import CDE_MATCH, VM_MATCH
+from .cadsr import CDE_MATCH, VM_MATCH, CountDifference, count_difference
 from .context import Context
 from .errors import InputValidationError, PlatformError
 from .http_client import UpstreamTimeoutError
@@ -147,25 +147,41 @@ def _score(raw: dict[str, Any]) -> int | float:
     return value
 
 
-def _brings(sent: int, announced: str, limit: int) -> bool:
-    """Whether all announced matches came; the request asks for `limit`, so more may exist."""
-    if not announced.isdecimal():
-        return False
-    # Python refuses to read thousands of digits; more digits than the limit has are above it.
-    above = len(announced) > len(str(limit))
-    return sent >= (limit if above else min(int(announced), limit))
+class EntityMatches(NamedTuple):
+    matches: list[dict[str, Any]]
+    difference: CountDifference | None
+
+
+class ValueMatches(NamedTuple):
+    """The matches of a batch of values, and count differences by the position of the value."""
+
+    matches: list[dict[str, Any]]
+    differences: dict[int, CountDifference]
+
+
+def difference_warning(differences: Mapping[str, CountDifference]) -> dict[str, str]:
+    """The warning field of a result. It names inputs by position only: audit records hold it."""
+    if not differences:
+        return {}
+    listed = "; ".join(
+        f"{where}: {counts.announced:,} announced, {counts.received:,} received"
+        for where, counts in differences.items()
+    )
+    return {
+        "warning": f"caDSR announced a different number of matches than it sent. {listed}. "
+        "The matches may be incomplete."
+    }
 
 
 def _cde_matches(
     raw: dict[str, Any], entity: str, limit: int, provenance: dict[str, Any]
-) -> list[dict[str, Any]]:
+) -> EntityMatches:
     if raw.get("entity") != entity or "matches" not in raw:
         records._malformed("matched entity or matches")
     rows = records._rows(raw, "matches")
-    announced = raw.get("numberOfMatches")
-    if announced is not None and not _brings(len(rows), str(announced), limit):
-        records._malformed("matches: fewer than announced")
-    return [
+    # Counted before our own cut to the limit.
+    difference = count_difference(raw, len(rows), limit)
+    matches = [
         {
             "entity": entity,
             "dataElement": records._element(row, [], provenance),
@@ -175,6 +191,7 @@ def _cde_matches(
         }
         for row in rows[:limit]
     ]
+    return EntityMatches(matches, difference)
 
 
 def match_data_elements(
@@ -229,7 +246,9 @@ def match_data_elements(
     before any upstream call, never truncated; omitted and empty lists keep their meaning.
 
     Returns matches in entity and platform order, each with the entity, data element, score,
-    matching rule and matched text. Results are computed from the text given.
+    matching rule and matched text. Results are computed from the text given. A warning names each
+    entity for which caDSR announced another number of matches than it sent, with both numbers,
+    unless matchLimit explains it.
 
     One request goes out per entity and any failure fails the call, never a partial success:
     timeout beyond the match limit (45 seconds by default), upstream_unavailable (also when a
@@ -241,7 +260,13 @@ def match_data_elements(
     size = bounded(matchLimit, 100, "matchLimit")
     headers = _headers(filters, size)
     groups, provenance = match_entities(context, inputs, headers, size)
-    return _result([match for group in groups for match in group], provenance)
+    matches = [match for group in groups for match in group.matches]
+    differences = {
+        f"entities[{index}]": group.difference
+        for index, group in enumerate(groups)
+        if group.difference
+    }
+    return _result(matches, provenance) | difference_warning(differences)
 
 
 def _timed[T](request: Callable[..., T], *arguments: Any) -> T:
@@ -262,11 +287,11 @@ def match_entities(
     inputs: list[dict[str, Any]],
     headers: dict[str, str],
     size: int,
-) -> tuple[list[list[dict[str, Any]]], dict[str, Any]]:
+) -> tuple[list[EntityMatches], dict[str, Any]]:
     """Read validated entities in order, retaining the provenance of each match group."""
     require("match_data_elements")
     groups = []
-    matches_by_input: dict[str, list[dict[str, Any]]] = {}
+    matches_by_input: dict[str, EntityMatches] = {}
     envelope = None
     for entity in inputs:
         key = json.dumps(entity, sort_keys=True)
@@ -338,18 +363,22 @@ def _vm_match(raw: dict[str, Any], value: str, provenance: dict[str, Any]) -> di
 
 def _vm_matches(
     rows: list[dict[str, Any]], values: list[str], provenance: dict[str, Any]
-) -> list[dict[str, Any]]:
+) -> ValueMatches:
     # Validate the complete response before accepting matches, including empty groups.
     if Counter(_required_text(row, "name") for row in rows) != Counter(values):
         records._malformed("value matching groups")
-    matches = []
+    positions: defaultdict[str, list[int]] = defaultdict(list)
+    for position, value in enumerate(values):
+        positions[value].append(position)
+    result = ValueMatches([], {})
     for row in rows:
-        # The client validates omissions against the upstream count and success envelope.
-        if "matches" in row:
-            matches.extend(
-                _vm_match(match, row["name"], provenance) for match in records._rows(row, "matches")
-            )
-    return matches
+        # The client validates an omitted list against the upstream count and success envelope.
+        found = records._rows(row, "matches")
+        position = positions[row["name"]].pop(0)
+        if difference := count_difference(row, len(found)):
+            result.differences[position] = difference
+        result.matches.extend(_vm_match(match, row["name"], provenance) for match in found)
+    return result
 
 
 def match_value_meanings(
@@ -392,7 +421,8 @@ def match_value_meanings(
     (absent otherwise, never null), concept, source, matched definition, registration status
     and score.
     An empty or NA crosswalk means none, and an unscored match has no score. Results are
-    computed from the text given.
+    computed from the text given. A warning names each value for which caDSR announced another
+    number of matches than it sent, with both numbers.
 
     An omitted upstream matches list means no match only with numberOfMatches exactly "0"
     (a string) and apiResponse.type "S". Other omissions and malformed lists remain errors.
@@ -404,13 +434,16 @@ def match_value_meanings(
     """
     inputs = [_text(value, "values") for value in _list(values, "values")]
     headers = _vm_headers(strictness, terminologyScope)
-    matches, provenance = match_values(context, inputs, headers)
-    return _result(matches, provenance)
+    found, provenance = match_values(context, inputs, headers)
+    differences = {
+        f"values[{index}]": difference for index, difference in sorted(found.differences.items())
+    }
+    return _result(found.matches, provenance) | difference_warning(differences)
 
 
 def match_values(
     context: Context, inputs: list[str], headers: dict[str, str]
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+) -> tuple[ValueMatches, dict[str, Any]]:
     """Read validated values with their caDSR provenance."""
     require("match_value_meanings")
     response = _timed(

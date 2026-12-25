@@ -86,6 +86,7 @@ class DataElementMatch(TypedDict):
 
 class DataElementMatches(TypedDict):
     matches: list[DataElementMatch]
+    warning: NotRequired[str]
     provenance: NotRequired[Provenance]
 
 
@@ -118,6 +119,7 @@ class ValueMeaningMatch(TypedDict):
 
 class ValueMeaningMatches(TypedDict):
     matches: list[ValueMeaningMatch]
+    warning: NotRequired[str]
     provenance: NotRequired[Provenance]
 
 
@@ -517,6 +519,7 @@ class HarmonizedColumn(TypedDict):
 class HarmonizedDictionary(TypedDict):
     columns: list[HarmonizedColumn]
     unmatched: list[str]
+    warning: NotRequired[str]
     provenance: Provenance
 
 

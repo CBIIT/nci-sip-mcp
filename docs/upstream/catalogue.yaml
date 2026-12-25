@@ -346,6 +346,21 @@ entries:
     workaround: CDE uses the published single object; VM uses the approved recorded mapping with no alternate-header fallback; NA yields no crosswalk.
     acceptance: Contract examples execute successfully, unsupported forms fail explicitly, and a sentinel cannot be confused with a real code system.
 
+  - id: cadsr-match-count
+    team: cadsr
+    title: State what numberOfMatches counts in CDE Match
+    platform: OP-M01
+    requirements: [match_data_elements-1, harmonize_data_dictionary-1]
+    tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says"]
+    evidence: [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json]
+    source: https://github.com/CBIIT/nci-sip-mcp/issues/1461
+    observation: The contract describes numberOfMatches only as "number of Matches" and matchLimit as "Maximum number of matches returned". It does not say whether the number is counted before or after the filter headers and matchLimit. No successful CDE Match reply that shows how the two numbers relate is recorded in this repository, and no wrong reply was seen. The five recorded vmMatch groups agree with their number.
+    reproduction: With approved access, send one entity with different values of matchLimit, with and without a filter header, and compare numberOfMatches with the number of rows, as the linked issue shows.
+    expected: State what numberOfMatches counts when more matches exist than matchLimit allows and when filters are set, whether the service has a maximum of its own, and whether more rows than announced can come.
+    impact: The contract has no paging parameter. If the numbers differ without an explanation, a client cannot tell a complete answer from a cut one.
+    workaround: match_data_elements, match_value_meanings and harmonize_data_dictionary return the rows with a warning that names both numbers when fewer rows arrive than both the announced number and our matchLimit, or more than announced. Announced matches without any row are upstream_unavailable naming the number.
+    acceptance: The meaning is answered in the linked issue and recorded here, and the warning is adjusted if needed.
+
   - id: cadsr-vmmatch-result-semantics
     team: cadsr
     title: Clarify whether vmMatch results are NCIt-grounded or NCIt-only

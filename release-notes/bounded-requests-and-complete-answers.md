@@ -11,7 +11,9 @@ session may have 65,536 bytes and 256 entries; a larger one gets HTTP 413. Codes
 get_concepts count against the answer size, once for each time they are returned.
 
 An answer that a platform leaves unfinished is an error instead of a short or empty result: HTTP
-202 or 206 (a GET is sent once more first), or fewer caDSR matches than the answer announces. The call deadline now also covers
+202 or 206 (a GET is sent once more first), or caDSR matches that are announced without any row. If
+caDSR announces another number of matches than it sends, match_data_elements, match_value_meanings and
+harmonize_data_dictionary return the matches with a warning that names both numbers. The call deadline now also covers
 the time in which a platform sends its response, and an index search that ends after the deadline
 is an error. Searches of the local index run one after another.
 
