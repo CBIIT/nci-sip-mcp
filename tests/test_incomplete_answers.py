@@ -138,6 +138,8 @@ class CountedAnswerTest(ServerFixture):
             self.assertIn(fragment, warning)
         # One entry for each input that differs, and none for any other.
         self.assertEqual(warning.count(" announced, "), len(named), warning)
+        # True for more rows than announced, too.
+        self.assertIn("cannot be confirmed as complete", warning)
         self.assertNotIn("private-", warning)
 
     def assert_refused(self, result, *, names=None):
@@ -174,14 +176,17 @@ class CountedAnswerTest(ServerFixture):
                 ("private-fewer", "1200", 2),
                 ("private-more", 1, 3),
                 ("private-zero", "0", 1),
+                # We send vmMatch no limit, so no number of rows explains a larger number.
+                ("private-many", "25", 12),
             )
         )
-        self.assertEqual(len(body["matches"]), 7)
+        self.assertEqual(len(body["matches"]), 19)
         self.assert_warned(
             body["warning"],
             "values[1]: 1,200 announced, 2 received",
             "values[2]: 1 announced, 3 received",
             "values[3]: 0 announced, 1 received",
+            "values[4]: 25 announced, 12 received",
         )
 
     def test_a_warning_names_each_differing_entity_by_its_position(self):

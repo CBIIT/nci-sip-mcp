@@ -169,7 +169,7 @@ def difference_warning(differences: Mapping[str, CountDifference]) -> dict[str, 
     )
     return {
         "warning": f"caDSR announced a different number of matches than it sent. {listed}. "
-        "The matches may be incomplete."
+        "The number and the rows disagree, so the list cannot be confirmed as complete."
     }
 
 

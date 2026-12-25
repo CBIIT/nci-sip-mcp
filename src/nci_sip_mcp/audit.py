@@ -200,7 +200,8 @@ def _outcome(result: Mapping[str, Any], summary: _Summary) -> dict[str, Any]:
         "responseCode": result["error"]["code"] if is_error_record(result) else "ok",
         "resultSize": summary.size,
         "truncation": result.get("truncation"),
-        # The server's own words about numbers and positions, never caller or source text.
+        # match_data_elements, match_value_meanings, harmonize_data_dictionary and
+        # get_release_alignment set it: numbers and positions, never caller or source text.
         **({"warning": result["warning"]} if "warning" in result else {}),
         **({"withheld": summary.withheld} if summary.withheld else {}),
     }

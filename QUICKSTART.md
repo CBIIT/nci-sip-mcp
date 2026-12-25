@@ -971,8 +971,8 @@ without any row, where the message names the announced number.
 If caDSR announces another number of matches than it sends, the matching tools and
 `harmonize_data_dictionary` return the rows with a `warning`. It names the input by position and both
 numbers, for example `entities[0]: 50 announced, 25 received`. Fewer rows get no warning when
-`matchLimit` explains them. Take such a list as possibly incomplete; what caDSR counts is an
-[open question](docs/upstream/cadsr.md#cadsr-match-count).
+`matchLimit` explains them. With a warning, the number and the rows disagree, so the list cannot be
+confirmed as complete. What caDSR counts is an [open question](docs/upstream/cadsr.md#cadsr-match-count).
 
 ### Select result sections and pages
 

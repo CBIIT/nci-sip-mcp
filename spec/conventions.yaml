@@ -120,7 +120,7 @@ A6:
   title: Audit context, correlation and telemetry
   rules:
     A6.0: The authoritative audit record, rate limits, quotas and authorisation are the platform's; the module supplies what only it knows.
-    A6.1: Every tool call emits telemetry of timestamp, tool, parameters, release, outbound requests with retries, result size, truncation, a warning of the result, response code and elapsed time.
+    A6.1: Every tool call emits telemetry of timestamp, tool, parameters, release, outbound requests with retries, result size, truncation, the top-level warning of match_data_elements, match_value_meanings, harmonize_data_dictionary and get_release_alignment, response code and elapsed time.
     A6.1a: An admission refusal emits one call_completed record naming method, bound, limit and reached, and windowMs for tool_starts_per_window, with outboundRequests zero and the error's correlation identifier. Resource refusal records omit the caller's URI.
     A6.2: A supplied _meta.correlationId is accepted only as a string fully matching [A-Za-z0-9._:-]{1,128}, recorded on every telemetry entry, passed upstream on every platform request and returned; one is generated where none is supplied. An explicitly supplied malformed, empty or non-string value is invalid_request naming _meta.correlationId, under a freshly generated safe identifier; the rejected value appears in no header, error, telemetry or log.
     A6.2a: The platform is given the audit context only the module knows (tool, consumer, workflow correlation) through the parameters or headers it defines.

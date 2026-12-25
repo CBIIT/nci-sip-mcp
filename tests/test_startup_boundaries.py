@@ -224,16 +224,10 @@ class ServingFailureTest(ServerFixture):
                 )
                 self.assertIn("NCI_SIP_HTTP_AUTH_FACTORY", self.start("cli", "serve", **settings))
 
-    def serve_with_a_failing_loop(self, environment, *, pass_fds=()):
-        """Run the container entry with the real Uvicorn, whose serving loop raises."""
+    def serve_with(self, change, environment, *, pass_fds=()):
+        """Run the container entry with the real Uvicorn after the statements of `change`."""
         script = (
-            "import uvicorn\n"
-            "async def fail(self):\n"
-            "    raise RuntimeError('serving broke')\n"
-            "uvicorn.Server.main_loop = fail\n"
-            # Where Uvicorn binds the port itself, it takes a free one.
-            "run = uvicorn.run\n"
-            "uvicorn.run = lambda app, **options: run(app, **options | {'port': 0})\n"
+            f"import socket, uvicorn\n{change}"
             "from nci_sip_mcp.container_entry import main\n"
             "raise SystemExit(main())\n"
         )
@@ -256,6 +250,14 @@ class ServingFailureTest(ServerFixture):
         )
 
     def test_an_error_that_ends_serving_after_a_good_start_is_no_startup_failure(self):
+        failing_loop = (
+            "async def fail(self):\n"
+            "    raise RuntimeError('serving broke')\n"
+            "uvicorn.Server.main_loop = fail\n"
+            # Where Uvicorn binds the port itself, it takes a free one.
+            "run = uvicorn.run\n"
+            "uvicorn.run = lambda app, **options: run(app, **options | {'port': 0})\n"
+        )
         with socket.create_server(("127.0.0.1", 0)) as listener:
             inherited = {
                 "NCI_SIP_HTTP_PORT": str(listener.getsockname()[1]),
@@ -266,11 +268,27 @@ class ServingFailureTest(ServerFixture):
                 ("inherited listener", inherited, (listener.fileno(),)),
             ):
                 with self.subTest(name):
-                    ended = self.serve_with_a_failing_loop(environment, pass_fds=pass_fds)
+                    ended = self.serve_with(failing_loop, environment, pass_fds=pass_fds)
                     self.assertNotIn("container_startup_failed", ended.stderr)
                     self.assertIn("Traceback", ended.stderr)
                     self.assertIn("RuntimeError: serving broke", ended.stderr)
                     self.assertEqual(ended.returncode, 1)
+
+    def test_an_inherited_listener_that_never_starts_is_a_failed_start(self):
+        never_started = (
+            "async def give_up(self, sockets=None):\n"
+            "    self.should_exit = True\n"
+            "uvicorn.Server.startup = give_up\n"
+        )
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            environment = {
+                "NCI_SIP_HTTP_PORT": str(listener.getsockname()[1]),
+                "NCI_SIP_HTTP_FD": str(listener.fileno()),
+            }
+            ended = self.serve_with(never_started, environment, pass_fds=(listener.fileno(),))
+        self.assertEqual(self.failure(ended.stderr)[:2], ("container_startup_failed", "server"))
+        self.assertNotIn("Traceback", ended.stderr)
+        self.assertEqual(ended.returncode, 1)
 
     def refused_address(self, host, port):
         """The setting named first by the container diagnostic and by the CLI message."""
@@ -289,20 +307,21 @@ class ServingFailureTest(ServerFixture):
             ("NCI_SIP_HTTP_HOST", "NCI_SIP_HTTP_HOST"),
         )
 
-    def test_a_port_busy_on_one_address_of_localhost_names_the_port_setting(self):
-        addresses = {entry[4][0] for entry in socket.getaddrinfo("localhost", None)}
-        if "::1" not in addresses:
-            # The server would not try the busy address, and would start.
-            self.skipTest("localhost does not resolve to the IPv6 loopback address here")
-        try:
-            busy = socket.create_server(("::1", 0), family=socket.AF_INET6)
-        except OSError:
-            self.skipTest("this machine has no IPv6 loopback address")
-        with busy:
-            self.assertEqual(
-                self.refused_address("localhost", busy.getsockname()[1]),
-                ("NCI_SIP_HTTP_PORT", "NCI_SIP_HTTP_PORT"),
+    def test_a_port_busy_on_the_second_address_of_a_host_names_the_port_setting(self):
+        with socket.create_server(("127.0.0.1", 0)) as busy:
+            port = busy.getsockname()[1]
+            # The name has a free address first and a busy one second, on every machine.
+            two_addresses = (
+                "entry = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '')\n"
+                "socket.getaddrinfo = lambda *_args, **_options: "
+                f"[(*entry, ('127.0.0.1', 0)), (*entry, ('127.0.0.1', {port}))]\n"
             )
+            environment = {"NCI_SIP_HTTP_HOST": "localhost", "NCI_SIP_HTTP_PORT": str(port)}
+            ended = self.serve_with(two_addresses, environment)
+        self.assertEqual(
+            self.failure(ended.stderr), ("container_startup_failed", "server", "NCI_SIP_HTTP_PORT")
+        )
+        self.assertEqual(ended.returncode, 1)
 
     def test_a_port_in_use_names_the_setting(self):
         with socket.create_server(("127.0.0.1", 0)) as listener:
