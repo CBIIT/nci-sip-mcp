@@ -187,6 +187,16 @@ class MainTest(unittest.TestCase):
             code = main()
         return code, json.loads(stdout.getvalue() or "null"), stderr.getvalue()
 
+    def test_more_entries_than_one_list_may_have_are_refused_before_upstream_work(self, _):
+        include = ["--include", "valueDomain"] * 1001
+        with patch("nci_sip_mcp.http_client.HttpClient.get_json") as sent:
+            code, body, _ = self.run_cli("get-data-element", "--public-id", "1", *include)
+        self.assertEqual(code, 1)
+        self.assertEqual(body["error"]["code"], "invalid_request")
+        self.assertEqual(body["error"]["details"]["parameter"], "include")
+        self.assertIn("1,000 entries", body["error"]["message"])
+        sent.assert_not_called()
+
     def test_rebuild_refuses_a_mixed_legacy_snapshot_without_writing_a_batch(self, _):
         index = LocalIndex(self.path)
         active = index.upsert_concepts(
