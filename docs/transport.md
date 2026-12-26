@@ -132,7 +132,8 @@ applies to a client that repeats a request after losing the connection: use a ne
 2026-07-28 has no sessions, so this does not apply to it.
 
 A session belongs to one user, client and tenant. Every token of that owner can use the session,
-cancel its requests and end it.
+cancel its requests and end it. The reserved id `_GET_stream` is refused in the same way as an id
+in use. For everyone else, and for an unknown session, every request gets HTTP 404.
 
 ## Authentication and authorization hooks
 
@@ -142,7 +143,8 @@ resolver. It refuses startup without all three and binds policy to verified toke
 The SDK enforces audience and required scopes before MCP dispatch; session ownership also
 includes the applicable tenant: another tenant gets HTTP 404 for every use of the session,
 cancellation, GET and DELETE included. Embedders can supply these collaborators to
-`create_http_app`.
+`create_http_app`. With stateful sessions it refuses a caller-policy resolver without a token
+verifier, because then nothing tells the callers of two sessions apart.
 This server does not choose a production identity provider or store a transport credential.
 
 Missing/invalid credentials return HTTP 401; insufficient scope returns HTTP 403. Refused

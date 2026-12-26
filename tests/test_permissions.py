@@ -3,6 +3,7 @@ import json
 import logging
 import sys
 import unittest
+from contextlib import asynccontextmanager
 from dataclasses import FrozenInstanceError, replace
 from io import StringIO
 from tempfile import TemporaryFile
@@ -15,6 +16,7 @@ from mcp.shared.exceptions import MCPError
 
 from fakes import (
     FakeResponse,
+    LocalPolicy,
     captured,
     cde_response,
     cde_row,
@@ -967,6 +969,21 @@ class CompoundPermissionTest(WorkflowFixture):
         self.assertEqual(result["error"]["code"], "permission_denied")
 
 
+@asynccontextmanager
+async def signed_in_app(settings, context, resolve):
+    """One verified token; `resolve` decides alone what its caller may do."""
+    policy = LocalPolicy()
+    async with http_app(
+        settings,
+        context,
+        auth=policy.bundle.auth,
+        token_verifier=policy,
+        authority_resolver=resolve,
+    ) as client:
+        client.headers["Authorization"] = f"Bearer {policy.token.token}"
+        yield client
+
+
 class ProtectedResourceCorrelationTest(ServerFixture):
     @patch("nci_sip_mcp.server.configure_logging")
     def test_authorized_http_resource_correlation_reaches_upstream_wire_and_audit(self, _):
@@ -1089,7 +1106,7 @@ create_mcp(Settings.from_env(), authority_resolver=resolve).run()
             return authority("get_concept")
 
         async def read(context):
-            async with http_app(context.settings, context, authority_resolver=resolve) as client:
+            async with signed_in_app(context.settings, context, resolve) as client:
                 headers = await initialize_http(client)
                 self.assertEqual(
                     "Mcp-Session-Id" in headers, context.settings.http_sessions == "stateful"
@@ -1122,7 +1139,7 @@ class ProtectedHTTPTest(ServerFixture):
             return authority("get_concept")
 
         async def scenario():
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 response = await modern_response(
                     client, "tools/call", name="get_concept", arguments=pinned(code="C3262")
                 )
@@ -1145,7 +1162,7 @@ class ProtectedHTTPTest(ServerFixture):
             return authority("get_concept")
 
         async def scenario():
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 response = await modern_response(client, "server/discover")
                 result = http_result(response)
                 self.assertIn("2026-07-28", result["supportedVersions"])
@@ -1161,7 +1178,7 @@ class ProtectedHTTPTest(ServerFixture):
             return authority("get_concept")
 
         async def scenario():
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 headers = await initialize_http(client)
                 cases = (
                     ("tools/call", {}),
@@ -1225,7 +1242,7 @@ class ProtectedHTTPTest(ServerFixture):
 
         async def scenario():
             nonlocal current
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 headers = await initialize_http(client)
                 first = http_result(await concept_response(client, headers))
                 self.assertEqual(first["structuredContent"]["code"], "C3262")
@@ -1256,7 +1273,7 @@ class ProtectedHTTPTest(ServerFixture):
 
         async def scenario():
             nonlocal current
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 headers = await initialize_http(client)
                 allowed = await concept_response(client, headers, release="26.06e")
                 self.assertEqual(http_result(allowed)["structuredContent"]["code"], "C3262")

@@ -17,7 +17,8 @@ authority_resolver)` from `nci_sip_mcp.http_auth`. It supplies:
   scopes, and `validate_token_resource=True`.
 - An SDK `TokenVerifier` implementation using the approved provider/library to verify tokens.
   It must return the verified issuer in `claims['iss']`, subject, client, resource and finite
-  expiry. If tenant applies, normalize its verified value to `claims['tenant']`.
+  expiry. If tenant applies, normalize its verified value to `claims['tenant']`
+  as text; a token with a tenant of another type is refused with 401.
 - An asynchronous policy resolver returning the immutable authority described in
   [caller permissions](caller-permissions.md). Its principal must exactly match that verified
   token's issuer, subject, tenant and client. Missing/mismatched policy denies access.

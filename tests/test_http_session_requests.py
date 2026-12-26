@@ -2,16 +2,17 @@ import asyncio
 import threading
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from itertools import product
 from time import time
 from unittest.mock import patch
-from uuid import UUID
 
 import httpx2
 from mcp.server.auth.middleware.auth_context import get_access_token
 
+from fakes import LocalPolicy
 from nci_sip_mcp.permissions import Authority
 from nci_sip_mcp.transport import SessionRequestGuard, create_http_app
-from test_http_access import GovernedFixture, LocalPolicy
+from test_http_access import GovernedFixture
 from test_release_selection import initialize_http
 from test_transport import concept_response, http_app, result
 
@@ -27,10 +28,10 @@ class SessionPolicy(LocalPolicy):
         self.bundle = replace(self.bundle, authority_resolver=self.resolve)
 
     async def verify_token(self, token):
-        tenant = {"own": self.tenant, "foreign": "other"}.get(token)
-        if tenant is None:
+        tenants = {"own": self.tenant, "foreign": "other"}
+        if token not in tenants:
             return None
-        claims = {**(self.token.claims or {}), "tenant": tenant}
+        claims = {**(self.token.claims or {}), "tenant": tenants[token]}
         return self.token.model_copy(update={"token": token, "claims": claims})
 
     async def resolve(self):
@@ -156,6 +157,7 @@ class SessionRequestTest(GovernedFixture):
         messages = (
             {"jsonrpc": "2.0", "id": RUNNING_ID, "method": "ping"},
             {"jsonrpc": "2.0", "id": 99, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": "_GET_stream", "method": "ping"},
             {
                 "jsonrpc": "2.0",
                 "method": "notifications/cancelled",
@@ -180,6 +182,74 @@ class SessionRequestTest(GovernedFixture):
                 self.assert_answered(await asyncio.wait_for(call, 5))
 
         asyncio.run(scenario())
+
+    def test_a_reserved_request_id_does_not_hide_that_a_session_is_unknown(self):
+        async def scenario():
+            async with self.running_call() as (client, headers, _call, _release):
+                unknown = {**headers, "Mcp-Session-Id": "0" * 32}
+                ping = {"jsonrpc": "2.0", "id": "_GET_stream", "method": "ping"}
+                return await asyncio.wait_for(client.post("/mcp", headers=unknown, json=ping), 10)
+
+        self.assertEqual(asyncio.run(scenario()).status_code, 404)
+
+    def initialized(self, tenant, *, installed, sessions):
+        """The status of an initialize request whose verified token names `tenant`."""
+        policy = SessionPolicy(tenant)
+        settings = replace(
+            self.configured() if installed else self.settings, http_sessions=sessions
+        )
+        injected = {
+            "auth": policy.bundle.auth,
+            "token_verifier": policy,
+            "authority_resolver": policy.resolve,
+        }
+
+        async def scenario():
+            async with http_app(
+                settings, self.context, **({} if installed else injected)
+            ) as client:
+                return await client.post(
+                    "/mcp",
+                    headers={
+                        "Authorization": "Bearer own",
+                        "Accept": "application/json, text/event-stream",
+                    },
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": "2025-11-25",
+                            "capabilities": {},
+                            "clientInfo": {"name": "test", "version": "1"},
+                        },
+                    },
+                )
+
+        with patch("test_http_access.integration", return_value=policy.bundle):
+            return asyncio.run(scenario()).status_code
+
+    def test_a_token_whose_tenant_is_not_text_is_refused(self):
+        class Named:
+            def __str__(self):
+                return "tenant"
+
+        for installed, sessions in product((True, False), ("stateful", "stateless")):
+            for tenant in (7, True, ["tenant"], {"id": "tenant"}, Named()):
+                with self.subTest(tenant=tenant, installed=installed, sessions=sessions):
+                    status = self.initialized(tenant, installed=installed, sessions=sessions)
+                    self.assertEqual(status, 401)
+            for tenant in ("tenant", None):
+                with self.subTest(tenant=tenant, installed=installed, sessions=sessions):
+                    status = self.initialized(tenant, installed=installed, sessions=sessions)
+                    self.assertEqual(status, 200)
+
+    def test_sessions_with_a_caller_policy_need_a_token_verifier(self):
+        # Without a verified token nothing tells the owners of two sessions apart.
+        resolve = SessionPolicy("tenant").resolve
+        stateful = replace(self.settings, http_sessions="stateful")
+        with self.assertRaisesRegex(ValueError, "token verifier"):
+            create_http_app(stateful, context=self.context, authority_resolver=resolve)
 
     def test_a_client_that_leaves_while_sending_ends_quietly(self):
         parts = iter(
@@ -249,14 +319,6 @@ class SessionRequestTest(GovernedFixture):
 
         with patch.object(self.evs, "get_concept", held):
             asyncio.run(scenario())
-
-    def test_a_tenant_claim_that_is_no_text_does_not_break_the_request(self):
-        async def scenario():
-            async with self.running_call(tenant=UUID(int=7)) as (_, _, call, release):
-                release.set()
-                self.assert_answered(await call)
-
-        asyncio.run(scenario())
 
     def test_a_request_id_is_free_again_after_its_answer(self):
         async def scenario():

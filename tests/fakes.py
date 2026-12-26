@@ -19,7 +19,7 @@ from email.message import Message
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -27,6 +27,9 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 import yaml
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.settings import AuthSettings
 from scripts.benchmark_records import summarize
 
 from nci_sip_mcp.audit import JsonFormatter
@@ -38,7 +41,9 @@ from nci_sip_mcp.evs import (
     EVSNotFoundError,
     verify_content,
 )
+from nci_sip_mcp.http_auth import HTTPAuthIntegration
 from nci_sip_mcp.http_client import HttpClient, RequestPolicyError, UpstreamUnavailableError
+from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.request_policy import Exchange
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
@@ -818,3 +823,38 @@ class BufferedPolicy:
             payload = response.read(limit)
             state = "unreadable" if self.unreadable else "complete"
             return Exchange(response.status, dict(response.headers), payload, state)
+
+
+class LocalPolicy:
+    def __init__(self):
+        self.token = AccessToken(
+            token="synthetic",  # noqa: S106 - local test double, not a credential
+            client_id="client",
+            subject="caller",
+            scopes=["mcp"],
+            expires_at=int(time()) + 600,
+            resource="http://127.0.0.1:8000/mcp",
+            claims={"iss": "https://issuer.example", "tenant": "tenant"},
+        )
+        self.principal = Principal("https://issuer.example", "caller", "tenant", "client")
+        self.capabilities = frozenset({"get_concept"})
+        self.bundle = HTTPAuthIntegration(
+            AuthSettings.model_validate(
+                {
+                    "issuer_url": "https://issuer.example",
+                    "resource_server_url": "http://127.0.0.1:8000/mcp",
+                    "required_scopes": ["mcp"],
+                    "validate_token_resource": True,
+                }
+            ),
+            self,
+            self.resolve,
+        )
+
+    async def verify_token(self, token):
+        return self.token if token == "synthetic" else None  # noqa: S105 - test double
+
+    async def resolve(self):
+        if get_access_token() is None:
+            return None
+        return Authority(self.principal, self.capabilities, "v1", time() + 60)

@@ -2,62 +2,23 @@ import asyncio
 import logging
 import os
 from dataclasses import replace
-from time import time
 from unittest.mock import patch
 from urllib.request import parse_http_list, parse_keqv_list
 
-from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from starlette.applications import Starlette
 from starlette.responses import Response
 from starlette.routing import Route
 
-from fakes import captured, records
+from fakes import LocalPolicy, captured, records
 from nci_sip_mcp.audit import compact, hashed
 from nci_sip_mcp.config import Settings
-from nci_sip_mcp.http_auth import HTTPAuthIntegration, configured_auth
-from nci_sip_mcp.permissions import Authority, Principal
+from nci_sip_mcp.http_auth import configured_auth
 from nci_sip_mcp.transport import create_http_app
 from test_release_selection import initialize_http
 from test_server import ServerFixture
 from test_transport import concept_response, http_app, result
-
-
-class LocalPolicy:
-    def __init__(self):
-        self.token = AccessToken(
-            token="synthetic",  # noqa: S106 - local test double, not a credential
-            client_id="client",
-            subject="caller",
-            scopes=["mcp"],
-            expires_at=int(time()) + 600,
-            resource="http://127.0.0.1:8000/mcp",
-            claims={"iss": "https://issuer.example", "tenant": "tenant"},
-        )
-        self.principal = Principal("https://issuer.example", "caller", "tenant", "client")
-        self.capabilities = frozenset({"get_concept"})
-        self.bundle = HTTPAuthIntegration(
-            AuthSettings.model_validate(
-                {
-                    "issuer_url": "https://issuer.example",
-                    "resource_server_url": "http://127.0.0.1:8000/mcp",
-                    "required_scopes": ["mcp"],
-                    "validate_token_resource": True,
-                }
-            ),
-            self,
-            self.resolve,
-        )
-
-    async def verify_token(self, token):
-        return self.token if token == "synthetic" else None  # noqa: S105 - test double
-
-    async def resolve(self):
-        if get_access_token() is None:
-            return None
-        return Authority(self.principal, self.capabilities, "v1", time() + 60)
 
 
 def integration(settings):

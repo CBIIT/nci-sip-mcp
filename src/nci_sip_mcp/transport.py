@@ -10,6 +10,7 @@ import socket
 import sys
 from contextlib import contextmanager, suppress
 from functools import partial
+from http import HTTPStatus
 from itertools import islice
 from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.request import parse_http_list
@@ -31,7 +32,7 @@ from .server import create_mcp
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator
 
-    from mcp.server.auth.provider import TokenVerifier
+    from mcp.server.auth.provider import AccessToken, TokenVerifier
     from mcp.server.auth.settings import AuthSettings
     from starlette.applications import Starlette
     from starlette.requests import Request
@@ -166,10 +167,34 @@ class SessionRequestGuard:
         # The owner is part of the key: nobody else can block the ids of this session.
         # 7, "7" and "07" count as the same id.
         key = (session, owner, str(self._sdk_id(request_id)))
-        if key in self._running or request_id == self._get_stream:
-            await JSONResponse(_in_use(request_id), status_code=400)(scope, receive, send)
-            return
-        await self._run(key, self.app(scope, replayed, send))
+        refusal = JSONResponse(_in_use(request_id), status_code=400)
+        if request_id == self._get_stream:
+            await self._refuse_reserved(refusal, scope, receive, send)
+        elif key in self._running:
+            await refusal(scope, receive, send)
+        else:
+            await self._run(key, self.app(scope, replayed, send))
+
+    async def _refuse_reserved(
+        self, refusal: ASGIApp, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        """Refuse a reserved id, but only to the owner of the session.
+
+        The SDK alone knows the owner. It gets an empty body, which it refuses with 400 after it
+        has checked the owner and the headers, so nothing reaches the session.
+        """
+        checked = False
+
+        async def report(message: Message) -> None:
+            nonlocal checked
+            if message["type"] == "http.response.start":
+                checked = message["status"] == HTTPStatus.BAD_REQUEST
+            if not checked:
+                await send(message)
+
+        await self.app(scope, _replay(b"", receive), report)
+        if checked:
+            await refusal(scope, receive, send)
 
     def _session(self, request: Request) -> str | None:
         """The session that a message is sent to, if it is sent to one."""
@@ -198,9 +223,39 @@ def _with_tenant(scope: Scope) -> tuple[Scope, tuple[str | None, ...] | None]:
     if not isinstance(user, AuthenticatedUser):
         return scope, None
     token = user.access_token
-    subject = json.dumps([token.subject, (token.claims or {}).get("tenant")], default=str)
+    subject = json.dumps([token.subject, (token.claims or {}).get("tenant")])
     bound = token.model_copy(update={"subject": subject})
     return {**scope, "user": AuthenticatedUser(bound)}, principal_components(bound)
+
+
+class _TextTenantVerifier:
+    """Refuse a verified token whose tenant is not text.
+
+    Another type could compare equal to a different tenant once it is written as text.
+    """
+
+    def __init__(self, verifier: TokenVerifier) -> None:
+        self.verifier = verifier
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        verified = await self.verifier.verify_token(token)
+        if verified is None:
+            return None
+        tenant = (verified.claims or {}).get("tenant")
+        return verified if tenant is None or isinstance(tenant, str) else None
+
+
+def _owner_verifier(
+    settings: Settings, verifier: TokenVerifier | None, resolver: AuthorityResolver | None
+) -> TokenVerifier | None:
+    if verifier is not None:
+        return _TextTenantVerifier(verifier)
+    if settings.http_sessions == "stateful" and resolver is not None:
+        raise ValueError(
+            "Stateful HTTP sessions with a caller policy need a token verifier; without one, "
+            "every caller could use every session"
+        )
+    return None
 
 
 def _request_id(body: bytes) -> str | int | None:
@@ -383,6 +438,7 @@ def create_http_app(
         auth = integration.auth
         token_verifier = integration.token_verifier
         authority_resolver = integration.authority_resolver
+    token_verifier = _owner_verifier(settings, token_verifier, authority_resolver)
     context = context or Context(settings)
     mcp = create_mcp(
         settings,
