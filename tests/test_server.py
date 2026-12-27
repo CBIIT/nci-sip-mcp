@@ -2025,6 +2025,17 @@ class ServerTest(ServerFixture):
 
         self.assertEqual(names, set(tools))
 
+    def test_the_specification_states_every_served_default(self, _):
+        for tool in self.session(lambda client: client.list_tools()).tools:
+            properties = tool.input_schema["properties"]
+            served = {
+                name: schema["default"]
+                for name, schema in properties.items()
+                if schema.get("default") is not None
+            }
+            with self.subTest(tool=tool.name):
+                self.assertEqual(served, _defaults(TOOLS[tool.name]))
+
     def test_optional_arguments_have_the_documented_defaults(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}
 
