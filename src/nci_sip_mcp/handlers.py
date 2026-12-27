@@ -658,7 +658,10 @@ def traverse(
 
 
 def evaluate(context: Context, build_id: str | None = None) -> dict[str, Any]:
-    """Score the versioned queries on a selected or active NCIt build; gate production only."""
+    """Score the versioned queries on a selected or active NCIt build; gate production only.
+
+    A production build that does not pass is an error; `index-builds` has its report.
+    """
     return indexing.evaluation_result(context, build_id)
 
 

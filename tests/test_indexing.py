@@ -230,6 +230,32 @@ class FullBuildTest(ServerFixture):
             self.local_index.activate(candidate.build_id)
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
 
+    def assert_failed_evaluation(self, result, build_id):
+        """An error, so that the command exits with 1; `index-builds` keeps the report."""
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertIn(f"Build {build_id} did not pass its evaluation", result["error"]["message"])
+        self.assertIn("`index-builds`", result["error"]["message"])
+        builds = invoke(self.context, "index_builds")["builds"]
+        (report,) = [b["evaluation_report"] for b in builds if b["build_id"] == build_id]
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["missing"]["records"], [{"source": "ncit", "key": "C2"}])
+
+    def test_a_failed_evaluation_is_an_error_of_the_build_and_of_evaluate(self):
+        replies = [
+            FakeResponse(json.dumps([terminology_row()]).encode()),
+            FakeResponse(json.dumps({"total": 1, "concepts": [concept("C1")]}).encode()),
+        ]
+        with (
+            patch("nci_sip_mcp.http_client._open", side_effect=replies),
+            patch(PRODUCTION_SET, return_value=judged("C2", "Missing")),
+        ):
+            built = invoke(self.context, "index_build")
+            (candidate,) = build_ids(self.local_index) - {self.active.build_id}
+            evaluated = invoke(self.context, "evaluate", build_id=candidate)
+        for result in (built, evaluated):
+            self.assert_failed_evaluation(result, candidate)
+        self.assertEqual(self.context.index.get_active_manifest(), self.active)
+
     def test_a_sample_is_refused_while_a_finished_production_build_is_in_the_store(self):
         candidate = inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
         waiting = build_ids(self.local_index)
@@ -254,13 +280,10 @@ class FullBuildTest(ServerFixture):
             return_value=judged("C2", "Missing"),
         ):
             result = invoke(self.context, "index_rebuild", candidate.build_id)
-        self.assertFalse(result["evaluation"]["passed"])
-        self.assertEqual(
-            result["evaluation"]["missing"]["records"], [{"source": "ncit", "key": "C2"}]
-        )
-        self.assertNotEqual(result["buildId"], candidate.build_id)
+        (rebuilt,) = build_ids(self.local_index) - {self.active.build_id, candidate.build_id}
+        self.assert_failed_evaluation(result, rebuilt)
         with self.assertRaisesRegex(IndexEvaluationError, "not passed an evaluation"):
-            self.local_index.activate(result["buildId"])
+            self.local_index.activate(rebuilt)
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
 
     def test_evaluate_command_records_candidate_pass_without_activation(self):

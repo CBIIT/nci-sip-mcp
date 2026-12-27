@@ -34,7 +34,12 @@ from .index_adapter import (
     missing_store_is_inactive,
     open_semantic_index,
 )
-from .index_errors import IndexCompatibilityError, IndexStateError, NoActiveIndexError
+from .index_errors import (
+    IndexCompatibilityError,
+    IndexEvaluationError,
+    IndexStateError,
+    NoActiveIndexError,
+)
 from .models import NcitConcept
 from .release import ReleaseContext
 from .validation import NCIT_CODE_RE
@@ -224,18 +229,25 @@ def build_result(context: Context, built: Manifest) -> dict[str, object]:
     """Report a finished build; evaluate it first when it is a production build."""
     if built.kind != "production":
         return _built(built)
-    report = open_index(context).evaluate(built.build_id, production_set())
-    return _built(built) | {"evaluation": dict(report)}
+    return _built(built) | {"evaluation": _passed_evaluation(open_index(context), built.build_id)}
+
+
+def _passed_evaluation(index: SemanticIndex, build_id: str) -> dict[str, object]:
+    """The report of a production build. A failed one is an error; the store keeps its report."""
+    report = dict(index.evaluate(build_id, production_set()))
+    if not report["passed"]:
+        raise IndexEvaluationError(f"Build {build_id} did not pass its evaluation.")
+    return report
 
 
 def evaluation_result(context: Context, build_id: str | None) -> dict[str, object]:
     """Gate a production build with the versioned queries; only measure a sample."""
     index = open_index(context)
     manifest = _selected_build(index, build_id).manifest
-    judged = production_set()
     if manifest.kind == "production":
-        return dict(index.evaluate(manifest.build_id, judged))
-    report = dict(index.evaluate(manifest.build_id, _for_measuring(judged, index, manifest)))
+        return _passed_evaluation(index, manifest.build_id)
+    judged = _for_measuring(production_set(), index, manifest)
+    report = dict(index.evaluate(manifest.build_id, judged))
     # A sample needs no evaluation, so the floors of the full terminology say nothing about it.
     for gate in ("passed", "floors", "score"):
         del report[gate]
