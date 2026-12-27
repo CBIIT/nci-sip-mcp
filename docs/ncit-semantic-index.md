@@ -141,10 +141,12 @@ differently, for example at accents. Its authors
 [repeated the measurement](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/examples/ncit/README.md#the-measured-sets)
 on full NCIt 26.11e with the weights 0.55 and 0.45 on 23 December 2026 and report the same figures. That run used
 the package's own example, not this server's build command, so it supports the floors but does not replace the
-evaluation of your build. On 27 December 2026 this server's own `index-rebuild` of the stored 26.11e records, with
-a release candidate of the engine, passed every floor with the same figures: hybrid hit@5 1.000 and MRR@10 0.958,
-semantic 0.917 and 0.885. The server keeps the questions and floors in a set of its own,
-`ncit-26.11e-sapbert-mcp-v1`, bound to the model revision above, the texts and the weights.
+evaluation of your build. On 27 December 2026 this server's own `index-rebuild` of the 213,992 stored 26.11e records
+passed every floor with the same figures: hybrid hit@5 1.000 and MRR@10 0.958, semantic 0.917 and 0.885. It used a
+release candidate of the engine, a wheel built from its source with the SHA-256
+`70c6a33267f56ca310727c655802be198b510cf769d6c9a5715ad0f2da92c74d`, not the published 1.0.0rc3. The server keeps
+the questions and floors in a set of its own, `ncit-26.11e-sapbert-mcp-v1`, bound to the model revision above, the
+texts and the weights.
 
 ## Search time and memory
 
@@ -284,7 +286,8 @@ you can build the new index while the old server still answers.
   temporary space.
 - **Time and memory:** `index-build` took 47 minutes for 26.11e on an Apple M2 Pro with 16 GB on 24 December
   2026, with the download and the evaluation, and used up to 2.9 GB of memory. The model was already on disk.
-  On the same computer `index-rebuild` took 33 minutes on 27 December from the stored records, without a download.
+  On the same computer `index-rebuild` took 33 and 36 minutes on 27 December from the stored records, without a
+  download; other programs were working during the longer one. Both runs used up to 2.9 GB of memory too.
   An interrupted build starts again from the beginning.
 
 **Switch**
