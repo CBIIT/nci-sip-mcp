@@ -663,6 +663,7 @@ class InputContractTest(ServerFixture):
                         "cursorRelease",
                         "currentRelease",
                         "missingCodes",
+                        "candidates",
                     },
                 )
                 self.assertNotIn("withheld", schema.get("required", []))
