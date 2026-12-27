@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from argparse import ArgumentTypeError
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, field, make_dataclass
 from functools import cache
@@ -754,8 +755,15 @@ def _argument_type(annotation: Any) -> tuple[Any, bool, tuple[Any, ...]]:
 def _scalar_type(annotation: Any) -> Any:
     """Structured CLI arguments are JSON objects; scalar arguments use their own parser."""
     if get_origin(annotation) is dict or is_typeddict(annotation):
-        return json.loads
+        return _json_argument
     return annotation
+
+
+def _json_argument(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError, RecursionError:
+        raise ArgumentTypeError("must be JSON that is not nested too deeply") from None
 
 
 def _value_options(parameter: Parameter) -> dict[str, Any]:

@@ -440,6 +440,24 @@ class MainTest(unittest.TestCase):
         code, result, _ = self.run_cli("traverse", "C3262", "C40704", "--max-depth", "0")
         self.assertEqual((code, result["start_codes"]), (0, ["C3262", "C40704"]))
 
+    def test_an_unreadable_json_argument_is_a_usage_error(self, _):
+        for name, text in (("no JSON", "{"), ("too deep", "[" * 200_000)):
+            stderr = io.StringIO()
+            with (
+                self.subTest(name),
+                patch.object(
+                    sys, "argv", ["nci-sip-mcp", "harmonize-data-dictionary", "--filters", text]
+                ),
+                redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main()
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn(
+                "argument --filters: must be JSON that is not nested too deeply",
+                " ".join(stderr.getvalue().split()),
+            )
+
     def test_error_envelope_exits_one(self, _):
         for argv, error in (
             (["lookup", "C999"], "not_found"),
