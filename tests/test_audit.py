@@ -793,8 +793,10 @@ class RegistryAuditPrivacyTest(ServerFixture):
 
 class IndexStorageProtocolTest(ServerFixture):
     message = (
-        "Index storage is unavailable. Check that the index file is readable and writable "
-        "and that nothing else holds it."
+        "Index storage is unavailable. Check that the index file is readable and writable, "
+        "that nothing else holds it and that the disk has space. If the file is damaged, move "
+        "`terminology_index.sqlite3` with its `-wal` and `-shm` files out of the data directory "
+        "and build again."
     )
 
     def index_at(self, path, *, credentials=False):

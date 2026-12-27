@@ -195,6 +195,23 @@ export NCI_SIP_EMBEDDING_MODEL=cambridgeltl/SapBERT-from-PubMedBERT-fulltext
 pdm run nci-sip-mcp release-info
 ```
 
+Check the model's revision before a build, because another one is refused only after it. The cache must name
+the recorded commit (this is its usual place; with `SENTENCE_TRANSFORMERS_HOME` set, look there):
+
+```bash
+MODEL_CACHE="${HF_HOME:-$HOME/.cache/huggingface}/hub/models--cambridgeltl--SapBERT-from-PubMedBERT-fulltext"
+cat "$MODEL_CACHE/refs/main"
+```
+
+If the file is missing or names another commit, fetch the recorded one. A download by commit does not write that
+file, and without it the model is not found offline, so write it too:
+
+```bash
+REVISION=090663c3ae57bf35ffe4d0d468a2a88d03051a4d
+pdm run hf download cambridgeltl/SapBERT-from-PubMedBERT-fulltext --revision "$REVISION"
+mkdir -p "$MODEL_CACHE/refs" && printf %s "$REVISION" > "$MODEL_CACHE/refs/main"
+```
+
 **Stop and inspect the selected release before building.** The shipped calibration matches
 NCIt 26.11e and the SapBERT revision named above, with 768 dimensions. If the selected release, model or revision differs, do not start a full
 build under those floors: agree a separately reviewed [full-corpus calibration](retrieval-evaluation.md#calibration-and-ci)
@@ -319,6 +336,9 @@ directory for each replica; this command also works while the store is in use:
 ```bash
 pdm run python -m sqlite3 /build/terminology_index.sqlite3 "VACUUM INTO '/replica/terminology_index.sqlite3'"
 ```
+
+The copy has no write-ahead log. While something writes to it, searches in it wait. So build and activate in the
+workspace and copy again, not in a copy that a server uses.
 
 **Go back:** stop the new server and start the old version on the same data directory. It serves the old
 file as before, and the new file does not disturb it. You can change forward again in the same way. Two

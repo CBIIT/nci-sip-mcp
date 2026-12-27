@@ -127,7 +127,11 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     ),
     IndexStorageError: (
         "internal_error",
-        "Check that the index file is readable and writable and that nothing else holds it.",
+        (
+            "Check that the index file is readable and writable, that nothing else holds it and "
+            f"that the disk has space. If the file is damaged, move `{STORE_NAME}` with its `-wal` "
+            "and `-shm` files out of the data directory and build again."
+        ),
     ),
 }
 _EXPECTED_ERRORS = (*_ERROR_CODES, PlatformError)
