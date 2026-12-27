@@ -207,11 +207,19 @@ def _build_result(build: BuildStatus, ranking: str) -> dict[str, object]:
 
 
 def activate(context: Context, build_id: str) -> dict[str, object]:
-    """Serve a completed NCIt build; report superseded builds that could not be deleted yet."""
+    """Serve a completed NCIt build; name the builds it deletes and those still to be deleted."""
     index = open_index(context)
     _selected_build(index, build_id)
+    before = _completed_ids(index)
     activation = index.activate(build_id)
-    return _built(activation.manifest) | {"pendingRemoval": list(activation.pending)}
+    return _built(activation.manifest) | {
+        "deletedBuilds": sorted(before - _completed_ids(index)),
+        "pendingRemoval": list(activation.pending),
+    }
+
+
+def _completed_ids(index: SemanticIndex) -> set[str]:
+    return {build.manifest.build_id for build in _completed_builds(index)}
 
 
 def rebuild(context: Context, build_id: str) -> dict[str, object]:

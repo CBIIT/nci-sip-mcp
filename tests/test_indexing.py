@@ -230,6 +230,18 @@ class FullBuildTest(ServerFixture):
             self.local_index.activate(candidate.build_id)
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
 
+    def test_an_activation_names_the_finished_builds_that_it_deletes(self):
+        waiting, chosen = (
+            inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
+            for _ in range(2)
+        )
+        self.local_index.evaluate(chosen.build_id, judged("C1", "Target"))
+        activated = invoke(self.context, "index_activate", chosen.build_id)
+        self.assertEqual(activated["deletedBuilds"], [waiting.build_id])
+        self.assertEqual(build_ids(self.local_index), {chosen.build_id, self.active.build_id})
+        again = invoke(self.context, "index_activate", chosen.build_id)
+        self.assertEqual(again["deletedBuilds"], [])
+
     def assert_failed_evaluation(self, result, build_id):
         """An error, so that the command exits with 1; `index-builds` keeps the report."""
         self.assertEqual(result["error"]["code"], "internal_error")
@@ -315,6 +327,7 @@ class IndexOperatorResultTest(ServerFixture):
                 {
                     "buildId": candidate.build_id,
                     "manifest": active.to_result(),
+                    "deletedBuilds": [],
                     "pendingRemoval": [],
                 },
             )

@@ -237,7 +237,9 @@ pdm run nci-sip-mcp index-builds
 
 Evaluation reads that candidate without activating it. Activation requires a passing report
 bound to its build/release/embedding identity and changes the active snapshot atomically.
-**Activation retains only the selected build and the former active build.** The other
+**Activation retains only the selected build and the former active build.** It deletes every other
+completed build, also one that passed its evaluation and was never active; `deletedBuilds` in the
+result names them. So look at `index-builds` first when several candidates wait. The other
 completed snapshots are hidden at once (they no longer appear in `index-builds` and cannot be
 activated) and deleted after the activation commits. A failed deletion never undoes the
 activation: after a storage failure while deleting, the result lists the builds still awaiting

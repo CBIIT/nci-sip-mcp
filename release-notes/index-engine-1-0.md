@@ -16,6 +16,7 @@ What operators can notice:
 
 - `evaluate`, `index-build` and `index-rebuild` return the evaluation report of the new engine. Many fields have new names; the table at the end of this section lists them. A script that reads the old names finds nothing.
 - `index-build`, `index-rebuild` and `evaluate` fail with an error and exit code 1 when a production build does not pass its evaluation. Before, they returned the report with `passed: false` and exit code 0, so a script did not notice. The report is in `index-builds`, under `evaluation_report`.
+- `index-activate` also returns `deletedBuilds`: the finished builds this activation deleted. As before, it keeps only the activated build and the one that was active before.
 - `evaluate` on a sample measures without floors and reports `gate_applies: false`.
 - `index-builds` adds `admitted`: whether a production build may be activated with this server's weights. It no longer returns `index_path`, `needs_rebuild`, `evaluation_version`, `evaluation_score` and `unclassified_source_build`; the version and score are in `evaluation_report`.
 - The evaluation of a production build is now also bound to the exact revision of the embedding model. A build made with another revision of SapBERT cannot be activated.
