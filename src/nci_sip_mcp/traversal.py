@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from itertools import batched, zip_longest
 from typing import Any
 
-from .audit import emit
+from .audit import emit, hashed
 from .bounds import (
     Budget,
     CallDeadlineError,
@@ -44,6 +44,7 @@ from .models import (
     upstream_origin,
     utc_now_iso,
 )
+from .permissions import secured
 from .release import ReleaseContext
 from .validation import validate_concept_code
 
@@ -218,6 +219,7 @@ _ITEM_FIELDS = (
     "relatedName",
     "type",
     "group",
+    "defining",
     "qualifiers",
     "evidence",
     "licenseText",
@@ -368,22 +370,40 @@ def _assertion(key: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
     return source, target, group, identity
 
 
-def _with_details(held: TraversalEdge, again: TraversalEdge) -> TraversalEdge:
-    """The held edge, with the details of the same assertion read at its source concept.
+_DETAILS = ("group", "defining", "qualifiers", "evidence")
 
-    Recorded replies give a group on the role itself, not on its inverse. The edge then cites
-    the reply that supplied them; how the walk first reached it stays.
+
+def _carries_details(edge: TraversalEdge) -> bool:
+    """Whether the edge has details and was read at the end where EVS gives them.
+
+    Recorded replies give a group on the role itself, not on its inverse, and mark the parent
+    link as defining, not the child link.
+    """
+    carrier = "in" if EDGE_KINDS[edge.edge_type].hierarchy else "out"
+    return edge.provenance.direction == carrier and any(
+        getattr(edge.provenance, name) is not None for name in _DETAILS
+    )
+
+
+def _with_details(held: TraversalEdge, again: TraversalEdge) -> TraversalEdge:
+    """The held edge, with the details of the same assertion read from its other concept.
+
+    The edge then cites the reply that supplied them; how the walk first reached it stays.
     """
     old, new = held.provenance, again.provenance
-    details = (new.group, new.qualifiers, new.evidence)
-    if (old.direction, new.direction) != ("in", "out") or details == (None, None, None):
+    if old.direction == new.direction or not _carries_details(again):
         return held
     kept = {
         name: getattr(old, name)
-        for name in ("group", "qualifiers", "evidence", "attribution")
+        for name in (*_DETAILS, "attribution")
         if getattr(new, name) is None
     }
-    return replace(held, provenance=replace(new, depth=old.depth, direction=old.direction, **kept))
+    return replace(
+        held,
+        provenance=replace(
+            new, depth=old.depth, direction=old.direction, relationship=old.relationship, **kept
+        ),
+    )
 
 
 @dataclass
@@ -457,6 +477,7 @@ class _Walk:
             direction=EDGE_KINDS[edge_type].direction if edge_type else None,
             polarity=polarity(relationship.get("code"), self.exclusions) if relationship else None,
             group=item.get("group"),
+            defining=item.get("defining"),
             qualifiers=item.get("qualifiers"),
             evidence=item.get("evidence"),
         )
@@ -645,7 +666,8 @@ class _Walk:
                 logger,
                 logging.WARNING,
                 "traverse_relations_too_large",
-                codes=oversized,
+                # A secured caller's arguments, and codes read from them, are logged as hashes.
+                codes=[hashed(code) for code in oversized] if secured() else oversized,
                 bound="NCI_SIP_EVS_MAX_RESPONSE_BYTES",
             )
             self._mark_unexpanded(oversized, kinds)

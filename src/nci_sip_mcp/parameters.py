@@ -129,7 +129,8 @@ class MatchFilters(TypedDict, total=False):
 
 describe_fields(
     MatchFilters,
-    context="Only data elements of this caDSR context, for example NCIP.",
+    context="Only data elements of this one caDSR context, for example NCIP. A comma is refused: "
+    "caDSR would read several contexts.",
     workflowStatus=(
         "Workflow status, for example RELEASED; passed unchanged as a match header. "
         "The server does not compare returned workflow statuses with this filter."

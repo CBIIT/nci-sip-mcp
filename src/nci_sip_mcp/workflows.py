@@ -140,8 +140,9 @@ def ground_value(
     commons: Annotated[
         str | None,
         Described(
-            "Data commons whose stored values to add, for example GDC. Leave unset for no "
-            "stored values."
+            "Data commons whose stored values to add, for example GDC. The name must match "
+            "exactly, letter case included: another spelling gives an empty list. Leave unset "
+            "for no stored values."
         ),
     ] = None,
     release: Annotated[

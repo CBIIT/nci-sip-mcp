@@ -351,7 +351,8 @@ def get_data_element(
     null. Compound code::value stays intact; blank or wrong-type sources are upstream errors.
     referenceDocuments returns all upstream rows, including
     question texts, references and templates. Scalar metadata is null when the producing
-    answer explicitly supplies null; omitted fields stay absent, with no backfill. The optional
+    answer explicitly supplies null; omitted fields stay absent, with no backfill,
+    but a list that caDSR leaves out is an empty list. The optional
     dataElementConcept holds DEC/objectClass/property identities and own dates, without concepts.
     conceptAssociations includes representationTerm; all API derivations preserve source order,
     primary from explicit Yes/No and supplied integer displayOrder. Item versions compare

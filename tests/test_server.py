@@ -238,6 +238,7 @@ class HeldConcepts:
 def _tool_guidance_references(name):
     direct = {
         "find_data_elements_for_concept": {"get_data_element"},
+        "get_concept_hierarchy": {"resolve_retired_code"},
         "ground_value": {"get_data_element"},
         "search_concepts": {"get_concept", "get_concept_subsets", "expand_value_set"},
     }.get(name, set())
@@ -1675,6 +1676,28 @@ class ServerTest(ServerFixture):
             with self.subTest(mode=mode):
                 asyncio.run(incomplete(mode))
 
+    def test_an_unknown_prompt_argument_is_refused_by_name(self, _):
+        async def refusal(mode, arguments):
+            server = create_mcp(self.settings, context=self.context)
+            async with Client(server, mode=mode) as client:
+                with self.assertRaises(MCPError) as raised:
+                    await client.get_prompt("protocol_authoring", arguments)
+                return raised.exception.error.model_dump(exclude_none=True)
+
+        cases = (
+            ({"concepts": "C3262", "relase": "26.06e"}, "Unknown prompt arguments: relase"),
+            (
+                {"concept": "C3262"},
+                "Missing required prompt arguments: concepts. Unknown prompt arguments: concept",
+            ),
+        )
+        for mode in ("auto", "legacy"):
+            for arguments, message in cases:
+                with self.subTest(mode=mode, arguments=arguments):
+                    self.assertEqual(
+                        asyncio.run(refusal(mode, arguments)), {"code": -32602, "message": message}
+                    )
+
     def test_a_surface_without_prompts_answers_every_prompt_request_as_unknown(self, _):
         async def refusal(name, arguments):
             server = create_mcp(self.settings, context=self.context)
@@ -2002,6 +2025,17 @@ class ServerTest(ServerFixture):
         names = set(re.findall(r"^\| `(\w+)` \|", section(QUICKSTART, "MCP Tools"), flags=re.M))
 
         self.assertEqual(names, set(tools))
+
+    def test_the_specification_states_every_served_default(self, _):
+        for tool in self.session(lambda client: client.list_tools()).tools:
+            properties = tool.input_schema["properties"]
+            served = {
+                name: schema["default"]
+                for name, schema in properties.items()
+                if schema.get("default") is not None
+            }
+            with self.subTest(tool=tool.name):
+                self.assertEqual(served, _defaults(TOOLS[tool.name]))
 
     def test_optional_arguments_have_the_documented_defaults(self, _):
         tools = {tool.name: tool for tool in self.session(lambda client: client.list_tools()).tools}

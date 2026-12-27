@@ -202,6 +202,7 @@ class TraversalProvenance(Provenance):
     direction: NotRequired[Literal["in", "out"]]
     polarity: NotRequired[Polarity]
     group: NotRequired[Any]
+    defining: NotRequired[Any]
     qualifiers: NotRequired[Any]
     evidence: NotRequired[Any]
 
@@ -425,6 +426,8 @@ class PermissibleValueIdentity(TypedDict):
 class DerivationValueIdentity(TypedDict):
     publicId: str
     value: str
+    beginDate: NotRequired[str | None]
+    endDate: NotRequired[str | None]
 
 
 class PermissibleValueDerivation(TypedDict):

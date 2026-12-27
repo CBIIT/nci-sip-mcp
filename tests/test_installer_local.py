@@ -2,7 +2,9 @@ import errno
 import io
 import json
 import os
+import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -346,6 +348,40 @@ class LocalInstallerTest(unittest.TestCase):
             ["check_prerequisites", "install", "configure", "verify"],
         )
         self.assertFalse((self.data_dir / "venv/.installer-incomplete").exists())
+
+    def test_the_next_run_repairs_an_environment_whose_delete_was_interrupted(self):
+        arguments = ("--target", "local", "--data-dir", str(self.data_dir))
+        installs = []
+
+        def install(argv):
+            installs.append(list(argv))
+            self.write_distribution()
+            return 0
+
+        for command, installed in (("run", "0.20.0"), ("uninstall", "0.21.0")):
+            with (
+                self.subTest(interrupted=command),
+                patch.object(
+                    installer, "local_prerequisites", side_effect=self.passed_prerequisite
+                ),
+                patch.object(installer, "_run_command", side_effect=install),
+                patch.object(installer, "_verify_stdio"),
+            ):
+                self.write_distribution(version=installed)
+                self.write_completed_state()
+                with (
+                    # Files go first: the interrupt arrives at the first emptied directory.
+                    patch("os.rmdir", side_effect=KeyboardInterrupt),
+                    self.assertRaises(KeyboardInterrupt),
+                ):
+                    self.run_main(command, *arguments)
+                installs.clear()
+
+                code, output, error = self.run_main("run", *arguments, "--non-interactive")
+
+                self.assertEqual((code, error), (0, ""))
+                self.assertEqual(json.loads(output)["failed"], [])
+                self.assertEqual(len(installs), 3)
 
     def test_marker_inspection_error_keeps_a_failed_install_failed(self):
         self.write_distribution()
@@ -1205,6 +1241,36 @@ class LocalInstallerTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=30)
 
+    def test_a_change_of_time_zone_or_language_keeps_the_owned_process(self):
+        runtime = self.data_dir / "runtime"
+        runtime.mkdir()
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(process.wait, timeout=30)
+        self.addCleanup(process.terminate)
+        with patch.dict(os.environ, {"TZ": "America/New_York", "LC_ALL": "C"}):
+            identity = installer._process_identity(process.pid)  # pyright: ignore[reportPrivateUsage]
+            installer._write_process_record(runtime, process.pid, identity)  # pyright: ignore[reportPrivateUsage]
+        for changed in ({"TZ": "Asia/Tokyo"}, {"LC_ALL": "de_DE.UTF-8"}):
+            with self.subTest(changed=changed), patch.dict(os.environ, changed):
+                self.assertEqual(installer._owned_process(runtime), process.pid)  # pyright: ignore[reportPrivateUsage]
+
+    def test_a_record_with_local_time_from_an_earlier_installer_stays_owned(self):
+        runtime = self.data_dir / "runtime"
+        runtime.mkdir()
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(process.wait, timeout=30)
+        self.addCleanup(process.terminate)
+        with patch.dict(os.environ, {"TZ": "America/New_York", "LC_ALL": "C"}):
+            local = subprocess.run(  # noqa: S603 - the pid of the test's own child
+                ["ps", "-p", str(process.pid), "-o", "lstart="],  # noqa: S607 - system ps
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+            installer._write_process_record(runtime, process.pid, " ".join(local.split()))  # pyright: ignore[reportPrivateUsage]
+
+            self.assertEqual(installer._owned_process(runtime), process.pid)  # pyright: ignore[reportPrivateUsage]
+
     def test_http_start_refuses_failed_process_inspection_even_when_it_prints_output(self):
         self.write_distribution()
         self.write_completed_state(transport="http")
@@ -1655,6 +1721,91 @@ class LocalInstallerTest(unittest.TestCase):
         process.kill.assert_called_once_with()
         self.assertEqual(process.wait.call_count, 2)
         self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
+
+    def installer_that_verifies(self, listener, preparation=""):
+        """The real CLI in a process of its own, about to start a server that never gets ready."""
+        self.write_distribution()
+        self.write_completed_state(transport="http")
+        installer.LocalActions(self.data_dir, transport="http", profile="unified").apply(
+            "configure"
+        )
+        server = self.data_dir / "venv/bin/nci-sip-mcp"
+        # Never ready. The connection stays open for as long as this process lives.
+        server.write_text(
+            f"#!{sys.executable}\n"
+            "import os, socket, time\n"
+            f"held = socket.create_connection({listener.getsockname()!r})\n"
+            "held.sendall(b'%d\\n' % os.getpid())\n"
+            "time.sleep(60)\n"
+        )
+        server.chmod(0o755)
+        program = (
+            "import sys\n"
+            "from pathlib import Path\n"
+            "from nci_sip_mcp import installer\n"
+            "installer._release_identity = lambda: installer.ReleaseIdentity(\n"
+            "    '0.21.0', 'a' * 40, Path(), installer.terminology_pin.read_commit())\n"
+            "installer.local_prerequisites = lambda: ()\n"
+            "installer.HTTP_PORT = 0\n"  # no server can answer there
+            f"{preparation}\n"
+            "raise SystemExit(installer.main(sys.argv[1:]))\n"
+        )
+        arguments = ("run", "--target", "local", "--transport", "http", "--non-interactive")
+        process = subprocess.Popen(  # noqa: S603 - the installer itself, fixed arguments
+            [sys.executable, "-c", program, *arguments, "--data-dir", str(self.data_dir)],
+            stdout=subprocess.PIPE,
+        )
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait, timeout=30)
+        self.addCleanup(process.kill)
+        return process
+
+    def test_sigterm_during_http_verification_stops_the_transient_server(self):
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        listener.settimeout(30)
+        process = self.installer_that_verifies(listener)
+        held, _ = listener.accept()
+        with held, held.makefile() as lines:
+            pid = int(lines.readline())
+            process.terminate()
+            code = process.wait(timeout=30)
+            ended, _, _ = select.select([held], [], [], 5)
+            if not ended:
+                os.kill(pid, signal.SIGKILL)
+        self.assertTrue(ended, "the transient server is still running")
+        self.assertEqual(code, 128 + signal.SIGTERM)
+
+    def test_sigterm_beside_the_verification_stops_the_transient_server_too(self):
+        interrupted = {
+            "while it is being started": (
+                "    def __init__(self, *arguments, **options):\n"
+                "        super().__init__(*arguments, **options)\n"
+                "        print(self.pid, flush=True)\n"
+                "        os.kill(os.getpid(), signal.SIGTERM)\n"
+            ),
+            "while it is being stopped": (
+                "    def terminate(self):\n"
+                "        print(self.pid, flush=True)\n"
+                "        os.kill(os.getpid(), signal.SIGTERM)\n"
+                "        super().terminate()\n"
+                "installer._poll_ready = lambda process: None\n"
+            ),
+        }
+        for moment, method in interrupted.items():
+            with self.subTest(moment=moment):
+                listener = socket.create_server(("127.0.0.1", 0))
+                self.addCleanup(listener.close)
+                process = self.installer_that_verifies(
+                    listener,
+                    "import os, signal, subprocess\n"
+                    f"class Interrupted(subprocess.Popen):\n{method}"
+                    "installer.subprocess.Popen = Interrupted",
+                )
+                pid = int(process.stdout.readline())
+                self.assertEqual(process.wait(timeout=60), 128 + signal.SIGTERM)
+                with self.assertRaises(ProcessLookupError, msg="the server is still running"):
+                    os.kill(pid, signal.SIGKILL)
 
     def test_uninstall_removes_only_owned_children_and_then_the_state(self):
         outside = self.data_dir / "unowned"

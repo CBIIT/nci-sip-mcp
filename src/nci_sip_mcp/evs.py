@@ -199,6 +199,11 @@ def _matches_mapset_window(echo: object, window: dict[str, int]) -> bool:
     )
 
 
+def _validate_search_start(parameters: object, offset: int) -> None:
+    if isinstance(parameters, dict) and parameters.get("fromRecord", offset) != offset:
+        raise EVSResponseError("EVS search page starts at a different record")
+
+
 def _validate_search_filters(parameters: object, sent: dict[str, object]) -> None:
     expected = {
         key: value if key == "value" else [value]
@@ -565,6 +570,7 @@ class EVSClient:
         rows = object_list(data, "concepts")
         _validate_search_page(rows, total, offset, limit)
         verify_content(rows, release, redact=self.http._redact)
+        _validate_search_start(data.get("parameters"), offset)
         _validate_search_filters(data.get("parameters"), params)
         return total, rows
 

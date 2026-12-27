@@ -145,6 +145,8 @@ get_concept_hierarchy:
     pathsToRoot returns each path the platform gives in paths, the codes from the concept to
     the root in the platform's order, with each concept on them once in nodes; depth, limit
     and cursor do not apply to it.
+    An empty nodes can mean that the concept asked about is retired, which the answer does not
+    show; resolve_retired_code does.
     For parent/child, deadline exhaustion preserves verified partial content without nextCursor;
     the first actual bound stays, otherwise truncation.bound is deadline with limit/reached in
     milliseconds. Ask for less depth or retry. Before any verified start, or for pathsToRoot,
@@ -171,6 +173,7 @@ get_concept_neighborhood:
   returns: "{ nodes[], edges[], truncation }"
   items: ["nodes[]", "edges[]"]
   traversal: true
+  defaults: {includeNegative: false}
   values: {kinds: [parent, child, role, association, inverseRole, inverseAssociation]}
   bounds:
     depth: {default: 2, maximum: 4}
@@ -297,7 +300,8 @@ get_data_element:
     Latest means highest version regardless of workflow or registration status, including
     retired and draft. valueDomain preserves raw type and referenceTerminology; URI values
     stay unchanged. Request valueDomain alongside permissibleValues: an empty value list
-    alone does not distinguish non-enumerated from empty enumerated domains.
+    alone does not distinguish non-enumerated from empty enumerated domains. A list the platform
+    leaves out is an empty list.
 match_data_elements:
   title: Data element candidates
   group: cadsr
@@ -334,7 +338,8 @@ match_data_elements:
 
     The server passes workflowStatus and registrationStatus (a free string, for example Standard,
     Superceded or Superseded) unchanged as CDE Match headers and does not compare returned
-    statuses with those filters.
+    statuses with those filters. filters.context names one context: a comma, which caDSR reads as a
+    separator, is invalid_request before any upstream call.
     Data elements matched to described entities are scored and rule-attributed, at most
     matchLimit for each entity; the contract's default is 10, and the maximum of 100 is this
     specification's, the contract stating none. A warning names each entity for which caDSR
@@ -521,7 +526,8 @@ resolve_stored_value:
     consulted ({ mapset, version } or { crosswalk, dataElement }), whether the commons binds
     values to concepts (valueLevelBinding), and its coverage: the number of stored values
     found. A commons without a value-level binding (PDC, IDC) returns no stored value with
-    evidence saying so, never the preferred term as if stored.
+    evidence saying so, never the preferred term as if stored. The name of the commons must match
+    exactly, letter case included.
 get_release_alignment:
   title: Terminology and registry alignment
   group: cross-domain
@@ -566,7 +572,8 @@ ground_value:
     primary indicator.
     Representation-term use is not covered by this route, so absence does not establish non-use.
     Without commons
-    there is no storedValues. A text is resolved as search_concepts resolves it with its
+    there is no storedValues. Its name must match exactly, letter case included; another spelling
+    gives an empty storedValues. A text is resolved as search_concepts resolves it with its
     defaults (lexical, limit 10), to its first result, the concept chosen named in the result. The
     caDSR registry is unpinned (X-21). A hop holds at most find_data_elements_for_concept's maximum
     (1,000), its bound `results`; each hop's truncation is carried (perHop), and since each hop
@@ -632,7 +639,8 @@ harmonize_data_dictionary:
     value meanings (vmMatch); unmatched names the columns without a match. Match provenance
     names caDSR, not a registry release or a common snapshot across calls.
     The server passes workflowStatus and registrationStatus unchanged as CDE Match headers
-    and does not compare returned statuses with those filters.
+    and does not compare returned statuses with those filters. filters.context names one context: a
+    comma, which caDSR reads as a separator, is invalid_request before any upstream call.
     Each column may supply at most 10 sample values. An oversized nested list is
     invalid_request naming columns.sampleValues before any upstream call, never silently
     truncated; omitted and empty lists retain their meaning.

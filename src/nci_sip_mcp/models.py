@@ -160,6 +160,7 @@ class TraversalProvenance(ProvenanceEnvelope):
     direction: str | None = None
     polarity: Polarity | None = None
     group: Any = None
+    defining: Any = None
     qualifiers: Any = None
     evidence: Any = None
 
@@ -171,6 +172,7 @@ class TraversalProvenance(ProvenanceEnvelope):
             "direction": self.direction,
             "polarity": self.polarity,
             "group": self.group,
+            "defining": self.defining,
             "qualifiers": self.qualifiers,
             "evidence": self.evidence,
         }

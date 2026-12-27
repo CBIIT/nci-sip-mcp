@@ -440,6 +440,39 @@ class MainTest(unittest.TestCase):
         code, result, _ = self.run_cli("traverse", "C3262", "C40704", "--max-depth", "0")
         self.assertEqual((code, result["start_codes"]), (0, ["C3262", "C40704"]))
 
+    def test_an_unreadable_json_argument_is_a_usage_error(self, _):
+        for name, text in (
+            ("no JSON", "{"),
+            ("one level above the limit", "[" * 101 + "]" * 101),
+            ("too deep to use", "[" * 3000 + "]" * 3000),
+            ("too deep to read", "[" * 200_000),
+        ):
+            stderr = io.StringIO()
+            with (
+                self.subTest(name),
+                patch.object(
+                    sys, "argv", ["nci-sip-mcp", "harmonize-data-dictionary", "--filters", text]
+                ),
+                redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main()
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn(
+                "argument --filters: must be JSON that is not nested too deeply",
+                " ".join(stderr.getvalue().split()),
+            )
+
+    def test_json_at_the_depth_limit_reaches_the_command(self, _):
+        code, result, _ = self.run_cli(
+            "harmonize-data-dictionary",
+            '{"name": "sex"}',
+            "--filters",
+            "[" * 100 + "]" * 100,
+        )
+        self.assertEqual((code, result["error"]["code"]), (1, "invalid_request"))
+        self.assertEqual(result["error"]["details"]["parameter"], "filters")
+
     def test_error_envelope_exits_one(self, _):
         for argv, error in (
             (["lookup", "C999"], "not_found"),

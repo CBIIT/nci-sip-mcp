@@ -116,6 +116,12 @@ traversal:
         it on a role and not on the inverse role, so an edge read only from its target concept
         may lack it
       of: A4.2
+    defining:
+      content: >-
+        The platform's mark that a parent link is part of the concept's definition, unchanged.
+        Recorded EVS replies give it on some parent links, always true, and never on a child
+        link, so an edge read only from the parent lacks it. Absent does not mean false
+      of: A4.2
     qualifiers:
       content: Any qualifying detail the platform attaches
       of: A4.2
@@ -617,11 +623,13 @@ pv_derivation:
   title: The permissible value derivation group
   about: >-
     A caDSR exact-value row, not a resolved EVS concept. Both successful lookup results
-    require derivations. Groups keep source order and collapse only when both identities
-    and the ordered concept list, including optional field presence, agree.
+    require derivations. Groups keep source order and collapse only when both identities,
+    the value's dates and the ordered concept list, including optional field presence, agree.
   fields:
     permissibleValue:
-      content: "The row's own { publicId, value }"
+      content: >-
+        The row's own { publicId, value, beginDate?, endDate? }, the dates omitted or null as
+        sent. A value whose endDate has passed is listed like any other
       of: A1.2
     valueMeaning:
       content: "The row's source value meaning { publicId, version }, preserving version spelling"
@@ -1044,7 +1052,9 @@ truncation:
     perKind:
       content: >-
         For a traversal over several relationship kinds: a map from each kind to its own
-        truncation record; occurred is true when any kind's budget was reached
+        truncation record; occurred is true when any kind's budget was reached. A kind's record
+        covers the relations that were read: those of a concept that another kind's bound dropped
+        were not, and only the overall record tells of them
       optional: true
       of: A5.5
     perHop:
@@ -1161,6 +1171,9 @@ error:
         `withheld`.
         Never follow or retry the redirect, expose target text in errors or logs, or capture
         the raw response. See [parsing mechanics](../ARCHITECTURE.md#one-error-path)
+      candidates: >-
+        The primary concept codes caDSR gives for a permissible value, sorted, where its rows do
+        not agree on exactly one. The list can be empty or hold one code
     timeout:
       surface: The platform that did not answer, such as evs
       seconds: The seconds waited for each attempt

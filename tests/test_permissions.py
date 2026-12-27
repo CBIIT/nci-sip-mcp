@@ -3,7 +3,7 @@ import json
 import logging
 import sys
 import unittest
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import FrozenInstanceError, replace
 from io import StringIO
 from tempfile import TemporaryFile
@@ -37,6 +37,7 @@ from nci_sip_mcp import cadsr_content, cadsr_matching, seam, workflows
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import PlatformError, correlated
+from nci_sip_mcp.http_client import UpstreamTooLargeError
 from nci_sip_mcp.permissions import (
     Authority,
     PolicyUnavailableError,
@@ -1192,7 +1193,31 @@ class ProtectedHTTPTest(ServerFixture):
         asyncio.run(scenario())
         self.assertEqual(self.evs.calls, [])
 
-    def test_missing_target_parameters_are_permission_refusals_before_validation(self):
+    def test_only_a_secured_call_hashes_the_codes_of_an_oversized_read(self):
+        read = self.evs.get_concepts_by_codes
+
+        def oversized(codes, release, include=""):
+            if include != "minimal":
+                raise UpstreamTooLargeError("too large")
+            return read(codes, release, include)
+
+        caller = authority("get_concept_neighborhood")
+        for scope, shown in ((authority_scope(caller), False), (nullcontext(), True)):
+            with (
+                self.subTest(shown=shown),
+                patch.object(self.evs, "get_concepts_by_codes", oversized),
+                captured() as stream,
+                scope,
+            ):
+                result = invoke(
+                    self.context, "get_concept_neighborhood", terminology="ncit", code="C3262"
+                )
+            self.assertEqual(result["truncation"]["bound"], "upstream_cap")
+            (warning,) = records(stream, "traverse_relations_too_large")
+            self.assertEqual(len(warning["codes"]), 1)
+            self.assertIs("C3262" in str(warning), shown, warning)
+
+    def test_missing_or_malformed_targets_are_permission_refusals_before_validation(self):
         async def resolve():
             return authority("get_concept")
 
@@ -1205,6 +1230,8 @@ class ProtectedHTTPTest(ServerFixture):
                     ("prompts/get", {}),
                     ("resources/read", {"params": {"uri": None}}),
                     ("prompts/get", {"params": {"name": None}}),
+                    ("resources/read", {"params": {"uri": 5}}),
+                    ("prompts/get", {"params": {"name": []}}),
                 )
                 for method, fields in cases:
                     with self.subTest(method=method, fields=fields):

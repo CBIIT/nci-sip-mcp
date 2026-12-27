@@ -106,6 +106,14 @@ class AuditRecordTest(TestCase):
                 self.assertEqual(completion["responseCode"], "ok")
                 self.assertNotIn("withheld", completion)
 
+    def test_a_log_record_stays_one_line_for_every_line_separator(self):
+        # str.splitlines and some log readers also end a line at these characters.
+        text = "Café\x85\u2028\u2029"
+        with captured() as stream, audited("lookup", {"code": text}, {"code": "plain"}, ()):
+            pass
+        (line,) = stream.getvalue().splitlines()
+        self.assertEqual(json.loads(line)["parameters"]["code"], text)
+
     def test_nonfinite_numbers_are_strings_in_nested_audit_values(self):
         value = {"numbers": [float("inf"), float("-inf"), float("nan"), 1.5]}
         self.assertEqual(json.loads(compact(value)), {"numbers": ["inf", "-inf", "nan", 1.5]})

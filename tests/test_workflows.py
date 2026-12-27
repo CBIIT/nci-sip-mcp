@@ -624,6 +624,10 @@ class HarmonizationTest(ServerTestCase):
                 {"columns": [{"name": "Q"}], "filters": {"context": "bad\nheader"}},
                 "filters.context",
             ),
+            (
+                {"columns": [{"name": "Q"}], "filters": {"context": "CTEP,NCIP"}},
+                "filters.context",
+            ),
             ({"columns": []}, "columns"),
             ({"columns": [{"name": "Q"}] * 11}, "columns"),
             ({"columns": [[]]}, "columns"),

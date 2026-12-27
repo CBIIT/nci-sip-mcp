@@ -113,6 +113,27 @@ class NegativeExpansionTest(ServerFixture):
         )
         Draft202012Validator(tool.output_schema).validate(result)
 
+    def test_a_parent_link_that_defines_its_concept_says_so_whichever_way_it_is_found(self):
+        # Recorded replies mark the parent link of the child, never the child link of the parent.
+        self.evs.concepts["C1"].update(parents=[{"code": "C2", "name": "Two", "defining": True}])
+        self.evs.concepts["C2"].update(children=[{"code": "C1", "name": "One"}])
+
+        for start, kinds, reached in (
+            ("C1", ["parent"], ("parent", "out")),
+            ("C2", ["child", "parent"], ("child", "in")),
+        ):
+            with self.subTest(start=start):
+                result = self.walk(code=start, kinds=kinds, depth=2)
+                (edge,) = result["edges"]
+                provenance = edge["provenance"]
+                self.assertIs(provenance.get("defining"), True)
+                self.assertEqual(
+                    (provenance["relationship"]["kind"], provenance["direction"]), reached
+                )
+
+        unmarked = self.walk(code="C2", kinds=["child"], depth=1)
+        self.assertNotIn("defining", unmarked["edges"][0]["provenance"])
+
     def test_hydrating_negative_targets_exhaustion_reports_requests(self):
         fetch = self.evs.get_concepts_by_codes
 

@@ -376,8 +376,9 @@ time is checked. Request and match operations use the smaller of their own timeo
 remaining budget. Success and HTTP error bodies use bounded-progress chunk reads with checks
 after each chunk; response-size limits and response closing still apply. A retry wait must fit
 in full: never sleep past the deadline or retry earlier than Retry-After permits. DNS resolution
-and connection setup are bounded only by the per-request timeout, so this is an elapsed-time
-budget, not hard real-time; no detached worker continues after a timeout response.
+is bounded only by the operating system, and connection setup may take one per-request timeout for
+each address of the host name, so this is an elapsed-time budget, not hard real-time; no detached
+worker continues after a timeout response.
 The connection also checks before each receive, so slowly arriving headers, interim answers, chunk
 framing and trailers end with the deadline too. One stalled receive can overrun the deadline by at
 most the socket timeout chosen at request open: `min(timeout, remaining)`, where `timeout` is `NCI_SIP_TIMEOUT_SECONDS` or, for matching,
@@ -650,7 +651,8 @@ It returns a specification concept record with upstream name, active/status and 
 5. Edges are deduplicated by what they assert: EVS lists a parent link, role or association at
    both of its concepts, and the walk keeps the first arrival. When the same call then reads the
    assertion at its source concept, the edge takes over the group, qualifiers and evidence given
-   there and cites that reply. Two roles to one target that differ only in group are one edge,
+   there and cites that reply. EVS marks a parent link, not the child link, as `defining`, so for a
+   hierarchy edge the concept that carries it is the child. Two roles to one target that differ only in group are one edge,
    with the first group; no recorded reply has this form. Every emitted
    edge references emitted nodes, and the
    `Truncation` record names the first bound that dropped anything and counts what it

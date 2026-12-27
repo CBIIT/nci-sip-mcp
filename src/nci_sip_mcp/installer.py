@@ -16,11 +16,12 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from email.parser import Parser
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, BinaryIO, cast
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
@@ -410,9 +411,7 @@ class LocalActions:
         if self.release is None:
             return
         _claim_child(self.venv)
-        shutil.rmtree(self.venv)
-        _claim_child(self.venv)
-        self.install_incomplete.touch()
+        _empty_owned_path(self.venv)
         commands = (
             [sys.executable, "-m", "venv", str(self.venv)],
             [
@@ -603,7 +602,10 @@ def _owned_process(runtime: Path) -> int | None:
         raise InstallerStateError(
             "Cannot verify server process ownership; inspect the runtime record."
         )
-    if identity != _normalized_identity(observed.stdout):
+    # Installers up to 0.60 recorded the start time in the zone and language of their caller.
+    if identity != _normalized_identity(observed.stdout) and identity != _normalized_identity(
+        _inspect_process(pid, os.environ).stdout
+    ):
         raise InstallerStateError(
             "Cannot verify server process ownership; inspect the runtime record."
         )
@@ -625,7 +627,9 @@ def _process_record(path: Path) -> tuple[int, str]:
     return pid, identity
 
 
-def _inspect_process(pid: int) -> subprocess.CompletedProcess[str]:
+def _inspect_process(
+    pid: int, environment: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     executable = shutil.which("ps")
     if executable is None:
         raise InstallerStateError(
@@ -634,6 +638,8 @@ def _inspect_process(pid: int) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(  # noqa: S603 - resolved system process inspector
             [executable, "-p", str(pid), "-o", "lstart="],
+            # The start time is an identity: it must not change with the caller's zone or language.
+            env=environment or os.environ | {"TZ": "UTC", "LC_ALL": "C"},
             capture_output=True,
             text=True,
             timeout=5,
@@ -649,18 +655,50 @@ def _verify_http(python: Path, runtime: Path, environment: dict[str, str]) -> bo
     if _owned_process(runtime):
         return _ready()
     command = str(python.with_name("nci-sip-mcp"))
-    with _server_log(runtime).open("ab") as log:
+    with (
+        _server_log(runtime).open("ab") as log,
+        _transient_server(
+            [command, "serve", "--transport", "streamable-http"], os.environ | environment, log
+        ) as process,
+    ):
+        return _poll_ready(process)
+
+
+@contextmanager
+def _transient_server(
+    command: list[str], environment: dict[str, str], log: BinaryIO
+) -> Iterator[subprocess.Popen[bytes]]:
+    """A server that ends with the block, also when SIGTERM ends the installer."""
+    received = running = False
+
+    def stop(signum: int, _frame: object) -> None:
+        # While the server is being started or stopped, only note the signal: ending there would
+        # leave the server behind. A repeated signal must not cut the cleanup short either.
+        nonlocal received
+        first, received = not received, True
+        if first and running:
+            raise SystemExit(128 + signum)
+
+    previous = signal.signal(signal.SIGTERM, stop)
+    try:
         process = subprocess.Popen(  # noqa: S603 - executable is inside the owned venv
-            [command, "serve", "--transport", "streamable-http"],
-            env=os.environ | environment,
+            command,
+            env=environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=log,
         )
-    try:
-        return _poll_ready(process)
+        try:
+            running = True
+            if not received:
+                yield process
+        finally:
+            running = False
+            _terminate(process)
     finally:
-        _terminate(process)
+        signal.signal(signal.SIGTERM, previous)
+        if received:
+            raise SystemExit(128 + signal.SIGTERM)
 
 
 def _terminate(process: subprocess.Popen[bytes]) -> None:
@@ -895,9 +933,23 @@ def _owned_paths(data_dir: Path) -> tuple[Path, ...]:
     return paths
 
 
+def _empty_owned_path(path: Path) -> None:
+    """Delete the contents, not the markers: a later run can then repair an interrupted delete."""
+    markers = {path / OWNED_MARKER, path / INSTALL_INCOMPLETE}
+    (path / INSTALL_INCOMPLETE).touch()
+    for child in set(path.iterdir()) - markers:
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
 def _remove_owned_paths(paths: tuple[Path, ...]) -> None:
     for path in paths:
         if path.exists():
+            _empty_owned_path(path)
+            # The owner marker goes last, or an interrupt here would leave an unowned directory.
+            (path / INSTALL_INCOMPLETE).unlink()
             shutil.rmtree(path, ignore_errors=False)
 
 

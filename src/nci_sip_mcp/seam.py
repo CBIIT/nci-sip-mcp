@@ -35,7 +35,12 @@ from .parameters import (
 from .permissions import require, require_operation
 from .release import ReleaseContext, resolve_evs_release, served_evs_release
 from .release_selection import implicit_selection, select
-from .results import PermissibleValue, PermissibleValueDerivation, ValueMeaning
+from .results import (
+    DerivationValueIdentity,
+    PermissibleValue,
+    PermissibleValueDerivation,
+    ValueMeaning,
+)
 from .ssis import NCIT_GRAPH, STATUS_FIELDS, GraphIdentity, graph_roles, graph_statuses
 from .validation import (
     ITEM_VERSION_FORM,
@@ -467,8 +472,13 @@ def _derivations(rows: list[PermissibleValue]) -> list[PermissibleValueDerivatio
     groups: dict[str, PermissibleValueDerivation] = {}
     for row in rows:
         meaning = row["valueMeaning"]
+        identity: DerivationValueIdentity = {"publicId": row["publicId"], "value": row["value"]}
+        if "beginDate" in row:
+            identity["beginDate"] = row["beginDate"]
+        if "endDate" in row:
+            identity["endDate"] = row["endDate"]
         group: PermissibleValueDerivation = {
-            "permissibleValue": {"publicId": row["publicId"], "value": row["value"]},
+            "permissibleValue": identity,
             "valueMeaning": {"publicId": meaning["publicId"], "version": meaning["version"]},
             "concepts": meaning["concepts"],
         }
@@ -559,7 +569,9 @@ def get_concept_for_permissible_value(
     Unresolved references make no NCIt concept request, but may perform release discovery.
     Both results include caDSR derivations grouped by permissible value and value meaning.
     Identical groups collapse; different ordered concept lists stay separate. Derivations
-    do not resolve qualifiers or change the primary-only EVS concept.
+    do not resolve qualifiers or change the primary-only EVS concept. A derivation's
+    permissibleValue keeps the beginDate and endDate caDSR gives it; ended values are found too,
+    so check endDate.
 
     not_found when the selected version has no such value; upstream_unavailable when primary
     evidence is missing, invalid or conflicting; identical code/source presence/value collapse.
@@ -772,7 +784,13 @@ def resolve_stored_value(
             pattern=NCIT_CODE_FORM,
         ),
     ],
-    commons: Annotated[str, Described("Data commons whose stored value to find, for example GDC.")],
+    commons: Annotated[
+        str,
+        Described(
+            "Data commons whose stored value to find, for example GDC. The name must match "
+            "exactly, letter case included."
+        ),
+    ],
     release: NcitRelease = None,
     dataElementId: Annotated[
         str | None,
