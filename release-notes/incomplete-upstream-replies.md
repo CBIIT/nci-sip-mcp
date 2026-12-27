@@ -12,6 +12,10 @@ A caDSR reply that caDSR itself marks as aborted now fails with `upstream_unavai
 as an error already did. Before, an aborted reply with an empty list was read as "nothing found". No
 recorded caDSR reply has this mark.
 
+An HTTP request body in UTF-16 or UTF-32 is refused with status 400; send UTF-8, as JSON between
+systems is defined. Protocol 2025-11-25 already refused both. A UTF-8 byte order mark is
+treated as before.
+
 ## Upgrade
 
 No action required.
