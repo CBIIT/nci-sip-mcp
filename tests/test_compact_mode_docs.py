@@ -1,4 +1,7 @@
-"""The documented ways to turn compact mode on, its examples and its measured size, all run."""
+"""The documented ways to turn compact mode on and its measured size, all run.
+
+The documented calls run in `test_server.CompactToolTest`.
+"""
 
 import asyncio
 import json
@@ -10,13 +13,9 @@ import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 
 from mcp.client import Client
-
-from fakes import concept
-from test_server import ServerFixture, isolated_admission
 
 ROOT = Path(__file__).parents[1]
 QUICKSTART = (ROOT / "QUICKSTART.md").read_text(encoding="utf-8")
@@ -121,31 +120,6 @@ class CompactModeDocumentsTest(unittest.TestCase):
                     stdout=subprocess.DEVNULL,
                 ):
                     self.assertEqual(asyncio.run(names(port)), COMPACT)
-
-
-class CompactExamplesTest(ServerFixture):
-    def test_the_documented_calls_find_describe_and_run_a_tool(self):
-        self.enterContext(isolated_admission())
-        self.settings = replace(self.settings, mcp_tool_mode="compact")
-        self.evs.concepts["C4817"] = concept("C4817", "Ewing Sarcoma", active=True)
-        query, call = (json.loads(text) for text in re.findall(r"`(\{[^`]+\})`", GUIDE))
-        (detail,) = re.findall(r'`("detail":"[^`]+)`', GUIDE)
-
-        async def follow(client):
-            found = await client.call_tool("search_tools", query)
-            schema = {"query": call["name"]} | json.loads("{" + detail + "}")
-            return (
-                found,
-                await client.call_tool("search_tools", schema),
-                await client.call_tool("call_tool", call),
-            )
-
-        found, described, result = self.session(follow)
-        self.assertIn(call["name"], [row["name"] for row in found.structured_content["results"]])
-        (row,) = described.structured_content["results"]
-        self.assertLessEqual(set(call["arguments"]), set(row["inputSchema"]["properties"]))
-        self.assertFalse(result.is_error, result.content)
-        self.assertEqual(result.structured_content["code"], call["arguments"]["code"])
 
 
 if __name__ == "__main__":
