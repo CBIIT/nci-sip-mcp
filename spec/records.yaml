@@ -116,6 +116,12 @@ traversal:
         it on a role and not on the inverse role, so an edge read only from its target concept
         may lack it
       of: A4.2
+    defining:
+      content: >-
+        The platform's mark that a parent link is part of the concept's definition, unchanged.
+        Recorded EVS replies give it on some parent links, always true, and never on a child
+        link, so an edge read only from the parent lacks it. Absent does not mean false
+      of: A4.2
     qualifiers:
       content: Any qualifying detail the platform attaches
       of: A4.2

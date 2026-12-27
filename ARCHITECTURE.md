@@ -651,7 +651,8 @@ It returns a specification concept record with upstream name, active/status and 
 5. Edges are deduplicated by what they assert: EVS lists a parent link, role or association at
    both of its concepts, and the walk keeps the first arrival. When the same call then reads the
    assertion at its source concept, the edge takes over the group, qualifiers and evidence given
-   there and cites that reply. Two roles to one target that differ only in group are one edge,
+   there and cites that reply. EVS marks a parent link, not the child link, as `defining`, so for a
+   hierarchy edge the concept that carries it is the child. Two roles to one target that differ only in group are one edge,
    with the first group; no recorded reply has this form. Every emitted
    edge references emitted nodes, and the
    `Truncation` record names the first bound that dropped anything and counts what it

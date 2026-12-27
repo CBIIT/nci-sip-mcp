@@ -357,6 +357,7 @@ The provenance record, with these fields added (A4.2).
 | `direction` | Whether the assertion points outward from the origin or inward to it | A4.2 |
 | `polarity` | Negative exactly when the relationship's code is in its terminology's exclusion set below, positive otherwise, whatever the relationship is named (A5.7); the set is checked against the release's relationship catalogue (the relationship record): one of `positive`, `negative`; exclusion set of ncit: R135, R136, R137, R138, R139, R140, R141, R142 | A5.6 |
 | `group` | The group the platform assigns the relationship to, unchanged. Recorded EVS replies give it on a role and not on the inverse role, so an edge read only from its target concept may lack it | A4.2 |
+| `defining` | The platform's mark that a parent link is part of the concept's definition, unchanged. Recorded EVS replies give it on some parent links, always true, and never on a child link, so an edge read only from the parent lacks it. Absent does not mean false | A4.2 |
 | `qualifiers` | Any qualifying detail the platform attaches | A4.2 |
 | `evidence` | Supporting evidence, where the platform supplies it | A4.2 |
 

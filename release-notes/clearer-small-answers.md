@@ -7,6 +7,10 @@ value, in `permissibleValue` of each entry of `derivations`. Values that have en
 check `endDate` before you use one. An ended and a current row of the same value are now two
 entries.
 
+`get_concept_neighborhood`, `get_concept_hierarchy` and `expand_cohort` now pass on `defining`, the
+mark EVS gives some parent links that are part of a concept's definition. It is in the traversal
+provenance and is absent where EVS gives none; absent does not mean false.
+
 A prompt now refuses arguments it does not have and names them. Before, a misspelled optional
 argument was ignored and the prompt came back without its value. The three prompts that read the
 Shared SI graph now say what to do when the graph holds another NCIt release than EVS.
