@@ -261,27 +261,26 @@ def _property_values(properties: list[dict[str, Any]], kind: str) -> list[Any]:
     ]
 
 
+def _sent(item: Mapping[str, object], keys: Mapping[str, str]) -> dict[str, object]:
+    """Rename the fields EVS sent; one it omitted stays absent, an explicit null stays null."""
+
+    return {name: item[key] for name, key in keys.items() if key in item}
+
+
 def _evidence(raw: dict[str, Any]) -> dict[str, Any]:
     """The definitions, synonyms and classifying properties of a concept payload."""
 
     properties = object_list(raw, "properties")
     return {
         "definitions": [
-            {
-                "definition": item.get("definition"),
-                "type": item.get("type"),
-                "source": item.get("source"),
-            }
+            _sent(item, {"definition": "definition", "type": "type", "source": "source"})
             for item in object_list(raw, "definitions")
             if item.get("definition")
         ],
         "synonyms": [
-            {
-                "name": item.get("name"),
-                "term_type": item.get("termType"),
-                "type": item.get("type"),
-                "source": item.get("source"),
-            }
+            _sent(
+                item, {"name": "name", "term_type": "termType", "type": "type", "source": "source"}
+            )
             for item in object_list(raw, "synonyms")
             if item.get("name")
         ],
@@ -290,20 +289,28 @@ def _evidence(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _required_text(raw: Mapping[str, object], key: str) -> str:
+    value = raw.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise EVSResponseError(f"EVS returned a concept without a usable {key}")
+    return value
+
+
 def normalize_concept(
     raw: dict[str, Any],
     release_date: str | None,
     source: str,
     retrieved_at: str | None = None,
 ) -> NcitConcept:
-    terminology = str(raw.get("terminology") or "ncit")
+    # verify_content has already matched terminology and version with the call's release.
+    terminology: str = raw["terminology"]
     return NcitConcept(
-        code=str(raw.get("code", "")),
-        preferred_name=str(raw.get("name", "")),
+        code=_required_text(raw, "code"),
+        preferred_name=_required_text(raw, "name"),
         # Any other terminology keeps its identifier as the label.
         source_vocabulary=SOURCE_VOCABULARIES.get(terminology, terminology),
         terminology=terminology,
-        release_version=str(raw.get("version", "")),
+        release_version=raw["version"],
         release_date=release_date,
         retrieved_at=retrieved_at or utc_now_iso(),
         source=source,

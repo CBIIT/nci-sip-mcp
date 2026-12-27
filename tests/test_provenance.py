@@ -777,8 +777,8 @@ class EdgeTypeProvenanceTest(ProvenanceTestCase):
         self.assertEqual(descendant_edge["relationship"], {"kind": "descendant", "name": ""})
         self.assertEqual(child_edge["polarity"], "positive")
 
-    def test_a_relation_without_a_code_or_a_type_is_named_after_its_edge_type(self):
-        bare = {"relatedCode": "C5", "relatedName": "Five"}
+    def test_a_relation_without_a_code_keeps_its_name_and_no_code(self):
+        bare = {"type": "Has_Five", "relatedCode": "C5", "relatedName": "Five"}
         self.evs.concepts["C3262"].update(roles=[bare], associations=[bare])
 
         result = self.traversal(edge_types=["role", "association"])
@@ -786,7 +786,7 @@ class EdgeTypeProvenanceTest(ProvenanceTestCase):
         kinds = [edge["provenance"]["relationship"] for edge in result["edges"]]
         self.assertEqual(
             kinds,
-            [{"kind": "role", "name": "role"}, {"kind": "association", "name": "association"}],
+            [{"kind": "role", "name": "Has_Five"}, {"kind": "association", "name": "Has_Five"}],
         )
         self.assertEqual({edge["provenance"]["polarity"] for edge in result["edges"]}, {"positive"})
 

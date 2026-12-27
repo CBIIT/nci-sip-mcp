@@ -814,9 +814,9 @@ work; these tools do not compare names across EVS and caDSR to infer a replaceme
 
 An item reached by traversal adds `depth` (an edge has that of the node it reaches; the start
 codes have 0); and, for any item but a start code, `relationship` (`kind` and `name`; for a role
-or association the name is upstream's type, else the edge type, and the `code` is present when
-upstream supplied one; a hierarchy link has the kind `parent`, `child` or `descendant`, an empty
-`name` and no code), `direction` (`out` or `in`, the way the edge type is followed) and `polarity`
+or association the name is upstream's type, without which the call is `upstream_unavailable`, and
+the `code` is present when upstream supplied one; a hierarchy link has the kind `parent`, `child`
+or `descendant`, an empty `name` and no code), `direction` (`out` or `in`, the way the edge type is followed) and `polarity`
 (`negative` for configured NCIt exclusion roles, R135 to R142 by default, otherwise
 `positive`). Polarity follows the relationship code. Other terminologies have no exclusion
 set today. A node carries the provenance of the edge that first reached it.

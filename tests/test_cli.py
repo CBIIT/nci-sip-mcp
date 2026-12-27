@@ -318,6 +318,37 @@ class MainTest(unittest.TestCase):
         code, evaluation, _ = self.run_cli("evaluate")
         self.assertEqual((code, len(evaluation["results"])), (0, 3))
 
+    def test_a_concept_without_a_usable_code_or_name_is_refused(self, _):
+        for command, field in (
+            ("lookup", "code"),
+            ("lookup", "name"),
+            ("index-sample", "name"),
+        ):
+            for value in (None, "", 7):
+                with self.subTest(command=command, field=field, value=value):
+                    context = self.fake_context()
+                    context.evs.concepts["C3262"] = NEOPLASM | {field: value}
+                    code, result, _ = self.run_cli(command, "C3262", context=context)
+                    self.assertEqual(code, 1, result)
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_lookup_keeps_omitted_evidence_fields_absent_and_sent_ones_unchanged(self, _):
+        context = self.fake_context()
+        context.evs.concepts["C3262"] = NEOPLASM | {
+            "definitions": [{"definition": "A growth."}, {"definition": "B", "source": None}],
+            "synonyms": [{"name": "Tumor"}, {"name": "T", "termType": "SY", "source": "NCI"}],
+        }
+        code, result, _ = self.run_cli("lookup", "C3262", context=context)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(
+            result["evidence"]["definitions"],
+            [{"definition": "A growth."}, {"definition": "B", "source": None}],
+        )
+        self.assertEqual(
+            result["evidence"]["synonyms"],
+            [{"name": "Tumor"}, {"name": "T", "term_type": "SY", "source": "NCI"}],
+        )
+
     def test_search_and_lookup_print_the_raw_payload_only_with_the_flag(self, _):
         self.run_cli("index-sample", "C3262")
 

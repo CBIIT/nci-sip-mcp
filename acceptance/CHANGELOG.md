@@ -14,6 +14,9 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- #1463 (A5.7): a role or association without a usable type is refused as a malformed upstream
+  reply instead of being named after its edge type. No recorded relation lacks a type; existing
+  fixture outcomes stay unchanged.
 - #1383 R4 (A6.5): allow one automatic retry for eligible GET or Shared SI SELECT failures;
   do not replay CDE Match or vmMatch POSTs. Preserve deadline, attempt accounting and upstream
   error status. [Decision](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7926097602).

@@ -182,15 +182,16 @@ class UpsertTest(IndexTestCase):
 
     def test_unusable_batches_are_rejected(self):
         index = LocalIndex(self.path)
+        first, second = normalized(RAW_CONCEPTS[:2], "2026-06-29")
         batches = {
             "empty": [],
-            "no version": [dict(RAW_CONCEPTS[0], version="")],
-            "no code": [dict(RAW_CONCEPTS[0], code="")],
-            "mixed versions": [RAW_CONCEPTS[0], dict(RAW_CONCEPTS[1], version="26.07a")],
+            "no version": [replace(first, release_version="")],
+            "no code": [replace(first, code="")],
+            "mixed versions": [first, replace(second, release_version="26.07a")],
         }
         for label, batch in batches.items():
             with self.subTest(label), self.assertRaises(RuntimeError) as rejected:
-                index.upsert_concepts(normalized(batch, "2026-06-29"), "2026-06-29", self.provider)
+                index.upsert_concepts(iter(batch), "2026-06-29", self.provider)
             self.assertEqual(type(rejected.exception).__name__, "IndexBuildError")
         self.assertIsNone(index.get_active_manifest())
 
