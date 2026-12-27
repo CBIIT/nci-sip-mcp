@@ -849,8 +849,10 @@ code_map:
       of: get_code_map
     values:
       content: >-
-        Its values, each { value, conceptCode? }, as the platform gives them: conceptCode
-        colon-joined where it names several (C15388:C20821), absent where it names none
+        Its values, each { value, conceptCode?, beginDate?, endDate? }, as the platform gives
+        them: conceptCode colon-joined where it names several (C15388:C20821), absent where it
+        names none; the dates omitted or null as sent. A value whose endDate has passed is
+        listed like any other
       of: A9.1
     provenance:
       content: The provenance record, its release in the registry form
@@ -934,6 +936,16 @@ stored_value:
       content: >-
         Required for every CRDC crosswalk match: its complete upstream conceptCode unchanged,
         standalone or colon-joined (C15388:C20821). Absent on GDC mapset values
+      optional: true
+      of: A9.1
+    beginDate:
+      content: The begin date the CRDC crosswalk gives the value, omitted or null as sent
+      optional: true
+      of: A9.1
+    endDate:
+      content: >-
+        The end date the CRDC crosswalk gives the value, omitted or null as sent. A value whose
+        end date has passed is returned like any other
       optional: true
       of: A9.1
     field:

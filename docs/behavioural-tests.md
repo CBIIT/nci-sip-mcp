@@ -1718,7 +1718,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | The fixture question Sex of a Person resolves to its unique full data element. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L419) |
 | The fixture question Date of birth produces an ambiguity error naming candidate public identifiers. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L433) |
 | Unsupported lookup by long name reports capability unavailable. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L451) |
-| Question text with no matching data element reports not found. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L742) |
+| Question text with no matching data element reports not found. | 1 | [`get_data_element-2`](specification.md#requirement-get_data_element-2) | [Test](../acceptance/tests/test_cadsr.py#L747) |
 
 <details>
 <summary>Exact executable cases (20)</summary>
@@ -1727,7 +1727,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 - <code>acceptance/tests/test_cadsr.py::test_a_data_element_is_its_own_fields_alone_with_its_version_and_statuses[version-1]</code> — [source](../acceptance/tests/test_cadsr.py#L193)
 - <code>acceptance/tests/test_cadsr.py::test_a_data_element_is_its_own_fields_alone_with_its_version_and_statuses[version-4.0]</code> — [source](../acceptance/tests/test_cadsr.py#L193)
 - <code>acceptance/tests/test_cadsr.py::test_a_long_name_lookup_is_unavailable_never_empty</code> — [source](../acceptance/tests/test_cadsr.py#L451)
-- <code>acceptance/tests/test_cadsr.py::test_a_question_text_no_data_element_has_is_not_found</code> — [source](../acceptance/tests/test_cadsr.py#L742)
+- <code>acceptance/tests/test_cadsr.py::test_a_question_text_no_data_element_has_is_not_found</code> — [source](../acceptance/tests/test_cadsr.py#L747)
 - <code>acceptance/tests/test_cadsr.py::test_a_question_text_one_data_element_has_finds_it</code> — [source](../acceptance/tests/test_cadsr.py#L419)
 - <code>acceptance/tests/test_cadsr.py::test_a_question_text_several_have_is_an_invalid_request_naming_them</code> — [source](../acceptance/tests/test_cadsr.py#L433)
 - <code>acceptance/tests/test_cadsr.py::test_cited_items_keep_their_own_identity_dates_and_derivations[latest]</code> — [source](../acceptance/tests/test_cadsr.py#L361)
@@ -1760,13 +1760,13 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Unsupported classification listing and permissible-value lookup return the required unavailable-capability response. | 2 | [`get_permissible_value-1`](specification.md#requirement-get_permissible_value-1), [`list_contexts-1`](specification.md#requirement-list_contexts-1) | [Test](../acceptance/tests/test_cadsr.py#L734) |
+| Unsupported classification listing and permissible-value lookup return the required unavailable-capability response. | 2 | [`get_permissible_value-1`](specification.md#requirement-get_permissible_value-1), [`list_contexts-1`](specification.md#requirement-list_contexts-1) | [Test](../acceptance/tests/test_cadsr.py#L739) |
 
 <details>
 <summary>Exact executable cases (2)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[classification-schemes]</code> — [source](../acceptance/tests/test_cadsr.py#L734)
-- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[permissible-value]</code> — [source](../acceptance/tests/test_cadsr.py#L734)
+- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[classification-schemes]</code> — [source](../acceptance/tests/test_cadsr.py#L739)
+- <code>acceptance/tests/test_cadsr.py::test_a_capability_the_platform_lacks_is_unavailable_never_empty[permissible-value]</code> — [source](../acceptance/tests/test_cadsr.py#L739)
 
 </details>
 
@@ -1784,35 +1784,35 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Data-element candidates retain the source's scores and matching rules. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L758) |
-| Each input entity keeps its own ordered candidate list. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L782) |
-| Unsupported tuning options and excessive entity input are refused rather than ignored. | 3 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L801) |
-| Each entity returns no more than its requested match limit. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L824) |
-| A later entity with eleven permissible values is refused before any upstream call, naming the nested parameter. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L841) |
-| Both matching operations report a timeout when the fixture response exceeds the matching timeout. | 2 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1), [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L875) |
+| Data-element candidates retain the source's scores and matching rules. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L763) |
+| Each input entity keeps its own ordered candidate list. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L787) |
+| Unsupported tuning options and excessive entity input are refused rather than ignored. | 3 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L806) |
+| Each entity returns no more than its requested match limit. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L829) |
+| A later entity with eleven permissible values is refused before any upstream call, naming the nested parameter. | 1 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1) | [Test](../acceptance/tests/test_cadsr.py#L846) |
+| Both matching operations report a timeout when the fixture response exceeds the matching timeout. | 2 | [`match_data_elements-1`](specification.md#requirement-match_data_elements-1), [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L880) |
 | Value-meaning candidates retain source order, rules, item types and concepts, omitting unavailable crosswalks and unsupplied scores. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L556) |
 | Each match identifies its exact input value, without assigning an unmatched input to another group's candidates. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L580) |
 | Recorded candidates survive beside an owner-observed successful zero-match group; an all-unmatched call returns empty matches with provenance. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L590) |
 | A value list above the supported maximum is rejected. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L614) |
-| A candidate without a source concept omits that optional concept instead of inventing one or inserting a null value. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L890) |
+| A candidate without a source concept omits that optional concept instead of inventing one or inserting a null value. | 1 | [`match_value_meanings-1`](specification.md#requirement-match_value_meanings-1) | [Test](../acceptance/tests/test_cadsr.py#L895) |
 
 <details>
 <summary>Exact executable cases (14)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_a_match_with_no_concept_has_none_never_null</code> — [source](../acceptance/tests/test_cadsr.py#L890)
+- <code>acceptance/tests/test_cadsr.py::test_a_match_with_no_concept_has_none_never_null</code> — [source](../acceptance/tests/test_cadsr.py#L895)
 - <code>acceptance/tests/test_cadsr.py::test_a_successful_no_match_group_preserves_the_other_values_matches</code> — [source](../acceptance/tests/test_cadsr.py#L590)
-- <code>acceptance/tests/test_cadsr.py::test_at_most_match_limit_matches_come_for_an_entity</code> — [source](../acceptance/tests/test_cadsr.py#L824)
-- <code>acceptance/tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says</code> — [source](../acceptance/tests/test_cadsr.py#L758)
-- <code>acceptance/tests/test_cadsr.py::test_each_entity_s_matches_are_named_for_it_in_the_order_given</code> — [source](../acceptance/tests/test_cadsr.py#L782)
+- <code>acceptance/tests/test_cadsr.py::test_at_most_match_limit_matches_come_for_an_entity</code> — [source](../acceptance/tests/test_cadsr.py#L829)
+- <code>acceptance/tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says</code> — [source](../acceptance/tests/test_cadsr.py#L763)
+- <code>acceptance/tests/test_cadsr.py::test_each_entity_s_matches_are_named_for_it_in_the_order_given</code> — [source](../acceptance/tests/test_cadsr.py#L787)
 - <code>acceptance/tests/test_cadsr.py::test_each_value_meaning_match_names_its_exact_input_value</code> — [source](../acceptance/tests/test_cadsr.py#L580)
-- <code>acceptance/tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout[match_data_elements]</code> — [source](../acceptance/tests/test_cadsr.py#L875)
-- <code>acceptance/tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout[match_value_meanings]</code> — [source](../acceptance/tests/test_cadsr.py#L875)
+- <code>acceptance/tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout[match_data_elements]</code> — [source](../acceptance/tests/test_cadsr.py#L880)
+- <code>acceptance/tests/test_cadsr.py::test_matching_slower_than_the_match_timeout_is_a_timeout[match_value_meanings]</code> — [source](../acceptance/tests/test_cadsr.py#L880)
 - <code>acceptance/tests/test_cadsr.py::test_more_values_than_the_tool_takes_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L614)
-- <code>acceptance/tests/test_cadsr.py::test_oversized_permissible_values_are_refused_before_any_upstream_call</code> — [source](../acceptance/tests/test_cadsr.py#L841)
+- <code>acceptance/tests/test_cadsr.py::test_oversized_permissible_values_are_refused_before_any_upstream_call</code> — [source](../acceptance/tests/test_cadsr.py#L846)
 - <code>acceptance/tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule</code> — [source](../acceptance/tests/test_cadsr.py#L556)
-- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[model-variant]</code> — [source](../acceptance/tests/test_cadsr.py#L801)
-- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[similarity-threshold]</code> — [source](../acceptance/tests/test_cadsr.py#L801)
-- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[too-many-entities]</code> — [source](../acceptance/tests/test_cadsr.py#L801)
+- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[model-variant]</code> — [source](../acceptance/tests/test_cadsr.py#L806)
+- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[similarity-threshold]</code> — [source](../acceptance/tests/test_cadsr.py#L806)
+- <code>acceptance/tests/test_cadsr.py::test_what_the_platform_does_not_take_is_an_invalid_request_never_ignored[too-many-entities]</code> — [source](../acceptance/tests/test_cadsr.py#L806)
 
 </details>
 
@@ -1862,18 +1862,18 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
 | Each code map preserves data-element identity, values, users, coverage and source fields. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L636) |
-| An absent value binding is reported explicitly with no fabricated values. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L674) |
-| Selecting a context returns its maps without confusing a name with part of another name. | 2 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L685) |
-| A source-system choice outside CRDC is rejected. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L700) |
+| An absent value binding is reported explicitly with no fabricated values. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L679) |
+| Selecting a context returns its maps without confusing a name with part of another name. | 2 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L690) |
+| A source-system choice outside CRDC is rejected. | 1 | [`get_code_map-1`](specification.md#requirement-get_code_map-1) | [Test](../acceptance/tests/test_cadsr.py#L705) |
 
 <details>
 <summary>Exact executable cases (5)</summary>
 
 - <code>acceptance/tests/test_cadsr.py::test_a_code_map_is_a_data_element_s_values_users_and_coverage</code> — [source](../acceptance/tests/test_cadsr.py#L636)
-- <code>acceptance/tests/test_cadsr.py::test_a_context_selects_the_code_maps_it_uses[CIP]</code> — [source](../acceptance/tests/test_cadsr.py#L685)
-- <code>acceptance/tests/test_cadsr.py::test_a_context_selects_the_code_maps_it_uses[GDC]</code> — [source](../acceptance/tests/test_cadsr.py#L685)
-- <code>acceptance/tests/test_cadsr.py::test_a_data_element_without_value_level_binding_says_so</code> — [source](../acceptance/tests/test_cadsr.py#L674)
-- <code>acceptance/tests/test_cadsr.py::test_a_source_system_other_than_crdc_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L700)
+- <code>acceptance/tests/test_cadsr.py::test_a_context_selects_the_code_maps_it_uses[CIP]</code> — [source](../acceptance/tests/test_cadsr.py#L690)
+- <code>acceptance/tests/test_cadsr.py::test_a_context_selects_the_code_maps_it_uses[GDC]</code> — [source](../acceptance/tests/test_cadsr.py#L690)
+- <code>acceptance/tests/test_cadsr.py::test_a_data_element_without_value_level_binding_says_so</code> — [source](../acceptance/tests/test_cadsr.py#L679)
+- <code>acceptance/tests/test_cadsr.py::test_a_source_system_other_than_crdc_is_an_invalid_request</code> — [source](../acceptance/tests/test_cadsr.py#L705)
 
 </details>
 
@@ -1891,12 +1891,12 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Context names match the source listing and also serve as their identifiers. | 1 | [`list_contexts-1`](specification.md#requirement-list_contexts-1) | [Test](../acceptance/tests/test_cadsr.py#L906) |
+| Context names match the source listing and also serve as their identifiers. | 1 | [`list_contexts-1`](specification.md#requirement-list_contexts-1) | [Test](../acceptance/tests/test_cadsr.py#L911) |
 
 <details>
 <summary>Exact executable cases (1)</summary>
 
-- <code>acceptance/tests/test_cadsr.py::test_the_contexts_are_the_registry_s_context_names</code> — [source](../acceptance/tests/test_cadsr.py#L906)
+- <code>acceptance/tests/test_cadsr.py::test_the_contexts_are_the_registry_s_context_names</code> — [source](../acceptance/tests/test_cadsr.py#L911)
 
 </details>
 
@@ -2023,20 +2023,20 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
 | GDC values come from the named mapset with matching release identity and asserted evidence. | 1 | [`resolve_stored_value-1`](specification.md#requirement-resolve_stored_value-1) | [Test](../acceptance/tests/test_cross_domain.py#L564) |
-| Other supported commons use the CRDC crosswalk and name each value's data element. | 1 | [`resolve_stored_value-2`](specification.md#requirement-resolve_stored_value-2) | [Test](../acceptance/tests/test_cross_domain.py#L623) |
-| Either complete component of the recorded Infusion Nurse binding matches while its full conceptCode remains unchanged. | 2 | [`resolve_stored_value-2`](specification.md#requirement-resolve_stored_value-2) | [Test](../acceptance/tests/test_cross_domain.py#L643) |
-| A valid NCIt code that is only a prefix of a recorded binding component returns no stored values. | 1 | [`resolve_stored_value-2`](specification.md#requirement-resolve_stored_value-2) | [Test](../acceptance/tests/test_cross_domain.py#L660) |
-| Without value binding, no stored value is invented and the evidence states the limitation and lack of confidence. | 1 | [`resolve_stored_value-3`](specification.md#requirement-resolve_stored_value-3) | [Test](../acceptance/tests/test_cross_domain.py#L681) |
+| Other supported commons use the CRDC crosswalk and name each value's data element. | 1 | [`resolve_stored_value-2`](specification.md#requirement-resolve_stored_value-2) | [Test](../acceptance/tests/test_cross_domain.py#L627) |
+| Either complete component of the recorded Infusion Nurse binding matches while its full conceptCode remains unchanged. | 2 | [`resolve_stored_value-2`](specification.md#requirement-resolve_stored_value-2) | [Test](../acceptance/tests/test_cross_domain.py#L647) |
+| A valid NCIt code that is only a prefix of a recorded binding component returns no stored values. | 1 | [`resolve_stored_value-2`](specification.md#requirement-resolve_stored_value-2) | [Test](../acceptance/tests/test_cross_domain.py#L665) |
+| Without value binding, no stored value is invented and the evidence states the limitation and lack of confidence. | 1 | [`resolve_stored_value-3`](specification.md#requirement-resolve_stored_value-3) | [Test](../acceptance/tests/test_cross_domain.py#L686) |
 
 <details>
 <summary>Exact executable cases (6)</summary>
 
-- <code>acceptance/tests/test_cross_domain.py::test_a_commons_without_a_value_level_binding_stores_no_value_and_says_so</code> — [source](../acceptance/tests/test_cross_domain.py#L681)
+- <code>acceptance/tests/test_cross_domain.py::test_a_commons_without_a_value_level_binding_stores_no_value_and_says_so</code> — [source](../acceptance/tests/test_cross_domain.py#L686)
 - <code>acceptance/tests/test_cross_domain.py::test_a_gdc_value_resolves_through_the_mapset_its_source_names</code> — [source](../acceptance/tests/test_cross_domain.py#L564)
-- <code>acceptance/tests/test_cross_domain.py::test_a_substring_of_a_crosswalk_component_is_not_a_match</code> — [source](../acceptance/tests/test_cross_domain.py#L660)
-- <code>acceptance/tests/test_cross_domain.py::test_another_commons_value_resolves_through_the_crdc_crosswalk</code> — [source](../acceptance/tests/test_cross_domain.py#L623)
-- <code>acceptance/tests/test_cross_domain.py::test_crosswalk_component_matches_keep_the_complete_upstream_code[C15388]</code> — [source](../acceptance/tests/test_cross_domain.py#L643)
-- <code>acceptance/tests/test_cross_domain.py::test_crosswalk_component_matches_keep_the_complete_upstream_code[C20821]</code> — [source](../acceptance/tests/test_cross_domain.py#L643)
+- <code>acceptance/tests/test_cross_domain.py::test_a_substring_of_a_crosswalk_component_is_not_a_match</code> — [source](../acceptance/tests/test_cross_domain.py#L665)
+- <code>acceptance/tests/test_cross_domain.py::test_another_commons_value_resolves_through_the_crdc_crosswalk</code> — [source](../acceptance/tests/test_cross_domain.py#L627)
+- <code>acceptance/tests/test_cross_domain.py::test_crosswalk_component_matches_keep_the_complete_upstream_code[C15388]</code> — [source](../acceptance/tests/test_cross_domain.py#L647)
+- <code>acceptance/tests/test_cross_domain.py::test_crosswalk_component_matches_keep_the_complete_upstream_code[C20821]</code> — [source](../acceptance/tests/test_cross_domain.py#L647)
 
 </details>
 
@@ -2054,13 +2054,13 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Alignment preserves all dataset dates, calculates the largest interval and checks warning behaviour above the default threshold and below a larger explicit threshold. | 2 | [`get_release_alignment-1`](specification.md#requirement-get_release_alignment-1) | [Test](../acceptance/tests/test_cross_domain.py#L712) |
+| Alignment preserves all dataset dates, calculates the largest interval and checks warning behaviour above the default threshold and below a larger explicit threshold. | 2 | [`get_release_alignment-1`](specification.md#requirement-get_release_alignment-1) | [Test](../acceptance/tests/test_cross_domain.py#L717) |
 
 <details>
 <summary>Exact executable cases (2)</summary>
 
-- <code>acceptance/tests/test_cross_domain.py::test_every_dataset_is_dated_with_the_largest_interval_and_a_warning_above_the_threshold[120]</code> — [source](../acceptance/tests/test_cross_domain.py#L712)
-- <code>acceptance/tests/test_cross_domain.py::test_every_dataset_is_dated_with_the_largest_interval_and_a_warning_above_the_threshold[None]</code> — [source](../acceptance/tests/test_cross_domain.py#L712)
+- <code>acceptance/tests/test_cross_domain.py::test_every_dataset_is_dated_with_the_largest_interval_and_a_warning_above_the_threshold[120]</code> — [source](../acceptance/tests/test_cross_domain.py#L717)
+- <code>acceptance/tests/test_cross_domain.py::test_every_dataset_is_dated_with_the_largest_interval_and_a_warning_above_the_threshold[None]</code> — [source](../acceptance/tests/test_cross_domain.py#L717)
 
 </details>
 

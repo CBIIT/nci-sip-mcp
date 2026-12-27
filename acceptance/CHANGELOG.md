@@ -14,6 +14,8 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 26 December 2026 (A9.1): code-map and stored values carry the platform's begin and end date,
+  and the get_code_map and resolve_stored_value checks compare them. An answer without them no longer passes.
 - Review of 26 December 2026 (M3.2): a null in place of a list counts as if the platform had left
   the list out; any other value there that is no list is a platform failure. No recorded reply has
   either form; existing fixture outcomes stay unchanged.

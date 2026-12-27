@@ -751,9 +751,8 @@ def _crosswalk_values(
         for value in row["values"]:
             if code in value.get("conceptCode", "").split(":"):
                 values.append(
-                    {
-                        "value": value["value"],
-                        "conceptCode": value["conceptCode"],
+                    value
+                    | {
                         "field": _text(row.get("crdcName"), "CRDC field name", "cadsr"),
                         "source": source,
                         "provenance": row["provenance"]
@@ -794,7 +793,8 @@ def resolve_stored_value(
     component membership does not assert equivalence to the compound.
 
     Returns storedValues with their literal, field, source and provenance; CRDC values also
-    carry conceptCode. Confidence and evidence describe the response and its coverage. With
+    carry conceptCode and, as caDSR gives them, beginDate and endDate; ended values are returned
+    too, so check endDate. Confidence and evidence describe the response and its coverage. With
     no binding there are no values, confidence none and coverage zero; the preferred term is
     never substituted.
 

@@ -34,6 +34,10 @@ leave out. Before, some tools refused it, and `get_concept` could pass the `null
 of caDSR's value matching keep their stricter rule. The report of `index-build` has a new field,
 `nullLists`: how many synonym, definition and property lists EVS sent as `null`.
 
+`get_code_map`, `resolve_stored_value` and `ground_value` now show the `beginDate` and `endDate` that
+caDSR gives a value of the CRDC crosswalk. Values that have ended are still returned; check `endDate`
+before you use one.
+
 ## Upgrade
 
 If you read the result of the `traverse` command, treat the three names as optional fields.

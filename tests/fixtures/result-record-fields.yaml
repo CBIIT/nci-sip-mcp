@@ -9,7 +9,7 @@ ConceptResult: [code preferred_name source_vocabulary terminology evidence prove
 ConceptSearch: [results totalKnown, nextCursor provenance]
 ContextsResult: [contexts, nextCursor provenance]
 CrosswalkSource: [crosswalk dataElement, ""]
-CrosswalkStoredValue: [value field provenance source conceptCode, ""]
+CrosswalkStoredValue: [value field provenance source conceptCode, beginDate endDate]
 DataElementMatches: [matches, provenance warning]
 DataElementUses: [dataElements truncation, permissibleValues nextCursor provenance]
 EmbeddingStatus: [provider model active_index_compatible, ""]

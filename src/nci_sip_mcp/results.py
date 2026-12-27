@@ -49,6 +49,8 @@ class CheckedErrorDetails(TypedDict):
 class CodeMapValue(TypedDict):
     value: str
     conceptCode: NotRequired[str]
+    beginDate: NotRequired[str | None]
+    endDate: NotRequired[str | None]
 
 
 class CodeMapIdentity(TypedDict):
@@ -468,6 +470,8 @@ class MapsetStoredValue(_StoredValue):
 class CrosswalkStoredValue(_StoredValue):
     source: CrosswalkSource
     conceptCode: str
+    beginDate: NotRequired[str | None]
+    endDate: NotRequired[str | None]
 
 
 type StoredValue = MapsetStoredValue | CrosswalkStoredValue

@@ -696,7 +696,7 @@ The values one data element of the CRDC crosswalk binds to concepts, with the co
 | `usedBy` | The contexts and commons that use it, the platform's Used By names split at their commas (CRDC, GDC, Pediatric Cancer, CTEP, ...); empty where it names none | get_code_map |
 | `valueLevelBinding` | Whether the data element binds values to concepts, which it does where the platform gives its permissible values; false says so rather than returning no values | get_code_map |
 | `coverage` | The number of its values bound to a concept code | get_code_map |
-| `values` | Its values, each { value, conceptCode? }, as the platform gives them: conceptCode colon-joined where it names several (C15388:C20821), absent where it names none | A9.1 |
+| `values` | Its values, each { value, conceptCode?, beginDate?, endDate? }, as the platform gives them: conceptCode colon-joined where it names several (C15388:C20821), absent where it names none; the dates omitted or null as sent. A value whose endDate has passed is listed like any other | A9.1 |
 | `provenance` | The provenance record, its release in the registry form | A4.4 |
 
 ### The data element use record
@@ -731,6 +731,8 @@ A literal a data commons stores for a concept, as resolve_stored_value returns i
 |---|---|---|
 | `value` | The literal, as its source gives it (GDC through the mapset, the map's targetName) | A9.1 |
 | `conceptCode` | Required for every CRDC crosswalk match: its complete upstream conceptCode unchanged, standalone or colon-joined (C15388:C20821). Absent on GDC mapset values (optional) | A9.1 |
+| `beginDate` | The begin date the CRDC crosswalk gives the value, omitted or null as sent (optional) | A9.1 |
+| `endDate` | The end date the CRDC crosswalk gives the value, omitted or null as sent. A value whose end date has passed is returned like any other (optional) | A9.1 |
 | `field` | The commons' property it is stored under, as its source gives it (GDC through the mapset, the map's targetCode, such as primary_diagnosis) | A9.1 |
 | `source` | The published source that asserts it: { mapset, version } for an EVS mapset, or { crosswalk, dataElement { publicId, version } } for the CRDC crosswalk | resolve_stored_value |
 | `provenance` | The provenance record | A4.1 |
