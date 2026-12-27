@@ -448,8 +448,8 @@ pdm run nci-sip-mcp evaluate
 `index-sample` adds concepts to the index while the configured channel's release stays the
 same. After a new release, the next `index-sample` activates a snapshot
 with the concepts it names. The previous build remains available for rollback.
-Samples use their own data directory; `index-sample` is refused while the directory holds a finished
-production build, active or not. It does not see an index of an earlier server version.
+Samples use their own data directory; `index-sample` is refused while the directory holds a
+production build that is running or finished, active or not. It does not see an index of an earlier server version.
 `search` only sees what has been indexed; no MCP
 tool builds the index.
 

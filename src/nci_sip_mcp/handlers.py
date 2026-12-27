@@ -393,6 +393,7 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
     """Index a small list of NCIt codes from the configured channel's current release."""
 
     normalized_codes = validate_ncit_codes(codes)
+    indexing.refuse_sample_beside_production(context)  # before any request to EVS
     release = _release(context)
     found = _fetch_for_index(context, normalized_codes, release)
     missing_codes = [code for code in normalized_codes if code not in found]

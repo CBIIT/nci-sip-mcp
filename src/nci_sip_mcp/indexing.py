@@ -108,23 +108,25 @@ def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
 def upsert_sample(
     context: Context, raw_concepts: Iterable[dict[str, Any]], release: ReleaseContext
 ) -> Manifest:
-    """Add concepts to the active sample, or start one, and activate the result.
-
-    That would delete a production build that waits for its activation, so it is refused then.
-    """
+    """Add concepts to the active sample, or start one, and activate the result."""
+    refuse_sample_beside_production(context)  # again: a build can have begun since the first check
     identity = source_release(release)
-    index = open_index(context)
-    for build in _completed_builds(index):
-        if build.manifest.kind == "production":
+    return open_index(context).upsert_records(
+        [_source_record(raw, identity) for raw in raw_concepts], [identity], PROFILE
+    )
+
+
+def refuse_sample_beside_production(context: Context) -> None:
+    """Activating a sample would delete a production build that is, or soon will be, waiting."""
+    for build in _listed_builds(open_index(context)):
+        running = build.state == "building" and not build.abandoned
+        if build.manifest.kind == "production" and (running or build.state == "complete"):
             raise PlatformError(
                 "internal_error",
                 "A sample cannot be built in the data directory of production build "
                 f"{build.manifest.build_id}; the index was not changed. Set NCI_SIP_DATA_DIR to a "
                 "separate directory for samples and rerun.",
             )
-    return index.upsert_records(
-        [_source_record(raw, identity) for raw in raw_concepts], [identity], PROFILE
-    )
 
 
 def full_build(context: Context, release: ReleaseContext) -> tuple[Manifest, int]:
@@ -156,12 +158,17 @@ def full_build(context: Context, release: ReleaseContext) -> tuple[Manifest, int
         raise EVSResponseError(f"EVS {error}") from None
 
 
-def _completed_builds(index: SemanticIndex) -> list[BuildStatus]:
+def _listed_builds(index: SemanticIndex) -> tuple[BuildStatus, ...]:
+    """Every build in the store, whatever its state; none before the first build."""
     try:
         with missing_store_is_inactive():
-            return [build for build in index.list_builds() if build.state == "complete"]
+            return index.list_builds()
     except NoActiveIndexError:
-        return []
+        return ()
+
+
+def _completed_builds(index: SemanticIndex) -> list[BuildStatus]:
+    return [build for build in _listed_builds(index) if build.state == "complete"]
 
 
 def _selected_build(index: SemanticIndex, build_id: str | None) -> BuildStatus:

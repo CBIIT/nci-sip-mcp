@@ -464,7 +464,8 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
 `indexing.py`, including evaluation tooling. Build and evaluation methods never enter the port.
 
 1. `index-sample` enters through the CLI and invokes `handlers.index_codes` through the registry.
-2. The handler validates and deduplicates the codes, resolves the single latest
+2. The handler validates and deduplicates the codes, refuses while the store holds a running or
+   finished production build (checked again before the sample is written), resolves the single latest
    NCIt release of the configured channel, then retrieves the concepts from EVS in bounded
    batches, each request pinned to that release. If EVS does not return every
    code, nothing is indexed.
@@ -496,7 +497,8 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
 These are logical lifecycle stages, not extra database enum values: persisted `state` is
 `building`, `complete` or `superseded`; activation and evaluation evidence are separate. The diagram follows
 a production build. Developer samples have a separate activation path without the production
-evaluation gate. Failure leaves the current active build serving.
+evaluation gate, and are refused beside a running or finished production build. Failure leaves the
+current active build serving.
 A failed evaluation leaves its candidate complete and inactive.
 
 ```mermaid
@@ -804,7 +806,7 @@ one fails instead of overwriting the other. Each build has its own full-text tab
 builds cannot change the word statistics of the active one. Activation keeps the new active build
 and its predecessor; the others are marked `superseded` and removed afterwards. Production
 activation requires a passing evaluation bound to the build's release, model, profile and ranking;
-samples are exempt, and cannot replace an active production build.
+samples are exempt, and are refused while the store holds a running or finished production build.
 
 Earlier server versions keep schema 6 in `nci_si.sqlite3`. This version neither reads nor changes
 that file: the index must be [built again](docs/ncit-semantic-index.md#move-from-an-earlier-version).

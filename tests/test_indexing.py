@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 from index_cases import build_ids, inactive_build, judged
 
 from fakes import captured, concept, records, release, terminology_row
+from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient, EVSReleaseMismatchError, EVSResponseError
 from nci_sip_mcp.index_adapter import SqliteStore, manifest_record
@@ -272,7 +273,9 @@ class FullBuildTest(ServerFixture):
         candidate = inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
         waiting = build_ids(self.local_index)
         self.context.evs = self.evs
+        asked = list(self.evs.calls)
         result = invoke(self.context, "index_codes", ["C3262"])
+        self.assertEqual(self.evs.calls, asked)  # refused before any request to EVS
         self.assertEqual(result["error"]["code"], "internal_error")
         self.assertIn(candidate.build_id, result["error"]["message"])
         self.assertIn("NCI_SIP_DATA_DIR", result["error"]["message"])
@@ -283,6 +286,56 @@ class FullBuildTest(ServerFixture):
         self.local_index.activate(candidate.build_id)
         again = invoke(self.context, "index_codes", ["C3262"])
         self.assertIn("NCI_SIP_DATA_DIR", again["error"]["message"])
+
+    def test_a_sample_is_refused_while_a_production_build_is_running(self):
+        self.context.evs = self.evs
+        embed, results = HashingEmbeddingProvider.embed, []
+
+        def sample_meanwhile(provider, texts):
+            if not results:
+                results.append(None)  # the sample embeds too, if it is not refused
+                results[0] = invoke(self.context, "index_codes", ["C3262"])
+            return embed(provider, texts)
+
+        with patch.object(HashingEmbeddingProvider, "embed", sample_meanwhile):
+            built = inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
+        self.assertIn(built.build_id, results[0]["error"]["message"])
+        self.assertIn("NCI_SIP_DATA_DIR", results[0]["error"]["message"])
+        self.assertEqual(self.context.index.get_active_manifest(), self.active)
+
+    def test_a_sample_is_refused_when_a_production_build_finishes_during_its_download(self):
+        self.context.evs = self.evs
+        fetch, builds = self.evs.get_concepts_by_codes, []
+
+        def build_meanwhile(codes, release):
+            rows = [concept("C1", "Target")]
+            builds.append(inactive_build(self.local_index, rows, kind="production"))
+            return fetch(codes, release)
+
+        with patch.object(self.evs, "get_concepts_by_codes", build_meanwhile):
+            result = invoke(self.context, "index_codes", ["C3262"])
+        self.assertIn(builds[0].build_id, result["error"]["message"])
+        self.assertIn(builds[0].build_id, build_ids(self.local_index))
+
+    def test_an_interrupted_production_build_does_not_block_samples(self):
+        self.context.evs = self.evs
+        # The clean-up after the interrupt fails too, as after a kill: the build stays in the store.
+        locked = patch.object(SqliteStore, "replace_catalog", side_effect=IndexStorageError("x"))
+
+        def interrupt(_provider, _texts):
+            locked.start()
+            self.addCleanup(locked.stop)
+            raise KeyboardInterrupt
+
+        with (
+            patch.object(HashingEmbeddingProvider, "embed", interrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
+        locked.stop()
+        (left,) = [b for b in self.local_index.list_builds() if b.state == "building"]
+        self.assertTrue(left.abandoned)
+        self.assertNotIn("error", invoke(self.context, "index_codes", ["C3262"]))
 
     def test_production_rebuild_reports_fresh_failed_evaluation_and_cannot_activate(self):
         candidate = inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
