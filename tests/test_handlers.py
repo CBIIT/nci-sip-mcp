@@ -283,6 +283,17 @@ class IndexCodesTest(HandlerTestCase):
         self.assertEqual(result["error"]["details"], {"identifiers": ["C999"]})
         self.assertEqual(self.local_index.get_active_manifest(), before)
 
+    def test_a_concept_sent_twice_leaves_the_index_unchanged(self):
+        self.index("C3262")
+        before = self.local_index.get_active_manifest()
+        rows = [NEOPLASM, concept("C3262", "Neoplasm")]
+
+        with patch.object(self.evs, "get_concepts_by_codes", return_value=rows):
+            result = invoke(self.context, "index_codes", ["C3262"])
+
+        self.assert_error(result, "upstream_unavailable")
+        self.assertEqual(self.local_index.get_active_manifest(), before)
+
     def test_payload_from_another_release_than_requested_changes_nothing(self):
         self.index("C3262")
         before = self.local_index.get_active_manifest()

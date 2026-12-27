@@ -32,6 +32,7 @@ from .evs import (
     EVSError,
     EVSResponseError,
     concept_path,
+    concepts_by_code,
     mapset_path,
     normalize_concept,
 )
@@ -378,19 +379,14 @@ def _release_provenance(context: Context, selected: Mapping[str, Any]) -> dict[s
 
 def _fetch_for_index(
     context: Context, codes: list[str], release: ReleaseContext
-) -> tuple[list[dict[str, Any]], set[str]]:
-    """Fetch the payloads pinned to the release, and the codes EVS returned.
+) -> dict[str, dict[str, Any]]:
+    """Fetch the payloads pinned to the release by code; EVS omits the codes it does not know."""
 
-    EVS omits the codes it does not know.
-    """
-
-    raw_concepts: list[dict[str, Any]] = []
+    found: dict[str, dict[str, Any]] = {}
     for batch in batched(codes, context.settings.index_batch_size, strict=False):
-        raw_concepts.extend(context.evs.get_concepts_by_codes(batch, release=release))
-    returned_codes = {str(raw.get("code") or "") for raw in raw_concepts}
-    if not returned_codes <= set(codes):
-        raise EVSResponseError("EVS returned a concept that was not requested")
-    return raw_concepts, returned_codes
+        rows = context.evs.get_concepts_by_codes(batch, release=release)
+        found |= concepts_by_code(rows, batch)
+    return found
 
 
 def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
@@ -398,8 +394,8 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
 
     normalized_codes = validate_ncit_codes(codes)
     release = _release(context)
-    raw_concepts, returned_codes = _fetch_for_index(context, normalized_codes, release)
-    missing_codes = [code for code in normalized_codes if code not in returned_codes]
+    found = _fetch_for_index(context, normalized_codes, release)
+    missing_codes = [code for code in normalized_codes if code not in found]
     if missing_codes:
         raise PlatformError(
             "not_found",
@@ -408,7 +404,7 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
             identifiers=missing_codes,
         )
     manifest = indexing.open_index(context.settings.data_dir).upsert_concepts(
-        raw_concepts=(indexing.stored_concept(raw, release.date) for raw in raw_concepts),
+        raw_concepts=(indexing.stored_concept(raw, release.date) for raw in found.values()),
         release_date=release.date,
         embedding_provider=context.embedding_provider,
         expected_release_version=release.version,

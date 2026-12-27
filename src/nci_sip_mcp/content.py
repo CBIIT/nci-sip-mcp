@@ -32,6 +32,7 @@ from .evs import (
     EVSReleaseNotFoundError,
     EVSResponseError,
     concept_path,
+    concepts_by_code,
     normalize_concept,
     replacements_path,
     search_request,
@@ -422,7 +423,7 @@ def get_concepts(
         return {"concepts": [], "missing": [], "provenance": _empty_provenance(selected)}
     _batch_target(context, selected, unique, upstream)
     raw = context.evs.get_concepts_by_codes(unique, selected, include=upstream)
-    found = _reconcile_batch(raw, set(unique))
+    found = concepts_by_code(raw, unique)
     project = partial(project_concept, context, selected, sections=sections)
     concepts = dict(zip(found, map(project, found.values()), strict=True))
     check_repeated_size(requested, concepts, context.settings.evs_max_response_bytes)
@@ -462,18 +463,6 @@ def _batch_target(
             "request fewer codes",
             "codes",
         )
-
-
-def _reconcile_batch(raw: list[dict[str, Any]], requested: set[str]) -> dict[str, dict[str, Any]]:
-    found: dict[str, dict[str, Any]] = {}
-    for item in raw:
-        code = item.get("code")
-        if not isinstance(code, str) or code not in requested or code in found:
-            raise EVSResponseError(
-                "EVS returned a missing, unsolicited or duplicate batch identity"
-            )
-        found[code] = item
-    return found
 
 
 def _section(raw: dict[str, Any], section: str) -> list[Any]:
@@ -1240,7 +1229,7 @@ def _hydrate(
                 graph, concepts=concepts, deadline_exhausted=isinstance(exc, CallDeadlineError)
             )
             return replace(partial, truncation=_hydration_cut(partial, budget, kinds, exc))
-        by_code = _reconcile_batch(raw, set(batch))
+        by_code = concepts_by_code(raw, batch)
         if set(by_code) != set(batch):
             raise EVSResponseError("EVS did not return exactly the requested graph concepts")
         concepts.update(by_code)

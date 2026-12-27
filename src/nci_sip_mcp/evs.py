@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -143,6 +143,22 @@ def object_list(payload: dict[str, Any], key: str) -> list[dict[str, Any]]:
 
     value = payload.get(key)
     return _object_list([] if value is None else value, f"field '{key}'")
+
+
+def concepts_by_code(
+    rows: list[dict[str, Any]], requested: Collection[str]
+) -> dict[str, dict[str, Any]]:
+    """The rows of a batch reply by code; each must be one requested concept, sent once."""
+
+    found: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        code = row.get("code")
+        if not isinstance(code, str) or code not in requested or code in found:
+            raise EVSResponseError(
+                "EVS returned a missing, unsolicited or duplicate batch identity"
+            )
+        found[code] = row
+    return found
 
 
 def _validate_search_page(rows: list[dict[str, Any]], total: int, offset: int, limit: int) -> None:

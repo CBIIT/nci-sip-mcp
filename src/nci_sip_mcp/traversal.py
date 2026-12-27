@@ -28,6 +28,7 @@ from .evs import (
     EVSNotFoundError,
     EVSResponseError,
     concept_batch_target,
+    concepts_by_code,
     descendants_target,
     object_list,
 )
@@ -190,8 +191,6 @@ def _fetch_concepts(
     try:
         for batch in batched(codes, batch_size, strict=False):
             for found, too_large, requested in _fetch_batch(client, list(batch), release, include):
-                if not found.keys() <= set(requested):
-                    raise EVSResponseError("EVS returned a graph concept that was not requested")
                 yield found, [code for code in requested if code not in found], too_large
     except RequestBudgetError:
         # Preserve earlier batches, including the successful half of a split batch.
@@ -244,7 +243,10 @@ def _read_batch(
     retrieved_at = utc_now_iso()
     uri = client.uri(*concept_batch_target(release.pinned_terminology, batch, include))
     origin = _ReadOrigin(source_uri=uri, retrieved_at=retrieved_at)
-    return {str(raw.get("code") or ""): _ConceptRead(_slim(raw), origin) for raw in concepts}
+    return {
+        code: _ConceptRead(_slim(raw), origin)
+        for code, raw in concepts_by_code(concepts, batch).items()
+    }
 
 
 def _rotate(groups: Iterable[list[_Relation]]) -> list[_Relation]:

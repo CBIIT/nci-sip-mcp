@@ -446,6 +446,17 @@ class CohortTest(WorkflowFixture):
                 result = self.call("expand_cohort", conceptCode="C1")
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
+    def test_a_concept_sent_twice_in_one_batch_fails_instead_of_losing_an_exclusion(self):
+        original = self.evs.get_concepts_by_codes
+
+        def doubled(codes, release, include):
+            rows = original(codes, release, include)
+            return rows + [{key: row[key] for key in row if key != "roles"} for row in rows]
+
+        with patch.object(self.evs, "get_concepts_by_codes", side_effect=doubled):
+            result = self.call("expand_cohort", conceptCode="C1")
+        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
     def test_invalid_negative_flag_never_reaches_evs(self):
         result = self.call("expand_cohort", conceptCode="C1", includeNegative="yes")
         self.assertEqual(result["error"]["code"], "invalid_request")

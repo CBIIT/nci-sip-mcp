@@ -1094,7 +1094,7 @@ class InitialBatchValidationTest(unittest.TestCase):
             patch.object(
                 FakeEVS, "get_concepts_by_codes", return_value=[concept("C1"), concept("C9")]
             ),
-            self.assertRaisesRegex(EVSResponseError, "not requested"),
+            self.assertRaisesRegex(EVSResponseError, "unsolicited"),
         ):
             walk(FakeEVS(), max_depth=1, edge_types=["child"])
 

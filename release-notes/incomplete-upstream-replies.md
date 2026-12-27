@@ -19,6 +19,10 @@ treated as before.
 On macOS, `nci-sip-install` now also finds a program that listens on port 8000 of all addresses. It
 reports the port as BLOCKED. Before, it saw only a listener on the loopback address itself.
 
+When EVS sends one concept twice in one batch reply, `expand_cohort`, `get_concept_neighborhood`,
+`get_concept_hierarchy`, `traverse` and `index-sample` now fail with `upstream_unavailable`, as
+`get_concepts` and `index-build` already did. Before, the last of the two counted.
+
 ## Upgrade
 
 No action required.
