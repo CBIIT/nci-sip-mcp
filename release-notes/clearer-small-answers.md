@@ -2,6 +2,15 @@
 
 ## Changes for users
 
+Two kinds of input that were answered until now are refused:
+
+- **A comma in `filters.context`** of `match_data_elements` and `harmonize_data_dictionary` is an
+  `invalid_request`. Send one context in each call. Before, caDSR was asked for several contexts
+  without a sign.
+- **An argument name that a prompt does not have** is refused as invalid parameters, and the message
+  names it. Send only the names that the list of prompts gives. Before, a misspelled optional
+  argument was ignored and the prompt came back without its value.
+
 `get_concept_for_permissible_value` now shows the `beginDate` and `endDate` that caDSR gives the
 value, in `permissibleValue` of each entry of `derivations`. Values that have ended are still found;
 check `endDate` before you use one. An ended and a current row of the same value are now two
@@ -11,8 +20,7 @@ entries.
 EVS gives some parent links that are part of a concept's definition. It is in the traversal
 provenance and is absent where EVS gives none; absent does not mean false.
 
-A prompt now refuses arguments it does not have and names them. Before, a misspelled optional
-argument was ignored and the prompt came back without its value. The three prompts that read the
+The three prompts that read the
 Shared SI graph now say what to do when the graph holds another NCIt release than EVS.
 
 The tool descriptions now say that the name of a commons must match exactly, that an empty list of
@@ -21,15 +29,9 @@ children can mean a retired concept, and that a list caDSR leaves out is an empt
 A page of search results that EVS says starts at another record than the one asked for is now an
 error. Before, it could have repeated earlier results without a sign.
 
-`match_data_elements` and `harmonize_data_dictionary` refuse a comma in `filters.context` as
-`invalid_request`. Before, caDSR was asked for two contexts without a sign. Ask for one context at
-a time.
-
 On the command line, JSON that is nested too deeply is a usage error, not a traceback.
 
-## Changes for operators
-
-The local installer:
+For operators, the local installer:
 
 - repairs an installation whose update or removal was interrupted. Before, it refused its own directory;
 - recognises its running server after a change of time zone or language;
@@ -45,7 +47,9 @@ portal answers 503 when Git cannot read the checkout.
 
 ## Upgrade
 
-A client that puts several contexts into `filters.context` must send one call for each. Raise the stop time of your container platform if it is below the call deadline.
+Send one context in each `filters.context`: a client that joins several with commas must make one call
+for each. Send a prompt only the argument names it lists.
+Raise the stop time of your container platform if it is below the call deadline.
 
 ## Security
 
