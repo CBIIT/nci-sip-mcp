@@ -238,6 +238,7 @@ class HeldConcepts:
 def _tool_guidance_references(name):
     direct = {
         "find_data_elements_for_concept": {"get_data_element"},
+        "get_concept_hierarchy": {"resolve_retired_code"},
         "ground_value": {"get_data_element"},
         "search_concepts": {"get_concept", "get_concept_subsets", "expand_value_set"},
     }.get(name, set())

@@ -14,6 +14,9 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 26 December 2026 (A7.7, A8.2, A9.1): descriptions say that the name of a commons must match
+  exactly, that an empty hierarchy can mean a retired concept and that a list the registry leaves out is
+  an empty list; three prompts say what to do on release_mismatch. No existing check changes.
 - Review of 26 December 2026 (X-20): the specification states the default of includeNegative of
   get_concept_neighborhood, false as served. The check of left-out arguments now covers it.
 - Review of 26 December 2026 (X-20): the error details name candidates, which an ambiguous permissible

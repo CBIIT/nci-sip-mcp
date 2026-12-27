@@ -784,7 +784,13 @@ def resolve_stored_value(
             pattern=NCIT_CODE_FORM,
         ),
     ],
-    commons: Annotated[str, Described("Data commons whose stored value to find, for example GDC.")],
+    commons: Annotated[
+        str,
+        Described(
+            "Data commons whose stored value to find, for example GDC. The name must match "
+            "exactly, letter case included."
+        ),
+    ],
     release: NcitRelease = None,
     dataElementId: Annotated[
         str | None,

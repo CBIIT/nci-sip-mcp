@@ -935,7 +935,8 @@ def get_concept_hierarchy(
     same arguments. A depth cut is reported only when unseen targets remain; leaves and cycles
     to returned nodes are complete, and an unknown continuation has exact=false. pathsToRoot
     returns every platform path in order and each reached concept once; depth, limit and cursor
-    do not apply to it.
+    do not apply to it. An empty nodes can mean that the concept asked about is retired, which the
+    answer does not show; resolve_retired_code does.
 
     bound_exceeded when paging cannot reach the page within the request limit: narrow the
     concept or depth. cursor_expired when an explicit release was withdrawn;

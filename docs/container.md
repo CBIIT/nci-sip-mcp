@@ -77,7 +77,9 @@ release explicitly when calls must agree. Stateful handshake sessions require ro
 session ID to its owning process; another process returns 404. Restart or 30-minute idle
 expiry loses the pin, and reinitialization can select a newer release. Single-exchange
 protocol calls have no session even in stateful mode. See [session details](transport.md).
-The server runs as PID 1 with an exec-form entry point; allow 20 seconds for graceful SIGTERM.
+The server runs as PID 1 with an exec-form entry point; allow it more than
+`NCI_SIP_CALL_DEADLINE_SECONDS` to stop after SIGTERM, 60 seconds with the default of 50. A running
+call can last that long, and a process killed earlier loses the audit record of the call.
 
 Build, evaluate and activate indices as separate operator jobs using the existing
 [index commands](../QUICKSTART.md), then distribute consistent snapshots to serving replicas.

@@ -1,14 +1,40 @@
-# Smaller repairs from an internal review
+# Clearer answers in small cases, and an installer that repairs itself
 
 ## Changes for users
 
-`get_concept_for_permissible_value` now shows the `beginDate` and `endDate` that caDSR gives the value,
-in `permissibleValue` of each entry of `derivations`. Values that have ended are still found; check
-`endDate` before you use one. An ended and a current row of the same value are now two entries.
+`get_concept_for_permissible_value` now shows the `beginDate` and `endDate` that caDSR gives the
+value, in `permissibleValue` of each entry of `derivations`. Values that have ended are still found;
+check `endDate` before you use one. An ended and a current row of the same value are now two
+entries.
+
+A prompt now refuses arguments it does not have and names them. Before, a misspelled optional
+argument was ignored and the prompt came back without its value. The three prompts that read the
+Shared SI graph now say what to do when the graph holds another NCIt release than EVS.
+
+The tool descriptions now say that the name of a commons must match exactly, that an empty list of
+children can mean a retired concept, and that a list caDSR leaves out is an empty list.
+
+On the command line, JSON that is nested too deeply is a usage error, not a traceback.
+
+## Changes for operators
+
+The local installer:
+
+- repairs an installation whose update or removal was interrupted. Before, it refused its own directory;
+- recognises its running server after a change of time zone or language;
+- stops the server it starts for a check when it receives SIGTERM, and ends with exit code 143.
+
+Allow the container 60 seconds to stop, not 20. A call can run for `NCI_SIP_CALL_DEADLINE_SECONDS`,
+and a process killed earlier loses the audit record of that call.
+
+In the logs, the diagnostics for a read that is too large carry hashed concept codes when the caller
+is signed in, and every record stays on one line for readers that also split at special line
+separators. A resource or prompt name that is no text is refused as a permission error. The operator
+portal answers 503 when Git cannot read the checkout.
 
 ## Upgrade
 
-Nothing to do.
+Nothing to do. Raise the stop time of your container platform if it is below the call deadline.
 
 ## Security
 

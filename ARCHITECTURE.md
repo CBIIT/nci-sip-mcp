@@ -376,8 +376,9 @@ time is checked. Request and match operations use the smaller of their own timeo
 remaining budget. Success and HTTP error bodies use bounded-progress chunk reads with checks
 after each chunk; response-size limits and response closing still apply. A retry wait must fit
 in full: never sleep past the deadline or retry earlier than Retry-After permits. DNS resolution
-and connection setup are bounded only by the per-request timeout, so this is an elapsed-time
-budget, not hard real-time; no detached worker continues after a timeout response.
+is bounded only by the operating system, and connection setup may take one per-request timeout for
+each address of the host name, so this is an elapsed-time budget, not hard real-time; no detached
+worker continues after a timeout response.
 The connection also checks before each receive, so slowly arriving headers, interim answers, chunk
 framing and trailers end with the deadline too. One stalled receive can overrun the deadline by at
 most the socket timeout chosen at request open: `min(timeout, remaining)`, where `timeout` is `NCI_SIP_TIMEOUT_SECONDS` or, for matching,
