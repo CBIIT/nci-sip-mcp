@@ -125,6 +125,29 @@ class PrimaryAPIProtocolTest(ServerFixture):
             ],
         )
 
+    def test_an_ended_value_keeps_the_dates_cadsr_gives_its_row(self, _):
+        source = "NCI_CONCEPT_CODE"
+        raw = primary_element(codes=[sourced_primary("C25332", evsSource=source)])
+        rows = raw["ValueDomain"]["PermissibleValues"]
+        row = rows[0]
+        rows[:] = [
+            row | {"beginDate": "2006-11-22", "endDate": "2022-11-18"},
+            row | {"beginDate": "2023-01-01", "endDate": None},
+            row,
+        ]
+        with patch.object(self.context.cadsr, "get_data_element", return_value=raw):
+            response = self.lookup()
+        self.assertFalse(response.is_error, response.content)
+        identity = {"publicId": "123", "value": "To a large extent"}
+        self.assertEqual(
+            [item["permissibleValue"] for item in response.structured_content["derivations"]],
+            [
+                identity | {"beginDate": "2006-11-22", "endDate": "2022-11-18"},
+                identity | {"beginDate": "2023-01-01", "endDate": None},
+                identity,
+            ],
+        )
+
     def test_invalid_version_refuses_before_any_upstream_request(self, _):
         terminologies = self.context.evs.get_terminologies()
         self.context.evs = EVSClient(self.settings.evs_base_url, user_agent=product_user_agent())

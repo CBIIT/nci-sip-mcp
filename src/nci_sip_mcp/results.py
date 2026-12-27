@@ -425,6 +425,8 @@ class PermissibleValueIdentity(TypedDict):
 class DerivationValueIdentity(TypedDict):
     publicId: str
     value: str
+    beginDate: NotRequired[str | None]
+    endDate: NotRequired[str | None]
 
 
 class PermissibleValueDerivation(TypedDict):

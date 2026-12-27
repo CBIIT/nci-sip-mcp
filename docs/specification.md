@@ -594,11 +594,11 @@ A reference supplied by caDSR, not a resolved EVS concept. Source is never infer
 
 ### The permissible value derivation group
 
-A caDSR exact-value row, not a resolved EVS concept. Both successful lookup results require derivations. Groups keep source order and collapse only when both identities and the ordered concept list, including optional field presence, agree.
+A caDSR exact-value row, not a resolved EVS concept. Both successful lookup results require derivations. Groups keep source order and collapse only when both identities, the value's dates and the ordered concept list, including optional field presence, agree.
 
 | Field | Content | Rule |
 |---|---|---|
-| `permissibleValue` | The row's own { publicId, value } | A1.2 |
+| `permissibleValue` | The row's own { publicId, value, beginDate?, endDate? }, the dates omitted or null as sent. A value whose endDate has passed is listed like any other | A1.2 |
 | `valueMeaning` | The row's source value meaning { publicId, version }, preserving version spelling | A1.2 |
 | `concepts` | caDSR API concept references with explicit boolean primary and optional integer displayOrder, as in permissible_value.valueMeaning. Preserve field presence, nulls, source order and duplicate concepts; do not resolve qualifiers. | get_concept_for_permissible_value-4 |
 

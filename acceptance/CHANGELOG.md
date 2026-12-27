@@ -14,6 +14,8 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 26 December 2026 (get_concept_for_permissible_value-4): a derivation names the begin and end
+  date the platform gives the permissible value. No existing check changes.
 - Review of 26 December 2026 (A4.2): the traversal record names the group the platform assigns a
   relationship to, where it gives one. No existing check changes.
 - Review of 26 December 2026 (get_concept_neighborhood): an assertion the platform lists at both of its

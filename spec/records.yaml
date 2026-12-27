@@ -617,11 +617,13 @@ pv_derivation:
   title: The permissible value derivation group
   about: >-
     A caDSR exact-value row, not a resolved EVS concept. Both successful lookup results
-    require derivations. Groups keep source order and collapse only when both identities
-    and the ordered concept list, including optional field presence, agree.
+    require derivations. Groups keep source order and collapse only when both identities,
+    the value's dates and the ordered concept list, including optional field presence, agree.
   fields:
     permissibleValue:
-      content: "The row's own { publicId, value }"
+      content: >-
+        The row's own { publicId, value, beginDate?, endDate? }, the dates omitted or null as
+        sent. A value whose endDate has passed is listed like any other
       of: A1.2
     valueMeaning:
       content: "The row's source value meaning { publicId, version }, preserving version spelling"
