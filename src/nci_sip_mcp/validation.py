@@ -43,6 +43,7 @@ ErrorDetailKey = Literal[
     "attempts",
     "retryAfter",
     "redirectTarget",
+    "candidates",
     "seconds",
     "bound",
     "limit",

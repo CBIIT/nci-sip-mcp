@@ -14,7 +14,7 @@ from typing import get_args
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from fakes import terminology_row
+from fakes import primary_element, terminology_row
 from nci_sip_acceptance.spec import RECORDS
 from nci_sip_mcp import invocation as invocation_module
 from nci_sip_mcp.admission import MAX_TOOL_STARTS, Admission, AdmissionRefusedError
@@ -114,6 +114,7 @@ class DetailKeysTest(HandlerTestCase):
             from_the_client(http_error(429, {"Retry-After": "30"})),
             from_the_client(http_error(403)),
             self.cadsr_redirect(),
+            self.ambiguous_primary(),
             from_the_client(http_error(404), lambda client: client.get_concept("C1", release())),
             from_the_client(TimeoutError("timed out")),
             from_the_client(FakeResponse(b'{"a": 1}')),
@@ -135,6 +136,22 @@ class DetailKeysTest(HandlerTestCase):
         ):
             client.resolve_registry_release()
         return from_the_exception(raised.exception)
+
+    def ambiguous_primary(self):
+        codes = [
+            {"conceptCode": code, "evsSource": "NCI_CONCEPT_CODE", "primaryIndicator": "Yes"}
+            for code in ("C1", "C2")
+        ]
+        element = primary_element(publicId="123", value="Male", codes=codes)
+        with patch.object(self.context.cadsr, "get_data_element", return_value=element):
+            return from_the_record(
+                invoke(
+                    self.context,
+                    "get_concept_for_permissible_value",
+                    dataElementId="123",
+                    value="Male",
+                )
+            )
 
     def unresolved_release(self):
         self.evs.rows = [terminology_row(), terminology_row("26.07d")]
