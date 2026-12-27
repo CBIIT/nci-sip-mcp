@@ -44,6 +44,9 @@ a retired concept looked like that of a current concept without descendants.
 `get_concept_neighborhood` now returns each relation once. Before, a relation that EVS lists at both of
 its concepts came twice when both were read, and each copy used up `maxEdges`.
 
+The description of `expand_cohort` now says that an exclusion withholds only the code it names: that
+code's descendants stay in the cohort. The behaviour is unchanged.
+
 ## Upgrade
 
 If you read the result of the `traverse` command, treat the three names as optional fields.

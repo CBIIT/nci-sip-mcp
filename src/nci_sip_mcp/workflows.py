@@ -427,7 +427,8 @@ def expand_cohort(
     kept), edges and truncation naming any bound that omitted content. The root and each
     assertion cite the pinned batch that supplied it, distinguishing role reads from hierarchy
     reads. The role and descendant walks each keep the hard traversal edge bound, regardless of
-    maxNodes. Only the root's exclusion roles govern the cohort, not those of descendants.
+    maxNodes. Only the root's exclusion roles govern the cohort, not those of descendants, and
+    they withhold the named code alone: its descendants in the cohort stay in codes.
 
     not_found for an unknown code; bound_exceeded when the request limit is spent before a
     result exists; release_not_available when a stateful handshake HTTP session's or stdio

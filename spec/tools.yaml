@@ -589,10 +589,11 @@ expand_cohort:
     retired concept shows as one.
     A code an exclusion role of the concept asked about asserts is withheld from codes and
     listed in excluded with its assertion, unless includeNegative keeps it in codes (still
-    listed), one excluded record per exclusion assertion; a descendant's own exclusion roles are
-    its own, not the cohort's. maxNodes counts the codes, the concept included. The result equals
-    composing get_concept_hierarchy (child, depth maxDepth) and get_concept_neighborhood
-    (depth 1).
+    listed), one excluded record per exclusion assertion. Only that code is withheld: its own
+    descendants stay in codes when they are also descendants of the concept asked about. A
+    descendant's own exclusion roles are its own, not the cohort's. maxNodes counts the codes,
+    the concept included. The result equals composing get_concept_hierarchy (child, depth
+    maxDepth) and get_concept_neighborhood (depth 1).
 harmonize_data_dictionary:
   title: Data dictionary harmonization
   group: workflow
