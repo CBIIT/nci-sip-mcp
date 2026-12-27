@@ -19,6 +19,7 @@ What operators can notice:
 - `index-builds` adds `admitted`: whether a production build may be activated with this server's weights. It no longer returns `index_path`, `needs_rebuild`, `evaluation_version`, `evaluation_score` and `unclassified_source_build`; the version and score are in `evaluation_report`.
 - The evaluation of a production build is now also bound to the exact revision of the embedding model. A build made with another revision of SapBERT cannot be activated.
 - Once a production build was activated, a sample can no longer replace it, also not as a rollback. Keep samples in their own data directory.
+- `index-sample` is refused as soon as the data directory holds a finished production build, also one that is not active yet. Before, the sample became active at once and that build was deleted. The message names the build and the next step: a separate data directory.
 - The log no longer has the events `index_model_revision_mismatch`, `index_migration_started` and `index_migration_finished`. A server with another model revision still refuses, with an `IndexModelRevisionError` record.
 - New log events: the warnings `index_from_earlier_version` (at start, when only the index of an earlier version is there), `index_build_unfinished`, `index_evaluation_regressed` and `index_store_at_risk` (at the start of a build, when the installed SQLite has a bug that can damage the file while two connections write; use SQLite 3.51.3 or later), and the notes `index_texts_shortened`, `index_kinds_without_texts` and `index_build_not_compacted`.
 

@@ -26,6 +26,7 @@ from terminology_semantic_index.words import is_blank, is_storable
 
 from .audit import emit
 from .context import Context
+from .errors import PlatformError
 from .evs import EVSClient, EVSResponseError, normalize_concept, object_list
 from .index_adapter import (
     STATUS_ATTRIBUTE,
@@ -102,9 +103,21 @@ def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
 def upsert_sample(
     context: Context, raw_concepts: Iterable[dict[str, Any]], release: ReleaseContext
 ) -> Manifest:
-    """Add concepts to the active sample, or start one, and activate the result."""
+    """Add concepts to the active sample, or start one, and activate the result.
+
+    That would delete a production build that waits for its activation, so it is refused then.
+    """
     identity = source_release(release)
-    return open_index(context).upsert_records(
+    index = open_index(context)
+    for build in _completed_builds(index):
+        if build.manifest.kind == "production":
+            raise PlatformError(
+                "internal_error",
+                "A sample cannot be built in the data directory of production build "
+                f"{build.manifest.build_id}; the index was not changed. Set NCI_SIP_DATA_DIR to a "
+                "separate directory for samples and rerun.",
+            )
+    return index.upsert_records(
         [_source_record(raw, identity) for raw in raw_concepts], [identity], PROFILE
     )
 

@@ -230,6 +230,22 @@ class FullBuildTest(ServerFixture):
             self.local_index.activate(candidate.build_id)
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
 
+    def test_a_sample_is_refused_while_a_finished_production_build_is_in_the_store(self):
+        candidate = inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
+        waiting = build_ids(self.local_index)
+        self.context.evs = self.evs
+        result = invoke(self.context, "index_codes", ["C3262"])
+        self.assertEqual(result["error"]["code"], "internal_error")
+        self.assertIn(candidate.build_id, result["error"]["message"])
+        self.assertIn("NCI_SIP_DATA_DIR", result["error"]["message"])
+        self.assertEqual(build_ids(self.local_index), waiting)
+        self.assertEqual(self.context.index.get_active_manifest(), self.active)
+        # The kept build can still be served, and a sample is refused after that too.
+        self.local_index.evaluate(candidate.build_id, judged("C1", "Target"))
+        self.local_index.activate(candidate.build_id)
+        again = invoke(self.context, "index_codes", ["C3262"])
+        self.assertIn("NCI_SIP_DATA_DIR", again["error"]["message"])
+
     def test_production_rebuild_reports_fresh_failed_evaluation_and_cannot_activate(self):
         candidate = inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
         self.local_index.evaluate(candidate.build_id, judged("C1", "Target"))

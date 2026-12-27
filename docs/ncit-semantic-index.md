@@ -255,7 +255,8 @@ pdm run nci-sip-mcp index-activate "$PREVIOUS_BUILD_ID"
 ```
 
 A developer `index-sample` instead activates its named subset and has no production evaluation
-claim. It cannot replace an active production build. Use its
+claim. It is refused while the store holds a finished production build, active or not, because its
+activation would delete one that is not active yet. Use its
 [separate sample data path](local-guide.md#index); do not treat a successful five-concept smoke
 run as a complete NCIt candidate. Plain `evaluate` reports on the active build, while
 `evaluate --build-id` selects a completed candidate explicitly.
