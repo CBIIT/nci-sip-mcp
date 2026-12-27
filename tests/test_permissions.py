@@ -1192,7 +1192,7 @@ class ProtectedHTTPTest(ServerFixture):
         asyncio.run(scenario())
         self.assertEqual(self.evs.calls, [])
 
-    def test_missing_target_parameters_are_permission_refusals_before_validation(self):
+    def test_missing_or_malformed_targets_are_permission_refusals_before_validation(self):
         async def resolve():
             return authority("get_concept")
 
@@ -1205,6 +1205,8 @@ class ProtectedHTTPTest(ServerFixture):
                     ("prompts/get", {}),
                     ("resources/read", {"params": {"uri": None}}),
                     ("prompts/get", {"params": {"name": None}}),
+                    ("resources/read", {"params": {"uri": 5}}),
+                    ("prompts/get", {"params": {"name": []}}),
                 )
                 for method, fields in cases:
                     with self.subTest(method=method, fields=fields):

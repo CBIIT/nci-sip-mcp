@@ -94,7 +94,7 @@ def _check_target(ctx: Any, specs: list[Any], targets: ToolTargets) -> None:
 
     def permits_target(key: str, permitted: Callable[[str, list[Any]], bool]) -> bool:
         target = params.get(key)
-        return target is not None and permitted(target, specs)
+        return isinstance(target, str) and permitted(target, specs)
 
     def permits_tool() -> bool:
         if targets.is_search(params):
