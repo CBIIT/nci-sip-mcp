@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import subprocess
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import cast
@@ -221,7 +222,13 @@ def _handler(store: EvidenceStore, jobs: JobController | None) -> type[BaseHTTPR
             try:
                 raw = self._form_body()
                 location = perform(controller, self.path, raw)
-            except (ValueError, KeyError, OSError, QueueFullError) as error:
+            except (
+                ValueError,
+                KeyError,
+                OSError,
+                QueueFullError,
+                subprocess.SubprocessError,
+            ) as error:
                 self._respond(
                     _action_status(error),
                     "text/html",
@@ -272,6 +279,6 @@ def _action_status(error: Exception) -> int:
         (QueueFullError, 429),
         (JobConflictError, 409),
         (KeyError, 404),
-        (OSError, 503),
+        ((OSError, subprocess.SubprocessError), 503),
     )
     return next((code for kind, code in codes if isinstance(error, kind)), 400)

@@ -356,6 +356,25 @@ class CaDSRProtocolTest(ServerFixture):
         self.assertIsNone(second["crdcName"])
         self.assertEqual([first["usedBy"], second["usedBy"]], [["CRDC", "CIP"]] * 2)
 
+    def test_code_map_values_keep_the_dates_cadsr_gives_them(self, _):
+        row = code_map("123")
+        row["permissibleValues"] = [
+            {"Permissible Value": "AS", "Begin Date": "2006-11-22", "End Date": "2022-11-18"},
+            {"Permissible Value": "CT", "Begin Date": "2006-11-22", "End Date": None},
+            {"Permissible Value": "XA"},
+        ]
+        with patch.object(self.context.cadsr, "get_crdc_list", return_value=[row]):
+            result = self.session(lambda client: client.call_tool("get_code_map", {}))
+        self.assertFalse(result.is_error, result.content)
+        self.assertEqual(
+            result.structured_content["codeMaps"][0]["values"],
+            [
+                {"value": "AS", "beginDate": "2006-11-22", "endDate": "2022-11-18"},
+                {"value": "CT", "beginDate": "2006-11-22", "endDate": None},
+                {"value": "XA"},
+            ],
+        )
+
     def test_public_citation_schema_has_exact_optional_include_and_api_roles(self, _):
         listing = self.session(lambda client: client.list_tools())
         tool = next(tool for tool in listing.tools if tool.name == "get_data_element")
@@ -1113,6 +1132,7 @@ class CaDSRRecordSchemaTest(TestCase):
             results.ConceptAssociation: {"longName", "terminology"},
             results.ClassificationScheme: {"dateModified", "beginDate", "endDate"},
             results.CodeMap: {"crdcName"},
+            results.CodeMapValue: {"beginDate", "endDate"},
         }
         nested = {
             results.MatchedRegistryItem,

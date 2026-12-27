@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -109,15 +109,27 @@ def upsert_sample(
     )
 
 
-def full_build(context: Context, release: ReleaseContext) -> Manifest:
-    """Reconcile a pinned download before opening operator storage."""
+def full_build(context: Context, release: ReleaseContext) -> tuple[Manifest, int]:
+    """Reconcile a pinned download before opening operator storage.
+
+    Returns the build and how many evidence lists EVS sent as null. They count as empty, so the
+    number shows a gap that the texts of the build cannot.
+    """
     identity = source_release(release)
-    read_page = partial(_source_page, context.evs, release, identity)
+    null_lists = 0
+
+    def read_page(cursor: str | None) -> SourcePage:
+        nonlocal null_lists
+        page, found = _source_page(context.evs, release, identity, cursor)
+        null_lists += found
+        return page
+
     try:
         with reconcile_pages(
             identity, read_page, progress=partial(_progress, release.version)
         ) as records:
-            return open_index(context).build(records, [identity], PROFILE, kind="production")
+            built = open_index(context).build(records, [identity], PROFILE, kind="production")
+            return built, null_lists
     except DuplicateKeyError:
         raise EVSResponseError(
             "EVS index pages contain a duplicate code and omit content; retry the build"
@@ -256,17 +268,24 @@ def _progress(release: str, pages: int, concepts: int, total: int) -> None:
 
 def _source_page(
     evs: EVSClient, release: ReleaseContext, identity: SourceRelease, cursor: str | None
-) -> SourcePage:
+) -> tuple[SourcePage, int]:
+    """One page of records, and how many evidence lists EVS sent as null in it."""
     offset = int(cursor) if cursor is not None else 0
     total, rows = evs.get_index_page(release, offset)
     end = offset + len(rows)
-    return SourcePage(
+    page = SourcePage(
         identity,
         tuple(_source_record(raw, identity) for raw in rows),
         total,
         str(end) if end < total else None,
         expected_count=min(1000, total - offset),
     )
+    return page, sum(map(_null_lists, rows))
+
+
+def _null_lists(raw: Mapping[str, object]) -> int:
+    fields = ("properties", "definitions", "synonyms")
+    return sum(field in raw and raw[field] is None for field in fields)
 
 
 def _ncit_key(raw: dict[str, object]) -> None:

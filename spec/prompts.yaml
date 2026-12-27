@@ -29,7 +29,7 @@ protocol_authoring:
 
     Help author the data capture of a protocol from its concepts: {concepts}.
 
-    1. Call resolve_release for the terminology ncit and keep the version it returns. Pass it as release to every later call that takes one. caDSR publishes no registry release (A3.8).
+    1. Call resolve_release for the terminology ncit and keep the version it returns. Pass it as release to every later call that takes one. If a call is refused because the Shared SI graph holds another release, repeat that call without release and without expandDescendants, and report the release its answer names and that descendants are not covered. caDSR publishes no registry release (A3.8).
     2. For each concept, call find_data_elements_for_concept with that release. Set expandDescendants when the protocol speaks of a class of concepts rather than of one.
     3. Several data elements may capture the same concept. For each candidate, call get_data_element with its publicId and include permissibleValues, and compare its context, workflow status, registration status and permissible values. Choose the one the protocol should reuse, preferring a released, standard and current one, and say why. Keep the candidates you rejected, with their reasons.
     4. If the protocol already names a form, call get_form with its publicId and reuse its question wording and module order.
@@ -73,7 +73,7 @@ uscdi_cancer_curation:
 
     Curate the USCDI+ Cancer element {element} against NCIt and caDSR.
 
-    1. Call resolve_release for the terminology ncit and keep the version it returns. Pass it as release to every later call that takes one.
+    1. Call resolve_release for the terminology ncit and keep the version it returns. Pass it as release to every later call that takes one. If a call is refused because the Shared SI graph holds another release, repeat that call without release and report the release its answer names.
     2. Call search_concepts with terminology ncit and the element's name as the query, and read the first results, active concepts before retired ones. Choose the concept that stands for the element, and name the alternatives you rejected.
     3. Call ground_value with the chosen conceptCode. Read the data elements that use it and the permissible values that stand for it.
     4. Example values given with the request: [{values}]. If the brackets are empty, skip this step. Otherwise call match_value_meanings with them and compare each value meaning with the permissible values found.
@@ -101,7 +101,7 @@ cross_program_harmonization:
     Second program:
     {second_dictionary}
 
-    1. Call resolve_release for the terminology ncit and keep the version it returns. Pass it as release to every later call that takes one.
+    1. Call resolve_release for the terminology ncit and keep the version it returns. Pass it as release to every later call that takes one. If a call is refused because the Shared SI graph holds another release, repeat that call without release and report the release its answer names.
     2. Call harmonize_data_dictionary on the columns of the first program, then on those of the second, at most ten columns a call. Keep the columns that matched nothing.
     3. Compare the two results. Where both programs' columns match the same data element, the columns overlap. Where they match different data elements, call get_data_element for each with include conceptAssociations to see the concept behind it. Where the concept is the same, call find_data_elements_for_concept for that concept and release and say which data element both programs should use.
 

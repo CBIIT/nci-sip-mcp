@@ -49,6 +49,8 @@ class CheckedErrorDetails(TypedDict):
 class CodeMapValue(TypedDict):
     value: str
     conceptCode: NotRequired[str]
+    beginDate: NotRequired[str | None]
+    endDate: NotRequired[str | None]
 
 
 class CodeMapIdentity(TypedDict):
@@ -199,6 +201,8 @@ class TraversalProvenance(Provenance):
     relationship: NotRequired[Relationship]
     direction: NotRequired[Literal["in", "out"]]
     polarity: NotRequired[Polarity]
+    group: NotRequired[Any]
+    defining: NotRequired[Any]
     qualifiers: NotRequired[Any]
     evidence: NotRequired[Any]
 
@@ -422,6 +426,8 @@ class PermissibleValueIdentity(TypedDict):
 class DerivationValueIdentity(TypedDict):
     publicId: str
     value: str
+    beginDate: NotRequired[str | None]
+    endDate: NotRequired[str | None]
 
 
 class PermissibleValueDerivation(TypedDict):
@@ -468,6 +474,8 @@ class MapsetStoredValue(_StoredValue):
 class CrosswalkStoredValue(_StoredValue):
     source: CrosswalkSource
     conceptCode: str
+    beginDate: NotRequired[str | None]
+    endDate: NotRequired[str | None]
 
 
 type StoredValue = MapsetStoredValue | CrosswalkStoredValue
@@ -503,6 +511,8 @@ class ExcludedCode(TypedDict):
 
 
 class Cohort(TypedDict):
+    active: bool
+    status: NotRequired[str]
     codes: list[str]
     excluded: list[ExcludedCode]
     edges: list[Edge]
@@ -669,7 +679,7 @@ class SearchResult(TypedDict):
 
 class TraversalNode(TypedDict):
     code: str
-    preferred_name: str
+    preferred_name: NotRequired[str]
     terminology: str
     source_vocabulary: str
     provenance: TraversalProvenance
@@ -680,8 +690,8 @@ class TraversalEdge(TypedDict):
     target_code: str
     edge_type: EdgeType
     relationship_name: NotRequired[str]
-    target_name: str
-    source_name: str
+    target_name: NotRequired[str]
+    source_name: NotRequired[str]
     provenance: TraversalProvenance
 
 

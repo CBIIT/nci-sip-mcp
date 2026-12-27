@@ -35,7 +35,12 @@ from .parameters import (
 from .permissions import require, require_operation
 from .release import ReleaseContext, resolve_evs_release, served_evs_release
 from .release_selection import implicit_selection, select
-from .results import PermissibleValue, PermissibleValueDerivation, ValueMeaning
+from .results import (
+    DerivationValueIdentity,
+    PermissibleValue,
+    PermissibleValueDerivation,
+    ValueMeaning,
+)
 from .ssis import NCIT_GRAPH, STATUS_FIELDS, GraphIdentity, graph_roles, graph_statuses
 from .validation import (
     ITEM_VERSION_FORM,
@@ -467,8 +472,13 @@ def _derivations(rows: list[PermissibleValue]) -> list[PermissibleValueDerivatio
     groups: dict[str, PermissibleValueDerivation] = {}
     for row in rows:
         meaning = row["valueMeaning"]
+        identity: DerivationValueIdentity = {"publicId": row["publicId"], "value": row["value"]}
+        if "beginDate" in row:
+            identity["beginDate"] = row["beginDate"]
+        if "endDate" in row:
+            identity["endDate"] = row["endDate"]
         group: PermissibleValueDerivation = {
-            "permissibleValue": {"publicId": row["publicId"], "value": row["value"]},
+            "permissibleValue": identity,
             "valueMeaning": {"publicId": meaning["publicId"], "version": meaning["version"]},
             "concepts": meaning["concepts"],
         }
@@ -559,7 +569,9 @@ def get_concept_for_permissible_value(
     Unresolved references make no NCIt concept request, but may perform release discovery.
     Both results include caDSR derivations grouped by permissible value and value meaning.
     Identical groups collapse; different ordered concept lists stay separate. Derivations
-    do not resolve qualifiers or change the primary-only EVS concept.
+    do not resolve qualifiers or change the primary-only EVS concept. A derivation's
+    permissibleValue keeps the beginDate and endDate caDSR gives it; ended values are found too,
+    so check endDate.
 
     not_found when the selected version has no such value; upstream_unavailable when primary
     evidence is missing, invalid or conflicting; identical code/source presence/value collapse.
@@ -751,9 +763,8 @@ def _crosswalk_values(
         for value in row["values"]:
             if code in value.get("conceptCode", "").split(":"):
                 values.append(
-                    {
-                        "value": value["value"],
-                        "conceptCode": value["conceptCode"],
+                    value
+                    | {
                         "field": _text(row.get("crdcName"), "CRDC field name", "cadsr"),
                         "source": source,
                         "provenance": row["provenance"]
@@ -773,7 +784,13 @@ def resolve_stored_value(
             pattern=NCIT_CODE_FORM,
         ),
     ],
-    commons: Annotated[str, Described("Data commons whose stored value to find, for example GDC.")],
+    commons: Annotated[
+        str,
+        Described(
+            "Data commons whose stored value to find, for example GDC. The name must match "
+            "exactly, letter case included."
+        ),
+    ],
     release: NcitRelease = None,
     dataElementId: Annotated[
         str | None,
@@ -794,7 +811,8 @@ def resolve_stored_value(
     component membership does not assert equivalence to the compound.
 
     Returns storedValues with their literal, field, source and provenance; CRDC values also
-    carry conceptCode. Confidence and evidence describe the response and its coverage. With
+    carry conceptCode and, as caDSR gives them, beginDate and endDate; ended values are returned
+    too, so check endDate. Confidence and evidence describe the response and its coverage. With
     no binding there are no values, confidence none and coverage zero; the preferred term is
     never substituted.
 

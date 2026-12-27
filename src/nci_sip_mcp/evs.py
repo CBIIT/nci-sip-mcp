@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -139,9 +139,26 @@ def _object_list(data: Any, what: str) -> list[dict[str, Any]]:
 
 
 def object_list(payload: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    """Return the list of objects under `key` of an EVS payload; absent means empty."""
+    """Return the list of objects under `key` of an EVS payload; absent or null means empty."""
 
-    return _object_list(payload.get(key) or [], f"field '{key}'")
+    value = payload.get(key)
+    return _object_list([] if value is None else value, f"field '{key}'")
+
+
+def concepts_by_code(
+    rows: list[dict[str, Any]], requested: Collection[str]
+) -> dict[str, dict[str, Any]]:
+    """The rows of a batch reply by code; each must be one requested concept, sent once."""
+
+    found: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        code = row.get("code")
+        if not isinstance(code, str) or code not in requested or code in found:
+            raise EVSResponseError(
+                "EVS returned a missing, unsolicited or duplicate batch identity"
+            )
+        found[code] = row
+    return found
 
 
 def _validate_search_page(rows: list[dict[str, Any]], total: int, offset: int, limit: int) -> None:
@@ -180,6 +197,11 @@ def _matches_mapset_window(echo: object, window: dict[str, int]) -> bool:
     return isinstance(echo, dict) and all(
         type(echo.get(key)) is int and echo[key] == value for key, value in window.items()
     )
+
+
+def _validate_search_start(parameters: object, offset: int) -> None:
+    if isinstance(parameters, dict) and parameters.get("fromRecord", offset) != offset:
+        raise EVSResponseError("EVS search page starts at a different record")
 
 
 def _validate_search_filters(parameters: object, sent: dict[str, object]) -> None:
@@ -387,9 +409,9 @@ class EVSClient:
         window = {"fromRecord": offset, "pageSize": limit}
         page = _object(self.http.get_json(path, window), "mapset page")
         total = _mapset_total(page, window)
-        rows = _object_list(page.get("maps", []), "mapset entries")
+        rows = object_list(page, "maps")
         _verify_mapset_page(rows, code, offset, limit, total)
-        if "maps" not in page and total is None:
+        if page.get("maps") is None and total is None:
             raise EVSResponseError("EVS omitted mapset entries without an exhaustion total")
         return rows, total, attribution_of(page, "evs")
 
@@ -545,9 +567,10 @@ class EVSClient:
             raise EVSResponseError("EVS search page has no nonnegative integer total")
         # EVS omits concepts entirely when total is zero; a positive total still
         # fails the completeness check below if its page is missing.
-        rows = _object_list(data.get("concepts", []), "search concepts")
+        rows = object_list(data, "concepts")
         _validate_search_page(rows, total, offset, limit)
         verify_content(rows, release, redact=self.http._redact)
+        _validate_search_start(data.get("parameters"), offset)
         _validate_search_filters(data.get("parameters"), params)
         return total, rows
 

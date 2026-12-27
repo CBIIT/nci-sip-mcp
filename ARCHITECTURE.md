@@ -160,7 +160,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `cursor.py` | Encodes continuation positions with applied arguments, index identity or an ordered caDSR list fingerprint. Validates cursor structure before discovery; release checks bind the independently selected release, and caDSR continuations compare item identities/order after refetching. | standard library, errors |
 | `content.py` | Implements the EVS content surface at the effective release, projects spec concept/node/edge records, and explicitly refuses unsupported Phase 2 options. Reuses fetched graph payloads and batches missing node status reads within the traversal request budget. Indexed search checks the requested release inside its read transaction. | `context.py`, index, traversal, release, validation |
 | `invocation.py` | Converts expected failures inside the audit correlation context through the single error-code table, preserving declared details and next steps. It words nothing per tool: the raisers own their messages (for example, the matcher's timeout). IndexStorageError uses its safe message and a private typed-file diagnostic, not its exception prose. `error_record` serialises an embedded expected failure without a call_failed warning; storage diagnostics still apply. Unexpected exceptions propagate. | `errors.py`, upstream and domain exceptions |
-| `upstream.py` | Parses an upstream response body as JSON content, and classifies a failure that arrived as a success (an HTML page, a webMethods `apiResponse.type` `E` envelope, a FHIR `OperationOutcome` error, invalid JSON) as `upstream_unavailable` before any caller sees it. | `errors.py` |
+| `upstream.py` | Parses an upstream response body as JSON content, and classifies a failure that arrived as a success (an HTML page, a webMethods `apiResponse` envelope of type `E` or `A`, a FHIR `OperationOutcome` error, invalid JSON) as `upstream_unavailable` before any caller sees it. | `errors.py` |
 | `request_policy.py` | Explicit HTTP policy protocols, constructor-captured scopes and private immutable raw exchanges. Providers own request snapshots and bounded I/O; this interface activates no transport policy by default. | Python `contextvars`, `dataclasses`, `typing`, `validation.py` |
 | `http_client.py` | The one HTTP client for upstream platforms: supports JSON GET/POST, form POST and explicitly requested bounded export text; sends the call's correlation identifier, its required User-Agent (A6.2b) and the platform's credentials; refuses every 3xx without following Location or retrying, including same-origin redirects, so no redirect target receives credentials or an unaccounted hop; allows at most one retry of a GET or identified Shared SI SELECT for eligible 5xx, 429, unfinished 202 or 206, or transport failures with jittered backoff and `Retry-After`, but never retries certificate verification failures or Match POSTs; counts only entered attempts against the call's request budget; bounds the response size; classifies the response (through `upstream.py`) before returning it; hands one record per entered attempt to a request-log hook (a hook that raises is logged by type and ignored). | Python `urllib`, `http_response.py`, `request_policy.py`, `upstream.py`, `errors.py` |
 | `http_response.py` | Shares a typed response parser between default and controlled upstream HTTP connections. Rejects decimal content lengths the Python interpreter cannot convert. | Python `http.client`, `sys` |
@@ -375,8 +375,9 @@ time is checked. Request and match operations use the smaller of their own timeo
 remaining budget. Success and HTTP error bodies use bounded-progress chunk reads with checks
 after each chunk; response-size limits and response closing still apply. A retry wait must fit
 in full: never sleep past the deadline or retry earlier than Retry-After permits. DNS resolution
-and connection setup are bounded only by the per-request timeout, so this is an elapsed-time
-budget, not hard real-time; no detached worker continues after a timeout response.
+is bounded only by the operating system, and connection setup may take one per-request timeout for
+each address of the host name, so this is an elapsed-time budget, not hard real-time; no detached
+worker continues after a timeout response.
 The connection also checks before each receive, so slowly arriving headers, interim answers, chunk
 framing and trailers end with the deadline too. One stalled receive can overrun the deadline by at
 most the socket timeout chosen at request open: `min(timeout, remaining)`, where `timeout` is `NCI_SIP_TIMEOUT_SECONDS` or, for matching,
@@ -646,7 +647,13 @@ It returns a specification concept record with upstream name, active/status and 
    levels, and each is emitted together with the other edges that reach the
    depth of its level. EVS gives a descendant one level, which can be deeper
    than its shortest path.
-5. Edges are deduplicated, every emitted edge references emitted nodes, and the
+5. Edges are deduplicated by what they assert: EVS lists a parent link, role or association at
+   both of its concepts, and the walk keeps the first arrival. When the same call then reads the
+   assertion at its source concept, the edge takes over the group, qualifiers and evidence given
+   there and cites that reply. EVS marks a parent link, not the child link, as `defining`, so for a
+   hierarchy edge the concept that carries it is the child. Two roles to one target that differ only in group are one edge,
+   with the first group; no recorded reply has this form. Every emitted
+   edge references emitted nodes, and the
    `Truncation` record names the first bound that dropped anything and counts what it
    dropped (`exact` is false: what lies beyond a dropped item was never read). A concept
    whose relations or descendants exceed the EVS response-size limit is kept as a node and
@@ -677,7 +684,7 @@ It returns a specification concept record with upstream name, active/status and 
    relation provenance cite the successful pinned batch or level-limited descendant URL,
    including its query. A reached node retains that arrival's source URL. Upstream
    relationship codes and names identify edges together, preserving same-named assertions.
-   Missing codes remain absent and positive; qualifiers, evidence and licence text pass
+   Missing codes remain absent and positive; group, qualifiers, evidence and licence text pass
    through. Legacy CLI name filters leave hierarchy edges intact; their invented names
    are removed.
 

@@ -41,8 +41,9 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
-# Match the deployment policy's SIGTERM drain window; this is not a request timeout.
-# Coordinate changes with the orchestrator's termination grace period.
+# After SIGTERM, running requests have this long before they are cancelled; no request timeout.
+# The thread of a call can hold the process longer, up to the call deadline, so the orchestrator's
+# termination grace period must be longer than that deadline.
 GRACEFUL_SHUTDOWN_SECONDS = 20
 # How long one thread may run before Python lets another. With 5 ms, its default, the thread that
 # serves /health waited up to 3.1 s behind 12 calls with 8.6 MB answers; with this and the audit
@@ -297,7 +298,7 @@ def _replay(body: bytes, receive: Receive) -> Receive:
 
 
 class EntryLimit:
-    """Refuse a request with too many entries before the SDK parses it."""
+    """Refuse UTF-16, UTF-32 and too many entries before the SDK parses a request."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -307,8 +308,14 @@ class EntryLimit:
 
         # The enclosing SDK limit delivers the whole body, already bounded, in one message.
         message = await receive()
-        if _has_too_many_entries(message.get("body", b"")):
+        body = message.get("body", b"")
+        refusal = None
+        # JSON in UTF-16 or UTF-32 always holds a zero byte, and valid UTF-8 JSON never does.
+        if b"\0" in body:
+            refusal = PlainTextResponse("Request body must be UTF-8", status_code=400)
+        elif _has_too_many_entries(body):
             refusal = PlainTextResponse("Request has too many entries", status_code=413)
+        if refusal:
             await refusal(scope, receive, send)
             return
         await self.app(scope, _first(message, receive), send)

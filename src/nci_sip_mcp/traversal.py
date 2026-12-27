@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import batched, zip_longest
 from typing import Any
 
-from .audit import emit
+from .audit import emit, hashed
 from .bounds import (
     Budget,
     CallDeadlineError,
@@ -28,6 +28,7 @@ from .evs import (
     EVSNotFoundError,
     EVSResponseError,
     concept_batch_target,
+    concepts_by_code,
     descendants_target,
     object_list,
 )
@@ -43,6 +44,7 @@ from .models import (
     upstream_origin,
     utc_now_iso,
 )
+from .permissions import secured
 from .release import ReleaseContext
 from .validation import validate_concept_code
 
@@ -190,8 +192,6 @@ def _fetch_concepts(
     try:
         for batch in batched(codes, batch_size, strict=False):
             for found, too_large, requested in _fetch_batch(client, list(batch), release, include):
-                if not found.keys() <= set(requested):
-                    raise EVSResponseError("EVS returned a graph concept that was not requested")
                 yield found, [code for code in requested if code not in found], too_large
     except RequestBudgetError:
         # Preserve earlier batches, including the successful half of a split batch.
@@ -218,6 +218,8 @@ _ITEM_FIELDS = (
     "relatedCode",
     "relatedName",
     "type",
+    "group",
+    "defining",
     "qualifiers",
     "evidence",
     "licenseText",
@@ -244,7 +246,10 @@ def _read_batch(
     retrieved_at = utc_now_iso()
     uri = client.uri(*concept_batch_target(release.pinned_terminology, batch, include))
     origin = _ReadOrigin(source_uri=uri, retrieved_at=retrieved_at)
-    return {str(raw.get("code") or ""): _ConceptRead(_slim(raw), origin) for raw in concepts}
+    return {
+        code: _ConceptRead(_slim(raw), origin)
+        for code, raw in concepts_by_code(concepts, batch).items()
+    }
 
 
 def _rotate(groups: Iterable[list[_Relation]]) -> list[_Relation]:
@@ -295,9 +300,16 @@ def _relationship_name(edge_type: str, item: dict[str, Any]) -> str:
     return name
 
 
+def _name(item: Mapping[str, Any], key: str) -> str | None:
+    """The concept name EVS gave, or None where it gave none."""
+
+    name = item.get(key)
+    return str(name) if name else None
+
+
 def _edge(
     code: str,
-    source_name: str,
+    source_name: str | None,
     edge_type: str,
     item: dict[str, Any],
     provenance: TraversalProvenance,
@@ -314,7 +326,7 @@ def _edge(
         edge_type=edge_type,
         relationship_name=_relationship_name(edge_type, item),
         provenance=provenance,
-        target_name=str(item.get(name_key) or ""),
+        target_name=_name(item, name_key),
         source_name=source_name,
     )
 
@@ -344,6 +356,56 @@ def _edge_key(edge: TraversalEdge) -> tuple[str, str, str, str]:
     return edge.source_code, edge.target_code, edge.edge_type, identity
 
 
+def _assertion(key: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
+    """What the edge of this key asserts, the same from either of its two concepts.
+
+    EVS lists an assertion at both ends, as a role here and an inverse role there. A descendant
+    edge is a derived one and never stands for a child edge.
+    """
+    source, target, edge_type, identity = key
+    kind = EDGE_KINDS[edge_type]
+    if kind.direction == "in":
+        source, target = target, source
+    group = edge_type if edge_type == "descendant" else kind.include_group
+    return source, target, group, identity
+
+
+_DETAILS = ("group", "defining", "qualifiers", "evidence")
+
+
+def _carries_details(edge: TraversalEdge) -> bool:
+    """Whether the edge has details and was read at the end where EVS gives them.
+
+    Recorded replies give a group on the role itself, not on its inverse, and mark the parent
+    link as defining, not the child link.
+    """
+    carrier = "in" if EDGE_KINDS[edge.edge_type].hierarchy else "out"
+    return edge.provenance.direction == carrier and any(
+        getattr(edge.provenance, name) is not None for name in _DETAILS
+    )
+
+
+def _with_details(held: TraversalEdge, again: TraversalEdge) -> TraversalEdge:
+    """The held edge, with the details of the same assertion read from its other concept.
+
+    The edge then cites the reply that supplied them; how the walk first reached it stays.
+    """
+    old, new = held.provenance, again.provenance
+    if old.direction == new.direction or not _carries_details(again):
+        return held
+    kept = {
+        name: getattr(old, name)
+        for name in (*_DETAILS, "attribution")
+        if getattr(new, name) is None
+    }
+    return replace(
+        held,
+        provenance=replace(
+            new, depth=old.depth, direction=old.direction, relationship=old.relationship, **kept
+        ),
+    )
+
+
 @dataclass
 class _Walk:
     """One traversal in progress: its limits and what it has emitted so far."""
@@ -363,7 +425,8 @@ class _Walk:
     deadline_exhausted: bool = False
     depth_omitted: dict[str, set[str]] = field(default_factory=dict)
     edges: list[TraversalEdge] = field(default_factory=list)
-    seen_edges: set[tuple[str, str, str, str]] = field(default_factory=set)
+    # Each emitted assertion and the position of its edge.
+    seen_assertions: dict[tuple[str, str, str, str], int] = field(default_factory=dict)
     unexpanded: list[str] = field(default_factory=list)
     dropped_by_kind: dict[str, dict[tuple[str, str, str, str], TraversalEdge]] = field(
         default_factory=dict
@@ -413,11 +476,13 @@ class _Walk:
             relationship=relationship,
             direction=EDGE_KINDS[edge_type].direction if edge_type else None,
             polarity=polarity(relationship.get("code"), self.exclusions) if relationship else None,
+            group=item.get("group"),
+            defining=item.get("defining"),
             qualifiers=item.get("qualifiers"),
             evidence=item.get("evidence"),
         )
 
-    def _node(self, code: str, name: str, provenance: TraversalProvenance) -> TraversalNode:
+    def _node(self, code: str, name: str | None, provenance: TraversalProvenance) -> TraversalNode:
         return TraversalNode(
             code=code,
             preferred_name=name,
@@ -524,16 +589,17 @@ class _Walk:
     def _bound_kind(key: tuple[str, ...]) -> str:
         return key[0] if len(key) == 1 else key[2]
 
+    def _dropped(self, kind: str | None) -> dict[tuple[str, str, str, str], TraversalEdge]:
+        """The dropped edges of one kind, or of all."""
+
+        if kind is not None:
+            return self.dropped_by_kind.get(kind, {})
+        return {key: edge for group in self.dropped_by_kind.values() for key, edge in group.items()}
+
     def _kind_omitted(self, kind: str | None, bound: str) -> int:
-        dropped = (
-            self.dropped_by_kind.get(kind, {})
-            if kind is not None
-            else {
-                key: edge for group in self.dropped_by_kind.values() for key, edge in group.items()
-            }
-        )
+        dropped = self._dropped(kind)
         if bound == "edges":
-            return sum(self.bounds_reached[key] == "edges" for key in dropped)
+            return len({_assertion(key) for key in dropped if self.bounds_reached[key] == "edges"})
         return len({edge.target_code for edge in dropped.values()} - self.nodes.keys())
 
     def _depth_types(self, frontier: list[str]) -> list[str]:
@@ -600,7 +666,8 @@ class _Walk:
                 logger,
                 logging.WARNING,
                 "traverse_relations_too_large",
-                codes=oversized,
+                # A secured caller's arguments, and codes read from them, are logged as hashes.
+                codes=[hashed(code) for code in oversized] if secured() else oversized,
                 bound="NCI_SIP_EVS_MAX_RESPONSE_BYTES",
             )
             self._mark_unexpanded(oversized, kinds)
@@ -638,7 +705,7 @@ class _Walk:
             # A start code was read in full, so EVS said where it comes from; a node reached
             # through a relation list was named there and nothing more.
             provenance = self._provenance(0, read.origin, upstream=upstream_origin(raw))
-            self.nodes[code] = self._node(code, str(raw.get("name") or ""), provenance)
+            self.nodes[code] = self._node(code, _name(raw, "name"), provenance)
         if self.budget.depth > 0 and "descendant" in self.edge_types:
             self._read_descendants(list(self.nodes))
 
@@ -698,9 +765,13 @@ class _Walk:
         ]
 
     def _skips(self, edge: TraversalEdge, key: tuple[str, str, str, str]) -> bool:
-        """Whether the name filter excludes the edge or it was emitted before."""
+        """Whether the name filter excludes the edge or its assertion was emitted before."""
 
-        return key in self.seen_edges or self._name_excluded(edge.relationship_name)
+        position = self.seen_assertions.get(_assertion(key))
+        if position is None:
+            return self._name_excluded(edge.relationship_name)
+        self.edges[position] = _with_details(self.edges[position], edge)
+        return True
 
     def _name_excluded(self, relationship_name: str) -> bool:
         """Whether the relationship-name filter excludes this name; hierarchy has none."""
@@ -720,7 +791,7 @@ class _Walk:
         new_node = edge.target_code not in self.nodes
         if self._drops(edge, key, new_node):
             return False
-        self.seen_edges.add(key)
+        self.seen_assertions[_assertion(key)] = len(self.edges)
         self.edges.append(edge)
         if new_node:
             self.budget.added_by_kind[edge.edge_type] += 1
@@ -768,7 +839,7 @@ class _Walk:
                 check_deadline()
                 if self._add(edge):
                     reached.append(edge.target_code)
-                if key in self.seen_edges:
+                if _assertion(key) in self.seen_assertions:
                     del dropped[key]
                     self.bounds_reached.pop(key)
         return reached

@@ -26,7 +26,8 @@ that normalization will use before staging the unchanged raw payload, refuses a 
 terminology or release, and selects the texts and the status of each concept. The package can hold
 several sources and other kinds of text; this server writes NCIt only and refuses to read, rebuild,
 activate or evaluate a build of another source. Sample updates check every supplied identity before
-any write; the last record for a duplicate code wins.
+any write; the last record for a duplicate code wins. The `index-sample` command refuses an EVS reply with a
+duplicate code before that, as the full build does.
 
 Today, CLI operators open the package directly through the small factory in `indexing.py`.
 NCIt rebuild, activation and evaluation check the source of the selected build, not just the active

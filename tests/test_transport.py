@@ -5,7 +5,7 @@ import time
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import replace
-from itertools import count
+from itertools import count, product
 from threading import Event
 from unittest.mock import patch
 
@@ -640,6 +640,48 @@ class HTTPTest(ServerFixture):
         self.assertEqual(accepted.status_code, 200, accepted.text)
         self.assertEqual(accepted.json(), {"jsonrpc": "2.0", "id": 2, "result": {}})
         self.assertEqual((refused.status_code, refused.text), (413, "Request has too many entries"))
+
+    def test_a_request_body_in_utf_16_or_utf_32_is_refused(self):
+        namespace = "io.modelcontextprotocol"
+        call = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "get_concept",
+                "arguments": {"terminology": "ncit", "code": "C3262", "release": "26.06e"},
+                "_meta": {
+                    f"{namespace}/protocolVersion": "2026-07-28",
+                    f"{namespace}/clientCapabilities": {},
+                    "text": "\0 \u00e9",
+                },
+            },
+        }
+        headers = {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            "MCP-Protocol-Version": "2026-07-28",
+            "Mcp-Method": "tools/call",
+            "Mcp-Name": "get_concept",
+        }
+        body = json.dumps(call, ensure_ascii=False)
+
+        async def scenario(encoding, protocol="2026-07-28"):
+            sent = headers | {"MCP-Protocol-Version": protocol}
+            async with http_app(self.settings, self.context) as client:
+                return await client.post("/mcp", headers=sent, content=body.encode(encoding))
+
+        for encoding in ("utf-8", "utf-8-sig"):
+            with self.subTest(encoding=encoding):
+                accepted = asyncio.run(scenario(encoding))
+                self.assertEqual(accepted.json()["result"]["structuredContent"]["code"], "C3262")
+        encodings = ("utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be")
+        for encoding, protocol in product(encodings, ("2026-07-28", "2025-11-25")):
+            with self.subTest(encoding=encoding, protocol=protocol):
+                refused = asyncio.run(scenario(encoding, protocol))
+                self.assertEqual(
+                    (refused.status_code, refused.text), (400, "Request body must be UTF-8")
+                )
 
     def test_a_name_with_half_of_a_surrogate_pair_is_refused_as_input_and_audited(self):
         # The parser for this protocol accepts such text; the one for sessions refuses it.

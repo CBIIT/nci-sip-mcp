@@ -32,7 +32,9 @@ from .evs import (
     EVSReleaseNotFoundError,
     EVSResponseError,
     concept_path,
+    concepts_by_code,
     normalize_concept,
+    object_list,
     replacements_path,
     search_request,
 )
@@ -285,9 +287,7 @@ def _concept_rows(
     raw = context.evs.get_concept(code, release=selected, include=f"minimal,{section}")
     if raw.get("code") != code:
         raise EVSResponseError("EVS returned a concept other than the one requested")
-    rows = raw.get(section, [])
-    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-        raise EVSResponseError(f"EVS returned malformed concept {section}")
+    rows = object_list(raw, section)
     return rows, project_concept(context, selected, raw, [])["provenance"]
 
 
@@ -422,7 +422,7 @@ def get_concepts(
         return {"concepts": [], "missing": [], "provenance": _empty_provenance(selected)}
     _batch_target(context, selected, unique, upstream)
     raw = context.evs.get_concepts_by_codes(unique, selected, include=upstream)
-    found = _reconcile_batch(raw, set(unique))
+    found = concepts_by_code(raw, unique)
     project = partial(project_concept, context, selected, sections=sections)
     concepts = dict(zip(found, map(project, found.values()), strict=True))
     check_repeated_size(requested, concepts, context.settings.evs_max_response_bytes)
@@ -464,22 +464,11 @@ def _batch_target(
         )
 
 
-def _reconcile_batch(raw: list[dict[str, Any]], requested: set[str]) -> dict[str, dict[str, Any]]:
-    found: dict[str, dict[str, Any]] = {}
-    for item in raw:
-        code = item.get("code")
-        if not isinstance(code, str) or code not in requested or code in found:
-            raise EVSResponseError(
-                "EVS returned a missing, unsolicited or duplicate batch identity"
-            )
-        found[code] = item
-    return found
-
-
 def _section(raw: dict[str, Any], section: str) -> list[Any]:
     if section == "semanticType":
-        return [item["value"] for item in raw.get("properties", []) if item.get("code") == "P106"]
-    return raw.get(section, [])
+        rows = object_list(raw, "properties")
+        return [item["value"] for item in rows if item.get("code") == "P106"]
+    return object_list(raw, section)
 
 
 def list_relationships(
@@ -828,10 +817,10 @@ def _retirement_metadata(context: Context, selected: ReleaseContext) -> dict[str
 def _retired_status(context: Context, selected: ReleaseContext) -> str:
     metadata = _retirement_metadata(context, selected)
     status = metadata.get("retiredStatusValue")
-    choices = metadata.get("conceptStatuses", [])
-    if not isinstance(choices, list):
+    choices = metadata.get("conceptStatuses")
+    if choices is not None and not isinstance(choices, list):
         raise EVSResponseError("EVS returned malformed concept status choices")
-    if not isinstance(status, str) or not status or status not in choices:
+    if not isinstance(status, str) or not status or status not in (choices or []):
         raise InputValidationError("This terminology has no selectable retired status", "retired")
     return status
 
@@ -946,7 +935,8 @@ def get_concept_hierarchy(
     same arguments. A depth cut is reported only when unseen targets remain; leaves and cycles
     to returned nodes are complete, and an unknown continuation has exact=false. pathsToRoot
     returns every platform path in order and each reached concept once; depth, limit and cursor
-    do not apply to it.
+    do not apply to it. An empty nodes can mean that the concept asked about is retired, which the
+    answer does not show; resolve_retired_code does.
 
     bound_exceeded when paging cannot reach the page within the request limit: narrow the
     concept or depth. cursor_expired when an explicit release was withdrawn;
@@ -1127,8 +1117,11 @@ def get_concept_neighborhood(
     Negative assertions and their targets are returned marked but not expanded unless
     includeNegative is true or a positive route reaches them.
 
-    Returns nodes (the seed at depth 0) and edges, each with traversal provenance; qualifiers
-    and evidence pass through unchanged and a relationship with no upstream code stays positive.
+    Returns nodes (the seed at depth 0) and edges, each with traversal provenance. An assertion
+    that EVS lists at both of its concepts is one edge. group, defining,
+    qualifiers and evidence pass through unchanged, and a relationship with no upstream code
+    stays positive. Recorded inverse roles carry no group and child links no defining mark, so
+    an edge read only from that end may lack it; an absent defining does not mean false.
     truncation names the first bound that dropped anything. Forward kinds are checked at the
     final frontier: unseen targets mean a depth cut, leaves and cycles to returned nodes do not.
     Selected inverse kinds report depth at any nonempty frontier with omitted=0 and exact=false,
@@ -1240,7 +1233,7 @@ def _hydrate(
                 graph, concepts=concepts, deadline_exhausted=isinstance(exc, CallDeadlineError)
             )
             return replace(partial, truncation=_hydration_cut(partial, budget, kinds, exc))
-        by_code = _reconcile_batch(raw, set(batch))
+        by_code = concepts_by_code(raw, batch)
         if set(by_code) != set(batch):
             raise EVSResponseError("EVS did not return exactly the requested graph concepts")
         concepts.update(by_code)

@@ -465,6 +465,19 @@ class MatchingBoundariesTest(ServerTestCase):
         )
         self.assert_invalid("match_data_elements", {"entities": [{"name": "Q"}]}, cases)
 
+    def test_a_context_with_a_comma_is_refused_because_cadsr_reads_several(self):
+        server = self.serve()
+        result = self.call(
+            server,
+            "match_data_elements",
+            entities=[{"name": "Q"}],
+            filters={"context": "CTEP,NCIP"},
+        )
+        self.assertEqual(result["error"]["code"], "invalid_request")
+        self.assertEqual(result["error"]["details"]["parameter"], "filters.context")
+        self.assertIn("Ask for one context at a time", result["error"]["message"])
+        self.assertEqual(server.seen, [])
+
     def test_invalid_scheme_identity_is_rejected_before_pinned_registry_discovery(self):
         schemes = [None, [], {"publicId": "123", "version": "1", "extra": "x"}]
         schemes.append({"publicId": "123"})

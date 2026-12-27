@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from argparse import ArgumentTypeError
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, field, make_dataclass
 from functools import cache
@@ -754,8 +755,34 @@ def _argument_type(annotation: Any) -> tuple[Any, bool, tuple[Any, ...]]:
 def _scalar_type(annotation: Any) -> Any:
     """Structured CLI arguments are JSON objects; scalar arguments use their own parser."""
     if get_origin(annotation) is dict or is_typeddict(annotation):
-        return json.loads
+        return _json_argument
     return annotation
+
+
+# No structured argument nests more than three levels, so this refuses nothing that could be valid.
+# The code that reads the value later is recursive and fails at about 1,000 levels. Before raising
+# the limit, run a command with an argument at the new depth: it must not end in a RecursionError.
+_JSON_LEVELS = 100
+
+
+def _json_argument(text: str) -> Any:
+    refusal = ArgumentTypeError("must be JSON that is not nested too deeply")
+    try:
+        value = json.loads(text)
+    except ValueError, RecursionError:
+        raise refusal from None
+    level = [value]
+    for _ in range(_JSON_LEVELS):
+        level = [inner for outer in level for inner in _inner_values(outer)]
+    if level:
+        raise refusal
+    return value
+
+
+def _inner_values(value: Any) -> Collection[Any]:
+    if isinstance(value, dict):
+        return value.values()
+    return value if isinstance(value, list) else ()
 
 
 def _value_options(parameter: Parameter) -> dict[str, Any]:

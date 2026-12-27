@@ -313,6 +313,92 @@ class TraversalTest(unittest.TestCase):
 
         self.assertEqual(pairs(result), [("C1", "C2")])
 
+    def test_an_assertion_found_from_both_of_its_concepts_is_emitted_once(self):
+        client = FakeEVS(
+            [
+                concept(
+                    "C1",
+                    parents=[child("C2")],
+                    roles=[related("Has_Finding", "C3")],
+                    associations=[related("Has_Value", "C4")],
+                ),
+                concept("C2", children=[child("C1"), child("C5")]),
+                concept("C3", inverseRoles=[related("Has_Finding", "C1")]),
+                concept("C4", inverseAssociations=[related("Has_Value", "C1")]),
+                concept("C5"),
+            ]
+        )
+
+        result = walk(client, direction="both", max_depth=2, max_edges=4)
+
+        self.assertEqual(
+            [(edge.edge_type, edge.source_code, edge.target_code) for edge in result.edges],
+            [
+                ("parent", "C1", "C2"),
+                ("role", "C1", "C3"),
+                ("association", "C1", "C4"),
+                ("child", "C2", "C5"),
+            ],
+        )
+        self.assertNotEqual(result.truncation.bound, "edges")
+
+    def test_an_edge_found_from_its_far_end_takes_the_details_only_the_role_carries(self):
+        role = related("Has_Finding", "C1") | {"group": "Gene", "qualifiers": [{"type": "Q"}]}
+        inverse = related("Has_Finding", "C2") | {"licenseText": "Licence."}
+        client = FakeEVS([concept("C1", inverseRoles=[inverse]), concept("C2", roles=[role])])
+
+        def edge(depth):
+            result = walk(
+                client,
+                max_depth=depth,
+                direction="both",
+                edge_types=["role", "inverse_role"],
+            )
+            (found,) = result.edges
+            return found, found.provenance
+
+        near, near_origin = edge(1)
+        far, far_origin = edge(2)
+
+        self.assertEqual((near_origin.group, near_origin.qualifiers), (None, None))
+        self.assertEqual((far_origin.group, far_origin.qualifiers), ("Gene", [{"type": "Q"}]))
+        self.assertEqual(far_origin.attribution, near_origin.attribution)
+        self.assertIsNotNone(far_origin.attribution)
+        self.assertEqual(
+            (far.edge_type, far.source_code, far.target_code, far_origin.depth),
+            (near.edge_type, near.source_code, near.target_code, near_origin.depth),
+        )
+        self.assertEqual(far_origin.direction, "in")
+        self.assertIn("C2", far_origin.source_uri)
+
+    def test_a_dropped_assertion_found_from_both_of_its_concepts_is_counted_once(self):
+        client = FakeEVS(
+            [
+                concept("C1", roles=[related("Has_Finding", code) for code in ("C2", "C3")]),
+                concept("C2", roles=[related("Has_Finding", "C3")]),
+                concept("C3", inverseRoles=[related("Has_Finding", "C2")]),
+            ]
+        )
+
+        result = walk(
+            client, max_depth=2, max_edges=2, direction="both", edge_types=["role", "inverse_role"]
+        )
+
+        self.assertEqual(pairs(result), [("C1", "C2"), ("C1", "C3")])
+        self.assertEqual((result.truncation.bound, result.truncation.omitted), ("edges", 1))
+
+    def test_opposite_assertions_between_one_pair_are_both_kept(self):
+        client = FakeEVS(
+            [
+                concept("C1", roles=[related("Has_Finding", "C2")]),
+                concept("C2", roles=[related("Has_Finding", "C1")]),
+            ]
+        )
+
+        self.assertEqual(
+            pairs(walk(client, max_depth=2, edge_types=["role"])), [("C1", "C2"), ("C2", "C1")]
+        )
+
     def test_parallel_edges_between_one_pair_are_all_kept(self):
         client = FakeEVS(
             [
@@ -607,6 +693,11 @@ class TraversalTest(unittest.TestCase):
 
         with self.assertRaises(EVSResponseError):
             walk(client, max_depth=1)
+
+    def test_a_falsy_value_in_place_of_a_relation_list_is_an_evs_fault(self):
+        for given in ({}, "", False, 0):
+            with self.subTest(given=given), self.assertRaisesRegex(EVSResponseError, "children"):
+                walk(FakeEVS([concept("C1", children=given)]), max_depth=1)
 
     def test_frontier_is_fetched_in_batches(self):
         client = FakeEVS(
@@ -1014,9 +1105,29 @@ class TraversalTest(unittest.TestCase):
         row = {"code": "R1", "type": "Has_Finding", "relatedCode": "C2", "name": "Has Finding"}
         client = FakeEVS([concept("C1", roles=[row])])
 
-        result = walk(complete_graph(client), max_depth=1, edge_types=["role"])
+        result = walk(complete_graph(client), max_depth=1, edge_types=["role"]).to_dict()
 
-        self.assertEqual(result.edges[0].target_name, "")
+        self.assertNotIn("target_name", result["edges"][0])
+
+    def test_a_concept_name_evs_omitted_stays_absent_on_nodes_and_edges(self):
+        nameless = {"code": "C2", "leaf": False}
+        start = concept("C1", children=[nameless])
+        del start["name"]
+        client = FakeEVS([start, concept("C2", children=[child("C3")]), concept("C3")])
+
+        result = walk(client, max_depth=2, edge_types=["child"]).to_dict()
+
+        self.assertEqual(
+            [(node["code"], node.get("preferred_name", "absent")) for node in result["nodes"]],
+            [("C1", "absent"), ("C2", "absent"), ("C3", "Concept C3")],
+        )
+        self.assertEqual(
+            [
+                (edge.get("source_name", "absent"), edge.get("target_name", "absent"))
+                for edge in result["edges"]
+            ],
+            [("absent", "absent"), ("absent", "Concept C3")],
+        )
 
     def test_the_oversized_relations_warning_names_every_code_and_the_setting(self):
         client = HubEVS(
@@ -1089,7 +1200,7 @@ class InitialBatchValidationTest(unittest.TestCase):
             patch.object(
                 FakeEVS, "get_concepts_by_codes", return_value=[concept("C1"), concept("C9")]
             ),
-            self.assertRaisesRegex(EVSResponseError, "not requested"),
+            self.assertRaisesRegex(EVSResponseError, "unsolicited"),
         ):
             walk(FakeEVS(), max_depth=1, edge_types=["child"])
 

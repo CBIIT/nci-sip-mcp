@@ -216,10 +216,16 @@ class MapsetTest(ServerTestCase):
         )
 
     def test_mapset_entries_treat_an_omitted_maps_field_at_exhaustion_as_empty(self):
+        self.assert_exhausted({"total": 1})
+
+    def test_mapset_entries_treat_null_maps_at_exhaustion_as_empty(self):
+        self.assert_exhausted({"total": 1, "maps": None})
+
+    def assert_exhausted(self, last_page):
         code = "NCIt_to_ChEBI_Mapping"
         detail = {"code": code, "version": "June2026"}
         row = {"mapsetCode": code, "sourceCode": "C118886", "targetCode": "CHEBI:70958"}
-        responses = (detail, {"maps": [row]}, detail, {"total": 1})
+        responses = (detail, {"maps": [row]}, detail, last_page)
         self.upstream(*(Reply(body=json.dumps(response).encode()) for response in responses))
 
         async def interact(client):

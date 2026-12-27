@@ -35,10 +35,10 @@ MAX_AUDITED_TEXT = 256
 MAX_AUDITED_LIST_TEXT = 32_768
 
 
-def compact(value: Any) -> str:
+def compact(value: Any, *, ascii_only: bool = False) -> str:
     return json.dumps(
         _finite_numbers(value),
-        ensure_ascii=False,
+        ensure_ascii=ascii_only,
         separators=(",", ":"),
         sort_keys=True,
         allow_nan=False,
@@ -133,7 +133,8 @@ def emit(destination: logging.Logger, level: int, event: str, **fields: Any) -> 
         **fields,
     }
     record = _redact(record, active.hidden if active else ())
-    destination.log(level, compact(record), extra={"structured": record})
+    # Escaped, because some log readers end a line at U+0085, U+2028 or U+2029.
+    destination.log(level, compact(record, ascii_only=True), extra={"structured": record})
 
 
 class JsonFormatter(logging.Formatter):
@@ -142,7 +143,7 @@ class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         structured = record.__dict__.get("structured")
         if structured is not None:
-            return compact(structured)
+            return compact(structured, ascii_only=True)
         active = _active.get()
         fallback = {
             "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),

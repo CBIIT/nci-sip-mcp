@@ -668,7 +668,12 @@ def _value(value):
     """A value as the record names it, its code absent where the platform gives none."""
 
     code = value["Concept Code"]
-    return {"value": value["Permissible Value"]} | ({"conceptCode": code} if code else {})
+    dates = {"beginDate": "Begin Date", "endDate": "End Date"}
+    return (
+        {"value": value["Permissible Value"]}
+        | ({"conceptCode": code} if code else {})
+        | {name: value[given] for name, given in dates.items() if given in value}
+    )
 
 
 @pytest.mark.tool("get_code_map")
