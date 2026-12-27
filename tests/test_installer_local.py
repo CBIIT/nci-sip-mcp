@@ -1722,15 +1722,13 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertEqual(process.wait.call_count, 2)
         self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
 
-    def test_sigterm_during_http_verification_stops_the_transient_server(self):
+    def installer_that_verifies(self, listener, preparation=""):
+        """The real CLI in a process of its own, about to start a server that never gets ready."""
         self.write_distribution()
         self.write_completed_state(transport="http")
         installer.LocalActions(self.data_dir, transport="http", profile="unified").apply(
             "configure"
         )
-        listener = socket.create_server(("127.0.0.1", 0))
-        self.addCleanup(listener.close)
-        listener.settimeout(30)
         server = self.data_dir / "venv/bin/nci-sip-mcp"
         # Never ready. The connection stays open for as long as this process lives.
         server.write_text(
@@ -1749,15 +1747,24 @@ class LocalInstallerTest(unittest.TestCase):
             "    '0.21.0', 'a' * 40, Path(), installer.terminology_pin.read_commit())\n"
             "installer.local_prerequisites = lambda: ()\n"
             "installer.HTTP_PORT = 0\n"  # no server can answer there
+            f"{preparation}\n"
             "raise SystemExit(installer.main(sys.argv[1:]))\n"
         )
         arguments = ("run", "--target", "local", "--transport", "http", "--non-interactive")
         process = subprocess.Popen(  # noqa: S603 - the installer itself, fixed arguments
             [sys.executable, "-c", program, *arguments, "--data-dir", str(self.data_dir)],
-            stdout=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
         )
+        self.addCleanup(process.stdout.close)
         self.addCleanup(process.wait, timeout=30)
         self.addCleanup(process.kill)
+        return process
+
+    def test_sigterm_during_http_verification_stops_the_transient_server(self):
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        listener.settimeout(30)
+        process = self.installer_that_verifies(listener)
         held, _ = listener.accept()
         with held, held.makefile() as lines:
             pid = int(lines.readline())
@@ -1768,6 +1775,27 @@ class LocalInstallerTest(unittest.TestCase):
                 os.kill(pid, signal.SIGKILL)
         self.assertTrue(ended, "the transient server is still running")
         self.assertEqual(code, 128 + signal.SIGTERM)
+
+    def test_sigterm_while_the_transient_server_is_being_started_stops_it_too(self):
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        process = self.installer_that_verifies(
+            listener,
+            "import os, signal, subprocess\n"
+            "class Interrupted(subprocess.Popen):\n"
+            "    def __init__(self, *arguments, **options):\n"
+            "        super().__init__(*arguments, **options)\n"
+            "        print(self.pid, flush=True)\n"
+            "        os.kill(os.getpid(), signal.SIGTERM)\n"
+            "installer.subprocess.Popen = Interrupted",
+        )
+        pid = int(process.stdout.readline())
+        self.assertEqual(process.wait(timeout=60), 128 + signal.SIGTERM)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        self.fail("the transient server is still running")
 
     def test_uninstall_removes_only_owned_children_and_then_the_state(self):
         outside = self.data_dir / "unowned"

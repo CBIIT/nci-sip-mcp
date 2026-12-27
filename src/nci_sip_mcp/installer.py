@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from email.parser import Parser
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, BinaryIO, cast
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
@@ -655,33 +655,46 @@ def _verify_http(python: Path, runtime: Path, environment: dict[str, str]) -> bo
     if _owned_process(runtime):
         return _ready()
     command = str(python.with_name("nci-sip-mcp"))
-    with _sigterm_as_exit():
-        with _server_log(runtime).open("ab") as log:
-            process = subprocess.Popen(  # noqa: S603 - executable is inside the owned venv
-                [command, "serve", "--transport", "streamable-http"],
-                env=os.environ | environment,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=log,
-            )
-        try:
-            return _poll_ready(process)
-        finally:
-            _terminate(process)
+    with (
+        _server_log(runtime).open("ab") as log,
+        _transient_server(
+            [command, "serve", "--transport", "streamable-http"], os.environ | environment, log
+        ) as process,
+    ):
+        return _poll_ready(process)
 
 
 @contextmanager
-def _sigterm_as_exit() -> Iterator[None]:
-    """Let SIGTERM run the caller's cleanup, as Ctrl-C does."""
+def _transient_server(
+    command: list[str], environment: dict[str, str], log: BinaryIO
+) -> Iterator[subprocess.Popen[bytes]]:
+    """A server that ends with the block, also when SIGTERM ends the installer."""
+    process: subprocess.Popen[bytes] | None = None
+    received = False
 
     def stop(signum: int, _frame: object) -> None:
-        signal.signal(signum, signal.SIG_IGN)  # a second one must not cut the cleanup short
-        raise SystemExit(128 + signum)
+        # While the server is being started there is nothing to stop yet, so only note the signal.
+        nonlocal received
+        received = True
+        if process is not None:
+            signal.signal(signum, signal.SIG_IGN)  # a second one must not cut the cleanup short
+            raise SystemExit(128 + signum)
 
     previous = signal.signal(signal.SIGTERM, stop)
     try:
-        yield
+        process = subprocess.Popen(  # noqa: S603 - executable is inside the owned venv
+            command,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+        )
+        if received:
+            signal.raise_signal(signal.SIGTERM)
+        yield process
     finally:
+        if process is not None:
+            _terminate(process)
         signal.signal(signal.SIGTERM, previous)
 
 
@@ -932,6 +945,8 @@ def _remove_owned_paths(paths: tuple[Path, ...]) -> None:
     for path in paths:
         if path.exists():
             _empty_owned_path(path)
+            # The owner marker goes last, or an interrupt here would leave an unowned directory.
+            (path / INSTALL_INCOMPLETE).unlink()
             shutil.rmtree(path, ignore_errors=False)
 
 
