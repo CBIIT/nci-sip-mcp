@@ -160,7 +160,7 @@ over two rounds of the same questions:
 | Memory | Index | Semantic | Hybrid |
 | --- | --- | --- | --- |
 | Held by other programs | Engine of the earlier versions, 30 questions | 10.4 and 10.6 s | 10.1 and 10.2 s |
-| Held by other programs | This version, 30 questions | 7.2 and 7.4 s | 7.7 and 7.6 s |
+| Held by other programs | This version, 30 questions | 7.0 and 7.2 s | 7.2 and 7.3 s |
 | Held by other programs | This version, compacted copy, the first 10 of them | 9.7 and 9.6 s | not comparable, programs were being closed |
 | After some of them were closed | This version, compacted copy, the same 10 | 4.2 and 3.7 s | 4.8 and 3.9 s |
 
@@ -170,6 +170,8 @@ over two rounds of the same questions:
   questions. One search then still read 2.5 to 3.1 GB, and single searches still took up to 9.5 s, so the memory was still not enough.
 - **The first searches after a start are slower**, 7 to 14 s here, and loading the model takes 5 to 7 s before that.
 - The compacted copy was slower than the file it was made from. The cause is not known.
+- The second row was measured with the engine wheel named above, the last two with the release candidate before it. That
+  one took 7.2 to 7.7 s in the conditions of the second row, with the same answers.
 
 So leave several gigabytes of memory free for the file cache, besides the server's own, and measure on your own computer.
 
