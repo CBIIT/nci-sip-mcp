@@ -1625,6 +1625,16 @@ class LocalInstallerTest(unittest.TestCase):
             self.assertTrue(installer._port_available(0))
         self.assertEqual(observed, [(True, ("127.0.0.1", 0))])
 
+    def test_port_probe_sees_a_foreign_listener_on_all_addresses(self):
+        for family, address in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):  # noqa: S104
+            with self.subTest(address=address), socket.socket(family) as listener:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if family == socket.AF_INET6:
+                    listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                listener.bind((address, 0))
+                listener.listen()
+                self.assertFalse(installer._port_available(listener.getsockname()[1]))
+
     def test_http_verification_kills_a_transient_process_that_ignores_sigterm(self):
         self.write_distribution()
         actions = installer.LocalActions(self.data_dir, transport="http", profile="unified")

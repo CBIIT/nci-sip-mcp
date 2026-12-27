@@ -16,6 +16,9 @@ An HTTP request body in UTF-16 or UTF-32 is refused with status 400; send UTF-8,
 systems is defined. Protocol 2025-11-25 already refused both. A UTF-8 byte order mark is
 treated as before.
 
+On macOS, `nci-sip-install` now also finds a program that listens on port 8000 of all addresses. It
+reports the port as BLOCKED. Before, it saw only a listener on the loopback address itself.
+
 ## Upgrade
 
 No action required.
