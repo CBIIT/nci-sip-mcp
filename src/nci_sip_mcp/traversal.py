@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from itertools import batched, zip_longest
 from typing import Any
 
-from .audit import emit
+from .audit import emit, hashed
 from .bounds import (
     Budget,
     CallDeadlineError,
@@ -44,6 +44,7 @@ from .models import (
     upstream_origin,
     utc_now_iso,
 )
+from .permissions import secured
 from .release import ReleaseContext
 from .validation import validate_concept_code
 
@@ -645,7 +646,8 @@ class _Walk:
                 logger,
                 logging.WARNING,
                 "traverse_relations_too_large",
-                codes=oversized,
+                # A secured caller's arguments, and codes read from them, are logged as hashes.
+                codes=[hashed(code) for code in oversized] if secured() else oversized,
                 bound="NCI_SIP_EVS_MAX_RESPONSE_BYTES",
             )
             self._mark_unexpanded(oversized, kinds)
