@@ -239,6 +239,9 @@ configuration (Claude Desktop, for one), with absolute paths:
 }
 ```
 
+For a host that puts every tool description into the context, add `"NCI_SIP_MCP_TOOL_MODE": "compact"` to `env`; see
+[compact tool mode](#compact-tool-mode).
+
 Resolve a release with `resolve_release`, then pass its version and terminology to
 content tools such as `get_concept`. The examples below show the complete calls.
 
@@ -317,25 +320,6 @@ cross-domain lookups or workflow tools. A caller policy can narrow the selected 
 further; selecting a profile grants no permission. See [response selection](#select-result-sections-and-pages)
 for choosing details within a call.
 
-<a id="compact-tool-mode"></a>
-
-Compact mode is opt-in. Use `search_tools` with `{"query":"concept details"}` to find a target.
-Then pass its exact `name` as `query` with `"detail":"schema"` to inspect its argument and result
-schemas. Search sees only permitted targets and makes no upstream requests. Searching does not
-authorize execution. Send `call_tool` the arguments
-`{"name":"get_concept","arguments":{"terminology":"ncit","code":"C4817"}}`, for example.
-The result has the target's original shape, not an extra wrapper; its precise type is in the
-typed tool reference. Signature errors name a nested field such as `arguments.code`.
-Protected calls require both `call_tool` and the target's grants. Host consent for `call_tool`
-may cover every permitted target; it does not override server policy.
-
-| Compact search limit | Behavior |
-| --- | --- |
-| Query: 128 Unicode code points | Blank after trimming or longer than the limit is `invalid_request`; the input is never shortened. |
-| Summary: 5 results | Exact name, then prefix, then keyword overlap. `truncated` means refine the query; there is no cursor. |
-| Summary excerpt: 160 Unicode code points | A cut excerpt sets `summaryTruncated`. |
-| Schema detail: 64 KiB | A permitted exact name returns both schemas or `bound_exceeded`; no partial schema. An unknown or hidden name returns an empty success. |
-
 Synchronous MCP producers use AnyIO's shared pool of 40 worker tokens per process. Admission
 caps MCP producers at 12 within that pool; it does not add worker tokens. Each worker holds its
 token through upstream waits. `/health` needs no worker token; `/ready` uses the same pool for
@@ -357,6 +341,38 @@ An item read from those endpoints in this call reports `servedBy: fixture` in fi
 and `servedBy: live` otherwise, even when live mode addresses a local stub. The configured
 mode determines the label, not the hostname. NCIt index items and lookup's index fallback
 remain `servedBy: index`; source, URL, upstream origin, release and retrieval time are unchanged.
+
+### Compact tool mode
+
+Compact mode keeps the descriptions of all the tools from filling the assistant's context: the server lists two
+tools, `search_tools` and `call_tool`, and the assistant looks up the others when it needs them. It is worth it when
+your MCP host puts every listed tool into the context of each conversation and only a few are used. It is not worth it
+when the host itself loads tools on demand, or when you need the typed prompts, which compact mode leaves out; and
+every tool that is new to the assistant costs one or two more calls, to find it and to read its schema.
+
+Set `NCI_SIP_MCP_TOOL_MODE=compact` when the server starts; `typed` is the default.
+
+**Size of the tool list:** in the default profile, `unified`, the answer to `tools/list` was 227,255 bytes in typed mode
+(30 tools) and 4,349 bytes in compact mode (2 tools) on 27 December 2026. Counted was the whole line that the server
+writes over stdio, without any upstream request. Without the output schemas,
+which a host may keep from the model, the names, descriptions and input schemas alone were 102,527 and 878 bytes.
+
+**Use:** call `search_tools` with `{"query":"concept details"}` to find a target.
+Then pass its exact `name` as `query` with `"detail":"schema"` to inspect its argument and result
+schemas. Search sees only permitted targets and makes no upstream requests. Searching does not
+authorize execution. Send `call_tool` the arguments
+`{"name":"get_concept","arguments":{"terminology":"ncit","code":"C4817"}}`, for example.
+The result has the target's original shape, not an extra wrapper; its precise type is in the
+typed tool reference. Signature errors name a nested field such as `arguments.code`.
+Protected calls require both `call_tool` and the target's grants. Host consent for `call_tool`
+may cover every permitted target; it does not override server policy.
+
+| Compact search limit | Behavior |
+| --- | --- |
+| Query: 128 Unicode code points | Blank after trimming or longer than the limit is `invalid_request`; the input is never shortened. |
+| Summary: 5 results | Exact name, then prefix, then keyword overlap. `truncated` means refine the query; there is no cursor. |
+| Summary excerpt: 160 Unicode code points | A cut excerpt sets `summaryTruncated`. |
+| Schema detail: 64 KiB | A permitted exact name returns both schemas or `bound_exceeded`; no partial schema. An unknown or hidden name returns an empty success. |
 
 ### Local listener handover
 

@@ -46,6 +46,9 @@ docker run --rm --read-only --stop-timeout 20 --cap-drop=ALL --security-opt=no-n
   --env-file "$SERVER_ENV" "$IMAGE_DIGEST"
 ```
 
+To list two tools instead of all, add the line `NCI_SIP_MCP_TOOL_MODE=compact` to the environment file; see
+[compact tool mode](../QUICKSTART.md#compact-tool-mode).
+
 The environment file is supplied by the operator, never built into the image. It must configure
 the approved `NCI_SIP_HTTP_AUTH_FACTORY` integration, or explicitly set
 `NCI_SIP_HTTP_AUTH_MODE=trusted-local` for a trusted local deployment with loopback-only publishing

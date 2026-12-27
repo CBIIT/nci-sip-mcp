@@ -719,6 +719,28 @@ class CompactToolTest(ServerFixture):
         self.assertEqual(hidden.structured_content, unknown.structured_content)
         self.assertEqual(self.evs.calls, [])
 
+    def test_the_documented_calls_find_describe_and_run_a_tool(self):
+        guide = QUICKSTART.split("\n### Compact tool mode\n", 1)[1].split("\n### ", 1)[0]
+        self.evs.concepts["C4817"] = concept("C4817", "Ewing Sarcoma", active=True)
+        query, call = (json.loads(text) for text in re.findall(r"`(\{[^`]+\})`", guide))
+        (detail,) = re.findall(r'`("detail":"[^`]+)`', guide)
+
+        async def follow(client):
+            found = await client.call_tool("search_tools", query)
+            schema = {"query": call["name"]} | json.loads("{" + detail + "}")
+            return (
+                found,
+                await client.call_tool("search_tools", schema),
+                await client.call_tool("call_tool", call),
+            )
+
+        found, described, result = self.session(follow)
+        self.assertIn(call["name"], [row["name"] for row in found.structured_content["results"]])
+        (row,) = described.structured_content["results"]
+        self.assertLessEqual(set(call["arguments"]), set(row["inputSchema"]["properties"]))
+        self.assertFalse(result.is_error, result.content)
+        self.assertEqual(result.structured_content["code"], call["arguments"]["code"])
+
     def test_compact_input_schema_explains_both_wrapper_fields(self):
         listing = self.session(lambda client: client.list_tools())
         wrapper = next(tool for tool in listing.tools if tool.name == "call_tool")
