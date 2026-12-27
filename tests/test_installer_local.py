@@ -1776,26 +1776,36 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertTrue(ended, "the transient server is still running")
         self.assertEqual(code, 128 + signal.SIGTERM)
 
-    def test_sigterm_while_the_transient_server_is_being_started_stops_it_too(self):
-        listener = socket.create_server(("127.0.0.1", 0))
-        self.addCleanup(listener.close)
-        process = self.installer_that_verifies(
-            listener,
-            "import os, signal, subprocess\n"
-            "class Interrupted(subprocess.Popen):\n"
-            "    def __init__(self, *arguments, **options):\n"
-            "        super().__init__(*arguments, **options)\n"
-            "        print(self.pid, flush=True)\n"
-            "        os.kill(os.getpid(), signal.SIGTERM)\n"
-            "installer.subprocess.Popen = Interrupted",
-        )
-        pid = int(process.stdout.readline())
-        self.assertEqual(process.wait(timeout=60), 128 + signal.SIGTERM)
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            return
-        self.fail("the transient server is still running")
+    def test_sigterm_beside_the_verification_stops_the_transient_server_too(self):
+        interrupted = {
+            "while it is being started": (
+                "    def __init__(self, *arguments, **options):\n"
+                "        super().__init__(*arguments, **options)\n"
+                "        print(self.pid, flush=True)\n"
+                "        os.kill(os.getpid(), signal.SIGTERM)\n"
+            ),
+            "while it is being stopped": (
+                "    def terminate(self):\n"
+                "        print(self.pid, flush=True)\n"
+                "        os.kill(os.getpid(), signal.SIGTERM)\n"
+                "        super().terminate()\n"
+                "installer._poll_ready = lambda process: None\n"
+            ),
+        }
+        for moment, method in interrupted.items():
+            with self.subTest(moment=moment):
+                listener = socket.create_server(("127.0.0.1", 0))
+                self.addCleanup(listener.close)
+                process = self.installer_that_verifies(
+                    listener,
+                    "import os, signal, subprocess\n"
+                    f"class Interrupted(subprocess.Popen):\n{method}"
+                    "installer.subprocess.Popen = Interrupted",
+                )
+                pid = int(process.stdout.readline())
+                self.assertEqual(process.wait(timeout=60), 128 + signal.SIGTERM)
+                with self.assertRaises(ProcessLookupError, msg="the server is still running"):
+                    os.kill(pid, signal.SIGKILL)
 
     def test_uninstall_removes_only_owned_children_and_then_the_state(self):
         outside = self.data_dir / "unowned"

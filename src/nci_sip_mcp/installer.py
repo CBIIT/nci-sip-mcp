@@ -669,15 +669,14 @@ def _transient_server(
     command: list[str], environment: dict[str, str], log: BinaryIO
 ) -> Iterator[subprocess.Popen[bytes]]:
     """A server that ends with the block, also when SIGTERM ends the installer."""
-    process: subprocess.Popen[bytes] | None = None
-    received = False
+    received = running = False
 
     def stop(signum: int, _frame: object) -> None:
-        # While the server is being started there is nothing to stop yet, so only note the signal.
+        # While the server is being started or stopped, only note the signal: ending there would
+        # leave the server behind. A repeated signal must not cut the cleanup short either.
         nonlocal received
-        received = True
-        if process is not None:
-            signal.signal(signum, signal.SIG_IGN)  # a second one must not cut the cleanup short
+        first, received = not received, True
+        if first and running:
             raise SystemExit(128 + signum)
 
     previous = signal.signal(signal.SIGTERM, stop)
@@ -689,13 +688,17 @@ def _transient_server(
             stdout=subprocess.DEVNULL,
             stderr=log,
         )
-        if received:
-            signal.raise_signal(signal.SIGTERM)
-        yield process
-    finally:
-        if process is not None:
+        try:
+            running = True
+            if not received:
+                yield process
+        finally:
+            running = False
             _terminate(process)
+    finally:
         signal.signal(signal.SIGTERM, previous)
+        if received:
+            raise SystemExit(128 + signal.SIGTERM)
 
 
 def _terminate(process: subprocess.Popen[bytes]) -> None:
