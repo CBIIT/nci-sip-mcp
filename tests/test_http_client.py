@@ -18,17 +18,18 @@ from copy import copy
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 from functools import partial
-from http import HTTPStatus
 from http.client import HTTPException
 from pathlib import Path
 from threading import Barrier
 from typing import ClassVar
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
+from urllib.request import ProxyHandler, build_opener
 
 from fakes import (
+    BufferedPolicy,
     FakeEVS,
+    FakeResponse,
     Reply,
     ServerTestCase,
     captured,
@@ -63,7 +64,6 @@ from nci_sip_mcp.invocation import call
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 
 KEY = "placeholder-licence-key"
 OK = b'{"ok": true}'
@@ -771,10 +771,14 @@ class CredentialRedactionTest(unittest.TestCase):
         self.assertEqual(raised.exception.details, {"surface": "evs", "status": 200, "attempts": 1})
 
 
+REFUSED = (
+    "Controlled upstream request refused. Do not repeat the call; "
+    "contact the service operator to review the request."
+)
 DENIED = {
     "error": {
         "code": "upstream_unavailable",
-        "message": "Controlled upstream request refused. Retry later.",
+        "message": REFUSED,
         "correlationId": "policy-test",
     }
 }
@@ -894,50 +898,6 @@ class CachedPolicyTest(ServerTestCase):
         self.assertEqual(completions[0]["outboundRequests"], 0)
         self.assertEqual(completions[0]["responseCode"], "upstream_unavailable")
         self.assertEqual(server.seen, [])
-
-
-class NoRedirect(HTTPRedirectHandler):
-    # urllib calls this by name in the independent buffered-provider double.
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-class BufferedPolicy:
-    """An explicit local transport double for the core protocol's independent contract."""
-
-    def __init__(self, url, *, unreadable=False, deny_wait=False):
-        self.url, self.unreadable, self.deny_wait = url, unreadable, deny_wait
-        self.waits = []
-        self.reads = []
-        self.witnesses = []
-
-    @contextmanager
-    def request(self, request):
-        if request.full_url != self.url:
-            raise RequestPolicyError("authorization")
-        self.selected = request
-        yield self
-
-    def check_wait(self, delay_seconds):
-        self.waits.append(delay_seconds)
-        if self.deny_wait:
-            raise RequestPolicyError("deadline")
-
-    def exchange(self, *, timeout_seconds, response_limit, on_start):
-        opener = build_opener(ProxyHandler({}), NoRedirect())
-        self.witnesses.append(on_start.refused_before_entry)
-        on_start()
-        self.witnesses.append(on_start.refused_before_entry)
-        try:
-            response = opener.open(self.selected, timeout=timeout_seconds)
-        except HTTPError as error:
-            response = error
-        with response:
-            limit = 4096 if response.status >= HTTPStatus.BAD_REQUEST else response_limit + 1
-            self.reads.append(limit)
-            payload = response.read(limit)
-            state = "unreadable" if self.unreadable else "complete"
-            return Exchange(response.status, dict(response.headers), payload, state)
 
 
 class FormAdmissionPolicy(BufferedPolicy):
@@ -1355,9 +1315,7 @@ class BufferedPolicyTest(ServerTestCase):
         client, policy = self.guarded(server, deny_wait=True)
         with correlated("policy-test"), audited("read", {}, {}, ()) as record:
             result = call("read", lambda: client.get_json("/x"))
-        self.assertEqual(
-            result["error"]["message"], "Controlled upstream request refused. Retry later."
-        )
+        self.assertEqual(result["error"]["message"], REFUSED)
         self.assertEqual(record.outbound_requests, 1)
         self.assertEqual(len(server.seen), 1)
         self.assertEqual(self.waits, [])

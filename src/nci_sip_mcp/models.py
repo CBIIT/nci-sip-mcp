@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime
+from pathlib import PurePath
 from typing import Any
 
 from .errors import PlatformError, call_correlation_id
@@ -284,6 +285,15 @@ class NcitConcept:
         return data | {"raw": self.raw} if include_raw else data
 
 
+def shown_model(model: str) -> str:
+    """The model as a caller may see it: a local directory by its name, not its path.
+
+    A relative path of two plain parts has the form of a published name and stays as given.
+    """
+    published = not model.startswith((".", "~", "/")) and model.count("/") <= 1
+    return model if published else PurePath(model).name or model
+
+
 @dataclass(frozen=True, slots=True)
 class IndexManifest:
     """Manifest fields the MCP read side relies on, not the operator payload."""
@@ -310,7 +320,7 @@ class IndexManifest:
             "concepts": self.concept_count,
             "embedding": {
                 "provider": self.embedding_provider,
-                "model": self.embedding_model,
+                "model": shown_model(self.embedding_model),
                 "dimensions": self.embedding_dimensions,
             },
             "builtAt": self.built_at,

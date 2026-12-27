@@ -202,7 +202,16 @@ def _fetch_concepts(
 # provenance). Anything else EVS sends is dropped as the batch is extracted, so a frontier
 # of hub concepts does not keep megabytes of relation payload while its kinds are followed.
 # A malformed relation list therefore fails here, at fetch time, not when a kind reads it.
-_NODE_FIELDS = ("code", "name", "active", "conceptStatus", "terminology", "version", "licenseText")
+_NODE_FIELDS = (
+    "code",
+    "name",
+    "active",
+    "conceptStatus",
+    "leaf",
+    "terminology",
+    "version",
+    "licenseText",
+)
 _ITEM_FIELDS = (
     "code",
     "name",
@@ -280,7 +289,10 @@ def _target_code(edge_type: str, item: dict[str, Any], *, terminology: str) -> s
 def _relationship_name(edge_type: str, item: dict[str, Any]) -> str:
     if EDGE_KINDS[edge_type].hierarchy:
         return ""
-    return str(item.get("type") or edge_type)
+    name = item.get("type")
+    if not isinstance(name, str) or not name.strip():
+        raise EVSResponseError(f"EVS returned a {edge_type} relation without a usable type")
+    return name
 
 
 def _edge(
@@ -603,11 +615,10 @@ class _Walk:
         ):
             check_deadline()
             target = _target_code(kind, item, terminology=self.release.terminology)
-            if (
-                target in self.nodes
-                or target in self.starts
-                or self._name_excluded(_relationship_name(kind, item))
-            ):
+            if target in self.nodes or target in self.starts:
+                continue
+            # These relations are only counted, so a missing name matters only to the name filter.
+            if self.name_filter and self._name_excluded(_relationship_name(kind, item)):
                 continue
             self.depth_omitted.setdefault(kind, set()).add(target)
             self.bounds_reached.setdefault((kind,), "depth")
@@ -721,10 +732,25 @@ class _Walk:
             return True
         return False
 
-    def _drops(self, edge: TraversalEdge, key: tuple[str, str, str, str], new: bool) -> bool:
+    def _bound_for(self, edge: TraversalEdge, new: bool) -> str | None:
         bound = self.budget.node_bound(len(self.nodes), edge.edge_type) if new else None
         if bound is None and len(self.edges) >= self.budget.edges:
-            bound = "edges"
+            return "edges"
+        return bound
+
+    def _adds_no_page_node(self, edge: TraversalEdge, new: bool) -> bool:
+        """Whether a page, which shows nodes only, has no use for the edge and must not keep it."""
+
+        if new and len(self.nodes) >= self.budget.nodes:
+            # One mark for all of them, in the edge form: a kind's own key records unread lists.
+            self.bounds_reached.setdefault(("", "", edge.edge_type, ""), "nodes")
+            return True
+        return not new
+
+    def _drops(self, edge: TraversalEdge, key: tuple[str, str, str, str], new: bool) -> bool:
+        if self.budget.paged:
+            return self._adds_no_page_node(edge, new)
+        bound = self._bound_for(edge, new)
         if bound is None:
             return False
         self.dropped_by_kind.setdefault(edge.edge_type, {}).setdefault(key, edge)

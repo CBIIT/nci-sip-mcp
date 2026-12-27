@@ -57,7 +57,8 @@ class CompanionCompositionTest(unittest.TestCase):
                         "python3.14",
                         "-c",
                         "import urllib.request; "
-                        + "urllib.request.urlopen('http://127.0.0.1:8081/health',timeout=3).read()",
+                        + "urllib.request.build_opener(urllib.request.ProxyHandler({}))"
+                        + ".open('http://127.0.0.1:8081/health',timeout=3).read()",
                     ],
                     "interval": "10s",
                     "timeout": "5s",
@@ -81,7 +82,8 @@ class CompanionCompositionTest(unittest.TestCase):
                         "python",
                         "-c",
                         "import os, urllib.request; "
-                        + "urllib.request.urlopen('http://127.0.0.1:' + "
+                        + "urllib.request.build_opener(urllib.request.ProxyHandler({}))"
+                        + ".open('http://127.0.0.1:' + "
                         + "os.getenv('NCI_SIP_HTTP_PORT', '8000') + '/ready', timeout=3).close()",
                     ],
                     "interval": "30s",

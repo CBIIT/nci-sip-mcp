@@ -247,6 +247,9 @@ MAX_QUERY_TEXT = 1000
 # Owner-approved #294 scalar-filter work bound, aligned with the query budget, not an EVS
 # maximum. Re-measure real property names/values and combined encoded URLs before raising.
 MAX_SEARCH_FILTER_TEXT = 1000
+# Server policy for one caDSR match header, aligned with the filter bound; no measured caDSR
+# maximum. Re-measure real context names and terminology scopes before raising.
+MAX_HEADER_TEXT = 1000
 # CDE 6148373 v1 has 1,011 code points in the July 2026 export (text SHA-256
 # 0c579c0318b0d9c0e8afc23a84b07700372d3ccfd998c70941a8bd417076938e).
 # 2,000 leaves room beyond that incomplete snapshot; remeasure the export before changing.
@@ -265,9 +268,34 @@ MAX_SAMPLES_PER_COLUMN = 10
 # vmMatch timing cannot establish it, and excluding values can affect matches. Remeasure
 # representative CDE Match total inputs after response times improve (#797).
 MAX_PERMISSIBLE_VALUES_PER_ENTITY = 10
+# Validation builds one error, of about 400 bytes, for each wrong entry of an argument. The longest
+# real list is 650 codes. Remeasure the memory of a refused call before raising this.
+MAX_ARGUMENT_ENTRIES = 1000
 # EVS rejected an 8,046-byte target; 7,000 is its existing conservative batch budget.
 # For caDSR this is server policy, not measured capacity. Recheck encoded routes before raising.
 MAX_TEXT_TARGET_BYTES = 7000
+
+# The longest recorded code has 47 characters. Identifiers reach upstream paths, answers and the
+# audit record, so bound them well above that; recheck published codes before lowering this.
+MAX_IDENTIFIER_TEXT = 256
+_IDENTIFIERS = frozenset(
+    {
+        "code",
+        "codes",
+        "commons",
+        "conceptCode",
+        "dataElementId",
+        "mapsetCode",
+        "permissibleValueId",
+        "publicId",
+        "release",
+        "targetTerminology",
+        "terminology",
+        "terminologyScope",
+        "valueSet",
+        "version",
+    }
+)
 
 TEXT_LIMITS = {
     "query": MAX_QUERY_TEXT,
@@ -280,6 +308,10 @@ TEXT_LIMITS = {
     "entities.userTip": MAX_MATCH_TEXT,
     "entities.permissibleValues": MAX_MATCH_TEXT,
     "values": MAX_MATCH_TEXT,
+    "filters.context": MAX_HEADER_TEXT,
+    "filters.workflowStatus": MAX_HEADER_TEXT,
+    "filters.registrationStatus": MAX_HEADER_TEXT,
+    "filters.valueDomainType": MAX_HEADER_TEXT,
     "columns.name": MAX_DICTIONARY_TEXT,
     "columns.description": MAX_DICTIONARY_TEXT,
     "columns.sampleValues": MAX_DICTIONARY_TEXT,
@@ -314,18 +346,56 @@ def validate_input_sizes(value: object, path: str = "") -> None:
         _text_length(value, path)
 
 
+type _Place = tuple[_Place, str] | None
+
+
+def validate_entry_counts(arguments: object, prefix: str = "") -> None:
+    """Refuse an oversized list or object before schema validation reports on every entry."""
+    # Names can be as long as the request: join them for a refusal only, never per entry.
+    waiting: list[tuple[object, _Place]] = [(arguments, (None, prefix) if prefix else None)]
+    while waiting:
+        value, place = waiting.pop()
+        if isinstance(value, dict | list) and len(value) > MAX_ARGUMENT_ENTRIES:
+            raise InputValidationError(
+                f"Use at most {MAX_ARGUMENT_ENTRIES:,} entries in one list or object",
+                _joined(place) or "arguments",
+            )
+        waiting.extend(_entries(value, place))
+
+
+def _entries(value: object, place: _Place) -> list[tuple[object, _Place]]:
+    if isinstance(value, dict):
+        return [(item, (place, str(name))) for name, item in value.items()]
+    return [(item, place) for item in value] if isinstance(value, list) else []
+
+
+def _joined(place: _Place) -> str:
+    names: list[str] = []
+    while place is not None:
+        place, name = place
+        names.append(name)
+    return ".".join(reversed(names))
+
+
 def _list_length(size: int, path: str) -> None:
     maximum = LIST_LIMITS.get(path)
     if maximum is not None and size > maximum:
         raise InputValidationError(f"Use at most {maximum} items; never truncated", path)
 
 
+def identifier_limit(path: str) -> int | None:
+    return MAX_IDENTIFIER_TEXT if path.rpartition(".")[2] in _IDENTIFIERS else None
+
+
 def _text_length(value: str, path: str) -> None:
-    maximum = TEXT_LIMITS.get(path)
+    maximum = TEXT_LIMITS.get(path) or identifier_limit(path)
     if maximum is not None and len(value) > maximum:
         raise InputValidationError(
             f"Use at most {maximum} Unicode code points; never shortened", path
         )
+    if re.search("[\ud800-\udfff]", value):
+        # Half of a surrogate pair is not a character, and no upstream request can carry it.
+        raise InputValidationError("Use valid Unicode text; it holds half of a pair", path)
 
 
 def search_target_parameter(query: str | None, query_parameter: str = "query") -> str:

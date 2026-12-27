@@ -2,8 +2,9 @@
 
 JSON API requests carry `Accept: application/json`; explicit export text requests ask for HTML.
 Both carry the correlation identifier of the call in progress (M7.1). A GET or identified Shared
-SI SELECT may retry once on 5xx, 429 or transport failure, except TLS certificate verification
-failure. The retry uses jittered backoff and honours Retry-After within the wait cap and deadline.
+SI SELECT may retry once on 5xx, 429, an unfinished 202 or 206, or transport failure, except TLS
+certificate verification failure. The retry uses jittered backoff and honours Retry-After within
+the wait cap and deadline.
 Other POSTs are not retried. Every entered attempt is counted in the completion audit and
 reported through structured diagnostics. A response is
 classified before it is returned: a failure masked as a success is an `upstream_unavailable` error
@@ -106,6 +107,9 @@ _DEFAULT_HTTP_PORTS = {"http": 80, "https": 443}
 MAX_RETRY_DELAY_SECONDS = 60.0
 # The header of the correlation identifier until a platform defines its own (A6.2a).
 CORRELATION_HEADER = "X-Correlation-ID"
+# Success statuses whose body is not the whole answer. No request asks for a range or for
+# deferred work, so passing one on would show missing content as absent.
+_UNFINISHED = frozenset({HTTPStatus.ACCEPTED, HTTPStatus.PARTIAL_CONTENT})
 # A backoff is waited between this share of its length and all of it.
 MIN_BACKOFF_SHARE = 0.5
 
@@ -633,10 +637,25 @@ class HttpClient:
             **(redirect or {}),
         )
 
+    def _require_finished(
+        self, status: int, retry_after: str | None, path: str, attempt: _Attempt
+    ) -> None:
+        if status in _UNFINISHED:
+            attempt.failure = "http_status"
+            raise _Transient(
+                self._redact(
+                    f"{self.label} request failed for {path}: HTTP {status} "
+                    f"{_status_reason(status)} is not a complete answer"
+                ),
+                status=status,
+                retry_after=retry_after,
+            )
+
     def _buffered(self, exchange: Exchange, path: str, attempt: _Attempt) -> bytes:
         attempt.status = exchange.status
         if HTTPStatus.MULTIPLE_CHOICES <= exchange.status < HTTPStatus.BAD_REQUEST:
             raise RequestPolicyError("authorization")
+        self._require_finished(exchange.status, exchange.headers.get("retry-after"), path, attempt)
         if exchange.status >= HTTPStatus.BAD_REQUEST:
             attempt.failure = "http_status"
             try:
@@ -674,6 +693,9 @@ class HttpClient:
             self._enter(attempt)
             with _open(request, timeout) as response:
                 attempt.status = response.status
+                self._require_finished(
+                    response.status, response.headers.get("Retry-After"), path, attempt
+                )
                 return self._read(response, path, attempt)
         except HTTPError as exc:
             attempt.status, attempt.failure = exc.code, "http_status"

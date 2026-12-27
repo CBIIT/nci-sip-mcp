@@ -3,6 +3,7 @@ import json
 import logging
 import sys
 import unittest
+from contextlib import asynccontextmanager
 from dataclasses import FrozenInstanceError, replace
 from io import StringIO
 from tempfile import TemporaryFile
@@ -15,6 +16,8 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 
 from fakes import (
+    FakeResponse,
+    LocalPolicy,
     captured,
     cde_response,
     cde_row,
@@ -48,7 +51,6 @@ from nci_sip_mcp.permissions import (
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import RegistryState
 from nci_sip_mcp.server import create_mcp
-from test_evs_client import FakeResponse
 from test_release_selection import initialize_http
 from test_server import ServerFixture, pinned, sdk_diagnostics
 from test_transport import concept_response, http_app
@@ -293,6 +295,17 @@ class SurfacePermissionTest(ServerFixture):
         with patch("nci_sip_mcp.registry._templates", return_value=catalogue):
             self.secured_session(["get_concept"], inspect)
 
+    def test_an_unknown_prompt_under_a_caller_policy_is_denied_not_reported_unknown(self):
+        async def inspect(client):
+            with self.assertRaises(MCPError) as raised:
+                await client.get_prompt("no_such_prompt")
+            self.assertEqual(raised.exception.code, -32001)
+            self.assertEqual(
+                (raised.exception.data or {}).get("error", {}).get("code"), "permission_denied"
+            )
+
+        self.secured_session(["get_concept"], inspect)
+
     def test_denied_tool_shares_its_generated_correlation_with_the_completion_record(self):
         async def inspect(client):
             return await client.call_tool("get_concept", {"code": "C3262"})
@@ -435,6 +448,25 @@ class SurfacePermissionTest(ServerFixture):
 
         self.secured_session(["get_concept"], inspect)
 
+    def test_a_tool_is_listed_only_with_every_permission_it_always_needs(self):
+        def listed(*grants):
+            async def names(client):
+                return {tool.name for tool in (await client.list_tools()).tools}
+
+            return self.secured_session(list(grants), names)
+
+        for tool, needed in (
+            ("ground_value", ["get_concept", "find_data_elements_for_concept"]),
+            ("expand_cohort", ["get_concept_hierarchy", "get_concept_neighborhood"]),
+            ("harmonize_data_dictionary", ["match_data_elements"]),
+            ("get_concept_for_permissible_value", ["get_data_element", "get_concept"]),
+        ):
+            with self.subTest(tool):
+                self.assertEqual(listed(tool, *needed), {tool, *needed})
+                for missing in needed:
+                    held = [name for name in needed if name != missing]
+                    self.assertEqual(listed(tool, *held), set(held))
+
     def test_policy_is_resolved_again_for_calls_and_catalogues(self):
         current = authority("get_concept")
         # ServerFixture silences logging; this test reads the diagnostic.
@@ -475,6 +507,42 @@ class SurfacePermissionTest(ServerFixture):
                 )
 
         asyncio.run(run())
+
+    def test_an_unexpected_policy_failure_denies_without_its_text(self):
+        disabled = logging.root.manager.disable
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, disabled)
+
+        broken = False
+
+        async def resolve():
+            if broken:
+                raise KeyError("private policy backend information")
+            return authority("get_concept")
+
+        async def run(mode):
+            nonlocal broken
+            broken = False
+            server = create_mcp(self.settings, context=self.context, authority_resolver=resolve)
+            async with Client(server, mode=mode) as client:
+                broken = True
+                failed = await client.call_tool("get_concept", pinned(code="C3262"))
+                self.assertEqual(failed.structured_content["error"]["code"], "permission_denied")
+                self.assertNotIn("backend", str(failed))
+                with self.assertRaises(MCPError) as listed:
+                    await client.list_tools()
+                self.assertNotIn("backend", str(listed.exception))
+
+        for mode in ("auto", "legacy"):
+            with (
+                self.subTest(mode=mode),
+                self.assertLogs("nci_sip_mcp.server_permissions", level="WARNING") as logs,
+            ):
+                asyncio.run(run(mode))
+            for entry in logs.records:
+                self.assertEqual(json.loads(entry.getMessage())["errorType"], "KeyError")
+                self.assertNotIn("backend", entry.getMessage())
+        self.assertEqual(self.evs.calls, [])
 
     def test_guessed_tools_are_generic_denials_before_any_request(self):
         async def inspect(client):
@@ -920,6 +988,21 @@ class CompoundPermissionTest(WorkflowFixture):
         self.assertEqual(result["error"]["code"], "permission_denied")
 
 
+@asynccontextmanager
+async def signed_in_app(settings, context, resolve):
+    """One verified token; `resolve` decides alone what its caller may do."""
+    policy = LocalPolicy()
+    async with http_app(
+        settings,
+        context,
+        auth=policy.bundle.auth,
+        token_verifier=policy,
+        authority_resolver=resolve,
+    ) as client:
+        client.headers["Authorization"] = f"Bearer {policy.token.token}"
+        yield client
+
+
 class ProtectedResourceCorrelationTest(ServerFixture):
     @patch("nci_sip_mcp.server.configure_logging")
     def test_authorized_http_resource_correlation_reaches_upstream_wire_and_audit(self, _):
@@ -1042,7 +1125,7 @@ create_mcp(Settings.from_env(), authority_resolver=resolve).run()
             return authority("get_concept")
 
         async def read(context):
-            async with http_app(context.settings, context, authority_resolver=resolve) as client:
+            async with signed_in_app(context.settings, context, resolve) as client:
                 headers = await initialize_http(client)
                 self.assertEqual(
                     "Mcp-Session-Id" in headers, context.settings.http_sessions == "stateful"
@@ -1075,7 +1158,7 @@ class ProtectedHTTPTest(ServerFixture):
             return authority("get_concept")
 
         async def scenario():
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 response = await modern_response(
                     client, "tools/call", name="get_concept", arguments=pinned(code="C3262")
                 )
@@ -1098,7 +1181,7 @@ class ProtectedHTTPTest(ServerFixture):
             return authority("get_concept")
 
         async def scenario():
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 response = await modern_response(client, "server/discover")
                 result = http_result(response)
                 self.assertIn("2026-07-28", result["supportedVersions"])
@@ -1114,7 +1197,7 @@ class ProtectedHTTPTest(ServerFixture):
             return authority("get_concept")
 
         async def scenario():
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 headers = await initialize_http(client)
                 cases = (
                     ("tools/call", {}),
@@ -1178,7 +1261,7 @@ class ProtectedHTTPTest(ServerFixture):
 
         async def scenario():
             nonlocal current
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 headers = await initialize_http(client)
                 first = http_result(await concept_response(client, headers))
                 self.assertEqual(first["structuredContent"]["code"], "C3262")
@@ -1209,7 +1292,7 @@ class ProtectedHTTPTest(ServerFixture):
 
         async def scenario():
             nonlocal current
-            async with http_app(self.settings, self.context, authority_resolver=resolve) as client:
+            async with signed_in_app(self.settings, self.context, resolve) as client:
                 headers = await initialize_http(client)
                 allowed = await concept_response(client, headers, release="26.06e")
                 self.assertEqual(http_result(allowed)["structuredContent"]["code"], "C3262")

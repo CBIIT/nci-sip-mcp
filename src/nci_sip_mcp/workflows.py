@@ -8,6 +8,7 @@ from typing import Annotated, Any, NotRequired, TypedDict
 from . import cadsr_matching, content, seam
 from .bounds import HARD_MAX_EDGES, Budget, budgeted, current_budget
 from .caching import select_cache_hint
+from .cadsr import CountDifference
 from .catalogue import exclusion_codes, load_catalogue
 from .context import Context
 from .errors import InputValidationError, PlatformError
@@ -100,9 +101,9 @@ def _ground_hops(
             hops["storedValues"] = seam.gdc_values(rows[: seam.MAX_RESULTS + 1], source, origin)
             provenance = provenance | {"upstream": provenance["upstream"] | {"gdc": origin}}
         else:
-            hops["storedValues"] = seam._crosswalk(context, selected, code, commons, None)[
-                "storedValues"
-            ]
+            stored, origin = seam.crosswalk(context, selected, code, commons, None)
+            hops["storedValues"] = stored["storedValues"]
+            provenance = provenance | {"upstream": provenance["upstream"] | {"cadsr": origin}}
     return _bounded_hops(hops, provenance)
 
 
@@ -184,7 +185,8 @@ def ground_value(
     Both graph identities remain present. Each hop holds at most 1000 results; a cut reports
     a full perHop truncation record and never cuts another hop.
     GDC values come from the exact pinned concept maps plus a separately verified map-set
-    identity; their request origins remain present even when the stored-value hop is empty.
+    identity, CRDC values from the caDSR crosswalk; their request origins remain present even
+    when the stored-value hop is empty.
 
     not_found when text matches no concept (try other text or a conceptCode); invalid_request
     unless exactly one of the two is given; upstream_unavailable when a source cannot be read.
@@ -220,17 +222,21 @@ def _column(column: DictionaryColumn) -> tuple[dict[str, Any], list[str]]:
     return entity, samples
 
 
-def _align_columns(context: Context, samples: list[list[str]]) -> list[list[dict[str, Any]]]:
+def _align_columns(context: Context, samples: list[list[str]]) -> list[cadsr_matching.ValueMatches]:
     headers = cadsr_matching._vm_headers("restricted", None)
-    responses: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    responses: dict[tuple[str, ...], cadsr_matching.ValueMatches] = {}
     aligned = []
     for values in samples:
-        matches = []
-        for batch in batched(values, 10, strict=False):
+        column = cadsr_matching.ValueMatches([], {})
+        for start, batch in enumerate(batched(values, 10, strict=False)):
             if batch not in responses:
                 responses[batch], _ = cadsr_matching.match_values(context, list(batch), headers)
-            matches.extend(responses[batch])
-        aligned.append(matches)
+            found = responses[batch]
+            column.matches.extend(found.matches)
+            column.differences.update(
+                (10 * start + index, difference) for index, difference in found.differences.items()
+            )
+        aligned.append(column)
     return aligned
 
 
@@ -268,7 +274,9 @@ def harmonize_data_dictionary(
     lists keep their meaning. Existing vmMatch batching is unchanged.
 
     Returns the columns in caller order, each with every platform match and its aligned sample
-    values, plus the names that matched nothing. Results are computed from the text given.
+    values, plus the names that matched nothing. Results are computed from the text given. A
+    warning names each column or sample value for which caDSR announced another number of matches
+    than it sent, with both numbers, unless the 10 matches asked for each column explain it.
 
     A sample-value group without matches is empty only when vmMatch reports the string
     numberOfMatches "0" and apiResponse.type "S"; other malformed groups still fail the call.
@@ -290,19 +298,29 @@ def harmonize_data_dictionary(
 
 def _dictionary_result(
     columns: list[DictionaryColumn],
-    groups: list[list[dict[str, Any]]],
-    alignment: list[list[dict[str, Any]]],
+    groups: list[cadsr_matching.EntityMatches],
+    alignment: list[cadsr_matching.ValueMatches],
     provenance: dict[str, Any],
 ) -> dict[str, Any]:
     results = [
-        {"name": column["name"], "matches": matches, "permissibleValueAlignment": aligned}
-        for column, matches, aligned in zip(columns, groups, alignment, strict=True)
+        {
+            "name": column["name"],
+            "matches": group.matches,
+            "permissibleValueAlignment": aligned.matches,
+        }
+        for column, group, aligned in zip(columns, groups, alignment, strict=True)
     ]
+    differences: dict[str, CountDifference] = {}
+    for index, (group, aligned) in enumerate(zip(groups, alignment, strict=True)):
+        if group.difference:
+            differences[f"columns[{index}]"] = group.difference
+        for sample in sorted(aligned.differences):
+            differences[f"columns[{index}].sampleValues[{sample}]"] = aligned.differences[sample]
     return {
         "columns": results,
         "unmatched": [column["name"] for column in results if not column["matches"]],
         "provenance": provenance,
-    }
+    } | cadsr_matching.difference_warning(differences)
 
 
 def _exclusions(graph: dict[str, Any], code: str) -> list[dict[str, Any]]:
@@ -422,6 +440,6 @@ def expand_cohort(
     )
     with budgeted(budget):
         selected = seam._selected(context, release)
-        result = _cohort(context, selected, conceptCode, budget, includeNegative)
-    select_cache_hint(resolution=False, implicit=implicit_selection())
-    return result
+        # Before the walks, which withdraw it when the deadline cuts them.
+        select_cache_hint(resolution=False, implicit=implicit_selection())
+        return _cohort(context, selected, conceptCode, budget, includeNegative)

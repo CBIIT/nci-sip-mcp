@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
+from fakes import FakeResponse
 from nci_sip_acceptance.craft import Recorded, ssis_public_id_projections
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import InputValidationError, PlatformError
@@ -19,7 +20,6 @@ from nci_sip_mcp.http_client import UpstreamTimeoutError, UpstreamTooLargeError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 from test_http_client import Reply, ServerTestCase
 
 FIXTURES = Path(__file__).resolve().parents[1] / "acceptance/fixtures/recorded"

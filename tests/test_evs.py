@@ -1,5 +1,6 @@
 import unittest
 
+from fakes import concept
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import (
     EVSResponseError,
@@ -13,7 +14,7 @@ class EVSTest(unittest.TestCase):
     def test_malformed_payload_fields_are_response_errors(self):
         for field in ("properties", "definitions", "synonyms"):
             with self.subTest(field), self.assertRaises(EVSResponseError):
-                normalize_concept({"code": "C1", field: ["text"]}, None, "live_evs")
+                normalize_concept(concept("C1", **{field: ["text"]}), None, "live_evs")
         self.assertEqual(object_list({"children": None}, "children"), [])
         self.assertEqual(object_list({}, "children"), [])
 
@@ -40,7 +41,7 @@ class EVSTest(unittest.TestCase):
             )
 
     def test_normalize_concept_includes_required_provenance(self):
-        concept = normalize_concept(
+        found = normalize_concept(
             {
                 "code": "C3262",
                 "name": "Neoplasm",
@@ -58,24 +59,23 @@ class EVSTest(unittest.TestCase):
             retrieved_at="2026-07-09T00:00:00Z",
         )
 
-        self.assertEqual(concept.code, "C3262")
-        self.assertEqual(concept.preferred_name, "Neoplasm")
-        self.assertEqual(concept.source_vocabulary, "NCI Thesaurus")
-        self.assertEqual(concept.release_version, "26.06e")
-        self.assertEqual(concept.release_date, "2026-06-29")
-        self.assertEqual(concept.source, "live_evs")
-        self.assertEqual(concept.evidence["semantic_types"], ["Neoplastic Process"])
-        self.assertEqual(concept.evidence["contributing_sources"], ["GDC"])
+        self.assertEqual(found.code, "C3262")
+        self.assertEqual(found.preferred_name, "Neoplasm")
+        self.assertEqual(found.source_vocabulary, "NCI Thesaurus")
+        self.assertEqual(found.release_version, "26.06e")
+        self.assertEqual(found.release_date, "2026-06-29")
+        self.assertEqual(found.source, "live_evs")
+        self.assertEqual(found.evidence["semantic_types"], ["Neoplastic Process"])
+        self.assertEqual(found.evidence["contributing_sources"], ["GDC"])
         with correlated("call-1"):
-            self.assertNotIn("raw", concept.to_dict("https://evs.test/concept"))
-            self.assertIn("raw", concept.to_dict("https://evs.test/concept", include_raw=True))
+            self.assertNotIn("raw", found.to_dict("https://evs.test/concept"))
+            self.assertIn("raw", found.to_dict("https://evs.test/concept", include_raw=True))
 
     def test_a_concept_of_another_terminology_is_not_labelled_nci_thesaurus(self):
-        concept = normalize_concept(
-            {"code": "CL1", "terminology": "ncim"}, release_date=None, source="live_evs"
-        )
+        raw = concept("CL1", terminology="ncim")
+        found = normalize_concept(raw, release_date=None, source="live_evs")
 
-        self.assertEqual((concept.terminology, concept.source_vocabulary), ("ncim", "ncim"))
+        self.assertEqual((found.terminology, found.source_vocabulary), ("ncim", "ncim"))
 
 
 if __name__ == "__main__":

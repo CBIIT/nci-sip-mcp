@@ -15,7 +15,8 @@ The resolver runs for every request and returns an immutable `Authority`: verifi
 `Principal` (issuer, subject and applicable tenant/client), a set of permitted tool names,
 policy version and finite expiry as Unix seconds. It must use an authenticated transport identity,
 such as the SDK's verified access token, never tool arguments, `_meta`, a cursor or forwarded
-headers. Return `None`, or raise `PolicyUnavailableError`, when current policy is unavailable.
+headers. Return `None`, or raise `PolicyUnavailableError`, when current policy is unavailable; any other
+exception denies, too, and only its type is logged.
 An unknown permission grants nothing. There are no wildcard permissions.
 
 The deployment profile limits the surface; policy can only reduce it. Denied calls return
@@ -27,8 +28,8 @@ configured origins, and application permission cannot override upstream authoriz
 
 ## What a permission grants
 
-Compact MCP search requires an explicit `search_tools` grant. Search omits targets outside the
-profile or missing the target's or an unconditional dependency's grant. An exact lookup of a
+Compact MCP search requires an explicit `search_tools` grant. Search and `tools/list` omit targets
+outside the profile or missing the target's or an unconditional dependency's grant. An exact lookup of a
 hidden target looks like an unknown target. Compact dispatch requires an explicit `call_tool`
 grant as well as the target and dependency
 grants below. Granting the wrapper never grants a target on the server. A single host approval
@@ -62,7 +63,8 @@ Resource aliases use the same authority, not separate grants:
 
 Each furnished prompt is listed and rendered only when all the tools named in
 [`spec/prompts.yaml`](../spec/prompts.yaml) are permitted within the profile. Tool calls made
-from that prompt still undergo their own argument-dependent checks. A hidden name or URI
+from that prompt still undergo their own argument-dependent checks. A prompt name the server does not
+know is `permission_denied` as well, not the unknown-prompt error (-32602) of a server without a policy. A hidden name or URI
 cannot be invoked by guessing it.
 
 ## Freshness and isolation

@@ -29,11 +29,23 @@ class HTTPAuthIntegration:
 
 def configured_auth(settings: Settings) -> HTTPAuthIntegration:
     if not settings.http_auth_factory:
-        raise ValueError("Required HTTP authentication needs an installed integration factory")
+        raise ValueError(
+            "NCI_SIP_HTTP_AUTH_FACTORY is not set; required HTTP authentication needs an "
+            "installed integration factory"
+        )
     module, name = settings.http_auth_factory.split(":")
-    integration = getattr(import_module(module), name)(settings)
+    try:
+        integration = getattr(import_module(module), name)(settings)
+    except Exception as exc:  # noqa: BLE001 - deployment code; its text must not escape
+        # Its message can hold a secret, so report the type alone.
+        raise ValueError(
+            f"NCI_SIP_HTTP_AUTH_FACTORY failed with {type(exc).__name__}. Check that the module "
+            "is installed and that its factory works with these settings"
+        ) from None
     if not isinstance(integration, HTTPAuthIntegration):
-        raise ValueError("HTTP integration factory must return HTTPAuthIntegration")
+        raise ValueError(
+            "NCI_SIP_HTTP_AUTH_FACTORY integration factory must return HTTPAuthIntegration"
+        )
     _validate(integration)
 
     async def resolve() -> Authority | None:
@@ -50,13 +62,13 @@ def configured_auth(settings: Settings) -> HTTPAuthIntegration:
 
 def _validate(integration: HTTPAuthIntegration) -> None:
     if not isinstance(integration.auth, AuthSettings):
-        raise ValueError("HTTP integration needs SDK AuthSettings")
+        raise ValueError("NCI_SIP_HTTP_AUTH_FACTORY integration needs SDK AuthSettings")
     if not integration.auth.validate_token_resource or not integration.auth.resource_server_url:
-        raise ValueError("HTTP integration must enforce its resource audience")
+        raise ValueError("NCI_SIP_HTTP_AUTH_FACTORY integration must enforce its resource audience")
     if not callable(getattr(integration.token_verifier, "verify_token", None)):
-        raise ValueError("HTTP integration needs a token verifier")
+        raise ValueError("NCI_SIP_HTTP_AUTH_FACTORY integration needs a token verifier")
     if not callable(integration.authority_resolver):
-        raise ValueError("HTTP integration needs a caller policy resolver")
+        raise ValueError("NCI_SIP_HTTP_AUTH_FACTORY integration needs a caller policy resolver")
 
 
 def _principal(token: AccessToken) -> Principal:

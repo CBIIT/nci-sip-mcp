@@ -225,9 +225,9 @@ class ContentTest(ServerFixture):
     def test_kind_budget_reports_public_kind_names(self):
         self.evs.concepts["C3"] = concept("C3", active=True)
         self.evs.concepts["C1"]["inverseRoles"] = [
-            {"code": "R1", "relatedCode": "C2", "relatedName": "Two"},
-            {"code": "R1", "relatedCode": "C3", "relatedName": "Three"},
-            {"code": "R1", "relatedCode": "C4", "relatedName": "Four"},
+            {"code": "R1", "type": "R", "relatedCode": "C2", "relatedName": "Two"},
+            {"code": "R1", "type": "R", "relatedCode": "C3", "relatedName": "Three"},
+            {"code": "R1", "type": "R", "relatedCode": "C4", "relatedName": "Four"},
         ]
         result = self.content(
             "get_concept_neighborhood", code="C1", kinds=["child", "inverseRole"], budgetPerKind=1
@@ -420,7 +420,7 @@ class ContentTest(ServerFixture):
 
     def test_an_unread_final_frontier_reports_requests_for_each_selected_kind(self):
         self.evs.concepts["C1"]["roles"] = [
-            {"code": "R1", "relatedCode": "C3", "relatedName": "Three"}
+            {"code": "R1", "type": "R", "relatedCode": "C3", "relatedName": "Three"}
         ]
         original = self.evs.get_concepts_by_codes
 
@@ -443,7 +443,7 @@ class ContentTest(ServerFixture):
 
     def test_hydration_retains_prior_per_kind_cuts(self):
         self.evs.concepts["C1"]["children"].append({"code": "C3", "name": "Three"})
-        self.evs.concepts["C1"]["roles"] = [{"code": "R1", "relatedCode": "C4"}]
+        self.evs.concepts["C1"]["roles"] = [{"code": "R1", "type": "R", "relatedCode": "C4"}]
         original = self.evs.get_concepts_by_codes
 
         def counted(*args, **kwargs):

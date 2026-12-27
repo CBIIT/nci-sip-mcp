@@ -99,6 +99,38 @@ class MatchingTest(ServerTestCase):
         self.assertEqual(result["matches"], [])
         self.assertEqual(result["provenance"]["release"], {"registry": "cadsr"})
 
+    def test_matching_sends_the_limit_and_the_filters_given_and_nothing_in_their_place(self):
+        filters = {"context": "Test Context", "workflowStatus": "Draft New"}
+        sent = {"contexts": "Test Context", "workflowstatus": "Draft New"}
+        names = (
+            "matchlimit",
+            "contexts",
+            "workflowstatus",
+            "registrationstatus",
+            "valuedomaintype",
+            "classificationschemepublicid",
+            "classificationschemeversion",
+        )
+        element = reply(cde_response())
+        meaning = reply(vm_response("Male"))
+        column = {"columns": [{"name": "Q", "sampleValues": ["Male"]}]}
+        cases = (
+            ("match_data_elements", {"entities": [{"name": "Q"}]}, {}, [element]),
+            ("harmonize_data_dictionary", column, {}, [element, meaning]),
+            ("harmonize_data_dictionary", column, filters, [element, meaning]),
+        )
+        for operation, arguments, given, replies in cases:
+            with self.subTest(operation=operation, filters=given):
+                server = self.serve(*replies)
+                filtered = arguments | ({"filters": given} if given else {})
+                self.assertNotIn("error", self.call(server, operation, **filtered))
+                expected = [{"matchlimit": "10"} | (sent if given else {})]
+                expected += [{}] * (len(replies) - 1)  # vmMatch gets no limit and no filter.
+                self.assertEqual(
+                    [{k: v for k, v in head.items() if k in names} for _, head in server.seen],
+                    expected,
+                )
+
     def test_duplicate_entities_reuse_the_same_request_but_keep_both_result_positions(self):
         server = self.serve(reply(cde_response(matches=[cde_row()])))
         result = self.call(server, entities=[{"name": "Q"}, {"name": "Q"}])

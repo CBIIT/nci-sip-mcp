@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import ExitStack, closing, redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -218,6 +219,16 @@ class MainTest(unittest.TestCase):
             code = main()
         return code, json.loads(stdout.getvalue() or "null"), stderr.getvalue()
 
+    def test_more_entries_than_one_list_may_have_are_refused_before_upstream_work(self, _):
+        include = ["--include", "valueDomain"] * 1001
+        with patch("nci_sip_mcp.http_client.HttpClient.get_json") as sent:
+            code, body, _ = self.run_cli("get-data-element", "--public-id", "1", *include)
+        self.assertEqual(code, 1)
+        self.assertEqual(body["error"]["code"], "invalid_request")
+        self.assertEqual(body["error"]["details"]["parameter"], "include")
+        self.assertIn("1,000 entries", body["error"]["message"])
+        sent.assert_not_called()
+
     def test_ncit_operators_refuse_foreign_candidates_without_an_active_build(self, _):
         foreign = [NEOPLASM | {"terminology": "other"}]
         for operation, option in (
@@ -296,6 +307,37 @@ class MainTest(unittest.TestCase):
 
         code, evaluation, _ = self.run_cli("evaluate")
         self.assertEqual((code, len(evaluation["results"])), (0, 3))
+
+    def test_a_concept_without_a_usable_code_or_name_is_refused(self, _):
+        for command, field in (
+            ("lookup", "code"),
+            ("lookup", "name"),
+            ("index-sample", "name"),
+        ):
+            for value in (None, "", 7):
+                with self.subTest(command=command, field=field, value=value):
+                    context = self.fake_context()
+                    context.evs.concepts["C3262"] = NEOPLASM | {field: value}
+                    code, result, _ = self.run_cli(command, "C3262", context=context)
+                    self.assertEqual(code, 1, result)
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_lookup_keeps_omitted_evidence_fields_absent_and_sent_ones_unchanged(self, _):
+        context = self.fake_context()
+        context.evs.concepts["C3262"] = NEOPLASM | {
+            "definitions": [{"definition": "A growth."}, {"definition": "B", "source": None}],
+            "synonyms": [{"name": "Tumor"}, {"name": "T", "termType": "SY", "source": "NCI"}],
+        }
+        code, result, _ = self.run_cli("lookup", "C3262", context=context)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(
+            result["evidence"]["definitions"],
+            [{"definition": "A growth."}, {"definition": "B", "source": None}],
+        )
+        self.assertEqual(
+            result["evidence"]["synonyms"],
+            [{"name": "Tumor"}, {"name": "T", "term_type": "SY", "source": "NCI"}],
+        )
 
     def test_search_and_lookup_print_the_raw_payload_only_with_the_flag(self, _):
         self.run_cli("index-sample", "C3262")
@@ -622,6 +664,50 @@ class ProcessTest(unittest.TestCase):
         self.assertEqual(
             records[1]["correlationId"], json.loads(process.stdout)["error"]["correlationId"]
         )
+
+
+class ServedCorrelationTest(unittest.TestCase):
+    def test_a_served_process_gives_each_call_its_own_correlation_identifier(self):
+        def line(method, number=None, **params):
+            message = {"jsonrpc": "2.0", "method": method, "params": params}
+            return json.dumps(message | ({"id": number} if number else {})) + "\n"
+
+        invalid = {"name": "get_concept", "arguments": {"code": "not a code"}}
+        conversation = (
+            line(
+                "initialize",
+                1,
+                protocolVersion="2025-11-25",
+                capabilities={},
+                clientInfo={"name": "test", "version": "1"},
+            )
+            + line("notifications/initialized")
+            + line("tools/call", 2, **invalid)
+            + line("tools/call", 3, **invalid)
+        )
+        with tempfile.TemporaryDirectory() as data_dir:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "nci_sip_mcp.cli", "serve", "--transport", "stdio"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                env={
+                    "PYTHONPATH": str(Path(nci_sip_mcp.__file__).parents[1]),
+                    "NCI_SIP_DATA_DIR": data_dir,
+                },
+            )
+            stuck = threading.Timer(60, process.kill)
+            stuck.start()
+            self.addCleanup(stuck.cancel)
+            with process:
+                process.stdin.write(conversation)
+                process.stdin.flush()
+                answers = [json.loads(process.stdout.readline()) for _ in range(3)]
+                process.stdin.close()
+        errors = [answer["result"]["structuredContent"]["error"] for answer in answers[1:]]
+        self.assertEqual({error["code"] for error in errors}, {"invalid_request"})
+        self.assertEqual(len({error["correlationId"] for error in errors}), 2)
 
 
 class CommandValidationTest(ServerFixture):

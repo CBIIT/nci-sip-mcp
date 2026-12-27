@@ -1,9 +1,10 @@
 """The read-side index port and its single local adapter."""
 
 import logging
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from threading import TIMEOUT_MAX, Lock
 
 from terminology_semantic_index.catalog import Manifest
 from terminology_semantic_index.embeddings import EmbeddingProvider
@@ -14,6 +15,7 @@ from terminology_semantic_index.sqlite_store import SqliteStore
 from terminology_semantic_index.store import Filter
 
 from .audit import emit
+from .bounds import Deadline, check_deadline, current_deadline
 from .errors import InputValidationError, PlatformError
 from .evs import normalize_concept
 from .index_errors import (
@@ -187,6 +189,32 @@ def results_truncation(scored: int, limit: int) -> Truncation:
     )
 
 
+# One for the process: every adapter's searches compete for the same interpreter.
+_search_turn = Lock()
+
+
+def _wait(deadline: Deadline) -> float:
+    """The time left, within what a lock accepts; the setting allows more."""
+    return min(max(deadline.remaining(), 0), TIMEOUT_MAX)
+
+
+@contextmanager
+def _one_search_at_a_time() -> Iterator[None]:
+    """Wait for a turn, and work in it, only within the call's elapsed-time budget."""
+    check_deadline()
+    deadline = current_deadline()
+    # Work outside a call has no deadline: -1 waits without a limit.
+    while not _search_turn.acquire(timeout=_wait(deadline) if deadline else -1):
+        check_deadline()
+    try:
+        # The turn can come in time and the thread still go on after the deadline.
+        check_deadline()
+        yield
+    finally:
+        _search_turn.release()
+    check_deadline()
+
+
 class LocalIndexAdapter:
     """Serve reads from the local store; operators open theirs with `indexing.open_index`."""
 
@@ -260,9 +288,10 @@ class LocalIndexAdapter:
             else Filter(any_of={STATUS_ATTRIBUTE: (retired_status,)})
         )
         try:
-            page = self._index_for(embedding_provider).search_page(
-                query, limit=limit, mode=_MODES[mode], offset=offset, condition=condition
-            )
+            with _one_search_at_a_time():
+                page = self._index_for(embedding_provider).search_page(
+                    query, limit=limit, mode=_MODES[mode], offset=offset, condition=condition
+                )
         except IndexQueryError as error:
             raise InputValidationError(str(error), "query") from None
         manifest = manifest_record(page.manifest)

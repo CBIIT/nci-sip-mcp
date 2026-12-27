@@ -309,7 +309,7 @@ class CaDSRProtocolTest(ServerFixture):
                 {"name": "White", "numberOfMatches": "0", "matches": []},
                 {"name": "caucasian", "numberOfMatches": "0", "matches": []},
                 {"name": "other", "numberOfMatches": "0", "matches": []},
-                {"name": "Martian", "numberOfMatches": "1"},
+                {"name": "Martian", "numberOfMatches": "7"},
             ],
             "apiResponse": {"type": "S"},
         }
@@ -324,14 +324,15 @@ class CaDSRProtocolTest(ServerFixture):
                 )
             )
         self.assertTrue(result.is_error)
+        error = result.structured_content["error"]
+        message = error.pop("message")
+        self.assertRegex(message, r"\b7\b")
+        self.assertIn("operator", message)
         self.assertEqual(
             result.structured_content,
             {
                 "error": {
                     "code": "upstream_unavailable",
-                    "message": (
-                        "caDSR returned malformed matches. Ask the operator to check the API."
-                    ),
                     "details": {"surface": "cadsr"},
                     "correlationId": "map02-offline",
                 }

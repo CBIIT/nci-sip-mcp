@@ -70,7 +70,7 @@ from .results import (
     ValueMeaningMatches,
     ValueSetExpansion,
 )
-from .validation import text_limit_description, validate_input_sizes
+from .validation import text_limit_description, validate_entry_counts, validate_input_sizes
 
 # The CLI spellings that differ from the handler field: the negative flag of each True-default
 # boolean, and singular spellings of repeatable list arguments.
@@ -678,7 +678,8 @@ SPECS = (
         handlers.index_resource,
         "evs",
         IndexManifestResult | ErrorResult,
-        False,
+        # It describes the build that is active now, which another build can replace.
+        True,
         uri="ncit://index/manifest/{release}",
         audit={"release": "plain"},
     ),
@@ -712,6 +713,8 @@ def invoke(
 
     def produce() -> dict[str, Any]:
         require(spec.operation)
+        # MCP calls are counted before schema validation too; other callers only here.
+        validate_entry_counts(spec.arguments(args, kwargs))
         validate_input_sizes(spec.arguments(args, kwargs))
         with (
             invocation_policy(resolution=spec.resolution),

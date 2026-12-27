@@ -3,6 +3,7 @@
 import asyncio
 import os
 import socket
+import sys
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from unittest.mock import patch
@@ -89,11 +90,17 @@ class HTTPLaunchTest(ServerFixture):
     def test_http_launcher_keeps_explicit_privacy_and_shutdown_policy(self):
         configs = []
 
+        turns = [sys.getswitchinterval()]
+
         def serve(app, **options):
             configs.append(uvicorn.Config(app, **options))
+            turns.append(sys.getswitchinterval())
 
         with patch("uvicorn.run", serve):
             run_http(self.settings, self.context)
+        # Short thread turns keep /health prompt while large answers are built.
+        self.assertAlmostEqual(turns[1], 0.001)
+        self.assertEqual(sys.getswitchinterval(), turns[0])
         self.assertIsNone(configs[0].log_config)
         self.assertEqual(
             (

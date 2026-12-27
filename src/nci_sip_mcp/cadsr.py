@@ -5,10 +5,11 @@ from __future__ import annotations
 import base64
 import json
 import re
+from collections.abc import Mapping
 from functools import partial
 from html.parser import HTMLParser
 from http import HTTPStatus
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 from .audit import secrets
@@ -24,6 +25,8 @@ from .validation import (
     validate_text_target,
 )
 
+# More digits are no number of matches, and Python refuses to read thousands of them.
+_MAX_COUNT_DIGITS = 18
 DATA_API = "/NCIAPI/1.0/api"
 FORM_API = "/NCIFormAPI.v2_0:NciFormApiRad"
 CONTEXT_NAMES = "/NCILovAPI/1.0/api/v1/context_names"
@@ -67,6 +70,54 @@ def _empty_error_form(data: Any) -> bool:
         return False
     envelope = data.get("apiResponse")
     return isinstance(envelope, dict) and envelope.get("type") == "E"
+
+
+def _unusable(problem: str) -> PlatformError:
+    message = f"caDSR {problem}. Ask the operator to check the API."
+    return PlatformError("upstream_unavailable", message, surface="cadsr")
+
+
+class CountDifference(NamedTuple):
+    """The number of matches caDSR announced and the number of rows it sent."""
+
+    announced: int
+    received: int
+
+
+def _announced(group: Mapping[str, object]) -> int | None:
+    value = group.get("numberOfMatches")
+    if value is None:
+        return None
+    digits = str(value)
+    if not digits.isdecimal() or len(digits.lstrip("0")) > _MAX_COUNT_DIGITS:
+        raise _unusable("returned malformed numberOfMatches")
+    return int(digits.lstrip("0") or 0)
+
+
+def count_difference(
+    group: Mapping[str, object], received: int, limit: int | None = None
+) -> CountDifference | None:
+    """How the rows differ from the announced number; the limit we sent explains fewer rows.
+
+    What caDSR counts is an open question (docs/upstream/cadsr.md), so rows are never refused.
+    """
+    announced = _announced(group)
+    if announced is None:
+        return None
+    if announced and not received:
+        raise _unusable(f"announced numberOfMatches {announced:,} but sent no match")
+    asked = announced if limit is None else min(announced, limit)
+    return CountDifference(announced, received) if not asked <= received <= announced else None
+
+
+def _require_matches(group: Mapping[str, object], envelope: object) -> None:
+    """Refuse a value-match group without a list; caDSR omits the list only for no match."""
+    if group.get("matches") is not None:
+        return
+    success = isinstance(envelope, dict) and envelope.get("type") == "S"
+    if "matches" in group or group.get("numberOfMatches") != "0" or not success:
+        count_difference(group, 0)
+        raise _unusable("returned malformed matches")
 
 
 class _ExportListing(HTMLParser):
@@ -276,16 +327,7 @@ class CaDSRClient:
         envelope = response.get("apiResponse")
         for group in groups:
             # Classify omissions while the upstream envelope is still available.
-            if "matches" not in group and not (
-                group.get("numberOfMatches") == "0"
-                and isinstance(envelope, dict)
-                and envelope.get("type") == "S"
-            ):
-                raise PlatformError(
-                    "upstream_unavailable",
-                    "caDSR returned malformed matches. Ask the operator to check the API.",
-                    surface="cadsr",
-                )
+            _require_matches(group, envelope)
         return groups
 
     def resolve_registry_release(self) -> RegistryState:

@@ -4,14 +4,13 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from fakes import FakeEVS, release, terminology_row
+from fakes import FakeEVS, FakeResponse, release, terminology_row
 from nci_sip_mcp.errors import PlatformError, is_error_record, serialise
 from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import registry_state, resolve_evs_release, served_evs_release
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 from test_handlers import NEOPLASM, HandlerTestCase
 
 # The weekly build is listed first, as EVS may list it, and both are latest for their channel.

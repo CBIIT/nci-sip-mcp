@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock, call, patch
 
+from fakes import ServerTestCase, closed_proxy_environment
 from nci_sip_mcp import installer, installer_state
 
 
@@ -920,7 +921,7 @@ class LocalInstallerTest(unittest.TestCase):
         response.__enter__.return_value = response
         for status, expected in ((200, True), (201, False)):
             response.status = status
-            with patch.object(installer, "urlopen", return_value=response):
+            with patch.object(installer._DIRECT, "open", return_value=response):
                 self.assertEqual(installer._ready(), expected)
 
     def test_stdio_verifier_initializes_real_server_through_real_sdk(self):
@@ -1280,7 +1281,7 @@ class LocalInstallerTest(unittest.TestCase):
             patch.object(installer, "_port_available", return_value=True),
             patch.object(installer.subprocess, "Popen", return_value=process),
             patch.object(installer.subprocess, "run", return_value=inspector),
-            patch.object(installer, "urlopen", return_value=ready),
+            patch.object(installer._DIRECT, "open", return_value=ready),
         ):
             code, output, error = self.run_main(
                 "start",
@@ -1323,7 +1324,7 @@ class LocalInstallerTest(unittest.TestCase):
             patch.object(installer, "_port_available", return_value=True),
             patch.object(installer, "_process_identity", return_value="identity"),
             patch.object(installer.subprocess, "Popen", return_value=process) as popen,
-            patch.object(installer, "urlopen", return_value=response),
+            patch.object(installer._DIRECT, "open", return_value=response),
             patch.object(installer.os, "kill", side_effect=[None, ProcessLookupError]) as kill,
             patch.dict(installer.os.environ, {"PATH": "/bin", "HOME": "/home/test"}, clear=True),
         ):
@@ -1548,7 +1549,7 @@ class LocalInstallerTest(unittest.TestCase):
         with (
             patch.object(installer, "_port_available", return_value=True),
             patch.object(installer.subprocess, "Popen", return_value=process),
-            patch.object(installer, "urlopen", return_value=response),
+            patch.object(installer._DIRECT, "open", return_value=response),
         ):
             self.assertTrue(actions.verify("verify"))
         process.terminate.assert_called_once_with()
@@ -1592,7 +1593,7 @@ class LocalInstallerTest(unittest.TestCase):
             patch.dict(installer.os.environ, {"NCI_SIP_HTTP_PORT": "9000"}),
             patch.object(installer, "_port_available", return_value=True) as available,
             patch.object(installer.subprocess, "Popen", return_value=process) as start,
-            patch.object(installer, "urlopen", return_value=response) as opened,
+            patch.object(installer._DIRECT, "open", return_value=response) as opened,
         ):
             self.assertTrue(actions.verify("verify"))
 
@@ -1636,7 +1637,7 @@ class LocalInstallerTest(unittest.TestCase):
         with (
             patch.object(installer, "_port_available", return_value=True),
             patch.object(installer.subprocess, "Popen", return_value=process),
-            patch.object(installer, "urlopen", return_value=response),
+            patch.object(installer._DIRECT, "open", return_value=response),
         ):
             self.assertTrue(actions.verify("verify"))
 
@@ -1701,3 +1702,15 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertIn("BLOCKED", error)
         self.assertIn("stop", error)
         self.assertTrue((self.data_dir / "installer-state.json").is_file())
+
+
+class ProxiedReadinessTest(ServerTestCase):
+    def test_readiness_reaches_the_local_server_despite_a_configured_proxy(self):
+        server = self.serve()
+        with (
+            closed_proxy_environment() as environment,
+            patch.dict(installer.os.environ, environment, clear=True),
+            patch.object(installer, "HTTP_PORT", server.server_port),
+        ):
+            self.assertTrue(installer._ready())
+        self.assertEqual([path for path, _headers in server.seen], ["/ready"])

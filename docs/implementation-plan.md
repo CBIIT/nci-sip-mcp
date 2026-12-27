@@ -177,7 +177,8 @@ Implemented for current producers in `caching.py` and the MCP adapter: explicitl
 the list/discovery surface use 86,400,000/public, resolution/status uses 0/public, and tool
 errors, implicit EVS calls and unpinned exact graph calls use 0/private. List, discovery and resource-read hints are protocol result fields;
 tool hints are protocol `_meta`, preserving other metadata. All EVS resource URIs are
-release-pinned and use the content policy. Missing indexes and mismatched releases are
+release-pinned and use the content policy, except the index manifest: it describes the build that is
+active now and is not offered for keeping (`ttlMs` 0). Missing indexes and mismatched releases are
 protocol errors, not status content. CLI release reports remain status results.
 Registration supplies an optional cache default; when omitted, the handler owns the complete
 policy. Response middleware reads the per-call declaration, not tool names, URI tables or JSON

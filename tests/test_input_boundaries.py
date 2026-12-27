@@ -32,6 +32,10 @@ EXPECTED = {
         "entities[].name": 2000,
         "entities[].userTip": 2000,
         "entities[].permissibleValues[]": 2000,
+        "filters.context": 1000,
+        "filters.workflowStatus": 1000,
+        "filters.registrationStatus": 1000,
+        "filters.valueDomainType": 1000,
     },
     "match_value_meanings": {"values[]": 2000},
     "ground_value": {"text": 2000},
@@ -39,7 +43,49 @@ EXPECTED = {
         "columns[].name": 10000,
         "columns[].description": 10000,
         "columns[].sampleValues[]": 10000,
+        "filters.context": 1000,
+        "filters.workflowStatus": 1000,
+        "filters.registrationStatus": 1000,
+        "filters.valueDomainType": 1000,
     },
+}
+# Identifiers have one maximum for all tools (A7.6).
+IDENTIFIERS = {
+    "expand_cohort": ("conceptCode", "release"),
+    "expand_value_set": ("terminology", "release", "code", "valueSet"),
+    "find_data_elements_for_concept": ("conceptCode", "terminology", "release"),
+    "get_code_map": ("dataElementId",),
+    "get_concept": ("terminology", "code", "release"),
+    "get_concept_for_permissible_value": (
+        "permissibleValueId",
+        "dataElementId",
+        "release",
+        "version",
+    ),
+    "get_concept_hierarchy": ("terminology", "code", "release"),
+    "get_concept_mappings": ("terminology", "code", "release", "targetTerminology"),
+    "get_concept_neighborhood": ("terminology", "code", "release"),
+    "get_concept_subsets": ("terminology", "code", "release"),
+    "get_concepts": ("terminology", "codes[]", "release"),
+    "get_data_element": ("publicId", "version"),
+    "get_form": ("publicId", "version"),
+    "get_permissible_value": ("permissibleValueId",),
+    "ground_value": ("conceptCode", "commons", "release"),
+    "harmonize_data_dictionary": (
+        "filters.classificationScheme.publicId",
+        "filters.classificationScheme.version",
+    ),
+    "list_mapset_entries": ("mapsetCode",),
+    "list_relationships": ("terminology", "release"),
+    "match_data_elements": (
+        "filters.classificationScheme.publicId",
+        "filters.classificationScheme.version",
+    ),
+    "match_value_meanings": ("terminologyScope[]",),
+    "resolve_release": ("terminology",),
+    "resolve_retired_code": ("terminology", "code", "release"),
+    "resolve_stored_value": ("conceptCode", "commons", "release", "dataElementId"),
+    "search_concepts": ("terminology", "release"),
 }
 
 
@@ -54,6 +100,10 @@ def lengths(node, definitions, path=""):
     if "items" in node:
         found.update(lengths(node["items"], definitions, path + "[]"))
     return found
+
+
+def maxima(tools):
+    return {(tool, path): value for tool, fields in tools.items() for path, value in fields.items()}
 
 
 def field_nodes(node, definitions, path=""):
@@ -336,7 +386,19 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
             tool.name: lengths(tool.input_schema, tool.input_schema.get("$defs", {}))
             for tool in listing.tools
         }
-        self.assertEqual({name: fields for name, fields in schemas.items() if fields}, EXPECTED)
+        identifiers = {(tool, path): 256 for tool, paths in IDENTIFIERS.items() for path in paths}
+        self.assertEqual(maxima(schemas), {**maxima(EXPECTED), **identifiers})
+
+    def test_every_list_argument_publishes_a_maximum_number_of_items(self):
+        listing = self.session(lambda client: client.list_tools())
+        found = {
+            (tool.name, path): node.get("maxItems")
+            for tool in listing.tools
+            for path, node in field_nodes(tool.input_schema, tool.input_schema.get("$defs", {}))
+            if node.get("type") == "array"
+        }
+        self.assertEqual(found["get_concept", "include"], 1000)
+        self.assertEqual([field for field, maximum in found.items() if maximum is None], [])
 
     def test_text_descriptions_keep_guidance_and_state_limits_on_fields_branches_and_items(self):
         listing = self.session(lambda client: client.list_tools())

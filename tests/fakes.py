@@ -16,14 +16,20 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from email.message import Message
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
 from typing import TYPE_CHECKING
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 import yaml
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.settings import AuthSettings
 from scripts.benchmark_records import summarize
 
 from nci_sip_mcp.audit import JsonFormatter
@@ -35,8 +41,11 @@ from nci_sip_mcp.evs import (
     EVSNotFoundError,
     verify_content,
 )
-from nci_sip_mcp.http_client import HttpClient, UpstreamUnavailableError
+from nci_sip_mcp.http_auth import HTTPAuthIntegration
+from nci_sip_mcp.http_client import HttpClient, RequestPolicyError, UpstreamUnavailableError
+from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.release import ReleaseContext
+from nci_sip_mcp.request_policy import Exchange
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 
 if TYPE_CHECKING:
@@ -746,3 +755,92 @@ def captured():
 def records(stream, event="call_completed"):
     found = [json.loads(line) for line in stream.getvalue().splitlines()]
     return [record for record in found if record["event"] == event]
+
+
+class NoRedirect(HTTPRedirectHandler):
+    # urllib calls this by name in the independent buffered-provider double.
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class BufferedPolicy:
+    """An explicit local transport double for the core protocol's independent contract."""
+
+    def __init__(self, url, *, unreadable=False, deny_wait=False):
+        self.url, self.unreadable, self.deny_wait = url, unreadable, deny_wait
+        self.waits = []
+        self.reads = []
+        self.witnesses = []
+
+    @contextmanager
+    def request(self, request):
+        if request.full_url != self.url:
+            raise RequestPolicyError("authorization")
+        self.selected = request
+        yield self
+
+    def check_wait(self, delay_seconds):
+        self.waits.append(delay_seconds)
+        if self.deny_wait:
+            raise RequestPolicyError("deadline")
+
+    def exchange(self, *, timeout_seconds, response_limit, on_start):
+        opener = build_opener(ProxyHandler({}), NoRedirect())
+        self.witnesses.append(on_start.refused_before_entry)
+        on_start()
+        self.witnesses.append(on_start.refused_before_entry)
+        try:
+            response = opener.open(self.selected, timeout=timeout_seconds)
+        except HTTPError as error:
+            response = error
+        with response:
+            limit = 4096 if response.status >= HTTPStatus.BAD_REQUEST else response_limit + 1
+            self.reads.append(limit)
+            payload = response.read(limit)
+            state = "unreadable" if self.unreadable else "complete"
+            return Exchange(response.status, dict(response.headers), payload, state)
+
+
+class LocalPolicy:
+    def __init__(self):
+        self.token = AccessToken(
+            token="synthetic",  # noqa: S106 - local test double, not a credential
+            client_id="client",
+            subject="caller",
+            scopes=["mcp"],
+            expires_at=int(time()) + 600,
+            resource="http://127.0.0.1:8000/mcp",
+            claims={"iss": "https://issuer.example", "tenant": "tenant"},
+        )
+        self.principal = Principal("https://issuer.example", "caller", "tenant", "client")
+        self.capabilities = frozenset({"get_concept"})
+        self.bundle = HTTPAuthIntegration(
+            AuthSettings.model_validate(
+                {
+                    "issuer_url": "https://issuer.example",
+                    "resource_server_url": "http://127.0.0.1:8000/mcp",
+                    "required_scopes": ["mcp"],
+                    "validate_token_resource": True,
+                }
+            ),
+            self,
+            self.resolve,
+        )
+
+    async def verify_token(self, token):
+        return self.token if token == "synthetic" else None  # noqa: S105 - test double
+
+    async def resolve(self):
+        if get_access_token() is None:
+            return None
+        return Authority(self.principal, self.capabilities, "v1", time() + 60)
+
+
+@contextmanager
+def closed_proxy_environment():
+    """A child environment whose HTTP proxy never answers and has no exceptions."""
+
+    # A bound socket that does not listen keeps its port, so nothing else can answer there.
+    with socket.socket() as proxy:
+        proxy.bind(("127.0.0.1", 0))
+        yield {"http_proxy": f"http://127.0.0.1:{proxy.getsockname()[1]}", "no_proxy": ""}

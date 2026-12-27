@@ -24,7 +24,7 @@ import yaml
 from index_cases import activate_sample, open_test_index
 from scripts import container_smoke
 
-from fakes import concept
+from fakes import ServerTestCase, closed_proxy_environment, concept
 
 
 def image_environment():
@@ -113,9 +113,11 @@ class ImageStartupTest(unittest.TestCase):
             )
             self.assertNotEqual(process.returncode, 0)
             stderr.seek(0)
-            self.assertIn(
-                "Required HTTP authentication needs an installed integration", stderr.read()
-            )
+            refusal = json.loads(stderr.read())
+            self.assertEqual(refusal["event"], "container_startup_failed")
+            self.assertEqual(refusal["parameter"], "NCI_SIP_HTTP_AUTH_FACTORY")
+            # The image check of the release looks for this text.
+            self.assertIn(container_smoke.AUTH_REFUSAL, json.dumps(refusal, separators=(",", ":")))
 
     def test_explicit_local_consumers_serve_health_and_readiness(self):
         compose = yaml.safe_load(Path("container/compose.local.yaml").read_text())["services"][
@@ -137,7 +139,7 @@ class ImageStartupTest(unittest.TestCase):
                             self.assertEqual(json.load(reply), {"status": status})
 
 
-class ImageProbeTest(unittest.TestCase):
+class ImageProbeTest(ServerTestCase):
     @staticmethod
     def image_probe_flags():
         declaration = next(
@@ -176,7 +178,7 @@ class ImageProbeTest(unittest.TestCase):
         return next(
             node
             for node in calls
-            if isinstance(node.func, ast.Attribute) and node.func.attr == "urlopen"
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "open"
         )
 
     def test_probes_without_port_override_use_the_exposed_image_port(self):
@@ -190,7 +192,9 @@ class ImageProbeTest(unittest.TestCase):
             with (
                 self.subTest(path=expected),
                 patch.dict(os.environ, {}, clear=True),
-                patch.object(urllib.request, "urlopen", return_value=response) as opened,
+                patch.object(
+                    urllib.request.OpenerDirector, "open", return_value=response
+                ) as opened,
             ):
                 # Execute the tracked declaration with only its network boundary controlled.
                 exec(compile(command[-1], "<declared-image-probe>", "exec"), {})  # noqa: S102
@@ -199,6 +203,37 @@ class ImageProbeTest(unittest.TestCase):
                     [call(f"http://127.0.0.1:{exposed}{expected}", timeout=3)],
                 )
                 self.assertTrue(response.closed)
+
+    def test_every_declared_probe_reaches_its_server_despite_a_configured_proxy(self):
+        def image(name):
+            text = Path(name).read_text()
+            return json.loads(re.search(r"^HEALTHCHECK .* CMD (.+)$", text, re.MULTILINE)[1])
+
+        services = yaml.safe_load(Path("container/compose.local.yaml").read_text())["services"]
+        probes = (
+            (image("Dockerfile"), None, "/health"),
+            (image("container/Admin.Dockerfile"), 8081, "/health"),
+            (image("container/Docs.Dockerfile"), 8080, "/health"),
+            (services["admin-ingress"]["healthcheck"]["test"][1:], 8081, "/health"),
+            (services["mcp"]["healthcheck"]["test"][1:], None, "/ready"),
+        )
+        server = self.serve()
+        port = server.server_port
+        with closed_proxy_environment() as environment:
+            for number, ((_python, flag, code), fixed_port, path) in enumerate(probes, start=1):
+                with self.subTest(probe=number):
+                    # A companion declares a fixed port; the server image reads its setting.
+                    local = code.replace(f"127.0.0.1:{fixed_port}/", f"127.0.0.1:{port}/")
+                    ran = subprocess.run(  # noqa: S603 - the declared probe itself
+                        [sys.executable, flag, local],
+                        env=environment | {"NCI_SIP_HTTP_PORT": str(port)},
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=30,
+                    )
+                    self.assertEqual(ran.returncode, 0, ran.stderr)
+                    self.assertEqual((len(server.seen), server.seen[-1][0]), (number, path))
 
     def commands(self):
         declaration = next(
@@ -217,7 +252,9 @@ class ImageProbeTest(unittest.TestCase):
                 "python",
                 "-c",
                 (
-                    "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + "
+                    "import os, urllib.request; "
+                    "urllib.request.build_opener(urllib.request.ProxyHandler({}))"
+                    ".open('http://127.0.0.1:' + "
                     "os.getenv('NCI_SIP_HTTP_PORT', '8000') + '/health', timeout=3).close()"
                 ),
             ],
@@ -236,7 +273,9 @@ class ImageProbeTest(unittest.TestCase):
                 with (
                     self.subTest(path=expected, failure=failure),
                     patch.dict(os.environ, {"NCI_SIP_HTTP_PORT": port}, clear=True),
-                    patch.object(urllib.request, "urlopen", side_effect=failure) as opened,
+                    patch.object(
+                        urllib.request.OpenerDirector, "open", side_effect=failure
+                    ) as opened,
                     self.assertRaises(type(failure)) as raised,
                 ):
                     # The declared Python command must fail when the HTTP operation fails.

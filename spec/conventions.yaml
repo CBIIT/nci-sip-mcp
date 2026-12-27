@@ -109,12 +109,18 @@ A5:
       weigh client and gateway timeouts before raising it. No mid-body stall has been observed;
       connection-level timeout refresh is deferred until recorded EVS/caDSR live timings show
       one, because custom HTTP/HTTPS connections add TLS-sensitive transport complexity.
+      One HTTP request may have 10,000 entries, because its body is parsed whole before any
+      argument check and the largest call the input schemas allow has under 2,000; remeasure
+      the health check before raising it. A stateful session keeps the client data of its
+      initialize request, so that request may have 65,536 bytes and 256 entries: server policy
+      with room for an embedded icon, not a measured client maximum. Remeasure the memory per
+      session before raising either.
     A5.7: "NCIt's exclusion relationships are exactly eight roles, R135 to R142. Matching their names fails open: a renamed label turns an exclusion into the assertion that the disease has the very finding it rules out."
 A6:
   title: Audit context, correlation and telemetry
   rules:
     A6.0: The authoritative audit record, rate limits, quotas and authorisation are the platform's; the module supplies what only it knows.
-    A6.1: Every tool call emits telemetry of timestamp, tool, parameters, release, outbound requests with retries, result size, truncation, response code and elapsed time.
+    A6.1: Every tool call emits telemetry of timestamp, tool, parameters, release, outbound requests with retries, result size, truncation, the top-level warning of match_data_elements, match_value_meanings, harmonize_data_dictionary and get_release_alignment, response code and elapsed time.
     A6.1a: An admission refusal emits one call_completed record naming method, bound, limit and reached, and windowMs for tool_starts_per_window, with outboundRequests zero and the error's correlation identifier. Resource refusal records omit the caller's URI.
     A6.2: A supplied _meta.correlationId is accepted only as a string fully matching [A-Za-z0-9._:-]{1,128}, recorded on every telemetry entry, passed upstream on every platform request and returned; one is generated where none is supplied. An explicitly supplied malformed, empty or non-string value is invalid_request naming _meta.correlationId, under a freshly generated safe identifier; the rejected value appears in no header, error, telemetry or log.
     A6.2a: The platform is given the audit context only the module knows (tool, consumer, workflow correlation) through the parameters or headers it defines.
@@ -130,6 +136,12 @@ A6:
       honour 429 and Retry-After with bounded jittered backoff and the remaining deadline.
       Count only attempts that enter transport against the request budget, including retries.
   why:
+    A6.4: >-
+      The audit record of a refused call is bounded as well: 32 unclassified arguments have an
+      entry of their own (no tool has more than 10 arguments), a plain text 256 characters (the
+      longest recorded code has 47) and a plain list 32,768 (an accepted list of codes stays
+      below the 7,000-byte request). Beyond that a hash identifies the input. Reassess with
+      real arguments, codes and lists.
     A6.2: A bounded header-safe identifier prevents header encoding failures and unbounded audit amplification; reassess header transport and audit budgets before changing its form or length.
     A6.2a: One question may cross both modules; without a shared correlation identifier the two audit trails cannot be joined.
     A6.5: >-
@@ -146,13 +158,13 @@ A7:
     A7.3: Where the platform gives licence text with an item, or once with the answer that holds it, each such item carries it unchanged; the module adds none of its own.
     A7.4: A credentialed operation degrades explicitly when the credential is absent and is never presented as public.
     A7.5: A credential or licence key is sent only to the platform that issued it (the EVS licence key to EVS, the caDSR credential to caDSR) and appears in no log, error message or result.
-    A7.6: An identifier that goes into an upstream path or query text (a terminology, a release, a concept code, a registry id or version) is checked before any upstream request. One with a stated form that it does not match as a whole is an invalid request; one without a stated form is sent as one percent-encoded path segment or parameter value. A release of the stated form that the platform does not serve is still not available (A3.4); the form does not replace that check.
+    A7.6: An identifier that goes into an upstream path or query text (a terminology, a release, a concept code, a registry id or version) is checked before any upstream request. One with a stated form that it does not match as a whole is an invalid request; one without a stated form is sent as one percent-encoded path segment or parameter value. A release of the stated form that the platform does not serve is still not available (A3.4); the form does not replace that check. An identifier of more than 256 Unicode code points, stated as maxLength in inputSchema, and a list or object of more than 1,000 entries anywhere in tool arguments are invalid requests before upstream work. So is text of more than 1,000 characters for one upstream header, joined names included (server policy, not a measured maximum).
     A7.7: Free text (a search query, a name, a description, a value) goes upstream only as one encoded parameter value or body field, never as path, parameter or query syntax, and never into a query text such as SPARQL, encoded or not. Each field's maxLength in tools.yaml counts Unicode code points and is published in inputSchema; longer input is invalid_request before upstream or index work, never shortened. URL-carried text also obeys the stated encoded-target ceiling, including filters and pins; refusal names the field and encoded byte size, and field descriptions state this separate ceiling. These caller-input bounds never truncate upstream-managed content.
     A7.8: Upstream hosts come only from configuration; no argument names or changes one.
   why:
     A7.1: A public EVS MCP server sends the terminology key loinc where EVS expects lnc, so every LOINC call answers 404, and its own tests assert the wrong value.
     A7.3: The module is a thin interface (A9.1, A9.5) and holds no stricter standard than the platform it serves. Licence text the platform does not send with the content is the platform's to send, and its absence is shown, not compensated.
-    A7.6: An argument is caller input, and a model as caller can carry text it was handed; the module never lets an argument change which request it makes.
+    A7.6: The longest recorded code has 47 characters and the longest accepted list 650 codes; without these bounds a small request could cost hundreds of times its size in memory, log and upstream text (reassess with real codes and the memory of a refused call). An argument is caller input, and a model as caller can carry text it was handed; the module never lets an argument change which request it makes.
 A8:
   title: Content status and retired identifiers
   rules:
@@ -236,7 +248,7 @@ M2:
   title: Caching hints
   rules:
     M2.1: tools/list, prompts/list, resources/list, resources/templates/list, resources/read and server/discover carry ttlMs and cacheScope.
-    M2.2: "A result's ttlMs follows what it holds: release-pinned content 86,400,000 (long); governed content that no release pins (caDSR content while caDSR publishes no registry release) a short positive ttlMs, at most 3,600,000; a result computed from caller-supplied values (the tools marked computed in tools.yaml) 0; resolve_release, resolve_registry_release, get_release_alignment, list_mapsets and list_mapset_entries 0; a result that joins content of two states (a cross-domain or workflow result resting on release-pinned NCIt and on caDSR content) the shorter of their ttlMs. tools/list is long and public. Exception (X-22): a call that implicitly selects its NCIt release returns ttlMs 0 and cacheScope private, since its arguments do not key the effective release; exact Shared SI graph calls without an explicit release retain 0/private without selecting EVS. Explicit-release calls and resources retain their existing policy."
+    M2.2: "A result's ttlMs follows what it holds: release-pinned content 86,400,000 (long); governed content that no release pins (caDSR content while caDSR publishes no registry release) a short positive ttlMs, at most 3,600,000; a result computed from caller-supplied values (the tools marked computed in tools.yaml) 0; resolve_release, resolve_registry_release, get_release_alignment, list_mapsets and list_mapset_entries 0; a result that the call deadline or the request budget cut 0; the index manifest resource and a semantic or hybrid search, which rest on the index build active now, 0; a result that joins content of two states (a cross-domain or workflow result resting on release-pinned NCIt and on caDSR content) the shorter of their ttlMs. tools/list is long and public. Exception (X-22): a call that implicitly selects its NCIt release returns ttlMs 0 and cacheScope private, since its arguments do not key the effective release; exact Shared SI graph calls without an explicit release retain 0/private without selecting EVS. Explicit-release calls and resources retain their existing policy."
     M2.3: cacheScope is public for governed content, the resolve tools included, and private for results computed from caller-supplied values, implicit NCIt release selection and exact Shared SI graph calls without an explicit release under M2.2.
     M2.4: A cursor pins the release it was issued against; presented after that release is superseded, it is a structured error. Exact unpinned graph cursors instead bind the graph identities and retrieved content snapshot, without selecting an EVS release. A cursor is never a permission grant; every page reauthorizes the caller.
     M2.5: "A tool result carries ttlMs and cacheScope in its _meta; the result of resources/read, as of the list methods, carries them as fields of the result, never in its _meta. The hint of a resource is of the class M2.2 gives what it holds, not necessarily its tool's own."

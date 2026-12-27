@@ -1,6 +1,6 @@
 # Build the wheels using docs/container.md#local-builds-and-dependency-lock first.
 # The image uses AL2023's Python 3.14.
-FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:9285a494aa14d4abba53a79af576ac2662b2a13a103beba224293707a8fd253d AS base
+FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:9e9af0f7601231ecd771b27e649d6a6e857f3b527d269950c648cc5eaf4cfa1f AS base
 RUN dnf -y upgrade --refresh && dnf -y install python3.14 libgomp '(expat >= 2.11.0-1.amzn2023.0.2)' && dnf clean all
 
 FROM base AS dependencies
@@ -42,5 +42,5 @@ EXPOSE 8000
 STOPSIGNAL SIGTERM
 # Allow 180s for the external model/index cold start, matching the smoke startup bound.
 # Thereafter three failures at 30s intervals mark unhealthy; each request has a 3s bound.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.getenv('NCI_SIP_HTTP_PORT', '8000') + '/health', timeout=3).close()"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 CMD ["python", "-c", "import os, urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:' + os.getenv('NCI_SIP_HTTP_PORT', '8000') + '/health', timeout=3).close()"]
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "nci_sip_mcp.container_entry"]
