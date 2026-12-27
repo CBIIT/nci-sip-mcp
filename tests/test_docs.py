@@ -42,7 +42,7 @@ from nci_sip_mcp.evs import LICENSE_KEY_HEADER
 from nci_sip_mcp.handlers import DEFAULT_MAPSET_PAGE_SIZE, MAX_MAPSET_PAGE_SIZE
 from nci_sip_mcp.http_client import MAX_RETRY_DELAY_SECONDS
 from nci_sip_mcp.models import IndexManifest
-from nci_sip_mcp.registry import SPECS
+from nci_sip_mcp.registry import _JSON_LEVELS, SPECS
 from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.traffic_identity import IdentitySnapshot, installation_label, user_agent
 from nci_sip_mcp.transport import (
@@ -851,6 +851,7 @@ class DocumentationTest(unittest.TestCase):
                 MAX_AUDITED_UNCLASSIFIED
             ),
             "Entries of any one list or object in tool arguments": f"{MAX_ARGUMENT_ENTRIES:,}",
+            "Nesting of a JSON argument on the command line": f"{_JSON_LEVELS} levels",
             "Codes, ids, releases, versions and terminologies in tool arguments": (
                 f"{MAX_IDENTIFIER_TEXT} Unicode code points"
             ),

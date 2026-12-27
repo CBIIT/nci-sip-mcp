@@ -443,6 +443,7 @@ class MainTest(unittest.TestCase):
     def test_an_unreadable_json_argument_is_a_usage_error(self, _):
         for name, text in (
             ("no JSON", "{"),
+            ("one level above the limit", "[" * 101 + "]" * 101),
             ("too deep to use", "[" * 3000 + "]" * 3000),
             ("too deep to read", "[" * 200_000),
         ):
@@ -461,6 +462,16 @@ class MainTest(unittest.TestCase):
                 "argument --filters: must be JSON that is not nested too deeply",
                 " ".join(stderr.getvalue().split()),
             )
+
+    def test_json_at_the_depth_limit_reaches_the_command(self, _):
+        code, result, _ = self.run_cli(
+            "harmonize-data-dictionary",
+            '{"name": "sex"}',
+            "--filters",
+            "[" * 100 + "]" * 100,
+        )
+        self.assertEqual((code, result["error"]["code"]), (1, "invalid_request"))
+        self.assertEqual(result["error"]["details"]["parameter"], "filters")
 
     def test_error_envelope_exits_one(self, _):
         for argv, error in (

@@ -29,13 +29,14 @@ children can mean a retired concept, and that a list caDSR leaves out is an empt
 A page of search results that EVS says starts at another record than the one asked for is now an
 error. Before, it could have repeated earlier results without a sign.
 
-On the command line, JSON that is nested too deeply is a usage error, not a traceback.
+On the command line, JSON that is nested deeper than 100 levels is a usage error, not a traceback.
 
 For operators, the local installer:
 
 - repairs an installation whose update or removal was interrupted. Before, it refused its own directory;
 - recognises its running server after a change of time zone or language;
-- stops the server it starts for a check when it receives SIGTERM, and ends with exit code 143.
+- stops the HTTP server it starts for a check when it receives SIGTERM, and ends with exit code 143.
+  The check over stdio has no such handling.
 
 Allow the container 60 seconds to stop, not 20. A call can run for `NCI_SIP_CALL_DEADLINE_SECONDS`,
 and a process killed earlier loses the audit record of that call.

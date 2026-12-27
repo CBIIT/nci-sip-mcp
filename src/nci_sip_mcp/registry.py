@@ -760,7 +760,8 @@ def _scalar_type(annotation: Any) -> Any:
 
 
 # No structured argument nests more than three levels, so this refuses nothing that could be valid.
-# The code that reads the value later is recursive and fails at about 1,000 levels.
+# The code that reads the value later is recursive and fails at about 1,000 levels. Before raising
+# the limit, run a command with an argument at the new depth: it must not end in a RecursionError.
 _JSON_LEVELS = 100
 
 
