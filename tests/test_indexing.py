@@ -136,6 +136,9 @@ class FullBuildTest(ServerFixture):
             ("definitions", [{"definition": 42}]),
             ("synonyms", [None]),
             ("definitions", [None]),
+            ("synonyms", {}),
+            ("definitions", ""),
+            ("properties", False),
         ):
             with self.subTest(field=field), self.assertRaisesRegex(EVSResponseError, field):
                 self.build_pages(

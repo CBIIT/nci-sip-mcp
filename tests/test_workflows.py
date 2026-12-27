@@ -439,6 +439,13 @@ class CohortTest(WorkflowFixture):
         self.assertEqual(result["truncation"]["reached"], 7)
         self.assertFalse(result["truncation"]["exact"])
 
+    def test_an_exclusion_list_that_is_no_list_fails_instead_of_keeping_the_excluded_code(self):
+        for given in ({}, "", False, 0):
+            with self.subTest(given=given):
+                self.evs.concepts["C1"]["roles"] = given
+                result = self.call("expand_cohort", conceptCode="C1")
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
     def test_invalid_negative_flag_never_reaches_evs(self):
         result = self.call("expand_cohort", conceptCode="C1", includeNegative="yes")
         self.assertEqual(result["error"]["code"], "invalid_request")

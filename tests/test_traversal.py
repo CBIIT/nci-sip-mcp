@@ -608,6 +608,11 @@ class TraversalTest(unittest.TestCase):
         with self.assertRaises(EVSResponseError):
             walk(client, max_depth=1)
 
+    def test_a_falsy_value_in_place_of_a_relation_list_is_an_evs_fault(self):
+        for given in ({}, "", False, 0):
+            with self.subTest(given=given), self.assertRaisesRegex(EVSResponseError, "children"):
+                walk(FakeEVS([concept("C1", children=given)]), max_depth=1)
+
     def test_frontier_is_fetched_in_batches(self):
         client = FakeEVS(
             [concept("C1", children=[child(f"C{n}") for n in range(100, 107)])]

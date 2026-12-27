@@ -139,9 +139,10 @@ def _object_list(data: Any, what: str) -> list[dict[str, Any]]:
 
 
 def object_list(payload: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    """Return the list of objects under `key` of an EVS payload; absent means empty."""
+    """Return the list of objects under `key` of an EVS payload; absent or null means empty."""
 
-    return _object_list(payload.get(key) or [], f"field '{key}'")
+    value = payload.get(key)
+    return _object_list([] if value is None else value, f"field '{key}'")
 
 
 def _validate_search_page(rows: list[dict[str, Any]], total: int, offset: int, limit: int) -> None:
