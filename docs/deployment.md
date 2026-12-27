@@ -102,6 +102,9 @@ writable, and `/model-cache` is mounted read-only. Plain local Python HTTP also 
 `serve --transport streamable-http`; unlike the image, it defaults to stateful sessions and
 does not require an index for readiness.
 
+To list two tools instead of all, start either one with `NCI_SIP_MCP_TOOL_MODE=compact`; see
+[compact tool mode](../QUICKSTART.md#compact-tool-mode).
+
 ```mermaid
 ---
 config:
