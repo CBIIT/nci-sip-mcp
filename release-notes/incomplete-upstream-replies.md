@@ -8,6 +8,10 @@ Before, an empty object, an empty text, `false` or `0` in that place was read as
 `expand_cohort` could keep a code that a role excludes, and an index build could store a concept
 without its synonyms. No recorded EVS reply has this form.
 
+A caDSR reply that caDSR itself marks as aborted now fails with `upstream_unavailable`, as one marked
+as an error already did. Before, an aborted reply with an empty list was read as "nothing found". No
+recorded caDSR reply has this mark.
+
 ## Upgrade
 
 No action required.

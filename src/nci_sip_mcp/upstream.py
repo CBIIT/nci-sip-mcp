@@ -18,8 +18,9 @@ _FHIR_ERROR_SEVERITIES = {"error", "fatal"}
 
 
 def _webmethods_error(data: dict[str, Any]) -> str | None:
+    # The caDSR contract names both: E is an error, A an abort.
     envelope = data.get("apiResponse")
-    if not isinstance(envelope, dict) or envelope.get("type") != "E":
+    if not isinstance(envelope, dict) or envelope.get("type") not in ("E", "A"):
         return None
     return "a webMethods error envelope"
 
