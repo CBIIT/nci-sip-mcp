@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from email.parser import Parser
 from pathlib import Path
@@ -601,7 +601,10 @@ def _owned_process(runtime: Path) -> int | None:
         raise InstallerStateError(
             "Cannot verify server process ownership; inspect the runtime record."
         )
-    if identity != _normalized_identity(observed.stdout):
+    # Installers up to 0.60 recorded the start time in the zone and language of their caller.
+    if identity != _normalized_identity(observed.stdout) and identity != _normalized_identity(
+        _inspect_process(pid, os.environ).stdout
+    ):
         raise InstallerStateError(
             "Cannot verify server process ownership; inspect the runtime record."
         )
@@ -623,7 +626,9 @@ def _process_record(path: Path) -> tuple[int, str]:
     return pid, identity
 
 
-def _inspect_process(pid: int) -> subprocess.CompletedProcess[str]:
+def _inspect_process(
+    pid: int, environment: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     executable = shutil.which("ps")
     if executable is None:
         raise InstallerStateError(
@@ -632,6 +637,8 @@ def _inspect_process(pid: int) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(  # noqa: S603 - resolved system process inspector
             [executable, "-p", str(pid), "-o", "lstart="],
+            # The start time is an identity: it must not change with the caller's zone or language.
+            env=environment or os.environ | {"TZ": "UTC", "LC_ALL": "C"},
             capture_output=True,
             text=True,
             timeout=5,

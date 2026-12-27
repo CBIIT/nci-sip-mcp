@@ -1239,6 +1239,36 @@ class LocalInstallerTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=30)
 
+    def test_a_change_of_time_zone_or_language_keeps_the_owned_process(self):
+        runtime = self.data_dir / "runtime"
+        runtime.mkdir()
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(process.wait, timeout=30)
+        self.addCleanup(process.terminate)
+        with patch.dict(os.environ, {"TZ": "America/New_York", "LC_ALL": "C"}):
+            identity = installer._process_identity(process.pid)  # pyright: ignore[reportPrivateUsage]
+            installer._write_process_record(runtime, process.pid, identity)  # pyright: ignore[reportPrivateUsage]
+        for changed in ({"TZ": "Asia/Tokyo"}, {"LC_ALL": "de_DE.UTF-8"}):
+            with self.subTest(changed=changed), patch.dict(os.environ, changed):
+                self.assertEqual(installer._owned_process(runtime), process.pid)  # pyright: ignore[reportPrivateUsage]
+
+    def test_a_record_with_local_time_from_an_earlier_installer_stays_owned(self):
+        runtime = self.data_dir / "runtime"
+        runtime.mkdir()
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(process.wait, timeout=30)
+        self.addCleanup(process.terminate)
+        with patch.dict(os.environ, {"TZ": "America/New_York", "LC_ALL": "C"}):
+            local = subprocess.run(  # noqa: S603 - the pid of the test's own child
+                ["ps", "-p", str(process.pid), "-o", "lstart="],  # noqa: S607 - system ps
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+            installer._write_process_record(runtime, process.pid, " ".join(local.split()))  # pyright: ignore[reportPrivateUsage]
+
+            self.assertEqual(installer._owned_process(runtime), process.pid)  # pyright: ignore[reportPrivateUsage]
+
     def test_http_start_refuses_failed_process_inspection_even_when_it_prints_output(self):
         self.write_distribution()
         self.write_completed_state(transport="http")
