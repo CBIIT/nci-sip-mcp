@@ -759,11 +759,29 @@ def _scalar_type(annotation: Any) -> Any:
     return annotation
 
 
+# No structured argument nests more than three levels, so this refuses nothing that could be valid.
+# The code that reads the value later is recursive and fails at about 1,000 levels.
+_JSON_LEVELS = 100
+
+
 def _json_argument(text: str) -> Any:
+    refusal = ArgumentTypeError("must be JSON that is not nested too deeply")
     try:
-        return json.loads(text)
+        value = json.loads(text)
     except ValueError, RecursionError:
-        raise ArgumentTypeError("must be JSON that is not nested too deeply") from None
+        raise refusal from None
+    level = [value]
+    for _ in range(_JSON_LEVELS):
+        level = [inner for outer in level for inner in _inner_values(outer)]
+    if level:
+        raise refusal
+    return value
+
+
+def _inner_values(value: Any) -> Collection[Any]:
+    if isinstance(value, dict):
+        return value.values()
+    return value if isinstance(value, list) else ()
 
 
 def _value_options(parameter: Parameter) -> dict[str, Any]:

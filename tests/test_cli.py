@@ -441,7 +441,11 @@ class MainTest(unittest.TestCase):
         self.assertEqual((code, result["start_codes"]), (0, ["C3262", "C40704"]))
 
     def test_an_unreadable_json_argument_is_a_usage_error(self, _):
-        for name, text in (("no JSON", "{"), ("too deep", "[" * 200_000)):
+        for name, text in (
+            ("no JSON", "{"),
+            ("too deep to use", "[" * 3000 + "]" * 3000),
+            ("too deep to read", "[" * 200_000),
+        ):
             stderr = io.StringIO()
             with (
                 self.subTest(name),
