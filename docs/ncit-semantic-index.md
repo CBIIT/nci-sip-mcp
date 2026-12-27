@@ -141,8 +141,35 @@ differently, for example at accents. Its authors
 [repeated the measurement](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/examples/ncit/README.md#the-measured-sets)
 on full NCIt 26.11e with the weights 0.55 and 0.45 on 23 December 2026 and report the same figures. That run used
 the package's own example, not this server's build command, so it supports the floors but does not replace the
-evaluation of your build. The server keeps the questions and floors in a set of its own,
+evaluation of your build. On 27 December 2026 this server's own `index-rebuild` of the stored 26.11e records, with
+a release candidate of the engine, passed every floor with the same figures: hybrid hit@5 1.000 and MRR@10 0.958,
+semantic 0.917 and 0.885. The server keeps the questions and floors in a set of its own,
 `ncit-26.11e-sapbert-mcp-v1`, bound to the model revision above, the texts and the weights.
+
+## Search time and memory
+
+Semantic and hybrid search compare the question with every stored vector, 2.9 GB for 26.11e. They are fast only
+when the operating system can keep those vectors in memory; otherwise each search reads them from the disk again.
+
+Measured on 27 December 2026 on one Apple M2 Pro with 16 GB, full 26.11e, SapBERT, through the MCP server over
+stdio in a running process, without the time EVS needs to name its release. Each figure is the median of a whole call,
+over two rounds of the same questions:
+
+| Memory | Index | Semantic | Hybrid |
+| --- | --- | --- | --- |
+| Held by other programs | Engine of the earlier versions, 30 questions | 10.4 and 10.6 s | 10.1 and 10.2 s |
+| Held by other programs | This version, 30 questions | 7.2 and 7.4 s | 7.7 and 7.6 s |
+| Held by other programs | This version, compacted copy, the first 10 of them | 9.7 and 9.6 s | not comparable, programs were being closed |
+| After some of them were closed | This version, compacted copy, the same 10 | 4.2 and 3.7 s | 4.8 and 3.9 s |
+
+- **The first figures are those of a computer short of memory.** Other programs held it, and one search read more than
+  7 GB from the disk. Compare the first two rows with each other, not with another computer.
+- **With more memory, semantic search took less than half the time:** the last two rows are the same file and the same
+  questions. One search then still read 2.5 to 3.1 GB, and single searches still took up to 9.5 s, so the memory was still not enough.
+- **The first searches after a start are slower**, 7 to 14 s here, and loading the model takes 5 to 7 s before that.
+- The compacted copy was slower than the file it was made from. The cause is not known.
+
+So leave several gigabytes of memory free for the file cache, besides the server's own, and measure on your own computer.
 
 ## Build, evaluate and activate
 
@@ -255,6 +282,7 @@ you can build the new index while the old server still answers.
   temporary space.
 - **Time and memory:** `index-build` took 47 minutes for 26.11e on an Apple M2 Pro with 16 GB on 24 December
   2026, with the download and the evaluation, and used up to 2.9 GB of memory. The model was already on disk.
+  On the same computer `index-rebuild` took 33 minutes on 27 December from the stored records, without a download.
   An interrupted build starts again from the beginning.
 
 **Switch**
