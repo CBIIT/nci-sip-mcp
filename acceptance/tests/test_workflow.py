@@ -291,6 +291,7 @@ def test_the_cohort_is_the_concept_and_its_descendants_less_its_own_exclusions(
         for each in content["excluded"]
     } == exclusions
     assert len(content["excluded"]) == len(exclusions)
+    assert content["active"] is True
 
 
 @pytest.mark.tool(COHORT)

@@ -38,6 +38,9 @@ of caDSR's value matching keep their stricter rule. The report of `index-build` 
 caDSR gives a value of the CRDC crosswalk. Values that have ended are still returned; check `endDate`
 before you use one.
 
+`expand_cohort` now shows `active` and `status` of the concept you asked about. Before, the cohort of
+a retired concept looked like that of a current concept without descendants.
+
 ## Upgrade
 
 If you read the result of the `traverse` command, treat the three names as optional fields.

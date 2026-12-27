@@ -425,6 +425,17 @@ class CohortTest(WorkflowFixture):
         self.assertEqual(result["edges"], [])
         self.assertEqual(result["excluded"], [])
 
+    def test_the_cohort_shows_whether_its_concept_is_retired(self):
+        self.evs.concepts["C5"] = concept("C5", active=False, conceptStatus="Retired_Concept")
+        retired = self.call("expand_cohort", conceptCode="C5")
+        self.assertEqual(
+            (retired["codes"], retired["active"], retired["status"]),
+            (["C5"], False, "Retired_Concept"),
+        )
+        current = self.call("expand_cohort", conceptCode="C1")
+        self.assertIs(current["active"], True)
+        self.assertNotIn("status", current)
+
     def test_depth_cut_is_preserved(self):
         result = self.call("expand_cohort", conceptCode="C1", maxDepth=1, includeNegative=True)
         self.assertEqual(set(result["codes"]), {"C1", "C2", "C3"})

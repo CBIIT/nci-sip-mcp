@@ -507,6 +507,8 @@ class ExcludedCode(TypedDict):
 
 
 class Cohort(TypedDict):
+    active: bool
+    status: NotRequired[str]
     codes: list[str]
     excluded: list[ExcludedCode]
     edges: list[Edge]

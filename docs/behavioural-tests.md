@@ -2120,12 +2120,12 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
 | Default membership removes the root's excluded codes; explicit negative inclusion retains them while both modes list the exclusion assertions. | 2 | [`expand_cohort-1`](specification.md#requirement-expand_cohort-1) | [Test](../acceptance/tests/test_workflow.py#L267) |
-| A small node limit includes the root in its count and reports the truncated result size. | 1 | [`expand_cohort-1`](specification.md#requirement-expand_cohort-1) | [Test](../acceptance/tests/test_workflow.py#L296) |
+| A small node limit includes the root in its count and reports the truncated result size. | 1 | [`expand_cohort-1`](specification.md#requirement-expand_cohort-1) | [Test](../acceptance/tests/test_workflow.py#L297) |
 
 <details>
 <summary>Exact executable cases (3)</summary>
 
-- <code>acceptance/tests/test_workflow.py::test_max_nodes_counts_the_codes_the_concept_included</code> — [source](../acceptance/tests/test_workflow.py#L296)
+- <code>acceptance/tests/test_workflow.py::test_max_nodes_counts_the_codes_the_concept_included</code> — [source](../acceptance/tests/test_workflow.py#L297)
 - <code>acceptance/tests/test_workflow.py::test_the_cohort_is_the_concept_and_its_descendants_less_its_own_exclusions[False]</code> — [source](../acceptance/tests/test_workflow.py#L267)
 - <code>acceptance/tests/test_workflow.py::test_the_cohort_is_the_concept_and_its_descendants_less_its_own_exclusions[True]</code> — [source](../acceptance/tests/test_workflow.py#L267)
 
@@ -2145,16 +2145,16 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
-| Each column is submitted once with its description; Freezer Shelf Label remains unmatched and candidate records name caDSR. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L335) |
-| Patient Gender's sample-value alignments match the source's value-meaning and concept answers. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L370) |
-| A later column with eleven samples is refused before any upstream call, naming the nested parameter. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L355) |
+| Each column is submitted once with its description; Freezer Shelf Label remains unmatched and candidate records name caDSR. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L336) |
+| Patient Gender's sample-value alignments match the source's value-meaning and concept answers. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L371) |
+| A later column with eleven samples is refused before any upstream call, naming the nested parameter. | 1 | [`harmonize_data_dictionary-1`](specification.md#requirement-harmonize_data_dictionary-1) | [Test](../acceptance/tests/test_workflow.py#L356) |
 
 <details>
 <summary>Exact executable cases (3)</summary>
 
-- <code>acceptance/tests/test_workflow.py::test_a_column_s_sample_values_align_to_the_value_meanings_vmmatch_gives</code> — [source](../acceptance/tests/test_workflow.py#L370)
-- <code>acceptance/tests/test_workflow.py::test_each_column_is_matched_once_and_the_unmatched_are_listed</code> — [source](../acceptance/tests/test_workflow.py#L335)
-- <code>acceptance/tests/test_workflow.py::test_oversized_sample_values_are_refused_before_any_upstream_call</code> — [source](../acceptance/tests/test_workflow.py#L355)
+- <code>acceptance/tests/test_workflow.py::test_a_column_s_sample_values_align_to_the_value_meanings_vmmatch_gives</code> — [source](../acceptance/tests/test_workflow.py#L371)
+- <code>acceptance/tests/test_workflow.py::test_each_column_is_matched_once_and_the_unmatched_are_listed</code> — [source](../acceptance/tests/test_workflow.py#L336)
+- <code>acceptance/tests/test_workflow.py::test_oversized_sample_values_are_refused_before_any_upstream_call</code> — [source](../acceptance/tests/test_workflow.py#L356)
 
 </details>
 

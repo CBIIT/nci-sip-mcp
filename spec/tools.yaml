@@ -575,7 +575,7 @@ expand_cohort:
   group: workflow
   inputs: (conceptCode, release?, maxDepth?, includeNegative?, maxNodes?)
   patterns: {release: *release, conceptCode: *ncit_code}
-  returns: "{ codes[], excluded[excluded_code], edges[edge], truncation, provenance }"
+  returns: "{ active, status?, codes[], excluded[excluded_code], edges[edge], truncation, provenance }"
   items: ["edges[]", "excluded[]"]
   traversal: true
   defaults: {includeNegative: false}
@@ -584,6 +584,8 @@ expand_cohort:
     maxNodes: {default: 200, maximum: 1000}
   summary: >-
     The codes a cohort query should use: the concept itself and its descendants to maxDepth.
+    active and status are those of the concept asked about, as the node record carries them, so a
+    retired concept shows as one.
     A code an exclusion role of the concept asked about asserts is withheld from codes and
     listed in excluded with its assertion, unless includeNegative keeps it in codes (still
     listed), one excluded record per exclusion assertion; a descendant's own exclusion roles are

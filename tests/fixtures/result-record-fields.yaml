@@ -3,7 +3,7 @@
 ClassificationSchemesResult: [classificationSchemes, nextCursor provenance]
 CodeMapResource: [codeMaps, nextCursor provenance truncation]
 CodeMapsResult: [codeMaps, nextCursor provenance]
-Cohort: [codes excluded edges truncation provenance, ""]
+Cohort: [active codes excluded edges truncation provenance, status]
 ConceptBatch: [concepts missing, provenance]
 ConceptResult: [code preferred_name source_vocabulary terminology evidence provenance, fallback]
 ConceptSearch: [results totalKnown, nextCursor provenance]
