@@ -87,9 +87,21 @@ def _headers(filters: MatchFilters | None, limit: int) -> dict[str, str]:
         validate_choice(key, tuple(MatchFilters.__annotations__), "filters")
         if key == "classificationScheme":
             headers.update(_scheme_headers(value))
+        elif key == "context":
+            headers["contexts"] = _context(value)
         else:
-            headers["contexts" if key == "context" else key] = _header_text(value, f"filters.{key}")
+            headers[key] = _header_text(value, f"filters.{key}")
     return headers
+
+
+def _context(value: Any) -> str:
+    text = _header_text(value, "filters.context")
+    if "," in text:
+        raise InputValidationError(
+            "caDSR reads a comma as the start of another context. Ask for one context at a time",
+            "filters.context",
+        )
+    return text
 
 
 def _header_text(value: Any, parameter: str) -> str:

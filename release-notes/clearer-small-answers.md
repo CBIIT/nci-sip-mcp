@@ -21,6 +21,10 @@ children can mean a retired concept, and that a list caDSR leaves out is an empt
 A page of search results that EVS says starts at another record than the one asked for is now an
 error. Before, it could have repeated earlier results without a sign.
 
+`match_data_elements` and `harmonize_data_dictionary` refuse a comma in `filters.context` as
+`invalid_request`. Before, caDSR was asked for two contexts without a sign. Ask for one context at
+a time.
+
 On the command line, JSON that is nested too deeply is a usage error, not a traceback.
 
 ## Changes for operators
@@ -41,7 +45,7 @@ portal answers 503 when Git cannot read the checkout.
 
 ## Upgrade
 
-Nothing to do. Raise the stop time of your container platform if it is below the call deadline.
+A client that puts several contexts into `filters.context` must send one call for each. Raise the stop time of your container platform if it is below the call deadline.
 
 ## Security
 
