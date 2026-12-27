@@ -2,7 +2,9 @@ import errno
 import io
 import json
 import os
+import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -1719,6 +1721,53 @@ class LocalInstallerTest(unittest.TestCase):
         process.kill.assert_called_once_with()
         self.assertEqual(process.wait.call_count, 2)
         self.assertFalse((self.data_dir / "runtime" / "server-process.json").exists())
+
+    def test_sigterm_during_http_verification_stops_the_transient_server(self):
+        self.write_distribution()
+        self.write_completed_state(transport="http")
+        installer.LocalActions(self.data_dir, transport="http", profile="unified").apply(
+            "configure"
+        )
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        listener.settimeout(30)
+        server = self.data_dir / "venv/bin/nci-sip-mcp"
+        # Never ready. The connection stays open for as long as this process lives.
+        server.write_text(
+            f"#!{sys.executable}\n"
+            "import os, socket, time\n"
+            f"held = socket.create_connection({listener.getsockname()!r})\n"
+            "held.sendall(b'%d\\n' % os.getpid())\n"
+            "time.sleep(60)\n"
+        )
+        server.chmod(0o755)
+        program = (
+            "import sys\n"
+            "from pathlib import Path\n"
+            "from nci_sip_mcp import installer\n"
+            "installer._release_identity = lambda: installer.ReleaseIdentity(\n"
+            "    '0.21.0', 'a' * 40, Path(), installer.terminology_pin.read_commit())\n"
+            "installer.local_prerequisites = lambda: ()\n"
+            "installer.HTTP_PORT = 0\n"  # no server can answer there
+            "raise SystemExit(installer.main(sys.argv[1:]))\n"
+        )
+        arguments = ("run", "--target", "local", "--transport", "http", "--non-interactive")
+        process = subprocess.Popen(  # noqa: S603 - the installer itself, fixed arguments
+            [sys.executable, "-c", program, *arguments, "--data-dir", str(self.data_dir)],
+            stdout=subprocess.DEVNULL,
+        )
+        self.addCleanup(process.wait, timeout=30)
+        self.addCleanup(process.kill)
+        held, _ = listener.accept()
+        with held, held.makefile() as lines:
+            pid = int(lines.readline())
+            process.terminate()
+            code = process.wait(timeout=30)
+            ended, _, _ = select.select([held], [], [], 5)
+            if not ended:
+                os.kill(pid, signal.SIGKILL)
+        self.assertTrue(ended, "the transient server is still running")
+        self.assertEqual(code, 128 + signal.SIGTERM)
 
     def test_uninstall_removes_only_owned_children_and_then_the_state(self):
         outside = self.data_dir / "unowned"

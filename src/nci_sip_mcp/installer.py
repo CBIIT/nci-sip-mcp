@@ -16,7 +16,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from email.parser import Parser
 from pathlib import Path
@@ -654,18 +655,34 @@ def _verify_http(python: Path, runtime: Path, environment: dict[str, str]) -> bo
     if _owned_process(runtime):
         return _ready()
     command = str(python.with_name("nci-sip-mcp"))
-    with _server_log(runtime).open("ab") as log:
-        process = subprocess.Popen(  # noqa: S603 - executable is inside the owned venv
-            [command, "serve", "--transport", "streamable-http"],
-            env=os.environ | environment,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=log,
-        )
+    with _sigterm_as_exit():
+        with _server_log(runtime).open("ab") as log:
+            process = subprocess.Popen(  # noqa: S603 - executable is inside the owned venv
+                [command, "serve", "--transport", "streamable-http"],
+                env=os.environ | environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=log,
+            )
+        try:
+            return _poll_ready(process)
+        finally:
+            _terminate(process)
+
+
+@contextmanager
+def _sigterm_as_exit() -> Iterator[None]:
+    """Let SIGTERM run the caller's cleanup, as Ctrl-C does."""
+
+    def stop(signum: int, _frame: object) -> None:
+        signal.signal(signum, signal.SIG_IGN)  # a second one must not cut the cleanup short
+        raise SystemExit(128 + signum)
+
+    previous = signal.signal(signal.SIGTERM, stop)
     try:
-        return _poll_ready(process)
+        yield
     finally:
-        _terminate(process)
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _terminate(process: subprocess.Popen[bytes]) -> None:
