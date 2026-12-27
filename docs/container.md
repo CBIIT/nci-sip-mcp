@@ -17,7 +17,8 @@ Preserve the whole SQLite database, including the active build and its retained 
 use a consistent backup, not a copy of a live database without its journal/WAL. Do not share
 the serving database over a network filesystem. SQLite opens transactions and may need
 journal/WAL files beside `terminology_index.sqlite3`; UID/GID 65532 must be able to write this directory.
-Serving never builds or activates an index.
+Serving never builds or activates an index. If your index is in `nci_si.sqlite3`, build a new one before you
+update: [Move from an earlier version](ncit-semantic-index.md#move-from-an-earlier-version).
 
 Supply the embedding model separately in a read-only Hugging Face cache mounted at
 `/model-cache`. `NCI_SIP_EMBEDDING_MODEL` must retain the model identity in the index manifest,

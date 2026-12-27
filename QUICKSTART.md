@@ -423,7 +423,7 @@ pdm run nci-sip-mcp evaluate
 same. After a new release, the next `index-sample` activates a snapshot
 with the concepts it names. The previous build remains available for rollback.
 Samples use their own data directory; `index-sample` refuses to modify an active production
-or unclassified build.
+build. It does not see an index of an earlier server version.
 `search` only sees what has been indexed; no MCP
 tool builds the index.
 
@@ -441,8 +441,11 @@ reads the caller's pinned release directly from EVS.
 Embedding provider/model/dimensions must match the index, and so must the model revision: a build that stores one is refused when the serving
 revision differs or cannot be determined, and a build that stores none is served with a warning
 record (see [model revision](docs/ncit-semantic-index.md#model-rationale-and-reproducibility-limits)). The guide covers
-[offline rebuild and legacy migration](docs/ncit-semantic-index.md#rebuilds-and-future-handover),
-including evaluation and preserved rollback data. Opening the index never re-embeds it.
+[offline rebuild](docs/ncit-semantic-index.md#rebuilds-and-future-handover), including evaluation.
+Opening the index never re-embeds it.
+
+An update from a version that kept its index in `nci_si.sqlite3` needs a new index. Until it is built, semantic
+and hybrid search are missing: follow [Move from an earlier version](docs/ncit-semantic-index.md#move-from-an-earlier-version).
 
 ## Usage examples
 

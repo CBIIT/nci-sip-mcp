@@ -87,7 +87,13 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
         "upstream_unavailable",
         "Retry later; no registry state is used without usable metadata.",
     ),
-    NoActiveIndexError: ("internal_error", "Build the index with `index-sample` first."),
+    NoActiveIndexError: (
+        "internal_error",
+        (
+            "For the full terminology run `index-build` and `index-activate`; for a small test "
+            "run `index-sample` in a data directory of its own."
+        ),
+    ),
     IndexEvaluationError: (
         "internal_error",
         "Inspect `index-builds` and resolve the reported evaluation problem before retrying.",

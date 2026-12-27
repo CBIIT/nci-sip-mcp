@@ -126,7 +126,9 @@ class StoreBoundaryTest(ServerFixture):
             with self.subTest(operation=operation):
                 error = invoke(self.context, operation, **arguments)["error"]
                 self.assertEqual(error["code"], "internal_error")
-                self.assertIn("Build the index with `index-sample` first.", error["message"])
+                # A sample in a production directory would answer for the whole terminology.
+                self.assertIn("`index-build` and `index-activate`", error["message"])
+                self.assertIn("`index-sample` in a data directory of its own", error["message"])
         self.assertEqual(list(self.settings.data_dir.iterdir()), [])
 
     def test_a_replaced_build_expires_the_page_before_its_query_is_embedded(self):

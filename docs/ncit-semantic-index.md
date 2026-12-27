@@ -249,23 +249,28 @@ you can build the new index while the old server still answers.
   set for that release exists: the new version could build that index but not activate it.
 - **Model:** the SapBERT revision named [above](#model-rationale-and-reproducibility-limits). Another revision
   is refused, but only after the build.
-- **Disk:** keep room for the old file and the new one. One full build took 4.2 GB in the old format; the
-  authors of the engine measured 3.4 GB in the new one. The new file grows to three builds during later
-  builds and does not shrink, so plan about 14 GB for it, besides the old file and temporary space.
-- **Time:** download and build took 34 minutes with the earlier version on an Apple M2 Pro, and the
-  evaluation 4 minutes. The new version has not been timed here.
+- **Disk:** keep room for the old file and the new one. One full build of 26.11e takes 3.9 GB; it took 4.2 GB
+  in the old format. The new file grows to three builds during later builds and does not shrink, and while a
+  build is removed its `-wal` file can take the size of one more. Plan about 16 GB, besides the old file and
+  temporary space.
+- **Time and memory:** `index-build` took 47 minutes for 26.11e on an Apple M2 Pro with 16 GB on 24 December
+  2026, with the download and the evaluation, and used up to 2.9 GB of memory. The model was already on disk.
+  An interrupted build starts again from the beginning.
 
 **Switch**
 
 1. Leave the old server running. Install the new version in an environment of its own.
 2. With the new version, the data directory and the model settings of the old server, run `index-build`.
    It evaluates the build. For a developer sample run `index-sample`, which activates at once, and go to step 4.
+   Never do that in the data directory of a full index: the new store does not know the old one, so the sample
+   would answer for the whole terminology.
 3. Check the report, then run `index-activate` with the new build id. The old server does not notice.
 4. Check with `index-builds` that the new build is active. Stop the old server and start the new one on the same
    data directory. `/ready` must answer 200, and a semantic search must return results.
 
 Semantic and hybrid search are missing only while the server restarts. If you start the new server
-first, they answer `capability_unavailable` until a build is active, and everything else works. With
+first, they answer `capability_unavailable` until a build is active, and everything else works. The log then has
+the warning `index_from_earlier_version`. With
 `NCI_SIP_HTTP_REQUIRE_INDEX=1`, `/ready` answers 503 until then, and the container refuses to start.
 
 **Containers and replicas:** do steps 1 to 3 in an operator workspace. Then copy the store into a new, empty

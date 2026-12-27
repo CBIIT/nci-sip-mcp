@@ -137,6 +137,37 @@ class StorageOperatorCLITest(unittest.TestCase):
                     self.assertEqual(completions[0]["status"], "error")
                     self.assertEqual(completions[0]["responseCode"], "internal_error")
 
+    def test_an_index_only_an_earlier_version_can_serve_is_a_warning_at_startup(self):
+        with tempfile.TemporaryDirectory() as root:
+            environment, database, _ = self.storage_case(root, confidential=False)
+            environment["NCI_SIP_LOG_LEVEL"] = "WARNING"
+            database.unlink()
+
+            def warnings():
+                ran = subprocess.run(
+                    [sys.executable, "-m", "nci_sip_mcp.cli", "index-builds"],
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=30,
+                )
+                return self.diagnostic_rows(ran.stderr, "index_from_earlier_version")
+
+            self.assertEqual(warnings(), [])
+            (database.parent / "nci_si.sqlite3").write_bytes(b"schema 6")
+            (warning,) = warnings()
+            self.assertEqual(warning["level"], "WARNING")
+            self.assertEqual(warning["earlierIndex"], "nci_si.sqlite3")
+            self.assertEqual(warning["expectedIndex"], STORE_NAME)
+            self.assertNotIn(root, json.dumps(warning))
+
+            index = open_test_index(database.parent)
+            inactive_build(index, [NEOPLASM])
+            self.assertEqual(len(warnings()), 1)
+            activate_sample(index, [NEOPLASM])
+            self.assertEqual(warnings(), [])
+
 
 @patch("nci_sip_mcp.cli.configure_logging")
 class MainTest(unittest.TestCase):

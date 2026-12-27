@@ -29,11 +29,13 @@ from .validation import MAX_INDEX_SEARCH_LIMIT, release_value, validate_search
 # A name of its own: the engine before 1.0.0 kept schema 6 in `nci_si.sqlite3`, which this one
 # cannot read. That file stays as it is, so an earlier server version can still serve it.
 STORE_NAME = "terminology_index.sqlite3"
+_EARLIER_STORE_NAME = "nci_si.sqlite3"
 # The weights callers have always had, named because the package's defaults differ. An evaluation
 # counts only for the weights it was measured with: changing them needs new floors.
 RANKING = Ranking(lexical_weight=0.55, vector_weight=0.45)
 STATUS_ATTRIBUTE = "status"
 
+_logger = logging.getLogger("nci_sip_mcp.index")
 _MODES: dict[str, Mode] = {"bm25": "lexical", "vector": "vector", "hybrid": "hybrid"}
 # Events an operator must act on, not just read.
 _WARNING_EVENTS = frozenset(
@@ -59,7 +61,7 @@ def index_event(name: str, details: dict[str, object]) -> None:
         case _:
             pass
     level = logging.WARNING if name in _WARNING_EVENTS else logging.INFO
-    emit(logging.getLogger("nci_sip_mcp.index"), level, name, **fields)
+    emit(_logger, level, name, **fields)
 
 
 def open_semantic_index(data_dir: Path, provider: EmbeddingProvider | None = None) -> SemanticIndex:
@@ -193,8 +195,18 @@ class LocalIndexAdapter:
         self._reader = open_semantic_index(data_dir)
         self._searcher: SemanticIndex | None = None
         # A data directory or store that cannot be used stops the start, not the first search.
+        manifest = None
         with suppress(NoActiveIndexError), missing_store_is_inactive():
-            _ = self._reader.get_active_manifest()
+            manifest = self._reader.get_active_manifest()
+        # Without an index the server starts and is ready, so an update would lose search unseen.
+        if manifest is None and (data_dir / _EARLIER_STORE_NAME).is_file():
+            emit(
+                _logger,
+                logging.WARNING,
+                "index_from_earlier_version",
+                earlierIndex=_EARLIER_STORE_NAME,
+                expectedIndex=STORE_NAME,
+            )
 
     def _index_for(self, provider: EmbeddingProvider) -> SemanticIndex:
         """One handle for each provider in use, so that a build's rows are counted only once."""
