@@ -410,9 +410,7 @@ class LocalActions:
         if self.release is None:
             return
         _claim_child(self.venv)
-        shutil.rmtree(self.venv)
-        _claim_child(self.venv)
-        self.install_incomplete.touch()
+        _empty_owned_path(self.venv)
         commands = (
             [sys.executable, "-m", "venv", str(self.venv)],
             [
@@ -895,9 +893,21 @@ def _owned_paths(data_dir: Path) -> tuple[Path, ...]:
     return paths
 
 
+def _empty_owned_path(path: Path) -> None:
+    """Delete the contents, not the markers: a later run can then repair an interrupted delete."""
+    markers = {path / OWNED_MARKER, path / INSTALL_INCOMPLETE}
+    (path / INSTALL_INCOMPLETE).touch()
+    for child in set(path.iterdir()) - markers:
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
 def _remove_owned_paths(paths: tuple[Path, ...]) -> None:
     for path in paths:
         if path.exists():
+            _empty_owned_path(path)
             shutil.rmtree(path, ignore_errors=False)
 
 

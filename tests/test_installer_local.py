@@ -347,6 +347,40 @@ class LocalInstallerTest(unittest.TestCase):
         )
         self.assertFalse((self.data_dir / "venv/.installer-incomplete").exists())
 
+    def test_the_next_run_repairs_an_environment_whose_delete_was_interrupted(self):
+        arguments = ("--target", "local", "--data-dir", str(self.data_dir))
+        installs = []
+
+        def install(argv):
+            installs.append(list(argv))
+            self.write_distribution()
+            return 0
+
+        for command, installed in (("run", "0.20.0"), ("uninstall", "0.21.0")):
+            with (
+                self.subTest(interrupted=command),
+                patch.object(
+                    installer, "local_prerequisites", side_effect=self.passed_prerequisite
+                ),
+                patch.object(installer, "_run_command", side_effect=install),
+                patch.object(installer, "_verify_stdio"),
+            ):
+                self.write_distribution(version=installed)
+                self.write_completed_state()
+                with (
+                    # Files go first: the interrupt arrives at the first emptied directory.
+                    patch("os.rmdir", side_effect=KeyboardInterrupt),
+                    self.assertRaises(KeyboardInterrupt),
+                ):
+                    self.run_main(command, *arguments)
+                installs.clear()
+
+                code, output, error = self.run_main("run", *arguments, "--non-interactive")
+
+                self.assertEqual((code, error), (0, ""))
+                self.assertEqual(json.loads(output)["failed"], [])
+                self.assertEqual(len(installs), 3)
+
     def test_marker_inspection_error_keeps_a_failed_install_failed(self):
         self.write_distribution()
         installer_state.write_state(
