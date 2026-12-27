@@ -771,10 +771,14 @@ class CredentialRedactionTest(unittest.TestCase):
         self.assertEqual(raised.exception.details, {"surface": "evs", "status": 200, "attempts": 1})
 
 
+REFUSED = (
+    "Controlled upstream request refused. Do not repeat the call; "
+    "contact the service operator to review the request."
+)
 DENIED = {
     "error": {
         "code": "upstream_unavailable",
-        "message": "Controlled upstream request refused. Retry later.",
+        "message": REFUSED,
         "correlationId": "policy-test",
     }
 }
@@ -1311,9 +1315,7 @@ class BufferedPolicyTest(ServerTestCase):
         client, policy = self.guarded(server, deny_wait=True)
         with correlated("policy-test"), audited("read", {}, {}, ()) as record:
             result = call("read", lambda: client.get_json("/x"))
-        self.assertEqual(
-            result["error"]["message"], "Controlled upstream request refused. Retry later."
-        )
+        self.assertEqual(result["error"]["message"], REFUSED)
         self.assertEqual(record.outbound_requests, 1)
         self.assertEqual(len(server.seen), 1)
         self.assertEqual(self.waits, [])

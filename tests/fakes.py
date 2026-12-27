@@ -858,3 +858,13 @@ class LocalPolicy:
         if get_access_token() is None:
             return None
         return Authority(self.principal, self.capabilities, "v1", time() + 60)
+
+
+@contextmanager
+def closed_proxy_environment():
+    """A child environment whose HTTP proxy never answers and has no exceptions."""
+
+    # A bound socket that does not listen keeps its port, so nothing else can answer there.
+    with socket.socket() as proxy:
+        proxy.bind(("127.0.0.1", 0))
+        yield {"http_proxy": f"http://127.0.0.1:{proxy.getsockname()[1]}", "no_proxy": ""}

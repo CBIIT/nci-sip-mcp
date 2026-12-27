@@ -922,7 +922,7 @@ class TraversalTest(unittest.TestCase):
 
         self.assertEqual([len(call[2]) for call in client.calls], [1, 50, 1])
 
-    def test_a_relation_without_a_type_is_named_after_its_edge_type(self):
+    def test_a_relation_without_a_usable_type_is_a_malformed_reply(self):
         untyped = {"relatedCode": "C2", "relatedName": "Concept C2"}
         fields = {
             "role": ("out", "roles"),
@@ -931,12 +931,27 @@ class TraversalTest(unittest.TestCase):
             "inverse_association": ("in", "inverseAssociations"),
         }
         for edge_type, (direction, field) in fields.items():
-            with self.subTest(edge_type):
-                client = FakeEVS([concept("C1", **{field: [untyped]})])
-                result = walk(
-                    complete_graph(client), direction=direction, max_depth=1, edge_types=[edge_type]
-                )
-                self.assertEqual([edge.relationship_name for edge in result.edges], [edge_type])
+            for given in ({}, {"type": None}, {"type": " "}, {"type": 7}):
+                with self.subTest(edge_type, given=given):
+                    client = FakeEVS([concept("C1", **{field: [untyped | given]})])
+                    with self.assertRaisesRegex(EVSResponseError, f"{edge_type} relation .* type"):
+                        walk(
+                            complete_graph(client),
+                            direction=direction,
+                            max_depth=1,
+                            edge_types=[edge_type],
+                        )
+
+    def test_a_relation_without_a_type_beyond_the_depth_only_marks_the_depth_limit(self):
+        beyond = {"relatedCode": "C9", "relatedName": "Concept C9"}
+        client = FakeEVS(
+            [concept("C1", roles=[related("Has_Finding", "C2")]), concept("C2", roles=[beyond])]
+        )
+
+        result = walk(complete_graph(client), max_depth=1, edge_types=["role"])
+
+        self.assertEqual(pairs(result), [("C1", "C2")])
+        self.assertEqual(result.truncation.bound, "depth")
 
     def test_a_duplicate_row_at_the_edge_limit_is_not_truncation(self):
         client = FakeEVS([concept("C1", roles=[related("Has_Finding", "C2")] * 2)])

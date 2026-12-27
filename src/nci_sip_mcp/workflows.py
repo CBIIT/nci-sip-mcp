@@ -101,9 +101,9 @@ def _ground_hops(
             hops["storedValues"] = seam.gdc_values(rows[: seam.MAX_RESULTS + 1], source, origin)
             provenance = provenance | {"upstream": provenance["upstream"] | {"gdc": origin}}
         else:
-            hops["storedValues"] = seam._crosswalk(context, selected, code, commons, None)[
-                "storedValues"
-            ]
+            stored, origin = seam.crosswalk(context, selected, code, commons, None)
+            hops["storedValues"] = stored["storedValues"]
+            provenance = provenance | {"upstream": provenance["upstream"] | {"cadsr": origin}}
     return _bounded_hops(hops, provenance)
 
 
@@ -185,7 +185,8 @@ def ground_value(
     Both graph identities remain present. Each hop holds at most 1000 results; a cut reports
     a full perHop truncation record and never cuts another hop.
     GDC values come from the exact pinned concept maps plus a separately verified map-set
-    identity; their request origins remain present even when the stored-value hop is empty.
+    identity, CRDC values from the caDSR crosswalk; their request origins remain present even
+    when the stored-value hop is empty.
 
     not_found when text matches no concept (try other text or a conceptCode); invalid_request
     unless exactly one of the two is given; upstream_unavailable when a source cannot be read.

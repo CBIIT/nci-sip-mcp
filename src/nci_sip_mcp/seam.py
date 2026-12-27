@@ -722,11 +722,12 @@ def _stored_result(
     return result
 
 
-def _crosswalk(
+def crosswalk(
     context: Context, selected: ReleaseContext, code: str, commons: str, identifier: str | None
-) -> dict[str, Any]:
-    maps, base = cadsr_content.read_code_maps(context)
-    provenance = base | {
+) -> tuple[dict[str, Any], dict[str, object]]:
+    """Read a commons' stored values, with the origin of the read whether or not it has any."""
+    maps, origin = cadsr_content.read_code_maps(context)
+    provenance = origin | {
         "release": release_ref("ncit", selected.version, selected.date),
         "registry": {"registry": "cadsr"},
     }
@@ -738,9 +739,8 @@ def _crosswalk(
     ]
     sources = [{"crosswalk": "CRDC", "dataElement": row["dataElement"]} for row in rows]
     values = _crosswalk_values(rows, sources, code, provenance)
-    return _stored_result(
-        values, sources, any(row["valueLevelBinding"] for row in rows), provenance
-    )
+    binding = any(row["valueLevelBinding"] for row in rows)
+    return _stored_result(values, sources, binding, provenance), origin
 
 
 def _crosswalk_values(
@@ -809,7 +809,7 @@ def resolve_stored_value(
         result = (
             _gdc(context, selected, conceptCode)
             if commons == "GDC"
-            else _crosswalk(context, selected, conceptCode, commons, dataElementId)
+            else crosswalk(context, selected, conceptCode, commons, dataElementId)[0]
         )
     _mixed_cache()
     return result

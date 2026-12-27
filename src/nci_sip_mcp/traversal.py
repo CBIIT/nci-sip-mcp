@@ -289,7 +289,10 @@ def _target_code(edge_type: str, item: dict[str, Any], *, terminology: str) -> s
 def _relationship_name(edge_type: str, item: dict[str, Any]) -> str:
     if EDGE_KINDS[edge_type].hierarchy:
         return ""
-    return str(item.get("type") or edge_type)
+    name = item.get("type")
+    if not isinstance(name, str) or not name.strip():
+        raise EVSResponseError(f"EVS returned a {edge_type} relation without a usable type")
+    return name
 
 
 def _edge(
@@ -612,11 +615,10 @@ class _Walk:
         ):
             check_deadline()
             target = _target_code(kind, item, terminology=self.release.terminology)
-            if (
-                target in self.nodes
-                or target in self.starts
-                or self._name_excluded(_relationship_name(kind, item))
-            ):
+            if target in self.nodes or target in self.starts:
+                continue
+            # These relations are only counted, so a missing name matters only to the name filter.
+            if self.name_filter and self._name_excluded(_relationship_name(kind, item)):
                 continue
             self.depth_omitted.setdefault(kind, set()).add(target)
             self.bounds_reached.setdefault((kind,), "depth")

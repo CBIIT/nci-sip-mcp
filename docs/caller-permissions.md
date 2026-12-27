@@ -28,8 +28,8 @@ configured origins, and application permission cannot override upstream authoriz
 
 ## What a permission grants
 
-Compact MCP search requires an explicit `search_tools` grant. Search omits targets outside the
-profile or missing the target's or an unconditional dependency's grant. An exact lookup of a
+Compact MCP search requires an explicit `search_tools` grant. Search and `tools/list` omit targets
+outside the profile or missing the target's or an unconditional dependency's grant. An exact lookup of a
 hidden target looks like an unknown target. Compact dispatch requires an explicit `call_tool`
 grant as well as the target and dependency
 grants below. Granting the wrapper never grants a target on the server. A single host approval

@@ -14,6 +14,7 @@ from .errors import (
     ErrorCode,
     InputValidationError,
     PlatformError,
+    RequestPolicyError,
     serialise,
     with_next_step,
 )
@@ -79,6 +80,10 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     UpstreamTimeoutError: ("timeout", "Retry later, or raise NCI_SIP_TIMEOUT_SECONDS."),
     EVSError: ("upstream_unavailable", "Retry later."),
     UpstreamError: ("upstream_unavailable", "Retry later."),
+    RequestPolicyError: (
+        "upstream_unavailable",
+        "Do not repeat the call; contact the service operator to review the request.",
+    ),
     UpstreamRejectedError: (
         "upstream_unavailable",
         "Check the configured base URL and credentials for this upstream.",

@@ -254,7 +254,8 @@ def test_handshake_entry_receipts(tmp_path, monkeypatch, expected):
             assert result == {
                 "error": {
                     "code": "upstream_unavailable",
-                    "message": "Controlled upstream request refused. Retry later.",
+                    "message": "Controlled upstream request refused. Do not repeat the call; "
+                    "contact the service operator to review the request.",
                     "correlationId": "policy-test",
                 }
             }

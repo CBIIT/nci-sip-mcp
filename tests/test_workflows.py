@@ -237,6 +237,11 @@ class GroundTest(WorkflowFixture):
         )
         self.assertEqual(result["storedValues"][0]["provenance"]["registry"], {"registry": "cadsr"})
         self.assertEqual(absent["storedValues"], [])
+        for grounded in (result, absent):
+            origin = grounded["provenance"]["upstream"]["cadsr"]
+            self.assertEqual(origin["source"], "cadsr_rest")
+            self.assertTrue(origin["sourceUri"].endswith("/DataElements/getCRDCList"))
+            self.assertNotEqual(origin["release"].get("terminology"), "ncit")
 
     def test_malformed_join_is_an_error_with_no_partial_hops(self):
         self.ssis.elements = [element(123)]
