@@ -196,20 +196,24 @@ pdm run nci-sip-mcp release-info
 ```
 
 Check the model's revision before a build, because another one is refused only after it. The cache must name
-the recorded commit (this is its usual place; with `SENTENCE_TRANSFORMERS_HOME` set, look there):
+the recorded commit:
 
 ```bash
-MODEL_CACHE="${HF_HOME:-$HOME/.cache/huggingface}/hub/models--cambridgeltl--SapBERT-from-PubMedBERT-fulltext"
+CACHE_ROOT="${SENTENCE_TRANSFORMERS_HOME:-${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}}"
+MODEL_CACHE="$CACHE_ROOT/models--cambridgeltl--SapBERT-from-PubMedBERT-fulltext"
 cat "$MODEL_CACHE/refs/main"
 ```
 
 If the file is missing or names another commit, fetch the recorded one. A download by commit does not write that
-file, and without it the model is not found offline, so write it too:
+file, and without it the model is not found offline, so write it too. `refs/main` is shared by all programs that use
+this cache: afterwards they also load the recorded commit when they name no other. If the download fails,
+the file stays as it was:
 
 ```bash
 REVISION=090663c3ae57bf35ffe4d0d468a2a88d03051a4d
-pdm run hf download cambridgeltl/SapBERT-from-PubMedBERT-fulltext --revision "$REVISION"
-mkdir -p "$MODEL_CACHE/refs" && printf %s "$REVISION" > "$MODEL_CACHE/refs/main"
+pdm run hf download cambridgeltl/SapBERT-from-PubMedBERT-fulltext --revision "$REVISION" --cache-dir "$CACHE_ROOT" &&
+  mkdir -p "$MODEL_CACHE/refs" &&
+  printf %s "$REVISION" > "$MODEL_CACHE/refs/main"
 ```
 
 **Stop and inspect the selected release before building.** The shipped calibration matches
@@ -238,7 +242,8 @@ automatically evaluates it and returns `buildId`, manifest and evaluation report
 `nullLists`: how many synonym, definition and property lists EVS sent as null. They count as empty.
 A number above 0 is also logged as `index_null_lists`, because a failed evaluation returns no report:
 `index-build`, `index-rebuild` and `evaluate` then return an error that names the build, and exit with 1.
-The report with every question is in `index-builds`, under `evaluation_report` of that build.
+The report with every question is in `index-builds`, under `evaluation_report` of that build. If the evaluation set
+does not fit the build (another release, model or revision), nothing was measured and there is no report.
 Missing calibration or a failed evaluation must be resolved before activation, not bypassed. A completed candidate can remain inactive after such failure;
 inspect `index-builds` and the error's next step. The existing active build continues serving.
 
@@ -256,7 +261,9 @@ Evaluation reads that candidate without activating it. Activation requires a pas
 bound to its build/release/embedding identity and changes the active snapshot atomically.
 **Activation retains only the selected build and the former active build.** It deletes every other
 completed build, also one that passed its evaluation and was never active; `deletedBuilds` in the
-result names them. So look at `index-builds` first when several candidates wait. The other
+result names those that are gone. It is best effort: another operator command at the same time can change it, and
+it is left out, with the warning `index_deleted_builds_unknown`, when the store cannot be read again after the
+activation. So look at `index-builds` first when several candidates wait. The other
 completed snapshots are hidden at once (they no longer appear in `index-builds` and cannot be
 activated) and deleted after the activation commits. A failed deletion never undoes the
 activation: after a storage failure while deleting, the result lists the builds still awaiting

@@ -487,7 +487,10 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    build except it and its predecessor `superseded`, which hides them from every read at once.
    The superseded builds
    are deleted after the commit, one transaction each, on every activation (so an interrupted
-   removal is retried by the next one). The result's `pendingRemoval` lists any not yet gone; a
+   removal is retried by the next one). The result's `deletedBuilds` names the completed builds
+   that are gone, by comparing the store before and after (best effort: commands running at the same
+   time can change it, and it is left out with the warning `index_deleted_builds_unknown` when the
+   store cannot be read again). `pendingRemoval` lists any not yet gone; a
    storage failure while deleting is logged as the warning `index_build_removal_pending` and
    never undoes the activation. Activating the predecessor is rollback.
    `index-rebuild` embeds stored payloads offline into an inactive snapshot.

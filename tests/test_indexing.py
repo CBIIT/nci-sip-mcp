@@ -9,7 +9,7 @@ from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient, EVSReleaseMismatchError, EVSResponseError
 from nci_sip_mcp.index_adapter import SqliteStore, manifest_record
-from nci_sip_mcp.indexing import full_build
+from nci_sip_mcp.indexing import SemanticIndex, full_build
 from nci_sip_mcp.invocation import IndexCompatibilityError, IndexEvaluationError, IndexStorageError
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.release import ReleaseContext
@@ -429,9 +429,36 @@ class SupersededBuildRemovalTest(ServerFixture):
         self.assertEqual(active.build_id, self.replacement.build_id)
         self.assertEqual(result["buildId"], self.replacement.build_id)
         self.assertEqual(sorted(result["pendingRemoval"]), self.stale)
+        self.assertEqual(result["deletedBuilds"], [])
         self.assertEqual(self.listed(), {self.active.build_id, self.replacement.build_id})
         (pending,) = records(stream, "index_build_removal_pending")
         self.assertEqual((pending["level"], sorted(pending["build_ids"])), ("WARNING", self.stale))
+        self.assertNotIn("/private/path", stream.getvalue())
+
+    def test_an_activation_is_reported_when_the_deleted_builds_cannot_be_read(self):
+        activate = SemanticIndex.activate
+        unreadable = patch.object(
+            SemanticIndex,
+            "list_builds",
+            side_effect=IndexStorageError("disk I/O error", location="/private/path"),
+        )
+
+        def then_unreadable(index, build_id):
+            activation = activate(index, build_id)
+            unreadable.start()
+            self.addCleanup(unreadable.stop)
+            return activation
+
+        with captured() as stream, patch.object(SemanticIndex, "activate", then_unreadable):
+            result = invoke(self.context, "index_activate", self.replacement.build_id)
+
+        self.assertEqual(result.get("buildId"), self.replacement.build_id, result)
+        self.assertNotIn("deletedBuilds", result)
+        self.assertEqual(result["pendingRemoval"], [])
+        (warning,) = records(stream, "index_deleted_builds_unknown")
+        self.assertEqual(
+            (warning["level"], warning["build_id"]), ("WARNING", self.replacement.build_id)
+        )
         self.assertNotIn("/private/path", stream.getvalue())
 
     def test_a_superseded_build_is_unknown_to_every_operator_command(self):

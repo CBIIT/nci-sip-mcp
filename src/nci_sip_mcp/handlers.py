@@ -441,10 +441,12 @@ def index_activate(context: Context, build_id: str) -> dict[str, Any]:
     """Activate a completed NCIt build; retain the replaced build for rollback.
 
     Every other completed build is deleted, also one that was never active; `deletedBuilds`
-    names them. `pendingRemoval` names builds the activation superseded but could not yet delete (a
-    storage failure, logged as `index_build_removal_pending`); activating a build retries (the
-    active one included), but a production build without a passing evaluation is refused
-    first, so a retry names an evaluated build.
+    names those already gone, and is left out when the store could not be read again after the
+    activation (logged as `index_deleted_builds_unknown`). `pendingRemoval` names builds the
+    activation superseded but could not yet delete (a storage failure, logged as
+    `index_build_removal_pending`); activating a build retries (the active one included), but a
+    production build without a passing evaluation is refused first, so a retry names an
+    evaluated build.
     """
     return indexing.activate(context, build_id)
 

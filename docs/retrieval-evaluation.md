@@ -28,8 +28,10 @@ Evaluation reads an explicit completed candidate without activating it. A concur
 cannot substitute a different candidate's data. If retention removes the candidate during
 evaluation, evaluation fails instead of storing a mixed or partial report. Production rebuilds
 retain their classification but require fresh evaluation. Developer samples remain samples;
-a sample is refused beside a finished production build. A production build that misses a floor
-makes the command fail with exit code 1; `index-builds` has its report. `evaluate` on a sample asks the same
+a sample is refused beside a running or finished production build. A production build that misses a
+floor or lacks an expected concept makes the command fail with exit code 1; `index-builds` has its
+report. If the evaluation set does not fit the build (another release, model or revision), the
+command fails too, but nothing was measured and there is no report. `evaluate` on a sample asks the same
 questions and reports `gate_applies: false` without floors or a pass/fail result.
 
 ## Calibration and CI
