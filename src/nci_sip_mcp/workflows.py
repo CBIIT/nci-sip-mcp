@@ -368,12 +368,15 @@ def _cohort_result(
     cut = _cohort_cut(graph["truncation"], roles["truncation"], len(members), maximum)
     present = set(codes)
     edges = [edge for edge in graph["edges"] if {edge["sourceCode"], edge["targetCode"]} <= present]
+    root = graph["nodes"][0]
     return {
+        "active": root["active"],
+        **({"status": root["status"]} if "status" in root else {}),
         "codes": codes,
         "excluded": excluded,
         "edges": edges + [row["edge"] for row in excluded],
         "truncation": cut,
-        "provenance": graph["nodes"][0]["provenance"],
+        "provenance": root["provenance"],
     }
 
 
@@ -419,12 +422,13 @@ def expand_cohort(
     """Expand an NCIt concept into the cohort of its descendants, leaving out the codes its own
     exclusion roles withhold.
 
-    Returns codes, excluded (every exclusion assertion, whether or not the code is kept), edges
-    and truncation naming any bound that omitted content. The root and each assertion cite
-    the pinned batch that supplied it, distinguishing role reads from hierarchy reads.
-    The role and descendant walks each keep
-    the hard traversal edge bound, regardless of maxNodes. Only the root's exclusion roles govern
-    the cohort, not those of descendants.
+    Returns active and status of the concept asked about, as EVS gives them (active is false for
+    a retired concept), codes, excluded (every exclusion assertion, whether or not the code is
+    kept), edges and truncation naming any bound that omitted content. The root and each
+    assertion cite the pinned batch that supplied it, distinguishing role reads from hierarchy
+    reads. The role and descendant walks each keep the hard traversal edge bound, regardless of
+    maxNodes. Only the root's exclusion roles govern the cohort, not those of descendants, and
+    they withhold the named code alone: its descendants in the cohort stay in codes.
 
     not_found for an unknown code; bound_exceeded when the request limit is spent before a
     result exists; release_not_available when a stateful handshake HTTP session's or stdio

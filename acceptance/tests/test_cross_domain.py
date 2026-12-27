@@ -594,6 +594,8 @@ def _bound(crosswalk, commons, code):
             element["CDE Public ID"],
             element["Version"],
             value["Concept Code"],
+            value.get("Begin Date"),
+            value.get("End Date"),
         )
         for element in crosswalk
         if commons in _users(element)
@@ -617,6 +619,8 @@ def _crosswalked(value):
         element["publicId"],
         element["version"],
         value.get("conceptCode"),
+        value.get("beginDate"),
+        value.get("endDate"),
     )
 
 
@@ -646,7 +650,8 @@ def test_another_commons_value_resolves_through_the_crdc_crosswalk(tools, pinned
 def test_crosswalk_component_matches_keep_the_complete_upstream_code(tools, pinned, recorded, code):
     crosswalk = recorded(CROSSWALK)["response"]["body"]["CRDCDataElements"]
     expected = _bound(crosswalk, "Pediatric Cancer", code)
-    assert ("Infusion Nurse", "Person Role Type", "2201713", "2", "C15388:C20821") in expected
+    compound = ("Infusion Nurse", "Person Role Type", "2201713", "2", "C15388:C20821")
+    assert compound in {row[:5] for row in expected}
     content = _ok(
         tools.call(
             STORED,

@@ -233,6 +233,12 @@ def _supported_os() -> bool:
 
 
 def _port_available(port: int) -> bool:
+    # On macOS the bind below succeeds beside a listener on all addresses, so first ask whether
+    # anything answers here.
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", port)) == 0:
+            return False
     try:
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

@@ -77,7 +77,10 @@ def _malformed(section: str) -> NoReturn:
 
 
 def _rows(raw: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    rows = raw.get(key, [])
+    """The rows of an optional list; absent or null means none."""
+
+    value = raw.get(key)
+    rows = [] if value is None else value
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         _malformed(key)
     return rows
@@ -594,7 +597,7 @@ def get_form(
     # includeModules says.
     result |= {key: _rows(raw, key) for key in _FORM_LISTS if raw.get(key) is not None}
     if includeModules:
-        if "modules" not in raw:
+        if raw.get("modules") is None:
             _malformed("form modules")
         result["modules"] = _rows(raw, "modules")
     select_cache_hint(resolution=False, unpinned=True)
@@ -642,11 +645,17 @@ def get_permissible_value(
     _unavailable("permissible-value retrieval by identifier (OP-C10)")
 
 
-def _map_value(raw: dict[str, Any]) -> dict[str, str]:
+def _map_value(raw: dict[str, Any]) -> dict[str, str | None]:
     value, code = raw.get("Permissible Value"), raw.get("Concept Code")
     if not isinstance(value, str) or (code is not None and not isinstance(code, str)):
         _malformed("code-map value")
-    return {"value": value} | ({"conceptCode": code} if code else {})
+    dates = _fields(raw, ("Begin Date", "End Date"))
+    names = {"Begin Date": "beginDate", "End Date": "endDate"}
+    return (
+        {"value": value}
+        | ({"conceptCode": code} if code else {})
+        | {names[name]: date for name, date in dates.items()}
+    )
 
 
 def _code_map(raw: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -707,8 +716,9 @@ def get_code_map(
     Returns codeMaps, one per data element, each with optional crdcName (absent when omitted
     upstream, null only when supplied as null), usedBy, valueLevelBinding,
     coverage (values that carry a concept code; colon-joined codes are kept) and values; with no
-    value-level binding, valueLevelBinding is false and values []. nextCursor continues, bound
-    to all arguments. Nothing is guessed from the Model API.
+    value-level binding, valueLevelBinding is false and values []. A value keeps its beginDate and
+    endDate as caDSR gives them; ended values are listed too, so check endDate. nextCursor
+    continues, bound to all arguments. Nothing is guessed from the Model API.
 
     The cursor binds the filtered list's ordered dataElement publicId/numeric-version
     identities, not map text or values. A changed identity, order or length is

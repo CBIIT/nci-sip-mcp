@@ -30,6 +30,7 @@ class WorkflowAnswers:
             "get_concept_hierarchy": {"nodes": [{"code": "C2"}, {"code": "C3"}]},
             "get_concept_neighborhood": {"edges": [edge]},
             "expand_cohort": {
+                "active": True,
                 "codes": ["C4817", "C2", "C3"]
                 if arguments.get("includeNegative")
                 else ["C4817", "C2"],

@@ -98,6 +98,20 @@ class ContentTest(ServerFixture):
         self.assertEqual(result["semanticType"], [])
         self.assertNotIn("status", result)
 
+    def test_a_null_section_is_empty_like_a_missing_one(self):
+        self.evs.concepts["C1"] |= {"synonyms": None, "properties": None}
+        sections = ["synonyms", "properties", "semanticType"]
+        result = self.content("get_concept", code="C1", include=sections)
+        self.assertEqual({name: result[name] for name in sections}, {name: [] for name in sections})
+
+    def test_a_selected_section_that_is_no_list_is_an_upstream_fault(self):
+        for section, field in (("synonyms", "synonyms"), ("semanticType", "properties")):
+            for given in ({}, "", False):
+                with self.subTest(section=section, given=given):
+                    self.evs.concepts["C1"][field] = given
+                    result = self.content("get_concept", code="C1", include=[section])
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
     def test_invalid_content_identifiers_do_not_reach_evs(self):
         for field, value in (
             ("code", "c1"),

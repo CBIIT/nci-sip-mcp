@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
@@ -72,21 +72,33 @@ def stored_concept(raw: dict[str, Any], date: str | None) -> Concept:
     return Concept(**asdict(normalize_concept(raw, date, "active_cache")))
 
 
-def full_build(context: Context, release: ReleaseContext) -> IndexManifest:
-    """Reconcile a pinned download before opening operator storage."""
+def full_build(context: Context, release: ReleaseContext) -> tuple[IndexManifest, int]:
+    """Reconcile a pinned download before opening operator storage.
+
+    Returns the build and how many evidence lists EVS sent as null. They count as empty, so the
+    number shows a gap that the stored records cannot.
+    """
     identity = SourceRelease(release.terminology, release.version, release.date)
-    read_page = partial(_source_page, context.evs, release, identity)
+    null_lists = 0
+
+    def read_page(cursor: str | None) -> SourcePage:
+        nonlocal null_lists
+        page = _source_page(context.evs, release, identity, cursor)
+        null_lists += sum(_null_lists(record.payload) for record in page.records)
+        return page
+
     try:
         with reconcile_pages(
             identity, read_page, progress=partial(_progress, release.version)
         ) as records:
-            return open_index(context.settings.data_dir).build(
+            built = open_index(context.settings.data_dir).build(
                 (stored_concept(record.payload, release.date) for record in records),
                 release.date,
                 context.embedding_provider,
                 expected_release_version=release.version,
                 build_kind="production",
             )
+            return built, null_lists
     except DuplicateKeyError:
         raise EVSResponseError(
             "EVS index pages contain a duplicate code and omit content; retry the build"
@@ -162,6 +174,11 @@ def _source_page(
         str(end) if end < total else None,
         expected_count=min(1000, total - offset),
     )
+
+
+def _null_lists(raw: Mapping[str, object]) -> int:
+    fields = ("properties", "definitions", "synonyms")
+    return sum(field in raw and raw[field] is None for field in fields)
 
 
 def _ncit_key(raw: dict[str, object]) -> str:

@@ -136,9 +136,19 @@ class SubsetsMappingsTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("subsets", result)
 
+    def test_a_null_list_is_empty_like_a_missing_one(self):
+        for kind, section in (("subsets", "associations"), ("mappings", "maps")):
+            with self.subTest(kind=kind):
+                self.raw.pop(section, None)
+                missing, _ = self.reply(kind)
+                self.raw[section] = None
+                null, _ = self.reply(kind)
+                self.assertEqual((missing[kind], null[kind]), ([], []))
+                self.assertIn("provenance", null)
+
     def test_bad_list_or_member_is_an_error_not_empty_or_partial(self):
         for kind, section in (("subsets", "associations"), ("mappings", "maps")):
-            for value in (None, {}, [None], ["bad"]):
+            for value in ({}, "", False, 0, [None], ["bad"]):
                 with self.subTest(kind=kind, value=value):
                     self.raw[section] = value
                     result, _ = self.reply(kind)

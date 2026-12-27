@@ -159,6 +159,7 @@ class TraversalProvenance(ProvenanceEnvelope):
     relationship: dict[str, str] | None = None
     direction: str | None = None
     polarity: Polarity | None = None
+    group: Any = None
     qualifiers: Any = None
     evidence: Any = None
 
@@ -169,6 +170,7 @@ class TraversalProvenance(ProvenanceEnvelope):
             "relationship": self.relationship,
             "direction": self.direction,
             "polarity": self.polarity,
+            "group": self.group,
             "qualifiers": self.qualifiers,
             "evidence": self.evidence,
         }
@@ -358,16 +360,18 @@ class SearchHit:
 
 
 def _with_provenance(item: Any) -> dict[str, Any]:
-    """The fields of a traversal item, with its provenance as the record names its fields."""
+    """The fields of a traversal item that have a value, with its provenance as the record
+    names its fields."""
 
     data = {f.name: getattr(item, f.name) for f in fields(item) if f.name != "provenance"}
-    return data | {"provenance": item.provenance.to_dict()}
+    present = {name: value for name, value in data.items() if value is not None}
+    return present | {"provenance": item.provenance.to_dict()}
 
 
 @dataclass(frozen=True, slots=True)
 class TraversalNode:
     code: str
-    preferred_name: str
+    preferred_name: str | None  # None where EVS gave no name; the result then has no such field
     terminology: str
     provenance: TraversalProvenance
     source_vocabulary: str = "NCI Thesaurus"
@@ -383,8 +387,8 @@ class TraversalEdge:
     edge_type: str
     relationship_name: str
     provenance: TraversalProvenance
-    target_name: str = ""
-    source_name: str = ""
+    target_name: str | None = None
+    source_name: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result = _with_provenance(self)

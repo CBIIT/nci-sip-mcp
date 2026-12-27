@@ -168,11 +168,19 @@ class ValueSetTest(ServerFixture):
                 result, _ = self.reply()
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
+    def test_a_null_member_list_is_empty_like_a_missing_one(self):
+        for expansion in ({"total": 0}, {"total": 0, "contains": None}):
+            with self.subTest(expansion=expansion):
+                self.raw["expansion"] = expansion
+                result, _ = self.reply()
+                self.assertEqual((result["members"], result["total"]), ([], 0))
+
     def test_incomplete_nested_or_malformed_expansion_cannot_look_complete(self):
         member = self.raw["expansion"]["contains"][0]
         cases = [
             None,
-            {"contains": None},
+            {"contains": {}},
+            {"total": 1, "contains": None},
             {"total": 2, "contains": [member]},
             {"offset": 1, "contains": [member]},
             {"total": 1, "offset": False, "contains": [member]},

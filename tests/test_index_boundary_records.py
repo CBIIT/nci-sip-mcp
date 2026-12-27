@@ -85,7 +85,7 @@ class IndexBoundaryRecordsTest(ServerFixture):
         self.evs.release = release("26.07d", "2026-07-27")
         row = concept("C3262", "Neoplasm", version="26.07d")
         with patch.object(self.evs, "get_index_page", return_value=(1, [row]), create=True):
-            built = full_build(self.context, self.evs.release)
+            built, _ = full_build(self.context, self.evs.release)
         evaluation.evaluate_build(
             self.local_index,
             self.context.embedding_provider,

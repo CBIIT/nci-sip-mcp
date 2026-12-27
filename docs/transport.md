@@ -103,7 +103,8 @@ Deploy the [gateway admission and network egress controls](container.md#gateway-
 separately from these server checks.
 Bodies over the configured cap return HTTP 413 before JSON parsing or tool execution, whether
 they declare Content-Length or arrive chunked. So does a body with more than 10,000 entries (opening
-brackets and commas outside text). In stateful mode an `initialize` request over
+brackets and commas outside text). A body in UTF-16 or UTF-32 returns HTTP 400; send UTF-8.
+In stateful mode an `initialize` request over
 65,536 bytes or 256 entries also returns 413, because the session keeps its client data. Raw HTTP access
 logging is disabled; application and HTTP-runner diagnostics are JSON on stderr in both transports.
 

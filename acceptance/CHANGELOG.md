@@ -14,6 +14,17 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 26 December 2026 (A4.2): the traversal record names the group the platform assigns a
+  relationship to, where it gives one. No existing check changes.
+- Review of 26 December 2026 (get_concept_neighborhood): an assertion the platform lists at both of its
+  concepts is one edge. The specification says so; no existing check changes.
+- Review of 26 December 2026 (A8.1): expand_cohort returns the active flag and status of the concept
+  asked about, and the cohort check asks for the flag. An answer without it no longer passes.
+- Review of 26 December 2026 (A9.1): code-map and stored values carry the platform's begin and end date,
+  and the get_code_map and resolve_stored_value checks compare them. An answer without them no longer passes.
+- Review of 26 December 2026 (M3.2): a null in place of a list counts as if the platform had left
+  the list out; any other value there that is no list is a platform failure. No recorded reply has
+  either form; existing fixture outcomes stay unchanged.
 - #1463 (A5.7): a role or association without a usable type is refused as a malformed upstream
   reply instead of being named after its edge type. No recorded relation lacks a type; existing
   fixture outcomes stay unchanged.

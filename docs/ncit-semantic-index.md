@@ -182,7 +182,9 @@ partial builds never serve or activate; stale work is reaped after checking its 
 
 A full build is an **inactive production candidate**. Here “production” is the internal build
 classification, not a statement that the server is deployed in production. `index-build`
-automatically evaluates it and returns `buildId`, manifest and evaluation report on success.
+automatically evaluates it and returns `buildId`, manifest and evaluation report on success, with
+`nullLists`: how many synonym, definition and property lists EVS sent as null. They count as empty.
+A number above 0 is also logged as `index_null_lists`, because a failed evaluation returns no report.
 Missing calibration or a failed evaluation must be resolved before activation, not bypassed. A completed candidate can remain inactive after such failure;
 inspect `index-builds` and the error's next step. The existing active build continues serving.
 

@@ -90,9 +90,10 @@ class NegativeExpansionTest(ServerFixture):
         )
         self.assertEqual(result["truncation"], {"occurred": False})
 
-    def test_missing_code_keeps_upstream_qualifiers_and_positive_polarity_in_schema(self):
+    def test_missing_code_keeps_upstream_details_and_positive_polarity_in_schema(self):
         raw = assertion(
             "C2",
+            group="Abnormal Cell",
             evidence={"source": "upstream"},
             qualifiers=[{"type": "computed", "value": "upstream"}],
         )
@@ -104,6 +105,7 @@ class NegativeExpansionTest(ServerFixture):
         self.assertEqual(provenance["polarity"], "positive")
         self.assertEqual(provenance["qualifiers"], raw["qualifiers"])
         self.assertEqual(provenance["evidence"], raw["evidence"])
+        self.assertEqual(provenance["group"], "Abnormal Cell")
         tool = next(
             tool
             for tool in self.session(lambda client: client.list_tools()).tools

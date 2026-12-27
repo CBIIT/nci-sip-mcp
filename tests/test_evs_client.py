@@ -534,6 +534,10 @@ class EVSContentBoundaryTest(unittest.TestCase):
                 self.client.search_concepts(self.release, "q", "lexical", 0, 10)
 
     def test_live_search_requests_page_size_and_highlights(self):
+        with self.reply({"total": 0, "concepts": None}):
+            self.assertEqual(
+                self.client.search_concepts(self.release, "q", "lexical", 0, 7), (0, [])
+            )
         with self.reply({"total": 0}) as opened:
             self.assertEqual(
                 self.client.search_concepts(self.release, "q", "lexical", 0, 7), (0, [])

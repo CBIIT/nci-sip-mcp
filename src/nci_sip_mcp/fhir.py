@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from .evs import EVSResponseError, _object_list, verify_release
+from .evs import EVSResponseError, object_list, verify_release
 from .http_client import HttpClient
 from .models import attribution_of, live_provenance, release_ref
 from .release import ReleaseContext
@@ -54,7 +54,7 @@ def _contains(raw: dict[str, Any]) -> list[dict[str, Any]]:
     expansion = raw.get("expansion")
     if not isinstance(expansion, dict):
         raise EVSResponseError("EVS FHIR returned no expansion")
-    rows = _object_list(expansion.get("contains", []), "FHIR expansion members")
+    rows = object_list(expansion, "contains")
     total = expansion.get("total", len(rows))
     offset = expansion.get("offset", 0)
     if type(total) is not int or total != len(rows) or type(offset) is not int or offset != 0:

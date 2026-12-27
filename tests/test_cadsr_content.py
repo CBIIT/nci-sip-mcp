@@ -223,9 +223,20 @@ class CaDSRContentTest(CaDSRFixture):
                 result = self.call(self.serve(reply({"DataElements": [row]})), questionText="Q")
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
+    def test_a_null_section_is_empty_like_a_missing_one(self):
+        for extra in ({}, {"AlternateNames": None}):
+            with self.subTest(extra=extra):
+                result = self.call(
+                    self.serve(reply({"DataElement": element(**extra)})),
+                    publicId="123",
+                    include=["alternateNames"],
+                )
+                self.assertEqual(result["alternateNames"], [])
+
     def test_malformed_requested_sections_are_errors_not_empty_results(self):
         for extra, section in (
-            ({"AlternateNames": None}, "alternateNames"),
+            ({"AlternateNames": {}}, "alternateNames"),
+            ({"AlternateNames": ""}, "alternateNames"),
             ({"ValueDomain": None}, "valueDomain"),
             ({"ValueDomain": []}, "valueDomain"),
             ({"ClassificationSchemes": [1]}, "classificationSchemes"),

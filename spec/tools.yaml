@@ -180,7 +180,8 @@ get_concept_neighborhood:
   requests: 200
   summary: >-
     Bounded traversal across roles and associations with a budget per kind; nodes holds the
-    concept asked about at depth 0 and those reached, and maxNodes counts them all. Given,
+    concept asked about at depth 0 and those reached, and maxNodes counts them all. edges holds
+    an assertion once, as first reached, though the platform lists it at both concepts. Given,
     budgetPerKind bounds the nodes each kind adds; not given, the tool shares maxNodes among
     the kinds asked so that none present is starved, in a way of its own. Negative assertions
     are returned marked, with the nodes they reach, which are not followed further unless
@@ -575,7 +576,7 @@ expand_cohort:
   group: workflow
   inputs: (conceptCode, release?, maxDepth?, includeNegative?, maxNodes?)
   patterns: {release: *release, conceptCode: *ncit_code}
-  returns: "{ codes[], excluded[excluded_code], edges[edge], truncation, provenance }"
+  returns: "{ active, status?, codes[], excluded[excluded_code], edges[edge], truncation, provenance }"
   items: ["edges[]", "excluded[]"]
   traversal: true
   defaults: {includeNegative: false}
@@ -584,12 +585,15 @@ expand_cohort:
     maxNodes: {default: 200, maximum: 1000}
   summary: >-
     The codes a cohort query should use: the concept itself and its descendants to maxDepth.
+    active and status are those of the concept asked about, as the node record carries them, so a
+    retired concept shows as one.
     A code an exclusion role of the concept asked about asserts is withheld from codes and
     listed in excluded with its assertion, unless includeNegative keeps it in codes (still
-    listed), one excluded record per exclusion assertion; a descendant's own exclusion roles are
-    its own, not the cohort's. maxNodes counts the codes, the concept included. The result equals
-    composing get_concept_hierarchy (child, depth maxDepth) and get_concept_neighborhood
-    (depth 1).
+    listed), one excluded record per exclusion assertion. Only that code is withheld: its own
+    descendants stay in codes when they are also descendants of the concept asked about. A
+    descendant's own exclusion roles are its own, not the cohort's. maxNodes counts the codes,
+    the concept included. The result equals composing get_concept_hierarchy (child, depth
+    maxDepth) and get_concept_neighborhood (depth 1).
 harmonize_data_dictionary:
   title: Data dictionary harmonization
   group: workflow

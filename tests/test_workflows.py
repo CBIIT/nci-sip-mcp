@@ -425,6 +425,17 @@ class CohortTest(WorkflowFixture):
         self.assertEqual(result["edges"], [])
         self.assertEqual(result["excluded"], [])
 
+    def test_the_cohort_shows_whether_its_concept_is_retired(self):
+        self.evs.concepts["C5"] = concept("C5", active=False, conceptStatus="Retired_Concept")
+        retired = self.call("expand_cohort", conceptCode="C5")
+        self.assertEqual(
+            (retired["codes"], retired["active"], retired["status"]),
+            (["C5"], False, "Retired_Concept"),
+        )
+        current = self.call("expand_cohort", conceptCode="C1")
+        self.assertIs(current["active"], True)
+        self.assertNotIn("status", current)
+
     def test_depth_cut_is_preserved(self):
         result = self.call("expand_cohort", conceptCode="C1", maxDepth=1, includeNegative=True)
         self.assertEqual(set(result["codes"]), {"C1", "C2", "C3"})
@@ -438,6 +449,34 @@ class CohortTest(WorkflowFixture):
         self.assertEqual(result["truncation"]["bound"], "requests")
         self.assertEqual(result["truncation"]["reached"], 7)
         self.assertFalse(result["truncation"]["exact"])
+
+    def test_an_exclusion_list_that_is_no_list_fails_instead_of_keeping_the_excluded_code(self):
+        for given in ({}, "", False, 0):
+            with self.subTest(given=given):
+                self.evs.concepts["C1"]["roles"] = given
+                result = self.call("expand_cohort", conceptCode="C1")
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_a_null_list_means_no_entries_like_a_missing_one(self):
+        root = self.evs.concepts["C1"]
+        del root["roles"]
+        missing = self.call("expand_cohort", conceptCode="C1")
+        root["roles"] = None
+        null = self.call("expand_cohort", conceptCode="C1")
+        for result in (missing, null):
+            self.assertEqual(result["codes"], ["C1", "C2", "C3", "C4"])
+            self.assertEqual(result["excluded"], [])
+
+    def test_a_concept_sent_twice_in_one_batch_fails_instead_of_losing_an_exclusion(self):
+        original = self.evs.get_concepts_by_codes
+
+        def doubled(codes, release, include):
+            rows = original(codes, release, include)
+            return rows + [{key: row[key] for key in row if key != "roles"} for row in rows]
+
+        with patch.object(self.evs, "get_concepts_by_codes", side_effect=doubled):
+            result = self.call("expand_cohort", conceptCode="C1")
+        self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
     def test_invalid_negative_flag_never_reaches_evs(self):
         result = self.call("expand_cohort", conceptCode="C1", includeNegative="yes")

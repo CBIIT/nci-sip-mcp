@@ -399,6 +399,21 @@ class SeamTest(unittest.TestCase):
         self.assertEqual(result["evidence"]["coverage"], 1)
         self.assertTrue(result["evidence"]["valueLevelBinding"])
 
+    def test_an_ended_crosswalk_value_keeps_its_end_date_in_both_tools(self):
+        rows = self.crosswalk()
+        ended = {"Begin Date": "2006-11-22", "End Date": "2022-11-18"}
+        rows[0]["permissibleValues"][0].update(ended)
+        for tool in ("resolve_stored_value", "ground_value"):
+            with (
+                self.subTest(tool=tool),
+                patch.object(self.context.cadsr, "get_crdc_list", return_value=rows),
+            ):
+                result = self.call(tool, conceptCode="C1", commons="Pediatric Cancer")
+                (value,) = result["storedValues"]
+                self.assertEqual(
+                    (value["beginDate"], value["endDate"]), ("2006-11-22", "2022-11-18")
+                )
+
     def test_crosswalk_selector_and_missing_binding_return_honest_empty_results(self):
         for commons, identifier in (("PDC", None), ("Pediatric Cancer", "456")):
             with (
