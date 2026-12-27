@@ -63,6 +63,16 @@ def rewrite_payload(index, key, path, value):
             raise AssertionError(f"No stored record {key}")
 
 
+def rewrite_catalog(index, change):
+    """Change the stored catalog behind the engine, as a store of another version would hold it."""
+    with closing(sqlite3.connect(index.store.path)) as conn, conn:
+        ((document,),) = conn.execute("SELECT document FROM catalog")
+        catalog = json.loads(document)
+        change(catalog)
+        changed = json.dumps(catalog)
+        conn.execute("UPDATE catalog SET document = ?, version = 'rewritten'", (changed,))
+
+
 def judged(code, name, release="26.06e", *, test_only=False, **parts):
     """An evaluation set for the hashing model: one question, with floors only a first hit passes.
 

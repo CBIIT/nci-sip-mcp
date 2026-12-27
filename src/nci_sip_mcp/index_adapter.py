@@ -46,6 +46,7 @@ _WARNING_EVENTS = frozenset(
         "index_build_unfinished",
         "index_evaluation_regressed",
         "index_model_revision_unknown",
+        "index_store_at_risk",
     }
 )
 # Diagnostics carry no exception text: it can name paths.

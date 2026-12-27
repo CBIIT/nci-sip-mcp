@@ -10,7 +10,14 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
-from index_cases import activate_sample, inactive_build, judged, open_test_index, rewrite_payload
+from index_cases import (
+    activate_sample,
+    inactive_build,
+    judged,
+    open_test_index,
+    rewrite_catalog,
+    rewrite_payload,
+)
 
 from fakes import captured, concept, records
 from nci_sip_mcp.context import Context, EmbeddingProvider, HashingEmbeddingProvider
@@ -180,6 +187,7 @@ class StoreBoundaryTest(ServerFixture):
             ("synonyms", [{"name": 7}]),
             ("conceptStatus", "nul\x00byte"),
             ("name", " "),
+            ("name", "\u200b"),
         ):
             with self.subTest(field=field):
                 self.evs.concepts["C3262"] = concept("C3262", "Neoplasm") | {field: value}
@@ -195,9 +203,29 @@ class StoreBoundaryTest(ServerFixture):
         self.assertIn(f"Move `{STORE_NAME}` out of the data directory", message)
         self.assertNotIn(str(self.settings.data_dir), message)
 
+    def test_a_build_of_another_word_rule_is_refused_until_it_is_rebuilt_from_the_store(self):
+        old = activate_sample(self.local_index, [concept("C1", "Target")])
+
+        def forget_the_word_rule(catalog):
+            catalog["format"] = 1
+            del catalog["builds"][old.build_id]["manifest"]["words"]
+
+        rewrite_catalog(self.local_index, forget_the_word_rule)
+        for mode in ("bm25", "vector", "hybrid"):
+            with self.subTest(mode=mode):
+                error = invoke(self.context, "search", "Target", mode=mode)["error"]
+                self.assertEqual(error["code"], "internal_error")
+                self.assertIn("another rule for words", error["message"])
+                self.assertIn("`index-rebuild`", error["message"])
+                self.assertNotIn("embed", error["message"])
+        rebuilt = invoke(self.context, "index_rebuild", old.build_id)
+        invoke(self.context, "index_activate", rebuilt["buildId"])
+        (hit,) = invoke(self.context, "search", "Target")["hits"]
+        self.assertEqual(hit["concept"]["code"], "C1")
+
     def test_a_text_the_engine_cannot_search_is_an_invalid_query(self):
         invoke(self.context, "index_codes", ["C3262"])
-        for query in ("nul\x00byte", "x" * 10_001):
+        for query in ("nul\x00byte", "x" * 10_001, "\u200b"):
             with self.subTest(length=len(query)):
                 error = invoke(self.context, "search", query)["error"]
                 self.assertEqual(error["code"], "invalid_request")
@@ -256,7 +284,11 @@ class IndexEventTest(ServerFixture):
 
     def test_events_an_operator_must_act_on_are_warnings(self):
         logging.disable(logging.NOTSET)
-        for name in ("index_build_unfinished", "index_evaluation_regressed"):
+        for name in (
+            "index_build_unfinished",
+            "index_evaluation_regressed",
+            "index_store_at_risk",
+        ):
             with self.subTest(name=name), captured() as stream:
                 index_event(name, {"build_id": "b", "reason": "/private/path"})
                 (event,) = records(stream, name)

@@ -288,6 +288,14 @@ limits apply: the old index still holds its old release, and cursors do not surv
 format. Move `terminology_index.sqlite3` with its `-wal` and `-shm` files out of the data directory, or
 select another directory, and build again.
 
+**If a build was made by another rule for words:** a build records the rule by which its texts were split into
+words, and a server searches only builds of its own rule. For any other, searches fail and `/ready` answers 503.
+Run `index-rebuild` with the build id from `index-builds`, which downloads nothing, and activate the new build.
+
+**If the log warns `index_store_at_risk`:** the SQLite of this Python has a
+[bug](https://sqlite.org/wal.html#the_wal_reset_bug) that can damage the file when two connections write at the
+same instant. Use SQLite 3.51.3 or later, or let only one process write and serve a copy made as above.
+
 **Clean up:** delete `nci_si.sqlite3` and its `-wal` and `-shm` files only when you no longer need the way back.
 
 Recalibrate after model/release/field-policy or judgment changes; retain full per-query reports,

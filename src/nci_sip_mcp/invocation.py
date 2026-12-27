@@ -143,6 +143,8 @@ def _public_details(exc: Exception) -> dict[str, object]:
 
 def _public_text(exc: Exception) -> str:
     """The package names the models, and a model can be a private directory."""
+    if isinstance(exc, SemanticIndexError) and exc.code == "rebuild_required":
+        return "The index build was made by another rule for words than this version searches by."
     if type(exc) is IndexCompatibilityError and "differences" in exc.details:
         return "The index was embedded with another model than the configured one."
     return str(exc)
@@ -153,6 +155,11 @@ def _next_step(exc: Exception) -> tuple[ErrorCode, str]:
         return "internal_error", (
             f"Move `{STORE_NAME}` out of the data directory, or select another directory, then "
             "build and activate a new index."
+        )
+    if isinstance(exc, SemanticIndexError) and exc.code == "rebuild_required":
+        return "internal_error", (
+            "Run `index-rebuild` with its build id from `index-builds`, which downloads nothing, "
+            "and activate the new build with `index-activate`."
         )
     return next(_ERROR_CODES[cls] for cls in type(exc).__mro__ if cls in _ERROR_CODES)
 

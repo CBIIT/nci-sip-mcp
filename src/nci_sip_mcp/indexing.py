@@ -22,7 +22,7 @@ from terminology_semantic_index.ingest import (
 )
 from terminology_semantic_index.profile import Profile, TextKind, TextPolicy
 from terminology_semantic_index.results import BuildStatus
-from terminology_semantic_index.words import is_storable
+from terminology_semantic_index.words import is_blank, is_storable
 
 from .audit import emit
 from .context import Context
@@ -274,7 +274,7 @@ def _ncit_key(raw: dict[str, object]) -> None:
     name = raw.get("name")
     if not isinstance(code, str) or not NCIT_CODE_RE.fullmatch(code):
         raise EVSResponseError("EVS returned a missing or invalid NCIt code")
-    if not isinstance(name, str) or not name.strip():
+    if not isinstance(name, str) or is_blank(name):
         raise EVSResponseError("EVS returned a missing preferred name")
 
 
