@@ -201,6 +201,7 @@ class TraversalProvenance(Provenance):
     relationship: NotRequired[Relationship]
     direction: NotRequired[Literal["in", "out"]]
     polarity: NotRequired[Polarity]
+    group: NotRequired[Any]
     qualifiers: NotRequired[Any]
     evidence: NotRequired[Any]
 

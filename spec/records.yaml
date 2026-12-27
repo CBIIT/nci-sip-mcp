@@ -110,6 +110,9 @@ traversal:
       values: [positive, negative]
       exclusions: {ncit: [R135, R136, R137, R138, R139, R140, R141, R142]}
       of: A5.6
+    group:
+      content: The group the platform assigns the relationship to, unchanged, where it gives one
+      of: A4.2
     qualifiers:
       content: Any qualifying detail the platform attaches
       of: A4.2

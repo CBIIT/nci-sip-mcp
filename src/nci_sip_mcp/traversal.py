@@ -217,6 +217,7 @@ _ITEM_FIELDS = (
     "relatedCode",
     "relatedName",
     "type",
+    "group",
     "qualifiers",
     "evidence",
     "licenseText",
@@ -436,6 +437,7 @@ class _Walk:
             relationship=relationship,
             direction=EDGE_KINDS[edge_type].direction if edge_type else None,
             polarity=polarity(relationship.get("code"), self.exclusions) if relationship else None,
+            group=item.get("group"),
             qualifiers=item.get("qualifiers"),
             evidence=item.get("evidence"),
         )

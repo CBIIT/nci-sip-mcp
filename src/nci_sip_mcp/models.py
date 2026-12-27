@@ -159,6 +159,7 @@ class TraversalProvenance(ProvenanceEnvelope):
     relationship: dict[str, str] | None = None
     direction: str | None = None
     polarity: Polarity | None = None
+    group: Any = None
     qualifiers: Any = None
     evidence: Any = None
 
@@ -169,6 +170,7 @@ class TraversalProvenance(ProvenanceEnvelope):
             "relationship": self.relationship,
             "direction": self.direction,
             "polarity": self.polarity,
+            "group": self.group,
             "qualifiers": self.qualifiers,
             "evidence": self.evidence,
         }

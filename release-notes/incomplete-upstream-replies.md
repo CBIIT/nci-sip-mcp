@@ -47,6 +47,8 @@ its concepts came twice when both were read, and each copy used up `maxEdges`.
 The description of `expand_cohort` now says that an exclusion withholds only the code it names: that
 code's descendants stay in the cohort. The behaviour is unchanged.
 
+Edges now carry the `group` that EVS gives a role. Before, it was left out.
+
 ## Upgrade
 
 If you read the result of the `traverse` command, treat the three names as optional fields.

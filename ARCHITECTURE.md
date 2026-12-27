@@ -679,7 +679,7 @@ It returns a specification concept record with upstream name, active/status and 
    relation provenance cite the successful pinned batch or level-limited descendant URL,
    including its query. A reached node retains that arrival's source URL. Upstream
    relationship codes and names identify edges together, preserving same-named assertions.
-   Missing codes remain absent and positive; qualifiers, evidence and licence text pass
+   Missing codes remain absent and positive; group, qualifiers, evidence and licence text pass
    through. Legacy CLI name filters leave hierarchy edges intact; their invented names
    are removed.
 
