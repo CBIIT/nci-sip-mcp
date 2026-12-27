@@ -762,17 +762,25 @@ async def _cache_results(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -
         return {**result, **hint}
 
 
+def _argument_faults(arguments: list[dict[str, Any]], given: dict[str, str]) -> str:
+    declared = {argument["name"] for argument in arguments}
+    required = {argument["name"] for argument in arguments if argument["required"]}
+    faults = (
+        ("Missing required prompt arguments", sorted(required - given.keys())),
+        ("Unknown prompt arguments", sorted(given.keys() - declared)),
+    )
+    return ". ".join(f"{fault}: {', '.join(names)}" for fault, names in faults if names)
+
+
 def _known_prompts(profile: str, compact_mode: bool) -> Callable[..., Any]:
-    """Answer an unknown prompt or a missing argument as invalid parameters, not as a failure."""
+    """Answer an unknown prompt or a wrong set of arguments as invalid parameters."""
     tools = {spec.name for spec in SPECS if spec.name and spec.visible_in(profile)}
     known = {} if compact_mode else servable_prompts(tools)
 
     def fault(name: str, given: dict[str, str]) -> str | None:
         if name not in known:
             return f"Unknown prompt: {name}"
-        required = [a["name"] for a in known[name]["arguments"] if a["required"]]
-        missing = ", ".join(argument for argument in required if argument not in given)
-        return f"Missing required prompt arguments: {missing}" if missing else None
+        return _argument_faults(known[name]["arguments"], given) or None
 
     async def check(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
         params = ctx.params or {}

@@ -1675,6 +1675,28 @@ class ServerTest(ServerFixture):
             with self.subTest(mode=mode):
                 asyncio.run(incomplete(mode))
 
+    def test_an_unknown_prompt_argument_is_refused_by_name(self, _):
+        async def refusal(mode, arguments):
+            server = create_mcp(self.settings, context=self.context)
+            async with Client(server, mode=mode) as client:
+                with self.assertRaises(MCPError) as raised:
+                    await client.get_prompt("protocol_authoring", arguments)
+                return raised.exception.error.model_dump(exclude_none=True)
+
+        cases = (
+            ({"concepts": "C3262", "relase": "26.06e"}, "Unknown prompt arguments: relase"),
+            (
+                {"concept": "C3262"},
+                "Missing required prompt arguments: concepts. Unknown prompt arguments: concept",
+            ),
+        )
+        for mode in ("auto", "legacy"):
+            for arguments, message in cases:
+                with self.subTest(mode=mode, arguments=arguments):
+                    self.assertEqual(
+                        asyncio.run(refusal(mode, arguments)), {"code": -32602, "message": message}
+                    )
+
     def test_a_surface_without_prompts_answers_every_prompt_request_as_unknown(self, _):
         async def refusal(name, arguments):
             server = create_mcp(self.settings, context=self.context)
