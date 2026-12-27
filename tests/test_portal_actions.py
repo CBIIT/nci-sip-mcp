@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from scripts.operator_process import run_owned
+from scripts.operator_source import head_commit
 from scripts.operator_worker import clean_environment
 from scripts.portal_http import create_server
 from scripts.portal_jobs import JobController
@@ -45,7 +46,7 @@ class PortalActionsTest(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
+        self.root = root = Path(temporary.name)
         self.started = threading.Event()
         self.jobs = JobController(root / "jobs", execute=self.execute, commit=lambda: "a" * 40)
         self.addCleanup(self.jobs.close)
@@ -100,6 +101,14 @@ class PortalActionsTest(unittest.TestCase):
         status, _, _ = self.post(headers["Location"] + "/cancel", {"run_id": "1" * 32})
         self.assertEqual(status, 303)
         self.assertTrue(self.jobs.cancelled.is_set())
+
+    def test_a_checkout_that_git_cannot_read_is_answered_as_unavailable(self):
+        self.jobs.commit = lambda: head_commit(self.root)
+        status, _, body = self.post("/jobs", self.intent)
+        self.assertEqual(status, 503)
+        self.assertIn("Run request not accepted", body)
+        self.assertEqual(self.jobs.history(), [])
+        self.assertEqual(self.request("/jobs")[0], 200)
 
     def test_other_origins_and_missing_origin_cannot_admit_a_job(self):
         for origin in (None, "null", "https://attacker.invalid", self.origin + "/"):
