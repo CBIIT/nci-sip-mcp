@@ -420,9 +420,15 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
 
 
 def index_build(context: Context) -> dict[str, Any]:
-    """Build and evaluate all NCIt from the configured channel without activation."""
-    built = full_build(context, _release(context))
-    return indexing.build_result(context, built)
+    """Build and evaluate all NCIt from the configured channel without activation.
+
+    `nullLists` counts the synonym, definition and property lists EVS sent as null; they are
+    stored as empty. A failed evaluation returns no report, so the number is also logged.
+    """
+    built, null_lists = full_build(context, _release(context))
+    if null_lists:
+        emit(logger, logging.WARNING, "index_null_lists", lists=null_lists)
+    return indexing.build_result(context, built) | {"nullLists": null_lists}
 
 
 def index_builds(context: Context) -> dict[str, Any]:

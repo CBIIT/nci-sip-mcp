@@ -77,7 +77,10 @@ def _malformed(section: str) -> NoReturn:
 
 
 def _rows(raw: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    rows = raw.get(key, [])
+    """The rows of an optional list; absent or null means none."""
+
+    value = raw.get(key)
+    rows = [] if value is None else value
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         _malformed(key)
     return rows
@@ -594,7 +597,7 @@ def get_form(
     # includeModules says.
     result |= {key: _rows(raw, key) for key in _FORM_LISTS if raw.get(key) is not None}
     if includeModules:
-        if "modules" not in raw:
+        if raw.get("modules") is None:
             _malformed("form modules")
         result["modules"] = _rows(raw, "modules")
     select_cache_hint(resolution=False, unpinned=True)

@@ -404,9 +404,9 @@ class EVSClient:
         window = {"fromRecord": offset, "pageSize": limit}
         page = _object(self.http.get_json(path, window), "mapset page")
         total = _mapset_total(page, window)
-        rows = _object_list(page.get("maps", []), "mapset entries")
+        rows = object_list(page, "maps")
         _verify_mapset_page(rows, code, offset, limit, total)
-        if "maps" not in page and total is None:
+        if page.get("maps") is None and total is None:
             raise EVSResponseError("EVS omitted mapset entries without an exhaustion total")
         return rows, total, attribution_of(page, "evs")
 
@@ -562,7 +562,7 @@ class EVSClient:
             raise EVSResponseError("EVS search page has no nonnegative integer total")
         # EVS omits concepts entirely when total is zero; a positive total still
         # fails the completeness check below if its page is missing.
-        rows = _object_list(data.get("concepts", []), "search concepts")
+        rows = object_list(data, "concepts")
         _validate_search_page(rows, total, offset, limit)
         verify_content(rows, release, redact=self.http._redact)
         _validate_search_filters(data.get("parameters"), params)

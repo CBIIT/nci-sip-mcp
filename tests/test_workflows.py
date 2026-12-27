@@ -446,6 +446,16 @@ class CohortTest(WorkflowFixture):
                 result = self.call("expand_cohort", conceptCode="C1")
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
+    def test_a_null_list_means_no_entries_like_a_missing_one(self):
+        root = self.evs.concepts["C1"]
+        del root["roles"]
+        missing = self.call("expand_cohort", conceptCode="C1")
+        root["roles"] = None
+        null = self.call("expand_cohort", conceptCode="C1")
+        for result in (missing, null):
+            self.assertEqual(result["codes"], ["C1", "C2", "C3", "C4"])
+            self.assertEqual(result["excluded"], [])
+
     def test_a_concept_sent_twice_in_one_batch_fails_instead_of_losing_an_exclusion(self):
         original = self.evs.get_concepts_by_codes
 

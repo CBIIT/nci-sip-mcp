@@ -44,7 +44,7 @@ class FullBuildTest(ServerFixture):
     def build_pages(self, pages):
         replies = [FakeResponse(json.dumps(page).encode()) for page in pages]
         with patch("nci_sip_mcp.http_client._open", side_effect=replies) as opened:
-            result = full_build(self.context, self.release)
+            result, self.null_lists = full_build(self.context, self.release)
         return result, [call.args[0].full_url for call in opened.call_args_list]
 
     def test_all_pages_reconcile_before_inactive_build_and_progress_is_aggregated(self):
@@ -216,13 +216,43 @@ class FullBuildTest(ServerFixture):
         self.assertEqual(result["evaluation"]["build_id"], result["buildId"])
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
 
+    def test_the_build_report_counts_the_lists_that_came_as_null(self):
+        page = {
+            "total": 3,
+            "concepts": [
+                concept("C1", synonyms=None, definitions=None, properties=[]),
+                concept("C2", synonyms=None),
+                concept("C3"),
+            ],
+        }
+        replies = [
+            FakeResponse(json.dumps([terminology_row()]).encode()),
+            FakeResponse(json.dumps(page).encode()),
+        ]
+        with (
+            patch("nci_sip_mcp.http_client._open", side_effect=replies),
+            patch(
+                "nci_sip_mcp.indexing.evaluation_sets.production_set",
+                return_value=fixture_calibration("C1", "C1"),
+            ),
+        ):
+            result = invoke(self.context, "index_build")
+        self.assertEqual((result["manifest"]["concepts"], result["nullLists"]), (3, 3))
+
     def test_unmatched_full_build_calibration_names_candidate_and_blocks_activation(self):
         replies = [
             FakeResponse(json.dumps([terminology_row()]).encode()),
-            FakeResponse(json.dumps({"total": 1, "concepts": [concept("C1")]}).encode()),
+            FakeResponse(
+                json.dumps({"total": 1, "concepts": [concept("C1", synonyms=None)]}).encode()
+            ),
         ]
-        with patch("nci_sip_mcp.http_client._open", side_effect=replies):
+        with (
+            patch("nci_sip_mcp.http_client._open", side_effect=replies),
+            captured() as stream,
+        ):
             result = invoke(self.context, "index_build")
+        (warning,) = records(stream, "index_null_lists")
+        self.assertEqual((warning["level"], warning["lists"]), ("WARNING", 1))
         candidate = next(b for b in self.local_index.list_builds() if not b.active)
         self.assertIn(candidate.build_id, result["error"]["message"])
         self.assertIn("calibration does not match", result["error"]["message"])

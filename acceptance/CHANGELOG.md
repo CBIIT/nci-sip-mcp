@@ -14,6 +14,9 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 26 December 2026 (M3.2): a null in place of a list counts as if the platform had left
+  the list out; any other value there that is no list is a platform failure. No recorded reply has
+  either form; existing fixture outcomes stay unchanged.
 - #1463 (A5.7): a role or association without a usable type is refused as a malformed upstream
   reply instead of being named after its edge type. No recorded relation lacks a type; existing
   fixture outcomes stay unchanged.

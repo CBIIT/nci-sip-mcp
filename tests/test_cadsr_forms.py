@@ -110,7 +110,7 @@ class FormsTest(CaDSRFixture):
         self.assertEqual(result["error"]["details"], {"identifiers": ["123"]})
         raw = form()
         del raw["modules"]
-        for response in (form(publicID="124"), form(version="3"), raw):
+        for response in (form(publicID="124"), form(version="3"), raw, form(modules=None)):
             with self.subTest(response=response):
                 result = self.call(
                     self.serve(reply({"form": response})), "get_form", publicId="123", version="2"

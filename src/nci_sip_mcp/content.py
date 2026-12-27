@@ -34,6 +34,7 @@ from .evs import (
     concept_path,
     concepts_by_code,
     normalize_concept,
+    object_list,
     replacements_path,
     search_request,
 )
@@ -286,9 +287,7 @@ def _concept_rows(
     raw = context.evs.get_concept(code, release=selected, include=f"minimal,{section}")
     if raw.get("code") != code:
         raise EVSResponseError("EVS returned a concept other than the one requested")
-    rows = raw.get(section, [])
-    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-        raise EVSResponseError(f"EVS returned malformed concept {section}")
+    rows = object_list(raw, section)
     return rows, project_concept(context, selected, raw, [])["provenance"]
 
 
@@ -467,8 +466,9 @@ def _batch_target(
 
 def _section(raw: dict[str, Any], section: str) -> list[Any]:
     if section == "semanticType":
-        return [item["value"] for item in raw.get("properties", []) if item.get("code") == "P106"]
-    return raw.get(section, [])
+        rows = object_list(raw, "properties")
+        return [item["value"] for item in rows if item.get("code") == "P106"]
+    return object_list(raw, section)
 
 
 def list_relationships(
@@ -817,10 +817,10 @@ def _retirement_metadata(context: Context, selected: ReleaseContext) -> dict[str
 def _retired_status(context: Context, selected: ReleaseContext) -> str:
     metadata = _retirement_metadata(context, selected)
     status = metadata.get("retiredStatusValue")
-    choices = metadata.get("conceptStatuses", [])
-    if not isinstance(choices, list):
+    choices = metadata.get("conceptStatuses")
+    if choices is not None and not isinstance(choices, list):
         raise EVSResponseError("EVS returned malformed concept status choices")
-    if not isinstance(status, str) or not status or status not in choices:
+    if not isinstance(status, str) or not status or status not in (choices or []):
         raise InputValidationError("This terminology has no selectable retired status", "retired")
     return status
 

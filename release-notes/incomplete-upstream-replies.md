@@ -29,6 +29,11 @@ The `lookup` command refuses an EVS reply about another concept than the one ask
 In the result of the `traverse` command, `preferred_name`, `source_name` and `target_name` are absent
 when EVS gave no name. Before, they held an empty text.
 
+A list that EVS or caDSR sends as `null` now means "no entries" everywhere, exactly like a list they
+leave out. Before, some tools refused it, and `get_concept` could pass the `null` on. The match groups
+of caDSR's value matching keep their stricter rule. The report of `index-build` has a new field,
+`nullLists`: how many synonym, definition and property lists EVS sent as `null`.
+
 ## Upgrade
 
 If you read the result of the `traverse` command, treat the three names as optional fields.

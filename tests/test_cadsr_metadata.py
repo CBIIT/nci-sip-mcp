@@ -84,7 +84,7 @@ class DataElementMetadataTest(MetadataFixture):
         self.assertNotIn("valueDomain", result.structured_content)
         self.assertEqual(self.paths, ["/NCIAPI/1.0/api/DataElement/2200604"])
 
-        for documents in (None, {}, ["not a row"]):
+        for documents in ("", {}, ["not a row"]):
             with self.subTest(documents=documents):
                 result = self.answer(
                     {"DataElement": data_element(ReferenceDocuments=documents)},
