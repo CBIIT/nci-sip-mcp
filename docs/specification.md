@@ -772,7 +772,7 @@ The truncation field of a result whose tool bounds it. When nothing was truncate
 | `reached` | The amount counted against the bound when it stopped; for deadline, elapsed integer milliseconds since the call began (optional) | A5.4 |
 | `omitted` | How much was left out, always a number (optional) | A5.4 |
 | `exact` | False when omitted is a lower bound or an estimate (optional) | A5.4 |
-| `perKind` | For a traversal over several relationship kinds: a map from each kind to its own truncation record; occurred is true when any kind's budget was reached (optional) | A5.5 |
+| `perKind` | For a traversal over several relationship kinds: a map from each kind to its own truncation record; occurred is true when any kind's budget was reached. A kind's record covers the relations that were read: those of a concept that another kind's bound dropped were not, and only the overall record tells of them (optional) | A5.5 |
 | `perHop` | For a workflow: a map from each hop (dataElements, permissibleValues, storedValues) to its own truncation record; occurred is true when any hop's bound was reached (optional) | ground_value |
 
 ### The index manifest record

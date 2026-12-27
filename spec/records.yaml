@@ -1046,7 +1046,9 @@ truncation:
     perKind:
       content: >-
         For a traversal over several relationship kinds: a map from each kind to its own
-        truncation record; occurred is true when any kind's budget was reached
+        truncation record; occurred is true when any kind's budget was reached. A kind's record
+        covers the relations that were read: those of a concept that another kind's bound dropped
+        were not, and only the overall record tells of them
       optional: true
       of: A5.5
     perHop:

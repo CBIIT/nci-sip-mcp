@@ -317,6 +317,7 @@ class LiveSearchTest(SearchFixture):
             {"total": 1, "concepts": [None]},
             {"total": 1, "concepts": [row | {"highlight": None}]},
             {"total": 1, "concepts": [row | {"code": ""}]},
+            {"total": 1, "concepts": [row], "parameters": {"fromRecord": 5}},
         ]
         for page in pages:
             with self.subTest(page=page), self.replies([page]):

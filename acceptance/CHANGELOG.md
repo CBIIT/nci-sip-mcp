@@ -14,6 +14,8 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 26 December 2026 (A5.5): the truncation record says what perKind does not cover, relations of
+  a concept that another kind's bound dropped. No existing check changes.
 - Review of 26 December 2026 (A7.7, A8.2, A9.1): descriptions say that the name of a commons must match
   exactly, that an empty hierarchy can mean a retired concept and that a list the registry leaves out is
   an empty list; three prompts say what to do on release_mismatch. No existing check changes.

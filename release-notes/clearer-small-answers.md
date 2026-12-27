@@ -14,6 +14,9 @@ Shared SI graph now say what to do when the graph holds another NCIt release tha
 The tool descriptions now say that the name of a commons must match exactly, that an empty list of
 children can mean a retired concept, and that a list caDSR leaves out is an empty list.
 
+A page of search results that EVS says starts at another record than the one asked for is now an
+error. Before, it could have repeated earlier results without a sign.
+
 On the command line, JSON that is nested too deeply is a usage error, not a traceback.
 
 ## Changes for operators
