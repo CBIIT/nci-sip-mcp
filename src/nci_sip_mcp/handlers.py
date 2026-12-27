@@ -547,6 +547,8 @@ def lookup(
                 release.version, manifest.release_version, current_channel=release.channel
             )
         raw = context.evs.get_concept(code, release=release)
+        if raw.get("code") != code:
+            raise EVSResponseError("EVS returned a concept other than the one requested")
     except UpstreamUnavailableError as exc:
         if not cached:
             raise

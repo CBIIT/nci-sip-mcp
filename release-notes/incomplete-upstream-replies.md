@@ -23,6 +23,9 @@ When EVS sends one concept twice in one batch reply, `expand_cohort`, `get_conce
 `get_concept_hierarchy`, `traverse` and `index-sample` now fail with `upstream_unavailable`, as
 `get_concepts` and `index-build` already did. Before, the last of the two counted.
 
+The `lookup` command refuses an EVS reply about another concept than the one asked for, also as
+`upstream_unavailable`.
+
 ## Upgrade
 
 No action required.

@@ -118,6 +118,16 @@ class LookupTest(HandlerTestCase):
         self.assertEqual(self.evs.includes[-1], LOOKUP_INCLUDE)
         self.assertIn("raw", invoke(self.context, "lookup", "C3262", include_raw=True))
 
+    def test_a_reply_about_another_concept_is_refused_with_and_without_a_cached_copy(self):
+        reply = self.evs.concepts["C40704"]
+        for cached in (False, True):
+            if cached:
+                self.index()
+            self.evs.concepts["C3262"] = reply
+            with self.subTest(cached=cached):
+                self.assert_error(invoke(self.context, "lookup", "C3262"), "upstream_unavailable")
+            self.evs.concepts["C3262"] = NEOPLASM
+
     def test_unknown_concept_is_not_found_even_when_evs_is_otherwise_healthy(self):
         self.assert_error(invoke(self.context, "lookup", "C999"), "not_found")
 
