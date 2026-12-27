@@ -342,6 +342,35 @@ class TraversalTest(unittest.TestCase):
         )
         self.assertNotEqual(result.truncation.bound, "edges")
 
+    def test_an_edge_found_from_its_far_end_takes_the_details_only_the_role_carries(self):
+        role = related("Has_Finding", "C1") | {"group": "Gene", "qualifiers": [{"type": "Q"}]}
+        inverse = related("Has_Finding", "C2") | {"licenseText": "Licence."}
+        client = FakeEVS([concept("C1", inverseRoles=[inverse]), concept("C2", roles=[role])])
+
+        def edge(depth):
+            result = walk(
+                client,
+                max_depth=depth,
+                direction="both",
+                edge_types=["role", "inverse_role"],
+            )
+            (found,) = result.edges
+            return found, found.provenance
+
+        near, near_origin = edge(1)
+        far, far_origin = edge(2)
+
+        self.assertEqual((near_origin.group, near_origin.qualifiers), (None, None))
+        self.assertEqual((far_origin.group, far_origin.qualifiers), ("Gene", [{"type": "Q"}]))
+        self.assertEqual(far_origin.attribution, near_origin.attribution)
+        self.assertIsNotNone(far_origin.attribution)
+        self.assertEqual(
+            (far.edge_type, far.source_code, far.target_code, far_origin.depth),
+            (near.edge_type, near.source_code, near.target_code, near_origin.depth),
+        )
+        self.assertEqual(far_origin.direction, "in")
+        self.assertIn("C2", far_origin.source_uri)
+
     def test_a_dropped_assertion_found_from_both_of_its_concepts_is_counted_once(self):
         client = FakeEVS(
             [

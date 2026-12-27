@@ -1117,9 +1117,9 @@ def get_concept_neighborhood(
     includeNegative is true or a positive route reaches them.
 
     Returns nodes (the seed at depth 0) and edges, each with traversal provenance. An assertion
-    that EVS lists at both of its concepts is one edge, the first found; group,
-    qualifiers and evidence pass through unchanged and a relationship with no upstream code stays
-    positive.
+    that EVS lists at both of its concepts is one edge. group, qualifiers and
+    evidence pass through unchanged, and a relationship with no upstream code stays positive.
+    Recorded inverse roles carry no group, so an edge read only from its target may lack it.
     truncation names the first bound that dropped anything. Forward kinds are checked at the
     final frontier: unseen targets mean a depth cut, leaves and cycles to returned nodes do not.
     Selected inverse kinds report depth at any nonempty frontier with omitted=0 and exact=false,

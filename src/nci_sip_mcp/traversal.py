@@ -368,6 +368,24 @@ def _assertion(key: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
     return source, target, group, identity
 
 
+def _with_details(held: TraversalEdge, again: TraversalEdge) -> TraversalEdge:
+    """The held edge, with the details of the same assertion read at its source concept.
+
+    Recorded replies give a group on the role itself, not on its inverse. The edge then cites
+    the reply that supplied them; how the walk first reached it stays.
+    """
+    old, new = held.provenance, again.provenance
+    details = (new.group, new.qualifiers, new.evidence)
+    if (old.direction, new.direction) != ("in", "out") or details == (None, None, None):
+        return held
+    kept = {
+        name: getattr(old, name)
+        for name in ("group", "qualifiers", "evidence", "attribution")
+        if getattr(new, name) is None
+    }
+    return replace(held, provenance=replace(new, depth=old.depth, direction=old.direction, **kept))
+
+
 @dataclass
 class _Walk:
     """One traversal in progress: its limits and what it has emitted so far."""
@@ -387,7 +405,8 @@ class _Walk:
     deadline_exhausted: bool = False
     depth_omitted: dict[str, set[str]] = field(default_factory=dict)
     edges: list[TraversalEdge] = field(default_factory=list)
-    seen_assertions: set[tuple[str, str, str, str]] = field(default_factory=set)
+    # Each emitted assertion and the position of its edge.
+    seen_assertions: dict[tuple[str, str, str, str], int] = field(default_factory=dict)
     unexpanded: list[str] = field(default_factory=list)
     dropped_by_kind: dict[str, dict[tuple[str, str, str, str], TraversalEdge]] = field(
         default_factory=dict
@@ -726,9 +745,11 @@ class _Walk:
     def _skips(self, edge: TraversalEdge, key: tuple[str, str, str, str]) -> bool:
         """Whether the name filter excludes the edge or its assertion was emitted before."""
 
-        return _assertion(key) in self.seen_assertions or self._name_excluded(
-            edge.relationship_name
-        )
+        position = self.seen_assertions.get(_assertion(key))
+        if position is None:
+            return self._name_excluded(edge.relationship_name)
+        self.edges[position] = _with_details(self.edges[position], edge)
+        return True
 
     def _name_excluded(self, relationship_name: str) -> bool:
         """Whether the relationship-name filter excludes this name; hierarchy has none."""
@@ -748,7 +769,7 @@ class _Walk:
         new_node = edge.target_code not in self.nodes
         if self._drops(edge, key, new_node):
             return False
-        self.seen_assertions.add(_assertion(key))
+        self.seen_assertions[_assertion(key)] = len(self.edges)
         self.edges.append(edge)
         if new_node:
             self.budget.added_by_kind[edge.edge_type] += 1

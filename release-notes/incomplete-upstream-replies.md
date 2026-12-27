@@ -41,13 +41,15 @@ before you use one.
 `expand_cohort` now shows `active` and `status` of the concept you asked about. Before, the cohort of
 a retired concept looked like that of a current concept without descendants.
 
-`get_concept_neighborhood` now returns each relation once. Before, a relation that EVS lists at both of
-its concepts came twice when both were read, and each copy used up `maxEdges`.
+`get_concept_neighborhood` and the `traverse` command now return each relation once.
+Before, a relation that EVS lists at both of its concepts came twice when both were read, and each
+copy used up the limit of edges.
 
 The description of `expand_cohort` now says that an exclusion withholds only the code it names: that
 code's descendants stay in the cohort. The behaviour is unchanged.
 
-Edges now carry the `group` that EVS gives a role. Before, it was left out.
+Edges now carry the `group` that EVS gives a role. Recorded replies have it at the concept
+that has the role, not at the target, so an edge read only from the target may lack it.
 
 ## Upgrade
 
