@@ -180,7 +180,8 @@ get_concept_neighborhood:
   requests: 200
   summary: >-
     Bounded traversal across roles and associations with a budget per kind; nodes holds the
-    concept asked about at depth 0 and those reached, and maxNodes counts them all. Given,
+    concept asked about at depth 0 and those reached, and maxNodes counts them all. edges holds
+    an assertion once, as first reached, though the platform lists it at both concepts. Given,
     budgetPerKind bounds the nodes each kind adds; not given, the tool shares maxNodes among
     the kinds asked so that none present is starved, in a way of its own. Negative assertions
     are returned marked, with the nodes they reach, which are not followed further unless

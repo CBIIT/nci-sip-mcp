@@ -14,6 +14,8 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 26 December 2026 (get_concept_neighborhood): an assertion the platform lists at both of its
+  concepts is one edge. The specification says so; no existing check changes.
 - Review of 26 December 2026 (A8.1): expand_cohort returns the active flag and status of the concept
   asked about, and the cohort check asks for the flag. An answer without it no longer passes.
 - Review of 26 December 2026 (A9.1): code-map and stored values carry the platform's begin and end date,

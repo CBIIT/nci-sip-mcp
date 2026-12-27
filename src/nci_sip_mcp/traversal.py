@@ -353,6 +353,20 @@ def _edge_key(edge: TraversalEdge) -> tuple[str, str, str, str]:
     return edge.source_code, edge.target_code, edge.edge_type, identity
 
 
+def _assertion(key: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
+    """What the edge of this key asserts, the same from either of its two concepts.
+
+    EVS lists an assertion at both ends, as a role here and an inverse role there. A descendant
+    edge is a derived one and never stands for a child edge.
+    """
+    source, target, edge_type, identity = key
+    kind = EDGE_KINDS[edge_type]
+    if kind.direction == "in":
+        source, target = target, source
+    group = edge_type if edge_type == "descendant" else kind.include_group
+    return source, target, group, identity
+
+
 @dataclass
 class _Walk:
     """One traversal in progress: its limits and what it has emitted so far."""
@@ -372,7 +386,7 @@ class _Walk:
     deadline_exhausted: bool = False
     depth_omitted: dict[str, set[str]] = field(default_factory=dict)
     edges: list[TraversalEdge] = field(default_factory=list)
-    seen_edges: set[tuple[str, str, str, str]] = field(default_factory=set)
+    seen_assertions: set[tuple[str, str, str, str]] = field(default_factory=set)
     unexpanded: list[str] = field(default_factory=list)
     dropped_by_kind: dict[str, dict[tuple[str, str, str, str], TraversalEdge]] = field(
         default_factory=dict
@@ -533,16 +547,17 @@ class _Walk:
     def _bound_kind(key: tuple[str, ...]) -> str:
         return key[0] if len(key) == 1 else key[2]
 
+    def _dropped(self, kind: str | None) -> dict[tuple[str, str, str, str], TraversalEdge]:
+        """The dropped edges of one kind, or of all."""
+
+        if kind is not None:
+            return self.dropped_by_kind.get(kind, {})
+        return {key: edge for group in self.dropped_by_kind.values() for key, edge in group.items()}
+
     def _kind_omitted(self, kind: str | None, bound: str) -> int:
-        dropped = (
-            self.dropped_by_kind.get(kind, {})
-            if kind is not None
-            else {
-                key: edge for group in self.dropped_by_kind.values() for key, edge in group.items()
-            }
-        )
+        dropped = self._dropped(kind)
         if bound == "edges":
-            return sum(self.bounds_reached[key] == "edges" for key in dropped)
+            return len({_assertion(key) for key in dropped if self.bounds_reached[key] == "edges"})
         return len({edge.target_code for edge in dropped.values()} - self.nodes.keys())
 
     def _depth_types(self, frontier: list[str]) -> list[str]:
@@ -707,9 +722,11 @@ class _Walk:
         ]
 
     def _skips(self, edge: TraversalEdge, key: tuple[str, str, str, str]) -> bool:
-        """Whether the name filter excludes the edge or it was emitted before."""
+        """Whether the name filter excludes the edge or its assertion was emitted before."""
 
-        return key in self.seen_edges or self._name_excluded(edge.relationship_name)
+        return _assertion(key) in self.seen_assertions or self._name_excluded(
+            edge.relationship_name
+        )
 
     def _name_excluded(self, relationship_name: str) -> bool:
         """Whether the relationship-name filter excludes this name; hierarchy has none."""
@@ -729,7 +746,7 @@ class _Walk:
         new_node = edge.target_code not in self.nodes
         if self._drops(edge, key, new_node):
             return False
-        self.seen_edges.add(key)
+        self.seen_assertions.add(_assertion(key))
         self.edges.append(edge)
         if new_node:
             self.budget.added_by_kind[edge.edge_type] += 1
@@ -777,7 +794,7 @@ class _Walk:
                 check_deadline()
                 if self._add(edge):
                     reached.append(edge.target_code)
-                if key in self.seen_edges:
+                if _assertion(key) in self.seen_assertions:
                     del dropped[key]
                     self.bounds_reached.pop(key)
         return reached

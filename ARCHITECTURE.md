@@ -647,7 +647,8 @@ It returns a specification concept record with upstream name, active/status and 
    levels, and each is emitted together with the other edges that reach the
    depth of its level. EVS gives a descendant one level, which can be deeper
    than its shortest path.
-5. Edges are deduplicated, every emitted edge references emitted nodes, and the
+5. Edges are deduplicated by what they assert: EVS lists a parent link, role or association at
+   both of its concepts, and the walk keeps the first arrival. Every emitted edge references emitted nodes, and the
    `Truncation` record names the first bound that dropped anything and counts what it
    dropped (`exact` is false: what lies beyond a dropped item was never read). A concept
    whose relations or descendants exceed the EVS response-size limit is kept as a node and

@@ -313,6 +313,63 @@ class TraversalTest(unittest.TestCase):
 
         self.assertEqual(pairs(result), [("C1", "C2")])
 
+    def test_an_assertion_found_from_both_of_its_concepts_is_emitted_once(self):
+        client = FakeEVS(
+            [
+                concept(
+                    "C1",
+                    parents=[child("C2")],
+                    roles=[related("Has_Finding", "C3")],
+                    associations=[related("Has_Value", "C4")],
+                ),
+                concept("C2", children=[child("C1"), child("C5")]),
+                concept("C3", inverseRoles=[related("Has_Finding", "C1")]),
+                concept("C4", inverseAssociations=[related("Has_Value", "C1")]),
+                concept("C5"),
+            ]
+        )
+
+        result = walk(client, direction="both", max_depth=2, max_edges=4)
+
+        self.assertEqual(
+            [(edge.edge_type, edge.source_code, edge.target_code) for edge in result.edges],
+            [
+                ("parent", "C1", "C2"),
+                ("role", "C1", "C3"),
+                ("association", "C1", "C4"),
+                ("child", "C2", "C5"),
+            ],
+        )
+        self.assertNotEqual(result.truncation.bound, "edges")
+
+    def test_a_dropped_assertion_found_from_both_of_its_concepts_is_counted_once(self):
+        client = FakeEVS(
+            [
+                concept("C1", roles=[related("Has_Finding", code) for code in ("C2", "C3")]),
+                concept("C2", roles=[related("Has_Finding", "C3")]),
+                concept("C3", inverseRoles=[related("Has_Finding", "C2")]),
+            ]
+        )
+
+        result = walk(
+            client, max_depth=2, max_edges=2, direction="both", edge_types=["role", "inverse_role"]
+        )
+
+        self.assertEqual(pairs(result), [("C1", "C2"), ("C1", "C3")])
+        self.assertEqual((result.truncation.bound, result.truncation.omitted), ("edges", 1))
+
+    def test_opposite_assertions_between_one_pair_are_both_kept(self):
+        client = FakeEVS(
+            [
+                concept("C1", roles=[related("Has_Finding", "C2")]),
+                concept("C2", roles=[related("Has_Finding", "C1")]),
+            ]
+        )
+
+        self.assertEqual(
+            pairs(walk(client, max_depth=2, edge_types=["role"])), [("C1", "C2"), ("C2", "C1")]
+        )
+
     def test_parallel_edges_between_one_pair_are_all_kept(self):
         client = FakeEVS(
             [

@@ -1116,7 +1116,8 @@ def get_concept_neighborhood(
     Negative assertions and their targets are returned marked but not expanded unless
     includeNegative is true or a positive route reaches them.
 
-    Returns nodes (the seed at depth 0) and edges, each with traversal provenance; qualifiers
+    Returns nodes (the seed at depth 0) and edges, each with traversal provenance. An assertion
+    that EVS lists at both of its concepts is one edge, the first found; qualifiers
     and evidence pass through unchanged and a relationship with no upstream code stays positive.
     truncation names the first bound that dropped anything. Forward kinds are checked at the
     final frontier: unseen targets mean a depth cut, leaves and cycles to returned nodes do not.
