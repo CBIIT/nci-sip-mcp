@@ -763,12 +763,12 @@ async def _cache_results(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -
         return {**result, **hint}
 
 
-def _argument_faults(arguments: list[dict[str, Any]], given: dict[str, str]) -> str:
-    declared = {argument["name"] for argument in arguments}
-    required = {argument["name"] for argument in arguments if argument["required"]}
+def _argument_faults(declared: dict[str, bool], given: dict[str, str]) -> str:
+    """Compare the given arguments with the declared ones, each with whether it is required."""
+    required = {name for name, needed in declared.items() if needed}
     faults = (
         ("Missing required prompt arguments", sorted(required - given.keys())),
-        ("Unknown prompt arguments", sorted(given.keys() - declared)),
+        ("Unknown prompt arguments", sorted(given.keys() - declared.keys())),
     )
     return ". ".join(f"{fault}: {', '.join(names)}" for fault, names in faults if names)
 
@@ -781,7 +781,8 @@ def _known_prompts(profile: str, compact_mode: bool) -> Callable[..., Any]:
     def fault(name: str, given: dict[str, str]) -> str | None:
         if name not in known:
             return f"Unknown prompt: {name}"
-        return _argument_faults(known[name]["arguments"], given) or None
+        declared = {row["name"]: row["required"] for row in known[name]["arguments"]}
+        return _argument_faults(declared, given) or None
 
     async def check(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
         params = ctx.params or {}
