@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import batched, zip_longest
 from typing import Any
@@ -297,9 +297,16 @@ def _relationship_name(edge_type: str, item: dict[str, Any]) -> str:
     return name
 
 
+def _name(item: Mapping[str, Any], key: str) -> str | None:
+    """The concept name EVS gave, or None where it gave none."""
+
+    name = item.get(key)
+    return str(name) if name else None
+
+
 def _edge(
     code: str,
-    source_name: str,
+    source_name: str | None,
     edge_type: str,
     item: dict[str, Any],
     provenance: TraversalProvenance,
@@ -316,7 +323,7 @@ def _edge(
         edge_type=edge_type,
         relationship_name=_relationship_name(edge_type, item),
         provenance=provenance,
-        target_name=str(item.get(name_key) or ""),
+        target_name=_name(item, name_key),
         source_name=source_name,
     )
 
@@ -419,7 +426,7 @@ class _Walk:
             evidence=item.get("evidence"),
         )
 
-    def _node(self, code: str, name: str, provenance: TraversalProvenance) -> TraversalNode:
+    def _node(self, code: str, name: str | None, provenance: TraversalProvenance) -> TraversalNode:
         return TraversalNode(
             code=code,
             preferred_name=name,
@@ -640,7 +647,7 @@ class _Walk:
             # A start code was read in full, so EVS said where it comes from; a node reached
             # through a relation list was named there and nothing more.
             provenance = self._provenance(0, read.origin, upstream=upstream_origin(raw))
-            self.nodes[code] = self._node(code, str(raw.get("name") or ""), provenance)
+            self.nodes[code] = self._node(code, _name(raw, "name"), provenance)
         if self.budget.depth > 0 and "descendant" in self.edge_types:
             self._read_descendants(list(self.nodes))
 

@@ -669,7 +669,7 @@ class SearchResult(TypedDict):
 
 class TraversalNode(TypedDict):
     code: str
-    preferred_name: str
+    preferred_name: NotRequired[str]
     terminology: str
     source_vocabulary: str
     provenance: TraversalProvenance
@@ -680,8 +680,8 @@ class TraversalEdge(TypedDict):
     target_code: str
     edge_type: EdgeType
     relationship_name: NotRequired[str]
-    target_name: str
-    source_name: str
+    target_name: NotRequired[str]
+    source_name: NotRequired[str]
     provenance: TraversalProvenance
 
 

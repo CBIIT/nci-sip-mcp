@@ -1019,9 +1019,29 @@ class TraversalTest(unittest.TestCase):
         row = {"code": "R1", "type": "Has_Finding", "relatedCode": "C2", "name": "Has Finding"}
         client = FakeEVS([concept("C1", roles=[row])])
 
-        result = walk(complete_graph(client), max_depth=1, edge_types=["role"])
+        result = walk(complete_graph(client), max_depth=1, edge_types=["role"]).to_dict()
 
-        self.assertEqual(result.edges[0].target_name, "")
+        self.assertNotIn("target_name", result["edges"][0])
+
+    def test_a_concept_name_evs_omitted_stays_absent_on_nodes_and_edges(self):
+        nameless = {"code": "C2", "leaf": False}
+        start = concept("C1", children=[nameless])
+        del start["name"]
+        client = FakeEVS([start, concept("C2", children=[child("C3")]), concept("C3")])
+
+        result = walk(client, max_depth=2, edge_types=["child"]).to_dict()
+
+        self.assertEqual(
+            [(node["code"], node.get("preferred_name", "absent")) for node in result["nodes"]],
+            [("C1", "absent"), ("C2", "absent"), ("C3", "Concept C3")],
+        )
+        self.assertEqual(
+            [
+                (edge.get("source_name", "absent"), edge.get("target_name", "absent"))
+                for edge in result["edges"]
+            ],
+            [("absent", "absent"), ("absent", "Concept C3")],
+        )
 
     def test_the_oversized_relations_warning_names_every_code_and_the_setting(self):
         client = HubEVS(

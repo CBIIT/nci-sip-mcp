@@ -26,10 +26,13 @@ When EVS sends one concept twice in one batch reply, `expand_cohort`, `get_conce
 The `lookup` command refuses an EVS reply about another concept than the one asked for, also as
 `upstream_unavailable`.
 
+In the result of the `traverse` command, `preferred_name`, `source_name` and `target_name` are absent
+when EVS gave no name. Before, they held an empty text.
+
 ## Upgrade
 
-No action required.
+If you read the result of the `traverse` command, treat the three names as optional fields.
 
 ## Security
 
-No security fixes in this release.
+The checks of HTTP request bodies are stricter. No advisory or CVE identifier exists.
