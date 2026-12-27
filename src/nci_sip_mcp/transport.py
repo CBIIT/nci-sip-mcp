@@ -39,8 +39,9 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
-# Match the deployment policy's SIGTERM drain window; this is not a request timeout.
-# Coordinate changes with the orchestrator's termination grace period.
+# After SIGTERM, running requests have this long before they are cancelled; no request timeout.
+# The thread of a call can hold the process longer, up to the call deadline, so the orchestrator's
+# termination grace period must be longer than that deadline.
 GRACEFUL_SHUTDOWN_SECONDS = 20
 # How long one thread may run before Python lets another. With 5 ms, its default, the thread that
 # serves /health waited up to 3.1 s behind 12 calls with 8.6 MB answers; with this and the audit

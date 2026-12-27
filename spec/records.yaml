@@ -1172,8 +1172,8 @@ error:
         Never follow or retry the redirect, expose target text in errors or logs, or capture
         the raw response. See [parsing mechanics](../ARCHITECTURE.md#one-error-path)
       candidates: >-
-        The primary concept codes caDSR gives for a permissible value, sorted, where they do not
-        name exactly one
+        The primary concept codes caDSR gives for a permissible value, sorted, where its rows do
+        not agree on exactly one. The list can be empty or hold one code
     timeout:
       surface: The platform that did not answer, such as evs
       seconds: The seconds waited for each attempt
