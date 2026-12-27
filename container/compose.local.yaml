@@ -46,7 +46,7 @@ services:
     mem_limit: 128m
     cpus: 0.5
     healthcheck:
-      test: ["CMD", "python3.14", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health',timeout=3).read()"]
+      test: ["CMD", "python3.14", "-c", "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8081/health',timeout=3).read()"]
       interval: 10s
       timeout: 5s
   mcp:
@@ -66,7 +66,7 @@ services:
       NCI_SIP_EMBEDDING_MODEL: /model
       NCI_SIP_HTTP_AUTH_MODE: trusted-local
     healthcheck:
-      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.getenv('NCI_SIP_HTTP_PORT', '8000') + '/ready', timeout=3).close()"]
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:' + os.getenv('NCI_SIP_HTTP_PORT', '8000') + '/ready', timeout=3).close()"]
       interval: 30s
       timeout: 5s
       start_period: 180s

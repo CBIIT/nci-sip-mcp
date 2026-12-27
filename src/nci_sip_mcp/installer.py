@@ -22,7 +22,7 @@ from email.parser import Parser
 from pathlib import Path
 from typing import Any, cast
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 from . import __version__, terminology_pin
 from .config import UpstreamConfigurationError, upstream_base_urls
@@ -750,9 +750,13 @@ def _normalized_identity(value: str) -> str:
     return " ".join(value.split())
 
 
+# A configured proxy cannot reach this machine's loopback address.
+_DIRECT = build_opener(ProxyHandler({}))
+
+
 def _ready() -> bool:
     try:
-        with urlopen(f"http://127.0.0.1:{HTTP_PORT}/ready", timeout=5) as response:
+        with _DIRECT.open(f"http://127.0.0.1:{HTTP_PORT}/ready", timeout=5) as response:
             return response.status == HTTP_OK
     except OSError:
         return False
