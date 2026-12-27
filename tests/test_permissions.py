@@ -448,6 +448,25 @@ class SurfacePermissionTest(ServerFixture):
 
         self.secured_session(["get_concept"], inspect)
 
+    def test_a_tool_is_listed_only_with_every_permission_it_always_needs(self):
+        def listed(*grants):
+            async def names(client):
+                return {tool.name for tool in (await client.list_tools()).tools}
+
+            return self.secured_session(list(grants), names)
+
+        for tool, needed in (
+            ("ground_value", ["get_concept", "find_data_elements_for_concept"]),
+            ("expand_cohort", ["get_concept_hierarchy", "get_concept_neighborhood"]),
+            ("harmonize_data_dictionary", ["match_data_elements"]),
+            ("get_concept_for_permissible_value", ["get_data_element", "get_concept"]),
+        ):
+            with self.subTest(tool):
+                self.assertEqual(listed(tool, *needed), {tool, *needed})
+                for missing in needed:
+                    held = [name for name in needed if name != missing]
+                    self.assertEqual(listed(tool, *held), set(held))
+
     def test_policy_is_resolved_again_for_calls_and_catalogues(self):
         current = authority("get_concept")
         # ServerFixture silences logging; this test reads the diagnostic.

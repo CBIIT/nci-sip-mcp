@@ -666,7 +666,8 @@ def test_expected_transport_and_entry_receipt_failures_have_fixed_public_record(
         assert result == {
             "error": {
                 "code": "upstream_unavailable",
-                "message": "Controlled upstream request refused. Retry later.",
+                "message": "Controlled upstream request refused. Do not repeat the call; "
+                "contact the service operator to review the request.",
                 "correlationId": "policy-test",
             }
         }

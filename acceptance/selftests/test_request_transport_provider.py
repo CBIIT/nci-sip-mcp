@@ -322,7 +322,8 @@ def test_redirect_never_moves_credentials_or_exposes_private_fields(tmp_path, st
         assert result == {
             "error": {
                 "code": "upstream_unavailable",
-                "message": "Controlled upstream request refused. Retry later.",
+                "message": "Controlled upstream request refused. Do not repeat the call; "
+                "contact the service operator to review the request.",
                 "correlationId": "policy-test",
             }
         }

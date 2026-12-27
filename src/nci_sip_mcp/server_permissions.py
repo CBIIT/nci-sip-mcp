@@ -19,6 +19,7 @@ from .permissions import (
     authority_scope,
     deny,
     permits,
+    permits_discovery,
     require_current,
 )
 from .registry import SPECS, servable_prompts
@@ -119,7 +120,7 @@ def _filter_result(method: str, result: Any, specs: list[Any]) -> Any:
     if result is None:
         return result
     filters = {
-        "tools/list": ("tools", lambda row: permits(row["name"])),
+        "tools/list": ("tools", lambda row: permits_discovery(row["name"])),
         "prompts/list": ("prompts", lambda row: _prompt_permitted(row["name"], specs)),
         "resources/list": ("resources", lambda row: _resource_permitted(row["uri"], specs)),
         "resources/templates/list": (
