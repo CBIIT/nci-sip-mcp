@@ -2,8 +2,10 @@
 
 ## Changes for users
 
-`resolve_release` now names the current release of every terminology EVS lists; it refused all but
-NCIt. EVS gives only NCIt release channels, so for the others the answer has no `channel`.
+**Changed output schema:** the field `channel` of `resolve_release` is now optional. EVS gives only
+NCIt release channels, so for every other terminology the answer leaves `channel` out. NCIt answers
+are unchanged. With this, `resolve_release` names the current release of every terminology EVS lists;
+it refused all but NCIt.
 
 Answers are now refused where they silently named the wrong thing:
 
@@ -49,9 +51,9 @@ companion relay no longer blocks the others.
 ## Upgrade
 
 The output field `channel` of `resolve_release` is now optional: a client that requires it must
-accept answers without it for terminologies other than NCIt. A client that recognises a refused prompt
-or resource by the number `-32001` must accept `-32010`, or better read `data.error.code`. A client that parses the result of
-`nci-sip-install stop` can meet the additional `forced` field.
+accept answers without it for terminologies other than NCIt. A client that recognises a refused
+prompt or resource by the number `-32001` must accept `-32010`, or better read `data.error.code`. A
+client that parses the result of `nci-sip-install stop` can meet the additional `forced` field.
 
 ## Security
 
