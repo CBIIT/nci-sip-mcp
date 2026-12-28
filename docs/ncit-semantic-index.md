@@ -196,10 +196,12 @@ pdm run nci-sip-mcp release-info
 ```
 
 Check the model's revision before a build, because another one is refused only after it. The cache must name
-the recorded commit:
+the recorded commit. The cache path checks `SENTENCE_TRANSFORMERS_HOME`, then `HF_HUB_CACHE`, then the
+legacy `HUGGINGFACE_HUB_CACHE`, and otherwise uses the `hub` directory under `HF_HOME`. If `HF_HOME`
+is unset, it uses `huggingface` under `XDG_CACHE_HOME` or, by default, under `$HOME/.cache`.
 
 ```bash
-CACHE_ROOT="${SENTENCE_TRANSFORMERS_HOME:-${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}}"
+CACHE_ROOT="${SENTENCE_TRANSFORMERS_HOME:-${HF_HUB_CACHE:-${HUGGINGFACE_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}}}"
 MODEL_CACHE="$CACHE_ROOT/models--cambridgeltl--SapBERT-from-PubMedBERT-fulltext"
 cat "$MODEL_CACHE/refs/main"
 ```
@@ -259,7 +261,7 @@ pdm run nci-sip-mcp index-builds
 
 Evaluation reads that candidate without activating it. Activation requires a passing report
 bound to its build/release/embedding identity and changes the active snapshot atomically.
-**Activation retains only the selected build and the former active build.** It deletes every other
+**When the active build changes, activation retains only the selected build and the former active build.** It deletes every other
 completed build, also one that passed its evaluation and was never active; `deletedBuilds` in the
 result names those that are gone. It is best effort: another operator command at the same time can change it, and
 it is left out, with the warning `index_deleted_builds_unknown`, when the store cannot be read again after the
@@ -272,7 +274,9 @@ disk space stays in use until a later activation, for example `index-activate` o
 The retry names removed builds in `deletedBuilds`, including builds superseded by the earlier activation. A removal
 frees pages inside the SQLite file for reuse; the file itself does not shrink. Preserve
 needed evidence/backups before activation; do not assume every listed candidate will remain
-available. Verify search/readiness with the same embedding settings
+available. If two operators activate different candidates at the same time, one command can refuse because
+its candidate was superseded and is no longer complete. List builds again before choosing a candidate.
+Verify search/readiness with the same embedding settings
 and intended release after activating; distribute matching assets separately to any serving replica.
 
 A production build cannot be rolled back to a sample. For rollback, set `PREVIOUS_BUILD_ID` to the retained predecessor, keep its matching embedding
@@ -284,8 +288,9 @@ pdm run nci-sip-mcp index-activate "$PREVIOUS_BUILD_ID"
 ```
 
 A developer `index-sample` instead activates its named subset and has no production evaluation
-claim. It is refused while the store holds a production build that is running or finished, active or not,
-because its activation would delete one that is not active yet. Do not run a sample and a production build
+claim. It is refused while a production build is being written to this store or has finished, active or not.
+A production build still downloading is not in the store yet. The refusal names a running build even though
+`index-builds` lists only completed builds. Do not run a sample and a production build
 in one directory: a build that starts and finishes while the sample is embedding is not noticed. Use its
 [separate sample data path](local-guide.md#index); do not treat a successful five-concept smoke
 run as a complete NCIt candidate. Plain `evaluate` reports on the active build, while

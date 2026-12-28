@@ -300,6 +300,7 @@ class FullBuildTest(ServerFixture):
         with patch.object(HashingEmbeddingProvider, "embed", sample_meanwhile):
             built = inactive_build(self.local_index, [concept("C1", "Target")], kind="production")
         self.assertIn(built.build_id, results[0]["error"]["message"])
+        self.assertIn("still running; not listed by index-builds", results[0]["error"]["message"])
         self.assertIn("NCI_SIP_DATA_DIR", results[0]["error"]["message"])
         self.assertEqual(self.context.index.get_active_manifest(), self.active)
 

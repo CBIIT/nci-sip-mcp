@@ -122,11 +122,12 @@ def refuse_sample_beside_production(context: Context) -> None:
     for build in _listed_builds(open_index(context)):
         running = build.state == "building" and not build.abandoned
         if build.manifest.kind == "production" and (running or build.state == "complete"):
+            state = " (still running; not listed by index-builds)" if running else ""
             raise PlatformError(
                 "internal_error",
                 "A sample cannot be built in the data directory of production build "
-                f"{build.manifest.build_id}; the index was not changed. Set NCI_SIP_DATA_DIR to a "
-                "separate directory for samples and rerun.",
+                f"{build.manifest.build_id}{state}; the index was not changed. "
+                "Set NCI_SIP_DATA_DIR to a separate directory for samples and rerun.",
             )
 
 

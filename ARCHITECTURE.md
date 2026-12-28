@@ -483,12 +483,12 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
    reconciles totals, keys and continuations before building an inactive snapshot. Temporary
    spooling bounds download memory. Progress is structured JSON on stderr every
    ten pages and at completion. HTTP retries remain in the shared client.
-6. `index-activate` changes the active manifest in one transaction and marks every completed
+6. When the active build changes, `index-activate` changes the manifest in one transaction and marks every completed
    build except it and its predecessor `superseded`, which hides them from every read at once.
    The superseded builds
    are deleted after the commit, one transaction each, on every activation (so an interrupted
    removal is retried by the next one). The result's `deletedBuilds` names the completed builds
-   that are gone, by comparing the store before and after (best effort: commands running at the same
+   that are gone, including those removed on retry, by comparing the store before and after (best effort: commands running at the same
    time can change it, and it is left out with the warning `index_deleted_builds_unknown` when the
    store cannot be read again). `pendingRemoval` lists any not yet gone; a
    storage failure while deleting is logged as the warning `index_build_removal_pending` and
@@ -500,7 +500,8 @@ Serving uses `Context.index: IndexPort`; CLI operators open the package directly
 These are logical lifecycle stages, not extra database enum values: persisted `state` is
 `building`, `complete` or `superseded`; activation and evaluation evidence are separate. The diagram follows
 a production build. Developer samples have a separate activation path without the production
-evaluation gate, and are refused beside a running or finished production build. Failure leaves the
+evaluation gate and are refused from the moment a production build starts writing to the store.
+Downloading alone does not create a build in the store. Failure leaves the
 current active build serving.
 A failed evaluation leaves its candidate complete and inactive.
 
@@ -809,7 +810,7 @@ one fails instead of overwriting the other. Each build has its own full-text tab
 builds cannot change the word statistics of the active one. Activation keeps the new active build
 and its predecessor; the others are marked `superseded` and removed afterwards. Production
 activation requires a passing evaluation bound to the build's release, model, profile and ranking;
-samples are exempt, and are refused while the store holds a running or finished production build.
+samples are exempt and are refused while the store holds a production build being written or already complete.
 
 Earlier server versions keep schema 6 in `nci_si.sqlite3`. This version neither reads nor changes
 that file: the index must be [built again](docs/ncit-semantic-index.md#move-from-an-earlier-version).

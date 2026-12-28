@@ -1,7 +1,8 @@
 # Moving the interim NCIt index into EVS
 
 For the team that would host semantic search in EVS. Phase 30 separates the local index from
-MCP; **caller impact is none**. The hosted service, HTTP read adapter, one-setting switch and
+MCP. See the [engine upgrade notes](../release-notes/index-engine-1-0.md) for changes callers
+and operators can observe today. The hosted service, HTTP read adapter, one-setting switch and
 retirement of local operators are **not implemented**. This guide prescribes no EVS deployment
 technology or future command syntax.
 
@@ -94,8 +95,7 @@ See [tool and error contracts](specification.md) for public semantics and
 Before removal, migration rollback means switching that future setting back to local reads;
 the retained local index continues working. After removal, that switch-back path no longer exists.
 
-**Caller contract:** Phase 30 changes no results, errors, audit records or provenance. For the
-future hosted service, the intended caller-visible difference is provenance identifying EVS as
+**Future hosted service:** the intended caller-visible difference is provenance identifying EVS as
 the serving source instead of the local index. Its exact fields and values require explicit
 agreement in `spec/` before implementation; this guide introduces no source enum value and does
 not relabel today's `evs_index` results. All other public behavior is intended to remain unchanged.

@@ -192,8 +192,8 @@ export NCI_SIP_EMBEDDING_PROVIDER=sentence-transformers
 export NCI_SIP_EMBEDDING_MODEL=cambridgeltl/SapBERT-from-PubMedBERT-fulltext
 ```
 
-A Hub model name loads the snapshot already in the model cache (`SENTENCE_TRANSFORMERS_HOME` when
-set, else the Hugging Face hub cache, `HF_HUB_CACHE`) and is downloaded, into that cache, only
+A Hub model name loads the snapshot already in the [model cache](docs/ncit-semantic-index.md#build-evaluate-and-activate)
+and is downloaded, into that cache, only
 when it holds none; a refresh that brings a newer commit changes the model revision, which an index built
 before the refresh refuses (see [model revision](docs/ncit-semantic-index.md#model-rationale-and-reproducibility-limits)).
 
@@ -449,7 +449,8 @@ pdm run nci-sip-mcp evaluate
 same. After a new release, the next `index-sample` activates a snapshot
 with the concepts it names. The previous build remains available for rollback.
 Samples use their own data directory; `index-sample` is refused while the directory holds a
-production build that is running or finished, active or not. It does not see an index of an earlier server version.
+production build being written or already complete, active or not. A production build still downloading
+is not in the store yet. The command does not see an index of an earlier server version.
 `search` only sees what has been indexed; no MCP
 tool builds the index.
 
