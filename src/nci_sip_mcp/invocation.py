@@ -67,7 +67,7 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     ),
     EVSReleaseMismatchError: (
         "release_mismatch",
-        "Retry later; no content of another release is used.",
+        "Name a release that `resolve_release` lists; no content of another release is used.",
     ),
     UpstreamTooLargeError: (
         "bound_exceeded",
