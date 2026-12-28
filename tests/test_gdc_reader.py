@@ -84,7 +84,7 @@ class ExactGdcReaderTest(ServerTestCase):
             "/api/v1/concept/ncit_26.06e/C1": concept("C1", active=True),
             MAPSET_PATH + "/maps": {"total": 0, "maps": []},
         }
-        if path not in payloads:
+        if payloads.get(path) is None:
             return Reply(404, b'{"message":"Unexpected fixture path"}')
         return Reply(body=json.dumps(payloads[path]).encode())
 
@@ -211,6 +211,19 @@ class ExactGdcReaderTest(ServerTestCase):
                 self.assertNotIn("sourceTerminologyVersion", origin["upstream"]["map"])
                 self.assertNotIn("mapsetCode", origin["upstream"]["map"])
                 self.assertEqual(self.mapping_paths(), [MAPSET_PATH, MAPS_PATH])
+
+    def test_a_code_evs_has_no_maps_for_is_named_as_the_thing_to_check(self):
+        self.maps = None
+
+        result = self.secured_call("resolve_stored_value", CAPABILITIES)
+
+        self.assertTrue(result.is_error)
+        error = result.structured_content["error"]
+        self.assertEqual((error["code"], error["details"]["status"]), ("upstream_unavailable", 404))
+        self.assertIn("no concept C1 in ncit_26.06e", error["message"])
+        self.assertIn("Check the code with `get_concept`", error["message"])
+        self.assertNotIn("Retry later", error["message"])
+        self.assertNotIn("NCI_SIP_EVS_BASE_URL", error["message"])
 
     def test_empty_gdc_hop_still_names_the_exact_maps_and_mapset_reads(self):
         self.maps = []

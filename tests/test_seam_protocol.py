@@ -558,7 +558,7 @@ class CrossDomainRecordSchemaTest(ServerFixture):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
         with patch.object(
             self.context.evs,
-            "_get_existing",
+            "_get_json",
             side_effect=[
                 self.evs.get_terminologies(),
                 {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},

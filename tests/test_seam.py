@@ -331,7 +331,7 @@ class SeamTest(unittest.TestCase):
         ]
         with patch.object(
             self.context.evs,
-            "_get_existing",
+            "_get_json",
             side_effect=[self.evs.get_terminologies("ncit"), mapset, rows],
         ):
             result = self.call(
@@ -358,7 +358,7 @@ class SeamTest(unittest.TestCase):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
         mapset = {"code": "NCIt_Maps_To_GDC", "version": "26.06e", "licenseText": {"bad": "shape"}}
         with patch.object(
-            self.context.evs, "_get_existing", side_effect=[self.evs.get_terminologies(), mapset]
+            self.context.evs, "_get_json", side_effect=[self.evs.get_terminologies(), mapset]
         ):
             result = self.call(
                 "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
@@ -860,7 +860,7 @@ class StoredValueAndAlignmentTest(unittest.TestCase):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
         with patch.object(
             self.context.evs,
-            "_get_existing",
+            "_get_json",
             side_effect=[
                 self.evs.get_terminologies(),
                 {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},

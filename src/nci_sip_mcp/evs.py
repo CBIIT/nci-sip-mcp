@@ -118,6 +118,10 @@ class EVSResponseError(EVSError):
     """EVS returned unusable content or lacks an endpoint that must exist."""
 
 
+class EVSMapsNotFoundError(EVSResponseError):
+    """EVS answered 404 for a concept's maps: it does not know the code or serves no maps for it."""
+
+
 class EVSReleaseMismatchError(EVSResponseError):
     """EVS served content of another release than the one requested."""
 
@@ -456,7 +460,16 @@ class EVSClient:
     def get_gdc_maps(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
         """Read the exact pinned concept's map array; the seam selects GDC target rows."""
         path = concept_path(release.pinned_terminology, code) + "/maps"
-        return _object_list(self._get_existing(path), "concept maps")
+        try:
+            rows = self._get_json(path)
+        except EVSNotFoundError as exc:
+            # The mapset was just read from the same base URL, so the address is not in doubt.
+            raise EVSMapsNotFoundError(
+                f"{exc}; EVS has no concept {code} in {release.pinned_terminology}, "
+                "or no maps for it",
+                **exc.details,
+            ) from exc
+        return _object_list(rows, "concept maps")
 
     def _get_json(
         self,

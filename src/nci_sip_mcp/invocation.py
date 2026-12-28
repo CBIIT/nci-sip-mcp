@@ -20,6 +20,7 @@ from .errors import (
 )
 from .evs import (
     EVSError,
+    EVSMapsNotFoundError,
     EVSNotFoundError,
     EVSReleaseMismatchError,
     EVSReleaseNotFoundError,
@@ -72,6 +73,10 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     UpstreamTooLargeError: (
         "bound_exceeded",
         "Ask for a smaller response or check the upstream response limit.",
+    ),
+    EVSMapsNotFoundError: (
+        "upstream_unavailable",
+        "Check the code with `get_concept`; the same call gives the same answer.",
     ),
     EVSResponseError: (
         "upstream_unavailable",
