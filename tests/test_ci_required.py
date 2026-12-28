@@ -219,7 +219,8 @@ class WorkflowHygieneTest(unittest.TestCase):
     def test_local_run_expression_inputs_reach_exact_step_environment(self):
         expected = {
             "Select release or candidate index source (CI only)": {
-                "EVENT_NAME": "${{ github.event_name }}"
+                "EVENT_NAME": "${{ github.event_name }}",
+                "GH_TOKEN": "${{ github.event_name == 'schedule' && github.token || '' }}",
             },
             "Install released server and optional index environments": {
                 "WITH_INDEX": "${{ matrix.index }}"

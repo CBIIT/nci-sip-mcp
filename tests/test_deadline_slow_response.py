@@ -5,21 +5,23 @@ import time
 from fakes import ServerTestCase
 from nci_sip_mcp.bounds import CallDeadlineError, deadline_scope
 
-DEADLINE_SECONDS = 0.3
+# Room to connect on a busy computer: 0.3 s was once over before the call had connected.
+DEADLINE_SECONDS = 1.0
 DRIP_SECONDS = 0.05
 # Long enough to tell a bounded wait from one that follows the source.
-SOURCE_SECONDS = 3.0
+SOURCE_SECONDS = 10.0
 
 JSON = b"Content-Type: application/json\r\n"
 CHUNKED = b"HTTP/1.1 200 OK\r\n" + JSON + b"Transfer-Encoding: chunked\r\n\r\n"
 
 
 class SlowSource:
-    """A real socket that sends `start` at once and then repeats `drip` until the client leaves."""
+    """A real socket that starts with `start + drip` and repeats `drip` until the client leaves."""
 
     def __init__(self, start: bytes, drip: bytes) -> None:
         self.start, self.drip = start, drip
         self.stopped = threading.Event()
+        self.sent_framing = threading.Event()
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.listener.settimeout(5)
         self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
@@ -40,7 +42,9 @@ class SlowSource:
             connection.recv(65536)
             end = time.monotonic() + SOURCE_SECONDS
             try:
-                connection.sendall(self.start)
+                # The first drip puts bytes into the target phase, even when start is empty.
+                connection.sendall(self.start + self.drip)
+                self.sent_framing.set()
                 while time.monotonic() < end and not self.stopped.wait(DRIP_SECONDS):
                     connection.sendall(self.drip)
             except OSError:
@@ -63,3 +67,4 @@ class SlowResponseDeadlineTest(ServerTestCase):
                 with deadline_scope(DEADLINE_SECONDS), self.assertRaises(CallDeadlineError):
                     client.get_json("/slow")
                 self.assertLess(time.monotonic() - began, SOURCE_SECONDS / 2)
+                self.assertTrue(source.sent_framing.is_set(), "slow response framing was not sent")

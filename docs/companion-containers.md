@@ -106,14 +106,20 @@ configurable proxy target or operational storage.
 
 CI builds both images, runs a real fixture benchmark, checks network and mount isolation,
 tests that stopping administration leaves a separate MCP healthy, and retains vulnerability
-reports and CycloneDX SBOMs. The existing scan gate requires zero High and zero Critical findings.
+reports and CycloneDX SBOMs. Under the
+[CI advisory policy](../CONTRIBUTING.md#advisory-findings-and-publication), companion
+scans fail on High or Critical findings on a manual dispatch or when the change touches
+dependency-bearing paths.
+Otherwise those findings warn; scan errors still fail.
+
 These local images are not published as new GHCR packages. The hash-locked companion dependency
 file is derived from `pdm.lock`; regenerate with `pdm run python -m scripts.companion_lock write`
 when the relevant lock groups change. Model and embedding runtimes are excluded.
 
 Stop and remove one component with the component-scoped commands in the complete local guide.
 For the optional MCP service, use `docker compose -f container/compose.local.yaml stop mcp`
-followed by `docker compose -f container/compose.local.yaml rm -f mcp`.
+followed by `docker compose -f container/compose.local.yaml rm -f mcp`. See the
+[MCP shutdown grace](container.md#shutdown-grace) before changing its call deadline.
 
 Removing the companion containers preserves evidence. Use a project-wide `down --volumes` only
 when deliberately removing every selected component and deleting that local history.

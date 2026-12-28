@@ -20,6 +20,7 @@ RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 DOCUMENT = ROOT / "docs" / "installer-targets.md"
 BASE = "f49b766bf33c67ae42afd9bbda18be8ce4f65b06"
 OLD_RELEASE_TAG = "v0.39.2"
+RELEASE_VIEW = "release view --json tagName --jq .tagName"
 STDIO_CAPTURE = (
     'STDIO_CLIENT="$("$INSTALLER_VENV/bin/nci-sip-install" start '
     '--target local --transport stdio --data-dir "$STDIO_ROOT")"'
@@ -426,21 +427,49 @@ def clone_release_fixture(parent: Path, source_root: Path = ROOT) -> Path:
     return repository
 
 
-def run_local_run_source_selection(repository, scratch, event, source_root: Path = ROOT):
+def fake_gh_environment(scratch: Path, release_tag: str = "") -> dict[str, str]:
+    """Put a recording fake first on PATH, so no workflow step can reach the real gh."""
+    binary = scratch / "bin"
+    binary.mkdir(exist_ok=True)
+    gh = binary / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$*" >> "$GH_CALLS"\n'
+        f'[ "$*" = "{RELEASE_VIEW}" ] || exit 2\n'
+        'printf "%s\\n" "$RELEASE_TAG_FIXTURE"\n',
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    return {
+        "GH_CALLS": str(scratch / "gh-calls"),
+        "GH_TOKEN": "fixture",
+        "PATH": str(binary) + os.pathsep + os.environ["PATH"],
+        "RELEASE_TAG_FIXTURE": release_tag,
+    }
+
+
+def run_local_run_source_selection(
+    repository, scratch, event, release_tag="", source_root: Path = ROOT
+):
     workflow = workflow_yaml((source_root / ".github/workflows/local-run.yml").read_text())
     step = next(
         item
         for item in workflow["jobs"]["local-run"]["steps"]
         if item.get("name") == "Select release or candidate index source (CI only)"
     )
-    environment = os.environ | {
-        "EVENT_NAME": event,
-        "GITHUB_WORKSPACE": str(repository),
-        "GITHUB_ENV": str(scratch / f"local-run-{event}.env"),
-        "GIT_CONFIG_GLOBAL": str(scratch / "local-run.gitconfig"),
-        "HOME": str(scratch),
-        "PATH": os.environ["PATH"],
-    }
+    environment = (
+        os.environ
+        | fake_gh_environment(scratch, release_tag)
+        | {
+            "EVENT_NAME": event,
+            "GITHUB_WORKSPACE": str(repository),
+            "GITHUB_ENV": str(scratch / f"local-run-{event}.env"),
+            "GIT_CONFIG_GLOBAL": str(scratch / "local-run.gitconfig"),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_ALLOW_PROTOCOL": "file",
+            "HOME": str(scratch),
+        }
+    )
     result = subprocess.run(  # noqa: S603 - runs a repository-owned workflow step in a temp clone
         ["bash", "-e", "-o", "pipefail", "-c", step["run"]],  # noqa: S607
         cwd=repository,
@@ -456,7 +485,7 @@ def run_installer_source_selection(
     repository,
     scratch,
     event,
-    release_tag=None,
+    release_tag="",
     input_ref="",
     input_tag="",
     source_root: Path = ROOT,
@@ -469,33 +498,22 @@ def run_installer_source_selection(
         for item in workflow_data["jobs"]["prepare"]["steps"]
         if item.get("name") == "Select exact source"
     )
-    binary = scratch / "bin"
-    binary.mkdir(exist_ok=True)
-    environment = os.environ | {
-        "DISPATCH_REF": local_git(repository, "rev-parse", "HEAD"),
-        "EVENT_NAME": event,
-        "GH_TOKEN": "fixture",
-        "GITHUB_OUTPUT": str(scratch / f"installer-{event}.output"),
-        "GIT_CONFIG_GLOBAL": str(scratch / "installer.gitconfig"),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_ALLOW_PROTOCOL": "file",
-        "HOME": str(scratch),
-        "INPUT_REF": input_ref,
-        "INPUT_TAG": input_tag,
-        "PATH": os.environ["PATH"],
-        "PR_REF": "",
-    }
-    if release_tag is not None:
-        gh = binary / "gh"
-        gh.write_text(
-            "#!/bin/sh\n"
-            '[ "$*" = "release view --json tagName --jq .tagName" ] || exit 2\n'
-            'printf "%s\\n" "$RELEASE_TAG_FIXTURE"\n',
-            encoding="utf-8",
-        )
-        gh.chmod(0o755)
-        environment["PATH"] = str(binary) + os.pathsep + environment["PATH"]
-        environment["RELEASE_TAG_FIXTURE"] = release_tag
+    environment = (
+        os.environ
+        | fake_gh_environment(scratch, release_tag)
+        | {
+            "DISPATCH_REF": local_git(repository, "rev-parse", "HEAD"),
+            "EVENT_NAME": event,
+            "GITHUB_OUTPUT": str(scratch / f"installer-{event}.output"),
+            "GIT_CONFIG_GLOBAL": str(scratch / "installer.gitconfig"),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_ALLOW_PROTOCOL": "file",
+            "HOME": str(scratch),
+            "INPUT_REF": input_ref,
+            "INPUT_TAG": input_tag,
+            "PR_REF": "",
+        }
+    )
     result = subprocess.run(  # noqa: S603 - runs a repository-owned workflow step in a temp clone
         ["bash", "-e", "-o", "pipefail", "-c", step["run"]],  # noqa: S607
         cwd=repository,
@@ -573,7 +591,9 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
             candidate_sha = local_git(repository, "rev-parse", "HEAD")
             self.assertEqual(candidate_sha, original_candidate_sha)
             local_git(repository, "checkout", "--quiet", "--detach", OLD_RELEASE_TAG)
-            old_run = run_local_run_source_selection(repository, root, "schedule", source_root)
+            old_run = run_local_run_source_selection(
+                repository, root, "schedule", OLD_RELEASE_TAG, source_root=source_root
+            )
             old_prepare, old_prepare_output = run_installer_source_selection(
                 repository, root, "schedule", OLD_RELEASE_TAG, source_root=source_root
             )
@@ -592,7 +612,7 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
 
             local_git(repository, "checkout", "--quiet", "--detach", candidate_sha)
             candidate_run = run_local_run_source_selection(
-                repository, root, "workflow_dispatch", source_root
+                repository, root, "workflow_dispatch", source_root=source_root
             )
             candidate_prepare, candidate_output = run_installer_source_selection(
                 repository,
@@ -611,7 +631,10 @@ class ReleaseInstallerWorkflowTest(unittest.TestCase):
                 root / "candidate-installed", "nci-sip-mcp"
             )
             candidate_output_contents = candidate_output.read_text(encoding="utf-8")
+            gh_calls = (root / "gh-calls").read_text(encoding="utf-8").splitlines()
 
+        # Each scheduled selection asks the fake once; a call to the real gh would be missing here.
+        self.assertEqual(gh_calls, [RELEASE_VIEW] * 2)
         old_diagnostic = old_run.stdout + old_run.stderr + old_prepare.stdout + old_prepare.stderr
         self.assertEqual(old_run.returncode, 1, old_diagnostic)
         self.assertEqual(old_prepare.returncode, 1, old_diagnostic)
