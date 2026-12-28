@@ -125,6 +125,14 @@ class SchemaTest(ServerFixture):
                 named = re.findall(r"\b\d\d\.\d\d[a-z]\b", tool.model_dump_json())
                 self.assertLessEqual(set(named), listed)
 
+    def test_typeahead_says_that_a_name_need_not_start_with_the_text(self):
+        names = [row["name"] for row in recorded("evs/search-starts-with")["concepts"]]
+        self.assertTrue([name for name in names if not name.casefold().startswith("ewing")])
+
+        mode = self.tools()["search_concepts"].input_schema["properties"]["mode"]
+        self.assertIn("typeahead (EVS prefix matches; the name of a result", mode["description"])
+        self.assertIn("need not start with the text", mode["description"])
+
     def test_every_schema_is_valid_and_rejects_malformed_errors(self):
         validators = self.validators()
         self.assertEqual(len(validators), 30)

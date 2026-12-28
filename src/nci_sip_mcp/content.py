@@ -511,9 +511,9 @@ def search_concepts(
     mode: Annotated[
         PublicSearchMode,
         Described(
-            "How to match: lexical (EVS order, the default), typeahead (names that start "
-            "with the text), or semantic and hybrid (ranked with scores from the local "
-            "NCIt index)."
+            "How to match: lexical (EVS order, the default), typeahead (EVS prefix matches; "
+            "the name of a result need not start with the text), or semantic and hybrid "
+            "(ranked with scores from the local NCIt index)."
         ),
     ] = "lexical",
     limit: Annotated[int, count_bound("Most results on a page.", 10, 1000)] = 10,
