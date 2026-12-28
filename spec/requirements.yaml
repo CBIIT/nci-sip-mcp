@@ -99,7 +99,7 @@ X-15:
   statement: An upstream failure masked as a successful response (an error envelope in an HTTP 200, HTML where JSON was asked for) is an upstream error, never parsed as content. JSON nesting beyond the parser's capacity in success or error bodies is upstream_unavailable, never internal_error.
   basis: [A2.5, M3.2]
 X-16:
-  statement: After a 429 with Retry-After, the module waits at least that long before it asks again, and makes no request to that endpoint in between.
+  statement: After a 429 with Retry-After, the call that received it waits at least that long before it repeats that request, and does not repeat it in between. The wait covers that one request, not the endpoint; other requests and other callers are not held back.
   basis: [A6.5, A5.3]
 X-17:
   statement: A page smaller than the result carries nextCursor; following it returns the next items, repeats none of the page before, and keeps the release the first page was pinned to. Presented with any argument that differs from the first call's as applied, release and limit among them, the cursor is an invalid request; an optional argument the first call left out may be given as its default.
