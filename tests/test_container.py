@@ -85,9 +85,14 @@ class ContainerTest(ServerFixture):
             patch.object(container_entry.Settings, "from_env", return_value=self.settings),
             patch.object(container_entry, "configure_logging"),
             patch.dict(sys.modules, {"numpy": None}),
+            # A startup regression must return to the assertion, not enter the HTTP loop.
+            patch.object(
+                container_entry, "prepared_http", return_value=nullcontext(lambda: None)
+            ) as serve,
             self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as logs,
         ):
             self.assertEqual(container_entry.main(), 1)
+        serve.assert_not_called()
         (record,) = [json.loads(JsonFormatter().format(record)) for record in logs.records]
         self.assertEqual(
             (record["asset"], record["errorType"], record["missingModes"]),
