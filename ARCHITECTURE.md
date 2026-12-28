@@ -866,9 +866,10 @@ All 33 recorded terminology rows use `{terminology}_{version}` as `terminologyVe
 fixture-backed test pins that construction. Codes without a stated form are encoded as one
 path segment. Licence attribution comes only from the content payload that supplied it.
 
-Compact descendant entries do not report a version or terminology. Their provenance names
-the release addressed by the request, with no invented `upstream` version. When a later read
-fetches the full concept for its details, that payload is verified.
+Compact parent, child and descendant entries need not report a version or terminology. Their
+provenance names the release addressed by the request, with no invented `upstream` version. An
+entry that does name another release or terminology is refused: a later read of the full concept
+verifies that concept, not the link to it.
 
 ### Public concept batches
 

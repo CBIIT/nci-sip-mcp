@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -221,7 +221,7 @@ def _empty_terminologies(data: Any) -> str | None:
 
 
 def verify_release(
-    concepts: Iterable[dict[str, Any]],
+    concepts: Iterable[Mapping[str, object]],
     release_version: str,
     *,
     redact: Callable[[str], str],
@@ -500,6 +500,9 @@ class EVSClient:
         )
         concepts = _object_list(data, "concept list response")
         verify_content(concepts, release, redact=self.http._redact)
+        for raw in concepts:
+            for key in ("parents", "children"):
+                _verify_supplied(object_list(raw, key), release, redact=self.http._redact)
         return concepts
 
     def get_relationship_catalogue(
@@ -614,12 +617,14 @@ class EVSClient:
         """Fetch the descendants EVS places within `max_level` levels, each with its `level`.
 
         The concept must be known to exist: a 404 here is not reported as a
-        missing concept. Compact entries do not self-describe their release;
-        the pinned path establishes it, and later full concept reads verify it.
+        missing concept. Compact entries need not self-describe their release: the
+        pinned path establishes it, but an identity they do supply must agree with it.
         """
 
         data = self._get_existing(*descendants_target(release.pinned_terminology, code, max_level))
-        return _object_list(data, "descendants response")
+        rows = _object_list(data, "descendants response")
+        _verify_supplied(rows, release, redact=self.http._redact)
+        return rows
 
     def get_replacements(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
         """Read one verified concept's compact replacement history in the pinned release.
@@ -677,7 +682,16 @@ def _verify_history_row(
         raise EVSResponseError(
             "EVS returned replacement history for another or missing source code"
         )
-    if "version" in row:
-        verify_release([row], release.version, redact=redact)
-    if "terminology" in row and row["terminology"] != release.terminology:
-        raise EVSResponseError("EVS returned replacement history of another terminology")
+    _verify_supplied([row], release, redact=redact)
+
+
+def _verify_supplied(
+    rows: Sequence[Mapping[str, object]], release: ReleaseContext, *, redact: Callable[[str], str]
+) -> None:
+    """Compact rows may omit their identity; one they supply must agree with the pin.
+
+    Reading a linked concept later proves that the concept exists, not that this release links it.
+    """
+    verify_release([row for row in rows if "version" in row], release.version, redact=redact)
+    if any(row.get("terminology", release.terminology) != release.terminology for row in rows):
+        raise EVSResponseError("EVS returned a row of another terminology")
