@@ -100,7 +100,7 @@ def resolve_evs_release(evs: EVSClient, terminology: str, channel: str) -> Relea
 def current_release(
     evs: EVSClient, terminology: str, configured: str, channel: str | None = None
 ) -> ReleaseContext:
-    """The release EVS serves now, for discovery.
+    """The release EVS serves now, for discovery and to replace a withdrawn cursor release.
 
     EVS tags only NCIt's releases with a channel. Any other terminology's is its sole latest row,
     and then no channel is reported. A channel the caller names must be tagged.

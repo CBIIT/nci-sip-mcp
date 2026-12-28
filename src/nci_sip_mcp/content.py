@@ -53,7 +53,7 @@ from .models import (
     with_attribution,
 )
 from .parameters import Code, Cursor, Described, Release, Terminology, count_bound
-from .release import ReleaseContext, resolve_evs_release
+from .release import ReleaseContext, current_release
 from .release_selection import implicit_selection, select
 from .traversal import BATCH_SIZE, traverse_ncit
 from .validation import (
@@ -828,9 +828,7 @@ def _retired_status(context: Context, selected: ReleaseContext) -> str:
 
 
 def _expired_release(context: Context, selected: ReleaseContext) -> NoReturn:
-    current = resolve_evs_release(
-        context.evs, selected.terminology, context.settings.release_channel
-    )
+    current = current_release(context.evs, selected.terminology, context.settings.release_channel)
     raise PlatformError(
         "cursor_expired",
         "EVS no longer serves the cursor release. Restart with the current release.",

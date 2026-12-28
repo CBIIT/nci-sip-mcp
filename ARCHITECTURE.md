@@ -678,7 +678,7 @@ It returns a specification concept record with upstream name, active/status and 
    within 200 requests. The page window is not truncation; other bounds still report the
    first real omission. Exhausted replay is bound_exceeded, never a false final page.
    A served historical release continues without discovery. Only its withdrawal triggers
-    configured-channel discovery and cursor_expired with both release identifiers; that
+    discovery of the current release and cursor_expired with both release identifiers; that
     replacement lookup does not attribute a discovery channel to the withdrawn explicit pin.
    pathsToRoot preserves every platform path and projects unique reached nodes; depth,
    limit and cursor do not apply to that direction.

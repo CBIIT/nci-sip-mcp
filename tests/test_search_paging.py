@@ -372,6 +372,28 @@ class LiveSearchTest(SearchFixture):
         )
         self.assertEqual(initial["error"]["code"], "release_not_available")
 
+    def test_a_withdrawn_cursor_of_a_terminology_without_channels_names_its_latest_release(self):
+        row = concept("GO:0000001", terminology="go", version="2026-06-01", active=True)
+        pinned = {"terminology": "go", "release": "2026-06-01", "limit": 1}
+        with self.replies([{"total": 2, "concepts": [row]}]):
+            first = self.search(**pinned)
+        listing = [{"terminology": "go", "version": "2026-07-26", "latest": True}]
+        with (
+            patch.object(
+                self.context.evs, "search_concepts", side_effect=EVSReleaseNotFoundError("gone")
+            ),
+            self.replies([listing]) as opened,
+        ):
+            error = self.search(cursor=first["nextCursor"], **pinned)["error"]
+        self.assertEqual(error["code"], "cursor_expired", error)
+        self.assertEqual(
+            error["details"], {"cursorRelease": "2026-06-01", "currentRelease": "2026-07-26"}
+        )
+        request = opened.call_args.args[0]
+        self.assertEqual(
+            parse_qs(urlsplit(request.full_url).query), {"terminology": ["go"], "latest": ["true"]}
+        )
+
     def test_retired_only_rejects_malformed_or_ambiguous_metadata(self):
         row = terminology_row()
         listings = [
