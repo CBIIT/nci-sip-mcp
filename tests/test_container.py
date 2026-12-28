@@ -370,12 +370,15 @@ class ContainerOfflineTest(ServerFixture):
             provider = SentenceTransformersProvider(settings.embedding_model, local_files_only=True)
             self.local_index.upsert_concepts(normalized([concept("C1")]), None, provider)
             before = self.context.index.get_active_manifest()
-            with (
-                patch.object(container_entry.Settings, "from_env", return_value=settings),
-                patch.object(container_entry, "prepared_http", serve),
-            ):
-                self.assertEqual(container_entry.main(), 0)
-        self.assertEqual(served, [[[3.0, 1.0]]])
+            for spelling in ("sentence-transformers", " Sentence-Transformers "):
+                spelled = replace(settings, embedding_provider=spelling)
+                with (
+                    self.subTest(spelling=spelling),
+                    patch.object(container_entry.Settings, "from_env", return_value=spelled),
+                    patch.object(container_entry, "prepared_http", serve),
+                ):
+                    self.assertEqual(container_entry.main(), 0)
+        self.assertEqual(served, [[[3.0, 1.0]]] * 2)
         self.assertEqual(self.context.index.get_active_manifest(), before)
 
     def test_startup_refuses_a_model_directory_that_changed_since_the_index_was_built(self):

@@ -374,7 +374,11 @@ class Settings:
             raise ValueError("NCI_SIP_INDEX_BATCH_SIZE must be at least 1")
         if self.log_level.upper() not in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}:
             raise ValueError("NCI_SIP_LOG_LEVEL must be a standard logging level")
-        normalize_embedding_settings(self.embedding_provider, self.embedding_model)
+        provider, model = normalize_embedding_settings(
+            self.embedding_provider, self.embedding_model
+        )
+        object.__setattr__(self, "embedding_provider", provider)
+        object.__setattr__(self, "embedding_model", model)
         _require_http(self)
 
     @property
