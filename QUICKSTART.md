@@ -577,7 +577,9 @@ Result:
 ```
 
 The example token is illustrative. Continue with the actual returned `nextCursor` as `cursor`,
-keeping the other arguments unchanged; the final page has no `nextCursor`. Pages are not
+keeping the other arguments unchanged; the final page has no `nextCursor`. When EVS changes the
+order of a lexical or typeahead search between two pages, a concept can appear twice and another
+can be left out. The search is not stopped, so compare the codes when you join pages. Pages are not
 truncation. Cursors are advisory and unsigned; their arguments, release and any indexed build
 identity are revalidated on every use. An index activation, even for the same release,
 expires indexed search cursors. Each indexed search page rescans the corpus. Stateless HTTP

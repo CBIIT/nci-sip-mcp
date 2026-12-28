@@ -102,7 +102,7 @@ X-16:
   statement: After a 429 with Retry-After, the call that received it waits at least that long before it repeats that request, and does not repeat it in between. The wait covers that one request, not the endpoint; other requests and other callers are not held back.
   basis: [A6.5, A5.3]
 X-17:
-  statement: A page smaller than the result carries nextCursor; following it returns the next items, repeats none of the page before, and keeps the release the first page was pinned to. Presented with any argument that differs from the first call's as applied, release and limit among them, the cursor is an invalid request; an optional argument the first call left out may be given as its default.
+  statement: A page smaller than the result carries nextCursor; following it returns the next items, repeats none of the page before while the platform keeps its order, and keeps the release the first page was pinned to. When EVS changes the order of a search between two pages, a concept can appear twice and another can be left out; the search is not stopped. Presented with any argument that differs from the first call's as applied, release and limit among them, the cursor is an invalid request; an optional argument the first call left out may be given as its default.
   basis: [M6.1, M2.4]
 X-18:
   statement: A value below 1 for an argument with bounds is an invalid request, never raised to 1.

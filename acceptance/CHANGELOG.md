@@ -14,6 +14,8 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 28 December 2026 (X-17): a concept can appear twice when the order at EVS changes between
+  two pages of a search. No existing check changes.
 - Review of 28 December 2026 (X-16): the wait after a 429 covers the request that received it, not the
   endpoint for all callers. No existing check changes.
 - Review of 28 December 2026 (M5.1): the CRDC alignment prompt says what to do with a conceptCode that
