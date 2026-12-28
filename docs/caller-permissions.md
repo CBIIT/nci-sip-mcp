@@ -69,6 +69,11 @@ undergo their own argument-dependent checks. A prompt name the server does not
 know is `permission_denied` as well, not the unknown-prompt error (-32602) of a server without a policy. A hidden name or URI
 cannot be invoked by guessing it.
 
+A refused tool call is an error result. A refused prompt, resource or listing has no result, so it is
+the JSON-RPC error `-32010` with the same error record in `data`. MCP leaves -32000 to -32019 to
+implementations; the SDK uses -32000 and -32001 (a request timeout) there, and -32002 is retired.
+Read `data.error.code` for the reason.
+
 ## Freshness and isolation
 
 Every new request/page obtains current policy; an in-flight call holds its snapshot, and new

@@ -14,6 +14,7 @@ from unittest.mock import patch
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
+from mcp_types import jsonrpc
 
 from fakes import (
     FakeResponse,
@@ -301,10 +302,28 @@ class SurfacePermissionTest(ServerFixture):
         async def inspect(client):
             with self.assertRaises(MCPError) as raised:
                 await client.get_prompt("no_such_prompt")
-            self.assertEqual(raised.exception.code, -32001)
+            self.assertEqual(raised.exception.code, -32010)
             self.assertEqual(
                 (raised.exception.data or {}).get("error", {}).get("code"), "permission_denied"
             )
+
+        self.secured_session(["get_concept"], inspect)
+
+    def test_a_refused_prompt_and_resource_share_a_number_the_sdk_does_not_use(self):
+        # The number means "refused" only while the SDK gives it no meaning of its own.
+        self.assertNotIn(-32010, vars(jsonrpc).values())
+        self.assertIn(-32001, vars(jsonrpc).values())
+
+        async def inspect(client):
+            refusals = []
+            for request in (
+                client.get_prompt("protocol_authoring", {"concepts": "C1"}),
+                client.read_resource("cadsr://data-element/2200604"),
+            ):
+                with self.assertRaises(MCPError) as raised:
+                    await request
+                refusals.append((raised.exception.code, raised.exception.data["error"]["code"]))
+            self.assertEqual(refusals, [(-32010, "permission_denied")] * 2)
 
         self.secured_session(["get_concept"], inspect)
 
