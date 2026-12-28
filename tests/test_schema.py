@@ -133,6 +133,14 @@ class SchemaTest(ServerFixture):
         self.assertIn("typeahead (EVS prefix matches; the name of a result", mode["description"])
         self.assertIn("need not start with the text", mode["description"])
 
+    def test_the_lexical_match_and_its_markup_are_described(self):
+        rows = recorded("evs/search-contains")["concepts"]
+        self.assertTrue(all("<em>" in row["highlight"] for row in rows))
+
+        description = " ".join(self.tools()["search_concepts"].description.split())
+        self.assertIn("Lexical matchedOn is the EVS highlight", description)
+        self.assertIn("<em>", description)
+
     def test_every_schema_is_valid_and_rejects_malformed_errors(self):
         validators = self.validators()
         self.assertEqual(len(validators), 30)

@@ -571,8 +571,10 @@ def search_concepts(
     Semantic and hybrid results come from the index, so their provenance has no sourceUri or
     upstream. Also totalKnown and nextCursor: pass nextCursor
     back unchanged as cursor for the next page. Lexical and typeahead keep EVS order and have no
-    scores. Semantic and hybrid carry a score (not comparable between queries) and matchedOn
-    naming name, synonym or definition; exact preferred names win ties.
+    scores. Lexical matchedOn is the EVS highlight: the matched text, not a field name, with the
+    query's terms between <em> and </em>. Semantic and hybrid carry a score (not comparable
+    between queries) and matchedOn naming name, synonym or definition; exact preferred names win
+    ties.
     Every lexical/typeahead hit, and an empty page, names the actual search-page URL in sourceUri
     with all text, type, paging, status and filter parameters. Other tools' URIs are unchanged.
     Cursors bind the exact applied filters, and values are not trimmed or case folded.
