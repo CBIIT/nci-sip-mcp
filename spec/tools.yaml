@@ -51,9 +51,9 @@ resolve_release:
   group: evs
   inputs: (terminology, channel?)
   patterns: {terminology: &terminology "^[a-z][a-z0-9_]*$"}
-  returns: "{ terminology, channel, version, date, alternatives[] }"
+  returns: "{ terminology, channel?, version, date, alternatives[] }"
   items: ["."]
-  summary: Which release of a terminology is current, by channel (without one, the channel configured, A3.6.2); called explicitly for discovery; NCIt content calls may instead omit release under X-22.
+  summary: Which release of a terminology is current, for NCIt by channel (without one, the channel configured, A3.6.2), for a terminology without channels its sole latest release, with channel absent; called explicitly for discovery; NCIt content calls may instead omit release under X-22.
 get_concept:
   title: Concept details
   group: evs

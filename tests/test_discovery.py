@@ -1,4 +1,6 @@
+import json
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
@@ -31,6 +33,36 @@ class DiscoveryTest(ServerFixture):
         self.assertEqual(default["provenance"]["release"]["identifier"], "weekly")
         self.assertEqual(default["provenance"]["correlationId"], "discovery")
         self.assertNotIn("pinned_terminology", default)
+
+    def test_every_listed_terminology_resolves_to_the_release_the_listing_names(self):
+        recorded = Path(__file__).parents[1] / "acceptance/fixtures/recorded/evs/terminologies.json"
+        self.evs.rows = json.loads(recorded.read_text())["response"]["body"]
+        _, listed = self.call("list_terminologies")
+        self.assertEqual(len(listed["terminologies"]), 26)
+        for row in listed["terminologies"]:
+            name = row["terminology"]
+            with self.subTest(terminology=name):
+                failed, found = self.call("resolve_release", terminology=name)
+                self.assertFalse(failed, found)
+                self.assertEqual(found["version"], row["release"])
+                self.assertEqual(found["provenance"]["release"]["identifier"], row["release"])
+                # EVS tags only NCIt's releases with a channel; none is invented for the others.
+                self.assertEqual(found.get("channel"), "monthly" if name == "ncit" else None)
+
+    def test_a_terminology_without_channels_fails_closed_with_advice_that_can_help(self):
+        row = {"terminology": "other", "latest": True}
+        for rows, arguments in (
+            ([], {}),
+            ([row | {"version": "one"}, row | {"version": "two"}], {}),
+            ([row | {"version": "one"}], {"channel": "weekly"}),
+        ):
+            with self.subTest(rows=rows, arguments=arguments):
+                self.evs.rows = rows
+                failed, result = self.call("resolve_release", terminology="other", **arguments)
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "release_not_available")
+                self.assertIn("list_terminologies", result["error"]["message"])
+                self.assertNotIn("NCI_SIP_RELEASE_CHANNEL", result["error"]["message"])
 
     def test_discovery_is_fresh_and_has_public_zero_ttl(self):
         for tool, arguments in (

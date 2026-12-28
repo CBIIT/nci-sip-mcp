@@ -719,7 +719,7 @@ class SelectedRelease(ReleaseFields):
     channel: ReleaseChannel
 
 
-class ResolvedReleaseResult(SelectedRelease):
+class ResolvedReleaseResult(ReleaseSelectionRecord):
     alternatives: list[str]
     provenance: Provenance
 
