@@ -78,6 +78,22 @@ class ContainerTest(ServerFixture):
             [(r["asset"], r["errorType"]) for r in records], [("index", "IndexCompatibilityError")]
         )
 
+    def test_startup_names_missing_modes_when_the_index_is_required(self):
+        logging.disable(logging.NOTSET)
+        self.index()
+        with (
+            patch.object(container_entry.Settings, "from_env", return_value=self.settings),
+            patch.object(container_entry, "configure_logging"),
+            patch.dict(sys.modules, {"numpy": None}),
+            self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as logs,
+        ):
+            self.assertEqual(container_entry.main(), 1)
+        (record,) = [json.loads(JsonFormatter().format(record)) for record in logs.records]
+        self.assertEqual(
+            (record["asset"], record["errorType"], record["missingModes"]),
+            ("index", "IndexSearchModesError", ["semantic", "hybrid"]),
+        )
+
     def test_startup_reports_one_safe_asset_failure(self):
         logging.disable(logging.NOTSET)
         with (

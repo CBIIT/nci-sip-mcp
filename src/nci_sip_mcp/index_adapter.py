@@ -21,6 +21,7 @@ from .evs import normalize_concept
 from .index_errors import (
     IndexIdentityError,
     IndexQueryError,
+    IndexSearchModesError,
     IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
@@ -252,9 +253,21 @@ class LocalIndexAdapter:
             return None
         return manifest_record(manifest) if manifest else None
 
-    def verify_active(self, provider: EmbeddingProvider) -> IndexManifest:
+    def verify_active(
+        self, provider: EmbeddingProvider, *, require_search_modes: bool = False
+    ) -> IndexManifest:
         with missing_store_is_inactive():
-            return manifest_record(self._index_for(provider).verify_active().manifest)
+            readiness = self._index_for(provider).verify_active()
+        manifest = manifest_record(readiness.manifest)
+        if require_search_modes:
+            missing = tuple(
+                public
+                for public, mode in (("semantic", "vector"), ("hybrid", "hybrid"))
+                if mode not in readiness.modes
+            )
+            if missing:
+                raise IndexSearchModesError(missing)
+        return manifest
 
     def get_concept_snapshot(self, code: str) -> tuple[IndexManifest | None, NcitConcept | None]:
         try:

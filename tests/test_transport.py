@@ -393,6 +393,32 @@ class HTTPTest(ServerFixture):
         self.assertEqual((ready.status_code, wrong.status_code), (200, 503))
         self.assertEqual(self.evs.calls, [])
 
+    def test_required_index_names_unavailable_search_modes_without_affecting_optional_index(self):
+        activate_sample(self.local_index, [concept("C1", "Target")])
+        required = replace(self.settings, http_require_index=True)
+
+        async def scenario():
+            async with (
+                http_app(required, self.context) as client,
+                http_app(self.settings, self.context) as optional,
+            ):
+                self.assertEqual((await client.get("/ready")).status_code, 200)
+                with patch.dict("sys.modules", {"numpy": None}):
+                    return await client.get("/ready"), await optional.get("/ready")
+
+        blocked, optional = asyncio.run(scenario())
+        self.assertEqual(
+            (blocked.status_code, blocked.json()),
+            (
+                503,
+                {
+                    "status": "not_ready",
+                    "message": "Index search modes unavailable: semantic, hybrid.",
+                },
+            ),
+        )
+        self.assertEqual((optional.status_code, optional.json()), (200, {"status": "ready"}))
+
     def test_readiness_follows_the_model_revision_the_index_was_embedded_with(self):
         settings = replace(self.settings, http_require_index=True)
         self.context.settings = settings
@@ -436,10 +462,10 @@ class HTTPTest(ServerFixture):
         entered, released = Event(), Event()
         verify = self.context.index.verify_active
 
-        def waiting_index(provider):
+        def waiting_index(provider, *, require_search_modes=False):
             entered.set()
             released.wait(2)
-            return verify(provider)
+            return verify(provider, require_search_modes=require_search_modes)
 
         async def scenario():
             settings = replace(self.settings, http_require_index=True)

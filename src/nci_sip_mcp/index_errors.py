@@ -22,6 +22,7 @@ __all__ = [
     "IndexIdentityError",
     "IndexModelRevisionError",
     "IndexQueryError",
+    "IndexSearchModesError",
     "IndexStateError",
     "IndexStorageError",
     "NoActiveIndexError",
@@ -33,3 +34,11 @@ class IndexIdentityError(IndexCompatibilityError):
     """A serving build or its records are not those of one NCIt release."""
 
     code: str = "other_identity"
+
+
+class IndexSearchModesError(IndexCapabilityError):
+    """The active index cannot serve one or more modes required by this server."""
+
+    def __init__(self, missing_modes: tuple[str, ...]) -> None:
+        super().__init__(f"Index search modes unavailable: {', '.join(missing_modes)}.")
+        self.missing_modes = missing_modes

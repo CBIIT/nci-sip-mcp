@@ -370,7 +370,7 @@ class FakeIndex:
     def get_active_manifest(self):
         return self.manifest
 
-    def verify_active(self, provider):
+    def verify_active(self, provider, *, require_search_modes=False):
         return self.manifest
 
     def get_concept_snapshot(self, code):

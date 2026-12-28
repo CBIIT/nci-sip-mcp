@@ -19,7 +19,7 @@ for events are event-specific; `audit.emit` also adds `timestamp`, `level`, `eve
 | --- | --- | --- |
 | `/health` | `[200, {"status": "ok"}]` | HTTP process response; `transport.create_http_app`. No dependency check. |
 | `/ready` | `[200, {"status": "ready"}]` | Local index is usable, or absent when optional; `transport._readiness_error`. |
-| `/ready:unavailable` | `[503, {"status": "not_ready"}]` | Required index absent, or index storage/compatibility/capability failure. |
+| `/ready:unavailable` | `[503, {"status": "not_ready"}]` | Required index absent, or index storage/compatibility/capability failure. If a required index cannot serve semantic or hybrid search, the response also has a `message` naming the unavailable modes. |
 | `http_not_ready` | `["errorType"]` | Warning only on transition into not-ready, not on every probe; `transport.create_http_app`. |
 | `call_completed` | `["elapsedMs", "errorType", "outboundRequests", "parameters", "release", "responseCode", "resultSize", "status", "target", "tool", "truncation"]` | One completion per audited call, including validation failures; `audit.Audit.finish`. |
 | `ErrorCode` | `["bound_exceeded", "timeout", "upstream_unavailable"]` | Selected caller error codes for alert derivation; `errors.ErrorCode`. |
