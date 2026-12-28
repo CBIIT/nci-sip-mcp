@@ -637,8 +637,9 @@ class _Walk:
             for found, missing, oversized in _fetch_concepts(
                 self.client, frontier, self.release, include, self.batch_size
             ):
-                self._checked_chunk(found, missing, oversized, depth, kinds)
+                # Kept first: the depth check below may run out of time, not the verified batch.
                 concepts.update(found)
+                self._checked_chunk(found, missing, oversized, depth, kinds)
         except CallDeadlineError:
             # Retain verified initial batches before deciding whether a partial graph exists.
             self.concepts.update(_node_payloads(concepts))

@@ -160,3 +160,31 @@ class DeadlineTraversalTest(ServerFixture):
         self.assertEqual(len(result["nodes"]), 1)
         self.assertEqual(result["truncation"]["bound"], "deadline")
         self.assertNotIn("nextCursor", result)
+
+    def test_expiry_while_counting_deeper_links_keeps_the_children_already_verified(self):
+        self.evs.concepts |= {
+            "C3262": concept("C3262", active=True, children=[{"code": "C1", "name": "One"}]),
+            "C1": concept("C1", active=False, children=[{"code": "C2", "name": "Two"}]),
+        }
+        now = [0.0]
+        fetch = self.evs.get_concepts_by_codes
+
+        def spend(codes, **kwargs):
+            found = fetch(codes, **kwargs)
+            if "C1" in codes:
+                now[0] = 51.0  # The children are verified; only the depth check is left.
+            return found
+
+        with (
+            patch("nci_sip_mcp.bounds.monotonic", side_effect=lambda: now[0]),
+            patch.object(self.evs, "get_concepts_by_codes", side_effect=spend),
+        ):
+            failed, result = self.call(
+                "get_concept_hierarchy", code="C3262", direction="child", depth=1
+            )
+        self.assertFalse(failed, result)
+        self.assertEqual(
+            [(node["code"], node["active"]) for node in result["nodes"]], [("C1", False)]
+        )
+        self.assertEqual(result["truncation"]["bound"], "deadline")
+        self.assertNotIn("nextCursor", result)
