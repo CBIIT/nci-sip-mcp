@@ -76,7 +76,7 @@ def _session_owner(state: dict[str, Any] | None, authority: Authority) -> None:
 
 
 def _prompt_permitted(name: str, specs: list[Any]) -> bool:
-    available = {spec.name for spec in specs if spec.name and permits(spec.operation)}
+    available = {spec.name for spec in specs if spec.name and permits_discovery(spec.operation)}
     return name in servable_prompts(available)
 
 
