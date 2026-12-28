@@ -89,6 +89,7 @@ does not synchronize local files or sessions across replicas.
 
 ### Shutdown grace
 
+A SIGTERM while the index or model loads ends the start with exit code 143.
 Allow the server process more than `NCI_SIP_CALL_DEADLINE_SECONDS` after SIGTERM before a
 forced stop. The `docker run` example and local MCP Compose service allow 60 seconds for the
 default 50-second call deadline. If you raise the deadline, raise the shutdown grace in Docker,

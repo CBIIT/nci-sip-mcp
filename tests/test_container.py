@@ -1,7 +1,10 @@
 import io
 import json
 import logging
+import os
 import runpy
+import signal
+import subprocess
 import sys
 import tempfile
 import types
@@ -178,6 +181,38 @@ class ContainerTest(ServerFixture):
         self.assertEqual(
             [(r["event"], r["asset"]) for r in records], [("container_startup_failed", "index")]
         )
+
+
+class ContainerStopTest(ServerFixture):
+    def test_a_stop_during_the_model_load_ends_the_start(self):
+        # The kernel ignores a signal that PID 1 of a container does not handle; so does SIG_IGN.
+        script = (
+            "import signal, sys\n"
+            "from nci_sip_mcp import container_entry\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "def load(*_, **__):\n"
+            "    print('loading', flush=True)\n"
+            "    sys.stdin.read()\n"
+            "    raise SystemExit('The stopped start went on')\n"
+            "container_entry.create_embedding_provider = load\n"
+            "raise SystemExit(container_entry.main())\n"
+        )
+        with subprocess.Popen(  # noqa: S603 - this interpreter and a fixed script
+            [sys.executable, "-c", script],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=os.environ
+            | {
+                "NCI_SIP_DATA_DIR": str(self.settings.data_dir),
+                "NCI_SIP_TRANSPORT": "streamable-http",
+            },
+        ) as child:
+            self.assertEqual(child.stdout.readline(), "loading\n")
+            child.send_signal(signal.SIGTERM)
+            _, errors = child.communicate(timeout=60)
+        self.assertEqual((child.returncode, errors), (128 + signal.SIGTERM, ""))
 
 
 class OfflineModel:
