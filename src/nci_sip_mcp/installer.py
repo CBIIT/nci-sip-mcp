@@ -26,7 +26,7 @@ from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 from . import __version__, terminology_pin
-from .config import UpstreamConfigurationError, upstream_base_urls
+from .config import DEFAULT_CALL_DEADLINE_SECONDS, UpstreamConfigurationError, upstream_base_urls
 from .errors import PlatformError
 from .installer_state import (
     InstallationState,
@@ -56,6 +56,9 @@ REPOSITORY_URL = "https://github.com/CBIIT/nci-sip-mcp"
 REPOSITORY_ORIGINS = ("https://github.com/CBIIT/nci-si-mcp", REPOSITORY_URL)
 SERVER_REQUIREMENTS = Path(__file__).with_name("server-requirements.txt")
 PRIVATE_DIRECTORY_MODE = 0o700
+# A call may run to its deadline and writes its audit record then. Keep this above the deadline.
+STOP_GRACE_SECONDS = int(DEFAULT_CALL_DEADLINE_SECONDS) + 10
+KILL_GRACE_SECONDS = 30
 
 type RunCommand = Callable[[Sequence[str]], int]
 
@@ -1051,26 +1054,31 @@ def _stop_http(actions: LocalActions) -> dict[str, object]:
     if pid is None:
         return {"status": "stopped"}
     os.kill(pid, signal.SIGTERM)
-    _wait_for_pid(pid)
+    forced = _wait_for_pid(pid)
     _process_path(actions.runtime).unlink(missing_ok=True)
-    return {"status": "stopped"}
+    return {"status": "stopped", "forced": True} if forced else {"status": "stopped"}
 
 
-def _wait_for_pid(pid: int) -> None:
-    for _ in range(30):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(1)
+def _wait_for_pid(pid: int) -> bool:
+    """Wait for the process to end; return whether it had to be killed."""
+    if _ended(pid, STOP_GRACE_SECONDS):
+        return False
     os.kill(pid, signal.SIGKILL)
-    for _ in range(30):
+    if not _ended(pid, KILL_GRACE_SECONDS):
+        raise InstallerStateError(
+            "Cannot stop the owned HTTP server; inspect the recorded process."
+        )
+    return True
+
+
+def _ended(pid: int, seconds: int) -> bool:
+    for _ in range(seconds):
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
-            return
+            return True
         time.sleep(1)
-    raise InstallerStateError("Cannot stop the owned HTTP server; inspect the recorded process.")
+    return False
 
 
 def _check_main(plan: InstallationPlan) -> int:

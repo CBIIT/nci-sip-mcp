@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, call, patch
 
 from fakes import ServerTestCase, closed_proxy_environment
 from nci_sip_mcp import installer, installer_state
+from nci_sip_mcp.config import DEFAULT_CALL_DEADLINE_SECONDS
 
 
 class LocalInstallerTest(unittest.TestCase):
@@ -1149,11 +1150,32 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertEqual((code, output), (2, ""))
         self.assertIn("malformed", error)
 
+    def test_stop_waits_out_a_call_at_the_deadline_and_reports_a_forced_end(self):
+        actions = installer.LocalActions(self.data_dir, transport="http", profile="unified")
+        for ends_after, sent, reported in (
+            (DEFAULT_CALL_DEADLINE_SECONDS, [signal.SIGTERM], {}),
+            (float("inf"), [signal.SIGTERM, signal.SIGKILL], {"forced": True}),
+        ):
+            slept, signals = [], []
+
+            def kill(_pid, number, ends_after=ends_after, slept=slept, signals=signals):
+                if number:
+                    signals.append(number)
+                elif sum(slept) >= ends_after or signal.SIGKILL in signals:
+                    raise ProcessLookupError
+
+            with (
+                self.subTest(ends_after=ends_after),
+                patch.object(installer, "_owned_process", return_value=42),
+                patch.object(installer.os, "kill", kill),
+                patch.object(installer.time, "sleep", slept.append),
+            ):
+                self.assertEqual(installer._stop_http(actions), {"status": "stopped"} | reported)
+                self.assertEqual(signals, sent)
+
     def test_stop_escalates_and_never_reports_a_live_process_stopped(self):
         with (
-            patch.object(
-                installer.os, "kill", side_effect=[None] * 30 + [None] + [None] * 30
-            ) as kill,
+            patch.object(installer.os, "kill") as kill,
             patch.object(installer.time, "sleep"),
             self.assertRaisesRegex(installer.InstallerStateError, "Cannot stop"),
         ):

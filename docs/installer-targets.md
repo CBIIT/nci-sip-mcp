@@ -63,7 +63,9 @@ server-only, while the index uses the [independent local index path](local-guide
 verification reuses a process whose PID and recorded start-time identity match. With no recorded
 running process, it starts a transient process, checks `/ready` and stops it; an unverifiable or
 mismatched ownership record fails closed. An unowned listener on port 8000 is BLOCKED. `start`
-and `stop` operate the recorded HTTP process. `uninstall` refuses a running owned process,
+and `stop` operate the recorded HTTP process. `stop` waits up to 60 seconds for running calls,
+which covers the default call deadline of 50 seconds. After that it kills the process and adds
+`"forced": true` to its result; the audit record of a running call can then be missing. `uninstall` refuses a running owned process,
 removes only the three owned children, then removes installer state so later status reports no
 installation.
 
