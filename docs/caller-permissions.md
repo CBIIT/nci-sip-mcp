@@ -13,7 +13,8 @@ remains disabled and unvalidated pending separate approval.
 
 The resolver runs for every request and returns an immutable `Authority`: verified
 `Principal` (issuer, subject and applicable tenant/client), a set of permitted tool names,
-policy version and finite expiry as Unix seconds. It must use an authenticated transport identity,
+policy version and finite expiry as Unix seconds. An expiry that is not a number raises
+`TypeError` there, which denies like any other failure below. The resolver must use an authenticated transport identity,
 such as the SDK's verified access token, never tool arguments, `_meta`, a cursor or forwarded
 headers. Return `None`, or raise `PolicyUnavailableError`, when current policy is unavailable; any other
 exception denies, too, and only its type is logged.

@@ -6,6 +6,7 @@ import unittest
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import FrozenInstanceError, replace
 from io import StringIO
+from itertools import product
 from tempfile import TemporaryFile
 from time import time
 from unittest.mock import patch
@@ -509,21 +510,20 @@ class SurfacePermissionTest(ServerFixture):
 
         asyncio.run(run())
 
-    def test_an_unexpected_policy_failure_denies_without_its_text(self):
+    def test_an_unexpected_policy_failure_or_unusable_expiry_denies_without_its_text(self):
         disabled = logging.root.manager.disable
         logging.disable(logging.NOTSET)
         self.addCleanup(logging.disable, disabled)
 
-        broken = False
+        def fail():
+            raise KeyError("private policy backend information")
 
-        async def resolve():
-            if broken:
-                raise KeyError("private policy backend information")
-            return authority("get_concept")
-
-        async def run(mode):
-            nonlocal broken
+        async def run(mode, failure):
             broken = False
+
+            async def resolve():
+                return failure() if broken else authority("get_concept")
+
             server = create_mcp(self.settings, context=self.context, authority_resolver=resolve)
             async with Client(server, mode=mode) as client:
                 broken = True
@@ -534,14 +534,19 @@ class SurfacePermissionTest(ServerFixture):
                     await client.list_tools()
                 self.assertNotIn("backend", str(listed.exception))
 
-        for mode in ("auto", "legacy"):
+        failures = (
+            (fail, "KeyError"),
+            (lambda: authority("get_concept", expires_at=None), "TypeError"),
+            (lambda: authority("get_concept", expires_at="2027-01-01T00:00:00Z"), "TypeError"),
+        )
+        for mode, (failure, logged) in product(("auto", "legacy"), failures):
             with (
-                self.subTest(mode=mode),
+                self.subTest(mode=mode, logged=logged),
                 self.assertLogs("nci_sip_mcp.server_permissions", level="WARNING") as logs,
             ):
-                asyncio.run(run(mode))
+                asyncio.run(run(mode, failure))
             for entry in logs.records:
-                self.assertEqual(json.loads(entry.getMessage())["errorType"], "KeyError")
+                self.assertEqual(json.loads(entry.getMessage())["errorType"], logged)
                 self.assertNotIn("backend", entry.getMessage())
         self.assertEqual(self.evs.calls, [])
 
