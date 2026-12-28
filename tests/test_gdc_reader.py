@@ -225,6 +225,26 @@ class ExactGdcReaderTest(ServerTestCase):
         self.assertNotIn("Retry later", error["message"])
         self.assertNotIn("NCI_SIP_EVS_BASE_URL", error["message"])
 
+    def test_a_credential_inside_the_unknown_code_does_not_reach_the_answer(self):
+        key = "94711206"
+        self.context.evs = EVSClient(
+            self.server.url, max_attempts=1, license_key=key, user_agent=product_user_agent()
+        )
+
+        result = invoke(
+            self.context,
+            "resolve_stored_value",
+            conceptCode=f"C1{key}",
+            commons="GDC",
+            release="26.06e",
+        )
+
+        error = result["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        self.assertIn("no concept C1[redacted] in ncit_26.06e", error["message"])
+        self.assertIn("Check the code with `get_concept`", error["message"])
+        self.assertNotIn(key, json.dumps(result))
+
     def test_empty_gdc_hop_still_names_the_exact_maps_and_mapset_reads(self):
         self.maps = []
         for operation in ("resolve_stored_value", "ground_value"):

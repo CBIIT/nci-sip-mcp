@@ -464,11 +464,12 @@ class EVSClient:
             rows = self._get_json(path)
         except EVSNotFoundError as exc:
             # The mapset was just read from the same base URL, so the address is not in doubt.
-            raise EVSMapsNotFoundError(
+            # A code can contain the configured key, which the path in `exc` no longer shows.
+            message = (
                 f"{exc}; EVS has no concept {code} in {release.pinned_terminology}, "
-                "or no maps for it",
-                **exc.details,
-            ) from exc
+                "or no maps for it"
+            )
+            raise EVSMapsNotFoundError(self.http._redact(message), **exc.details) from exc
         return _object_list(rows, "concept maps")
 
     def _get_json(
