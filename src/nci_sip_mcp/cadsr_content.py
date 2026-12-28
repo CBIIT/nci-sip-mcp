@@ -411,6 +411,8 @@ def _verify_item(raw: dict[str, Any], identifier: str, version: str | None) -> N
         _malformed("data element identity (different from the public id requested)")
     if version is not None and Decimal(raw["version"]) != Decimal(version):
         _malformed("data element version (different from the item version requested)")
+    if version is None and raw.get("latestVersionIndicator") == "No":
+        _malformed("latest version (the reply marks its own version as superseded)")
 
 
 def _page(
