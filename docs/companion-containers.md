@@ -108,7 +108,8 @@ CI builds both images, runs a real fixture benchmark, checks network and mount i
 tests that stopping administration leaves a separate MCP healthy, and retains vulnerability
 reports and CycloneDX SBOMs. Under the
 [CI advisory policy](../CONTRIBUTING.md#advisory-findings-and-publication), companion
-scans fail on High or Critical findings when the change touches dependency-bearing paths.
+scans fail on High or Critical findings on a manual dispatch or when the change touches
+dependency-bearing paths.
 Otherwise those findings warn; scan errors still fail.
 
 These local images are not published as new GHCR packages. The hash-locked companion dependency
