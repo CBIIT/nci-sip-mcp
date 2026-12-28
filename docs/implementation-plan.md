@@ -414,7 +414,7 @@ Three composites (the specification's group `workflow`) reuse the registry tools
 
 - `ground_value` — concept provenance keeps normal EVS release selection; graph hops and the result-level envelope report only graph version/date or omit release when the version is absent (X-22); explicit releases must match the graph before graph rows are read. Both graph identities remain required; caDSR is unpinned; truncation from each hop carried through (`perHop`).
 - `expand_cohort` — `codes[]` and `excluded[]`; asserted equal to child `get_concept_hierarchy` to maxDepth plus the start's depth-one `get_concept_neighborhood`. Only the start's exclusions govern the cohort, and each assertion remains present with includeNegative. maxNodes counts returned codes, including the start.
-- `harmonize_data_dictionary` — one match call per column, batched where the upstream allows; each match's provenance names caDSR, not a registry release or a common snapshot across calls.
+- `harmonize_data_dictionary` matches all columns, reuses one CDE match for identical column names and descriptions within a call, and retains each column's result. Each match's provenance names caDSR, not a registry release or a common snapshot across calls.
 
 The four furnished templates in `spec/prompts.yaml` are registered only where every named
 tool is available. Their packaged JSON copy preserves the specified text and arguments,
