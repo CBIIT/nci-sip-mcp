@@ -6,8 +6,7 @@ RUN dnf -y upgrade --refresh && dnf -y install python3.14 libgomp '(expat >= 2.1
 FROM base AS dependencies
 RUN dnf -y install python3.14-pip
 RUN python3.14 -m venv /opt/venv
-ARG REQUIREMENTS=container/requirements-amd64.txt
-COPY ${REQUIREMENTS} /build/requirements.txt
+COPY container/requirements-amd64.txt /build/requirements.txt
 RUN /opt/venv/bin/python -m pip install --require-hashes --only-binary=:all: --no-compile --no-cache-dir -r /build/requirements.txt
 COPY dist/*.whl /build/
 COPY dist/terminology-index.txt /build/terminology-index.txt
