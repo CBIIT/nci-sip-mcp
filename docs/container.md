@@ -40,7 +40,7 @@ the setting to check, such as `NCI_SIP_HTTP_AUTH_FACTORY` or `NCI_SIP_HTTP_PORT`
 Use the digest recorded on the GitHub release, for example:
 
 ```bash
-docker run --rm --read-only --stop-timeout 20 --cap-drop=ALL --security-opt=no-new-privileges \
+docker run --rm --read-only --stop-timeout 60 --cap-drop=ALL --security-opt=no-new-privileges \
   --tmpfs /tmp:rw,noexec,nosuid -p 127.0.0.1:8000:8000 \
   -v "$INDEX_DIR:/data" -v "$MODEL_CACHE:/model-cache:ro" \
   --env-file "$SERVER_ENV" "$IMAGE_DIGEST"
@@ -80,15 +80,21 @@ release explicitly when calls must agree. Stateful handshake sessions require ro
 session ID to its owning process; another process returns 404. Restart or 30-minute idle
 expiry loses the pin, and reinitialization can select a newer release. Single-exchange
 protocol calls have no session even in stateful mode. See [session details](transport.md).
-The server runs as PID 1 with an exec-form entry point; allow it more than
-`NCI_SIP_CALL_DEADLINE_SECONDS` to stop after SIGTERM, 60 seconds with the default of 50. A running
-call can last that long, and a process killed earlier loses the audit record of the call.
 
 Build, evaluate and activate indices as separate operator jobs using the existing
 [index commands](../QUICKSTART.md), then distribute consistent snapshots to serving replicas.
 To roll back, activate the retained predecessor in the operator copy, verify its manifest,
 and replace/restart serving replicas with that snapshot. Coordinate the rollout; the image
 does not synchronize local files or sessions across replicas.
+
+### Shutdown grace
+
+Allow the server process more than `NCI_SIP_CALL_DEADLINE_SECONDS` after SIGTERM before a
+forced stop. The `docker run` example and local MCP Compose service allow 60 seconds for the
+default 50-second call deadline. If you raise the deadline, raise the shutdown grace in Docker,
+Compose or your orchestrator too. The container runs the server as PID 1; killing it before a
+running call finishes can lose its completion audit record. This grace is separate from the
+[HTTP request drain](transport.md#admission-and-readiness).
 
 ## Gateway controls and outbound access
 

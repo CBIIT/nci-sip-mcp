@@ -113,7 +113,8 @@ when the relevant lock groups change. Model and embedding runtimes are excluded.
 
 Stop and remove one component with the component-scoped commands in the complete local guide.
 For the optional MCP service, use `docker compose -f container/compose.local.yaml stop mcp`
-followed by `docker compose -f container/compose.local.yaml rm -f mcp`.
+followed by `docker compose -f container/compose.local.yaml rm -f mcp`. See the
+[MCP shutdown grace](container.md#shutdown-grace) before changing its call deadline.
 
 Removing the companion containers preserves evidence. Use a project-wide `down --volumes` only
 when deliberately removing every selected component and deleting that local history.
