@@ -756,18 +756,28 @@ issue creation is added. The Audit npm job remains unrequired. Follow the projec
 The [`$/` self-repository syntax](https://github.blog/changelog/2026-07-30-reference-same-repository-actions-with-self-repository-syntax/)
 resolves local actions and reusable workflows at the running commit without a checkout.
 
-A dependency security fix inside the five-day window is an exception only when the owner records
+#### Dependency age and security exceptions
+
+Third-party packages wait five days to give new releases time to be scrutinized, including any
+dependencies of `terminology-semantic-index` (TSI). TSI is code we develop. When pinning a TSI PyPI
+release, add its exact version and filename-to-SHA-256 map under
+`[tool.nci-si.dependency-age.reviewed.terminology-semantic-index]`. This waives the wait only for
+the matching files in each lock. Remove a reviewed version when no lock uses it. Take a TSI
+security repair promptly, normally the same day, with a release of the server.
+
+A third-party security fix inside the five-day window is an exception only when the owner records
 its exact version and GHSA, CVE or PYSEC advisory in `[tool.nci-si.dependency-age.exceptions]`.
 The audit reads that list and fails with “remove this exception” once the fixed release is five
 days old; remove the entry then. An exception never admits another version in the audit.
 
 Run `pdm lock --exclude-newer 5d`; the project lock options select all groups (`-G :all`).
-Only for a recorded exception, verify the newest distribution upload timestamp for the exact
-approved version in the package index. Pass `--exclude-newer-override NAME=TIMESTAMP` alongside
-the five-day cutoff for that package, using the UTC timestamp. The override is a cutoff, not a
-version pin: check that the resulting lock selects the approved version. Do not disable the cutoff
-or commit its timestamp. Treat a re-lock as a separate reviewed dependency refresh with an
-old → new version table in its PR, never as a side effect of feature work.
+Only for a recorded security exception or reviewed TSI release, verify the newest distribution
+upload timestamp for the exact approved version in the package index. Pass
+`--exclude-newer-override NAME=TIMESTAMP` alongside the five-day cutoff for that package, using the
+UTC timestamp. The override is a cutoff, not a version pin: check that the resulting lock selects
+the approved version. Do not disable the cutoff or commit its timestamp. Treat a re-lock as a
+separate reviewed dependency refresh with an old → new version table in its PR, never as a side
+effect of feature work.
 
 Direct-URL wheels are checked by their index's upload time, matching the filename and locked
 SHA-256; a missing or unverifiable index record fails the audit.

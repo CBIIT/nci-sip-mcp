@@ -1,4 +1,4 @@
-"""Enforce dependency ages, temporary exact-version security exceptions and their removal."""
+"""Enforce dependency ages, temporary security exceptions and reviewed TSI releases."""
 
 import json
 import re
@@ -10,16 +10,20 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+from scripts.formats import SHA256_HEX
 
 from nci_sip_mcp import terminology_pin
 
 ROOT = Path(__file__).resolve().parents[1]
 MINIMUM_AGE = timedelta(days=5)
+TSI = "terminology-semantic-index"
+INSTALLER_LOCK = Path("src/nci_sip_mcp/server-requirements.txt")
+WHEEL_LOCKS = ("container/requirements-amd64.txt", "container/companion-requirements.txt")
 PYTHON_LOCKS = (
-    Path("container/requirements-amd64.txt"),
-    Path("container/companion-requirements.txt"),
+    *(Path(name) for name in WHEEL_LOCKS),
     Path("container/pdm-bootstrap-requirements.txt"),
 )
 NPM_LOCK = Path("docs/site-assets/package-lock.json")
@@ -27,6 +31,7 @@ NORMALISE_PYTHON_NAME = re.compile(r"[-_.]+")
 PIN = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)")
 ADVISORY = re.compile(r"^(?:GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2}|CVE-\d{4}-\d{4,}|PYSEC-\d{4}-\d+)$")
 type MetadataFetch = Callable[[str], dict[str, Any] | str]
+type LockedFiles = frozenset[tuple[str, str]]
 
 
 @dataclass(frozen=True, order=True)
@@ -34,6 +39,7 @@ class Package:
     ecosystem: str
     name: str
     version: str
+    files: LockedFiles = frozenset()
 
 
 @dataclass(frozen=True)
@@ -79,25 +85,59 @@ def _pdm_packages(path: Path) -> set[Package]:
             if not _reviewed_git_row(path, row):
                 raise ValueError(f"{path}: unsupported dependency entry: {row.get('name', row)}")
         elif "name" in row and "version" in row and "path" not in row:
-            packages.add(Package("pypi", _python_name(row["name"]), row["version"]))
+            packages.add(_pdm_release(path, row))
     return packages
 
 
-def _requirements_packages(path: Path) -> set[Dependency]:
+def _pdm_release(path: Path, row: Mapping[str, object]) -> Package:
+    name, version = row["name"], row["version"]
+    if not isinstance(name, str) or not isinstance(version, str):
+        raise ValueError(f"{path}: dependency name and version must be strings")
+    name = _python_name(name)
+    files = _pdm_tsi_files(path, row.get("files", [])) if name == TSI else frozenset()
+    return Package("pypi", name, version, files)
+
+
+def _pdm_tsi_files(path: Path, records: object) -> LockedFiles:
+    if not isinstance(records, list):
+        raise ValueError(f"{path}: {TSI} files must be a list")
+    files = set()
+    for row in records:
+        if not isinstance(row, dict):
+            raise ValueError(f"{path}: {TSI} file needs a filename and sha256")
+        name, digest = row.get("file"), row.get("hash")
+        if not isinstance(name, str) or not isinstance(digest, str):
+            raise ValueError(f"{path}: {TSI} file needs a filename and sha256")
+        files.add((name, digest))
+    return frozenset(files)
+
+
+def _requirements_packages(path: Path, *, tsi_only: bool = False) -> set[Dependency]:
     packages: set[Dependency] = set()
     text = path.read_text(encoding="utf-8").replace("\\\n", " ")
     for raw_line in text.splitlines():
-        line = raw_line.strip()
+        line = re.split(r"\s+#", raw_line, maxsplit=1)[0].strip()
         if not line or line.startswith("#"):
+            continue
+        if tsi_only and not _names_tsi(line):
             continue
         packages.add(_requirement_package(path, line))
     return packages
 
 
+def _names_tsi(line: str) -> bool:
+    match = re.match(r"[A-Za-z0-9_.-]+", line)
+    return match is not None and _python_name(match[0]) == TSI
+
+
 def _requirement_package(path: Path, line: str) -> Dependency:
     if match := PIN.match(line):
-        return Package("pypi", _python_name(match[1]), match[2])
+        name = _python_name(match[1])
+        hashes = re.findall(r"\s--hash(?:=|\s+)(\S+)", line) if name == TSI else ()
+        return Package("pypi", name, match[2], frozenset(("", digest) for digest in hashes))
     if match := re.match(r"^([A-Za-z0-9_.-]+)\s+@\s+(https://\S+)", line):
+        if _python_name(match[1]) == TSI:
+            raise ValueError(f"{path}: {TSI} must use a versioned PyPI pin, not a direct URL")
         digest = re.search(r"--hash=sha256:([a-f0-9]{64})", line)
         if digest is None:
             raise ValueError(f"{path}: {match[1]} direct URL needs a sha256 hash")
@@ -166,6 +206,79 @@ def read_exceptions(root: Path = ROOT) -> dict[str, SecurityException]:
         project.get("tool", {}).get("nci-si", {}).get("dependency-age", {}).get("exceptions", {})
     )
     return parse_exceptions(records)
+
+
+def _read_reviewed_tsi(root: Path) -> dict[str, LockedFiles]:
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    records = (
+        project.get("tool", {}).get("nci-si", {}).get("dependency-age", {}).get("reviewed", {})
+    )
+    if not isinstance(records, dict):
+        raise ValueError("Reviewed dependency releases must be a table")
+    for name in records:
+        if name != TSI:
+            raise ValueError(f"{name} is not {TSI}; it cannot have reviewed releases")
+    versions = records.get(TSI, {})
+    if not isinstance(versions, dict):
+        raise ValueError(f"{TSI} reviewed releases must be a version table")
+    return {version: _reviewed_files(version, files) for version, files in versions.items()}
+
+
+def _reviewed_files(version: str, records: object) -> LockedFiles:
+    if not isinstance(records, dict) or not records:
+        raise ValueError(f"{TSI} version {version} needs reviewed files and SHA-256 hashes")
+    files = set()
+    for name, digest in records.items():
+        if re.fullmatch(r"[^/\\]+", name) is None:
+            raise ValueError(f"{TSI} version {version}: invalid reviewed filename {name!r}")
+        if not isinstance(digest, str) or re.fullmatch(SHA256_HEX, digest) is None:
+            raise ValueError(f"{TSI} version {version}: {name} needs a full SHA-256 hash")
+        files.add((name, f"sha256:{digest}"))
+    return frozenset(files)
+
+
+def _is_pypi_tsi(package: Dependency) -> TypeGuard[Package]:
+    return isinstance(package, Package) and package.ecosystem == "pypi" and package.name == TSI
+
+
+def _verify_reviewed_tsi(root: Path, locks: dict[str, list[Dependency]]) -> None:
+    reviewed = _read_reviewed_tsi(root)
+    installer = _requirements_packages(root / INSTALLER_LOCK, tsi_only=True)
+    seen = set()
+    for path, rows in {**locks, str(INSTALLER_LOCK): sorted(installer, key=_package_label)}.items():
+        for package in rows:
+            if _is_pypi_tsi(package):
+                _verify_tsi_files(path, package, reviewed.get(package.version))
+                seen.add(package.version)
+    if unused := sorted(reviewed.keys() - seen):
+        raise ValueError(
+            "\n".join(
+                f"{TSI}=={version} matches no lock; remove this reviewed release"
+                for version in unused
+            )
+        )
+
+
+def _verify_tsi_files(path: str, package: Package, reviewed: LockedFiles | None) -> None:
+    label = f"{path}: {TSI} version {package.version}"
+    if reviewed is None:
+        raise ValueError(f"{label} has no reviewed release")
+    expected = _expected_tsi_files(path, reviewed)
+    if not expected:
+        raise ValueError(f"{label} has no reviewed wheels")
+    if package.files != expected:
+        missing = sorted(expected - package.files)
+        unexpected = sorted(package.files - expected)
+        raise ValueError(f"{label} files differ: missing {missing}; unexpected {unexpected}")
+
+
+def _expected_tsi_files(path: str, reviewed: LockedFiles) -> LockedFiles:
+    # PDM and the installer export lock all files; the container locks use wheels only.
+    return frozenset(
+        (name if path == "pdm.lock" else "", digest)
+        for name, digest in reviewed
+        if path not in WHEEL_LOCKS or name.endswith(".whl")
+    )
 
 
 def _timestamp(value: object) -> datetime | None:
@@ -371,18 +484,24 @@ def check(
 ) -> int:
     try:
         locks = inventories(root)
+        _verify_reviewed_tsi(root, locks)
+        packages = _third_party_releases(locks)
+        if unmatched := _unmatched_exceptions(packages, exceptions):
+            raise ValueError("\n".join(unmatched))
     except (ValueError, OSError) as error:
         print(str(error), file=sys.stderr)
-        return 1
-    packages = sorted({package for rows in locks.values() for package in rows}, key=_package_label)
-    if unmatched := _unmatched_exceptions(packages, exceptions):
-        for finding in unmatched:
-            print(finding, file=sys.stderr)
         return 1
     status = run(packages, exceptions, now, fetch)
     for name, rows in locks.items():
         print(_summary(name, rows, exceptions))
     return status
+
+
+def _third_party_releases(locks: dict[str, list[Dependency]]) -> list[Dependency]:
+    return sorted(
+        {package for rows in locks.values() for package in rows if not _is_pypi_tsi(package)},
+        key=_package_label,
+    )
 
 
 def _unmatched_exceptions(

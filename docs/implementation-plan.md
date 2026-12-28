@@ -50,7 +50,9 @@ These hold today and continue to hold:
   supplies the index engine and evaluator, and Ruff confines its imports to four boundary
   modules. Revisit the dependency at EVS handover, on repository transfer, before adding a base
   requirement, or if index fixes repeatedly suffer from release delay. Once PyPI publication is
-  approved, switch to an exact PyPI version and hash with the five-day cooldown. `mcp` and
+  approved, switch to an exact reviewed PyPI version and file hashes. The five-day wait is for
+  third-party packages, not code we develop. Take a TSI security repair promptly, normally the
+  same day, with a release of the server. `mcp` and
   `sentence_transformers` remain optional and lazy; `server.py` cannot import `mcp` at module
   level. The supported Python is 3.14 and newer (owner decision of 3 October 2026, replacing
   3.13 and newer of 1 October 2026, which replaced the earlier rule that the core stay importable

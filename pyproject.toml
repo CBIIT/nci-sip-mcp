@@ -74,6 +74,9 @@ mutation = [
     "mutmut==3.10.0",
 ]
 
+# Add one exact version with every locked filename and its SHA-256 when pinning a PyPI release.
+[tool.nci-si.dependency-age.reviewed.terminology-semantic-index]
+
 [tool.pdm]
 distribution = true
 

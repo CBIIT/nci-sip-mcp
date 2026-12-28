@@ -18,6 +18,12 @@ from nci_sip_mcp import terminology_pin
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "dependency_age.py"
 NOW = datetime(2026, 10, 22, 12, tzinfo=UTC)
+TSI = "terminology-semantic-index"
+TSI_WHEEL = "terminology_semantic_index-1.0.0-py3-none-any.whl"
+TSI_SDIST = "terminology_semantic_index-1.0.0.tar.gz"
+WHEEL_HASH = "a" * 64
+SDIST_HASH = "b" * 64
+INSTALLER_LOCK = "src/nci_sip_mcp/server-requirements.txt"
 
 
 def checker():
@@ -45,6 +51,8 @@ def lock_fixture(root):
         "container/requirements-amd64.txt": "demo==1\n",
         "container/companion-requirements.txt": "demo==1\n",
         "container/pdm-bootstrap-requirements.txt": "demo==1\n",
+        INSTALLER_LOCK: "demo==1\n",
+        "pyproject.toml": "",
         "docs/site-assets/package-lock.json": json.dumps(
             {
                 "packages": {
@@ -63,14 +71,103 @@ def lock_fixture(root):
     return contents
 
 
+def reviewed_tsi_fixture(root):
+    contents = lock_fixture(root)
+    root.joinpath("pyproject.toml").write_text(
+        f"[tool.nci-si.dependency-age.reviewed.{TSI}]\n"
+        f'"1.0.0" = {{ "{TSI_WHEEL}" = "{WHEEL_HASH}", "{TSI_SDIST}" = "{SDIST_HASH}" }}\n'
+    )
+    root.joinpath("pdm.lock").write_text(
+        contents["pdm.lock"]
+        + f'[[package]]\nname = "{TSI}"\nversion = "1.0.0"\ndependencies = ["demo==1"]\n'
+        + f'files = [{{file = "{TSI_WHEEL}", hash = "sha256:{WHEEL_HASH}"}}, '
+        + f'{{file = "{TSI_SDIST}", hash = "sha256:{SDIST_HASH}"}}]\n'
+    )
+    for path in ("container/requirements-amd64.txt", "container/companion-requirements.txt"):
+        root.joinpath(path).write_text(
+            contents[path] + f"{TSI}==1.0.0 --hash=sha256:{WHEEL_HASH}\n"
+        )
+    root.joinpath(INSTALLER_LOCK).write_text(
+        contents[INSTALLER_LOCK]
+        + f"{TSI}==1.0.0 \\\n    --hash=sha256:{WHEEL_HASH} \\\n    --hash=sha256:{SDIST_HASH}\n"
+    )
+    return contents
+
+
+def reviewed_gate(root, young=TSI):
+    def fetch(url):
+        stamp = NOW if any(f"/{name}/" in url for name in (TSI, young)) else NOW - timedelta(days=5)
+        if urlsplit(url).hostname == "registry.npmjs.org":
+            return {"time": {"1": stamp.isoformat()}}
+        return pypi(stamp.isoformat())
+
+    errors = io.StringIO()
+    with redirect_stdout(io.StringIO()), redirect_stderr(errors):
+        status = checker().check(root, {}, NOW, fetch)
+    return status, errors.getvalue()
+
+
 class DependencyAgeTest(unittest.TestCase):
+    def test_exact_reviewed_tsi_files_pass_on_upload_day(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reviewed_tsi_fixture(root)
+            self.assertEqual(reviewed_gate(root), (0, ""))
+
+    def test_reviewed_tsi_rejects_a_changed_hash_file_or_version(self):
+        for path, old, new, diagnostic in (
+            ("container/companion-requirements.txt", WHEEL_HASH, "c" + WHEEL_HASH[1:], "sha256"),
+            ("pdm.lock", TSI_WHEEL, "renamed.whl", "renamed.whl"),
+            ("container/requirements-amd64.txt", "1.0.0", "1.0.1", "version 1.0.1"),
+            (INSTALLER_LOCK, f" \\\n    --hash=sha256:{SDIST_HASH}", "", SDIST_HASH),
+        ):
+            with self.subTest(path=path, old=old), TemporaryDirectory() as directory:
+                root = Path(directory)
+                reviewed_tsi_fixture(root)
+                lock = root / path
+                lock.write_text(lock.read_text().replace(old, new))
+                status, errors = reviewed_gate(root)
+                self.assertEqual(status, 1)
+                self.assertIn(f"{path}: {TSI}", errors)
+                self.assertIn(diagnostic, errors)
+
+    def test_only_tsi_can_be_registered_as_a_reviewed_package(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reviewed_tsi_fixture(root)
+            project = root / "pyproject.toml"
+            project.write_text(project.read_text().replace(f"reviewed.{TSI}", "reviewed.demo"))
+            status, errors = reviewed_gate(root)
+            self.assertEqual(status, 1)
+            self.assertIn(f"demo is not {TSI}", errors)
+
+    def test_reviewed_tsi_does_not_exempt_its_dependencies(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reviewed_tsi_fixture(root)
+            self.assertEqual(
+                reviewed_gate(root, young="demo"),
+                (1, "pypi:demo==1 was uploaded inside the five-day window\n"),
+            )
+
+    def test_unused_reviewed_tsi_release_is_reported(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            contents = reviewed_tsi_fixture(root)
+            for path, text in contents.items():
+                if path != "pyproject.toml":
+                    root.joinpath(path).write_text(text)
+            self.assertEqual(
+                reviewed_gate(root),
+                (1, f"{TSI}==1.0.0 matches no lock; remove this reviewed release\n"),
+            )
+
     def test_vcs_cooldown_exemption_requires_the_packaged_origin_and_commit(self):
         module = checker()
         with TemporaryDirectory() as directory:
             root = Path(directory)
             baseline = lock_fixture(root)["pdm.lock"]
             manifest = root / "src/nci_sip_mcp/terminology-index.toml"
-            manifest.parent.mkdir(parents=True)
             manifest.write_bytes(terminology_pin.MANIFEST.read_bytes())
             commit = terminology_pin.read_commit()
             row = (
@@ -217,6 +314,7 @@ class DependencyAgeTest(unittest.TestCase):
         module = checker()
         with TemporaryDirectory() as directory:
             root = Path(directory)
+            lock_fixture(root)
             (root / "pdm.lock").write_text(
                 '[[package]]\nname = "Shared_Name"\nversion = "1.0"\n'
                 '[[package]]\nname = "shared-name"\nversion = "1.0"\n'
@@ -225,7 +323,6 @@ class DependencyAgeTest(unittest.TestCase):
                 encoding="utf-8",
             )
             container = root / "container"
-            container.mkdir()
             requirement = "other_pkg==2.0 \\\n+    --hash=sha256:a\n"
             for name in ("requirements-amd64.txt", "companion-requirements.txt"):
                 (container / name).write_text(requirement, encoding="utf-8")
@@ -233,7 +330,6 @@ class DependencyAgeTest(unittest.TestCase):
                 "bootstrap_pkg==3.0 \\\n    --hash=sha256:a\n", encoding="utf-8"
             )
             assets = root / "docs" / "site-assets"
-            assets.mkdir(parents=True)
             (assets / "package-lock.json").write_text(
                 json.dumps(
                     {
