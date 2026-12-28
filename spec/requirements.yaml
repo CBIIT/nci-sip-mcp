@@ -389,7 +389,7 @@ expand_cohort-1:
   statement: The codes are the concept itself and its descendants to maxDepth, less the codes an exclusion role of the concept asserts, each assertion listed in excluded; with includeNegative they stay in codes and are still listed; maxNodes counts the codes, the concept included; the result equals composing get_concept_hierarchy and get_concept_neighborhood.
   basis: [expand_cohort, A5.6]
 harmonize_data_dictionary-1:
-  statement: One upstream match call per column, its description as the entity's user tip; unmatched columns listed by name; each sample value aligned to the value meanings vmMatch gives; more than the provisional ten samples per column is invalid_request naming columns.sampleValues before any upstream call, never truncated, with omitted and empty lists unchanged and vmMatch batching retained. All matches name the caDSR registry without a release identifier or date (X-21).
+  statement: The server matches each column using its name as the entity and its description as the user tip. Within one tool call it reuses one CDE match for identical column names and descriptions and retains a result for each column. Unmatched columns are listed by name and each sample value is aligned to the value meanings vmMatch gives. More than the provisional ten samples per column is invalid_request naming columns.sampleValues before any upstream call, never truncated, with omitted and empty lists unchanged and vmMatch batching retained. All matches name the caDSR registry without a release identifier or date (X-21).
   basis: [harmonize_data_dictionary, data_element_match]
 
 # Approved caller-policy contracts (ADR labels AUTH-1 through AUTH-3).

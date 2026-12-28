@@ -635,10 +635,11 @@ harmonize_data_dictionary:
 
     Use these results as candidates for curator review, not as approved mappings.
 
-    A data dictionary's columns matched to data elements, one match call per column (its name
-    as the entity, its description as entityUserTip), and each column's sample values aligned to
-    value meanings (vmMatch); unmatched names the columns without a match. Match provenance
-    names caDSR, not a registry release or a common snapshot across calls.
+    Matches a data dictionary's columns to data elements using each column's name as the entity
+    and description as entityUserTip. Within one tool call the server reuses one CDE match for
+    identical column names and descriptions and retains each column's result. Each column's
+    sample values are aligned to value meanings (vmMatch); unmatched names the columns without
+    a match. Match provenance names caDSR, not a registry release or a common snapshot across calls.
     The server passes workflowStatus and registrationStatus unchanged as CDE Match headers
     and does not compare returned statuses with those filters. filters.context names one context: a
     comma, which caDSR reads as a separator, is invalid_request before any upstream call.
