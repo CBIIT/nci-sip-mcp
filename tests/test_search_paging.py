@@ -11,6 +11,7 @@ from fakes import concept, release, terminology_row
 from nci_sip_mcp.bounds import Budget, budgeted
 from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
+from nci_sip_mcp.indexing import SemanticIndex
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_evs_client import FakeResponse
@@ -71,6 +72,26 @@ class IndexedSearchTest(ServerFixture):
         )
         self.assertEqual(
             result["error"]["message"],
+            "The active index build changed. Restart the search against the active build.",
+        )
+
+    def test_cursor_expires_when_a_different_model_activates_during_continuation(self):
+        first = self.search()
+        other_index = open_test_index(self.settings.data_dir, HashingEmbeddingProvider(32))
+        replacement = inactive_build(other_index, [concept("C9", "Kinase", active=True)])
+        find_page = SemanticIndex.search_page
+
+        def after_first_check(index, *args, **kwargs):
+            other_index.activate(replacement.build_id)
+            return find_page(index, *args, **kwargs)
+
+        with patch.object(SemanticIndex, "search_page", after_first_check):
+            continued = self.search(cursor=first["nextCursor"])
+
+        self.assertNotIn("results", continued)
+        self.assertEqual(continued["error"]["code"], "cursor_expired", continued)
+        self.assertEqual(
+            continued["error"]["message"],
             "The active index build changed. Restart the search against the active build.",
         )
 

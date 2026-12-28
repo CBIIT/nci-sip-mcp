@@ -19,6 +19,7 @@ from .bounds import Deadline, check_deadline, current_deadline
 from .errors import InputValidationError, PlatformError
 from .evs import normalize_concept
 from .index_errors import (
+    IndexCompatibilityError,
     IndexIdentityError,
     IndexQueryError,
     IndexSearchModesError,
@@ -278,6 +279,14 @@ class LocalIndexAdapter:
         manifest = manifest_record(snapshot.manifest)
         return manifest, _ncit_concept(snapshot.record, manifest) if snapshot.record else None
 
+    def _check_active_search_identity(
+        self, requested_release: str | None, build_id: str | None
+    ) -> None:
+        active = self.get_active_manifest()
+        if active is None:
+            raise NoActiveIndexError("No active NCIt index is available")
+        _require_expected(active, requested_release, build_id)
+
     def search_page(
         self,
         query: str,
@@ -291,11 +300,8 @@ class LocalIndexAdapter:
         retired_status: str | None = None,
     ) -> tuple[list[SearchHit], int, IndexManifest]:
         query, limit, mode = validate_search(query, limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
-        active = self.get_active_manifest()
-        if active is None:
-            raise NoActiveIndexError("No active NCIt index is available")
         # Before the query is embedded, and again on the page: the active build can change between.
-        _require_expected(active, requested_release, build_id)
+        self._check_active_search_identity(requested_release, build_id)
         condition = (
             Filter()
             if retired_status is None
@@ -308,6 +314,11 @@ class LocalIndexAdapter:
                 )
         except IndexQueryError as error:
             raise InputValidationError(str(error), "query") from None
+        except IndexCompatibilityError:
+            # A replacement model can fail before the engine returns the page's manifest.
+            if build_id is not None:
+                self._check_active_search_identity(requested_release, build_id)
+            raise
         manifest = manifest_record(page.manifest)
         _require_expected(manifest, requested_release, build_id)
         return [_search_hit(hit, manifest) for hit in page.hits], page.total, manifest
