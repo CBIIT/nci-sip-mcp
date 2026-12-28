@@ -117,6 +117,23 @@ class SubsetsMappingsTest(ServerFixture):
                 source = result["mappings"][0] if count else result
                 self.assertEqual(source["provenance"]["release"]["identifier"], "26.06e")
 
+    def test_only_maps_from_the_requested_concept_and_release_are_its_mappings(self):
+        own = self.mapping | {"sourceCode": "C1", "sourceTerminologyVersion": "26.06e"}
+        inward = self.mapping | {"sourceCode": "9260/3", "targetCode": "C1"}
+        self.raw["maps"] = [inward, own, self.mapping | {"sourceCode": None}]
+        result, _ = self.reply("mappings")
+        self.assertIn("mappings", result, result)
+        self.assertEqual([row["targetCode"] for row in result["mappings"]], [" X/1 "] * 2)
+        for fields, expected in (
+            ({"sourceCode": "C2"}, "upstream_unavailable"),
+            ({"sourceTerminologyVersion": "26.05e"}, "release_mismatch"),
+        ):
+            with self.subTest(fields=fields):
+                self.raw["maps"] = [own, own | fields]
+                result, _ = self.reply("mappings")
+                self.assertEqual(set(result), {"error"})
+                self.assertEqual(result["error"]["code"], expected)
+
     def test_missing_required_fields_fail_instead_of_skipping_even_a_filtered_map(self):
         for field in self.mapping:
             with self.subTest(field=field):

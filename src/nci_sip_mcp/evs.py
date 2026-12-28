@@ -245,6 +245,27 @@ def verify_release(
     raise EVSReleaseMismatchError(message, **details)
 
 
+def maps_from[Row: Mapping[str, object]](
+    rows: list[Row], code: str, release_version: str, redact: Callable[[str], str]
+) -> list[Row]:
+    """The maps from the concept. A row may omit its source; one it names must be this concept.
+
+    A map into the concept belongs to the other terminology and is left out (spec/tools.yaml).
+    """
+
+    found = []
+    for row in rows:
+        if row.get("sourceCode") not in (None, "", code):
+            if row.get("targetCode") == code:
+                continue
+            raise EVSResponseError("EVS returned a map from a concept other than the one requested")
+        version = row.get("sourceTerminologyVersion")
+        if version not in (None, ""):
+            verify_release([{"version": version}], release_version, redact=redact)
+        found.append(row)
+    return found
+
+
 def _served_releases(
     concepts: Iterable[Mapping[str, object]], requested: str, redact: Callable[[str], str]
 ) -> tuple[set[str], bool, bool]:

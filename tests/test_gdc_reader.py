@@ -277,6 +277,27 @@ class ExactGdcReaderTest(ServerTestCase):
                 )
                 self.assertEqual(self.mapping_paths(), [MAPSET_PATH, MAPS_PATH])
 
+    def test_a_gdc_row_is_only_a_value_of_the_concept_and_release_it_names(self):
+        own = self.maps[0] | {"sourceCode": "C1", "sourceTerminologyVersion": "26.06e"}
+        inward = self.maps[1] | {"sourceCode": "C00", "targetCode": "C1"}
+        for row, code in (
+            (own, None),
+            (own | {"sourceCode": "C2"}, "upstream_unavailable"),
+            (own | {"sourceTerminologyVersion": "26.05d"}, "release_mismatch"),
+        ):
+            self.maps = [own, row, inward]
+            for operation in ("resolve_stored_value", "ground_value"):
+                with self.subTest(operation=operation, code=code):
+                    result = self.call_gdc(operation)
+                    if code is None:
+                        self.assertEqual(
+                            [value["value"] for value in result["storedValues"]],
+                            [" exact literal "] * 2,
+                        )
+                    else:
+                        self.assertEqual(set(result), {"error"})
+                        self.assertEqual(result["error"]["code"], code)
+
     def test_mapset_release_mismatch_precedes_the_exact_mapping_request(self):
         self.mapset["version"] = "26.05d"
         for operation in ("resolve_stored_value", "ground_value"):

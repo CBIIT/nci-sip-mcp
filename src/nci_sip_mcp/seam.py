@@ -16,7 +16,7 @@ from .caching import select_cache_hint
 from .cadsr import EXPORT_FOLDER, export_state
 from .context import Context
 from .errors import InputValidationError, PlatformError
-from .evs import concept_path
+from .evs import concept_path, maps_from
 from .models import (
     attribution_of,
     live_provenance,
@@ -665,15 +665,12 @@ def gdc_maps(
         },
         attribution=attribution,
     )
-    return (
-        [
-            row
-            for row in rows
-            if _text(row.get("targetTerminology"), "GDC target terminology", "evs") == "GDC"
-        ],
-        source,
-        provenance,
-    )
+    found = [
+        row
+        for row in rows
+        if _text(row.get("targetTerminology"), "GDC target terminology", "evs") == "GDC"
+    ]
+    return maps_from(found, code, selected.version, context.evs.http._redact), source, provenance
 
 
 def _gdc_value(

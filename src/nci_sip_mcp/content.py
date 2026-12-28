@@ -33,6 +33,7 @@ from .evs import (
     EVSResponseError,
     concept_path,
     concepts_by_code,
+    maps_from,
     normalize_concept,
     object_list,
     replacements_path,
@@ -274,9 +275,9 @@ def get_concept_mappings(
     cannot answer, failing the whole call.
     """
     rows, provenance = _concept_rows(context, terminology, release, code, "maps")
+    rows = maps_from(rows, code, provenance["release"]["identifier"], context.evs.http._redact)
     mappings = [_mapping_record(row, provenance) for row in rows]
-    if targetTerminology is not None:
-        mappings = [row for row in mappings if row["targetTerminology"] == targetTerminology]
+    mappings = [row for row in mappings if targetTerminology in (None, row["targetTerminology"])]
     return {"mappings": mappings} | ({"provenance": provenance} if not mappings else {})
 
 
