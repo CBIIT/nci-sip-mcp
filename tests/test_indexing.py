@@ -487,6 +487,7 @@ class SupersededBuildRemovalTest(ServerFixture):
         forward = invoke(self.context, "index_activate", self.replacement.build_id)
 
         self.assertEqual(again["pendingRemoval"], [])
+        self.assertEqual(again["deletedBuilds"], self.stale)
         self.assertEqual(rollback["buildId"], self.active.build_id)
         self.assertEqual(forward["buildId"], self.replacement.build_id)
         self.assertEqual(self.listed(), {self.active.build_id, self.replacement.build_id})

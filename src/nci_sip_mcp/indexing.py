@@ -217,25 +217,26 @@ def _build_result(build: BuildStatus, ranking: str) -> dict[str, object]:
 def activate(context: Context, build_id: str) -> dict[str, object]:
     """Serve a completed NCIt build; name the builds it deletes and those still to be deleted.
 
-    `deletedBuilds` compares two readings of the store, so it is best effort: a command that runs
-    at the same time can change it. It is left out when the second reading fails, because the
-    activation is done by then and must be reported.
+    `deletedBuilds` includes completed builds left over from an earlier activation. It compares
+    two readings of the store, so it is best effort: a command that runs at the same time can
+    change it. It is left out when the second reading fails, because the activation is done by
+    then and must be reported.
     """
     index = open_index(context)
     _selected_build(index, build_id)
-    before = _completed_ids(index)
+    before = {
+        build.manifest.build_id
+        for build in _listed_builds(index)
+        if build.state in {"complete", "superseded"}
+    }
     activation = index.activate(build_id)
     result = _built(activation.manifest) | {"pendingRemoval": list(activation.pending)}
     try:
-        after = _completed_ids(index)
+        after = {build.manifest.build_id for build in _listed_builds(index)}
     except IndexStorageError:
         emit(logger, logging.WARNING, "index_deleted_builds_unknown", build_id=build_id)
         return result
     return result | {"deletedBuilds": sorted(before - after - set(activation.pending))}
-
-
-def _completed_ids(index: SemanticIndex) -> set[str]:
-    return {build.manifest.build_id for build in _completed_builds(index)}
 
 
 def rebuild(context: Context, build_id: str) -> dict[str, object]:

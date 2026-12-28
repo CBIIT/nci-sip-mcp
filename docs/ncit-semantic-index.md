@@ -268,7 +268,8 @@ completed snapshots are hidden at once (they no longer appear in `index-builds` 
 activated) and deleted after the activation commits. A failed deletion never undoes the
 activation: after a storage failure while deleting, the result lists the builds still awaiting
 removal in `pendingRemoval`, the log carries a warning `index_build_removal_pending`, and their
-disk space stays in use until a later activation, for example `index-activate` of the already active build, removes them. A removal
+disk space stays in use until a later activation, for example `index-activate` of the already active build, removes them.
+The retry names removed builds in `deletedBuilds`, including builds superseded by the earlier activation. A removal
 frees pages inside the SQLite file for reuse; the file itself does not shrink. Preserve
 needed evidence/backups before activation; do not assume every listed candidate will remain
 available. Verify search/readiness with the same embedding settings
