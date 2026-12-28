@@ -139,6 +139,8 @@ class _ExportListing(HTMLParser):
         if tag == "tr":
             self.finish_row()
             self.in_row = True
+        if tag == "br" and not self.in_row:
+            self.finish_row()
         if tag == "a" and dict(attrs).get("href") == DISTRIBUTION:
             self.links += 1
 
