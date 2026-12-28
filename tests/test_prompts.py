@@ -118,6 +118,18 @@ class PromptStepsTest(ServerFixture):
         self.assertIn("page get_code_map with targetContext set to the commons", text)
         self.assertIn("pick the map whose crdcName equals the field", text)
 
+    def test_crdc_alignment_says_what_to_do_with_a_joined_concept_code(self):
+        # The recorded crosswalk binds "Accidental death" to C34340:C28554, which no call accepts.
+        joined = {"conceptCode": "C34340:C28554", "commons": "GDC"}
+        refused = self.session(lambda client: client.call_tool("resolve_stored_value", joined))
+        self.assertEqual(refused.structured_content["error"]["code"], "invalid_request")
+
+        self.assertIn(
+            "A conceptCode that joins several codes with ':' stands for their combination: do not "
+            "call resolve_stored_value with it or with one of its codes",
+            self.rendered("crdc_model_alignment"),
+        )
+
     def test_uscdi_curation_names_the_terminology_and_reads_naturally_without_values(self):
         text = self.rendered("uscdi_cancer_curation", element="Grade", values="")
 

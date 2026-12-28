@@ -932,7 +932,7 @@ The tools it names, in order: `resolve_release`, `get_code_map`, `resolve_stored
 
     1. Call resolve_release for the terminology ncit and keep the version it returns. Pass it as release to every later call that takes one.
     2. Where the field is a public id, call get_code_map with dataElementId. Otherwise page get_code_map with targetContext set to the commons and pick the map whose crdcName equals the field. Read valueLevelBinding and coverage, and note each value with its conceptCode.
-    3. For each concept code, call resolve_stored_value with the commons and that release. Read confidence and evidence. A commons without value-level binding returns no stored value: report that, and never give the preferred term as if it were stored.
+    3. For each single concept code, call resolve_stored_value with the commons and that release. Read confidence and evidence. A commons without value-level binding returns no stored value: report that, and never give the preferred term as if it were stored. A conceptCode that joins several codes with ':' stands for their combination: do not call resolve_stored_value with it or with one of its codes, and report that its stored value was not looked up.
     4. Before relying on any join of the NCIt side with the caDSR side, call get_release_alignment. Read intervalDays and the warning: a join across releases that far apart describes two content states, and the answer must say so.
 
     Report the data element, each value with the literal the commons stores, the confidence of each, and the alignment of the releases.

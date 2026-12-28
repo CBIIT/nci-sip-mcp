@@ -14,6 +14,8 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 28 December 2026 (M5.1): the CRDC alignment prompt says what to do with a conceptCode that
+  joins several codes. No existing check changes.
 - Review of 28 December 2026 (A4.1): the node record and resolve_retired_code name the leaf flag that
   the concept record already carries. No existing check changes.
 - Review of 26 December 2026 (match_data_elements, harmonize_data_dictionary): a comma in filters.context
