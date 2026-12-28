@@ -4,6 +4,7 @@ import json
 import sys
 from functools import partial
 from json.scanner import py_make_scanner
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fakes import concept, release
@@ -13,8 +14,9 @@ from nci_sip_mcp.context import EmbeddingProvider
 from nci_sip_mcp.errors import correlated
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.invocation import call
+from nci_sip_mcp.request_policy import Exchange
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_http_client import BufferedPolicy, Reply, ServerTestCase
+from test_http_client import Reply, ScriptedPolicy, ServerTestCase
 from test_index import IndexTestCase
 
 NESTING_ERROR_MESSAGE = "The upstream error body exceeds JSON nesting limits. Retry later."
@@ -72,12 +74,14 @@ class ResponseParsingTest(ServerTestCase):
         self.assertEqual(client.get_json("/x"), {"ok": True})
 
     def test_controlled_deep_error_body_is_terminal_with_exact_details(self):
-        # The real Python decoder setup above makes this 4001-byte body deterministic.
+        # This contract starts with a complete buffered response, not a timed socket read.
         body = b"[" * 2000 + b"0" + b"]" * 2000
+        server = SimpleNamespace(url="http://127.0.0.1:1")
         for status in (400, 404, 503):
             with self.subTest(status=status):
-                server = self.serve(Reply(status, body), Reply())
-                policy = BufferedPolicy(server.url + "/x")
+                policy = ScriptedPolicy(
+                    server.url + "/x", [Exchange(status, {}, body), Exchange(200, {}, b"{}")]
+                )
                 client = self.client(server, request_policy=policy)
                 with correlated("deep-controlled-error"):
                     result = call("read", partial(client.get_json, "/x"))
@@ -92,8 +96,8 @@ class ResponseParsingTest(ServerTestCase):
                         }
                     },
                 )
-                self.assertEqual([path for path, _ in server.seen], ["/x"])
-                self.assertEqual(self.waits, [])
+                self.assertEqual(len(policy.entries), 1)
+                self.assertEqual(policy.waits, [])
 
     def test_deep_http_error_body_is_unavailable_without_claiming_absence(self):
         # A parser-depth failure is terminal, even when the status alone suggested absence.

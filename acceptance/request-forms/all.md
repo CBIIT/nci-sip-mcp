@@ -41,9 +41,11 @@ contracts prescribe (M3.2): without it the API answers HTTP 200 with HTML, recor
 and the fixture naming the most headers a request carries answers it. A refusal of the arguments
 and an unknown data element both come back as HTTP 200, with `apiResponse` saying so (X-15).
 
-harmonize_data_dictionary's form is prescribed: each column goes to CDE Match as one entity, its
-name and its description as `userTip`, and its sample values go to vmMatch only. CDE Match is
-matched on its whole body, so a form left to each server would leave its answers unanswerable.
+`harmonize_data_dictionary` prescribes the CDE Match request shape: one entity with the column's
+name and its description as `entityUserTip`. Sample values go to vmMatch only. This shape does not
+require a separate CDE Match submission for identical column names and descriptions within a tool
+call; the server can reuse a match while reporting a result for each column. The fixture matches
+the whole CDE Match body so each test can specify the exact upstream request.
 
 ## Shared SI: graph identities, and the query text
 

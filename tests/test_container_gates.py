@@ -295,6 +295,25 @@ class ContainerGateTest(unittest.TestCase):
 
 
 class BaseImageTest(unittest.TestCase):
+    def test_server_copies_only_the_amd64_lock_from_the_root_build_context(self):
+        instructions = Path("Dockerfile").read_text().splitlines()
+        self.assertEqual(
+            [
+                line
+                for line in instructions
+                if line.startswith("COPY ") and line.endswith(" /build/requirements.txt")
+            ],
+            ["COPY container/requirements-amd64.txt /build/requirements.txt"],
+        )
+        self.assertEqual(
+            [
+                line
+                for line in Path(".dockerignore").read_text().splitlines()
+                if line.startswith("!container/")
+            ],
+            ["!container/", "!container/requirements-amd64.txt"],
+        )
+
     def test_every_amazon_linux_stanza_uses_one_base_digest(self):
         root = Path(__file__).resolve().parents[1]
         base = re.compile(

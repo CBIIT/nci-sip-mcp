@@ -62,6 +62,7 @@ services:
     pids_limit: 128
     mem_limit: 8g
     cpus: 4
+    stop_grace_period: 60s
     environment:
       NCI_SIP_EMBEDDING_MODEL: /model
       NCI_SIP_HTTP_AUTH_MODE: trusted-local
