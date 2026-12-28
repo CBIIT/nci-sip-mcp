@@ -155,6 +155,24 @@ class ValueSetTest(ServerFixture):
                 result, _ = self.reply(release="26")
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
 
+    def test_member_version_conflict_fails_closed_even_outside_the_selected_page(self):
+        version = self.raw["version"]
+        first, second = self.raw["expansion"]["contains"][:2]
+        self.raw["expansion"] = {"contains": [first, second | {"version": version}]}
+        matching, _ = self.reply()
+        self.assertEqual(
+            [row["code"] for row in matching["members"]], [first["code"], second["code"]]
+        )
+
+        self.raw["expansion"]["contains"][1] = second | {"version": "26.08d", "inactive": True}
+        result, _ = self.reply(count=1, activeOnly=True)
+        self.assertNotIn("members", result, result)
+        self.assertEqual(result["error"]["code"], "release_mismatch")
+        self.assertEqual(
+            result["error"]["details"],
+            {"source": "evs", "requested": version, "served": ["26.08d"]},
+        )
+
     def test_wrong_resource_shape_or_value_set_identity_is_refused(self):
         original = self.raw
         for case, raw in (

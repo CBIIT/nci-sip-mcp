@@ -230,7 +230,8 @@ def expand_value_set(
     """List the members of an NCIt subset (a value set), a page at a time.
 
     count and offset page the members in place of a cursor; activeOnly filters before paging. EVS
-    cannot pin an expansion, so release must match what it serves now.
+    cannot pin an expansion, so release must match the ValueSet version and every member
+    code-system version EVS supplies, before filtering or paging.
 
     Returns members in platform order with FHIR provenance, total and truncation. Pages, clamped
     and past-the-end ones included, are not truncation; inactive appears on a member only when

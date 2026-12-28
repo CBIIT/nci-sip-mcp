@@ -334,7 +334,7 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
     def test_question_maximum_passes_unchanged_and_plus_one_never_reaches_cadsr(self):
         for transport in ("http", "stdio"):
             server = self.upstream(
-                reply({"DataElements": [{"publicId": "123"}]}),
+                reply({"DataElements": [{"publicId": "123", "version": "1"}]}),
                 reply({"DataElement": data_element(version="1")}),
             )
             answers, _ = self.exchange(
@@ -353,7 +353,7 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
         self.assertEqual(len(text), 1011)
         self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), FIXTURE["question_sha256"])
         server = self.upstream(
-            reply({"DataElements": [{"publicId": "6148373"}]}),
+            reply({"DataElements": [{"publicId": "6148373", "version": "1"}]}),
             reply({"DataElement": data_element("6148373", version="1")}),
         )
         answers, _ = self.exchange("http", [self.request(questionText=text)])

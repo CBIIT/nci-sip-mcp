@@ -62,8 +62,9 @@ Resource aliases use the same authority, not separate grants:
 | `cadsr://crosswalk/crdc` | `get_code_map` |
 
 Each furnished prompt is listed and rendered only when all the tools named in
-[`spec/prompts.yaml`](../spec/prompts.yaml) are permitted within the profile. Tool calls made
-from that prompt still undergo their own argument-dependent checks. A prompt name the server does not
+[`spec/prompts.yaml`](../spec/prompts.yaml) are visible in the caller's tool catalogue. This requires
+each tool's grant and its unconditional dependency grants. Tool calls made from that prompt still
+undergo their own argument-dependent checks. A prompt name the server does not
 know is `permission_denied` as well, not the unknown-prompt error (-32602) of a server without a policy. A hidden name or URI
 cannot be invoked by guessing it.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
@@ -9,6 +10,7 @@ import os
 import re
 import select
 import socket
+import tempfile
 import threading
 import unittest
 from collections.abc import Iterator
@@ -27,13 +29,15 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 import yaml
+from mcp.client import Client
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from scripts.benchmark_records import summarize
 
 from nci_sip_mcp.audit import JsonFormatter
-from nci_sip_mcp.config import DEFAULT_EXCLUSION_ROLE_CODES
+from nci_sip_mcp.config import DEFAULT_EXCLUSION_ROLE_CODES, Settings
+from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import (
     INDEX_INCLUDE,
     LOOKUP_INCLUDE,
@@ -46,6 +50,7 @@ from nci_sip_mcp.http_client import HttpClient, RequestPolicyError, UpstreamUnav
 from nci_sip_mcp.permissions import Authority, Principal
 from nci_sip_mcp.release import ReleaseContext
 from nci_sip_mcp.request_policy import Exchange
+from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.ssis import CADSR_GRAPH, NCIT_GRAPH, SSISClient
 
 if TYPE_CHECKING:
@@ -240,6 +245,33 @@ class ServerTestCase(unittest.TestCase):
         with self.assertRaises(error) as raised:
             client.get_json(path)
         return raised.exception
+
+
+class MCPSessionTestCase(unittest.TestCase):
+    """Temporary settings and an in-process MCP client for the server around `self.context`."""
+
+    context: Context
+
+    def setUp(self):
+        # Creating an MCPServer installs a root log handler; keep it quiet and
+        # take it out again so later tests are not affected.
+        root = logging.getLogger()
+        self.addCleanup(setattr, root, "handlers", root.handlers[:])
+        self.addCleanup(root.setLevel, root.level)
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings = Settings(data_dir=Path(directory.name))
+
+    def session(self, interaction, **options):
+        """Run `interaction(client)` against the server over an in-process MCP session."""
+
+        async def run():
+            async with Client(create_mcp(self.settings, context=self.context, **options)) as client:
+                return await interaction(client)
+
+        return asyncio.run(run())
 
 
 def element(identifier, version="1"):

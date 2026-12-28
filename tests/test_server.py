@@ -33,6 +33,7 @@ from fakes import (
     NCIT,
     FakeEVS,
     FakeSSIS,
+    MCPSessionTestCase,
     Reply,
     ServerTestCase,
     captured,
@@ -318,18 +319,9 @@ logging.getLogger("operator").debug("startup-diagnostic-canary")
         self.assertNotIn("startup-diagnostic-canary", result.stderr)
 
 
-class ServerFixture(unittest.TestCase):
+class ServerFixture(MCPSessionTestCase):
     def setUp(self):
-        # Creating an MCPServer installs a root log handler; keep it quiet and
-        # take it out again so later tests are not affected.
-        root = logging.getLogger()
-        self.addCleanup(setattr, root, "handlers", root.handlers[:])
-        self.addCleanup(root.setLevel, root.level)
-        logging.disable(logging.CRITICAL)
-        self.addCleanup(logging.disable, logging.NOTSET)
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.settings = Settings(data_dir=Path(directory.name))
+        super().setUp()
         self.evs = complete_graph(FakeEVS(deepcopy([NEOPLASM, MORPHOLOGY])))
         self.local_index = LocalIndex(self.settings.data_dir, on_event=index_event)
         self.context = Context(
@@ -338,15 +330,6 @@ class ServerFixture(unittest.TestCase):
             index=LocalIndexAdapter(self.local_index),
             embedding_provider=HashingEmbeddingProvider(),
         )
-
-    def session(self, interaction, **options):
-        """Run `interaction(client)` against the server over an in-process MCP session."""
-
-        async def run():
-            async with Client(create_mcp(self.settings, context=self.context, **options)) as client:
-                return await interaction(client)
-
-        return asyncio.run(run())
 
     def call(self, tool, **arguments):
         if tool in {

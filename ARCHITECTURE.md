@@ -896,7 +896,8 @@ and release. EVS enumerates NCIt subsets only; other terminologies return
 
 The recorded platform rejects `system-version`, and its subset enumeration uses latest monthly.
 Under A3.2 the client requests the unpinned expansion directly, verifies its identity and exact
-`ValueSet.version` before projecting members, and returns `release_mismatch` on a difference.
+`ValueSet.version` before projecting members. Any supplied member code-system version must
+also match before filtering or paging. A conflict returns `release_mismatch` without members.
 No version normalization, pinned probe, cross-call cache or historical expansion claim is made.
 In trusted-local mode, verified results advertise the pinned-content cache hint; mismatches
 are private with zero TTL. Secured results always remain zero/private under the
