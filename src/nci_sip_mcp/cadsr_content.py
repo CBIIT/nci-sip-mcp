@@ -553,7 +553,7 @@ def get_form(
     context: Context,
     publicId: Annotated[
         str | None,
-        Described("Public id of the form, for example 2200604.", pattern=REGISTRY_ID_FORM),
+        Described("Public id of the form, for example 5406471.", pattern=REGISTRY_ID_FORM),
     ] = None,
     keyword: Annotated[
         str | None,
