@@ -250,8 +250,8 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
         return error
 
     def assert_correlation_omission(self, answer):
-        # Correlation refusal short-circuits before cache hints are selected.
-        self.assertNotIn("_meta", answer)
+        # The private error hint only, never the rejected value.
+        self.assertEqual(answer.get("_meta"), {"ttlMs": 0, "cacheScope": "private"})
         for item in answer["content"]:
             self.assertNotIn("_meta", item)
             self.assertNotIn("annotations", item)

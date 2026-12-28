@@ -640,7 +640,8 @@ def _validate_meta_correlation(meta: Any) -> Any:
 
 
 def _invalid_tool_result(result: Any) -> Any:
-    return _tool_result(result, compact(result)).model_dump(by_alias=True, exclude_none=True)
+    answer = _tool_result(result, compact(result)).model_dump(by_alias=True, exclude_none=True)
+    return {**answer, "_meta": private_cache_hint()}
 
 
 def _tool_result(result: Any, text: str) -> Any:
