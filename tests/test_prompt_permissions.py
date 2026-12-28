@@ -4,11 +4,16 @@ import time
 
 from mcp.shared.exceptions import MCPError
 
+from fakes import MCPSessionTestCase
+from nci_sip_mcp.context import Context
 from nci_sip_mcp.permissions import Authority, Principal
-from test_server import ServerFixture
 
 
-class PromptPermissionsTest(ServerFixture):
+class PromptPermissionsTest(MCPSessionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.context = Context(self.settings)
+
     def test_prompts_require_the_unconditional_grants_behind_named_tools(self):
         cases = (
             (
