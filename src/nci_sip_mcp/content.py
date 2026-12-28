@@ -33,11 +33,12 @@ from .evs import (
     EVSResponseError,
     concept_path,
     concepts_by_code,
-    maps_from,
+    is_inward_map,
     normalize_concept,
     object_list,
     replacements_path,
     search_request,
+    verify_maps,
 )
 from .index_errors import IndexIdentityError, NoActiveIndexError
 from .models import (
@@ -276,7 +277,8 @@ def get_concept_mappings(
     """
     rows, provenance = _concept_rows(context, terminology, release, code, "maps")
     version = provenance["release"]["identifier"]
-    rows = maps_from(rows, code, terminology, version, context.evs.http._redact)
+    rows = [row for row in rows if not is_inward_map(row, code, terminology)]
+    verify_maps(rows, code, terminology, version, context.evs.http._redact)
     mappings = [_mapping_record(row, provenance) for row in rows]
     mappings = [row for row in mappings if targetTerminology in (None, row["targetTerminology"])]
     return {"mappings": mappings} | ({"provenance": provenance} if not mappings else {})

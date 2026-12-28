@@ -266,29 +266,31 @@ def verify_release(
     raise EVSReleaseMismatchError(message, **details)
 
 
-def maps_from[Row: Mapping[str, object]](
-    rows: list[Row],
+def is_inward_map(row: Mapping[str, object], code: str, terminology: str) -> bool:
+    """Whether another concept maps to this one. Such a map belongs to the other terminology."""
+
+    return (
+        not _is_side(row, "source", code, terminology)
+        and bool(row.get("targetCode"))
+        and _is_side(row, "target", code, terminology)
+    )
+
+
+def verify_maps(
+    rows: Iterable[Mapping[str, object]],
     code: str,
     terminology: str,
     release_version: str,
     redact: Callable[[str], str],
-) -> list[Row]:
-    """The maps from the concept. A row may omit its source; one it names must be this concept.
+) -> None:
+    """A map may omit its source; one it names must be the requested concept and release."""
 
-    A map into the concept belongs to the other terminology and is left out (spec/tools.yaml).
-    """
-
-    found = []
     for row in rows:
         if not _is_side(row, "source", code, terminology):
-            if row.get("targetCode") and _is_side(row, "target", code, terminology):
-                continue
             raise EVSResponseError("EVS returned a map from a concept other than the one requested")
         version = row.get("sourceTerminologyVersion")
         if version not in (None, ""):
             verify_release([{"version": version}], release_version, redact=redact)
-        found.append(row)
-    return found
 
 
 def _is_side(row: Mapping[str, object], side: str, code: str, terminology: str) -> bool:

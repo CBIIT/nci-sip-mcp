@@ -16,7 +16,7 @@ from .caching import select_cache_hint
 from .cadsr import EXPORT_FOLDER, export_state
 from .context import Context
 from .errors import InputValidationError, PlatformError
-from .evs import concept_path, maps_from
+from .evs import concept_path, verify_maps
 from .models import (
     attribution_of,
     live_provenance,
@@ -670,8 +670,9 @@ def gdc_maps(
         for row in rows
         if _text(row.get("targetTerminology"), "GDC target terminology", "evs") == "GDC"
     ]
-    own = maps_from(found, code, selected.terminology, selected.version, context.evs.http._redact)
-    return own, source, provenance
+    # The label says GDC, so none of these is a map into the concept, whatever its target code.
+    verify_maps(found, code, selected.terminology, selected.version, context.evs.http._redact)
+    return found, source, provenance
 
 
 def _gdc_value(

@@ -318,11 +318,14 @@ class ExactGdcReaderTest(ServerTestCase):
             "target": "GDC",
         }
         inward = self.maps[1] | {"sourceCode": "C00", "targetCode": "C1"}
+        # A GDC row is no map into the concept, also when only its label names the target.
+        compact = {key: value for key, value in own.items() if key != "target"}
         for row, code in (
             (own, None),
             (own | {"sourceCode": "C2"}, "upstream_unavailable"),
             (own | {"source": "icd10"}, "upstream_unavailable"),
             (own | {"sourceCode": "C2", "targetCode": "C1"}, "upstream_unavailable"),
+            (compact | {"sourceCode": "C2", "targetCode": "C1"}, "upstream_unavailable"),
             (own | {"sourceTerminologyVersion": "26.05d"}, "release_mismatch"),
         ):
             self.maps = [own, row, inward]
