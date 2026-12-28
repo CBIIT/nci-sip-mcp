@@ -207,11 +207,15 @@ jobs:
         if: matrix.server || matrix.index
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.event_name == 'schedule' && github.token || '' }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "schedule" ]; then
-            RELEASE_TAG="$(git describe --tags --abbrev=0)"
-            RELEASE_DISTRIBUTION="$(git show "$RELEASE_TAG:pyproject.toml" | python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["project"]["name"])')"
+            RELEASE_TAG="$(gh release view --json tagName --jq .tagName)"
+            if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+            RELEASE_REF="$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
+            git merge-base --is-ancestor "$RELEASE_REF" HEAD
+            RELEASE_DISTRIBUTION="$(git show "$RELEASE_REF:pyproject.toml" | python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["project"]["name"])')"
             if [ "$RELEASE_DISTRIBUTION" != "nci-sip-mcp" ]; then
               echo "::error::Scheduled tag $RELEASE_TAG provides $RELEASE_DISTRIBUTION; no compatible NCI SIP release is available, so released SIP verification was not performed."
               exit 1

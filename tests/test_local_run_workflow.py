@@ -902,9 +902,12 @@ class LocalRunWorkflowTest(unittest.TestCase):
                 (
                     "set -euo pipefail",
                     'if [ "$EVENT_NAME" = "schedule" ]; then',
-                    '  RELEASE_TAG="$(git describe --tags --abbrev=0)"',
+                    '  RELEASE_TAG="$(gh release view --json tagName --jq .tagName)"',
+                    r'  if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi',
+                    '  RELEASE_REF="$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"',
+                    '  git merge-base --is-ancestor "$RELEASE_REF" HEAD',
                     (
-                        '  RELEASE_DISTRIBUTION="$(git show "$RELEASE_TAG:pyproject.toml" | '
+                        '  RELEASE_DISTRIBUTION="$(git show "$RELEASE_REF:pyproject.toml" | '
                         "python3 -c 'import sys, tomllib; "
                         'print(tomllib.loads(sys.stdin.read())["project"]["name"])\')"'
                     ),
@@ -950,13 +953,16 @@ class LocalRunWorkflowTest(unittest.TestCase):
                     "import os, sys\n"
                     "with open(os.environ['GIT_CALLS'], 'a', encoding='utf-8') as stream:\n"
                     "    stream.write(' '.join(sys.argv[1:]) + '\\n')\n"
-                    "if sys.argv[1:] == ['describe', '--tags', '--abbrev=0']:\n"
-                    "    print(os.environ['FAKE_TAG'])\n"
-                    "elif sys.argv[1:] == ['show', os.environ['FAKE_TAG'] + ':pyproject.toml']:\n"
+                    "if sys.argv[1:] == ['rev-parse', '--verify', 'refs/tags/v0.39.2^{commit}']:\n"
+                    "    print('a' * 40)\n"
+                    "elif sys.argv[1:] == ['show', 'a' * 40 + ':pyproject.toml']:\n"
                     "    print('[project]\\nname = \"nci-si-mcp\"')\n",
                     encoding="utf-8",
                 )
                 fake_git.chmod(0o755)
+                gh = git_dir / "gh"
+                gh.write_text('#!/bin/sh\n[ "$EVENT_NAME" = schedule ] || exit 2\necho v0.39.2\n')
+                gh.chmod(0o755)
                 environment = {
                     "EVENT_NAME": event,
                     "GITHUB_REF": ref,
@@ -964,7 +970,6 @@ class LocalRunWorkflowTest(unittest.TestCase):
                     "GITHUB_ENV": str(root / "github-env"),
                     "GIT_CONFIG_GLOBAL": str(root / "global.gitconfig"),
                     "GIT_CALLS": str(calls),
-                    "FAKE_TAG": "v0.39.2",
                     "HOME": str(root),
                     "PATH": str(git_dir) + os.pathsep + os.environ["PATH"],
                 }
@@ -994,10 +999,59 @@ class LocalRunWorkflowTest(unittest.TestCase):
                     self.assertEqual(
                         commands,
                         [
-                            "describe --tags --abbrev=0",
-                            "show v0.39.2:pyproject.toml",
+                            "rev-parse --verify refs/tags/v0.39.2^{commit}",
+                            "merge-base --is-ancestor " + "a" * 40 + " HEAD",
+                            "show " + "a" * 40 + ":pyproject.toml",
                         ],
                     )
+
+    def test_scheduled_selection_ignores_a_newer_tag_without_a_published_release(self):
+        script = run_by_name()["Select release or candidate index source (CI only)"]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {
+                "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                "HOME": directory,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_NAME": "Fixture",
+                "GIT_AUTHOR_EMAIL": "fixture@example.test",
+                "GIT_COMMITTER_NAME": "Fixture",
+                "GIT_COMMITTER_EMAIL": "fixture@example.test",
+                "EVENT_NAME": "schedule",
+                "GITHUB_ENV": str(root / "github-env"),
+            }
+            (root / "pyproject.toml").write_text('[project]\nname = "nci-sip-mcp"\n')
+            gh = root / "gh"
+            gh.write_text(
+                '#!/bin/sh\n[ "$*" = "release view --json tagName --jq .tagName" ] || exit 2\n'
+                'printf "%s\\n" v0.60.4\n'
+            )
+            gh.chmod(0o755)
+            for arguments in (
+                ("init", "-q"),
+                ("add", "pyproject.toml"),
+                ("commit", "-qm", "Published release"),
+                ("tag", "v0.60.4"),
+                ("commit", "--allow-empty", "-qm", "Unpublished release"),
+                ("tag", "v0.60.5"),
+            ):
+                subprocess.run(  # noqa: S603 - real Git in a disposable local repository
+                    ["git", *arguments],  # noqa: S607
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    check=True,
+                )
+            result = subprocess.run(  # noqa: S603 - runs the repository-owned step offline
+                ["bash", "-c", script],  # noqa: S607
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "github-env").read_text(), "RELEASE_TAG=v0.60.4\n")
 
     def test_required_index_readiness_and_search_are_exact(self):
         by_name = run_by_name()
