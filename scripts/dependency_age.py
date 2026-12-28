@@ -244,19 +244,30 @@ def _is_pypi_tsi(package: Dependency) -> TypeGuard[Package]:
 def _verify_reviewed_tsi(root: Path, locks: dict[str, list[Dependency]]) -> None:
     reviewed = _read_reviewed_tsi(root)
     installer = _requirements_packages(root / INSTALLER_LOCK, tsi_only=True)
-    seen = set()
+    seen: dict[str, set[str]] = {}
     for path, rows in {**locks, str(INSTALLER_LOCK): sorted(installer, key=_package_label)}.items():
         for package in rows:
             if _is_pypi_tsi(package):
                 _verify_tsi_files(path, package, reviewed.get(package.version))
-                seen.add(package.version)
-    if unused := sorted(reviewed.keys() - seen):
+                seen.setdefault(package.version, set()).add(path)
+    if unused := sorted(reviewed.keys() - seen.keys()):
         raise ValueError(
             "\n".join(
                 f"{TSI}=={version} matches no lock; remove this reviewed release"
                 for version in unused
             )
         )
+    if missing := _missing_tsi_locks(seen):
+        raise ValueError("\n".join(missing))
+
+
+def _missing_tsi_locks(seen: dict[str, set[str]]) -> list[str]:
+    required = {"pdm.lock", *WHEEL_LOCKS, str(INSTALLER_LOCK)}
+    return [
+        f"{path}: {TSI} version {version} is missing"
+        for version, paths in sorted(seen.items())
+        for path in sorted(required - paths)
+    ]
 
 
 def _verify_tsi_files(path: str, package: Package, reviewed: LockedFiles | None) -> None:

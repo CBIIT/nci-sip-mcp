@@ -114,6 +114,21 @@ class DependencyAgeTest(unittest.TestCase):
             reviewed_tsi_fixture(root)
             self.assertEqual(reviewed_gate(root), (0, ""))
 
+    def test_reviewed_tsi_requires_a_row_in_every_delivery_lock(self):
+        for path in (
+            "pdm.lock",
+            "container/requirements-amd64.txt",
+            "container/companion-requirements.txt",
+            INSTALLER_LOCK,
+        ):
+            with self.subTest(path=path), TemporaryDirectory() as directory:
+                root = Path(directory)
+                contents = reviewed_tsi_fixture(root)
+                root.joinpath(path).write_text(contents[path])
+                self.assertEqual(
+                    reviewed_gate(root), (1, f"{path}: {TSI} version 1.0.0 is missing\n")
+                )
+
     def test_reviewed_tsi_rejects_a_changed_hash_file_or_version(self):
         for path, old, new, diagnostic in (
             ("container/companion-requirements.txt", WHEEL_HASH, "c" + WHEEL_HASH[1:], "sha256"),

@@ -762,7 +762,8 @@ Third-party packages wait five days to give new releases time to be scrutinized,
 dependencies of `terminology-semantic-index` (TSI). TSI is code we develop. When pinning a TSI PyPI
 release, add its exact version and filename-to-SHA-256 map under
 `[tool.nci-si.dependency-age.reviewed.terminology-semantic-index]`. This waives the wait only for
-the matching files in each lock. Remove a reviewed version when no lock uses it. Take a TSI
+the matching files in each lock. The release must appear in `pdm.lock`, both container dependency
+locks and the installer requirements. Remove a reviewed version when no lock uses it. Take a TSI
 security repair promptly, normally the same day, with a release of the server.
 
 A third-party security fix inside the five-day window is an exception only when the owner records
