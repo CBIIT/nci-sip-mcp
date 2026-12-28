@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 
-from fakes import release
+from fakes import concept, release
 from nci_sip_mcp.config import BASE_URL_VARIABLES
 from nci_sip_mcp.errors import ErrorCode, PlatformError, serialise
 from nci_sip_mcp.http_client import UpstreamUnavailableError
@@ -67,6 +67,30 @@ class SchemaTest(ServerFixture):
             "The advertised mapset entry schema must require provenance",
         )
         self.assertFalse(validator.is_valid(page | {"entries": [entry | {"provenance": {}}]}))
+
+    def test_every_field_of_a_concept_answer_is_named_by_its_output_schema(self):
+        self.evs.concepts = {
+            "C1": concept("C1", active=True, children=[{"code": "C2"}], leaf=False),
+            "C2": concept("C2", active=True, leaf=True),
+        }
+        validators = self.validators()
+        for name, arguments, items in (
+            ("get_concept", {"code": "C2"}, None),
+            ("resolve_retired_code", {"code": "C2"}, None),
+            ("get_concept_hierarchy", {"code": "C1", "direction": "child"}, "nodes"),
+            ("get_concept_neighborhood", {"code": "C1", "kinds": ["child"]}, "nodes"),
+        ):
+            with self.subTest(tool=name):
+                result = self.result(name, **pinned(**arguments))
+                self.assertNotIn("error", result)
+                schema = validators[name].schema
+                shapes = [
+                    schema["$defs"][shape["$ref"].rsplit("/", 1)[1]] for shape in schema["anyOf"]
+                ]
+                named = {field for shape in shapes for field in shape["properties"]}
+                self.assertLessEqual(set(result), named)
+                for node in result[items] if items else []:
+                    self.assertLessEqual(set(node), set(schema["$defs"]["Node"]["properties"]))
 
     def test_every_schema_is_valid_and_rejects_malformed_errors(self):
         validators = self.validators()

@@ -560,6 +560,7 @@ class RetiredCode(TypedDict):
     terminology: str
     active: bool
     status: NotRequired[str]
+    leaf: NotRequired[bool]
     replacements: list[Replacement]
     provenance: Provenance
 
@@ -639,6 +640,7 @@ class Node(TypedDict):
     name: str
     active: bool
     status: NotRequired[str]
+    leaf: NotRequired[bool]
     provenance: TraversalProvenance
 
 

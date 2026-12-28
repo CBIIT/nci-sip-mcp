@@ -217,7 +217,7 @@ resolve_retired_code:
   group: evs
   inputs: (terminology, release?, code)
   patterns: {terminology: *terminology, release: *release, code: *code}
-  returns: "{ code, terminology, active, status?, replacements[] }"
+  returns: "{ code, terminology, active, status?, leaf?, replacements[] }"
   items: [".", "replacements[]"]
   not_offered: {full_concept_history: [history]}
   summary: >-
