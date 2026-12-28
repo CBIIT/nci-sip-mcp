@@ -222,11 +222,13 @@ jobs:
             fi
           else
             RELEASE_TAG=v0.0.0
-            git tag "$RELEASE_TAG" HEAD
+            RELEASE_REF="$(git rev-parse HEAD)"
+            git tag "$RELEASE_TAG" "$RELEASE_REF"
             git config --global --add url."file://$GITHUB_WORKSPACE/".insteadOf https://github.com/CBIIT/nci-si-mcp
             git config --global --add url."file://$GITHUB_WORKSPACE/".insteadOf https://github.com/CBIIT/nci-sip-mcp
           fi
           echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "RELEASE_REF=$RELEASE_REF" >> "$GITHUB_ENV"
       - name: Install released server and optional index environments
         if: matrix.server || matrix.index
         env:
@@ -235,11 +237,11 @@ jobs:
           INDEX_VENV="$RUNNER_TEMP/index-venv"
           SERVER_VENV="$RUNNER_TEMP/server-venv"
           python3.14 -m venv "$SERVER_VENV"
-          "$SERVER_VENV/bin/python" -m pip install "nci-sip-mcp[server] @ git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"
+          "$SERVER_VENV/bin/python" -m pip install "nci-sip-mcp[server] @ git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_REF}"
           echo "SERVER_VENV=$SERVER_VENV" >> "$GITHUB_ENV"
           if [ "$WITH_INDEX" = "true" ]; then
             python3.14 -m venv "$INDEX_VENV"
-            "$INDEX_VENV/bin/python" -m pip install "nci-sip-mcp[server,index] @ git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"
+            "$INDEX_VENV/bin/python" -m pip install "nci-sip-mcp[server,index] @ git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_REF}"
             echo "INDEX_VENV=$INDEX_VENV" >> "$GITHUB_ENV"
           fi
           echo "INDEX_DATA=$RUNNER_TEMP/index-data" >> "$GITHUB_ENV"

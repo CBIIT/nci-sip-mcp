@@ -13,7 +13,8 @@ tag. Installers from v0.29.1 accept both exact repository origins; older install
 [old-origin instructions](installer-targets.md#verify-a-released-local-installation). In Local run
 CI, PR, push and manual branch runs verify the checked-out candidate; the weekly schedule verifies
 the latest published release. An unpublished tag is not a release, and the scheduled run fails
-if the selected release does not belong to the scheduled checkout's history.
+if the selected release does not belong to the scheduled checkout's history. Both CI installs
+use the selected commit, not a second resolution of its tag.
 
 ## Combinations
 

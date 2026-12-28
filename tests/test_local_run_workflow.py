@@ -117,11 +117,11 @@ DOCUMENTS = {
 
 CI_INDEX_INSTALL = (
     '"$INDEX_VENV/bin/python" -m pip install "nci-sip-mcp[server,index] @ '
-    'git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"'
+    'git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_REF}"'
 )
 CI_SERVER_INSTALL = (
     '"$SERVER_VENV/bin/python" -m pip install "nci-sip-mcp[server] @ '
-    'git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_TAG}"'
+    'git+https://github.com/CBIIT/nci-sip-mcp@${RELEASE_REF}"'
 )
 
 FIXTURE_RUN = """# shellcheck disable=SC2016 # the single quotes are the documented form
@@ -181,7 +181,7 @@ CI_ONLY = {
     'SERVER_VENV="$RUNNER_TEMP/server-venv"': "names the isolated server-only control environment",
     'python3.14 -m venv "$INDEX_VENV"': "creates the release-style index environment",
     'python3.14 -m venv "$SERVER_VENV"': "creates the server-only control environment",
-    CI_INDEX_INSTALL: "substitutes the selected concrete release tag or pull-request checkout for "
+    CI_INDEX_INSTALL: "substitutes the selected release or candidate commit for "
     "the document's vX.Y.Z placeholder",
     CI_SERVER_INSTALL: "installs the server-only control without the index extra",
     'echo "INDEX_VENV=$INDEX_VENV" >> "$GITHUB_ENV"': "passes the index environment to later steps",
@@ -922,11 +922,13 @@ class LocalRunWorkflowTest(unittest.TestCase):
                     "  fi",
                     "else",
                     "  RELEASE_TAG=v0.0.0",
-                    '  git tag "$RELEASE_TAG" HEAD',
+                    '  RELEASE_REF="$(git rev-parse HEAD)"',
+                    '  git tag "$RELEASE_TAG" "$RELEASE_REF"',
                     '  git config --global --add url."file://$GITHUB_WORKSPACE/".insteadOf https://github.com/CBIIT/nci-si-mcp',
                     '  git config --global --add url."file://$GITHUB_WORKSPACE/".insteadOf https://github.com/CBIIT/nci-sip-mcp',
                     "fi",
                     'echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"',
+                    'echo "RELEASE_REF=$RELEASE_REF" >> "$GITHUB_ENV"',
                     "",
                 )
             ),
@@ -953,7 +955,8 @@ class LocalRunWorkflowTest(unittest.TestCase):
                     "import os, sys\n"
                     "with open(os.environ['GIT_CALLS'], 'a', encoding='utf-8') as stream:\n"
                     "    stream.write(' '.join(sys.argv[1:]) + '\\n')\n"
-                    "if sys.argv[1:] == ['rev-parse', '--verify', 'refs/tags/v0.39.2^{commit}']:\n"
+                    "if sys.argv[1:] in (['rev-parse', 'HEAD'], "
+                    "['rev-parse', '--verify', 'refs/tags/v0.39.2^{commit}']):\n"
                     "    print('a' * 40)\n"
                     "elif sys.argv[1:] == ['show', 'a' * 40 + ':pyproject.toml']:\n"
                     "    print('[project]\\nname = \"nci-si-mcp\"')\n",
@@ -987,11 +990,11 @@ class LocalRunWorkflowTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(
                         (root / "github-env").read_text(encoding="utf-8"),
-                        f"RELEASE_TAG={expected_tag}\n",
+                        f"RELEASE_TAG={expected_tag}\nRELEASE_REF={'a' * 40}\n",
                     )
-                    self.assertEqual(len(commands), 3)
-                    self.assertEqual(commands[0], "tag v0.0.0 HEAD")
-                    self.assertTrue(all("file:///" in command for command in commands[1:]))
+                    self.assertEqual(len(commands), 4)
+                    self.assertEqual(commands[:2], ["rev-parse HEAD", "tag v0.0.0 " + "a" * 40])
+                    self.assertTrue(all("file:///" in command for command in commands[2:]))
                 else:
                     self.assertEqual(result.returncode, 1)
                     self.assertIn("nci-si-mcp", result.stdout)
@@ -1006,7 +1009,8 @@ class LocalRunWorkflowTest(unittest.TestCase):
                     )
 
     def test_scheduled_selection_ignores_a_newer_tag_without_a_published_release(self):
-        script = run_by_name()["Select release or candidate index source (CI only)"]
+        scripts = run_by_name()
+        script = scripts["Select release or candidate index source (CI only)"]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             env = {
@@ -1019,6 +1023,8 @@ class LocalRunWorkflowTest(unittest.TestCase):
                 "GIT_COMMITTER_EMAIL": "fixture@example.test",
                 "EVENT_NAME": "schedule",
                 "GITHUB_ENV": str(root / "github-env"),
+                "RUNNER_TEMP": directory,
+                "WITH_INDEX": "true",
             }
             (root / "pyproject.toml").write_text('[project]\nname = "nci-sip-mcp"\n')
             gh = root / "gh"
@@ -1051,7 +1057,44 @@ class LocalRunWorkflowTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((root / "github-env").read_text(), "RELEASE_TAG=v0.60.4\n")
+            self.assertEqual(
+                (root / "github-env").read_text().splitlines()[0], "RELEASE_TAG=v0.60.4"
+            )
+            release = subprocess.check_output(
+                ["git", "rev-parse", "v0.60.4^{commit}"],  # noqa: S607
+                cwd=root,
+                env=env,
+                text=True,
+            ).strip()
+            (root / "record-install").write_text('#!/bin/sh\nprintf "%s\\n" "$4" >> installs\n')
+            (root / "record-install").chmod(0o755)
+            venv = root / "python3.14"
+            venv.write_text(
+                '#!/bin/sh\nset -eu\n[ "$1 $2" = "-m venv" ]\n'
+                'mkdir -p "$3/bin"\ncp record-install "$3/bin/python"\n'
+            )
+            venv.chmod(0o755)
+            installed = subprocess.run(  # noqa: S603 - real workflow shell; the pip boundary records arguments
+                [  # noqa: S607
+                    "bash",
+                    "-ec",
+                    '. "$GITHUB_ENV"\n'
+                    + scripts["Install released server and optional index environments"],
+                ],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            self.assertEqual(
+                (root / "installs").read_text().splitlines(),
+                [
+                    f"nci-sip-mcp[{extras}] @ git+https://github.com/CBIIT/nci-sip-mcp@{release}"
+                    for extras in ("server", "server,index")
+                ],
+            )
 
     def test_required_index_readiness_and_search_are_exact(self):
         by_name = run_by_name()
