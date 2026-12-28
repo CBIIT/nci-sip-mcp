@@ -12,7 +12,7 @@ from contextlib import contextmanager, suppress
 from functools import partial
 from http import HTTPStatus
 from itertools import islice
-from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.request import parse_http_list
 
 from .audit import emit
@@ -411,18 +411,13 @@ def _scope_challenge(header: tuple[bytes, bytes], scopes: tuple[str, ...]) -> tu
     return key, value + b', scope="' + " ".join(scopes).encode("ascii") + b'"'
 
 
-class _ReadinessFailure(NamedTuple):
-    error_type: str
-    message: str | None = None
-
-
-def _readiness_error(context: Context, require_index: bool) -> _ReadinessFailure | None:
+def _readiness_error(context: Context, require_index: bool) -> str | None:
     try:
         if not require_index and context.index.get_active_manifest() is None:
             return None
         context.index.verify_active(context.embedding_provider, require_search_modes=require_index)
     except IndexSearchModesError as exc:
-        return _ReadinessFailure(type(exc).__name__, str(exc))
+        return type(exc).__name__  # The log names it; the public answer stays status-only.
     except (
         IndexStorageError,
         IndexCompatibilityError,
@@ -432,9 +427,7 @@ def _readiness_error(context: Context, require_index: bool) -> _ReadinessFailure
         IndexCapabilityError,
         PlatformError,
     ) as exc:
-        return _ReadinessFailure(
-            "PlatformError" if isinstance(exc, IndexCapabilityError) else type(exc).__name__
-        )
+        return "PlatformError" if isinstance(exc, IndexCapabilityError) else type(exc).__name__
     return None
 
 
@@ -497,16 +490,14 @@ def create_http_app(
         # SQLite can wait on a writer; health and MCP requests must remain responsive.
         error = await run_in_threadpool(_readiness_error, context, settings.http_require_index)
         # Keep the transition atomic on the event loop after the storage check.
-        if error is None:
-            was_ready = True
-            return JSONResponse({"status": "ready"})
-        body = {"status": "not_ready"}
-        if error.message is not None:
-            body["message"] = error.message
-        if was_ready:
-            emit(logger, logging.WARNING, "http_not_ready", errorType=error.error_type)
-        was_ready = False
-        return JSONResponse(body, status_code=503)
+        available = error is None
+        if was_ready and not available:
+            emit(logger, logging.WARNING, "http_not_ready", errorType=error)
+        was_ready = available
+        return JSONResponse(
+            {"status": "ready" if available else "not_ready"},
+            status_code=200 if available else 503,
+        )
 
     app.routes.extend([Route("/health", health), Route("/ready", ready)])
     app.add_middleware(

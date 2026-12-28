@@ -393,7 +393,7 @@ class HTTPTest(ServerFixture):
         self.assertEqual((ready.status_code, wrong.status_code), (200, 503))
         self.assertEqual(self.evs.calls, [])
 
-    def test_required_index_names_unavailable_search_modes_without_affecting_optional_index(self):
+    def test_missing_search_modes_make_only_a_required_index_not_ready(self):
         activate_sample(self.local_index, [concept("C1", "Target")])
         required = replace(self.settings, http_require_index=True)
 
@@ -406,16 +406,13 @@ class HTTPTest(ServerFixture):
                 with patch.dict("sys.modules", {"numpy": None}):
                     return await client.get("/ready"), await optional.get("/ready")
 
-        blocked, optional = asyncio.run(scenario())
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("nci_sip_mcp.transport", level="WARNING") as logs:
+            blocked, optional = asyncio.run(scenario())
+        self.assertEqual((blocked.status_code, blocked.json()), (503, {"status": "not_ready"}))
         self.assertEqual(
-            (blocked.status_code, blocked.json()),
-            (
-                503,
-                {
-                    "status": "not_ready",
-                    "message": "Index search modes unavailable: semantic, hybrid.",
-                },
-            ),
+            [(r.structured["event"], r.structured["errorType"]) for r in logs.records],
+            [("http_not_ready", "IndexSearchModesError")],
         )
         self.assertEqual((optional.status_code, optional.json()), (200, {"status": "ready"}))
 
