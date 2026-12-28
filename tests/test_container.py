@@ -288,6 +288,35 @@ class ContainerOfflineTest(ServerFixture):
         self.assertEqual(captured.records[0].structured["errorType"], "PlatformError")
         self.assertEqual(self.local_index.get_active_manifest(), legacy)
 
+    def test_a_damaged_model_is_one_diagnostic_whatever_its_library_raises(self):
+        settings = replace(
+            self.settings,
+            transport="streamable-http",
+            embedding_provider="sentence-transformers",
+            embedding_model=str(self.model_directory()),
+        )
+        logging.disable(logging.NOTSET)
+        # Seen with the real libraries: cut weights raise a type whose only base is Exception,
+        # a pooling module without its configuration raises TypeError.
+        for error in (type("LibraryError", (Exception,), {}), TypeError):
+
+            def damaged(_path, *, local_files_only, error=error):
+                raise error(f"private-path {local_files_only}")
+
+            with (
+                self.subTest(error=error.__name__),
+                fake_sentence_transformers(damaged),
+                patch.object(container_entry.Settings, "from_env", return_value=settings),
+                patch.object(container_entry, "configure_logging"),
+                self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as logs,
+            ):
+                self.assertEqual(container_entry.main(), 1)
+                (record,) = [json.loads(JsonFormatter().format(r)) for r in logs.records]
+                self.assertEqual(
+                    (record["event"], record["asset"]), ("container_startup_failed", "model")
+                )
+                self.assertNotIn("private-path", json.dumps(record))
+
     def test_startup_serves_an_external_model_with_network_loading_disabled(self):
         settings = replace(
             self.settings,
