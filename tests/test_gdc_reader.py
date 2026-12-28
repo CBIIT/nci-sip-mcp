@@ -311,11 +311,18 @@ class ExactGdcReaderTest(ServerTestCase):
                 self.assertEqual(self.mapping_paths(), [MAPSET_PATH, MAPS_PATH])
 
     def test_a_gdc_row_is_only_a_value_of_the_concept_and_release_it_names(self):
-        own = self.maps[0] | {"sourceCode": "C1", "sourceTerminologyVersion": "26.06e"}
+        own = self.maps[0] | {
+            "source": "ncit",
+            "sourceCode": "C1",
+            "sourceTerminologyVersion": "26.06e",
+            "target": "GDC",
+        }
         inward = self.maps[1] | {"sourceCode": "C00", "targetCode": "C1"}
         for row, code in (
             (own, None),
             (own | {"sourceCode": "C2"}, "upstream_unavailable"),
+            (own | {"source": "icd10"}, "upstream_unavailable"),
+            (own | {"sourceCode": "C2", "targetCode": "C1"}, "upstream_unavailable"),
             (own | {"sourceTerminologyVersion": "26.05d"}, "release_mismatch"),
         ):
             self.maps = [own, row, inward]

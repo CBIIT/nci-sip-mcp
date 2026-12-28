@@ -670,7 +670,8 @@ def gdc_maps(
         for row in rows
         if _text(row.get("targetTerminology"), "GDC target terminology", "evs") == "GDC"
     ]
-    return maps_from(found, code, selected.version, context.evs.http._redact), source, provenance
+    own = maps_from(found, code, selected.terminology, selected.version, context.evs.http._redact)
+    return own, source, provenance
 
 
 def _gdc_value(

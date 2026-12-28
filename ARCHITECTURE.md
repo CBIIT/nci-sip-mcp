@@ -925,8 +925,9 @@ computed associations without a relationship code, and take their terminology fr
 Maps preserve the specified field values and platform order; extra upstream keys are excluded.
 Optional target version and term type are omitted when absent, null or empty. Missing required
 fields fail the entire call, even when a target filter would exclude the malformed map.
-A row that names its source must name the requested concept and release (`evs.maps_from`, also
-applied to GDC rows); a map into the concept from another terminology is left out.
+A row that names its source must name the requested concept, terminology and release
+(`evs.maps_from`, also applied to GDC rows); a map into the concept from another terminology is
+left out. The terminology is read from `source` and `target`, not from the display labels.
 The target filter matches the platform label exactly, including case. Provenance describes
 the source concept and its release; the map's target version remains separate. Supplied licence
 text passes through, with item attribution taking precedence over the source concept's.

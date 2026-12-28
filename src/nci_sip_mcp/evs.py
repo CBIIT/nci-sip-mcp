@@ -267,7 +267,11 @@ def verify_release(
 
 
 def maps_from[Row: Mapping[str, object]](
-    rows: list[Row], code: str, release_version: str, redact: Callable[[str], str]
+    rows: list[Row],
+    code: str,
+    terminology: str,
+    release_version: str,
+    redact: Callable[[str], str],
 ) -> list[Row]:
     """The maps from the concept. A row may omit its source; one it names must be this concept.
 
@@ -276,8 +280,8 @@ def maps_from[Row: Mapping[str, object]](
 
     found = []
     for row in rows:
-        if row.get("sourceCode") not in (None, "", code):
-            if row.get("targetCode") == code:
+        if not _is_side(row, "source", code, terminology):
+            if row.get("targetCode") and _is_side(row, "target", code, terminology):
                 continue
             raise EVSResponseError("EVS returned a map from a concept other than the one requested")
         version = row.get("sourceTerminologyVersion")
@@ -285,6 +289,19 @@ def maps_from[Row: Mapping[str, object]](
             verify_release([{"version": version}], release_version, redact=redact)
         found.append(row)
     return found
+
+
+def _is_side(row: Mapping[str, object], side: str, code: str, terminology: str) -> bool:
+    """Whether this side of a map is the concept, as far as the row names it.
+
+    `source` and `target` hold the short name of the terminology, in the case the mapset uses
+    (EVS sends `ncit`, but also `GDC`). `sourceTerminology` is a label that EVS spells in two ways.
+    """
+
+    named = row.get(side)
+    return row.get(f"{side}Code") in (None, "", code) and (
+        named in (None, "") or str(named).casefold() == terminology.casefold()
+    )
 
 
 def _served_releases(
