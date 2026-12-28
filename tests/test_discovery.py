@@ -55,6 +55,7 @@ class DiscoveryTest(ServerFixture):
             ([], {}),
             ([row | {"version": "one"}, row | {"version": "two"}], {}),
             ([row | {"version": "one"}], {"channel": "weekly"}),
+            ([row | {"version": "one", "terminologyVersion": "ncit_one"}], {}),
         ):
             with self.subTest(rows=rows, arguments=arguments):
                 self.evs.rows = rows

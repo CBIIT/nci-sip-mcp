@@ -146,7 +146,11 @@ def _verify_pinned_segment(segment: Any, terminology: str) -> None:
         not isinstance(segment, str)
         or re.fullmatch(re.escape(terminology) + "_" + RELEASE_FORM.strip("^$"), segment) is None
     ):
-        raise _not_available("EVS returned a conflicting pinned terminology", terminology)
+        raise _not_available(
+            "EVS returned a conflicting pinned terminology",
+            terminology,
+            next_step=_next_step(terminology),
+        )
 
 
 def served_evs_release(
