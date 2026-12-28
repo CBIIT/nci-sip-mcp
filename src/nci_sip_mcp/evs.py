@@ -204,6 +204,23 @@ def _validate_search_start(parameters: object, offset: int) -> None:
         raise EVSResponseError("EVS search page starts at a different record")
 
 
+def _validate_search_release(
+    parameters: object, release: ReleaseContext, redact: Callable[[str], str]
+) -> None:
+    """A page without rows names its release only here; one it reports must be the pin."""
+
+    reported = parameters.get("terminology") if isinstance(parameters, dict) else None
+    if reported in (None, [release.pinned_terminology]):
+        return
+    prefix = f"{release.terminology}_"
+    match reported:
+        case [str(name)] if name.startswith(prefix):
+            served = {"version": name.removeprefix(prefix)}
+            verify_release([served], release.version, redact=redact)
+        case _:
+            raise EVSResponseError("EVS search page describes a different terminology")
+
+
 def _validate_search_filters(parameters: object, sent: dict[str, object]) -> None:
     expected = {
         key: value if key == "value" else [value]
@@ -594,6 +611,7 @@ class EVSClient:
         rows = object_list(data, "concepts")
         _validate_search_page(rows, total, offset, limit)
         verify_content(rows, release, redact=self.http._redact)
+        _validate_search_release(data.get("parameters"), release, self.http._redact)
         _validate_search_start(data.get("parameters"), offset)
         _validate_search_filters(data.get("parameters"), params)
         return total, rows

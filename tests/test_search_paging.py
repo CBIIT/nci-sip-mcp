@@ -338,6 +338,24 @@ class LiveSearchTest(SearchFixture):
                 )
                 self.assertNotIn("results", result)
 
+    def test_an_empty_page_that_reports_another_release_proves_no_absence(self):
+        for reported, code, served in (
+            (["ncit_26.06e"], None, None),
+            (["ncit_26.01a"], "release_mismatch", ["26.01a"]),
+            (["other_26.06e"], "upstream_unavailable", None),
+            ("ncit_26.06e", "upstream_unavailable", None),
+        ):
+            page = {"total": 0, "parameters": {"terminology": reported}}
+            with self.subTest(reported=reported), self.replies([page]):
+                result = self.search()
+                if code is None:
+                    self.assertEqual(result["results"], [])
+                    self.assertEqual(result["provenance"]["release"]["identifier"], "26.06e")
+                    continue
+                self.assertNotIn("results", result)
+                self.assertEqual(result["error"]["code"], code)
+                self.assertEqual(result["error"].get("details", {}).get("served"), served)
+
     def test_withdrawn_cursor_discovers_current_only_after_the_pinned_failure(self):
         with self.replies([{"total": 2, "concepts": [concept("C1", active=True)]}]):
             first = self.search(limit=1)

@@ -592,6 +592,8 @@ snapshots in the same transaction and deletes them after the commit. Distributio
    checks `parameters` against the request: `property`, `subset` and `conceptStatus` each echo
    a singleton list with the exact string sent; `value` echoes the exact string. Unsent filters
    are not checked. A missing, malformed or different echo follows the shared upstream error path.
+   A reported `terminology` must name the pinned release on every page, because an empty page has
+   no row to verify; EVS may omit it.
 6. EVS order, totals and optional lexical highlights are projected without scores. Every hit,
    or an empty page, names the actual search URL, not a concept address. Index provenance
    and other content-tool URIs are unchanged. Shared registry invocation connects this flow
