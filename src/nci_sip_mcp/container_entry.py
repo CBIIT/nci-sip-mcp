@@ -68,7 +68,7 @@ def prepared_index(settings: Settings) -> LocalIndexAdapter:
 
 
 class _StoppedError(KeyboardInterrupt):
-    """SIGTERM before or after the HTTP server handles it; Uvicorn treats it as Ctrl-C."""
+    """SIGTERM during the start. Like Ctrl-C, it is not an `Exception` that a library can catch."""
 
 
 def _stop(_signum: int, _frame: object) -> NoReturn:
@@ -77,7 +77,10 @@ def _stop(_signum: int, _frame: object) -> NoReturn:
 
 @contextmanager
 def _stoppable() -> Iterator[None]:
-    """As PID 1 the process ignores SIGTERM unless it has a handler, also while assets load."""
+    """As PID 1 the process ignores SIGTERM unless it has a handler, also while assets load.
+
+    Only for the start: while serving, the transport decides how a stop ends the process.
+    """
     previous = signal.signal(signal.SIGTERM, _stop)
     try:
         yield
@@ -88,8 +91,8 @@ def _stoppable() -> Iterator[None]:
 def main() -> int:
     try:
         with ExitStack() as held:
-            held.enter_context(_stoppable())
-            serve = _prepared(held)
+            with _stoppable():
+                serve = _prepared(held)
             return 1 if serve is None else _served(serve)
     except _StoppedError:
         return 128 + signal.SIGTERM
@@ -133,7 +136,6 @@ def _prepared(held: ExitStack[Any]) -> Callable[[], None] | None:
         asset = "server"
         if settings.transport == "streamable-http":
             return held.enter_context(prepared_http(settings, context))
-        held.close()  # Over stdio a raised stop would wait for the client's next input.
         return create_mcp(settings, context=context).run
     except (RuntimeError, ValueError, OSError, PlatformError) as exc:
         startup_failure(asset, exc)

@@ -3,13 +3,16 @@ import json
 import logging
 import os
 import runpy
+import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import types
-from contextlib import contextmanager, nullcontext, redirect_stderr
+from contextlib import closing, contextmanager, nullcontext, redirect_stderr
 from dataclasses import replace
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
@@ -184,6 +187,27 @@ class ContainerTest(ServerFixture):
 
 
 class ContainerStopTest(ServerFixture):
+    @contextmanager
+    def child(self, script, pass_fds=(), **environment):
+        with subprocess.Popen(  # noqa: S603 - this interpreter and a fixed script
+            [sys.executable, "-c", script],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            pass_fds=pass_fds,
+            env=os.environ
+            | {
+                "NCI_SIP_DATA_DIR": str(self.settings.data_dir),
+                "NCI_SIP_TRANSPORT": "streamable-http",
+            }
+            | environment,
+        ) as child:
+            try:
+                yield child
+            finally:
+                child.kill()
+
     def test_a_stop_during_the_model_load_ends_the_start(self):
         # The kernel ignores a signal that PID 1 of a container does not handle; so does SIG_IGN.
         script = (
@@ -197,22 +221,41 @@ class ContainerStopTest(ServerFixture):
             "container_entry.create_embedding_provider = load\n"
             "raise SystemExit(container_entry.main())\n"
         )
-        with subprocess.Popen(  # noqa: S603 - this interpreter and a fixed script
-            [sys.executable, "-c", script],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=os.environ
-            | {
-                "NCI_SIP_DATA_DIR": str(self.settings.data_dir),
-                "NCI_SIP_TRANSPORT": "streamable-http",
-            },
-        ) as child:
+        with self.child(script) as child:
+            loading, _, _ = select.select([child.stdout], [], [], 60)
+            self.assertTrue(loading, "The child did not reach the model load")
             self.assertEqual(child.stdout.readline(), "loading\n")
             child.send_signal(signal.SIGTERM)
             _, errors = child.communicate(timeout=60)
         self.assertEqual((child.returncode, errors), (128 + signal.SIGTERM, ""))
+
+    def test_a_stop_of_the_ready_server_keeps_the_status_of_the_signal(self):
+        # Behind an init process the signal ends the process; PID 1 (SIG_IGN) returns normally.
+        for action, status in (("SIG_DFL", -signal.SIGTERM), ("SIG_IGN", 0)):
+            script = (
+                "import signal\n"
+                "from nci_sip_mcp import container_entry\n"
+                f"signal.signal(signal.SIGTERM, signal.{action})\n"
+                "raise SystemExit(container_entry.main())\n"
+            )
+            with (
+                self.subTest(action=action),
+                socket.create_server(("127.0.0.1", 0)) as listener,
+                self.child(
+                    script,
+                    pass_fds=(listener.fileno(),),
+                    NCI_SIP_EMBEDDING_PROVIDER="hashing",
+                    NCI_SIP_HTTP_PORT=str(listener.getsockname()[1]),
+                    NCI_SIP_HTTP_FD=str(listener.fileno()),
+                ) as child,
+            ):
+                # The listener is open already, so the request waits for the server.
+                with closing(HTTPConnection(*listener.getsockname(), timeout=60)) as connection:
+                    connection.request("GET", "/health")
+                    self.assertEqual(connection.getresponse().status, 200)
+                child.send_signal(signal.SIGTERM)
+                child.communicate(timeout=60)
+                self.assertEqual(child.returncode, status)
 
 
 class OfflineModel:
