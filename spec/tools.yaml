@@ -291,10 +291,11 @@ get_data_element:
   items: ["."]
   values: {include: [permissibleValues, valueDomain, conceptAssociations, alternateNames, classificationSchemes, referenceDocuments, dataElementConcept]}
   summary: >-
-    One data element, at its latest version or the version given, with the sections include
-    selects; without include, the record's own fields. questionText finds it by its preferred
-    question text, an invalid request naming the candidates where several have it and not_found
-    where none has; longName is capability_unavailable until the platform serves that lookup
+    One data element, with the sections include selects; without include, the record's own fields.
+    For publicId, use the requested version or the latest. For questionText, only versions
+    returned by the preferred-question lookup qualify. Use the requested version or the latest
+    match, with an invalid request naming the candidates when several public IDs qualify and
+    not_found when none does. longName is capability_unavailable until the platform serves that lookup
     (OP-C02). Item versions compare by exact numeric value (4 equals 4.0); request spelling
     and the upstream version string in content and provenance are preserved.
     Latest means highest version regardless of workflow or registration status, including

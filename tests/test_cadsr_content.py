@@ -51,15 +51,35 @@ class CaDSRContentTest(CaDSRFixture):
 
     def test_question_text_resolves_the_full_item_and_preserves_requested_version(self):
         server = self.serve(
-            reply({"DataElements": [{"publicId": "123"}]}), reply({"DataElement": element()})
+            reply({"DataElements": [{"publicId": "123", "version": "2"}]}),
+            reply({"DataElement": element()}),
         )
-        result = self.call(server, questionText="A & B", version="2")
+        result = self.call(server, questionText="A & B", version="2.0")
         self.assertEqual(result["dateModified"], "2026-08-25")
         self.assertEqual(parse_qs(urlsplit(server.seen[0][0]).query)["documentText"], ["A & B"])
-        self.assertEqual(server.seen[1][0], "/NCIAPI/1.0/api/DataElement/123?version=2")
+        self.assertEqual(server.seen[1][0], "/NCIAPI/1.0/api/DataElement/123?version=2.0")
+
+    def test_explicit_version_must_match_the_question(self):
+        server = self.serve(
+            reply({"DataElements": [{"publicId": "123", "version": "2"}]}),
+            reply({"DataElement": element(version="1", longName="Other question's element")}),
+        )
+        result = self.call(server, questionText="A & B", version="1")
+        self.assertIn("error", result, result)
+        self.assertEqual(result["error"]["code"], "not_found")
+        self.assertEqual(len(server.seen), 1)
 
     def test_ambiguous_question_names_candidates_without_fetching_one(self):
-        server = self.serve(reply({"DataElements": [{"publicId": "123"}, {"publicId": "456"}]}))
+        server = self.serve(
+            reply(
+                {
+                    "DataElements": [
+                        {"publicId": "123", "version": "2"},
+                        {"publicId": "456", "version": "1"},
+                    ]
+                }
+            ),
+        )
         result = self.call(server, questionText="Shared question")
         error = result["error"]
         self.assertEqual(error["code"], "invalid_request")
@@ -380,17 +400,19 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
             reply(
                 {
                     "DataElements": [
-                        {"publicId": "123", "version": "1"},
+                        {"publicId": "123", "version": "10"},
                         {"publicId": "123", "version": "2"},
                     ]
                 }
             ),
-            reply({"DataElement": element()}),
+            reply({"DataElement": element(version="10")}),
         )
         result = self.call(server, questionText="  A & B  ")
         self.assertNotIn("error", result)
         self.assertEqual(result["publicId"], "123")
+        self.assertEqual(result["version"], "10")
         self.assertEqual(parse_qs(urlsplit(server.seen[0][0]).query)["documentText"], ["  A & B  "])
+        self.assertEqual(server.seen[1][0], "/NCIAPI/1.0/api/DataElement/123?version=10")
 
     def test_multiple_requested_sections_are_all_returned(self):
         raw = element(AlternateNames=[{"name": "Alias"}], ValueDomain={"type": "Text"})
