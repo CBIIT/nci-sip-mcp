@@ -23,6 +23,10 @@ A refusal repeats at most 256 characters of an argument, tool or prompt name the
 `…`. A resource URI of more than 2,048 characters is `invalid_request` and is not repeated. Before,
 both came back at full length, the URI twice.
 
+Two error texts are corrected. When caDSR answers `get_form` with another form or version, the
+message speaks of the item, not of a data element. When `resolve_release` finds no single current
+release of a terminology other than NCIt, it no longer tells a caller who named no channel to name none.
+
 ## Upgrade
 
 No action is needed. A client that handles `upstream_unavailable` already handles every new refusal.

@@ -4,7 +4,7 @@ import json
 import sys
 from urllib.parse import parse_qs, urlsplit
 
-from fakes import code_map, form
+from fakes import code_map, data_element, form
 from test_cadsr_client import reply
 from test_cadsr_content import CaDSRFixture
 from test_http_client import Reply
@@ -116,6 +116,26 @@ class FormsTest(CaDSRFixture):
                     self.serve(reply({"form": response})), "get_form", publicId="123", version="2"
                 )
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_the_refusal_of_another_item_does_not_call_a_form_a_data_element(self):
+        for operation, key, make in (
+            ("get_form", "form", lambda **fields: form(publicID=fields.pop("id"), **fields)),
+            (
+                "get_data_element",
+                "DataElement",
+                lambda **fields: data_element(fields.pop("id"), **fields),
+            ),
+        ):
+            for fields, named in (
+                ({"id": "124"}, "item identity"),
+                ({"id": "123", "version": "3"}, "item version"),
+            ):
+                with self.subTest(operation=operation, fields=fields):
+                    server = self.serve(reply({key: make(**fields)}))
+                    result = self.call(server, operation, publicId="123", version="2")
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                    self.assertIn(named, result["error"]["message"])
+                    self.assertNotIn("data element", result["error"]["message"])
 
     def test_form_and_value_invalid_arguments_do_not_send_requests(self):
         server = self.serve()

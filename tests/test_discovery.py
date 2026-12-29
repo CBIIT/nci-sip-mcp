@@ -63,6 +63,8 @@ class DiscoveryTest(ServerFixture):
                 self.assertTrue(failed)
                 self.assertEqual(result["error"]["code"], "release_not_available")
                 self.assertIn("list_terminologies", result["error"]["message"])
+                # The advice must also fit a caller who named no channel.
+                self.assertNotIn("Name no channel", result["error"]["message"])
                 self.assertNotIn("NCI_SIP_RELEASE_CHANNEL", result["error"]["message"])
 
     def test_discovery_is_fresh_and_has_public_zero_ttl(self):
