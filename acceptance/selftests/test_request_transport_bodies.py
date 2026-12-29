@@ -518,6 +518,59 @@ def test_api_pause_reduces_the_controlled_wire_timeout_before_connect(tmp_path, 
         assert timeouts == [8, 6]
 
 
+@pytest.mark.parametrize(
+    "status,body_times_out",
+    [(429, False), (503, False), (503, True)],
+    ids=["429-before-body", "503-before-body", "503-after-body-timeout"],
+)
+def test_controlled_overload_headers_pause_other_calls_without_a_body(
+    tmp_path, monkeypatch, status, body_times_out
+):
+    monkeypatch.setattr(bounds, "monotonic", lambda: 1_000.0)
+    busy = f"HTTP/1.1 {status} Busy\r\nRetry-After: 7\r\nContent-Length: 2\r\n\r\n{{}}".encode()
+    with WireReceiver([busy]) as receiver, owned_run(tmp_path, receiver) as owner:
+        client = owned_client(receiver, owner)
+        # Another client of the same API shares the pause, not the controlled run's ledger.
+        peer = HttpClient(
+            receiver.origin,
+            label="owned",
+            timeout_seconds=1,
+            max_attempts=1,
+            retry_backoff_seconds=0,
+            max_response_bytes=64,
+            size_bound="owned",
+            user_agent=PRODUCT_USER_AGENT,
+            starts=client.starts,
+        )
+
+        def probe():
+            with deadline_scope(1):
+                return call("lookup", lambda: peer.get_json("/peer"))
+
+        replies = []
+        read = HTTPResponse.read1
+
+        def read_body(response, amount):
+            if response.status == status and not replies:
+                if body_times_out:
+                    raise TimeoutError("simulated socket timeout on the first body read")
+                replies.append(probe())  # Headers are parsed, but no body read has begun.
+            return read(response, amount)
+
+        monkeypatch.setattr(HTTPResponse, "read1", read_body)
+        expected_failure = RequestPolicyError if body_times_out else UpstreamUnavailableError
+        with pytest.raises(expected_failure):
+            client.get_json("/owned")
+        if body_times_out:
+            replies.append(probe())
+
+        assert [reply.get("error", {}).get("details") for reply in replies] == [
+            {"surface": "owned", "retryAfter": "7"}
+        ], replies
+        assert replies[0]["error"]["code"] == "upstream_unavailable"
+        assert receiver.contacts == 1
+
+
 @pytest.mark.parametrize("body", [b"not-json", b'"\xff"', b'{"apiResponse":{"type":"E"}}'])
 def test_provider_preserves_existing_terminal_parser(tmp_path, body):
     reply = f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body

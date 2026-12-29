@@ -1,15 +1,114 @@
 """API wait contracts at the MCP and controlled HTTP entry points."""
 
+import asyncio
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from threading import Event
 from unittest.mock import patch
 
 from api_limits import LimitedApiTestCase, refused
 
 from fakes import BufferedPolicy
+from nci_sip_mcp.admission import MAX_CONCURRENT_CALLS
 from nci_sip_mcp.bounds import deadline_scope
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
+
+
+class ApiWaitIsolationTest(LimitedApiTestCase):
+    def test_evs_call_refuses_a_pause_even_when_it_could_fit_the_deadline(self):
+        self.restarted(NCI_SIP_EVS_MAX_ATTEMPTS="1")
+        self.wire.script.append(refused(503, "7"))
+        since = self.clock.now
+        failed, first = self.tool("list_terminologies")
+        self.assertTrue(failed, first)
+        self.assertEqual(first["error"]["details"]["status"], 503)
+
+        failed, paused = self.tool("list_terminologies")
+
+        self.assertEqual(self.wire.offsets(since, "evs"), [0], "paused EVS call reached transport")
+        self.assertEqual(self.clock.now, since, "paused EVS call waited instead of returning")
+        self.assertTrue(failed, paused)
+        error = paused["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        self.assertEqual(error["details"], {"surface": "evs", "retryAfter": "7"})
+        self.assertIn("EVS", error["message"])
+
+    def test_a_full_cohort_of_paused_evs_callers_does_not_refuse_cadsr(self):
+        self.restarted(NCI_SIP_EVS_MAX_ATTEMPTS="1")
+        self.wire.script.append(refused(503, "7"))
+        failed, first = self.tool("list_terminologies")
+        self.assertTrue(failed, first)
+        self.assertEqual(first["error"]["details"]["status"], 503)
+
+        result, waiting = self.session(self.cadsr_during_evs_waits)
+
+        self.assertFalse(result.is_error, f"{waiting} EVS waiters: {result.structured_content}")
+        self.assertEqual([start.api for start in self.wire.starts], ["evs", "cadsr"])
+
+    def test_configured_evs_rate_waiters_leave_at_least_one_slot_for_cadsr(self):
+        self.restarted({"evs": 1})
+        failed, first = self.tool("list_terminologies")
+        self.assertFalse(failed, first)  # A healthy start filled the window; there was no overload.
+
+        result, waiting = self.session(self.cadsr_during_evs_waits)
+
+        self.assertFalse(result.is_error, f"{waiting} EVS waiters: {result.structured_content}")
+        # Test the upper bound, not an exact policy: one of the shared slots must remain free.
+        self.assertLessEqual(waiting, MAX_CONCURRENT_CALLS - 1)
+        self.assertEqual([start.api for start in self.wire.starts], ["evs", "cadsr"])
+
+    async def cadsr_during_evs_waits(self, client):
+        loop = asyncio.get_running_loop()
+        phases = asyncio.Queue()
+        release = Event()
+
+        def wait(_seconds):
+            loop.call_soon_threadsafe(phases.put_nowait, True)
+            if not release.wait(15):
+                raise AssertionError("the test did not release an EVS waiter")
+
+        async def evs():
+            await client.call_tool("list_terminologies", {})
+            phases.put_nowait(False)
+
+        with patch.object(self.context.evs.http, "sleep", wait):
+            requests = [asyncio.create_task(evs()) for _ in range(MAX_CONCURRENT_CALLS)]
+            try:
+                # Each EVS call must either reach its first wait or return. Freeze the clock
+                # until caDSR has been admitted or refused, so no EVS wait can drain first.
+                waiting = sum([await asyncio.wait_for(phases.get(), 10) for _ in requests])
+                result = await client.call_tool("get_data_element", {"publicId": "123"})
+                return result, waiting
+            finally:
+                # Expire the original calls together; cleanup must not start more EVS requests.
+                self.clock.advance(self.settings.call_deadline_seconds)
+                release.set()
+                await asyncio.gather(*requests)
+
+
+class DirectStartTimeoutTest(LimitedApiTestCase):
+    def test_every_direct_start_charges_time_spent_acquiring_the_starts_lock(self):
+        self.restarted(NCI_SIP_CALL_DEADLINE_SECONDS="8")
+        starts = self.context.evs.http.starts
+        actual_lock = starts.lock
+        acquisition_delay = 0
+
+        def enter_with_delay():
+            nonlocal acquisition_delay
+            actual_lock.acquire()
+            self.clock.advance(acquisition_delay)
+            acquisition_delay = 0
+
+        with patch.object(starts, "lock") as lock:
+            lock.__enter__.side_effect = enter_with_delay
+            lock.__exit__.side_effect = actual_lock.__exit__
+            for delay in (0, 2):
+                acquisition_delay = delay
+                failed, result = self.tool("list_terminologies")
+                self.assertFalse(failed, result)
+
+        self.assertEqual([start.timeout for start in self.wire.starts], [8, 6])
 
 
 class RetryAdviceTest(LimitedApiTestCase):
