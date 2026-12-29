@@ -356,11 +356,6 @@ def _serve_schemas(mcp: Any, name: str, error_detail_properties: dict[str, objec
         tool.parameters = {**parameters, "additionalProperties": False}
     else:
         tool.parameters = _served_input_schema(parameters)
-        if name != CALL_TOOL:
-            tool.parameters["description"] = (
-                "API wait exceeds deadline: follow retryAfter on upstream_unavailable "
-                "or retry later on bound_exceeded."
-            )
     metadata = tool.fn_metadata
     metadata.output_schema = {"title": f"{name} result", **_drop_titles(metadata.output_schema)}
     definitions = metadata.output_schema.get("$defs", {})

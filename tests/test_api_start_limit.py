@@ -334,14 +334,3 @@ class StartLimitSettingsTest(LimitedApiTestCase):
                 self.assertRaisesRegex(ValueError, RATE_SETTINGS[api]),
             ):
                 create_http_app(settings, context=context)
-
-    def test_typed_inputs_explain_how_to_retry_when_an_api_wait_exceeds_the_deadline(self):
-        tools = self.session(lambda client: client.list_tools()).tools
-        self.assertGreater(len(tools), 1)
-        for tool in tools:
-            with self.subTest(tool.name):
-                self.assertEqual(
-                    tool.input_schema.get("description"),
-                    "API wait exceeds deadline: follow retryAfter on upstream_unavailable "
-                    "or retry later on bound_exceeded.",
-                )
