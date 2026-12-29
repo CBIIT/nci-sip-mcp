@@ -1,4 +1,4 @@
-"""Containment follows each workflow's purpose: only Local run may reach live EVS.
+"""Containment follows each workflow's purpose: only Local run prepares live EVS inputs.
 
 Each job's containment text is pinned exactly by its own workflow test; this module ties the two
 jobs to the production defaults they replace and runs the recorder verdicts and the stopped-
@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from nci_sip_mcp import installer
-from nci_sip_mcp.config import BASE_URL_VARIABLES, DEFAULT_EVS_BASE_URL, PRODUCTION_BASE_URLS
+from nci_sip_mcp.config import BASE_URL_VARIABLES, PRODUCTION_BASE_URLS
 
 ROOT = Path(__file__).parent.parent
 INSTALLER = "local-installer.yml"
@@ -42,7 +42,6 @@ EVS_RECORDINGS = {
 # The staging caDSR API is no production default, but CI must not reach it either.
 STAGE_HOST = "cadsrapi-stage.cancer.gov"
 VERDICT = "<<'PY'\nimport re, sys\n"
-EVS_HOST = urlsplit(DEFAULT_EVS_BASE_URL).hostname
 
 
 def job(name):
@@ -60,7 +59,8 @@ def step_run(name, marker):
 
 
 def recorded_urls(name):
-    return SHARED_RECORDINGS | EVS_RECORDINGS if name == INSTALLER else SHARED_RECORDINGS
+    evs = EVS_RECORDINGS if name == INSTALLER else {"evs_base_url": EVS_RECORDINGS["evs_base_url"]}
+    return SHARED_RECORDINGS | evs
 
 
 def verdict(name):
@@ -96,13 +96,17 @@ def send(port, method, path):
         error.close()
 
 
-def recorded_log(*requests):
+def recorded_log(*requests, sample_paths=()):
     """The stderr log of a real loopback http.server after the given (method, path) requests."""
 
     with tempfile.TemporaryDirectory() as directory:
         log_path = Path(directory) / "requests.log"
         served = Path(directory) / "empty"
         served.mkdir()
+        for endpoint in sample_paths:
+            path = served / endpoint.lstrip("/").split("?", 1)[0]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("[]", encoding="utf-8")
         with log_path.open("wb") as log:
             server = subprocess.Popen(  # noqa: S603 - the test's own interpreter, loopback only
                 [
@@ -134,20 +138,21 @@ def recorded_log(*requests):
 
 
 class WorkflowContainmentTest(unittest.TestCase):
-    def test_only_local_run_leaves_evs_on_its_live_defaults(self):
-        evs_defaults = {
-            key for key, url in PRODUCTION_BASE_URLS.items() if urlsplit(url).hostname == EVS_HOST
-        }
+    def test_local_run_matrix_contains_evs_rest_and_local_installer_contains_both_evs_apis(self):
         for name in JOBS:
             with self.subTest(workflow=name):
                 urls = recorded_urls(name)
-                live = evs_defaults if name == LOCAL_RUN else set()
+                live = {"evs_fhir_base_url"} if name == LOCAL_RUN else set()
                 self.assertEqual(PRODUCTION_BASE_URLS.keys() - urls.keys(), live)
                 expected = {BASE_URL_VARIABLES[key]: url for key, url in urls.items()}
                 if name == INSTALLER:
                     expected["NCI_SIP_UPSTREAM_MODE"] = "fixture"
                 env = dict(job(name)["env"])
                 proxies = env.pop("no_proxy")
+                if name == LOCAL_RUN:
+                    # The exact shared outputs have their own test.
+                    env.pop("EVS_RELEASE")
+                    env.pop("EVS_REACHABLE")
                 self.assertEqual(env, expected)
                 self.assertEqual(
                     set(proxies.split(",")),
@@ -164,11 +169,15 @@ class WorkflowContainmentTest(unittest.TestCase):
                 )
 
     def test_both_jobs_record_on_the_recorded_port_and_judge_exactly_the_recorded_paths(self):
-        for name in JOBS:
+        prefixes = {
+            INSTALLER: r"/(evs|evs-fhir|cadsr|cadsr-ftp|ssis-sparql)(/\S*)?",
+            # Local run permits the exact prerequisite path /evs, not an EVS prefix.
+            LOCAL_RUN: r"/(cadsr|cadsr-ftp|ssis-sparql)(/\S*)?",
+        }
+        for name, expected_prefixes in prefixes.items():
             with self.subTest(workflow=name):
                 urls = recorded_urls(name)
                 (port,) = {urlsplit(url).port for url in urls.values()}
-                paths = sorted(urlsplit(url).path.removeprefix("/") for url in urls.values())
                 start = f"python3 -m http.server {port} --bind 127.0.0.1 "
                 self.assertEqual(sum(start in run for run in run_texts(name)), 1)
                 (rule,) = [
@@ -177,33 +186,49 @@ class WorkflowContainmentTest(unittest.TestCase):
                 pattern = ast.literal_eval(
                     rule.removeprefix("allowed = re.compile(").removesuffix(")")
                 )
-                alternatives, suffix = pattern.split(")", 1)
-                self.assertEqual(sorted(alternatives.removeprefix("/(").split("|")), paths)
-                self.assertEqual(suffix, r"(/\S*)?")
+                self.assertEqual(pattern, expected_prefixes)
 
     def test_each_verdict_requires_its_expected_reads_and_rejects_other_requests(self):
         shared = recorded_log(("GET", "/cadsr"), ("HEAD", "/ssis-sparql/query"))
-        installer = shared + recorded_log(("GET", "/evs"))
+        prerequisites = shared + recorded_log(("GET", "/evs"))
         post = recorded_log(("POST", "/cadsr"))
-        for name, good, wrong_evs in (
-            (INSTALLER, installer, shared),
-            (LOCAL_RUN, shared, installer),
-        ):
+        for name in JOBS:
             code = verdict(name)
             with self.subTest(workflow=name, case="expected requests"):
-                self.assertEqual(run_verdict(code, good), 0, good)
+                self.assertEqual(run_verdict(code, prerequisites), 0, prerequisites)
             failing = {
-                "a POST": good + post,
-                "a 404 for another method": good.replace('"HEAD /ssis-sparql', '"PUT /ssis-sparql'),
-                "wrong EVS containment": wrong_evs,
-                "no GET /cadsr": good.replace('"GET /cadsr ', '"GET /cadsr-ftp '),
-                "a path beyond a recorded one": good.replace('"HEAD /ssis-sparql', '"HEAD /cadsrx'),
-                "an unknown line": good + "Traceback (most recent call last):\n",
-                "a non-404 status": good.replace('/query HTTP/1.1" 404', '/query HTTP/1.1" 200'),
+                "a POST": prerequisites + post,
+                "a 404 for another method": prerequisites.replace(
+                    '"HEAD /ssis-sparql', '"PUT /ssis-sparql'
+                ),
+                "no GET /evs": shared,
+                "no GET /cadsr": prerequisites.replace('"GET /cadsr ', '"GET /cadsr-ftp '),
+                "a path beyond a recorded one": prerequisites.replace(
+                    '"HEAD /ssis-sparql', '"HEAD /cadsrx'
+                ),
+                "an unknown line": prerequisites + "Traceback (most recent call last):\n",
+                "a non-404 status": prerequisites.replace(
+                    '/query HTTP/1.1" 404', '/query HTTP/1.1" 200'
+                ),
             }
             for case, log in failing.items():
                 with self.subTest(workflow=name, case=case):
                     self.assertNotEqual(run_verdict(code, log), 0, log)
+
+    def test_local_run_recorder_accepts_only_the_pinned_sample_requests(self):
+        metadata = "/sample/api/v1/metadata/terminologies?terminology=ncit&latest=true&tag=monthly"
+        concepts = (
+            "/sample/api/v1/concept/ncit_26.06e?list=C3262%2CC2991%2CC40704%2CC153397%2CC116938"
+            "&include=summary%2Cdefinitions%2Csynonyms%2Cproperties"
+        )
+        sample = (metadata, concepts)
+        requests = (("GET", "/cadsr"), ("GET", "/evs"), ("GET", metadata), ("GET", concepts))
+        log = recorded_log(*requests, sample_paths=sample)
+        self.assertEqual(run_verdict(verdict(LOCAL_RUN), log), 0, log)
+        for path in ("/evs/api/v1/concept/ncit", concepts.replace("C3262", "C123")):
+            with self.subTest(path=path):
+                bad = recorded_log(*requests, ("GET", path), sample_paths=sample)
+                self.assertEqual(run_verdict(verdict(LOCAL_RUN), bad), 1, bad)
 
     def test_stopped_recorder_yields_the_exact_record_local_installer_requires(self):
         run = step_run(INSTALLER, "unreachable.json")
