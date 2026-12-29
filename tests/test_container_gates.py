@@ -137,7 +137,14 @@ class ContainerGateTest(unittest.TestCase):
                 container_lock.main()
                 roots = (target / "roots.txt").read_text().splitlines()
                 self.assertEqual(
-                    roots, ["mcp", "numpy", "sentence-transformers", f"torch @ {torch_url}"]
+                    roots,
+                    [
+                        "mcp",
+                        "numpy",
+                        "sentence-transformers",
+                        "terminology-semantic-index",
+                        f"torch @ {torch_url}",
+                    ],
                 )
                 self.assertEqual(
                     set((target / "constraints.txt").read_text().splitlines()),
@@ -385,17 +392,12 @@ class BaseImageTest(unittest.TestCase):
             "RUN --network=none /opt/venv/bin/python -m pip install "
             "--no-deps --no-index --no-compile /build/nci_sip_mcp-*.whl"
         )
-        terminology_install = (
-            "RUN --network=none cd /build && /opt/venv/bin/python -m pip install "
-            "--no-deps --no-index --no-compile --require-hashes -r terminology-index.txt"
-        )
         self.assertEqual(
             [line for line in dependencies.splitlines() if line.startswith("RUN ")],
             [
                 "RUN dnf -y install python3.14-pip",
                 "RUN python3.14 -m venv /opt/venv",
                 requirements_install,
-                terminology_install,
                 wheel_install,
                 "RUN /opt/venv/bin/python -m pip uninstall --yes pip",
             ],

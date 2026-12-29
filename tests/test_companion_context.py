@@ -37,8 +37,6 @@ class CompanionContextTest(unittest.TestCase):
             env = child_environment(scratch / "home", os.environ) | {"PDM_PYPI_URL": index.as_uri()}
             with (
                 patch.dict(os.environ, env, clear=True),
-                patch("scripts.companion_context.build_wheel"),
-                patch("scripts.companion_context.verify_staged"),
             ):
                 _wheels(root, output)
             self.assertEqual(
@@ -306,25 +304,9 @@ class AdminImageTest(unittest.TestCase):
             [
                 "COPY requirements.txt /build/requirements.txt",
                 "COPY wheels/*.whl /build/",
-                "COPY wheels/terminology-index.txt /build/terminology-index.txt",
                 "COPY --from=dependencies /opt/venv /opt/venv",
                 "COPY app /app",
                 "COPY bundle/operator-source.* /app/",
             ],
         )
         self.assertIn("WORKDIR /app", lines)
-
-    def test_admin_installs_the_terminology_wheel_by_hash_without_network(self):
-        lines = (ROOT / "container/Admin.Dockerfile").read_text().splitlines()
-        commands = [
-            line for line in lines if line.startswith("RUN ") and "terminology-index" in line
-        ]
-        self.assertEqual(
-            commands,
-            [
-                (
-                    "RUN --network=none cd /build && /opt/venv/bin/python -m pip install "
-                    "--no-deps --no-index --no-compile --require-hashes -r terminology-index.txt"
-                )
-            ],
-        )

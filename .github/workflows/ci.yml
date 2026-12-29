@@ -415,21 +415,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          predecessor=v0.58.0
-          test "$(git rev-parse "refs/tags/$predecessor")" = 41291a1603cbb19d5c6f25238a1d0c7e4667fed1
-          test "$(git rev-parse "refs/tags/$predecessor^{commit}")" = c0bfcb429ae45552d095f2de606420d694060cd6
+          predecessor=v0.62.0
+          test "$(git rev-parse "refs/tags/$predecessor")" = 402fd1abdadef9648e8361d424fefa95888410ce
+          test "$(git rev-parse "refs/tags/$predecessor^{commit}")" = 588ddcdc07333c23384e2e06d75292865f95fb1a
           checkout="$RUNNER_TEMP/rollback-source"
           git worktree add --detach "$checkout" "refs/tags/$predecessor^{commit}"
           trap 'git worktree remove "$checkout"' EXIT
           output="$RUNNER_TEMP/wheelhouse-rehearsal"
-          pdm run python -m scripts.offline_wheelhouse --verified-terminology-dir dist --output "$output/candidate"
-          pdm run python -m scripts.offline_wheelhouse --root "$checkout" --output "$output/predecessor"
-          jq -e '.mcp_version == "0.58.0" and .terminology == null' "$output/predecessor/delivery.json"
-          cp scripts/rehearse_wheelhouse.py "$output/rehearse.py"
+          pdm run python -m scripts.offline_wheelhouse --output "$output/candidate"
+          # The predecessor pins its index by Git commit: its own scripts build and verify its set.
+          python="$(pdm run python -c 'import sys; print(sys.executable)')"
+          (cd "$checkout" && PYTHONPATH="$checkout/src:$checkout" "$python" -m scripts.offline_wheelhouse --output "$output/predecessor")
+          jq -e '.mcp_version == "0.62.0"' "$output/predecessor/delivery.json"
+          cp scripts/rehearse_wheelhouse.py "$output/rehearse-candidate.py"
+          cp "$checkout/scripts/rehearse_wheelhouse.py" "$output/rehearse-predecessor.py"
           docker build --platform linux/amd64 --load --target resolve -f container/Dockerfile.resolve -t nci-sip-mcp:wheelhouse-python .
-          docker run --rm --platform linux/amd64 --network=none --cap-drop=ALL --security-opt=no-new-privileges \
-            -v "$output:/rehearsal:ro" nci-sip-mcp:wheelhouse-python \
-            python3.14 -I /rehearsal/rehearse.py /rehearsal/candidate /rehearsal/predecessor
+          rehearse() {
+            docker run --rm --platform linux/amd64 --network=none --cap-drop=ALL --security-opt=no-new-privileges \
+              -v "$output:/rehearsal:ro" nci-sip-mcp:wheelhouse-python python3.14 -I "$@"
+          }
+          rehearse /rehearsal/rehearse-candidate.py /rehearsal/candidate
+          rehearse /rehearsal/rehearse-predecessor.py /rehearsal/predecessor /rehearsal/predecessor
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: offline-wheelhouse-rehearsal

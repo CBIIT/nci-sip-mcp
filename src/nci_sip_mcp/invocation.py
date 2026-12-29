@@ -32,16 +32,17 @@ from .http_client import (
     UpstreamTimeoutError,
     UpstreamTooLargeError,
 )
+from .index_adapter import STORE_NAME
 from .index_errors import (
     IndexCapabilityError,
     IndexCompatibilityError,
-    IndexCursorError,
     IndexEvaluationError,
     IndexIdentityError,
     IndexModelRevisionError,
     IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
+    SemanticIndexError,
 )
 from .release import RegistryMetadataError
 
@@ -55,7 +56,6 @@ logger = logging.getLogger(__name__)
 # with the message its raiser wrote.
 _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     IndexCapabilityError: ("capability_unavailable", ""),
-    IndexCursorError: ("cursor_expired", ""),
     RequestBudgetError: ("bound_exceeded", "Ask for fewer start codes or a smaller traversal."),
     InputValidationError: ("invalid_request", "Correct the argument and call again."),
     EVSNotFoundError: (
@@ -97,7 +97,13 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
         "upstream_unavailable",
         "Retry later; no registry state is used without usable metadata.",
     ),
-    NoActiveIndexError: ("internal_error", "Build the index with `index-sample` first."),
+    NoActiveIndexError: (
+        "internal_error",
+        (
+            "For the full terminology run `index-build` and `index-activate`; for a small test "
+            "run `index-sample` in a data directory of its own."
+        ),
+    ),
     IndexEvaluationError: (
         "internal_error",
         "Inspect `index-builds` and resolve the reported evaluation problem before retrying.",
@@ -126,32 +132,67 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     ),
     IndexStorageError: (
         "internal_error",
-        "Check that the index file is readable and writable and that nothing else holds it.",
+        (
+            "Check that the index file is readable and writable, that nothing else holds it and "
+            f"that the disk has space. If the file is damaged, move `{STORE_NAME}` with its `-wal` "
+            "and `-shm` files out of the data directory and build again."
+        ),
     ),
 }
 _EXPECTED_ERRORS = (*_ERROR_CODES, PlatformError)
 
 
+def _public_details(exc: Exception) -> dict[str, object]:
+    """The package's own details stay private, except the capability callers are told about."""
+    details: dict[str, object] = getattr(exc, "details", {})
+    if isinstance(exc, SemanticIndexError):
+        return {key: value for key, value in details.items() if key == "capability"}
+    return details
+
+
+def _public_text(exc: Exception) -> str:
+    """The package names the models, and a model can be a private directory."""
+    if isinstance(exc, SemanticIndexError) and exc.code == "rebuild_required":
+        return "The index build was made by another rule for words than this version searches by."
+    if type(exc) is IndexCompatibilityError and "differences" in exc.details:
+        return "The index was embedded with another model than the configured one."
+    return str(exc)
+
+
+def _next_step(exc: Exception) -> tuple[ErrorCode, str]:
+    if isinstance(exc, SemanticIndexError) and exc.code == "unsupported_format":
+        return "internal_error", (
+            f"Move `{STORE_NAME}` out of the data directory, or select another directory, then "
+            "build and activate a new index."
+        )
+    if isinstance(exc, SemanticIndexError) and exc.code == "rebuild_required":
+        return "internal_error", (
+            "Run `index-rebuild` with its build id from `index-builds`, which downloads nothing, "
+            "and activate the new build with `index-activate`."
+        )
+    return next(_ERROR_CODES[cls] for cls in type(exc).__mro__ if cls in _ERROR_CODES)
+
+
 def platform_error(exc: Exception) -> PlatformError:
     if isinstance(exc, PlatformError):
         return exc
-    code, next_step = next(_ERROR_CODES[cls] for cls in type(exc).__mro__ if cls in _ERROR_CODES)
+    code, next_step = _next_step(exc)
     if isinstance(exc, IndexStorageError):
         # A typed file path is private operator context, not an exception message.
         # Never log str(exc): SQLite prose and file context do not belong in public errors.
-        if exc.index_file is not None:
+        if exc.location is not None:
             emit(
                 logger,
                 logging.ERROR,
                 "index_storage_failed",
                 errorType=type(exc).__name__,
-                indexFile=str(exc.index_file),
+                indexFile=exc.location,
             )
         details = {}
         text = IndexStorageError.public_message
     else:
-        details = getattr(exc, "details", {})
-        text = str(exc)
+        details = _public_details(exc)
+        text = _public_text(exc)
     message = with_next_step(text, next_step) if next_step else text
     return PlatformError(code, message, **details)
 

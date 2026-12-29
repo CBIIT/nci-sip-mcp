@@ -403,6 +403,7 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
     """Index a small list of NCIt codes from the configured channel's current release."""
 
     normalized_codes = validate_ncit_codes(codes)
+    indexing.refuse_sample_beside_production(context)  # before any request to EVS
     release = _release(context)
     found = _fetch_for_index(context, normalized_codes, release)
     missing_codes = [code for code in normalized_codes if code not in found]
@@ -413,12 +414,7 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
             "the index was not changed. Remove the codes, or check them against that release.",
             identifiers=missing_codes,
         )
-    manifest = indexing.open_index(context.settings.data_dir).upsert_concepts(
-        raw_concepts=(indexing.stored_concept(raw, release.date) for raw in found.values()),
-        release_date=release.date,
-        embedding_provider=context.embedding_provider,
-        expected_release_version=release.version,
-    )
+    manifest = manifest_record(indexing.upsert_sample(context, found.values(), release))
     emit(
         logger,
         logging.INFO,
@@ -426,7 +422,7 @@ def index_codes(context: Context, codes: list[str]) -> dict[str, Any]:
         release=manifest.release_version,
         concepts=manifest.concept_count,
     )
-    return manifest_record(manifest).to_result()
+    return manifest.to_result()
 
 
 def index_build(context: Context) -> dict[str, Any]:
@@ -443,36 +439,26 @@ def index_build(context: Context) -> dict[str, Any]:
 
 def index_builds(context: Context) -> dict[str, Any]:
     """List completed operator snapshots and identify the active build."""
-    return {
-        "builds": [
-            item.to_dict() for item in indexing.open_index(context.settings.data_dir).list_builds()
-        ]
-    }
+    return {"builds": indexing.list_builds(context)}
 
 
 def index_rebuild(context: Context, build_id: str) -> dict[str, Any]:
     """Rebuild a coherent NCIt snapshot offline; evaluate new production snapshots."""
-    built = indexing.open_index(context.settings.data_dir).rebuild(
-        build_id, context.embedding_provider, requested_source="ncit"
-    )
-    return indexing.build_result(context, built)
+    return indexing.rebuild(context, build_id)
 
 
 def index_activate(context: Context, build_id: str) -> dict[str, Any]:
     """Activate a completed NCIt build; retain the replaced build for rollback.
 
-    `pendingRemoval` names builds the activation superseded but could not yet delete (a
-    storage failure, logged as `index_build_removal_pending`); activating a build retries (the
-    active one included), but a production build without a passing evaluation is refused
-    first, so a retry names an evaluated build.
+    When the active build changes, completed builds other than the selected and previous active
+    builds are superseded, even if they were never active. Activating any build, including the
+    active one, retries unfinished removals. `deletedBuilds` names completed builds now gone,
+    including those removed on retry; it is omitted if the store could not be read after
+    activation (`index_deleted_builds_unknown`). `pendingRemoval` names builds still awaiting
+    deletion (`index_build_removal_pending`). A production build without a passing evaluation is
+    refused before activation or cleanup.
     """
-    index = indexing.open_index(context.settings.data_dir)
-    active, pending = index.activate_and_report(build_id, requested_source="ncit")
-    return {
-        "buildId": active.build_id,
-        "manifest": manifest_record(active).to_result(),
-        "pendingRemoval": pending,
-    }
+    return indexing.activate(context, build_id)
 
 
 def search(
@@ -686,7 +672,10 @@ def traverse(
 
 
 def evaluate(context: Context, build_id: str | None = None) -> dict[str, Any]:
-    """Score the versioned queries on a selected or active NCIt build; gate production only."""
+    """Score the versioned queries on a selected or active NCIt build; gate production only.
+
+    A production build that does not pass is an error; `index-builds` has its report.
+    """
     return indexing.evaluation_result(context, build_id)
 
 

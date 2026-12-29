@@ -25,7 +25,7 @@ from typing import Any, BinaryIO, cast
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
-from . import __version__, terminology_pin
+from . import __version__
 from .config import DEFAULT_CALL_DEADLINE_SECONDS, UpstreamConfigurationError, upstream_base_urls
 from .errors import PlatformError
 from .installer_state import (
@@ -89,7 +89,6 @@ class ReleaseIdentity:
     version: str
     commit: str
     requirements: Path
-    terminology_commit: str
 
 
 STEP_HELP = {
@@ -107,7 +106,7 @@ STEP_HELP = {
         "Purpose: Create the owned virtual environment and install this exact release.\n"
         "Why: A local installation must not drift to another commit or source.\n"
         "Action: Run a released Git installer with its package-shipped hash lock.\n"
-        "Verification: Installed metadata names the exact server and terminology Git commits.\n"
+        "Verification: Installed metadata names the exact server Git commit.\n"
         "Common failures: development installer version, Git access, or package installation.\n"
         "Guide: https://github.com/CBIIT/nci-sip-mcp/blob/main/docs/installer-targets.md\n"
     ),
@@ -400,10 +399,7 @@ class LocalActions:
             return False
         else:
             return False
-        return (
-            _installed_release(self.venv) == (self.release.version, self.release.commit)
-            and _installed_terminology_commit(self.venv) == self.release.terminology_commit
-        )
+        return _installed_release(self.venv) == (self.release.version, self.release.commit)
 
     def _verify_configuration(self) -> bool:
         return _configuration(self.data_dir) == self.environment() and _private_directory(
@@ -436,7 +432,6 @@ class LocalActions:
                 "--no-build-isolation",
                 "--no-index",
                 "--no-cache-dir",
-                terminology_pin.requirement(self.release.terminology_commit),
                 f"nci-sip-mcp @ git+{REPOSITORY_URL}@{self.release.commit}",
             ],
         )
@@ -450,9 +445,6 @@ class LocalActions:
                 f"Installed nci-sip-mcp {installed!r} does not match the installer's "
                 f"{expected!r}; the release tag may have moved.\n"
             )
-            return
-        if _installed_terminology_commit(self.venv) != self.release.terminology_commit:
-            sys.stderr.write("Installed terminology-semantic-index does not match the Git pin.\n")
             return
         self.install_incomplete.unlink()
 
@@ -509,7 +501,6 @@ def _release_identity() -> ReleaseIdentity | None:
         direct_text = distribution.read_text("direct_url.json")
         direct = json.loads(direct_text) if direct_text is not None else None
         requirements = SERVER_REQUIREMENTS.read_text(encoding="utf-8")
-        terminology_commit = terminology_pin.read_commit()
     except OSError, ValueError, TypeError:
         return None
     commit = _commit_from_direct_url(direct)
@@ -517,13 +508,11 @@ def _release_identity() -> ReleaseIdentity | None:
         return None
     if "--hash=sha256:" not in requirements:
         return None
-    return ReleaseIdentity(__version__, commit, SERVER_REQUIREMENTS, terminology_commit)
+    return ReleaseIdentity(__version__, commit, SERVER_REQUIREMENTS)
 
 
-def _commit_from_direct_url(
-    direct: object, origins: tuple[str, ...] = REPOSITORY_ORIGINS
-) -> str | None:
-    if not isinstance(direct, dict) or direct.get("url") not in origins:
+def _commit_from_direct_url(direct: object) -> str | None:
+    if not isinstance(direct, dict) or direct.get("url") not in REPOSITORY_ORIGINS:
         return None
     vcs = direct.get("vcs_info")
     if not isinstance(vcs, dict) or vcs.get("vcs") != "git":
@@ -557,26 +546,13 @@ def _claim_child(path: Path, *, mode: int | None = None) -> None:
 
 
 def _installed_release(venv: Path) -> tuple[str, str] | None:
-    return _installed_identity(venv, "nci_sip_mcp", REPOSITORY_ORIGINS)
-
-
-def _installed_terminology_commit(venv: Path) -> str | None:
-    identity = _installed_identity(
-        venv, "terminology_semantic_index", (terminology_pin.REPOSITORY,)
-    )
-    return identity[1] if identity is not None else None
-
-
-def _installed_identity(
-    venv: Path, distribution: str, origins: tuple[str, ...]
-) -> tuple[str, str] | None:
-    records = tuple(venv.glob(f"lib/python*/site-packages/{distribution}-*.dist-info"))
+    records = tuple(venv.glob("lib/python*/site-packages/nci_sip_mcp-*.dist-info"))
     if len(records) != 1:
         return None
     try:
         metadata = Parser().parsestr((records[0] / "METADATA").read_text(encoding="utf-8"))
         direct = json.loads((records[0] / "direct_url.json").read_text(encoding="utf-8"))
-        commit = _commit_from_direct_url(direct, origins)
+        commit = _commit_from_direct_url(direct)
     except OSError, json.JSONDecodeError:
         return None
     version = metadata.get("Version")
