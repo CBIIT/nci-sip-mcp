@@ -248,9 +248,8 @@ def match_data_elements(
     Find the caDSR data elements that best match described entities, such as the columns of a
     data dictionary.
 
-    Requires a caDSR credential accepted by the configured endpoint; the credential issued to
-    this project is for caDSR staging and must be paired with the staging address and the NIH
-    VPN.
+    Requires a caDSR credential accepted by the configured endpoint; the staging endpoint also
+    needs the NIH VPN.
 
     modelVariant and similarityThreshold are invalid_request until the match contract has them
     (C-6).

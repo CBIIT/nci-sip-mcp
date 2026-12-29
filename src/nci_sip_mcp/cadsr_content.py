@@ -451,9 +451,8 @@ def list_contexts(
 ) -> dict[str, Any]:
     """List the caDSR contexts, the owner groups under which data elements are registered, by name.
 
-    Requires a caDSR credential accepted by the configured endpoint; the credential issued to
-    this project is for caDSR staging and must be paired with the staging address and the NIH
-    VPN.
+    Requires a caDSR credential accepted by the configured endpoint; the staging endpoint also
+    needs the NIH VPN.
 
     Returns contexts in platform order, each its name with registry provenance, and nextCursor,
     bound to the applied limit. caDSR supplies no context definitions, so none are

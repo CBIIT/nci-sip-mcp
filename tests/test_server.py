@@ -1772,9 +1772,8 @@ class ServerTest(ServerFixture):
 
     def test_protected_cadsr_tools_state_the_credential_requirement_and_no_other_tool_does(self, _):
         requirement = (
-            "a caDSR credential accepted by the configured endpoint; the credential issued to "
-            "this project is for caDSR staging and must be paired with the staging address and "
-            "the NIH VPN."
+            "a caDSR credential accepted by the configured endpoint; the staging endpoint also "
+            "needs the NIH VPN."
         )
         expected = {
             "match_data_elements": "Requires " + requirement,

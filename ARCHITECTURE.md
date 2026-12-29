@@ -849,8 +849,10 @@ for indexing.
   megabytes each.
 - Exact vector search scans every field on each page. Per-query numeric score arrays grow
   with the field count; vectors are processed in chunks and never cached as a full matrix.
-- On 10 December 2026 the staging-only caDSR credential worked over the NIH VPN for MCP CDE Match
-  and a direct v1 context-names GET ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
+- On 10 December 2026 the caDSR credential then issued for staging only worked over the NIH VPN
+  for MCP CDE Match and a direct v1 context-names GET ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
+  On 28 December 2026 a newly issued credential returned 54 contexts from production through
+  `list_contexts`; staging was not reached in that check.
 - Data-element keyword search is outside the supported caDSR API. Standalone classification
   scheme listing is unavailable (OP-C13).
 - Standalone permissible-value retrieval is unavailable (OP-C10), although REST publishes an id.

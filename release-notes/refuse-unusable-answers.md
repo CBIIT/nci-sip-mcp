@@ -27,6 +27,9 @@ Two error texts are corrected. When caDSR answers `get_form` with another form o
 message speaks of the item, not of a data element. When `resolve_release` finds no single current
 release of a terminology other than NCIt, it no longer tells a caller who named no channel to name none.
 
+The guides and tool descriptions no longer call the caDSR credential of this project staging-only: a
+newly issued credential works with caDSR production, and staging still needs the NIH VPN.
+
 ## Upgrade
 
 No action is needed. A client that handles `upstream_unavailable` already handles every new refusal.

@@ -310,11 +310,13 @@ class FunctionalStatusDocumentationTest(unittest.TestCase):
         text = " ".join(read("acceptance/fixtures/README.md").split())
         self.assertIn("History: the owner's decision of 3 October 2026 established", text)
         self.assertIn(
-            "On 10 December 2026, the reactivated staging-only credential worked over the NIH "
+            "On 10 December 2026, the credential then reactivated for staging worked over the NIH "
             "VPN: MCP `match_data_elements` returned three matches, and a direct "
             "`GET /rad/NCILovAPI/1.0/api/v1/context_names` returned 54 names "
             "([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). "
-            "The MCP `list_contexts` call still used the legacy route and returned 404.",
+            "The MCP `list_contexts` call still used the legacy route and returned 404. "
+            "On 28 December 2026, `list_contexts` with a newly issued credential returned 54 "
+            "contexts from production.",
             text,
         )
         self.assertIn("The credentialed scenario remains contract-crafted and runs offline.", text)
@@ -322,7 +324,7 @@ class FunctionalStatusDocumentationTest(unittest.TestCase):
     def test_cadsr_access_entry_asks_for_restored_or_verified_access(self):
         catalogue = yaml.safe_load((ROOT / "docs/upstream/catalogue.yaml").read_text())
         entry = next(e for e in catalogue["entries"] if e["id"] == "cadsr-access")
-        self.assertIn("issued for caDSR staging only", entry["observation"])
+        self.assertIn("newly issued credential returned 54 contexts", entry["observation"])
         self.assertIn("24 November 2026", entry["observation"])
         self.assertIn(
             "https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516",
@@ -1001,7 +1003,8 @@ class DocumentationTest(unittest.TestCase):
             "NIH VPN",
             "run policy",
             "Acceptance(live) stays disabled",
-            "the staging v1 context-names endpoint with the reactivated credential.",
+            "The credential issued to this project works with production, the default endpoint.",
+            "the staging v1 context-names endpoint with the credential then reactivated",
             "`/NCILovAPI/1.0/api/v1/context_names` on both staging and production.",
         ):
             with self.subTest(statement=statement):

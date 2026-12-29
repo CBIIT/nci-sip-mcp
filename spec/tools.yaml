@@ -350,9 +350,8 @@ match_data_elements:
     platform does not take, are an invalid request when given. At most 10 entities a call: the
     contract states no maximum, and one entity took 28.9 s (10 September 2026) against a match
     timeout of 45 s.
-    Requires a caDSR credential accepted by the configured endpoint; the credential issued to
-    this project is for caDSR staging and must be paired with the staging address and the NIH
-    VPN.
+    Requires a caDSR credential accepted by the configured endpoint; the staging endpoint also
+    needs the NIH VPN.
     Each entity may supply at most 10 permissible values. An oversized nested list is
     invalid_request naming entities.permissibleValues before any upstream call, never
     silently truncated; omitted and empty lists retain their meaning.
@@ -426,9 +425,8 @@ list_contexts:
   bounds: {limit: {default: 100, maximum: 1000}}
   summary: >-
     The registry's contexts, by name.
-    Requires a caDSR credential accepted by the configured endpoint; the credential issued to
-    this project is for caDSR staging and must be paired with the staging address and the NIH
-    VPN.
+    Requires a caDSR credential accepted by the configured endpoint; the staging endpoint also
+    needs the NIH VPN.
 list_classification_schemes:
   title: Classification schemes
   group: cadsr
@@ -647,5 +645,4 @@ harmonize_data_dictionary:
     invalid_request naming columns.sampleValues before any upstream call, never silently
     truncated; omitted and empty lists retain their meaning.
     Its CDE matching calls require a caDSR credential accepted by the configured endpoint; the
-    credential issued to this project is for caDSR staging and must be paired with the staging
-    address and the NIH VPN.
+    staging endpoint also needs the NIH VPN.

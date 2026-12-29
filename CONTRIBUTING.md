@@ -915,8 +915,9 @@ immutable container digest.
 The EVS-only live workflow may use an issued EVS licence key. Fixture CI needs no credentials.
 The live workflow treats empty values and the legacy `NCI_SIP_CONFIGURE_ME` placeholder as absent
 and lists absent names in its summary.
-The caDSR credential is issued for staging only and is no
-longer a workflow input. On 10 December 2026, the reactivated credential worked over the NIH VPN
+The caDSR credential is no longer a workflow input. The credential newly issued to this project works
+with production: on 28 December 2026 `list_contexts` returned 54 contexts there. On 10 December 2026,
+the credential then reactivated for staging worked over the NIH VPN
 for MCP CDE Match (three matches) and a direct v1 context-names GET (54 names)
 ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). The 2 December
 collaborator results do not identify that credential
