@@ -232,6 +232,7 @@ class _Request:
                 on_start, lambda: self._open(connection, on_start.timeout_seconds)
             )
             cleanup.append(response.close)
+            on_start.on_headers(response.status, response.headers.get("Retry-After"))
             return self._read(response, lease, response_limit)
 
     def _open(self, connection: HTTPConnection, maximum: float) -> HTTPResponse:

@@ -1162,7 +1162,7 @@ error:
         For a platform response, return its Retry-After
         unchanged only when the complete value matches RFC 9110 Retry-After: 1*DIGIT or
         HTTP-date (including the two obsolete date forms). List retryAfter in withheld for
-        omitted header values, including credential echoes
+        omitted header values, including credential echoes and values with outer spaces or tabs
       redirectTarget: >-
         Applies only to a 3xx refused by the caDSR API, Match or export HTTP client, not to
         other surfaces or controlled transport refusals. An absent `Location` leaves
@@ -1192,7 +1192,8 @@ error:
       reached: >-
         The amount reached; where a response size is bounded and the platform declared no
         length, the limit plus one, since reading stops one byte past the bound. For admission,
-        the count already admitted before the refused invocation. For a configured API rate wait that
+        the count already admitted before the refused invocation. For api_waiters, the number
+        already waiting in that group. For a configured API rate wait that
         cannot fit, elapsed milliseconds so far; limit is the call budget in milliseconds.
     capability_unavailable:
       capability: The capability that is not yet available

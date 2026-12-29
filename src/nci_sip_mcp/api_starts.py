@@ -1,9 +1,14 @@
 """One rolling start window and overload recovery shared by the clients of an API."""
 
 from collections import deque
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 
 from . import bounds
+from .admission import MAX_CONCURRENT_CALLS
+
+# A full group of sleepers shut out other APIs in test_api_wait_review. Leave one
+# call slot for other work; reassess with mixed-service waits and refusals.
+MAX_API_WAITERS = MAX_CONCURRENT_CALLS - 1
 
 # Skip two complete start windows on overload, even without usable server advice.
 # Reassess against provider recovery and observed refusals, not single-call throughput.
@@ -13,7 +18,7 @@ MAX_RETRY_DELAY_SECONDS = 60.0
 # Keep the 180 s recovery case in test_api_wait_errors, but never let one response
 # suspend every caller indefinitely. Reassess with observed provider recovery times.
 MAX_API_PAUSE_SECONDS = 180.0
-# A trial has no known completion time. Recheck without holding the lock or spinning;
+# A startup trial has no known end. Recheck without holding the lock or spinning;
 # trade off worker wakeups against added latency if trial contention becomes material.
 TRIAL_RECHECK_SECONDS = 0.05
 # Near its deadline a caller rechecks sooner, so that a trial can still finish in time for it.
@@ -22,10 +27,11 @@ MIN_TRIAL_RECHECK_SECONDS = 0.005
 
 
 class ApiStarts:
-    """The caller holds lock across the waits, its other admission checks and record only."""
+    """Hold the lock for admission checks and recording, never for sleep or I/O."""
 
     def __init__(self, limit: int | None) -> None:
         self.lock = Lock()
+        self.waiters = BoundedSemaphore(MAX_API_WAITERS)
         self.limit = limit
         self._starts: deque[float] = deque()
         self._rate = 1

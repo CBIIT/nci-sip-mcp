@@ -56,8 +56,9 @@ class ApiWaitErrorTest(LimitedApiTestCase):
             trial = asyncio.create_task(client.call_tool("list_terminologies", {}))
             try:
                 await asyncio.wait_for(trial_sent.wait(), 6)
-                # The budget covers multiple production rechecks, but the trial stays in flight.
+                since = self.clock.now
                 result = await client.call_tool("list_terminologies", {})
+                self.assertEqual(self.clock.now, since, "the caller waited for the trial")
                 self.assertFalse(trial.done(), "the trial must still be in flight at refusal")
                 self.assertEqual(len(self.wire.starts), 2)
                 return result

@@ -11,7 +11,6 @@ from api_limits import LimitedApiTestCase, refused
 from fakes import BufferedPolicy
 from nci_sip_mcp.admission import MAX_CONCURRENT_CALLS
 from nci_sip_mcp.bounds import deadline_scope
-from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
 
 
@@ -41,9 +40,13 @@ class ApiWaitIsolationTest(LimitedApiTestCase):
         self.assertTrue(failed, first)
         self.assertEqual(first["error"]["details"]["status"], 503)
 
-        result, waiting = self.session(self.cadsr_during_evs_waits)
+        result, waiting, refused_calls = self.session(self.cadsr_during_evs_waits)
 
         self.assertFalse(result.is_error, f"{waiting} EVS waiters: {result.structured_content}")
+        self.assertEqual(waiting, 0)
+        for error in refused_calls:
+            self.assertEqual(error["code"], "upstream_unavailable")
+            self.assertEqual(error["details"], {"surface": "evs", "retryAfter": "7"})
         self.assertEqual([start.api for start in self.wire.starts], ["evs", "cadsr"])
 
     def test_configured_evs_rate_waiters_leave_at_least_one_slot_for_cadsr(self):
@@ -51,11 +54,17 @@ class ApiWaitIsolationTest(LimitedApiTestCase):
         failed, first = self.tool("list_terminologies")
         self.assertFalse(failed, first)  # A healthy start filled the window; there was no overload.
 
-        result, waiting = self.session(self.cadsr_during_evs_waits)
+        result, waiting, refused_calls = self.session(self.cadsr_during_evs_waits)
 
         self.assertFalse(result.is_error, f"{waiting} EVS waiters: {result.structured_content}")
         # Test the upper bound, not an exact policy: one of the shared slots must remain free.
         self.assertLessEqual(waiting, MAX_CONCURRENT_CALLS - 1)
+        self.assertGreater(waiting, 0)
+        for error in refused_calls:
+            self.assertEqual(error["code"], "bound_exceeded")
+            self.assertEqual(
+                error["details"], {"bound": "api_waiters", "limit": waiting, "reached": waiting}
+            )
         self.assertEqual([start.api for start in self.wire.starts], ["evs", "cadsr"])
 
     async def cadsr_during_evs_waits(self, client):
@@ -64,22 +73,22 @@ class ApiWaitIsolationTest(LimitedApiTestCase):
         release = Event()
 
         def wait(_seconds):
-            loop.call_soon_threadsafe(phases.put_nowait, True)
+            loop.call_soon_threadsafe(phases.put_nowait, None)
             if not release.wait(15):
                 raise AssertionError("the test did not release an EVS waiter")
 
         async def evs():
-            await client.call_tool("list_terminologies", {})
-            phases.put_nowait(False)
+            phases.put_nowait(await client.call_tool("list_terminologies", {}))
 
         with patch.object(self.context.evs.http, "sleep", wait):
             requests = [asyncio.create_task(evs()) for _ in range(MAX_CONCURRENT_CALLS)]
             try:
                 # Each EVS call must either reach its first wait or return. Freeze the clock
                 # until caDSR has been admitted or refused, so no EVS wait can drain first.
-                waiting = sum([await asyncio.wait_for(phases.get(), 10) for _ in requests])
+                outcomes = [await asyncio.wait_for(phases.get(), 10) for _ in requests]
                 result = await client.call_tool("get_data_element", {"publicId": "123"})
-                return result, waiting
+                errors = [r.structured_content["error"] for r in outcomes if r is not None]
+                return result, outcomes.count(None), errors
             finally:
                 # Expire the original calls together; cleanup must not start more EVS requests.
                 self.clock.advance(self.settings.call_deadline_seconds)
@@ -135,6 +144,11 @@ class RetryAdviceTest(LimitedApiTestCase):
                 with self.subTest(label):
                     since = self.clock.now
                     self.overload(advice)
+                    failed, paused = self.tool("list_terminologies")
+                    self.assertTrue(failed, paused)
+                    self.assertEqual(paused["error"]["details"]["retryAfter"], str(wait))
+                    self.assertEqual(self.clock.now, since)
+                    self.clock.advance(wait)
                     failed, answer = self.tool("list_terminologies")
                     self.assertFalse(failed, answer)
                     self.assertEqual(self.wire.offsets(since), [0, wait])
@@ -244,14 +258,11 @@ class ControlledApiWaitTest(LimitedApiTestCase):
     def test_provider_uses_the_timeout_left_when_transport_starts(self):
         policy = TimingPolicy(self.settings.evs_base_url + "/x", self.clock)
         with using_request_policy(policy):
-            self.restarted(NCI_SIP_EVS_MAX_ATTEMPTS="1")
+            self.restarted(NCI_SIP_EVS_MAX_ATTEMPTS="2")
         read = self.context.evs.http.get_json
-        with self.assertRaises(UpstreamUnavailableError):
-            read("/x")
-
         since = self.clock.now
         with deadline_scope(8):
             result = read("/x")
 
         self.assertEqual(result, {"ok": True})
-        self.assertEqual(policy.starts[1:], [(since + 2, 6)])
+        self.assertEqual(policy.starts, [(since, 8), (since + 2, 6)])

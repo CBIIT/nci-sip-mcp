@@ -2,14 +2,16 @@
 
 ## Changes for users
 
-Calls to the same API group on one server now wait together after HTTP 429, 503 or 504.
-Each response can pause the group for at most 180 seconds. If the call
-deadline cannot cover the pause or the recovery request, `upstream_unavailable` names
-the service in `surface`. `retryAfter` gives the remaining pause rounded up to whole
-seconds, at least `"1"` even while a recovery request is in flight. A configured
-rate wait that cannot fit returns `bound_exceeded` with `bound: deadline`. Neither returns
-partial content. Governed stateful HTTP refuses a fifth open session for the same verified
-principal on that server with HTTP 503. Existing sessions continue.
+HTTP 429, 503 or 504 headers pause the API group on that server for up to 180 seconds.
+New calls during the pause or recovery trial get `upstream_unavailable` at once.
+`surface` names the service. `retryAfter` gives whole seconds rounded up, at least `"1"`.
+The server uses padded `Retry-After` values for timing but does not show them in errors.
+The original request can still retry. At most 11 calls can wait on one group's rate or
+overload retry. Rate refusals give `bound_exceeded` with `api_waiters` if full or `deadline`
+if out of time. Neither refusal returns partial content.
+
+Governed stateful HTTP refuses a fifth open session for the same verified principal on
+that server with HTTP 503. Existing sessions continue.
 
 ## Upgrade
 
@@ -18,8 +20,8 @@ Before starting governed HTTP set `NCI_SIP_EVS_STARTS_PER_SECOND`,
 among all sending servers and jobs, including rollout overlap. CLI, stdio and
 trusted-local HTTP still allow unset rates. See [settings](../QUICKSTART.md#settings).
 Embedded governed servers must share one limiter among all clients of each API group.
-Controlled HTTP providers should open connections with `on_start.timeout_seconds` after
-admission, not the setup timeout passed to `exchange`.
+Controlled HTTP providers use `on_start.timeout_seconds` after admission, including time
+spent taking the lock. Call `on_start.on_headers` before reading the body.
 
 ## Security
 

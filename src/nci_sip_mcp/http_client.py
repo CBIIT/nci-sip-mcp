@@ -26,8 +26,8 @@ import re
 import socket
 import ssl
 import time
-from collections.abc import Callable, Mapping
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from copy import copy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -51,6 +51,7 @@ from urllib.request import (
 
 from . import bounds
 from .api_starts import (
+    MAX_API_WAITERS,
     MAX_RETRY_DELAY_SECONDS,
     MIN_TRIAL_RECHECK_SECONDS,
     TRIAL_RECHECK_SECONDS,
@@ -61,7 +62,6 @@ from .bounds import (
     MAX_REPLAYABLE_ATTEMPTS,
     ApiWaitLimitError,
     CallDeadlineError,
-    Deadline,
     RequestBudgetError,
     ToolAttemptLimitError,
     check_deadline,
@@ -195,6 +195,14 @@ class _Attempt:
 class _TransportStart:
     enter: Callable[[], None]
     attempt: _Attempt
+    observe: Callable[[int, str | None], None] | None = None
+
+    def on_headers(self, status: int, retry_after: str | None) -> None:
+        _require_transport_entry(self.attempt)
+        if self.observe is None or self.attempt.status is not None:
+            raise RequestPolicyError("accounting")
+        self.attempt.status = status
+        self.observe(status, retry_after)
 
     @property
     def timeout_seconds(self) -> float:
@@ -391,6 +399,7 @@ def _retry_after_seconds(value: str | None) -> float | None:
     """The delay named by Retry-After, without shortening over-limit advice for a retry."""
     if not value:
         return None
+    value = value.strip(" \t")
     if value.isascii() and value.isdecimal():
         return float(value)
     when = _http_date(value)
@@ -677,8 +686,10 @@ class HttpClient:
             )
 
     def _buffered(self, exchange: Exchange, path: str, attempt: _Attempt) -> bytes:
-        attempt.status = exchange.status
-        self._observe_status(attempt, exchange.status, exchange.headers.get("retry-after"))
+        # Older providers return headers with the body. Never restart a pause at body end.
+        if attempt.status is None:
+            attempt.status = exchange.status
+            self._observe_status(attempt, exchange.status, exchange.headers.get("retry-after"))
         if HTTPStatus.MULTIPLE_CHOICES <= exchange.status < HTTPStatus.BAD_REQUEST:
             raise RequestPolicyError("authorization")
         self._require_finished(exchange.status, exchange.headers.get("retry-after"), path, attempt)
@@ -710,7 +721,9 @@ class HttpClient:
         try:
             attempt.timeout = self._request_timeout(controlled)
             if controlled is not None:
-                on_start = _TransportStart(partial(self._enter, attempt), attempt)
+                on_start = _TransportStart(
+                    partial(self._enter, attempt), attempt, partial(self._observe_status, attempt)
+                )
                 exchange = controlled.exchange(
                     timeout_seconds=attempt.timeout,
                     response_limit=self.max_response_bytes,
@@ -815,12 +828,16 @@ class HttpClient:
         while wait is not None:
             delay, recovering = wait
             try:
-                self._wait_for_api(attempt, delay)
+                with self._wait_slot(recovering=recovering):
+                    self._wait_for_api(attempt, delay)
                 wait = self._try_enter(attempt)
             except CallDeadlineError:
                 # Expiry at timeout refresh or charging still belongs to this API wait.
+                if recovering:
+                    with self.starts.lock:
+                        raise self._overload_error(self.starts.pause()) from None
                 if deadline := current_deadline():
-                    raise self._api_wait_error(deadline, recovering=recovering) from None
+                    raise ApiWaitLimitError.rate(deadline) from None
                 raise
 
     def _try_enter(self, attempt: _Attempt) -> tuple[float, bool] | None:
@@ -831,13 +848,14 @@ class HttpClient:
                 budget.check_request()
             delay = self.starts.delay()
             if delay or self.starts.in_trial:
+                if self.starts.recovering and (attempt.number == 1 or self.starts.in_trial):
+                    raise self._overload_error(delay)
                 return delay, self.starts.recovering
             self._charge(attempt)
             return None
 
     def _charge(self, attempt: _Attempt) -> None:
-        if attempt.controlled is not None or attempt.wait_seconds:
-            attempt.timeout = self._request_timeout(attempt.controlled)
+        attempt.timeout = self._request_timeout(attempt.controlled)
         if deadline := current_deadline():
             deadline.request(self.surface)
         if budget := current_budget():
@@ -855,14 +873,27 @@ class HttpClient:
         recheck = max(remaining / 2, MIN_TRIAL_RECHECK_SECONDS)
         self._sleep_for_api(attempt, delay or min(TRIAL_RECHECK_SECONDS, recheck, remaining))
 
-    def _api_wait_error(self, deadline: Deadline, *, recovering: bool) -> ApiWaitLimitError:
-        if not recovering:
-            return ApiWaitLimitError.rate(deadline)
-        # The trial may have finished or another overload extended the pause while we slept.
-        with self.starts.lock:
-            pause = math.ceil(self.starts.pause())
-            trial = self.starts.in_trial
-        if trial and pause == 0:
+    @contextmanager
+    def _wait_slot(self, *, recovering: bool) -> Iterator[None]:
+        if not self.starts.waiters.acquire(blocking=False):
+            with self.starts.lock:
+                if recovering or self.starts.recovering:
+                    raise self._overload_error(self.starts.pause())
+            raise ApiWaitLimitError(
+                "bound_exceeded",
+                f"Too many calls are waiting for the {self.label} start rate. Retry later.",
+                bound="api_waiters",
+                limit=MAX_API_WAITERS,
+                reached=MAX_API_WAITERS,
+            )
+        try:
+            yield
+        finally:
+            self.starts.waiters.release()
+
+    def _overload_error(self, remaining: float) -> ApiWaitLimitError:
+        """Read the pause and trial together under the group's lock."""
+        if self.starts.in_trial and not remaining:
             return ApiWaitLimitError(
                 "upstream_unavailable",
                 f"{self.label} has a recovery request in flight. "
@@ -870,7 +901,7 @@ class HttpClient:
                 surface=self.surface,
                 retryAfter="1",
             )
-        pause = max(1, pause)
+        pause = max(1, math.ceil(remaining))
         unit = "second" if pause == 1 else "seconds"
         return ApiWaitLimitError(
             "upstream_unavailable",
@@ -1053,14 +1084,7 @@ class HttpClient:
                 delay = self._delay(attempts, failure)
                 if attempts >= max_attempts or delay is None:
                     raise self._unavailable(failure, attempts, timeouts, last_http) from failure
-                if self._pause_fits():
-                    self._retry_wait(controlled, path, attempts, delay, failure.message)
-
-    def _pause_fits(self) -> bool:
-        """If not, the retry goes straight to `_enter`, whose checks name the refusal."""
-        deadline = current_deadline()
-        with self.starts.lock:
-            return deadline is None or self.starts.pause() < deadline.remaining()
+                self._retry_wait(controlled, path, attempts, delay, failure.message)
 
     def _retry_wait(
         self,
@@ -1070,10 +1094,16 @@ class HttpClient:
         delay: float,
         message: str,
     ) -> None:
-        if deadline := current_deadline():
+        deadline = current_deadline()
+        with self.starts.lock:
+            pause = self.starts.pause()
+        if deadline is not None:
+            if pause >= deadline.remaining():
+                return  # Go straight to entry so local bounds still take precedence.
             deadline.check(delay)
-        if controlled is not None:
-            controlled.check_wait(delay)
-        self._wait(path, attempt, delay, message)
-        if controlled is not None:
-            controlled.check_wait(0)
+        with self._wait_slot(recovering=True) if pause and delay else nullcontext():
+            if controlled is not None:
+                controlled.check_wait(delay)
+            self._wait(path, attempt, delay, message)
+            if controlled is not None:
+                controlled.check_wait(0)

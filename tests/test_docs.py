@@ -27,7 +27,7 @@ from mcp.client import Client
 
 from nci_sip_acceptance import traffic_identity as acceptance_identity
 from nci_sip_mcp.admission import MAX_CONCURRENT_CALLS, MAX_TOOL_STARTS, START_WINDOW_MS
-from nci_sip_mcp.api_starts import MAX_API_PAUSE_SECONDS, MIN_API_PAUSE_SECONDS
+from nci_sip_mcp.api_starts import MAX_API_PAUSE_SECONDS, MAX_API_WAITERS, MIN_API_PAUSE_SECONDS
 from nci_sip_mcp.audit import (
     MAX_AUDITED_LIST_TEXT,
     MAX_AUDITED_TEXT,
@@ -818,6 +818,7 @@ class DocumentationTest(unittest.TestCase):
         documented = {name.strip(): value.strip() for name, value, _reason in rows[1:]}
         expected = {
             "Outbound starts per API group": "Configured share per sliding second",
+            "Waiting calls per API group": str(MAX_API_WAITERS),
             "API overload pause": (
                 f"{MIN_API_PAUSE_SECONDS:g} s minimum, "
                 f"{MAX_RETRY_DELAY_SECONDS:g} s local backoff ceiling, "

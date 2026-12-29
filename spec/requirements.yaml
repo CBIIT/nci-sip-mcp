@@ -100,11 +100,10 @@ X-15:
   basis: [A2.5, M3.2]
 X-16:
   statement: >-
-    After HTTP 429, 503 or 504, every caller of that server waits before starting another
-    request to that API group, including any eligible retry. Each response pauses the group
-    for two to 180 seconds according to A5.10. Only one request tries again
-    first. A refusal while waiting for the pause or that recovery request returns
-    upstream_unavailable naming the service and when to retry, not a rate limit error.
+    HTTP 429, 503 or 504 headers pause that API group on the server for two to 180 seconds
+    per response (A5.10). Only one request tries again first. New calls during the pause or
+    that trial get upstream_unavailable at once, naming the service and when to retry.
+    The original request may wait for an eligible retry. No request starts during the pause.
     Other API groups are not paused by that response.
   basis: [A6.5, A5.3, A5.10]
 X-17:

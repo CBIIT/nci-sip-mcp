@@ -2,7 +2,7 @@
 
 import sqlite3
 import traceback
-from contextlib import closing
+from contextlib import closing, nullcontext
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException, HTTPResponse
 from pathlib import Path
@@ -528,7 +528,8 @@ def test_controlled_overload_headers_pause_other_calls_without_a_body(
 ):
     monkeypatch.setattr(bounds, "monotonic", lambda: 1_000.0)
     busy = f"HTTP/1.1 {status} Busy\r\nRetry-After: 7\r\nContent-Length: 2\r\n\r\n{{}}".encode()
-    with WireReceiver([busy]) as receiver, owned_run(tmp_path, receiver) as owner:
+    with WireReceiver([busy]) as receiver:
+        owner = owned_run(tmp_path, receiver)
         client = owned_client(receiver, owner)
         # Another client of the same API shares the pause, not the controlled run's ledger.
         peer = HttpClient(
@@ -559,9 +560,12 @@ def test_controlled_overload_headers_pause_other_calls_without_a_body(
 
         monkeypatch.setattr(HTTPResponse, "read1", read_body)
         expected_failure = RequestPolicyError if body_times_out else UpstreamUnavailableError
-        with pytest.raises(expected_failure):
+        # A failed read also closes the ledger. The supervisor must report it on exit.
+        terminal = pytest.raises(RequestPolicyError) if body_times_out else nullcontext()
+        with terminal, owner, pytest.raises(expected_failure):
             client.get_json("/owned")
         if body_times_out:
+            assert owner.run.snapshot().failure == "transport"
             replies.append(probe())
 
         assert [reply.get("error", {}).get("details") for reply in replies] == [

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from api_limits import Clock
 
 from fakes import FakeResponse, concept, release
+from nci_sip_mcp.bounds import ApiWaitLimitError
 from nci_sip_mcp.errors import PlatformError
 from nci_sip_mcp.evs import (
     EVSClient,
@@ -227,8 +228,17 @@ class EVSClientTest(unittest.TestCase):
         ]
 
         started = clock.now
-        for attempts, details in enumerate(expected, start=1):
+        for attempts, (delay, details) in enumerate(
+            zip((0, 120, 4), expected, strict=True), start=1
+        ):
             with self.subTest(details=details):
+                if delay:
+                    with self.assertRaises(ApiWaitLimitError) as paused:
+                        client.get_api_version()
+                    self.assertEqual(
+                        paused.exception.details, {"surface": "evs", "retryAfter": str(delay)}
+                    )
+                    clock.advance(delay)
                 with self.assertRaises(UpstreamUnavailableError) as raised:
                     client.get_api_version()
 

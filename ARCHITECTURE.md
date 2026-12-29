@@ -387,27 +387,31 @@ before transport.
 One serving `Context` holds a server's clients. Each API group shares one `ApiStarts`
 lock across those clients. Independent contexts in one process have separate rates and
 pauses. Governed HTTP refuses a supplied context unless every client in each group shares
-the same limiter at the configured rate. `HttpClient._enter` checks local bounds, the rolling window and
-the pause, and charges only admitted starts. Waiting and I/O happen outside the lock. A wait
-that cannot fit raises `ApiWaitLimitError`, not a traversal deadline exception. This includes
-deadline expiry between waking and charging the start. `_try_enter`
-captures the cause under the lock: a configured rate (including its startup trial) gives
-`bound_exceeded`; overload recovery gives `upstream_unavailable` with the waiting client's
-`surface`. At refusal the client reads the current pause under the lock. `retryAfter` gives
-the remaining seconds rounded up to at least one, including while the trial is in flight.
-`TRIAL_RECHECK_SECONDS` controls internal polling only. This is local guidance, not a
-status or header from a refused start. Before sharing advice, the receiving client excludes
+the same limiter at the configured rate. `HttpClient._try_enter` checks local bounds and
+the group under the lock. It charges only admitted starts. During a pause or recovery
+trial it refuses new calls at once with `upstream_unavailable` and the client's `surface`.
+`retryAfter` rounds the remaining seconds up to at least one, even during the trial.
+This is local guidance, not a header from a refused start.
+
+Only the original request may wait for its eligible retry. Rate waits and overload retries
+take a nonblocking semaphore permit per group, released on wake or failure. At most 11
+of the 12 shared slots can wait on one group. A full rate wait limit gives `bound_exceeded`
+with `api_waiters`; a rate wait past the deadline gives `deadline`. Only a configured
+startup trial needs polling. Waiting and I/O happen outside the lock. `ApiWaitLimitError`
+keeps these refusals out of partial graphs even on expiry between wake and entry.
+
+For timing only, trim outer spaces and tabs from `Retry-After`. Before sharing advice, the receiving client excludes
 credential echoes, non-finite seconds and invalid dates. A leap second counts as the second
 after `:59`. `MAX_API_PAUSE_SECONDS` caps each response's effect on other callers, not
 the raw advice reported for that response or the original request's retry eligibility.
 
-The transport uses the remaining timeout at admission. Controlled providers read
+Every start refreshes its timeout after taking the group lock. Controlled providers read
 `TransportStart.timeout_seconds` inside the admitted operation, not the earlier setup
-timeout passed to `exchange`. A direct HTTP error starts the pause before its body
-is read; the controlled provider hands back headers only after reading its bounded error body.
+timeout passed to `exchange`. Direct and controlled HTTP start the pause at the headers,
+before any body read. `on_start.on_headers` reports the status and first `Retry-After`.
+Only providers without that notice start the pause on return of the buffered `Exchange`.
 Older responses can extend a pause but cannot end, fail or declare successful a later trial,
-and a successful trial does not cancel a pause that came after it. A known wait that cannot fit
-is refused at once; a trial in flight has no known end, so callers recheck it. See
+and a successful trial does not cancel a pause that came after it. See
 [API shares and recovery](QUICKSTART.md#settings) for the operator contract.
 
 Before each actual HTTP attempt, retry wait and traversal work-start checkpoint, remaining

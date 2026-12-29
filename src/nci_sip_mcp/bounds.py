@@ -26,7 +26,7 @@ class CallDeadlineError(PlatformError):
 
 
 class ApiWaitLimitError(PlatformError):
-    """A shared API wait cannot fit. Unlike traversal expiry this is never partial."""
+    """An API start was refused. Unlike traversal expiry this is never partial."""
 
     @classmethod
     def rate(cls, deadline: Deadline) -> ApiWaitLimitError:

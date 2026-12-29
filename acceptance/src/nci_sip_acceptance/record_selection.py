@@ -419,6 +419,9 @@ class _Entry:
     timeout_seconds: float
     refused_before_entry = False
 
+    def on_headers(self, _status: int, _retry_after: str | None) -> None:
+        """The recorder has no shared API limiter to notify."""
+
     def __call__(self) -> None:
         raise RuntimeError("Recorder transport requires atomic entry")
 

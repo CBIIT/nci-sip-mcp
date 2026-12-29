@@ -79,18 +79,26 @@ class PausedApiTestCase(LimitedApiTestCase):
         super().setUp()
         self.restarted(**ONCE)
 
-    def fail_once(self, *answers, send=None):
-        """Requests that are not retried, one for each answer."""
-        for answer in answers:
-            self.wire.script.append(answer)
-            with self.assertRaises((UpstreamError, RuntimeError)):
-                (send or self.read)()
+    def fail_once(self, answer, send=None):
+        self.wire.script.append(answer)
+        with self.assertRaises((UpstreamError, RuntimeError)):
+            (send or self.read)()
+
+    def advance_pause(self, seconds, send=None):
+        """A caller learns how long to wait without spending that time in the server."""
+        now = self.clock.now
+        starts = len(self.wire.starts)
+        error = call("read", send or self.read)["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        self.assertEqual(error["details"]["retryAfter"], str(seconds))
+        self.assertEqual((self.clock.now, len(self.wire.starts)), (now, starts))
+        self.clock.advance(seconds)
 
     def read(self):
         return self.context.evs.http.get_json("/x")
 
     def next_start(self, since):
-        """How long after `since` the next request of an unbounded caller starts."""
+        """When the next allowed request starts, relative to `since`."""
         self.wire.starts.clear()
         self.assertEqual(self.read(), {"ok": True})
         return self.wire.offsets(since)
@@ -109,6 +117,8 @@ class PauseTest(PausedApiTestCase):
             with self.subTest(status=status):
                 now = self.steady()
                 self.fail_once(refused(status))
+                if pause:
+                    self.advance_pause(pause)
                 self.assertEqual(self.next_start(now), [pause])
 
     def test_a_pause_holds_every_client_of_its_api_and_no_other_api(self):
@@ -132,6 +142,7 @@ class PauseTest(PausedApiTestCase):
                     self.fail_once(refused(503), send=lambda first=first: first("/x"))
                     for unaffected in clients.keys() - {api}:
                         clients[unaffected][0]("/x")
+                    self.advance_pause(2, lambda other=other: other("/x"))
                     other("/x")
                     self.assertEqual(self.wire.offsets(now, api), [0, 2])
                     self.assertEqual(len(self.wire.starts), 4)
@@ -154,11 +165,13 @@ class PauseTest(PausedApiTestCase):
                 calendar.now.return_value = datetime(1994, 11, 6, 8, 49, 7, tzinfo=UTC)
                 now = self.steady()
                 self.fail_once(refused(503, advice))
+                self.advance_pause(pause)
                 self.assertEqual(self.next_start(now), [pause])
 
     def test_a_pause_starts_when_the_headers_arrive_not_after_the_error_body(self):
         now = self.steady()
         self.fail_once(refused(503, "5", SlowBody(self.clock, 3)))
+        self.advance_pause(2)
         self.assertEqual(self.next_start(now), [5])
 
     def test_shared_pause_does_not_count_down_an_echoed_credential(self):
@@ -177,19 +190,23 @@ class PauseTest(PausedApiTestCase):
 
     def test_the_longer_pause_after_a_failed_trial_also_starts_at_its_headers(self):
         now = self.steady()
-        self.fail_once(refused(503), refused(503, body=SlowBody(self.clock, 3)))
+        self.fail_once(refused(503))
+        self.advance_pause(2)
+        self.fail_once(refused(503, body=SlowBody(self.clock, 3)))
         self.assertEqual(self.wire.offsets(now), [0, 2])
+        self.advance_pause(1)
         self.assertEqual(self.next_start(now), [6])
 
-    def test_diagnostics_report_the_full_duration_of_a_long_wait(self):
+    def test_diagnostics_do_not_charge_the_callers_wait_to_the_next_start(self):
         self.steady()
         self.fail_once(refused(503, "150"))
         with captured() as logs:
+            self.advance_pause(150)
             self.read()
         (request,) = records(logs, "upstream_request")
-        self.assertEqual(request["apiWaitMs"], 150_000)
+        self.assertNotIn("apiWaitMs", request)
 
-    def test_a_controlled_request_starts_the_pause_when_its_exchange_returns(self):
+    def test_a_buffered_provider_without_header_notice_pauses_on_return(self):
         starts, answers = [], [Exchange(503, {"Retry-After": "5"}, b"")]
 
         def answer():
@@ -202,6 +219,7 @@ class PauseTest(PausedApiTestCase):
             self.restarted(**ONCE)
         with self.assertRaises(UpstreamError):
             self.read()
+        self.advance_pause(5)
         self.read()
         self.assertEqual([at - starts[0] for at in starts], [0, 8])
 
@@ -217,6 +235,7 @@ class PauseTest(PausedApiTestCase):
 
                 self.fail_once(overlapping)
                 self.assertEqual(self.wire.offsets(now), [0, 0])
+                self.advance_pause(30)
                 self.assertEqual(self.next_start(now), [30])
 
 
@@ -236,6 +255,7 @@ class RetryDuringPauseTest(PausedApiTestCase):
     def test_a_retry_that_the_pause_leaves_no_time_for_reports_the_pause(self):
         for status, advice in ((503, None), (503, "7"), (429, "7"), (504, "7")):
             with self.subTest(status=status, advice=advice):
+                self.restarted()
                 now = self.steady()
                 self.wire.script.append(refused(status, advice))
                 with deadline_scope(1):
@@ -255,9 +275,10 @@ class RetryDuringPauseTest(PausedApiTestCase):
 
 
 class RecoveryTest(PausedApiTestCase):
-    def test_one_request_tries_the_api_again_while_all_others_wait(self):
+    def test_one_request_tries_the_api_again_while_others_return_at_once(self):
         self.steady()
         self.fail_once(refused(503))
+        self.advance_pause(2)
         others = []
 
         def trial():
@@ -268,10 +289,12 @@ class RecoveryTest(PausedApiTestCase):
 
         self.wire.starts.clear()
         self.wire.script.append(trial)
+        since = self.clock.now
         self.assertEqual(self.read(), {"ok": True})
 
         refusal, starts = others
         self.assertEqual(refusal.get("error", {}).get("code"), "upstream_unavailable")
+        self.assertEqual(self.clock.now, since)
         self.assertEqual(starts, 1)
 
     def late_overload_during_a_trial(self, trial_answer):
@@ -279,6 +302,7 @@ class RecoveryTest(PausedApiTestCase):
         self.steady()
         late = HeldRequest(self, refused(503, "5"))
         self.fail_once(refused(503))
+        self.advance_pause(2)
         trial = HeldRequest(self, trial_answer)
         late.finish()
         return trial, self.clock.now
@@ -304,12 +328,14 @@ class RecoveryTest(PausedApiTestCase):
         trial, began = self.late_overload_during_a_trial(lambda: None)
         self.clock.advance(1)
         self.assertEqual(trial.finish(), {"ok": True})
+        self.advance_pause(4)
         self.assertEqual(self.next_start(began), [5])
 
     def test_a_success_from_before_a_pause_does_not_end_it(self):
         self.restarted(PILOT_RATES, **ONCE)
         self.steady()
         self.fail_once(refused(503))
+        self.advance_pause(2)
         # The trial takes half a second; then one start each before and after the next step up.
         self.wire.script.append(lambda: self.clock.advance(0.5))
         self.read()
@@ -318,6 +344,7 @@ class RecoveryTest(PausedApiTestCase):
         self.fail_once(refused(503))
         now = self.clock.now
         self.assertEqual(early.finish(), {"ok": True})
+        self.advance_pause(2)
         self.assertEqual(self.next_start(now), [2])
 
     def test_a_trial_that_fails_after_a_late_overload_still_doubles_the_pause(self):
@@ -327,29 +354,27 @@ class RecoveryTest(PausedApiTestCase):
                 trial, began = self.late_overload_during_a_trial(refused(status))
                 self.clock.advance(4)
                 self.assertIn("error", trial.finish())
+                self.advance_pause(4)
                 self.assertEqual(self.next_start(began), [8])
 
-    def test_a_caller_soon_profits_from_a_finished_trial_even_with_little_time_left(self):
-        for left, first_look in ((1 / 32, 1 / 64), (10, 0.05)):
+    def test_a_caller_can_retry_as_soon_as_the_recovery_trial_finishes(self):
+        for left in (1 / 32, 10):
             with self.subTest(left=left):
                 self.restarted(**ONCE)
                 self.steady()
                 self.fail_once(refused(503))
-                trial, sleeps = HeldRequest(self, lambda: None), []
-
-                def sleep(seconds, trial=trial, sleeps=sleeps):
-                    sleeps.append(seconds)
-                    self.clock.sleep(seconds)
-                    trial.finish()
-
-                self.context.evs.http.sleep = sleep
+                self.advance_pause(2)
+                trial = HeldRequest(self, lambda: None)
+                now = self.clock.now
                 with deadline_scope(left):
+                    refusal = call("read", self.read)["error"]
+                    self.assertEqual(refusal["details"], {"surface": "evs", "retryAfter": "1"})
+                    self.assertEqual(trial.finish(), {"ok": True})
                     self.assertEqual(call("read", self.read), {"ok": True})
-                self.assertEqual(sleeps, [first_look])
+                self.assertEqual(self.clock.now, now)
 
-    def test_a_caller_never_sleeps_past_its_deadline_beside_a_trial(self):
-        self.steady()
-        self.fail_once(refused(503))
+    def test_a_rate_wait_never_sleeps_past_its_deadline_beside_a_startup_trial(self):
+        self.restarted(PILOT_RATES, **ONCE)
         HeldRequest(self, lambda: None)
         for seconds in (1 / 256, 1 / 32):  # below and above the shortest recheck
             with self.subTest(milliseconds=seconds * 1000):
@@ -362,7 +387,7 @@ class RecoveryTest(PausedApiTestCase):
                 self.context.evs.http.sleep = sleep
                 with deadline_scope(seconds):
                     refusal = call("read", self.read)
-                self.assertEqual(refusal.get("error", {}).get("code"), "upstream_unavailable")
+                self.assertEqual(refusal.get("error", {}).get("code"), "bound_exceeded")
                 self.assertTrue(sleeps)
                 for wait, left in sleeps:
                     self.assertLessEqual(wait, left)
@@ -390,6 +415,7 @@ class RecoveryTest(PausedApiTestCase):
             self.restarted(**ONCE)
         with self.assertRaises(UpstreamError):
             self.read()
+        self.advance_pause(2)
         self.assertEqual(self.read(), {"ok": True})
         self.assertEqual(len(refusals), 64)
         for ticks, error in enumerate(refusals, 1):
@@ -402,6 +428,7 @@ class RecoveryTest(PausedApiTestCase):
         self.restarted(PILOT_RATES, **ONCE)
         now = self.steady()
         self.fail_once(refused(503, "7"))
+        self.advance_pause(7)
         self.wire.starts.clear()
         for _ in range(24):
             self.read()
@@ -424,11 +451,13 @@ class RecoveryTest(PausedApiTestCase):
             self.read()
         self.assertEqual(self.wire.offsets(now), [0] * 12)
         self.fail_once(refused(503))
+        self.advance_pause(2)
         self.assertEqual(self.next_start(now), [2])
 
     def test_without_a_rate_a_successful_trial_frees_the_api_at_once(self):
         now = self.clock.now
         self.fail_once(refused(503))
+        self.advance_pause(2)
         self.assertEqual(self.read(), {"ok": True})
         self.assertEqual(self.wire.offsets(now), [0, 2])
         # The trial has its answer; 12 more requests at that same moment need no spacing.
@@ -438,22 +467,33 @@ class RecoveryTest(PausedApiTestCase):
 
     def test_each_failed_trial_doubles_the_pause_up_to_a_minute(self):
         self.steady()
-        self.fail_once(*[refused(503)] * 8)
+        self.fail_once(refused(503))
+        for delay in (2, 4, 8, 16, 32, 60, 60):
+            self.advance_pause(delay)
+            self.fail_once(refused(503))
         starts = [start.at for start in self.wire.starts]
         pauses = [after - before for before, after in pairwise(starts)]
         self.assertEqual(pauses, [2, 4, 8, 16, 32, 60, 60])
 
     def test_a_failed_trial_preserves_advice_above_the_local_backoff_ceiling(self):
         self.steady()
-        self.fail_once(refused(503), refused(503), refused(503, "120"))
+        self.fail_once(refused(503))
+        self.advance_pause(2)
+        self.fail_once(refused(503))
+        self.advance_pause(4)
+        self.fail_once(refused(503, "120"))
         since = self.clock.now
+        self.advance_pause(120)
         self.assertEqual(self.next_start(since), [120])
 
     def test_a_new_overload_after_recovery_starts_with_the_short_pause_again(self):
         self.steady()
-        self.fail_once(*[refused(503)] * 4)
+        for delay in (2, 4, 8, 16):
+            self.fail_once(refused(503))
+            self.advance_pause(delay)
         now = self.steady()
         self.fail_once(refused(503))
+        self.advance_pause(2)
         self.assertEqual(self.next_start(now), [2])
 
     def test_a_trial_without_an_overload_answer_never_blocks_the_api_for_good(self):
@@ -465,6 +505,9 @@ class RecoveryTest(PausedApiTestCase):
         }.items():
             with self.subTest(name):
                 now = self.steady()
-                self.fail_once(refused(503), answer)
+                self.fail_once(refused(503))
+                self.advance_pause(2)
+                self.fail_once(answer)
                 self.assertEqual(self.wire.offsets(now), [0, 2])
-                self.assertLessEqual(self.next_start(now + 2)[0], 60)
+                self.advance_pause(4)
+                self.assertEqual(self.next_start(now + 2), [4])
