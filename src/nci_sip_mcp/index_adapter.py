@@ -113,7 +113,8 @@ def _ncit_concept(record: Record, manifest: IndexManifest) -> NcitConcept:
             pass
         case _:
             raise IndexIdentityError("The stored concept was not written by this server")
-    if (raw.get("terminology"), raw.get("version")) != (
+    if (raw.get("code"), raw.get("terminology"), raw.get("version")) != (
+        record.key,
         manifest.terminology,
         manifest.release_version,
     ):
@@ -314,8 +315,9 @@ class LocalIndexAdapter:
                 )
         except IndexQueryError as error:
             raise InputValidationError(str(error), "query") from None
-        except IndexCompatibilityError:
-            # A replacement model can fail before the engine returns the page's manifest.
+        except IndexCompatibilityError, IndexStateError:
+            # A replacement model, or the removal of the build that is read, can fail before the
+            # engine returns the page's manifest.
             if build_id is not None:
                 self._check_active_search_identity(requested_release, build_id)
             raise

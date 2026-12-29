@@ -291,16 +291,17 @@ def _for_measuring(
         judged,
         test_only=True,
         releases={"ncit": None},
-        model=_with_revision(embedding),
+        model=_with_revision(embedding, manifest.build_id),
         profile=manifest.profile.digest,
         ranking=index.ranking.identity(index.store.ranking),
     )
 
 
-def _with_revision(embedding: Embedding) -> Embedding:
+def _with_revision(embedding: Embedding, build_id: str) -> Embedding:
     if embedding.revision is None:
-        raise IndexCompatibilityError(
-            "The embedding provider reports no revision, so a measurement cannot name its model"
+        raise IndexEvaluationError(
+            f"Build {build_id} records no revision of its embedding model, so a measurement cannot "
+            "name the model. Run `index-rebuild` with a provider that reports one."
         )
     return embedding
 

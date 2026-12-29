@@ -95,6 +95,24 @@ class IndexedSearchTest(ServerFixture):
             "The active index build changed. Restart the search against the active build.",
         )
 
+    def test_cursor_expires_when_its_build_is_removed_during_continuation(self):
+        first = self.search()
+        operator = open_test_index(self.settings.data_dir)
+        provider = self.context.embedding_provider
+        embed = provider.embed
+
+        def activate_twice_then_embed(texts):
+            # The second activation deletes the build that the cursor and this page read.
+            for code in ("C8", "C9"):
+                build = inactive_build(operator, [concept(code, "Kinase", active=True)])
+                operator.activate(build.build_id)
+            return embed(texts)
+
+        with patch.object(provider, "embed", side_effect=activate_twice_then_embed):
+            continued = self.search(cursor=first["nextCursor"])
+
+        self.assertEqual(continued["error"]["code"], "cursor_expired", continued)
+
     def test_retirement_filters_before_count_and_page_selection(self):
         self.evs.rows = [
             terminology_row()

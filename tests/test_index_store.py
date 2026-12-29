@@ -22,6 +22,7 @@ from index_cases import (
 from fakes import captured, concept, records
 from nci_sip_mcp.context import Context, EmbeddingProvider, HashingEmbeddingProvider
 from nci_sip_mcp.errors import PlatformError
+from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.index_adapter import STORE_NAME, LocalIndexAdapter, index_event
 from nci_sip_mcp.indexing import SemanticIndex
 from nci_sip_mcp.invocation import IndexCompatibilityError, IndexStorageError
@@ -248,6 +249,16 @@ class StoreBoundaryTest(ServerFixture):
         rewrite_payload(self.local_index, "C1", "$.retrievedAt", None)
         with self.assertRaisesRegex(IndexCompatibilityError, "not written by this server"):
             self.context.index.get_concept_snapshot("C1")
+
+    def test_a_payload_of_another_concept_is_refused_instead_of_answering_for_the_code(self):
+        activate_sample(self.local_index, [concept("C1", "Target")])
+        rewrite_payload(self.local_index, "C1", "$.raw.code", "C2")
+        self.evs.errors["get_concept"] = UpstreamUnavailableError("EVS is down")
+        for operation, arguments in (("lookup", ["C1"]), ("search", ["Target"])):
+            with self.subTest(operation=operation):
+                result = invoke(self.context, operation, *arguments)
+                self.assertEqual(result["error"]["code"], "internal_error", result)
+                self.assertIn("does not match", result["error"]["message"])
 
     def test_a_model_mismatch_does_not_expose_the_packages_details(self):
         path = Path(self.enterContext(TemporaryDirectory()))

@@ -105,6 +105,16 @@ class ModelRevisionTest(ServerFixture):
         (listed,) = invoke(self.context, "index_builds")["builds"]
         self.assertIsNone(listed["embedding_revision"])
 
+    def test_measuring_a_build_without_a_revision_names_the_build_not_the_provider(self):
+        build = self.index_with(None)
+        self.context.embedding_provider = provider("r1")
+        error = invoke(self.context, "evaluate")["error"]
+        self.assertEqual(error["code"], "internal_error")
+        self.assertIn(f"Build {build.build_id} records no revision", error["message"])
+        self.assertIn("Run `index-rebuild` with a provider that reports one", error["message"])
+        # No setting helps: the revision is missing in the build itself.
+        self.assertNotIn("original embedding settings", error["message"])
+
     def test_index_builds_lists_the_stored_revision(self):
         self.index_with("r1")
         self.assertEqual(
