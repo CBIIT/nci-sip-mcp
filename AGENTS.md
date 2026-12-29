@@ -113,8 +113,10 @@ delete an obsolete operational script and its tests only after checking those co
   [verification and failure handling](docs/process.md#how-work-is-done) and
   [running gates and collecting evidence](docs/process.md#running-gates-and-collecting-evidence).
 - Follow the [upstream access policy](QUICKSTART.md#upstream-access-and-ssis-transition).
-  The caDSR credential is staging-only; automated tests are offline. Live examples use a scratch
-  `NCI_SIP_DATA_DIR` so they do not alter the working directory's `.nci-si-mcp/` index.
+  The caDSR credential is for this project's own tests and works against production. Automated
+  tests are offline. Live calls are few, at least 5 seconds apart and after 17:00 Eastern time
+  where possible. Live examples use a scratch `NCI_SIP_DATA_DIR` so they do not alter the working
+  directory's `.nci-si-mcp/` index.
 - Name roles, never people, in code, issues and pull requests.
 
 ## Tests
