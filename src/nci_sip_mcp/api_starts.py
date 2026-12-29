@@ -8,7 +8,7 @@ from . import bounds
 # One busy API can otherwise occupy all 12 MCP slots (test_api_limiter_contract).
 # Leave four for other work; reassess with mixed-service occupancy and refusals.
 MAX_CONCURRENT_API_CALLS = 8
-# Skip two start windows. Only this shortest pause permits an automatic retry.
+# Skip two start windows. Only this shortest pause permits a deadline-bound retry.
 # Reassess against provider recovery and observed refusals, not single-call throughput.
 MIN_API_PAUSE_SECONDS = 2.0
 # Keep the 180 s recovery case in test_api_wait_errors, but never let one response

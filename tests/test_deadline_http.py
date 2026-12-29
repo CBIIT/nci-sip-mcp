@@ -260,7 +260,7 @@ class DeadlineHttpTest(ServerTestCase):
 
     def test_expiry_reported_after_an_attempt_prevents_even_a_zero_delay_retry(self):
         """Given an attempt consumes the budget, retry starts no second request."""
-        server = self.serve(Reply(503))
+        server = self.serve(Reply(500))
         client = self.observed_client(server, advance=1, retry_backoff_seconds=0)
         with deadline_scope(1), self.assertRaises(CallDeadlineError) as raised:
             client.get_json("/x")
@@ -284,9 +284,8 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(self.clock.waits, [0.25])
         self.assertEqual(len(server.seen), 1)
 
-    def test_final_transient_attempt_expiry_reports_deadline_instead_of_status(self):
-        """Given no retries remain, expiry after the actual failure still owns the error."""
-        server = self.serve(Reply(503))
+    def test_expiry_on_close_keeps_the_final_overload_and_its_advice(self):
+        server = self.serve(Reply(503, headers={"Retry-After": "7"}))
         client = self.observed_client(server, advance=1, max_attempts=1)
         with deadline_scope(1), correlated("final-attempt-expiry"):
             result = call("lookup", lambda: client.get_json("/x"))
@@ -296,10 +295,9 @@ class DeadlineHttpTest(ServerTestCase):
                 "error": {
                     "code": "upstream_unavailable",
                     "message": (
-                        "The call exhausted its elapsed-time budget. "
-                        "Retry later or ask for less work."
+                        "EVS request failed for /x: HTTP 503 Service Unavailable. Retry later."
                     ),
-                    "details": {"surface": "evs", "attempts": 1},
+                    "details": {"surface": "evs", "attempts": 1, "status": 503, "retryAfter": "7"},
                     "correlationId": "final-attempt-expiry",
                 }
             },
@@ -446,18 +444,22 @@ class DeadlineHttpTest(ServerTestCase):
                 self.assertEqual(self.clock.waits, [])
 
     def test_slow_http_error_body_expires_and_closes_without_retry_or_rejection(self):
-        """Given an error body drips past expiry, deadline wins over status handling."""
-        for status in (403, 503):
+        """Only overload headers take precedence over expiry during a body read."""
+        ordinary = {"surface": "evs", "attempts": 1}
+        for status, error, details in (
+            (403, CallDeadlineError, ordinary),
+            (503, UpstreamUnavailableError, {**ordinary, "status": 503}),
+        ):
             with self.subTest(status=status):
                 server = self.serve(Reply(status, body=b'{"message":"busy"}'))
                 client = self.observed_client(server)
                 with (
                     self.progress_reads(1),
                     deadline_scope(2),
-                    self.assertRaises(CallDeadlineError) as raised,
+                    self.assertRaises(error) as raised,
                 ):
                     client.get_json("/x")
-                self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
+                self.assertEqual(raised.exception.details, details)
                 self.assertEqual(self.responses[-1].chunks, [b"{", b'"'])
                 self.assertTrue(self.responses[-1].response.closed)
                 self.assertEqual(len(server.seen), 1)

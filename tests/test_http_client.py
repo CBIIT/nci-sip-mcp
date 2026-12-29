@@ -222,12 +222,14 @@ class RetryAfterTest(ServerTestCase):
                 self.assertEqual(self.waits, [30.0])
                 self.assertEqual(len(server.seen), 2)
 
-    def test_a_429_with_long_advice_reports_the_seconds_or_http_date_without_retry(self):
+    def test_a_deadline_bound_429_reports_long_advice_even_when_the_wait_would_fit(self):
         for value in ("3", "Sun, 06 Nov 1994 08:49:37 GMT"):
             with self.subTest(value=value), patch("nci_sip_mcp.http_client.datetime") as clock:
                 clock.now.return_value = datetime(1994, 11, 6, 8, 49, 7, tzinfo=UTC)
                 server = self.serve(Reply(429, headers={"Retry-After": value}))
-                error = self.failure(self.client(server))
+                client = self.client(server)
+                with deadline_scope(40):
+                    error = self.failure(client)
                 self.assertEqual(error.details["retryAfter"], value)
                 self.assertEqual(self.waits, [])
                 self.assertEqual(len(server.seen), 1)

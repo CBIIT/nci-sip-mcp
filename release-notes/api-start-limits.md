@@ -6,13 +6,17 @@ HTTP 429, 503 or 504 headers pause the API group on that server for up to 180 se
 New calls during the pause get `upstream_unavailable` at once.
 `surface` names the service. `retryAfter` gives whole seconds rounded up, at least `"1"`.
 The server uses padded `Retry-After` values for timing but does not show them in errors.
-Only the original request can wait for one eligible retry after a two-second pause.
+Only the original request can wait for one eligible retry, up to two seconds within its
+call deadline. Deadline-free CLI operations such as index builds can wait up to 60 seconds
+for that retry without increasing the attempt limit. A later rate refusal or deadline
+expiry preserves the original overload status and any disclosable advice.
 The full configured rate applies at startup. After a pause the allowance starts at one
 and doubles each second up to that rate, regardless of results. With no rate set, a
 single local user can retry without a rate limit as soon as the pause ends.
 
-Each group allows eight running calls. Excess calls get `bound_exceeded` immediately
-with `concurrent_api_calls`. A rate wait beyond the call budget gives `deadline`.
+Each group allows eight upstream requests in flight. Excess requests get `bound_exceeded`
+immediately with `concurrent_api_calls`. Without an overload, a rate wait beyond the call
+budget gives `deadline`.
 These refusals never return partial content.
 
 Governed stateful HTTP refuses a fifth open session for the same verified principal on

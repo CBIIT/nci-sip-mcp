@@ -231,6 +231,25 @@ class RetryDuringPauseTest(PausedApiTestCase):
             error = call("read", self.read).get("error", {})
         self.assertEqual(error.get("details", {}).get("bound"), "requests")
 
+    def test_expiry_during_a_sent_retry_keeps_the_overload_and_counts_both_sends(self):
+        for answer in (lambda: None, failing(TimeoutError())):
+            with self.subTest(answer=answer):
+                now = self.start_recording()
+
+                def late(answer=answer):
+                    self.clock.advance(1)
+                    return answer()
+
+                self.wire.script.extend((refused(429, "2"), late))
+                with deadline_scope(3):
+                    error = call("read", self.read)["error"]
+                self.assertEqual(self.wire.offsets(now), [0, 2])
+                self.assertEqual(error["code"], "upstream_unavailable")
+                self.assertEqual(
+                    error["details"],
+                    {"surface": "evs", "attempts": 2, "status": 429, "retryAfter": "2"},
+                )
+
 
 class RecoveryTest(PausedApiTestCase):
     def test_a_rate_wait_ends_at_the_next_increase_even_before_a_start_ages_out(self):

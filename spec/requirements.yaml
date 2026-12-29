@@ -103,7 +103,9 @@ X-16:
     HTTP 429, 503 or 504 headers pause that API group on the server for two to 180 seconds
     per response (A5.10). No request starts during the pause. New calls get upstream_unavailable
     at once, naming the service and when to retry. Only the original request may wait for
-    one eligible retry after a two-second pause. Other API groups are unaffected. From expiry
+    one eligible retry: up to two seconds with a call deadline or 60 seconds without one.
+    A later rate refusal or deadline expiry preserves the overload and its retry advice,
+    never partial content. Other API groups are unaffected. From expiry
     the rolling allowance doubles each second from one to the configured rate, regardless
     of results. An unset rate reopens immediately.
   basis: [A6.5, A5.3, A5.10]

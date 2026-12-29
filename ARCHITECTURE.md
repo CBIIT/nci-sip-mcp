@@ -395,14 +395,16 @@ calls get `bound_exceeded` with `concurrent_api_calls` immediately.
 `HttpClient._try_enter` checks local bounds and the group under the lock. It charges only
 admitted starts. During a pause new calls get `upstream_unavailable` immediately with
 `surface` and `retryAfter` (remaining seconds rounded up to at least one). Only the original
-request can wait for a retry, and only for the minimum two-second pause, subject to retry
-rules and deadline. If that retry cannot start, the caller keeps the original HTTP error.
+request can wait for an eligible retry: up to two seconds within the call deadline or
+60 seconds without one. A later rate refusal or deadline expiry, including during an
+error body read, preserves the first overload status and disclosable advice.
 
 The configured rate is available in full at startup. The pause expiry is also the origin
 for recovery: one start per rolling second, doubling each elapsed second up to the rate.
 No response is needed. A rate wait ends when a start ages out or the allowance increases,
-whichever comes first. Waiting and I/O happen outside the lock. A rate wait beyond the
-deadline gives `bound_exceeded` with `deadline`, even on expiry between wake and entry.
+whichever comes first. Waiting and I/O happen outside the lock. Without a prior overload,
+a rate wait beyond the deadline gives `bound_exceeded` with `deadline`, even on expiry
+between wake and entry.
 With an unset rate a single local user can retry without a rate limit at expiry.
 
 For timing only, trim outer spaces and tabs from `Retry-After`. Before sharing advice, the receiving client excludes

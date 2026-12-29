@@ -185,6 +185,7 @@ class _Attempt:
     entered: bool = False
     refused_before_entry: bool = False
     retryable: bool = True
+    overload: tuple[int, str | None] | None = field(default=None, repr=False)
     wait_seconds: float = 0.0
     timeout: float = 0.0
     controlled: ControlledRequest | None = field(default=None, repr=False)
@@ -405,6 +406,23 @@ def _retry_after_seconds(value: str | None) -> float | None:
     if when is None:
         return None
     return max(0.0, (when - datetime.now(UTC)).total_seconds() + int(":60" in value))
+
+
+def _overload_retry_limit() -> float:
+    # Deadline-free operators hold no MCP slot and can use the ordinary retry cap.
+    return MIN_API_PAUSE_SECONDS if current_deadline() else MAX_RETRY_DELAY_SECONDS
+
+
+def _check_retry_deadline(
+    overload: UpstreamUnavailableError | None, attempts: int, delay: float = 0
+) -> None:
+    """Once an overload is known, expiry must not turn it into a partial graph."""
+    if deadline := current_deadline():
+        if overload is None:
+            deadline.check(delay)
+        elif deadline.remaining() <= delay:
+            overload.details["attempts"] = attempts
+            raise overload
 
 
 def _retry_after_detail(value: str | None, redact: Callable[[str], str]) -> str | None:
@@ -641,10 +659,12 @@ class HttpClient:
         if status in _OVERLOAD:
             # Decide once at the headers, not from what remains after reading the body.
             advice = _retry_after_seconds(retry_after) or 0.0
-            attempt.retryable = advice <= MIN_API_PAUSE_SECONDS
+            attempt.overload = status, retry_after
             # Never derive another client's countdown from an echoed credential.
             raw = retry_after or ""
             safe = math.isfinite(advice) and self._redact(raw) == raw
+            limit = _overload_retry_limit() if safe else MIN_API_PAUSE_SECONDS
+            attempt.retryable = advice <= limit
             self.starts.overload(advice if safe else None)
 
     def _status_failure(
@@ -813,10 +833,14 @@ class HttpClient:
                     attempts=number,
                 )
             return payload
-        except (CallDeadlineError, ApiWaitLimitError) as exc:
-            if overload and not attempt.entered and exc.code == "upstream_unavailable":
-                raise overload from None  # The retry never started. Keep the original HTTP cause.
+        except CallDeadlineError, ApiWaitLimitError:
             attempt.failure = "deadline"
+            if overload:
+                overload.details["attempts"] = number if attempt.entered else number - 1
+                raise overload from None
+            if attempt.overload:
+                # The headers arrived before the deadline, but the error body did not.
+                raise self._status_failure(*attempt.overload, path, "", attempt) from None
             raise
         finally:
             self._record(request, attempt, time.monotonic() - started)
@@ -900,22 +924,23 @@ class HttpClient:
             controlled.check_wait(0)
         return elapsed
 
-    def _delay(self, failure: _Transient) -> float | None:
+    def _delay(self, failure: _Transient, attempts_left: int) -> float | None:
         """The wait before the next attempt, or None when the platform asks for too long."""
 
-        if not failure.retryable:
+        if not attempts_left or not failure.retryable:
             return None
         backoff = min(self.retry_backoff_seconds, MAX_RETRY_DELAY_SECONDS)
         backoff *= self.jitter(MIN_BACKOFF_SHARE, 1.0)
         with self.starts.lock:
             pause = self.starts.pause()
         if failure.status in _OVERLOAD:
-            delay = max(pause, backoff)
-            return delay if delay <= MIN_API_PAUSE_SECONDS else None
-        if pause:
+            limit, named = _overload_retry_limit(), pause
+        elif pause:
             raise self._overload_error(pause)
-        named = _retry_after_seconds(failure.retry_after) or 0.0
-        return None if named > MAX_RETRY_DELAY_SECONDS else max(named, backoff)
+        else:
+            limit, named = MAX_RETRY_DELAY_SECONDS, _retry_after_seconds(failure.retry_after) or 0.0
+        delay = max(named, backoff)
+        return delay if delay <= limit else None
 
     def _unavailable(
         self, failure: _Transient, attempts: int, timeouts: int, last_http: dict[str, Any]
@@ -961,10 +986,7 @@ class HttpClient:
             budget.check_request()
         if deadline := current_deadline():
             deadline.check_attempt_limit()
-            if overload is None:
-                deadline.check(delay)
-            elif deadline.remaining() <= delay:
-                raise overload
+        _check_retry_deadline(overload, attempt, delay)
         emit(
             logger,
             logging.WARNING,
@@ -1079,12 +1101,12 @@ class HttpClient:
                     request, path, attempts, reject, json_response, interpret, controlled, overload
                 )
             except _Transient as failure:
-                check_deadline()
                 timeouts += failure.timed_out
                 last_http = failure.http_details(self._redact) or last_http
-                delay = self._delay(failure) if attempts < max_attempts else None
+                if failure.status in _OVERLOAD and overload is None:
+                    overload = self._unavailable(failure, attempts, timeouts, last_http)
+                _check_retry_deadline(overload, attempts)
+                delay = self._delay(failure, max_attempts - attempts)
                 if delay is None:
                     raise self._unavailable(failure, attempts, timeouts, last_http) from failure
-                if failure.status in _OVERLOAD:
-                    overload = self._unavailable(failure, attempts, timeouts, last_http)
                 self._retry_wait(controlled, path, attempts, delay, failure.message, overload)

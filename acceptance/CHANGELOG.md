@@ -14,6 +14,11 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 29 December 2026 (A5.10, X-16): allow eight upstream requests in flight per
+  API group. Start at the full configured rate; after a pause double the allowance from
+  one each second by elapsed time, or reopen immediately if unset. Preserve the overload
+  on a later rate refusal or deadline expiry. An eligible retry may wait up to two seconds
+  with a deadline or 60 seconds without one. The existing X-16 fixture check is unchanged.
 - Review of 29 December 2026 (A5.10, A5.11, X-16, get_concept_neighborhood-5): rates,
   pauses and session caps apply per server. Bound each overload pause at 180 seconds and
   give whole-second retry guidance. Controlled providers read the timeout at admission.
