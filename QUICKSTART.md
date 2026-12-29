@@ -1142,8 +1142,10 @@ version, then put that version in the resource URI. CLI `release-info` remains t
 ## MCP output schemas
 
 Every tool declares an `outputSchema` covering its success object and the shared error
-record. An answer that breaks this schema, because a source sent a field of another type, is refused
-as `upstream_unavailable` and names the field; the JSON resources are checked in the same way.
+record. A field of the wrong type is classified by its owner: `internal_error` for a server-built
+field, `upstream_unavailable` for a source field. The JSON resources are checked in the same way.
+If a field is missing from an answer with several allowed shapes, the error may name a neighbouring
+field and use that field's owner.
 Successful `structuredContent` has the same fields
 as the JSON text content, which is compact with sorted keys and is the one text form every tool
 result takes, errors included; optional fields remain omitted, and there is no extra `result`
@@ -1269,7 +1271,7 @@ EVS wraps in a success status but that is an error envelope, an error
 | `capability_unavailable` | The requested terminology or operation is not supported yet, or an index resource has no active index; the MCP tool descriptions name the interim limits | `capability` |
 | `cursor_expired` | EVS no longer serves a hierarchy or live-search cursor’s release, or the active indexed-search build changed; restart the query. Same-release build replacement also expires a cursor, with equal release identifiers | `cursorRelease`, `currentRelease` |
 | `permission_denied` | Secured caller policy denies the operation, is missing, unavailable or expired; contact the service operator to review access | None; restricted identifiers and required permissions are not disclosed |
-| `internal_error` | `search` or `evaluate` was called before an index was built, the index was built with other embedding settings than the runtime uses, index storage could not be opened/read/written (safe error text; the private stderr diagnostic names the file), a production evaluation or sample-isolation check refused an operator command, the selected build is unavailable or a concurrent writer changed the active build, (CLI only) the index, the embedding model or the MCP package could not be loaded at startup, or the selected relationship catalogue lacks configured exclusion codes | `missingCodes` for missing exclusions only; absent for other causes |
+| `internal_error` | MCP output validation identifies an unusable server-built field: report the field to the service operator. Other causes: `search` or `evaluate` was called before an index was built, the index was built with other embedding settings than the runtime uses, index storage could not be opened/read/written (safe error text; the private stderr diagnostic names the file), a production evaluation or sample-isolation check refused an operator command, the selected build is unavailable or a concurrent writer changed the active build, (CLI only) the index, the embedding model or the MCP package could not be loaded at startup, or the selected relationship catalogue lacks configured exclusion codes | `missingCodes` for missing exclusions only; absent for other causes |
 
 The CLI `release-info` command succeeds during an EVS outage:
 the `evs_api` and `selected_release` fields then hold an error record
