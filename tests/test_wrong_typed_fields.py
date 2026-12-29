@@ -121,6 +121,19 @@ class WrongTypedFieldTest(ServerFixture):
                 self.evs.rows = [terminology_row() | fields]
                 self.assert_one_error_record(tool, arguments, named)
 
+    def test_a_value_that_only_converts_to_the_published_type_is_one_error_record(self):
+        # Python reads true as the integer 1; a client that checks the schema refuses it.
+        code = "NCIt_Maps_To_GDC"
+        with (
+            patch.object(
+                self.evs, "get_mapset_detail", return_value={"code": code, "version": "26.06e"}
+            ),
+            patch.object(
+                self.evs, "get_mapset_entries", return_value=([{"mapsetCode": code}], True, None)
+            ),
+        ):
+            self.assert_one_error_record("list_mapset_entries", {"mapsetCode": code}, "totalKnown")
+
     def test_a_resource_with_a_wrong_typed_field_is_refused_and_not_served(self):
         self.evs.concepts["C1"]["conceptStatus"] = 7
         with captured() as stream, self.assertRaises(MCPError) as raised:

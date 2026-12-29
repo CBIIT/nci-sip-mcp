@@ -15,7 +15,7 @@ import yaml
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
-from mcp.types import EmptyResult, SubscribeRequest, SubscribeRequestParams
+from mcp.types import METHOD_NOT_FOUND, EmptyResult, SubscribeRequest, SubscribeRequestParams
 
 from fakes import captured, cde_response, data_element, records
 from nci_sip_mcp.cadsr import CaDSRClient
@@ -210,7 +210,8 @@ class EchoedNameTest(ServerFixture):
                 self.assertEqual(error["details"]["parameter"], refused)
         subscribe = SubscribeRequest(params=SubscribeRequestParams(uri=prefix + self.LONG))
         answer = self.refusal(lambda c: c.session.send_request(subscribe, EmptyResult))
-        self.assertEqual(json.loads(answer)["message"], "Method not found")
+        self.assertEqual(json.loads(answer)["code"], METHOD_NOT_FOUND)
+        self.assertEqual(self.evs.calls, [])
 
     def test_a_resource_identifier_beyond_its_limit_never_reaches_evs(self):
         answer = self.refusal(lambda c: c.read_resource("ncit://concept/26.06e/C" + "1" * 256))
