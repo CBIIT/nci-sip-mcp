@@ -76,12 +76,13 @@ def contained_hosts(name):
     }
 
 
-def run_verdict(code, log):
+def run_verdict(name, log, *, with_index=False):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "requests.log"
         path.write_text(log, encoding="utf-8")
+        args = [str(path), str(with_index).lower()] if name == LOCAL_RUN else [str(path)]
         return subprocess.run(  # noqa: S603 - the test's own interpreter and a temporary file
-            [sys.executable, "-c", code, str(path)], capture_output=True, check=False
+            [sys.executable, "-c", verdict(name), *args], capture_output=True, check=False
         ).returncode
 
 
@@ -193,9 +194,8 @@ class WorkflowContainmentTest(unittest.TestCase):
         prerequisites = shared + recorded_log(("GET", "/evs"))
         post = recorded_log(("POST", "/cadsr"))
         for name in JOBS:
-            code = verdict(name)
             with self.subTest(workflow=name, case="expected requests"):
-                self.assertEqual(run_verdict(code, prerequisites), 0, prerequisites)
+                self.assertEqual(run_verdict(name, prerequisites), 0, prerequisites)
             failing = {
                 "a POST": prerequisites + post,
                 "a 404 for another method": prerequisites.replace(
@@ -213,22 +213,27 @@ class WorkflowContainmentTest(unittest.TestCase):
             }
             for case, log in failing.items():
                 with self.subTest(workflow=name, case=case):
-                    self.assertNotEqual(run_verdict(code, log), 0, log)
+                    self.assertNotEqual(run_verdict(name, log), 0, log)
 
-    def test_local_run_recorder_accepts_only_the_pinned_sample_requests(self):
+    def test_local_run_recorder_requires_the_build_and_both_servers_to_discover_release(self):
         metadata = "/sample/api/v1/metadata/terminologies?terminology=ncit&latest=true&tag=monthly"
         concepts = (
             "/sample/api/v1/concept/ncit_26.06e?list=C3262%2CC2991%2CC40704%2CC153397%2CC116938"
             "&include=summary%2Cdefinitions%2Csynonyms%2Cproperties"
         )
         sample = (metadata, concepts)
-        requests = (("GET", "/cadsr"), ("GET", "/evs"), ("GET", metadata), ("GET", concepts))
-        log = recorded_log(*requests, sample_paths=sample)
-        self.assertEqual(run_verdict(verdict(LOCAL_RUN), log), 0, log)
+        build = (("GET", "/cadsr"), ("GET", "/evs"), ("GET", metadata), ("GET", concepts))
+        discovery = (("GET", metadata),)
+        requests = build + discovery * 2
+        complete = recorded_log(*requests, sample_paths=sample)
+        self.assertEqual(run_verdict(LOCAL_RUN, complete, with_index=True), 0, complete)
+        missing = recorded_log(*build, *discovery, sample_paths=sample)
+        self.assertEqual(run_verdict(LOCAL_RUN, missing, with_index=True), 1, missing)
+        self.assertEqual(run_verdict(LOCAL_RUN, complete), 1, complete)
         for path in ("/evs/api/v1/concept/ncit", concepts.replace("C3262", "C123")):
             with self.subTest(path=path):
                 bad = recorded_log(*requests, ("GET", path), sample_paths=sample)
-                self.assertEqual(run_verdict(verdict(LOCAL_RUN), bad), 1, bad)
+                self.assertEqual(run_verdict(LOCAL_RUN, bad, with_index=True), 1, bad)
 
     def test_stopped_recorder_yields_the_exact_record_local_installer_requires(self):
         run = step_run(INSTALLER, "unreachable.json")

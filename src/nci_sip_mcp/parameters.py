@@ -77,7 +77,7 @@ RELEASE_DETAIL_GUIDANCE = (
 Release = Annotated[
     str | None,
     Described(
-        "Release of the terminology to read, for example 26.06e. "
+        "Release of the terminology to read, spelled as resolve_release returns it. "
         "For NCIt, leave it unset to use the current release of the configured "
         "channel, kept for stateful handshake HTTP sessions and stdio connections. "
         "Sessionless 2026-07-28 HTTP resolves per call, even in stateful mode; "
@@ -89,7 +89,8 @@ Release = Annotated[
 NcitRelease = Annotated[
     str | None,
     Described(
-        "NCIt release to use, for example 26.06e. Leave it unset to use the current release "
+        "NCIt release to use, spelled as resolve_release returns it. "
+        "Leave it unset to use the current release "
         "of the configured channel, kept for stateful handshake HTTP sessions "
         "and stdio connections. "
         "Sessionless 2026-07-28 HTTP resolves per call, even in stateful mode; "

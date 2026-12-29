@@ -112,8 +112,8 @@ pdm run nci-sip-mcp serve --configuration-snapshot tmp/local-target.json
 
 The parent directory must already exist. Add `--transport streamable-http` to the target command
 when needed; the snapshot captures the exact settings after that override. The target creates its
-snapshot exclusively and removes its unchanged record when serving ends normally. A second
-target cannot overwrite it. An abrupt termination can leave an old snapshot: inspect its target
+snapshot exclusively and removes its unchanged record when serving ends normally or by SIGTERM.
+A second target cannot overwrite it. A forced kill or a crash can leave an old snapshot: inspect its target
 and capture time, confirm the process has stopped, then remove that owned file before restarting.
 
 Values are **recorded startup settings**, not a live health check or remote configuration discovery.

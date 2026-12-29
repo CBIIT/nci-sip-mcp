@@ -13,7 +13,8 @@ remains disabled and unvalidated pending separate approval.
 
 The resolver runs for every request and returns an immutable `Authority`: verified
 `Principal` (issuer, subject and applicable tenant/client), a set of permitted tool names,
-policy version and finite expiry as Unix seconds. It must use an authenticated transport identity,
+policy version and finite expiry as Unix seconds. An expiry that is not a number raises
+`TypeError` there, which denies like any other failure below. The resolver must use an authenticated transport identity,
 such as the SDK's verified access token, never tool arguments, `_meta`, a cursor or forwarded
 headers. Return `None`, or raise `PolicyUnavailableError`, when current policy is unavailable; any other
 exception denies, too, and only its type is logged.
@@ -67,6 +68,11 @@ each tool's grant and its unconditional dependency grants. Tool calls made from 
 undergo their own argument-dependent checks. A prompt name the server does not
 know is `permission_denied` as well, not the unknown-prompt error (-32602) of a server without a policy. A hidden name or URI
 cannot be invoked by guessing it.
+
+A refused tool call is an error result. A refused prompt, resource or listing has no result, so it is
+the JSON-RPC error `-32010` with the same error record in `data`. MCP leaves -32000 to -32019 to
+implementations; the SDK uses -32000 and -32001 (a request timeout) there, and -32002 is retired.
+Read `data.error.code` for the reason.
 
 ## Freshness and isolation
 

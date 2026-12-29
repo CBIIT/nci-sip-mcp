@@ -148,7 +148,11 @@ jobs:
       - name: Require a usable EVS release for server rows (CI only)
         if: matrix.server && (env.EVS_REACHABLE != 'true' || env.EVS_RELEASE == '')
         run: |
-          echo "::error::The shared EVS check did not find a usable monthly NCIt release."
+          if [ -z "$EVS_REACHABLE" ]; then
+            echo "::error::The preparation job did not publish an EVS check result."
+          else
+            echo "::error::The shared EVS check did not find a usable monthly NCIt release."
+          fi
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -312,49 +316,6 @@ jobs:
           export NCI_SIP_DATA_DIR="$INDEX_DATA"
           "$INDEX_VENV/bin/nci-sip-mcp" index-sample C3262 C2991 C40704 C153397 C116938
           "$INDEX_VENV/bin/nci-sip-mcp" evaluate
-      # Runs whenever the recorder step ran, so a failed lifecycle still stops the owned recorder.
-      - name: Stop the loopback recorder and check its requests (CI only)
-        if: always() && matrix.server && steps.recorder.outcome != 'skipped'
-        run: |
-          set -euo pipefail
-          if [ ! -f "$RUNNER_TEMP/upstream-recorder.pid" ]; then echo "::error::No loopback recorder was started."; exit 1; fi
-          recorder="$(cat "$RUNNER_TEMP/upstream-recorder.pid")"
-          case "$(ps -p "$recorder" -o command= || true)" in
-            *"-m http.server 8767 --bind 127.0.0.1 "*) ;;
-            *) echo "::error::Process $recorder is not the owned loopback recorder."; exit 1 ;;
-          esac
-          kill "$recorder"
-          for attempt in $(seq 1 100); do
-            case "$(ps -p "$recorder" -o stat= || true)" in ""|Z*) break ;; esac
-            if [ "$attempt" -eq 100 ]; then echo "::error::The loopback recorder did not stop."; exit 1; fi
-            sleep 0.1
-          done
-          python3 - "$RUNNER_TEMP/upstream-requests.log" <<'PY'
-          import re, sys
-          request = re.compile(r'"(?P<method>[A-Z]+) (?P<path>\S+) HTTP/1\.[01]" (?P<status>\d{3}) ')
-          notice = re.compile(r"code 404, message File not found$")
-          allowed = re.compile(r"/(cadsr|cadsr-ftp|ssis-sparql)(/\S*)?")
-          sample = re.compile(
-              r"/sample/api/v1/(metadata/terminologies\?terminology=ncit&latest=true&tag=monthly|"
-              r"concept/ncit_[A-Za-z0-9][A-Za-z0-9._-]*\?list=C3262%2CC2991%2CC40704%2CC153397%2CC116938"
-              r"&include=summary%2Cdefinitions%2Csynonyms%2Cproperties)"
-          )
-          records = []
-          for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
-              found = request.search(line)
-              if found:
-                  records.append((found["method"], found["path"], found["status"]))
-              else:
-                  assert notice.search(line), line
-          assert all(
-              (method in ("GET", "HEAD") and (path == "/evs" or allowed.fullmatch(path)) and status == "404")
-              or (method == "GET" and sample.fullmatch(path) and status == "200")
-              for method, path, status in records
-          ), records
-          assert ("GET", "/evs", "404") in records, records
-          assert ("GET", "/cadsr", "404") in records, records
-          print("loopback requests:", records)
-          PY
 
       # CI-only helper for documented foreground commands and already-owned processes: wait for
       # the health outcome while requiring the selected process to remain alive.
@@ -424,6 +385,8 @@ jobs:
       - name: Verify required-index HTTP and indexed search (CI only)
         if: matrix.index
         timeout-minutes: 3
+        env:
+          NCI_SIP_EVS_BASE_URL: http://127.0.0.1:8767/sample
         run: |
           set -euo pipefail
           server=""
@@ -463,9 +426,7 @@ jobs:
           async def check():
               async with Client(streamable_http_client("http://127.0.0.1:8000/mcp")) as client:
                   release = os.environ["EVS_RELEASE"]
-                  arguments = {
-                      "terminology": "ncit", "release": release, "query": "Neoplasm", "mode": "semantic"
-                  }
+                  arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
                   reply = await client.call_tool("search_concepts", arguments)
                   result = reply.structured_content
                   concept = result["results"][0]["concept"]
@@ -479,6 +440,8 @@ jobs:
       - name: Verify server-only search without an index (CI only)
         if: matrix.index
         timeout-minutes: 3
+        env:
+          NCI_SIP_EVS_BASE_URL: http://127.0.0.1:8767/sample
         run: |
           export NCI_SIP_DATA_DIR="$RUNNER_TEMP/server-only-data"
           "$SERVER_VENV/bin/python" - <<'PY'
@@ -497,16 +460,63 @@ jobs:
                   },
               )
               async with Client(stdio_client(server)) as client:
-                  release = os.environ["EVS_RELEASE"]
-                  arguments = {
-                      "terminology": "ncit", "release": release, "query": "Neoplasm", "mode": "semantic"
-                  }
+                  arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
                   reply = await client.call_tool("search_concepts", arguments)
                   result = reply.structured_content
                   assert result["error"]["code"] == "capability_unavailable", result
                   assert "results" not in result, result
 
           asyncio.run(check())
+          PY
+
+      # Stop the owned recorder after the index servers finish, even if a check failed.
+      - name: Stop the loopback recorder and check its requests (CI only)
+        if: always() && matrix.server && steps.recorder.outcome != 'skipped'
+        env:
+          WITH_INDEX: ${{ matrix.index }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$RUNNER_TEMP/upstream-recorder.pid" ]; then echo "::error::No loopback recorder was started."; exit 1; fi
+          recorder="$(cat "$RUNNER_TEMP/upstream-recorder.pid")"
+          case "$(ps -p "$recorder" -o command= || true)" in
+            *"-m http.server 8767 --bind 127.0.0.1 "*) ;;
+            *) echo "::error::Process $recorder is not the owned loopback recorder."; exit 1 ;;
+          esac
+          kill "$recorder"
+          for attempt in $(seq 1 100); do
+            case "$(ps -p "$recorder" -o stat= || true)" in ""|Z*) break ;; esac
+            if [ "$attempt" -eq 100 ]; then echo "::error::The loopback recorder did not stop."; exit 1; fi
+            sleep 0.1
+          done
+          python3 - "$RUNNER_TEMP/upstream-requests.log" "$WITH_INDEX" <<'PY'
+          import re, sys
+          request = re.compile(r'"(?P<method>[A-Z]+) (?P<path>\S+) HTTP/1\.[01]" (?P<status>\d{3}) ')
+          notice = re.compile(r"code 404, message File not found$")
+          allowed = re.compile(r"/(cadsr|cadsr-ftp|ssis-sparql)(/\S*)?")
+          metadata = "/sample/api/v1/metadata/terminologies?terminology=ncit&latest=true&tag=monthly"
+          concepts = re.compile(
+              r"/sample/api/v1/concept/ncit_[A-Za-z0-9][A-Za-z0-9._-]*\?list=C3262%2CC2991%2CC40704%2CC153397%2CC116938"
+              r"&include=summary%2Cdefinitions%2Csynonyms%2Cproperties"
+          )
+          records = []
+          for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
+              found = request.search(line)
+              if found:
+                  records.append((found["method"], found["path"], found["status"]))
+              else:
+                  assert notice.search(line), line
+          assert all(
+              (method in ("GET", "HEAD") and (path == "/evs" or allowed.fullmatch(path)) and status == "404")
+              or (method == "GET" and (path == metadata or concepts.fullmatch(path)) and status == "200")
+              for method, path, status in records
+          ), records
+          assert ("GET", "/evs", "404") in records, records
+          assert ("GET", "/cadsr", "404") in records, records
+          with_index = sys.argv[2] == "true"
+          # An index row discovers the release once to build and once in each started MCP server.
+          assert records.count(("GET", metadata, "200")) == (3 if with_index else 0), records
+          assert sum(bool(concepts.fullmatch(path)) for _, path, _ in records) == int(with_index), records
+          print("loopback requests:", records)
           PY
 
       # CONTRIBUTING.md: the fixture run, prepared as in CI. Exit status 1 means some tests did not pass,

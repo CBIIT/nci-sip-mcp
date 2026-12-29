@@ -15,9 +15,33 @@ from test_server import ServerFixture, pinned
 
 
 class ContentTest(ServerFixture):
+    def test_outward_mapping_to_the_same_code_in_another_terminology_is_not_discarded(self):
+        self.evs.concepts["C1"]["maps"] = [
+            {
+                "source": "ncit",
+                "sourceCode": "C1",
+                "targetCode": "C1",
+                "targetTerminology": "Other",
+                "targetName": "Other concept",
+                "type": "Maps_To",
+            }
+        ]
+
+        failed, result = self.call("get_concept_mappings", code="C1")
+
+        self.assertFalse(failed, result)
+        self.assertEqual(
+            [(row["targetTerminology"], row["targetCode"]) for row in result["mappings"]],
+            [("Other", "C1")],
+        )
+
     def test_filtered_mappings_keep_the_read_concepts_origin(self):
         self.evs.concepts["C1"]["maps"] = [
             {
+                # EVS can leave the source identity unspecified with empty values.
+                "source": "",
+                "sourceCode": "",
+                "sourceTerminologyVersion": "",
                 "targetCode": "T1",
                 "targetTerminology": "Other",
                 "targetName": "One",
@@ -27,6 +51,7 @@ class ContentTest(ServerFixture):
         full = self.content("get_concept_mappings", code="C1")
         empty = self.content("get_concept_mappings", code="C1", targetTerminology="Missing")
 
+        self.assertNotIn("error", full, full)
         self.assertEqual(empty["mappings"], [])
         for provenance in (full["mappings"][0]["provenance"], empty["provenance"]):
             self.assertEqual(provenance["upstream"], {"terminology": "ncit", "version": "26.06e"})

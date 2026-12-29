@@ -37,8 +37,11 @@ class Relay(socketserver.BaseRequestHandler):
             transfer(self.request, target)
 
 
-class Server(socketserver.TCPServer):
+class Server(socketserver.ThreadingTCPServer):
+    # One thread for each connection, so an idle one delays nobody. The container's pids_limit
+    # bounds them: a connection without a thread is closed and reported by handle_error.
     allow_reuse_address = True
+    daemon_threads = True
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         del request, client_address

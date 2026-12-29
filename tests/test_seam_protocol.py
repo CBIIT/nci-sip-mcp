@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 
-from fakes import NCIT, FakeSSIS, concept, element, gdc_map, primary_element
+from fakes import NCIT, FakeSSIS, concept, element, gdc_map, primary_element, release
 from nci_sip_mcp.cli import build_parser
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
@@ -332,6 +332,26 @@ class SeamProtocolTest(ServerFixture):
         self.assertEqual(self.evs.calls, [])
         self.assertEqual(self.context.ssis.calls, [])
 
+    def test_implicit_expansion_does_not_repeat_the_join_after_its_release_changes(self, _):
+        ssis = FakeSSIS(self.settings)
+        self.context.ssis = ssis
+        ssis.elements = [element(123), element(456)]
+        args = {"conceptCode": "C3262", "expandDescendants": True, "limit": 1}
+        failed, first = self.call("find_data_elements_for_concept", **args)
+        self.assertFalse(failed, first)
+        self.evs.release = release("26.07d")
+        ssis.graphs[0]["version"] = "26.07d"
+        ssis.calls.clear()
+
+        failed, refused = self.call(
+            "find_data_elements_for_concept", **args, cursor=first["nextCursor"]
+        )
+
+        self.assertTrue(failed, refused)
+        self.assertEqual(refused["error"]["code"], "invalid_request")
+        self.assertEqual(refused["error"]["details"]["parameter"], "cursor")
+        self.assertNotIn("elements", [call[0] for call in ssis.calls])
+
     def test_all_four_tools_serialize_their_real_records_and_cache_policies(self, _):
         self.context.ssis = FakeSSIS(self.settings)
         self.context.ssis.elements = [element(123)]
@@ -558,10 +578,10 @@ class CrossDomainRecordSchemaTest(ServerFixture):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
         with patch.object(
             self.context.evs,
-            "_get_existing",
+            "_get_json",
             side_effect=[
                 self.evs.get_terminologies(),
-                {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
+                {"code": "NCIt_Maps_To_GDC", "version": "26.06e", "licenseText": "Mapset licence"},
                 [gdc_map("C3262")],
             ],
         ):
@@ -571,6 +591,12 @@ class CrossDomainRecordSchemaTest(ServerFixture):
             )
         self.assertEqual(data["confidence"], "asserted")
         self.assertEqual(data["storedValues"][0]["source"]["version"], "26.06e")
+        provenance = data["storedValues"][0]["provenance"]
+        self.assertEqual(provenance["attribution"], "Mapset licence")
+        self.assertEqual(
+            provenance["release"],
+            {"terminology": "ncit", "identifier": "26.06e", "date": "2026-06-29"},
+        )
         self.assertNotIn("conceptCode", data["storedValues"][0])
         self.assertEqual(data["evidence"]["sources"], [data["storedValues"][0]["source"]])
         self.rejects_missing(

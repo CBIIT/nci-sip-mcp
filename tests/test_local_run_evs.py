@@ -38,6 +38,13 @@ class LocalRunEVSTest(unittest.TestCase):
             ),
             ("sample unavailable", [response(metadata), URLError("offline")], True, False),
             ("missing code", [response(metadata), response(concepts[:-1])], True, False),
+            (
+                "sample HTML",
+                [response(metadata), FakeResponse(b"<html>Unavailable</html>")],
+                True,
+                False,
+            ),
+            ("sample broken JSON", [response(metadata), FakeResponse(b"[{broken")], True, False),
         )
         for case, replies, reachable, complete in cases:
             with self.subTest(case=case), TemporaryDirectory() as directory:

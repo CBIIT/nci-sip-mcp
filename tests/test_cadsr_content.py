@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from fakes import code_map
+from fakes import code_map, form
 from fakes import data_element as element
 from nci_sip_mcp import cursor
 from nci_sip_mcp.caching import cache_call
@@ -48,6 +48,18 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(result["provenance"]["correlationId"], "fixture-call")
         self.assertEqual(self.hint, {"ttlMs": 3_600_000, "cacheScope": "public"})
         self.assertEqual([path for path, _ in server.seen], ["/NCIAPI/1.0/api/DataElement/123"])
+
+    def test_the_latest_version_is_never_answered_with_a_superseded_one(self):
+        for operation, raw in (
+            ("get_data_element", {"DataElement": element(latestVersionIndicator="No")}),
+            ("get_form", {"form": form(latestVersionIndicator="No")}),
+        ):
+            with self.subTest(operation=operation):
+                named = self.call(self.serve(reply(raw)), operation, publicId="123", version="2")
+                self.assertEqual(named["version"], "2")
+                latest = self.call(self.serve(reply(raw)), operation, publicId="123")
+                self.assertIn("error", latest, latest)
+                self.assertEqual(latest["error"]["code"], "upstream_unavailable")
 
     def test_question_text_resolves_the_full_item_and_preserves_requested_version(self):
         server = self.serve(

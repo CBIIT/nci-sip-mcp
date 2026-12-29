@@ -3,18 +3,25 @@ import re
 from copy import deepcopy
 from dataclasses import replace
 from itertools import product
+from pathlib import Path
 from typing import get_args
 from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 
-from fakes import release
+from fakes import concept, release
 from nci_sip_mcp.config import BASE_URL_VARIABLES
 from nci_sip_mcp.errors import ErrorCode, PlatformError, serialise
 from nci_sip_mcp.http_client import UpstreamUnavailableError
 from nci_sip_mcp.registry import ToolSpec, invoke
 from nci_sip_mcp.validation import PROFILES, RELEASE_CHANNELS, UPSTREAM_MODES
 from test_server import ServerFixture, pinned
+
+RECORDED = Path(__file__).parents[1] / "acceptance/fixtures/recorded"
+
+
+def recorded(name):
+    return json.loads((RECORDED / f"{name}.json").read_text())["response"]["body"]
 
 
 class SchemaTest(ServerFixture):
@@ -67,6 +74,72 @@ class SchemaTest(ServerFixture):
             "The advertised mapset entry schema must require provenance",
         )
         self.assertFalse(validator.is_valid(page | {"entries": [entry | {"provenance": {}}]}))
+
+    def test_every_field_of_a_concept_answer_is_named_by_its_output_schema(self):
+        self.evs.concepts = {
+            "C1": concept("C1", active=True, children=[{"code": "C2"}], leaf=False),
+            "C2": concept("C2", active=True, leaf=True),
+        }
+        validators = self.validators()
+        for name, arguments, items in (
+            ("get_concept", {"code": "C2"}, None),
+            ("resolve_retired_code", {"code": "C2"}, None),
+            ("get_concept_hierarchy", {"code": "C1", "direction": "child"}, "nodes"),
+            ("get_concept_neighborhood", {"code": "C1", "kinds": ["child"]}, "nodes"),
+        ):
+            with self.subTest(tool=name):
+                result = self.result(name, **pinned(**arguments))
+                self.assertNotIn("error", result)
+                schema = validators[name].schema
+                shapes = [
+                    schema["$defs"][shape["$ref"].rsplit("/", 1)[1]] for shape in schema["anyOf"]
+                ]
+                named = {field for shape in shapes for field in shape["properties"]}
+                self.assertLessEqual(set(result), named)
+                for node in result[items] if items else []:
+                    self.assertLessEqual(set(node), set(schema["$defs"]["Node"]["properties"]))
+
+    def tools(self):
+        listing = self.session(lambda client: client.list_tools())
+        return {tool.name: tool for tool in listing.tools}
+
+    def example(self, tool, parameter):
+        text = self.tools()[tool].input_schema["properties"][parameter]["description"]
+        return re.search(r"for example (\w+)", text)[1]
+
+    def test_the_examples_of_a_permissible_value_lookup_belong_together(self):
+        tool = "get_concept_for_permissible_value"
+        element = recorded(f"cadsr/data-element-{self.example(tool, 'dataElementId')}")
+        values = element["DataElement"]["ValueDomain"].get("PermissibleValues") or []
+
+        self.assertIn(self.example(tool, "value"), [row["value"] for row in values])
+
+    def test_the_example_form_id_is_that_of_a_form(self):
+        forms = {path.stem for path in (RECORDED / "cadsr").glob("form-[0-9]*.json")}
+        self.assertIn(f"form-{self.example('get_form', 'publicId')}", forms)
+
+    def test_no_tool_names_an_ncit_release_that_evs_no_longer_lists(self):
+        listed = {r["version"] for r in recorded("evs/terminologies") if r["terminology"] == "ncit"}
+        for name, tool in self.tools().items():
+            with self.subTest(tool=name):
+                named = re.findall(r"\b\d\d\.\d\d[a-z]\b", tool.model_dump_json())
+                self.assertLessEqual(set(named), listed)
+
+    def test_typeahead_says_that_a_name_need_not_start_with_the_text(self):
+        names = [row["name"] for row in recorded("evs/search-starts-with")["concepts"]]
+        self.assertTrue([name for name in names if not name.casefold().startswith("ewing")])
+
+        mode = self.tools()["search_concepts"].input_schema["properties"]["mode"]
+        self.assertIn("typeahead (EVS prefix matches; the name of a result", mode["description"])
+        self.assertIn("need not start with the text", mode["description"])
+
+    def test_the_lexical_match_and_its_markup_are_described(self):
+        rows = recorded("evs/search-contains")["concepts"]
+        self.assertTrue(all("<em>" in row["highlight"] for row in rows))
+
+        description = " ".join(self.tools()["search_concepts"].description.split())
+        self.assertIn("Lexical matchedOn is the EVS highlight", description)
+        self.assertIn("<em>", description)
 
     def test_every_schema_is_valid_and_rejects_malformed_errors(self):
         validators = self.validators()

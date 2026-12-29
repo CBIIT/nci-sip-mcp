@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -78,11 +79,20 @@ def serving_snapshot(
 ) -> Iterator[dict[str, Any]]:
     snapshot = capture(settings, environment_names, cli_transport=cli_transport)
     raw = json.dumps(snapshot, sort_keys=True).encode()
-    _publish(path, raw)
+
+    def stop(number: int, _frame: object) -> None:
+        # The default action ends the process without the clean-up below.
+        _remove_owned(path, raw)
+        signal.signal(number, previous)
+        signal.raise_signal(number)
+
+    previous = signal.signal(signal.SIGTERM, stop)
     try:
+        _publish(path, raw)
         yield snapshot
     finally:
         _remove_owned(path, raw)
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _publish(path: Path, raw: bytes) -> None:

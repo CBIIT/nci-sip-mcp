@@ -27,7 +27,11 @@ EVS_REQUIRED = {
     "name": "Require a usable EVS release for server rows (CI only)",
     "if": "matrix.server && (env.EVS_REACHABLE != 'true' || env.EVS_RELEASE == '')",
     "run": (
-        'echo "::error::The shared EVS check did not find a usable monthly NCIt release."\nexit 1\n'
+        'if [ -z "$EVS_REACHABLE" ]; then\n'
+        '  echo "::error::The preparation job did not publish an EVS check result."\n'
+        "else\n"
+        '  echo "::error::The shared EVS check did not find a usable monthly NCIt release."\n'
+        "fi\nexit 1\n"
     ),
 }
 
@@ -57,14 +61,14 @@ STEPS = [
     ("Start the loopback upstream recorder (CI only)", "matrix.server"),
     ("Verify the local server lifecycle", "matrix.server"),
     ("Build and evaluate a small local index", "matrix.index"),
-    (
-        "Stop the loopback recorder and check its requests (CI only)",
-        "always() && matrix.server && steps.recorder.outcome != 'skipped'",
-    ),
     ("Write the readiness probe (CI only)", None),
     ("Serve over stdio and initialize (CI only)", "matrix.server"),
     ("Verify required-index HTTP and indexed search (CI only)", "matrix.index"),
     ("Verify server-only search without an index (CI only)", "matrix.index"),
+    (
+        "Stop the loopback recorder and check its requests (CI only)",
+        "always() && matrix.server && steps.recorder.outcome != 'skipped'",
+    ),
     ("Run the acceptance suite against the fixtures", "matrix.combination == 'server'"),
     ("Compare the outcomes with the expected ones", "matrix.combination == 'server'"),
     ("Remove a preinstalled Node.js (macOS)", "matrix.host_docs && runner.os == 'macOS'"),
@@ -245,6 +249,7 @@ EVS_ENV = {
     "EVS_RELEASE": "${{ needs.prepare-containers.outputs.release }}",
     "EVS_REACHABLE": "${{ needs.prepare-containers.outputs.reachable }}",
 }
+SAMPLE_ENV = {"NCI_SIP_EVS_BASE_URL": "http://127.0.0.1:8767/sample"}
 HOSTS_BACKSTOP_RUN = r"""set -euo pipefail
 hosts="api-evsrest.nci.nih.gov cadsrapi.cancer.gov cadsrapi-stage.cancer.gov cadsr.nci.nih.gov shared.semantics.cancer.gov"
 printf '127.0.0.1 %s\n::1 %s\n' "$hosts" "$hosts" | sudo tee -a /etc/hosts
@@ -284,15 +289,15 @@ for attempt in $(seq 1 100); do
   if [ "$attempt" -eq 100 ]; then echo "::error::The loopback recorder did not stop."; exit 1; fi
   sleep 0.1
 done
-python3 - "$RUNNER_TEMP/upstream-requests.log" <<'PY'
+python3 - "$RUNNER_TEMP/upstream-requests.log" "$WITH_INDEX" <<'PY'
 import re, sys
 request = re.compile(r'"(?P<method>[A-Z]+) (?P<path>\S+) HTTP/1\.[01]" (?P<status>\d{3}) ')
 notice = re.compile(r"code 404, message File not found$")
 allowed = re.compile(r"/(cadsr|cadsr-ftp|ssis-sparql)(/\S*)?")
-sample = re.compile(
-    r"/sample/api/v1/(metadata/terminologies\?terminology=ncit&latest=true&tag=monthly|"
-    r"concept/ncit_[A-Za-z0-9][A-Za-z0-9._-]*\?list=C3262%2CC2991%2CC40704%2CC153397%2CC116938"
-    r"&include=summary%2Cdefinitions%2Csynonyms%2Cproperties)"
+metadata = "/sample/api/v1/metadata/terminologies?terminology=ncit&latest=true&tag=monthly"
+concepts = re.compile(
+    r"/sample/api/v1/concept/ncit_[A-Za-z0-9][A-Za-z0-9._-]*\?list=C3262%2CC2991%2CC40704%2CC153397%2CC116938"
+    r"&include=summary%2Cdefinitions%2Csynonyms%2Cproperties"
 )
 records = []
 for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
@@ -303,11 +308,15 @@ for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
         assert notice.search(line), line
 assert all(
     (method in ("GET", "HEAD") and (path == "/evs" or allowed.fullmatch(path)) and status == "404")
-    or (method == "GET" and sample.fullmatch(path) and status == "200")
+    or (method == "GET" and (path == metadata or concepts.fullmatch(path)) and status == "200")
     for method, path, status in records
 ), records
 assert ("GET", "/evs", "404") in records, records
 assert ("GET", "/cadsr", "404") in records, records
+with_index = sys.argv[2] == "true"
+# An index row discovers the release once to build and once in each started MCP server.
+assert records.count(("GET", metadata, "200")) == (3 if with_index else 0), records
+assert sum(bool(concepts.fullmatch(path)) for _, path, _ in records) == int(with_index), records
 print("loopback requests:", records)
 PY
 """  # noqa: E501
@@ -374,9 +383,7 @@ from mcp.client.streamable_http import streamable_http_client
 async def check():
     async with Client(streamable_http_client("http://127.0.0.1:8000/mcp")) as client:
         release = os.environ["EVS_RELEASE"]
-        arguments = {
-            "terminology": "ncit", "release": release, "query": "Neoplasm", "mode": "semantic"
-        }
+        arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
         reply = await client.call_tool("search_concepts", arguments)
         result = reply.structured_content
         concept = result["results"][0]["concept"]
@@ -406,10 +413,7 @@ async def check():
         },
     )
     async with Client(stdio_client(server)) as client:
-        release = os.environ["EVS_RELEASE"]
-        arguments = {
-            "terminology": "ncit", "release": release, "query": "Neoplasm", "mode": "semantic"
-        }
+        arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
         reply = await client.call_tool("search_concepts", arguments)
         result = reply.structured_content
         assert result["error"]["code"] == "capability_unavailable", result
@@ -910,7 +914,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
         self.assertEqual(by_name.get(EVS_REQUIRED["name"]), EVS_REQUIRED)
         self.assertEqual(
             by_name["Build and evaluate a small local index"].get("env"),
-            {"NCI_SIP_EVS_BASE_URL": "http://127.0.0.1:8767/sample"},
+            SAMPLE_ENV,
         )
 
     def test_only_index_rows_download_the_sample_exported_by_the_preparation_job(self):
@@ -1191,16 +1195,31 @@ class LocalRunWorkflowTest(unittest.TestCase):
             )
 
     def test_required_index_readiness_and_search_are_exact(self):
-        by_name = run_by_name()
+        name = "Verify required-index HTTP and indexed search (CI only)"
+        by_name = {step["name"]: step for step in steps()}
         self.assertEqual(
-            by_name["Verify required-index HTTP and indexed search (CI only)"],
-            REQUIRED_INDEX_RUN,
+            by_name[name],
+            {
+                "name": name,
+                "if": "matrix.index",
+                "timeout-minutes": 3,
+                "env": SAMPLE_ENV,
+                "run": REQUIRED_INDEX_RUN,
+            },
         )
 
     def test_server_only_search_has_the_exact_no_index_error(self):
-        by_name = run_by_name()
+        name = "Verify server-only search without an index (CI only)"
+        by_name = {step["name"]: step for step in steps()}
         self.assertEqual(
-            by_name["Verify server-only search without an index (CI only)"], SERVER_ONLY_RUN
+            by_name[name],
+            {
+                "name": name,
+                "if": "matrix.index",
+                "timeout-minutes": 3,
+                "env": SAMPLE_ENV,
+                "run": SERVER_ONLY_RUN,
+            },
         )
 
     def test_combination_cleanup_classifies_every_process_exit_exactly(self):
@@ -1321,6 +1340,9 @@ class LocalRunWorkflowTest(unittest.TestCase):
                 "Install released server and optional index environments": ["env"],
                 "Start the loopback upstream recorder (CI only)": ["id"],
                 "Build and evaluate a small local index": ["env"],
+                "Verify required-index HTTP and indexed search (CI only)": ["env"],
+                "Verify server-only search without an index (CI only)": ["env"],
+                "Stop the loopback recorder and check its requests (CI only)": ["env"],
                 "Build selected local container images": ["env"],
                 "Verify the selected Compose profiles (CI only)": ["env"],
                 "Verify every selected component together (CI only)": ["env"],
@@ -1343,6 +1365,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
         start = by_name.get("Start the loopback upstream recorder (CI only)", {})
         self.assertEqual((start.get("id"), start.get("run")), ("recorder", RECORDER_START_RUN))
         stop = by_name.get("Stop the loopback recorder and check its requests (CI only)", {})
+        self.assertEqual(stop.get("env"), {"WITH_INDEX": "${{ matrix.index }}"})
         self.assertEqual(stop.get("run"), RECORDER_STOP_RUN)
 
     def test_only_the_fixture_run_survives_a_failing_command_to_judge_its_status(self):

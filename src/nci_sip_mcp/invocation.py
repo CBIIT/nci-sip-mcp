@@ -20,6 +20,7 @@ from .errors import (
 )
 from .evs import (
     EVSError,
+    EVSMapsNotFoundError,
     EVSNotFoundError,
     EVSReleaseMismatchError,
     EVSReleaseNotFoundError,
@@ -67,11 +68,15 @@ _ERROR_CODES: dict[type[Exception], tuple[ErrorCode, str]] = {
     ),
     EVSReleaseMismatchError: (
         "release_mismatch",
-        "Retry later; no content of another release is used.",
+        "Name a release that `resolve_release` lists; no content of another release is used.",
     ),
     UpstreamTooLargeError: (
         "bound_exceeded",
         "Ask for a smaller response or check the upstream response limit.",
+    ),
+    EVSMapsNotFoundError: (
+        "upstream_unavailable",
+        "Check the code with `get_concept`; the same call gives the same answer.",
     ),
     EVSResponseError: (
         "upstream_unavailable",

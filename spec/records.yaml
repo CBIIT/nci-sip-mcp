@@ -208,6 +208,10 @@ node:
       content: The platform's own status value, unchanged, where it publishes one
       optional: true
       of: A8.1
+    leaf:
+      content: The leaf flag of the concept record, unchanged; absent where the platform gives none
+      optional: true
+      of: A4.1
     provenance:
       content: >-
         The traversal record: depth 0 and no relationship for the concept asked about, and for

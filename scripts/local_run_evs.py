@@ -63,7 +63,7 @@ def main() -> None:
     sys.stdout.write(f"Monthly NCIt release: {release.version}\n")
     try:
         _capture_sample(client, release, metadata)
-    except EVSError, UpstreamError:
+    except EVSError, UpstreamError, PlatformError:
         # Index rows require the artifact. Server-only rows only require the release check.
         sys.stderr.write("::warning::EVS did not provide the pinned NCIt sample.\n")
 

@@ -16,7 +16,7 @@ from .caching import select_cache_hint
 from .cadsr import EXPORT_FOLDER, export_state
 from .context import Context
 from .errors import InputValidationError, PlatformError
-from .evs import concept_path
+from .evs import concept_path, verify_maps
 from .models import (
     attribution_of,
     live_provenance,
@@ -330,7 +330,7 @@ def find_data_elements_for_concept(
     release: Annotated[
         str | None,
         Described(
-            "NCIt version the Shared SI graph must report, for example 26.06e. "
+            "NCIt version the Shared SI graph must report, spelled as resolve_release returns it. "
             "A different version is release_mismatch; an absent version is release_not_available. "
             "Without release or expansion, report only the graph's version/date, or omit "
             "provenance.release when its version is absent; do not select or use an EVS "
@@ -530,7 +530,7 @@ def get_concept_for_permissible_value(
     dataElementId: Annotated[
         str | None,
         Described(
-            "Public id of the data element that lists the value, for example 2179689. "
+            "Public id of the data element that lists the value, for example 2200604. "
             "Give it with value.",
             pattern=REGISTRY_ID_FORM,
         ),
@@ -539,7 +539,7 @@ def get_concept_for_permissible_value(
         str | None,
         Described(
             "The permissible value exactly as the data element lists it, for example "
-            "male; compared by exact, case-sensitive equality. Give it with "
+            "Male; compared by exact, case-sensitive equality. Give it with "
             "dataElementId."
         ),
     ] = None,
@@ -665,15 +665,14 @@ def gdc_maps(
         },
         attribution=attribution,
     )
-    return (
-        [
-            row
-            for row in rows
-            if _text(row.get("targetTerminology"), "GDC target terminology", "evs") == "GDC"
-        ],
-        source,
-        provenance,
-    )
+    found = [
+        row
+        for row in rows
+        if _text(row.get("targetTerminology"), "GDC target terminology", "evs") == "GDC"
+    ]
+    # The label says GDC, so none of these is a map into the concept, whatever its target code.
+    verify_maps(found, code, selected.terminology, selected.version, context.evs.http._redact)
+    return found, source, provenance
 
 
 def _gdc_value(

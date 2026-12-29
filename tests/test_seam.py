@@ -331,7 +331,7 @@ class SeamTest(unittest.TestCase):
         ]
         with patch.object(
             self.context.evs,
-            "_get_existing",
+            "_get_json",
             side_effect=[self.evs.get_terminologies("ncit"), mapset, rows],
         ):
             result = self.call(
@@ -358,7 +358,7 @@ class SeamTest(unittest.TestCase):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
         mapset = {"code": "NCIt_Maps_To_GDC", "version": "26.06e", "licenseText": {"bad": "shape"}}
         with patch.object(
-            self.context.evs, "_get_existing", side_effect=[self.evs.get_terminologies(), mapset]
+            self.context.evs, "_get_json", side_effect=[self.evs.get_terminologies(), mapset]
         ):
             result = self.call(
                 "resolve_stored_value", conceptCode="C1", commons="GDC", release="26.06e"
@@ -547,6 +547,23 @@ class CrossDomainQueryBoundaryTest(unittest.TestCase):
             result = invoke(self.context, operation, _correlation_id="seam-query", **arguments)
         self.hint = hint
         return result
+
+    def test_concept_lookup_shares_its_inherited_budget_between_discovery_and_graph_reads(self):
+        self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
+        self.context.ssis = SSISClient(self.context.settings, user_agent=product_user_agent())
+        responses = [FakeResponse(json.dumps([terminology_row()]).encode()), FakeResponse(b"{}")]
+        with (
+            budgeted(Budget(requests=1)),
+            patch("nci_sip_mcp.http_client._open", side_effect=responses) as opened,
+        ):
+            result = self.call(conceptCode="C1", expandDescendants=True)
+
+        self.assertEqual(set(result), {"error"})
+        self.assertEqual(result["error"]["code"], "bound_exceeded")
+        self.assertEqual(
+            result["error"]["details"], {"bound": "requests", "limit": 1, "reached": 1}
+        )
+        self.assertEqual(opened.call_count, 1)
 
     def resolve(self, **arguments):
         with patch.object(self.context.cadsr, "get_data_element", return_value=self.api_element):
@@ -860,7 +877,7 @@ class StoredValueAndAlignmentTest(unittest.TestCase):
         self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
         with patch.object(
             self.context.evs,
-            "_get_existing",
+            "_get_json",
             side_effect=[
                 self.evs.get_terminologies(),
                 {"code": "NCIt_Maps_To_GDC", "version": "26.06e"},
