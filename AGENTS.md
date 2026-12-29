@@ -64,10 +64,10 @@ specification IDs.
 Read the relevant [implementation contracts](ARCHITECTURE.md#implementation-contracts) before
 changing these paths. Keep these boundaries intact:
 
-- The core's only base dependency is `terminology-semantic-index`, pinned by full commit from
-  `https://github.com/hniedner/terminology-semantic-index` in the packaged `terminology-index.toml`.
-  Its wheel must have no base requirements. Only `context`, `index_adapter`, `index_errors` and `indexing` may
-  import it; Ruff bans all other imports. MCP, NumPy and sentence-transformers stay lazy.
+- The core's only base dependency is `terminology-semantic-index`, pinned to one exact PyPI
+  version in `pyproject.toml`; the locks hold its hash. It must have no base requirements.
+  Only `context`, `index_adapter`, `index_errors` and `indexing` may import it; Ruff bans all
+  other imports. MCP, NumPy and sentence-transformers stay lazy.
   `server.py` cannot import MCP at module scope because the CLI imports it. Check migration notes and
   private SDK accessors before lifting the MCP bound; keep startup failures and real-SDK guards.
 - Registry signatures own inputs; handler docstrings describe the tool contract to clients.
@@ -86,7 +86,7 @@ changing these paths. Keep these boundaries intact:
   rediscover a withdrawn session pin. Explicit calls do not change the implicit pin. Keep
   registry identity and timestamps exactly as supplied; invent no identifier or timezone.
 - Keep `terminology_semantic_index` independent of MCP, `Context.index` read-only and operators behind the
-  public factory. Use `LocalIndex._connect` for every database access. Preserve activation
+  public factory. Reach the index store only through the package's `SemanticIndex`. Preserve activation
   concurrency checks, single-release builds, rollback and bounded traversal/continuations.
 
 ## Commands and execution
@@ -97,7 +97,7 @@ it rewrites `pyproject.toml` during installation. The package must be installed 
 version comes from installed metadata; refresh the install after a new tag.
 
 ```bash
-pdm run pytest tests/test_index.py       # focused checks, no coverage floor
+pdm run pytest tests/test_index_store.py # focused checks, no coverage floor
 pdm run lint                            # Ruff and basedpyright
 pdm run fmt                             # Ruff formatting
 pdm run pre-commit run --all-files       # all commit-stage hooks

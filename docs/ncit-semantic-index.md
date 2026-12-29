@@ -38,7 +38,7 @@ other properties are not concatenated into an embedding. Raw EVS payloads remain
 an explicit offline rebuild; absent content is not filled in.
 
 [`indexing.py`](../src/nci_sip_mcp/indexing.py) selects the texts (`index_record`, `PROFILE`), and the
-installed package's [engine](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/src/terminology_semantic_index/engine.py)
+installed package's [engine](https://github.com/hniedner/terminology-semantic-index/blob/6559a29107f0c8518eb3e8d7aea818cfbde4bbdf/src/terminology_semantic_index/engine.py)
 stores them. It processes batches of **64 concepts**, encoding all of their selected fields outside
 write transactions. This is a concept-batch size, not an explicit sentence-transformers inference
 batch size. It validates vector count and dimensions, and stores finite little-endian float32 vectors.
@@ -138,7 +138,7 @@ measured; that receipt is not a claim about a currently installed or deployed in
 
 **The floors come from the engine of the earlier server versions.** The current engine splits words
 differently, for example at accents. Its authors
-[repeated the measurement](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/examples/ncit/README.md#the-measured-sets)
+[repeated the measurement](https://github.com/hniedner/terminology-semantic-index/blob/6559a29107f0c8518eb3e8d7aea818cfbde4bbdf/examples/ncit/README.md#the-measured-sets)
 on full NCIt 26.11e with the weights 0.55 and 0.45 on 23 December 2026 and report the same figures. That run used
 the package's own example, not this server's build command, so it supports the floors but does not replace the
 evaluation of your build. On 27 December 2026 this server's own `index-rebuild` of the 213,992 stored 26.11e records

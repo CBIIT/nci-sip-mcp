@@ -85,8 +85,8 @@ source checkout. The HTTP commands inherit any configured upstream URLs; trusted
 on loopback.
 
 Bootstrap with `--no-deps`. The owned environment installs hashed registry and build inputs
-first, then installs the exact server and terminology Git commits without dependency resolution.
-The installer checks both installed Git origins and commit IDs before completing `install`.
+first, including the index package, then installs the exact server Git commit without dependency
+resolution. The installer checks the installed Git origin and commit ID before completing `install`.
 
 ```bash
 "$PYTHON" -m venv "$INSTALLER_VENV"

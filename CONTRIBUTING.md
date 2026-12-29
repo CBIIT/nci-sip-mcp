@@ -14,15 +14,12 @@ The [platforms and prerequisites](QUICKSTART.md#platforms-and-prerequisites) com
 ```bash
 pdm lock --check
 pdm sync --no-default --no-self -G build --without server --without index
-pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
 pdm install --check --no-self --without acceptance --without workflow-lint
 pdm --no-cache sync -G acceptance --without server --without index --no-isolation
 ```
 
-A fresh checkout or a changed terminology pin uses this order. The first sync installs the
-locked build tools. The second sync builds only the pinned Git dependency with those tools,
-without reusing a cached wheel. It leaves an already installed copy at the same commit in place.
-The registry install adds the server and index extras and test and lint tools to `.venv`,
+A fresh checkout uses this order. The first sync installs the locked build tools. The registry
+install adds the index package, the server and index extras and test and lint tools to `.venv`,
 leaving both checkout projects and the workflow linter out. The final sync installs the MCP
 and acceptance editables with the locked backend.
 
@@ -595,7 +592,7 @@ the generated document by hand.
 
 These are the target conventions for new and changed code, not a claim that legacy upstream
 dictionaries have already been migrated. Validate at the owning boundary; the only core base
-dependency is the exact `terminology-semantic-index` Git pin. Existing typing escapes need a
+dependency is the exact `terminology-semantic-index` version. Existing typing escapes need a
 reason; the exact-count ratchet in `tests/test_typing_conventions.py` prevents growth and requires reductions to lower
 their recorded counts in the same commit.
 
@@ -635,7 +632,7 @@ ignored `tmp/` directories.
 | gitleaks, zizmor | No secrets; safe GitHub Actions workflows |
 | actionlint, shellcheck | Workflow syntax, expressions and shell scripts. `lint` supplies ShellCheck and the locked build inputs; `workflow-lint` supplies only the actionlint wrapper. Only the unsupported `$/` self-repository diagnostics are ignored in `.github/actionlint.yaml`; local target existence is tested separately. |
 | Upstream requirement packages | `docs/upstream/*.md` are the current render of `docs/upstream/catalogue.yaml` (`scripts/upstream_requirements.py --check`) |
-| Installer requirements | The package-shipped server lock is the current PDM export of the `server` and `build` groups: `pdm export -G server -G build --no-default -o src/nci_sip_mcp/server-requirements.txt` |
+| Installer requirements | The package-shipped server lock is the current PDM export of the base package with the `server` and `build` groups: `pdm export -G server -G build -o src/nci_sip_mcp/server-requirements.txt` |
 | PDM bootstrap requirements | `container/pdm-bootstrap-requirements.txt` holds the four pinned PDM roots and their closure with wheel hashes, apart from `pdm.lock`; its header gives the refresh recipe, and the five-day age check covers it. Keep PDM, hishel, unearth and virtualenv as a compatible HTTP/cache stack; exercise real install, lock check and export when advancing it (#547) |
 | Pin consistency | Tests read mutable versions, action SHAs and image digests from their owning manifests, validate their full form and compare consumers. Non-pin workflow expectations remain exact independent values. The Trivy image reference lives in `container/trivy-image.txt`; each standalone Dockerfile retains its own Amazon Linux base reference, checked for equality. |
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`, including expected failures. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. Review the ratchet diff, not just the CI result. See the [acceptance ratchet](acceptance/README.md#ci-the-ratchet-on-expected-outcomes) for scope. |
@@ -675,17 +672,8 @@ the list; its files are used unmodified. Other copyleft licences need an approve
 test-only or unshipped package exception. The sole exception here is `pkg:npm/elkjs`: Mermaid
 installs it, but the [bundle build](docs/site-assets/build-mermaid.mjs) rejects ELK inputs and the
 [browser check](docs/site-assets/browser/journeys.spec.mjs) checks the published asset.
-For `terminology-semantic-index`, GitHub's graph can report one root `pyproject.toml` added
-pip runtime row with blank version, null source and null licence. This is not an action-level
-exception. The reporting step resolves that one row only after reading the exact PR head's
-canonical Git requirement and packaged pin, and confirming Apache-2.0 for the `LICENSE` file
-at that upstream commit. The reporting step runs from the merge checkout and reads the exact
-PR base and head commits. If the canonical pin is new or changed, it verifies the same evidence
-even when the graph has no additions. The step scans all keys and string values in the root
-`pyproject.toml` for the normalized package name. Only the exact canonical `project.dependencies`
-entry with its packaged pin and the Ruff import-ban key may name the package. Other mentions fail
-with their key path. The step logs the commit and licence evidence. Other manifests, sources,
-registry requirements and unknown licences still fail the check.
+No package is exempt from a detected licence. The reporting step logs every graph change and
+fails when an added dependency has none.
 
 In [dry-run `51008309410`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410), the
 [Action bump](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410/job/157477953638)
@@ -726,7 +714,7 @@ At A, `scripts/ci_images.py` matches these families, including both endpoints of
 | Family | Paths |
 | --- | --- |
 | Python manifests/lock | `pyproject.toml`, `pdm.lock`, `acceptance/pyproject.toml` |
-| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt`, `src/nci_sip_mcp/terminology-index.toml` |
+| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt` |
 | npm | `docs/site-assets/package.json`, `docs/site-assets/package-lock.json` |
 | Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
 

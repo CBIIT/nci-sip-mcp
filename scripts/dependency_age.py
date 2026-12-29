@@ -15,8 +15,6 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from scripts.formats import SHA256_HEX
 
-from nci_sip_mcp import terminology_pin
-
 ROOT = Path(__file__).resolve().parents[1]
 MINIMUM_AGE = timedelta(days=5)
 TSI = "terminology-semantic-index"
@@ -62,29 +60,13 @@ def _python_name(name: str) -> str:
     return NORMALISE_PYTHON_NAME.sub("-", name).lower()
 
 
-def _reviewed_git_row(path: Path, row: Mapping[str, object]) -> bool:
-    if row.get("name") != terminology_pin.NAME or row.get("git") != terminology_pin.REPOSITORY:
-        return False
-    commit = terminology_pin.read_commit(
-        path.parent / "src/nci_sip_mcp" / terminology_pin.MANIFEST.name
-    )
-    return (
-        row.get("ref") == row.get("revision") == commit
-        and row.get("groups") == ["default"]
-        and not row.get("dependencies")
-        and "url" not in row
-        and "path" not in row
-    )
-
-
 def _pdm_packages(path: Path) -> set[Package]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     packages = set()
     for row in data["package"]:
         if {"url", "git"}.intersection(row):
-            if not _reviewed_git_row(path, row):
-                raise ValueError(f"{path}: unsupported dependency entry: {row.get('name', row)}")
-        elif "name" in row and "version" in row and "path" not in row:
+            raise ValueError(f"{path}: unsupported dependency entry: {row.get('name', row)}")
+        if "name" in row and "version" in row and "path" not in row:
             packages.add(_pdm_release(path, row))
     return packages
 

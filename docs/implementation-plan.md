@@ -45,14 +45,14 @@ Remaining:
 
 These hold today and continue to hold:
 
-- The only base dependency is `terminology-semantic-index`, pinned to a full Git commit in
-  `terminology-index.toml`. Its wheel must have no base requirements. The installed package
+- The only base dependency is `terminology-semantic-index`, pinned to an exact PyPI version;
+  the locks hold its hash. It must have no base requirements. The installed package
   supplies the index engine and evaluator, and Ruff confines its imports to four boundary
   modules. Revisit the dependency at EVS handover, on repository transfer, before adding a base
-  requirement, or if index fixes repeatedly suffer from release delay. Once PyPI publication is
-  approved, switch to an exact reviewed PyPI version and file hashes. The five-day wait is for
-  third-party packages, not code we develop. Take a TSI security repair promptly, normally the
-  same day, with a release of the server. `mcp` and
+  requirement, or if index fixes repeatedly suffer from release delay. Each version is reviewed
+  and recorded with its file hashes. The five-day wait is for third-party packages, not code we
+  develop. Take a TSI security repair promptly, normally the same day, with a release of the
+  server. `mcp` and
   `sentence_transformers` remain optional and lazy; `server.py` cannot import `mcp` at module
   level. The supported Python is 3.14 and newer (owner decision of 3 October 2026, replacing
   3.13 and newer of 1 October 2026, which replaced the earlier rule that the core stay importable

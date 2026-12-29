@@ -136,9 +136,8 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `caching.py` | Defines trusted-local producer-selected hints: explicitly release-pinned content and the static server surface (86,400,000 ms/public), unpinned caDSR content (3,600,000/public), resolution/status and the manifest of the active index (0/public), and implicit EVS calls, unpinned exact graph calls, computed matching results or errors (0/private). An index search, or an answer that the deadline or the request budget cut, has 0 and keeps the scope of its class: 0/public with an explicit release, 0/private for an implicit one. Secured calls override these hints to zero/private. It contains no data cache. | `bounds.py`, `models.py`, `permissions.py` |
 | `bounds.py` | Owns traversal defaults and maxima, the per-call `Budget` and shared monotonic call deadline. Context-variable scopes share limits across nested work and restore the previous context on exit. The request budget counts 200 HTTP attempts, including retries, release discovery and split batches. The walker rotates kinds across each breadth-first frontier and counts newly admitted nodes against optional per-kind allowances. Neighborhood and CLI traversal preserve partial graphs on request exhaustion; without graph content they raise `RequestBudgetError`, mapped to `bound_exceeded`. Hierarchy page replay always fails with `bound_exceeded` on request exhaustion. Deadline behavior is described below. | Python standard library |
 | `cli.py` | Builds command arguments and dispatch from the registry; owns `serve` startup, reports configuration failures and exits 1 on an error record. | `registry.py`, `server.py` |
-| `installer.py` | Defines installation plans, local prerequisite checks, guided execution and status, and the local install/configure/verify/start/stop/uninstall actions. Installation recreates only an owned environment, installs the package-shipped hash lock, and verifies the server and terminology Git identities. | `config.py`, `installer_state.py`, `terminology_pin.py`, Python standard library |
+| `installer.py` | Defines installation plans, local prerequisite checks, guided execution and status, and the local install/configure/verify/start/stop/uninstall actions. Installation recreates only an owned environment, installs the package-shipped hash lock, which includes the index package, and verifies the server's Git identity. | `config.py`, `installer_state.py`, Python standard library |
 | `installer_state.py` | Owns the versioned atomic installer state, POSIX exclusive lock, ordered reverification/resume and status projection. | Python standard library |
-| `terminology_pin.py` | Validates the packaged terminology index origin and full commit for Git installation and delivery checks. It does not import the installed index. | Python standard library |
 | `config_snapshot.py` | Opt-in local startup evidence from the actual serving settings; explicit safe-field allowlist, target instance/revision and owned-file cleanup. No live-state or remote discovery claim. | `config.py`, `validation.py` |
 | `container_entry.py` | Starts the same server with externally supplied assets, verifies the index and loads the model offline; startup failures name the asset (`settings`, `index`, `model`, `identity`, `context` or `server`) and error class and, for a `PlatformError`, its code and parameter, without library messages. An error after a good start leaves with its traceback. It never builds or activates an index. | `context.py`, `index_adapter.py`, `index_errors.py`, `transport.py` |
 | `transport.py` | Stateful or stateless HTTP over the shared adapter; SDK authentication and scope hooks, Host/Origin admission, body cap, local readiness and token-free auth diagnostics. In stateful mode it binds a session to its tenant and refuses a JSON-RPC id still in use in the session. Sessions belong to one process. | `server.py`, optional MCP/Starlette/Uvicorn |
@@ -205,7 +204,7 @@ set, the sentence-transformers provider, validation and result envelopes. NumPy 
 hybrid search only; the model libraries load only when the concrete provider is constructed.
 
 The server uses these modules of the package. Its
-[design](https://github.com/hniedner/terminology-semantic-index/blob/e51d020368fd7ae7c192337ca204ee2a534312f2/docs/design.md) explains the rest.
+[design](https://github.com/hniedner/terminology-semantic-index/blob/6559a29107f0c8518eb3e8d7aea818cfbde4bbdf/docs/design.md) explains the rest.
 
 | Module in `terminology_semantic_index` | Responsibility |
 | --- | --- |
@@ -250,7 +249,7 @@ producer uses one shared admission slot and a private, zero-TTL cache hint.
 
 ### Optional dependencies and SDK state
 
-The core declares one base dependency: `terminology-semantic-index` at an exact Git commit.
+The core declares one base dependency: `terminology-semantic-index` at an exact PyPI version.
 The installed package serves index requests. Ruff confines its imports to four modules:
 `context` (embedding providers), `index_adapter` (serving reads), `indexing` (operator commands)
 and `index_errors`, from which the other modules take the package's error classes. `create_mcp()` loads MCP on demand, and the MCP sentence-transformers provider
