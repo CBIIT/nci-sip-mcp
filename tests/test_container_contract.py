@@ -212,11 +212,12 @@ class ImageProbeTest(ServerTestCase):
             return json.loads(re.search(r"^HEALTHCHECK .* CMD (.+)$", text, re.MULTILINE)[1])
 
         services = yaml.safe_load(Path("container/compose.local.yaml").read_text())["services"]
+        relay_probe_port = 8082
         probes = (
             (image("Dockerfile"), None, "/health"),
             (image("container/Admin.Dockerfile"), 8081, "/health"),
             (image("container/Docs.Dockerfile"), 8080, "/health"),
-            (services["admin-ingress"]["healthcheck"]["test"][1:], 8081, "/health"),
+            (services["admin-ingress"]["healthcheck"]["test"][1:], relay_probe_port, "/health"),
             (services["mcp"]["healthcheck"]["test"][1:], None, "/ready"),
         )
         server = self.serve()
@@ -236,6 +237,8 @@ class ImageProbeTest(ServerTestCase):
                     )
                     self.assertEqual(ran.returncode, 0, ran.stderr)
                     self.assertEqual((len(server.seen), server.seen[-1][0]), (number, path))
+                    if fixed_port == relay_probe_port:
+                        self.assertEqual(server.seen[-1][1]["host"], "127.0.0.1:8081")
 
     def commands(self):
         declaration = next(

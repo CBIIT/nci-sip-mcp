@@ -61,7 +61,8 @@ class CompanionCompositionTest(unittest.TestCase):
                         "-c",
                         "import urllib.request; "
                         + "urllib.request.build_opener(urllib.request.ProxyHandler({}))"
-                        + ".open('http://127.0.0.1:8081/health',timeout=3).read()",
+                        + ".open(urllib.request.Request('http://127.0.0.1:8082/health',"
+                        + "headers={'Host':'127.0.0.1:8081'}),timeout=3).read()",
                     ],
                     "interval": "10s",
                     "timeout": "5s",

@@ -54,9 +54,11 @@ The listener requests `socket.SOMAXCONN` for bursts of connections waiting to be
 The operating system can cap that queue. Request timeouts are unchanged.
 A small ingress relay publishes port 8081 on host loopback and forwards bytes only to
 `administration:8081`; request headers cannot select its destination. Eight connections can
-use the published port. A separate slot on container loopback keeps the health probe working
-when all eight are busy. The relay has no evidence
-volume or serving network. This extra process supports Docker engines that do not publish
+use the published port, even when a rootless port forwarder presents them as loopback peers.
+The health check uses a separate, unpublished listener on container loopback port 8082 with
+one worker. It sends the administration service's required `Host: 127.0.0.1:8081` through
+the same fixed relay. The relay has no evidence volume or serving network. This extra process
+supports Docker engines that do not publish
 ports for containers attached only to an internal network, without giving workers egress.
 This composition does not test production latency. The admin container runs fixture profiles
 only and cannot change or restart the serving MCP.
