@@ -12,6 +12,9 @@ Answers with missing rows are errors and no longer empty successes. `get_concept
 EVS sends none of them. `expand_value_set` refuses an expansion that holds neither members nor a
 total; an expansion with `total: 0` is still an empty value set.
 
+`resolve_stored_value` and `ground_value` refuse a GDC map that names another map set than
+`NCIt_Maps_To_GDC`. Before, they gave its value the name of the verified map set.
+
 ## Upgrade
 
 No action is needed. A client that handles `upstream_unavailable` already handles every new refusal.

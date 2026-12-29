@@ -212,6 +212,24 @@ class ExactGdcReaderTest(ServerTestCase):
                 self.assertNotIn("mapsetCode", origin["upstream"]["map"])
                 self.assertEqual(self.mapping_paths(), [MAPSET_PATH, MAPS_PATH])
 
+    def test_a_gdc_map_of_another_map_set_is_refused_and_not_attributed_to_the_verified_one(self):
+        for operation in ("resolve_stored_value", "ground_value"):
+            for named, accepted in (
+                ("NCIt_Maps_To_GDC", True),
+                (None, True),
+                ("Other_Map", False),
+                (7, False),
+            ):
+                with self.subTest(operation=operation, mapset=named):
+                    self.maps[0]["mapsetCode"] = named
+                    result = self.secured_call(operation, CAPABILITIES).structured_content
+                    if accepted:
+                        (value,) = result["storedValues"]
+                        self.assertEqual(value["source"]["mapset"], "NCIt_Maps_To_GDC")
+                    else:
+                        self.assertEqual(set(result), {"error"})
+                        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
     def test_a_code_evs_has_no_maps_for_is_named_as_the_thing_to_check(self):
         self.maps = None
 

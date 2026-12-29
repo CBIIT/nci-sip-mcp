@@ -962,7 +962,8 @@ release. Each stored value's `provenance.upstream` now carries `map` and
 `mapset: {sourceUri, record}`, not a raw term-search row or map-set record. Compact `map`
 rows preserve upstream fields without adding omitted `mapsetCode` or
 `sourceTerminologyVersion`; clients needing the verified map-set identity and release read
-the stored value's `source.mapset` and `source.version`. Direct
+the stored value's `source.mapset` and `source.version`. A row that names another map set is
+`upstream_unavailable`. Direct
 `resolve_stored_value` refuses more than 1,000 GDC rows with `bound_exceeded`;
 `ground_value` instead reports a cut stored-value hop in `perHop` and delivers the other hops.
 Other mapping targets do not count against the GDC bound.
