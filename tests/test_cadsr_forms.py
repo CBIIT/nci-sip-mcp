@@ -64,6 +64,10 @@ class FormsTest(CaDSRFixture):
         )
         result = self.call(server, "get_form", publicId="123")
         self.assertEqual(result["error"]["code"], "not_found")
+        self.assertEqual(
+            result["error"]["message"],
+            "No form has that public id and version. Check the identifier or version.",
+        )
         self.assertEqual(result["error"]["details"], {"identifiers": ["123"]})
         self.assertEqual(len(server.seen), 1)
 

@@ -52,7 +52,13 @@ class MissingRowsTest(ServerFixture):
     def test_a_concept_marked_as_having_children_without_any_is_refused(self):
         for value in (ABSENT, None, []):
             with self.subTest(children=value):
-                self.assert_unavailable(self.children(leaf=False, children=value))
+                result = self.children(leaf=False, children=value)
+                self.assert_unavailable(result)
+                self.assertEqual(
+                    result.structured_content["error"]["message"],
+                    "EVS says a concept has children but sent none. "
+                    "Retry later; if it persists, check NCI_SIP_EVS_BASE_URL.",
+                )
 
     def test_a_concept_marked_as_having_children_is_answered_with_them(self):
         family = [
