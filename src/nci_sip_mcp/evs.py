@@ -267,10 +267,21 @@ def verify_release(
 
 
 def is_inward_map(row: Mapping[str, object], code: str, terminology: str) -> bool:
-    """Whether another concept maps to this one. Such a map belongs to the other terminology."""
+    """Whether a concept of another terminology maps to this one, so that the map is not its own.
 
+    A source of this terminology and a target labelled GDC exclude that. Such a row stays with
+    the others, and `verify_maps` refuses it when it names another concept.
+    """
+
+    named = row.get("source")
+    ours = (
+        str(named).casefold() == terminology.casefold()
+        if named not in (None, "")
+        else row.get("sourceCode") in (None, "", code)
+    )
     return (
-        not _is_side(row, "source", code, terminology)
+        not ours
+        and row.get("targetTerminology") != "GDC"
         and bool(row.get("targetCode"))
         and _is_side(row, "target", code, terminology)
     )

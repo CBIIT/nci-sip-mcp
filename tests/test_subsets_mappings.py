@@ -140,6 +140,27 @@ class SubsetsMappingsTest(ServerFixture):
                 self.assertEqual(set(result), {"error"})
                 self.assertEqual(result["error"]["code"], expected)
 
+    def test_a_map_of_another_ncit_concept_or_a_gdc_map_is_refused_and_not_left_out(self):
+        inward = self.mapping | {"targetCode": "C1", "sourceCode": "C2"}
+        for row in (
+            inward | {"source": "ncit"},
+            inward | {"source": "NCIt", "target": "ncit"},
+            inward | {"targetTerminology": "GDC"},
+            inward | {"targetTerminology": "GDC", "sourceCode": "9260/3", "source": "icd10"},
+        ):
+            with self.subTest(row=row):
+                self.raw["maps"] = [self.mapping, row]
+                result, _ = self.reply("mappings")
+                self.assertEqual(set(result), {"error"})
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_a_compact_map_to_a_target_with_the_code_of_the_concept_is_kept(self):
+        for label in ("GDC", "Other Target"):
+            with self.subTest(label=label):
+                self.raw["maps"] = [self.mapping | {"targetCode": "C1", "targetTerminology": label}]
+                result, _ = self.reply("mappings")
+                self.assertEqual([row["targetCode"] for row in result["mappings"]], ["C1"])
+
     def test_the_label_of_the_source_terminology_does_not_decide_whose_map_it_is(self):
         # Recorded EVS maps of one NCIt concept spell the label in the first two ways.
         for label in ("NCI Thesaurus", "NCI_Thesaurus", "NCIt"):

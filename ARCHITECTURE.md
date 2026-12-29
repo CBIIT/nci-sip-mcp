@@ -938,7 +938,8 @@ Optional target version and term type are omitted when absent, null or empty. Mi
 fields fail the entire call, even when a target filter would exclude the malformed map.
 A row that names its source must name the requested concept, terminology and release
 (`evs.verify_maps`, also applied to GDC rows). `get_concept_mappings` leaves out a map into the
-concept from another terminology; a row labelled GDC is never one. The terminology is read from
+concept from another terminology. A row whose `source` is the requested terminology, or whose
+target is labelled GDC, is never one, so it is refused when it names another concept. The terminology is read from
 `source` and `target`, not from the display labels.
 The target filter matches the platform label exactly, including case. Provenance describes
 the source concept and its release; the map's target version remains separate. Supplied licence

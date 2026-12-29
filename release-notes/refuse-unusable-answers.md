@@ -31,6 +31,10 @@ release of a terminology other than NCIt, it no longer tells a caller who named 
 The guides and tool descriptions no longer call the caDSR credential of this project staging-only: a
 newly issued credential works with caDSR production, and staging still needs the NIH VPN.
 
+`get_concept_mappings` refuses a map that names another concept of the same terminology as its source,
+and a GDC map of another concept, as `resolve_stored_value` does. Before, it left them out without
+a word. A map from another terminology into the concept is still left out.
+
 ## Upgrade
 
 No action is needed for a client that handles both error codes: an unusable answer of a source is
