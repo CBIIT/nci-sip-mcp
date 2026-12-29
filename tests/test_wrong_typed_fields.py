@@ -6,14 +6,24 @@ from typing import NotRequired, TypedDict
 from unittest.mock import patch
 
 from mcp.shared.exceptions import MCPError
+from pydantic import TypeAdapter
 
-from fakes import FakeResponse, captured, concept, primary_element, records, terminology_row
+from fakes import (
+    FakeResponse,
+    captured,
+    concept,
+    field_nodes,
+    primary_element,
+    records,
+    terminology_row,
+)
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient
-from nci_sip_mcp.registry import OPERATIONS, ToolSpec
+from nci_sip_mcp.registry import OPERATIONS, SPECS, ToolSpec
 from nci_sip_mcp.release import current_release
 from nci_sip_mcp.results import ErrorResult
 from nci_sip_mcp.traffic_identity import product_user_agent
+from nci_sip_mcp.validation import SERVER_ANSWER_FIELDS
 from test_server import ServerFixture
 
 CONCEPT = {"terminology": "ncit", "release": "26.06e", "code": "C1"}
@@ -31,6 +41,18 @@ class Row(TypedDict):
 class Report(TypedDict):
     rows: list[Row]
     notes: NotRequired[list[Row] | str]
+
+
+def answer_selectors(schema):
+    """Each way SERVER_ANSWER_FIELDS can name a record or field of one answer schema."""
+    # call_tool also publishes an open shape without a name; each target names its own answer.
+    for answer in (shape for shape in schema["anyOf"] if "$ref" in shape):
+        record = answer["$ref"].rpartition("/")[2]
+        yield f"{record}.*"
+        for path, _ in field_nodes(answer, schema["$defs"]):
+            if path:
+                names = [record, *path.replace("[]", "").split(".")]
+                yield from (names[-1], ".".join(names[-2:]), f"{names[1]}.*")
 
 
 class WrongTypedFieldTest(ServerFixture):
@@ -73,6 +95,21 @@ class WrongTypedFieldTest(ServerFixture):
         self.assertIsNone(completed["errorType"])
         (failed,) = records(stream, "call_failed")
         self.assertEqual(failed["responseCode"], code)
+
+    def answer_schemas(self):
+        schemas = []
+        for mode in ("typed", "compact"):
+            self.settings = replace(self.settings, mcp_tool_mode=mode)
+            listing = self.session(lambda client: client.list_tools())
+            schemas += [tool.output_schema for tool in listing.tools]
+        # MCP publishes no output schema for a resource, so take the type its answer is checked by.
+        return schemas + [TypeAdapter(spec.output).json_schema() for spec in SPECS if spec.uri]
+
+    def test_every_listed_server_field_names_a_field_or_record_of_an_answer(self):
+        named = {name for schema in self.answer_schemas() for name in answer_selectors(schema)}
+        for selector in sorted(SERVER_ANSWER_FIELDS):
+            with self.subTest(selector=selector):
+                self.assertIn(selector, named)
 
     def test_bad_server_provenance_does_not_blame_the_source(self):
         failed, answer = self.call("get_concept", **CONCEPT)

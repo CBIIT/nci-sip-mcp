@@ -34,8 +34,6 @@ from .results import CheckedErrorDetails, ErrorResult
 from .server_targets import CALL_TOOL, COMPACT_TOOLS, SEARCH_TOOL, ToolTargets
 from .tool_search import (
     MAX_TOOL_SEARCH_QUERY,
-    SearchSchemaRow,
-    SearchSummaryRow,
     ToolSchemas,
     search_spec,
     validate_tool_query,
@@ -362,10 +360,6 @@ def _serve_schemas(mcp: Any, name: str, error_detail_properties: dict[str, objec
     metadata = tool.fn_metadata
     metadata.output_schema = {"title": f"{name} result", **_drop_titles(metadata.output_schema)}
     definitions = metadata.output_schema.get("$defs", {})
-    if name == SEARCH_TOOL:
-        # An open summary row would also accept one stray half of a schema pair.
-        for row in (SearchSummaryRow, SearchSchemaRow):
-            definitions[row.__name__]["additionalProperties"] = False
     # Keep the open details dictionary on Python 3.14 while publishing its closed fields.
     if record := definitions.get("ErrorRecord"):
         record["properties"]["details"]["properties"] = error_detail_properties

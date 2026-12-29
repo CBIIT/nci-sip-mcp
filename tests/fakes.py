@@ -786,6 +786,20 @@ def captured():
         logging.disable(disabled)
 
 
+def field_nodes(node, definitions, path=""):
+    """Every node of a JSON schema with its dotted path; a list adds `[]`."""
+
+    if "$ref" in node:
+        yield from field_nodes(definitions[node["$ref"].split("/")[-1]], definitions, path)
+    yield path, node
+    for branch in node.get("anyOf", []):
+        yield from field_nodes(branch, definitions, path)
+    for name, child in node.get("properties", {}).items():
+        yield from field_nodes(child, definitions, f"{path}.{name}".lstrip("."))
+    if "items" in node:
+        yield from field_nodes(node["items"], definitions, path + "[]")
+
+
 def records(stream, event="call_completed"):
     found = [json.loads(line) for line in stream.getvalue().splitlines()]
     return [record for record in found if record["event"] == event]

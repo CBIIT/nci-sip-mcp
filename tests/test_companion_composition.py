@@ -160,6 +160,18 @@ class CompanionCompositionTest(unittest.TestCase):
         self.assertIn("docker compose -f container/compose.local.yaml stop mcp", runbook)
         self.assertIn("docker compose -f container/compose.local.yaml rm -f mcp", runbook)
 
+    def test_the_ingress_upgrade_leaves_administration_and_its_jobs_running(self):
+        command = (
+            "`docker compose -f container/compose.local.yaml --profile companion up -d "
+            "--no-deps --force-recreate admin-ingress`"
+        )
+        for path in (
+            "docs/companion-containers.md",
+            "release-notes/companion-probe-and-local-run.md",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(command, Path(path).read_text(encoding="utf-8"))
+
     def test_the_runbook_tags_the_image_the_mcp_service_runs(self):
         # The container runbook builds :local; Compose would otherwise try to pull :verified.
         runbook = Path("docs/companion-containers.md").read_text(encoding="utf-8")

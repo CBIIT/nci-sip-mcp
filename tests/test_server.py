@@ -486,6 +486,27 @@ class CompactToolTest(ServerFixture):
                 ("search_tools", "internal_error", "search-1"),
             )
 
+    def test_a_search_row_mixing_summary_and_schema_is_an_error_record(self):
+        row = {"name": "get_concept", "title": "Concept details", "group": "evs"}
+        mixed = row | {"summary": "Read a concept", "inputSchema": {"type": "object"}}
+        with patch(
+            "nci_sip_mcp.tool_search._summaries",
+            return_value={"results": [mixed], "truncated": False},
+        ):
+            result = self.session(
+                lambda client: client.call_tool("search_tools", {"query": "concept"})
+            )
+        self.assertTrue(result.is_error)
+        error = result.structured_content["error"]
+        self.assertEqual(
+            (error["code"], error["message"]),
+            (
+                "internal_error",
+                "The server built an unusable value for results.0.inputSchema. "
+                + "Report the field to the service operator.",
+            ),
+        )
+
     def test_search_spends_one_admission(self):
         async def interact(client):
             single = await client.call_tool("search_tools", {"query": "concept"})

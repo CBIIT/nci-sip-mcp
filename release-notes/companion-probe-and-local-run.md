@@ -22,7 +22,8 @@ For answers with several shapes, the error can name a neighbouring field and use
 
 If you already run the local Compose companion, rebuild `nci-si-docs:local` from a fresh
 context as described in `docs/local-guide.md`. Then recreate `admin-ingress` with
-`docker compose -f container/compose.local.yaml --profile companion up -d --force-recreate admin-ingress`.
+`docker compose -f container/compose.local.yaml --profile companion up -d --no-deps --force-recreate admin-ingress`.
+`--no-deps` leaves administration and its validation jobs running.
 The old image does not listen on the new health check port.
 
 ## Security
