@@ -15,6 +15,7 @@ import yaml
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
+from mcp.types import EmptyResult, SubscribeRequest, SubscribeRequestParams
 
 from fakes import captured, cde_response, data_element, records
 from nci_sip_mcp.cadsr import CaDSRClient
@@ -126,6 +127,13 @@ def text_descriptions(schema, fields):
             yield path, node
 
 
+def digest(text):
+    """The audit's name for a text it does not write: the hash of its JSON form."""
+    return json.dumps(
+        {"sha256": hashlib.sha256(json.dumps(text).encode()).hexdigest()}, separators=(",", ":")
+    )
+
+
 class EchoedNameTest(ServerFixture):
     """A refusal shows which name is meant, not all of a name as long as the request."""
 
@@ -157,10 +165,20 @@ class EchoedNameTest(ServerFixture):
                 self.assertIn("z" * 200, answer)
                 self.assertLess(len(answer), 2_000)
 
+    def test_a_name_is_repeated_whole_up_to_256_characters_and_marked_when_cut(self):
+        arguments = {"terminology": "ncit", "release": "26.06e", "code": "C3262"}
+        for name, repeated in (("z" * 256, "z" * 256), ("z" * 257, "z" * 256 + "…")):
+            with self.subTest(length=len(name)):
+                answer = self.refusal(
+                    lambda c, name=name: c.call_tool("get_concept", arguments | {name: 1})
+                )
+                error = json.loads(answer)["structuredContent"]["error"]
+                self.assertEqual(error["details"]["parameter"], repeated)
+
     def test_a_resource_uri_longer_than_any_resource_has_is_refused_without_repeating_it(self):
         for prefix, resource in (
             ("ncit://concept/26.06e/C", "concept_resource"),
-            ("ncit://nothing/", '"sha256"'),
+            ("ncit://nothing/", digest("ncit://nothing/" + self.LONG)),
         ):
             with self.subTest(prefix=prefix), captured() as stream:
                 answer = self.refusal(lambda c, prefix=prefix: c.read_resource(prefix + self.LONG))
@@ -168,13 +186,39 @@ class EchoedNameTest(ServerFixture):
                 self.assertEqual(record["code"], "invalid_request")
                 self.assertEqual(record["details"]["parameter"], "uri")
                 self.assertNotIn("zz", answer + stream.getvalue())
-                (completion,) = records(stream)
+                (completion,), (failure,) = records(stream), records(stream, "call_failed")
                 self.assertIn(resource, completion["tool"])
+                self.assertEqual(failure["tool"], completion["tool"])
+                self.assertIn("2,048", record["message"])
                 self.assertEqual(
                     (completion["responseCode"], completion["correlationId"]),
                     ("invalid_request", record["correlationId"]),
                 )
+                self.assertEqual(
+                    completion["parameters"],
+                    {digest("uri"): {"sha256": json.loads(digest(prefix + self.LONG))["sha256"]}},
+                )
         self.assertEqual(self.evs.calls, [])
+
+    def test_the_uri_limit_counts_only_longer_uris_of_a_resource_read(self):
+        prefix = "ncit://concept/26.06e/C"
+        for length, refused in ((2048, "code"), (2049, "uri")):
+            with self.subTest(length=length):
+                uri = prefix + "1" * (length - len(prefix))
+                answer = json.loads(self.refusal(lambda c, uri=uri: c.read_resource(uri)))
+                error = json.loads(answer["message"])["error"]
+                self.assertEqual(error["details"]["parameter"], refused)
+        subscribe = SubscribeRequest(params=SubscribeRequestParams(uri=prefix + self.LONG))
+        answer = self.refusal(lambda c: c.session.send_request(subscribe, EmptyResult))
+        self.assertEqual(json.loads(answer)["message"], "Method not found")
+
+    def test_a_resource_identifier_beyond_its_limit_never_reaches_evs(self):
+        answer = self.refusal(lambda c: c.read_resource("ncit://concept/26.06e/C" + "1" * 256))
+        self.assertEqual(self.evs.calls, [])
+        error = json.loads(json.loads(answer)["message"])["error"]
+        self.assertEqual(
+            (error["code"], error["details"]["parameter"]), ("invalid_request", "code")
+        )
 
     def test_the_longest_identifiers_a_resource_can_name_are_not_too_long_a_uri(self):
         # Each of the two identifiers may have 256 characters, each sent as three.

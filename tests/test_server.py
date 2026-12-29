@@ -435,8 +435,8 @@ class CompactToolTest(ServerFixture):
     def test_search_refuses_invalid_queries_and_oversized_schemas_without_partial_results(self):
         async def interact(client):
             invalid = [
-                await client.call_tool("search_tools", {"query": query})
-                for query in ("  ", "x" * 129)
+                await client.call_tool("search_tools", arguments)
+                for arguments in (None, {"query": "  "}, {"query": "x" * 129})
             ]
             with patch("nci_sip_mcp.tool_search.MAX_TOOL_SEARCH_SCHEMA_BYTES", 1):
                 oversized = await client.call_tool(
@@ -444,7 +444,11 @@ class CompactToolTest(ServerFixture):
                 )
             return invalid, oversized
 
-        invalid, oversized = self.session(interact)
+        with captured() as stream:
+            invalid, oversized = self.session(interact)
+        self.assertEqual(
+            [row["tool"] for row in records(stream, "call_failed")], ["search_tools"] * 4
+        )
         for result in invalid:
             error = result.structured_content["error"]
             self.assertEqual(

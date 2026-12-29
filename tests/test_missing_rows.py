@@ -54,6 +54,26 @@ class MissingRowsTest(ServerFixture):
             with self.subTest(children=value):
                 self.assert_unavailable(self.children(leaf=False, children=value))
 
+    def test_a_concept_marked_as_having_children_is_answered_with_them(self):
+        family = [
+            concept("C1", active=True, leaf=False, children=[{"code": "C2", "name": "Child"}]),
+            concept("C2", active=True, leaf=True),
+        ]
+        arguments = {"terminology": "ncit", "release": "26.06e", "code": "C1"}
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            side_effect=lambda request, *_args, **_kwargs: FakeResponse(
+                json.dumps([row for row in family if row["code"] in request.full_url]).encode()
+            ),
+        ):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "get_concept_hierarchy", arguments | {"direction": "child"}
+                )
+            )
+        self.assertFalse(result.is_error, result.content[0].text)
+        self.assertEqual([node["code"] for node in result.structured_content["nodes"]], ["C2"])
+
     def test_a_concept_not_marked_as_having_children_may_have_none(self):
         for leaf in (True, None, ABSENT):
             for value in (ABSENT, None, []):

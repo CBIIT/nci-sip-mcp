@@ -34,6 +34,19 @@ class DiscoveryTest(ServerFixture):
         self.assertEqual(default["provenance"]["correlationId"], "discovery")
         self.assertNotIn("pinned_terminology", default)
 
+    def test_a_release_withdrawn_between_the_two_listings_is_still_answered(self):
+        self.evs.rows = [terminology_row("26.06e")]
+        later = [terminology_row("26.07a"), terminology_row("26.05e", latest=False)]
+        current = self.evs.get_terminologies
+        with patch.object(
+            self.evs,
+            "get_terminologies",
+            lambda *names, **filters: current(*names, **filters) if filters else later,
+        ):
+            result = invoke(self.context, "resolve_release", "ncit", "monthly")
+        self.assertEqual(result["version"], "26.06e")
+        self.assertEqual(result["alternatives"], ["26.07a", "26.05e"])
+
     def test_every_listed_terminology_resolves_to_the_release_the_listing_names(self):
         recorded = Path(__file__).parents[1] / "acceptance/fixtures/recorded/evs/terminologies.json"
         self.evs.rows = json.loads(recorded.read_text())["response"]["body"]

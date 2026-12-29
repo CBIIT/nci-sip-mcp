@@ -217,6 +217,7 @@ class ExactGdcReaderTest(ServerTestCase):
             for named, accepted in (
                 ("NCIt_Maps_To_GDC", True),
                 (None, True),
+                ("", True),
                 ("Other_Map", False),
                 (7, False),
             ):
@@ -229,6 +230,24 @@ class ExactGdcReaderTest(ServerTestCase):
                     else:
                         self.assertEqual(set(result), {"error"})
                         self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                        self.assertEqual(result["error"]["details"]["surface"], "evs")
+
+    def test_a_gdc_answer_names_its_release_and_the_licence_text_of_the_map_set(self):
+        self.mapset["licenseText"] = "map set attribution"
+        del self.maps[0]["licenseText"]
+        gdc_map = self.maps[0]
+        for maps in ([gdc_map], []):
+            with self.subTest(maps=len(maps)):
+                self.maps = maps
+                result = invoke(
+                    self.context, "resolve_stored_value", conceptCode="C1", commons="GDC"
+                )
+                origin = (result["storedValues"] or [result])[0]["provenance"]
+                self.assertEqual(
+                    origin["release"],
+                    {"terminology": "ncit", "identifier": "26.06e", "date": "2026-06-29"},
+                )
+                self.assertEqual(origin["attribution"], "map set attribution")
 
     def test_a_code_evs_has_no_maps_for_is_named_as_the_thing_to_check(self):
         self.maps = None
