@@ -9,7 +9,8 @@ the audit record said `internal_error`. A concept resource served the wrong type
 
 Answers with missing rows are errors and no longer empty successes. `get_concept_hierarchy` and
 `get_concept_neighborhood` refuse a concept that EVS marks as having children (`leaf: false`) when
-EVS sends none of them.
+EVS sends none of them. `expand_value_set` refuses an expansion that holds neither members nor a
+total; an expansion with `total: 0` is still an empty value set.
 
 ## Upgrade
 

@@ -916,7 +916,8 @@ are private with zero TTL. Secured results always remain zero/private under the
 [caller-permission policy](docs/caller-permissions.md).
 
 The complete flat expansion is checked against its reported total before inactive members are
-filtered and offset/count applied locally. Nested, incomplete or malformed answers fail closed.
+filtered and offset/count applied locally. Nested, incomplete or malformed answers fail closed, as
+does an expansion with neither members nor a total; `total: 0` states an empty one.
 Count defaults to 200 and clamps to 1000; offset defaults to 0 and activeOnly to false. Paging,
 including clamped paging, is not truncation; offset at or beyond total returns an empty page.
 Every member carries source-release provenance with the actual FHIR url/version; copyright text

@@ -50,10 +50,17 @@ def _verify_value_set(
     verify_release([raw], release.version, redact=redact)
 
 
-def _contains(raw: dict[str, Any]) -> list[dict[str, Any]]:
+def _expansion(raw: dict[str, Any]) -> dict[str, Any]:
     expansion = raw.get("expansion")
     if not isinstance(expansion, dict):
         raise EVSResponseError("EVS FHIR returned no expansion")
+    if expansion.get("contains") is None and "total" not in expansion:
+        raise EVSResponseError("EVS FHIR returned an expansion with neither members nor a total")
+    return expansion
+
+
+def _contains(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    expansion = _expansion(raw)
     rows = object_list(expansion, "contains")
     total = expansion.get("total", len(rows))
     offset = expansion.get("offset", 0)

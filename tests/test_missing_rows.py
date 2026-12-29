@@ -8,6 +8,7 @@ from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_evs_client import FakeResponse
 from test_server import ServerFixture
+from test_value_sets import FIXTURE as VALUE_SET
 
 ABSENT = object()
 
@@ -37,6 +38,12 @@ class MissingRowsTest(ServerFixture):
             direction="child",
         )
 
+    def expansion(self, expansion):
+        raw = json.loads(VALUE_SET.read_text())["response"]["body"] | {"expansion": expansion}
+        return self.answer(
+            raw, "expand_value_set", terminology="ncit", release="26.09d", code="C85492"
+        )
+
     def assert_unavailable(self, result):
         self.assertTrue(result.is_error, result.content[0].text)
         self.assertEqual(set(result.structured_content), {"error"})
@@ -54,3 +61,18 @@ class MissingRowsTest(ServerFixture):
                     result = self.children(leaf=leaf, children=value)
                     self.assertFalse(result.is_error, result.content[0].text)
                     self.assertEqual(result.structured_content["nodes"], [])
+
+    def test_an_expansion_with_neither_members_nor_a_total_is_refused(self):
+        for expansion in ({}, {"contains": None}, {"offset": 0}):
+            with self.subTest(expansion=expansion):
+                self.assert_unavailable(self.expansion(expansion))
+
+    def test_an_expansion_that_states_that_it_is_empty_is_an_empty_success(self):
+        for expansion in ({"total": 0}, {"contains": []}):
+            with self.subTest(expansion=expansion):
+                result = self.expansion(expansion)
+                self.assertFalse(result.is_error, result.content[0].text)
+                self.assertEqual(
+                    (result.structured_content["members"], result.structured_content["total"]),
+                    ([], 0),
+                )
