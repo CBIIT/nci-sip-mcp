@@ -326,9 +326,10 @@ record:
     - fixture: recorded/evs/descendants-c4817-level-2.json
       operation: OP-E12
       rationale: >-
-        The descendants of C4817 to two levels (27), each with its level: the route a cohort
-        or hierarchy to depth 2 may take in place of a children walk (expand_cohort's default
-        maxDepth).
+        The descendants of C4817 to two levels (27), each with its one level. Not the same set
+        as a children walk to depth 2, which the recorded child lists of the same release take
+        to 29: C189261 and C213629 are reached in two steps and in three, and EVS leaves them out
+        here. Evidence of the compact rows; the tools walk children.
       surface: evs
       path: /api/v1/concept/ncit_26.09d/C4817/descendants?maxLevel=2
     # An active code's replacements (OP-E21, and the ?list= batch form); the retired

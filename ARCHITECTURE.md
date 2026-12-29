@@ -1016,7 +1016,10 @@ used release 26.09d:
   Diagnose with `curl -4` versus `curl -6` and a scratch IPv4 wrapper before changing code.
 - `/descendants` returned every level unless given `maxLevel` (15,808 concepts for C3262).
   Items carried `level` but were ordered by name. The level can exceed the shortest path:
-  a depth-2 child walk reached 59 C3262 concepts versus 56 with descendant edges.
+  a depth-2 child walk reached 59 C3262 concepts versus 56 with descendant edges. The recordings
+  of C4817 at 26.09d show the same, 29 versus 27: the walk alone reaches C189261 (under C189002, and
+  under C159208 one level further down) and C213629 (under C202904, and under C213627). Both
+  recordings are right, so neither replaces the other.
 - Responses omitted `Content-Length`; oversized bodies were detectable only by bounded reads.
 - The terminology listing had 33 rows, including old monthly releases with `latest: false`;
   the current monthly row could carry both monthly and weekly tags.
