@@ -28,12 +28,19 @@ def settings_from(**environment):
 
 
 class SettingsTest(unittest.TestCase):
-    def test_http_listener_descriptor_zero_is_preserved(self):
-        try:
-            settings = settings_from(NCI_SIP_TRANSPORT="streamable-http", NCI_SIP_HTTP_FD="0")
-        except ValueError as error:
-            self.fail(f"Descriptor 0 must be accepted: {error}")
-        self.assertEqual(settings.http_fd, 0)
+    def test_http_listener_descriptor_is_the_one_given_and_may_be_zero(self):
+        for descriptor in (0, 7):
+            with self.subTest(descriptor=descriptor):
+                settings = settings_from(
+                    NCI_SIP_TRANSPORT="streamable-http", NCI_SIP_HTTP_FD=str(descriptor)
+                )
+                self.assertEqual(settings.http_fd, descriptor)
+
+    def test_a_blank_data_directory_is_named_as_empty(self):
+        for value in ("", "  "):
+            with self.subTest(value=value), self.assertRaises(ValueError) as refused:
+                settings_from(NCI_SIP_DATA_DIR=value)
+            self.assertEqual(str(refused.exception), "NCI_SIP_DATA_DIR must not be empty")
 
     def test_http_settings_select_sessions_limits_and_public_authorities(self):
         settings = settings_from(

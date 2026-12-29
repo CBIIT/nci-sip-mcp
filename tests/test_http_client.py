@@ -1284,6 +1284,7 @@ class BufferedPolicyTest(ServerTestCase):
             (b"", False, ""),
             (b'{"message":"not here"}', False, "not here"),
             (b"", True, ""),
+            (b'{"message":"cut short"}', True, ""),
             (b"not JSON", False, ""),
             (b"{}", False, ""),
             (b'{"message":null}', False, ""),
@@ -1300,6 +1301,14 @@ class BufferedPolicyTest(ServerTestCase):
                 self.assertEqual(error.details, {"surface": "evs", "status": 404, "attempts": 1})
                 self.assertEqual(policy.reads, [4096])
                 self.assertEqual(len(server.seen), 1)
+
+    def test_a_controlled_refusal_names_its_request_and_counts_as_an_http_failure(self):
+        client, _ = self.guarded(self.serve(Reply(404)))
+        with captured() as logs, self.assertRaises(UpstreamRejectedError) as refused:
+            client.get_json("/x")
+        self.assertEqual(str(refused.exception), "EVS request failed for /x: HTTP 404 Not Found")
+        (request,) = records(logs, "upstream_request")
+        self.assertEqual(request["failure"], "http_status")
 
     def test_retry_after_and_wait_admission_are_separate_from_send_accounting(self):
         server = self.serve(Reply(429, headers={"Retry-After": "1"}), Reply())
@@ -1395,15 +1404,19 @@ class BufferedPolicyTest(ServerTestCase):
         self.assertEqual(dict(exchange.headers), {"retry-after": "2"})
 
     def test_controlled_redirect_does_not_contact_its_target(self):
-        target = self.serve()
-        server = self.serve(Reply(302, headers={"Location": target.url + "/x"}))
-        client, _ = self.guarded(server)
-        with correlated("policy-test"), audited("read", {}, {}, ()) as record:
-            result = call("read", lambda: client.get_json("/x"))
-        self.assertEqual(result, DENIED)
-        self.assertEqual(record.outbound_requests, 1)
-        self.assertEqual(len(server.seen), 1)
-        self.assertEqual(target.seen, [])
+        for status in (300, 302, 399):
+            with self.subTest(status=status):
+                target = self.serve()
+                redirect = Reply(status, headers={"Location": target.url + "/x"})
+                server = self.serve(redirect, redirect)
+                client, _ = self.guarded(server)
+                with correlated("policy-test"), audited("read", {}, {}, ()) as record:
+                    result = call("read", lambda client=client: client.get_json("/x"))
+                self.assertEqual(result, DENIED)
+                self.assertEqual(record.outbound_requests, 1)
+                self.assertEqual(len(server.seen), 1)
+                self.assertEqual(self.failure(client, RequestPolicyError).reason, "authorization")
+                self.assertEqual(target.seen, [])
 
     def test_masked_success_and_form_absence_use_existing_consumers(self):
         server = self.serve(Reply(body=b'{"apiResponse":{"type":"E"}}'))

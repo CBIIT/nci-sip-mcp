@@ -67,6 +67,35 @@ class SessionManagerGuardTest(SessionCapTestCase):
         finally:
             StreamableHTTPSessionManager._admit_session = admit
 
+    def test_the_refusal_to_start_names_the_sdk_part_that_does_not_fit(self):
+        build = StreamableHTTPSessionManager.__init__
+
+        async def asynchronous(_requestor):
+            """An admission that the cap would have to await."""
+
+        async def start():
+            async with self.serving():
+                self.fail("the server started without its session cap")
+
+        for name, part, message in (
+            ("_session_creation_lock", object(), "Incompatible MCP _session_creation_lock"),
+            ("_session_owners", [], "Incompatible MCP _session_owners"),
+            ("_admit_session", lambda: None, "Incompatible MCP _admit_session"),
+            ("_admit_session", asynchronous, "Expected synchronous MCP _admit_session"),
+        ):
+
+            def built(manager, *args, name=name, part=part, **kwargs):
+                build(manager, *args, **kwargs)
+                setattr(manager, name, part)
+
+            with (
+                self.subTest(message),
+                patch.object(StreamableHTTPSessionManager, "__init__", built),
+                self.assertRaises(RuntimeError) as refused,
+            ):
+                asyncio.run(start())
+            self.assertEqual(str(refused.exception), message)
+
     def test_the_server_does_not_start_when_the_sdk_lock_cannot_hold_an_async_block(self):
         build = StreamableHTTPSessionManager.__init__
 

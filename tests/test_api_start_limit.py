@@ -269,6 +269,10 @@ class PauseAtTheBoundaryTest(LimitedApiTestCase):
         failed, answer = self.tool(name, **arguments)
         self.assertTrue(failed, answer)
         self.assertEqual(answer["error"]["code"], "bound_exceeded")
+        self.assertEqual(
+            answer["error"]["message"],
+            "The upstream API wait exceeds the call budget. Retry later or ask for less work.",
+        )
         details = answer["error"]["details"]
         self.assertEqual((details["bound"], details["limit"]), ("deadline", 50_000))
         self.assertEqual(self.wire.starts, [])

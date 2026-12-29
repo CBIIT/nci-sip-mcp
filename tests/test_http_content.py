@@ -179,6 +179,20 @@ class UpstreamRedirectTest(ServerTestCase):
             with self.subTest(location=location):
                 self.assert_refused(302, "json", location, self.serve(), **extra)
 
+    def test_only_a_redirect_status_hides_the_message_and_reports_a_target(self) -> None:
+        for status, message, extra in (
+            (399, "", {"redirectTarget": "same_origin"}),
+            (400, "no such item", {}),
+        ):
+            with self.subTest(status=status):
+                reply = Reply(status, b'{"message": "no such item"}', {"Location": "/other"})
+                client = self.client(self.serve(reply), label="caDSR")
+                error = self.failure(client, UpstreamRejectedError)
+                self.assertEqual(error.body_message, message)
+                self.assertEqual(
+                    error.details, {"surface": "cadsr", "status": status, "attempts": 1, **extra}
+                )
+
     def assert_refused(self, status: int, kind: str, location: str | None, target, **extra) -> None:
         headers = {} if location is None else {"Location": location}
         source = self.serve(Reply(status, body=b"", headers=headers))

@@ -14,6 +14,7 @@ from api_limits import (
     refused,
 )
 
+from fakes import captured, records
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
 from nci_sip_mcp.http_client import UpstreamError
 from nci_sip_mcp.invocation import call
@@ -50,6 +51,29 @@ class HeldRequest:
         return self.result
 
 
+class ControlledRequests:
+    """A request policy that declares each start and lets `answer` give the exchange."""
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    def request(self, _request):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+    def check_wait(self, _seconds):
+        return None
+
+    def exchange(self, *, on_start, **_):
+        on_start()
+        return self.answer()
+
+
 class PausedApiTestCase(LimitedApiTestCase):
     def setUp(self):
         super().setUp()
@@ -72,14 +96,11 @@ class PausedApiTestCase(LimitedApiTestCase):
         return self.wire.offsets(since)
 
     def assert_climbs(self, since, limit):
-        """One start in the first second, at most twice as many in each next one, then the limit."""
+        """One start in the first second, twice as many in each next one, up to the limit."""
         seconds = [int(offset) for offset in self.wire.offsets(since)]
         counts = [seconds.count(second) for second in range(seconds[-1])]
-        self.assertEqual(counts[:1], [1], "all of them started in the first second")
-        for before, after in pairwise(counts):
-            self.assertLessEqual(before, after, counts)
-            self.assertLessEqual(after, min(2 * before, limit), counts)
-        self.assertEqual(counts[-1], limit, counts)
+        self.assertEqual(counts, [min(2**second, limit) for second in range(len(counts))])
+        self.assertEqual(counts[-1], limit)
 
 
 class PauseTest(PausedApiTestCase):
@@ -139,32 +160,30 @@ class PauseTest(PausedApiTestCase):
         self.fail_once(refused(503, "5", SlowBody(self.clock, 3)))
         self.assertEqual(self.next_start(now), [5])
 
+    def test_the_longer_pause_after_a_failed_trial_also_starts_at_its_headers(self):
+        now = self.steady()
+        self.fail_once(refused(503), refused(503, body=SlowBody(self.clock, 3)))
+        self.assertEqual(self.wire.offsets(now), [0, 2])
+        self.assertEqual(self.next_start(now), [6])
+
+    def test_diagnostics_report_all_parts_of_a_long_wait(self):
+        self.steady()
+        self.fail_once(refused(503, "150"))
+        with captured() as logs:
+            self.read()
+        (request,) = records(logs, "upstream_request")
+        self.assertEqual(request["apiWaitMs"], 150_000)
+
     def test_a_controlled_request_starts_the_pause_when_its_exchange_returns(self):
-        clock = self.clock
-
-        class Controlled:
-            """The policy reads the bounded error body itself, so the headers come with it."""
-
-            def request(self, _request):
-                return self
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return None
-
-            def check_wait(self, _seconds):
-                return None
-
-            def exchange(self, *, on_start, **_):
-                on_start()
-                starts.append(clock.now)
-                clock.advance(3)
-                return answers.pop() if answers else Exchange(200, {}, b'{"ok": true}')
-
         starts, answers = [], [Exchange(503, {"Retry-After": "5"}, b"")]
-        with using_request_policy(Controlled()):
+
+        def answer():
+            # The policy reads the bounded error body itself, so the headers come with it.
+            starts.append(self.clock.now)
+            self.clock.advance(3)
+            return answers.pop() if answers else Exchange(200, {}, b'{"ok": true}')
+
+        with using_request_policy(ControlledRequests(answer)):
             self.restarted(**ONCE)
         with self.assertRaises(UpstreamError):
             self.read()
@@ -272,6 +291,20 @@ class RecoveryTest(PausedApiTestCase):
         self.assertEqual(trial.finish(), {"ok": True})
         self.assertEqual(self.next_start(began), [5])
 
+    def test_a_success_from_before_a_pause_does_not_end_it(self):
+        self.restarted(PILOT_RATES, **ONCE)
+        self.steady()
+        self.fail_once(refused(503))
+        # The trial takes half a second; then one start each before and after the next step up.
+        self.wire.script.append(lambda: self.clock.advance(0.5))
+        self.read()
+        early = HeldRequest(self, lambda: None)
+        self.clock.advance(1)
+        self.fail_once(refused(503))
+        now = self.clock.now
+        self.assertEqual(early.finish(), {"ok": True})
+        self.assertEqual(self.next_start(now), [2])
+
     def test_a_trial_that_fails_after_a_late_overload_still_doubles_the_pause(self):
         for status in (503, 500):
             with self.subTest(status=status):
@@ -281,18 +314,23 @@ class RecoveryTest(PausedApiTestCase):
                 self.assertIn("error", trial.finish())
                 self.assertEqual(self.next_start(began), [8])
 
-    def test_a_caller_with_little_time_left_still_profits_from_a_finished_trial(self):
-        self.steady()
-        self.fail_once(refused(503))
-        trial = HeldRequest(self, lambda: None)
+    def test_a_caller_soon_profits_from_a_finished_trial_even_with_little_time_left(self):
+        for left, first_look in ((1 / 32, 1 / 64), (10, 0.05)):
+            with self.subTest(left=left):
+                self.restarted(**ONCE)
+                self.steady()
+                self.fail_once(refused(503))
+                trial, sleeps = HeldRequest(self, lambda: None), []
 
-        def sleep(seconds):
-            self.clock.sleep(seconds)
-            trial.finish()
+                def sleep(seconds, trial=trial, sleeps=sleeps):
+                    sleeps.append(seconds)
+                    self.clock.sleep(seconds)
+                    trial.finish()
 
-        self.context.evs.http.sleep = sleep
-        with deadline_scope(0.04):
-            self.assertEqual(call("read", self.read), {"ok": True})
+                self.context.evs.http.sleep = sleep
+                with deadline_scope(left):
+                    self.assertEqual(call("read", self.read), {"ok": True})
+                self.assertEqual(sleeps, [first_look])
 
     def test_a_caller_never_sleeps_past_its_deadline_beside_a_trial(self):
         self.steady()
@@ -314,6 +352,35 @@ class RecoveryTest(PausedApiTestCase):
                 for wait, left in sleeps:
                     self.assertLessEqual(wait, left)
                 self.assertEqual(self.clock.now, ends)
+
+    def test_a_controlled_caller_that_waits_in_vain_names_no_api_as_failed(self):
+        # Each look at the clock takes a tick, so over all budgets the time ends at every look.
+        tick, refusals = 1 / 1024, []
+
+        def ticking():
+            self.clock.advance(tick)
+            return self.clock.now
+
+        def trial():
+            with patch("nci_sip_mcp.bounds.monotonic", ticking):
+                for ticks in range(1, 65):
+                    with deadline_scope(ticks * tick):
+                        refusals.append(call("read", self.read).get("error", {}).get("details"))
+            return Exchange(200, {}, b'{"ok": true}')
+
+        overload = [Exchange(503, {}, b"")]
+        with using_request_policy(
+            ControlledRequests(lambda: overload.pop() if overload else trial())
+        ):
+            self.restarted(**ONCE)
+        with self.assertRaises(UpstreamError):
+            self.read()
+        self.assertEqual(self.read(), {"ok": True})
+        self.assertEqual(len(refusals), 64)
+        for ticks, details in enumerate(refusals, 1):
+            with self.subTest(ticks=ticks):
+                if details != {"attempts": 0}:
+                    self.assertEqual(details.keys(), {"bound", "limit", "reached"})
 
     def test_after_the_trial_the_rate_doubles_each_second_up_to_the_limit(self):
         self.restarted(PILOT_RATES, **ONCE)
