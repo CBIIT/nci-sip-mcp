@@ -13,6 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from fakes import child_announcement
 from nci_sip_mcp.config import PRODUCTION_BASE_URLS, Settings
 from nci_sip_mcp.config_snapshot import capture, serving_snapshot
 
@@ -99,20 +100,23 @@ class ConfigurationSnapshotTest(unittest.TestCase):
             path = Path(temporary) / "target.json"
             command = [sys.executable, "-c", ignoring, *serve, str(path)]
             environment = os.environ | {"NCI_SIP_DATA_DIR": str(Path(temporary) / "data")}
-            with subprocess.Popen(  # noqa: S603 - this interpreter and fixed arguments
-                command,
-                env=environment,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-            ) as child:
+            stderr = Path(temporary) / "stderr"
+            with (
+                stderr.open("wb") as errors,
+                subprocess.Popen(  # noqa: S603 - this interpreter and fixed arguments
+                    command,
+                    env=environment,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=errors,
+                ) as child,
+            ):
 
                 def ping(number):
                     request = {"jsonrpc": "2.0", "id": number, "method": "ping"}
-                    child.stdin.write(json.dumps(request) + "\n")
+                    child.stdin.write(json.dumps(request).encode() + b"\n")
                     child.stdin.flush()
-                    return json.loads(child.stdout.readline())["id"]
+                    return json.loads(child_announcement(child, stderr))["id"]
 
                 try:
                     self.assertEqual(ping(1), 1)
