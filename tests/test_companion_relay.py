@@ -4,7 +4,6 @@ import json
 import select
 import socket
 import threading
-import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -110,12 +109,16 @@ class CompanionRelayTest(unittest.TestCase):
         compose = yaml.safe_load((ROOT / "container/compose.local.yaml").read_text())
         tasks = compose["services"]["admin-ingress"]["pids_limit"]
         real_select = select.select
-        targets = []
+        finished = threading.Event()
+
+        class ObservedServer(Server):
+            def process_request_thread(self, request, client_address):
+                super().process_request_thread(request, client_address)
+                finished.set()
 
         def connect(*_arguments, **_options):
             outgoing, target = socket.socketpair()
             self.addCleanup(target.close)
-            targets.append(target)
             target.sendall(b"served")
             return outgoing
 
@@ -128,7 +131,7 @@ class CompanionRelayTest(unittest.TestCase):
 
         output = StringIO()
         with (
-            Server(("127.0.0.1", 0), Relay) as server,
+            ObservedServer(("127.0.0.1", 0), Relay) as server,
             redirect_stdout(output),
             patch("scripts.companion_relay.socket.create_connection", connect),
             # An idle connection stays open for the whole test, however slow the computer is.
@@ -144,7 +147,9 @@ class CompanionRelayTest(unittest.TestCase):
             clients = [opened(server) for _ in range(tasks)]
             held = [client for client, served in clients if served]
             # One task is the relay itself and one is the declared health probe.
-            self.assertLessEqual(len(held) + 2, tasks)
+            self.assertLessEqual(
+                len(held) + 2, tasks, "The relay must hold fewer connections than its tasks allow"
+            )
             # A browser opens about six connections to one host, and the probe needs one.
             self.assertGreaterEqual(len(held), 7)
             self.assertEqual(
@@ -152,9 +157,9 @@ class CompanionRelayTest(unittest.TestCase):
                 {"event": "admin_relay_failed", "errorType": "RelayFullError"},
             )
             held[0].close()
-            deadline = time.monotonic() + 10
-            while not (served := opened(server)[1]) and time.monotonic() < deadline:
-                pass
+            self.assertTrue(finished.wait(10), "The relay must end a closed connection")
+            # Its slot is free before the thread ends, so one attempt decides.
+            served = opened(server)[1]
             self.assertTrue(served, "A closed connection must make room for another one")
 
     def test_an_idle_connection_does_not_delay_another_one(self):
