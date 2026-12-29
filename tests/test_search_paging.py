@@ -5,14 +5,16 @@ from dataclasses import replace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from index_cases import activate_sample, inactive_build, open_test_index
+
 from fakes import concept, release, terminology_row
 from nci_sip_mcp.bounds import Budget, budgeted
 from nci_sip_mcp.context import HashingEmbeddingProvider
 from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
+from nci_sip_mcp.indexing import SemanticIndex
 from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_evs_client import FakeResponse
-from test_index import normalized
 from test_release_cursor_validation import padded_token
 from test_server import ServerFixture, pinned
 
@@ -20,10 +22,8 @@ from test_server import ServerFixture, pinned
 class IndexedSearchTest(ServerFixture):
     def setUp(self):
         super().setUp()
-        self.local_index.upsert_concepts(
-            normalized([concept(f"C{i}", "Kinase", active=True) for i in range(1, 6)]),
-            None,
-            self.context.embedding_provider,
+        activate_sample(
+            self.local_index, [concept(f"C{i}", "Kinase", active=True) for i in range(1, 6)]
         )
 
     def search(self, **arguments):
@@ -60,11 +60,7 @@ class IndexedSearchTest(ServerFixture):
 
     def test_a_same_release_replacement_expires_the_cursor(self):
         first = self.search()
-        self.local_index.upsert_concepts(
-            normalized([concept("C6", "Kinase", active=True)]),
-            None,
-            self.context.embedding_provider,
-        )
+        activate_sample(self.local_index, [concept("C6", "Kinase", active=True)])
         result = self.search(cursor=first["nextCursor"])
         self.assertEqual(result["error"]["code"], "cursor_expired")
         self.assertEqual(
@@ -79,6 +75,44 @@ class IndexedSearchTest(ServerFixture):
             "The active index build changed. Restart the search against the active build.",
         )
 
+    def test_cursor_expires_when_a_different_model_activates_during_continuation(self):
+        first = self.search()
+        other_index = open_test_index(self.settings.data_dir, HashingEmbeddingProvider(32))
+        replacement = inactive_build(other_index, [concept("C9", "Kinase", active=True)])
+        find_page = SemanticIndex.search_page
+
+        def after_first_check(index, *args, **kwargs):
+            other_index.activate(replacement.build_id)
+            return find_page(index, *args, **kwargs)
+
+        with patch.object(SemanticIndex, "search_page", after_first_check):
+            continued = self.search(cursor=first["nextCursor"])
+
+        self.assertNotIn("results", continued)
+        self.assertEqual(continued["error"]["code"], "cursor_expired", continued)
+        self.assertEqual(
+            continued["error"]["message"],
+            "The active index build changed. Restart the search against the active build.",
+        )
+
+    def test_cursor_expires_when_its_build_is_removed_during_continuation(self):
+        first = self.search()
+        operator = open_test_index(self.settings.data_dir)
+        provider = self.context.embedding_provider
+        embed = provider.embed
+
+        def activate_twice_then_embed(texts):
+            # The second activation deletes the build that the cursor and this page read.
+            for code in ("C8", "C9"):
+                build = inactive_build(operator, [concept(code, "Kinase", active=True)])
+                operator.activate(build.build_id)
+            return embed(texts)
+
+        with patch.object(provider, "embed", side_effect=activate_twice_then_embed):
+            continued = self.search(cursor=first["nextCursor"])
+
+        self.assertEqual(continued["error"]["code"], "cursor_expired", continued)
+
     def test_retirement_filters_before_count_and_page_selection(self):
         self.evs.rows = [
             terminology_row()
@@ -89,15 +123,12 @@ class IndexedSearchTest(ServerFixture):
                 }
             }
         ]
-        self.local_index.upsert_concepts(
-            normalized(
-                [
-                    concept(f"C{i}", "Kinase", active=False, conceptStatus="retired-test")
-                    for i in (2, 4, 6)
-                ]
-            ),
-            None,
-            self.context.embedding_provider,
+        activate_sample(
+            self.local_index,
+            [
+                concept(f"C{i}", "Kinase", active=False, conceptStatus="retired-test")
+                for i in (2, 4, 6)
+            ],
         )
         first = self.search(retired="only")
         last = self.search(retired="only", cursor=first["nextCursor"])
@@ -130,11 +161,7 @@ class IndexedSearchTest(ServerFixture):
                 self.assertEqual(self.search(cursor=token)["error"]["code"], "invalid_request")
 
     def test_page_count_and_identity_share_a_snapshot_during_activation(self):
-        replacement = self.local_index.build(
-            normalized([concept("C9", "Kinase", active=True)]),
-            None,
-            self.context.embedding_provider,
-        )
+        replacement = inactive_build(self.local_index, [concept("C9", "Kinase", active=True)])
 
         provider = self.context.embedding_provider
         embed = provider.embed
@@ -948,9 +975,7 @@ class SearchContinuationTest(ServerFixture):
                     self.assertNotIn("results", result)
 
     def test_indexed_result_preserves_matching_field_without_top_level_provenance(self):
-        self.local_index.upsert_concepts(
-            normalized(self.evs.concepts.values()), None, self.context.embedding_provider
-        )
+        activate_sample(self.local_index, self.evs.concepts.values())
         hits, total, manifest = self.context.index.search_page(
             "One", self.context.embedding_provider, 1, "vector", requested_release="26.06e"
         )
@@ -979,12 +1004,7 @@ class IndexedSearchBoundaryTest(ServerFixture):
         return invoke(self.context, operation, **pinned(**arguments))
 
     def index_concepts(self, concepts):
-        self.local_index.upsert_concepts(
-            normalized(concepts),
-            None,
-            self.context.embedding_provider,
-            expected_release_version="26.06e",
-        )
+        activate_sample(self.local_index, concepts)
 
     def test_search_returns_all_150_hits_for_large_requested_limits(self):
         self.index_concepts([concept(f"C{i}", "Kinase", active=True) for i in range(1, 151)])
@@ -1007,11 +1027,12 @@ class IndexedSearchBoundaryTest(ServerFixture):
             "Kinase": [1.0, 0.0],
         }
         with patch.object(provider, "embed", side_effect=lambda texts: [vectors[t] for t in texts]):
-            self.index_concepts(
+            activate_sample(
+                open_test_index(self.settings.data_dir, provider),
                 [
                     concept("C1", "Kinase inhibitor", active=True),
                     concept("C2", "Enzyme modulator", active=True),
-                ]
+                ],
             )
             for mode, expected in (("semantic", ["C2", "C1"]), ("hybrid", ["C1", "C2"])):
                 with self.subTest(mode=mode):

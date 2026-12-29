@@ -12,15 +12,11 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from scripts import offline_wheelhouse
-from scripts.offline_wheelhouse import (
-    export_runtime_locks,
-    verify_staged,
-)
-from scripts.rehearse_wheelhouse import PACKAGED_RECORD, read_mcp_wheel, verify
-
-from nci_sip_mcp import terminology_pin
+from scripts.offline_wheelhouse import export_runtime_locks
+from scripts.rehearse_wheelhouse import read_mcp_wheel, verify
 
 ROOT = Path(__file__).resolve().parents[1]
+INDEX = "terminology-semantic-index"
 
 
 def wheel_digest(wheel: Path) -> str:
@@ -50,59 +46,37 @@ def wheel_requirement(wheel: Path) -> str:
     return f"./{wheel.name} --hash=sha256:{wheel_digest(wheel)}\n"
 
 
-def assemble_fixture(
-    output: Path, *, with_index: bool, requirement_commit: str | None = None
-) -> dict:
-    version = "0.99.0" if with_index else "0.58.0"
+def assemble_fixture(output: Path, *, requirement: str = f"{INDEX}==1.0.0") -> dict:
+    index = write_wheel(output, INDEX, "1.0.0", {"terminology_semantic_index/__init__.py": ""})
+    for flavor in ("base", "server", "indexed"):
+        (output / f"{flavor}.txt").write_text(
+            f"{INDEX}==1.0.0 --hash=sha256:{wheel_digest(index)}\n"
+        )
     files = {"nci_sip_mcp/cli.py": 'print("installed CLI fixture")\n'}
-    terminology = None
-    requirement = ""
-    if with_index:
-        index = write_wheel(
-            output, terminology_pin.NAME, "0.1.0", {"terminology_semantic_index/__init__.py": ""}
-        )
-        commit = terminology_pin.read_commit()
-        terminology = {"commit": commit, "wheel": index.name, "sha256": wheel_digest(index)}
-        files["nci_sip_mcp/terminology-index.toml"] = (
-            f'repository = "{terminology_pin.REPOSITORY}"\ncommit = "{commit}"\n'
-            f'wheel = "{index.name}"\nwheel_sha256 = "{wheel_digest(index)}"\n'
-        )
-        requirement = (
-            "Requires-Dist: " + terminology_pin.requirement(requirement_commit or commit) + "\n"
-        )
-        (output / "terminology-index.txt").write_text(wheel_requirement(index))
-    mcp = write_wheel(output, "nci-sip-mcp", version, files, requirement)
+    mcp = write_wheel(output, "nci-sip-mcp", "0.99.0", files, f"Requires-Dist: {requirement}\n")
     (output / "mcp.txt").write_text(wheel_requirement(mcp))
     receipt = {
         "mcp_commit": "a" * 40,
-        "mcp_version": version,
+        "mcp_version": "0.99.0",
         "mcp_sha256": wheel_digest(mcp),
-        "terminology": terminology,
     }
     (output / "delivery.json").write_text(json.dumps(receipt))
     return receipt
 
 
 class WheelhouseBindingTest(unittest.TestCase):
-    def test_candidate_receipt_binds_clean_checkout_not_supplied_mcp_bytes(self):
+    def test_candidate_receipt_binds_the_clean_checkout(self):
         with TemporaryDirectory() as directory:
             scratch = Path(directory)
-            root, provided, output = (scratch / name for name in ("source", "provided", "out"))
-            root.mkdir()
-            provided.mkdir()
-            other = assemble_fixture(provided, with_index=True)
-            (other_wheel,) = provided.glob("nci_sip_mcp-*.whl")
-            source = root / "src" / PACKAGED_RECORD
-            source.parent.mkdir(parents=True)
-            with ZipFile(other_wheel) as archive:
-                source.write_bytes(archive.read(PACKAGED_RECORD))
-            (source.parent / "__init__.py").touch()
-            (source.parent / "cli.py").write_text('print("selected checkout")\n')
-            requirement = terminology_pin.requirement(terminology_pin.read_commit())
+            root, output = scratch / "source", scratch / "out"
+            package = root / "src/nci_sip_mcp"
+            package.mkdir(parents=True)
+            (package / "__init__.py").touch()
+            (package / "cli.py").write_text('print("selected checkout")\n')
             (root / "pyproject.toml").write_text(
                 '[build-system]\nrequires = ["pdm-backend"]\nbuild-backend = "pdm.backend"\n'
                 '[project]\nname = "nci-sip-mcp"\nversion = "0.99.0"\nrequires-python = ">=3.14"\n'
-                f"dependencies = [{json.dumps(requirement)}]\n"
+                f'dependencies = ["{INDEX}==1.0.0"]\n'
             )
             commit = self.commit_source(root)
             run = offline_wheelhouse._run
@@ -115,17 +89,19 @@ class WheelhouseBindingTest(unittest.TestCase):
                 patch.object(offline_wheelhouse, "build_python", return_value=Path(sys.executable)),
                 patch.object(offline_wheelhouse, "export_runtime_locks"),
             ):
-                offline_wheelhouse.prepare(root, output, provided)
+                offline_wheelhouse.prepare(root, output)
+                (package / "cli.py").write_text('print("uncommitted")\n')
+                with self.assertRaisesRegex(ValueError, "requires a clean release or candidate"):
+                    offline_wheelhouse.prepare(root, scratch / "dirty")
 
             receipt = json.loads((output / "delivery.json").read_text())
-            wheel = output / other_wheel.name
+            (wheel,) = output.glob("nci_sip_mcp-*.whl")
             with ZipFile(wheel) as archive:
-                self.assertEqual(
-                    archive.read("nci_sip_mcp/cli.py"), (source.parent / "cli.py").read_bytes()
-                )
-            self.assertEqual(receipt["mcp_commit"], commit)
-            self.assertEqual(receipt["mcp_sha256"], wheel_digest(wheel))
-            self.assertEqual(receipt["terminology"], other["terminology"])
+                self.assertIn(b"selected checkout", archive.read("nci_sip_mcp/cli.py"))
+            self.assertEqual(
+                receipt,
+                {"mcp_commit": commit, "mcp_version": "0.99.0", "mcp_sha256": wheel_digest(wheel)},
+            )
 
     @staticmethod
     def commit_source(root: Path) -> str:
@@ -156,83 +132,28 @@ class WheelhouseBindingTest(unittest.TestCase):
             )
         return result.stdout.strip()
 
-    def stage_candidate(self, root: Path) -> Path:
-        staging = root / "staging"
-        staging.mkdir()
-        assemble_fixture(staging, with_index=True)
-        (wheel,) = staging.glob("nci_sip_mcp-*.whl")
-        source = root / "src" / PACKAGED_RECORD
-        source.parent.mkdir(parents=True)
-        with ZipFile(wheel) as archive:
-            source.write_bytes(archive.read(PACKAGED_RECORD))
-        return staging
-
-    def test_staged_inputs_refuse_a_different_wheel_lock(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            staging = self.stage_candidate(root)
-            lock = staging / "terminology-index.txt"
-            lock.write_text(lock.read_text().replace("--hash=sha256:", "--hash=sha256:0"))
-            with self.assertRaisesRegex(ValueError, "Staged terminology install lock differs"):
-                verify_staged(root, staging)
-
-    def test_staged_inputs_refuse_different_wheel_bytes(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            staging = self.stage_candidate(root)
-            (wheel,) = staging.glob("terminology_semantic_index-*.whl")
-            wheel.write_bytes(wheel.read_bytes() + b"not the pinned wheel")
-            with self.assertRaisesRegex(ValueError, "Staged terminology wheel differs"):
-                verify_staged(root, staging)
-
-    def test_candidate_staging_refuses_a_predecessor_mcp_wheel(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            provided = root / "provided"
-            provided.mkdir()
-            assemble_fixture(provided, with_index=False)
-            with self.assertRaisesRegex(ValueError, "MCP wheel terminology pin"):
-                verify_staged(ROOT, provided)
-
-    def test_rehearsal_refuses_a_receipt_with_the_wrong_index_commit(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            receipt = assemble_fixture(root, with_index=True)
-            verify(root, "base")
-            receipt["terminology"]["commit"] = "f" * 40
-            (root / "delivery.json").write_text(json.dumps(receipt))
-            with self.assertRaisesRegex(ValueError, "Wheelhouse terminology receipt"):
-                verify(root, "base")
-
     def test_rehearsal_refuses_a_receipt_with_the_wrong_mcp_digest(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            receipt = assemble_fixture(root, with_index=True)
+            receipt = assemble_fixture(root)
+            verify(root, "base")
             receipt["mcp_sha256"] = "f" * 64
             (root / "delivery.json").write_text(json.dumps(receipt))
             with self.assertRaisesRegex(ValueError, "Wheelhouse MCP receipt"):
                 verify(root, "base")
 
-    def test_mcp_wheel_pin_must_be_complete_and_unambiguous(self):
-        commit = terminology_pin.read_commit()
-        record = terminology_pin.MANIFEST.read_text()
-        with TemporaryDirectory() as directory:
-            output = Path(directory)
-            for content, diagnostic in (
-                (
-                    record.replace("wheel_sha256 =", "wrong_field ="),
-                    "Invalid MCP wheel terminology pin",
-                ),
-                (record.replace(commit, commit[:8]), "needs a full Git commit"),
-            ):
-                with self.subTest(diagnostic=diagnostic):
-                    wheel = write_wheel(output, "nci-sip-mcp", "0.99.0", {PACKAGED_RECORD: content})
-                    with self.assertRaisesRegex(ValueError, diagnostic):
-                        read_mcp_wheel(wheel)
-            with ZipFile(wheel, "a") as archive, self.assertWarns(UserWarning):
-                archive.writestr(PACKAGED_RECORD, record)
-            with self.assertRaisesRegex(ValueError, "Duplicate terminology pin"):
-                read_mcp_wheel(wheel)
+    def test_the_mcp_wheel_must_require_one_exact_index_version_and_nothing_else(self):
+        for requirements in (
+            "",
+            f"Requires-Dist: {INDEX}>=1.0.0\n",
+            f"Requires-Dist: {INDEX} @ git+https://github.com/hniedner/{INDEX}@{'a' * 40}\n",
+            f"Requires-Dist: {INDEX}==1.0.0\nRequires-Dist: numpy\n",
+            f"Requires-Dist: {INDEX}==1.0.0\nRequires-Dist: numpy; sys_platform == 'win32'\n",
+        ):
+            with self.subTest(requirements=requirements), TemporaryDirectory() as directory:
+                wheel = write_wheel(Path(directory), "nci-sip-mcp", "0.99.0", {}, requirements)
+                with self.assertRaisesRegex(ValueError, "exactly one terminology index version"):
+                    read_mcp_wheel(wheel)
 
     def test_refuses_a_wheel_for_a_different_distribution(self):
         with TemporaryDirectory() as directory:
@@ -248,23 +169,23 @@ class WheelhouseBindingTest(unittest.TestCase):
             TemporaryDirectory() as directory,
             patch("scripts.offline_wheelhouse._run", side_effect=export),
             self.assertRaisesRegex(
-                ValueError, "server wheelhouse requires registry-only runtime pins"
+                ValueError, "base wheelhouse requires registry-only runtime pins"
             ),
         ):
             export_runtime_locks(ROOT, Path(directory))
 
-    def test_rehearsal_rejects_a_wheel_requirement_different_from_its_packaged_pin(self):
+    def test_rehearsal_refuses_an_index_other_than_the_one_the_mcp_wheel_requires(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            assemble_fixture(root, with_index=True, requirement_commit="f" * 40)
-            with self.assertRaisesRegex(ValueError, "MCP wheel base requirements"):
+            assemble_fixture(root, requirement=f"{INDEX}==1.0.1")
+            with self.assertRaises(subprocess.CalledProcessError) as refused:
                 verify(root, "base")
+            self.assertEqual(refused.exception.cmd[-1], "check")
 
     def test_indexed_rehearsal_refuses_an_environment_without_sdk_or_numpy(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            assemble_fixture(root, with_index=False)
-            (root / "indexed.txt").write_text("")
+            assemble_fixture(root)
             probe = (
                 "from pathlib import Path; import sys; "
                 "from scripts.rehearse_wheelhouse import verify; "

@@ -3,25 +3,14 @@
 import argparse
 import json
 import subprocess
-import tomllib
+import venv
 from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.rehearse_wheelhouse import (
-    PACKAGED_RECORD,
-    McpWheel,
-    read_mcp_wheel,
-    sha256_file,
-    terminology_receipt,
-)
-from scripts.terminology_wheel import (
-    WHEEL_REQUIREMENTS,
-    build_python,
-    build_wheel,
-    read_wheel_pin,
-    stage_wheel,
-)
+from scripts.rehearse_wheelhouse import FLAVORS, McpWheel, read_mcp_wheel
+
+EXTRAS = {"mcp": "server", "numpy": "index"}
 
 
 def _run(arguments: Sequence[str], root: Path) -> str:
@@ -30,52 +19,41 @@ def _run(arguments: Sequence[str], root: Path) -> str:
     ).stdout.strip()
 
 
+def _export(root: Path, output: Path, *options: str) -> None:
+    _run(["pdm", "export", "--project", str(root), *options, "-o", str(output)], root)
+
+
 def export_runtime_locks(root: Path, output: Path) -> None:
-    """Export only runtime extras; default Git and editable dev rows stay outside."""
-    for flavor, groups in (
-        ("server", ["-G", "server"]),
-        ("indexed", ["-G", "server", "-G", "index"]),
-    ):
+    """Export the base package and its runtime extras; development rows stay outside."""
+    for flavor, packages in FLAVORS.items():
         lock = output / f"{flavor}.txt"
-        _run(
-            [
-                "pdm",
-                "export",
-                "--project",
-                str(root),
-                *groups,
-                "--prod",
-                "--no-default",
-                "-o",
-                str(lock),
-            ],
-            root,
-        )
+        groups = [option for package in packages for option in ("-G", EXTRAS[package])]
+        _export(root, lock, "--prod", *groups)
         if any(" @ " in line or line.startswith("-e ") for line in lock.read_text().splitlines()):
             raise ValueError(f"{flavor} wheelhouse requires registry-only runtime pins")
 
 
-def _check_mcp_source(root: Path, wheel: Path) -> McpWheel:
-    record = root / "src" / PACKAGED_RECORD
-    source = tomllib.loads(record.read_text(encoding="utf-8")) if record.is_file() else None
-    mcp = read_mcp_wheel(wheel)
-    if source != mcp.pin:
-        raise ValueError("MCP wheel terminology pin differs from source record")
-    return mcp
-
-
-def verify_staged(root: Path, staging: Path) -> None:
-    """Check real image and wheelhouse inputs against the source pin without network."""
-    (mcp_wheel,) = staging.glob("nci_sip_mcp-*.whl")
-    _check_mcp_source(root, mcp_wheel)
-    pin = read_wheel_pin(root)
-    (wheel,) = staging.glob("terminology_semantic_index-*.whl")
-    if wheel.name != pin.filename or sha256_file(wheel) != pin.sha256:
-        raise ValueError("Staged terminology wheel differs from source pin")
-    expected = f"./{pin.filename} --hash=sha256:{pin.sha256}\n"
-    if (staging / WHEEL_REQUIREMENTS).read_text() != expected:
-        raise ValueError("Staged terminology install lock differs from source pin")
-    print(f"Verified staged terminology wheel {pin.commit} sha256:{pin.sha256}")
+def build_python(root: Path, temporary: Path) -> Path:
+    """Prepare the checkout's build backend from its hash-locked build group."""
+    requirements = temporary / "build-requirements.txt"
+    _export(root, requirements, "-G", "build", "--no-default")
+    environment = temporary / "venv"
+    venv.EnvBuilder(with_pip=True).create(environment)
+    python = environment / "bin/python"
+    _run(
+        [
+            str(python),
+            "-m",
+            "pip",
+            "install",
+            "--require-hashes",
+            "--only-binary=:all:",
+            "-r",
+            str(requirements),
+        ],
+        root,
+    )
+    return python
 
 
 def _stage_mcp(root: Path, output: Path, python: Path) -> McpWheel:
@@ -95,21 +73,12 @@ def _stage_mcp(root: Path, output: Path, python: Path) -> McpWheel:
         root,
     )
     (wheel,) = output.glob("nci_sip_mcp-*.whl")
-    mcp = _check_mcp_source(root, wheel)
+    mcp = read_mcp_wheel(wheel)
     (output / "mcp.txt").write_text(f"./{wheel.name} --hash=sha256:{mcp.sha256}\n")
     return mcp
 
 
-def _stage_terminology(root: Path, output: Path, provided: Path | None) -> None:
-    if provided is None:
-        build_wheel(root, output)
-    else:
-        pin = read_wheel_pin(root)
-        stage_wheel(provided / pin.filename, output, pin)
-    verify_staged(root, output)
-
-
-def prepare(root: Path, output: Path, terminology_staging: Path | None) -> None:
+def prepare(root: Path, output: Path) -> None:
     commit = _run(["git", "rev-parse", "HEAD"], root)
     if _run(["git", "status", "--porcelain"], root):
         raise ValueError("Wheelhouse requires a clean release or candidate tree")
@@ -122,10 +91,6 @@ def prepare(root: Path, output: Path, terminology_staging: Path | None) -> None:
         staging.mkdir()
         python = build_python(root, scratch)
         mcp = _stage_mcp(root, staging, python)
-        if mcp.pin is not None:
-            _stage_terminology(root, staging, terminology_staging)
-        elif terminology_staging is not None:
-            raise ValueError("A supplied terminology wheel requires a source pin")
         export_runtime_locks(root, staging)
         _run(
             [
@@ -144,12 +109,7 @@ def prepare(root: Path, output: Path, terminology_staging: Path | None) -> None:
         )
         (staging / "delivery.json").write_text(
             json.dumps(
-                {
-                    "mcp_commit": commit,
-                    "mcp_version": mcp.version,
-                    "mcp_sha256": mcp.sha256,
-                    "terminology": terminology_receipt(mcp.pin),
-                },
+                {"mcp_commit": commit, "mcp_version": mcp.version, "mcp_sha256": mcp.sha256},
                 indent=2,
             )
             + "\n"
@@ -160,15 +120,9 @@ def prepare(root: Path, output: Path, terminology_staging: Path | None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--output", type=Path)
-    mode.add_argument("--check-staged", type=Path)
-    parser.add_argument("--verified-terminology-dir", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.check_staged is not None:
-        verify_staged(args.root.resolve(), args.check_staged.resolve())
-    else:
-        prepare(args.root.resolve(), args.output.resolve(), args.verified_terminology_dir)
+    prepare(args.root.resolve(), args.output.resolve())
 
 
 if __name__ == "__main__":

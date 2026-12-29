@@ -16,7 +16,7 @@ LOCK = ROOT / "container/requirements-amd64.txt"
 
 
 def versions() -> dict[str, str]:
-    return pdm_versions({"server", "index", "embeddings"})
+    return pdm_versions({"default", "server", "index", "embeddings"})
 
 
 def fingerprint() -> str:
@@ -32,7 +32,8 @@ def prepare(directory: Path) -> None:
     # Only torch comes from this index; all other dependencies resolve against PyPI.
     wheel = f"torch-{pins['torch']}%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl"
     (directory / "roots.txt").write_text(
-        f"mcp\nnumpy\nsentence-transformers\ntorch @ https://download.pytorch.org/whl/cpu/{wheel}\n"
+        "mcp\nnumpy\nsentence-transformers\nterminology-semantic-index\n"
+        f"torch @ https://download.pytorch.org/whl/cpu/{wheel}\n"
     )
 
 

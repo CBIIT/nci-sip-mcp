@@ -56,9 +56,9 @@ cold and 2-second warm targets, so float16 storage was not attempted. New files 
 
 The current default calibration is [26.11e](ncit-26.11e-sapbert-v1.md). The commands below
 describe the historical 26.09d calibration, not permission to apply its release binding to a
-new release. For an existing 26.09d candidate, the retained set can still be loaded explicitly
-with `evaluation_sets.load_set` and supplied to `evaluation.evaluate_build`; the current CLI's
-default `evaluate` uses the shipped 26.11e set.
+new release. Only the server versions of that time can evaluate a 26.09d candidate with the
+retained set; the current version reads neither their index file nor that set, and its
+`evaluate` uses the shipped 26.11e set.
 
 The [current operator guide](../ncit-semantic-index.md) separates today's build procedure and
 revision-enforcement limits from this historical calibration.

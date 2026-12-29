@@ -47,6 +47,12 @@ approvals for permissions and settings, exact-head clearance and
 The Coordinator assigns slots, schedules gates and merges, and routes reviews to the Advisor
 ([owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/649#issuecomment-7892861154)).
 
+The five-day dependency wait gives third-party releases time to be scrutinized. It still applies
+to dependencies brought in by `terminology-semantic-index` (TSI). TSI is code we develop, so an
+exact PyPI version with reviewed files and SHA-256 hashes in the locks has no age requirement.
+Take a TSI security repair promptly, normally the same day, with a release of the server.
+See [dependency age and security exceptions](../CONTRIBUTING.md#dependency-age-and-security-exceptions).
+
 1. **Plan.** Before coding, edit the issue body (≤150 words): Goal, observable Done when, Out
    of scope, Estimate (tests, review, gates), and Blocked on if applicable. An umbrella body may
    index permanent batch plans with those fields; link the relevant plan from each PR. Follow

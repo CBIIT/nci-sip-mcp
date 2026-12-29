@@ -16,8 +16,9 @@ Copy a completed index directory to **local writable storage** before starting t
 Preserve the whole SQLite database, including the active build and its retained predecessor;
 use a consistent backup, not a copy of a live database without its journal/WAL. Do not share
 the serving database over a network filesystem. SQLite opens transactions and may need
-journal/WAL files beside `nci_si.sqlite3`; UID/GID 65532 must be able to write this directory.
-Serving never builds or activates an index.
+journal/WAL files beside `terminology_index.sqlite3`; UID/GID 65532 must be able to write this directory.
+Serving never builds or activates an index. If your index is in `nci_si.sqlite3`, build a new one before you
+update: [Move from an earlier version](ncit-semantic-index.md#move-from-an-earlier-version).
 
 Supply the embedding model separately in a read-only Hugging Face cache mounted at
 `/model-cache`. `NCI_SIP_EMBEDDING_MODEL` must retain the model identity in the index manifest,
@@ -161,13 +162,14 @@ PR and branch-dispatch CI retain `image-size-server`, `image-size-docs` and `ima
 artifacts and summaries:
 the base Dockerfile is rebuilt with the candidate's current context, wheel, locks and build
 arguments, then compared with the candidate image. These isolate Dockerfile changes; they are
-not measurements of historical release images. Smoke and vulnerability checks remain separate.
+not measurements of historical release images. A base Dockerfile from before the index package came
+from PyPI is built without its two lines for `terminology-index.txt`, which no longer exists. Smoke
+and vulnerability checks remain separate.
 
 ### Local builds and dependency lock
 
 After [checkout setup](../CONTRIBUTING.md#set-up) in a clone with its Git tags, run
-`pdm build --no-sdist --no-isolation` with the locked backend and
-`pdm run python -m scripts.terminology_wheel --output dist`, then
+`pdm build --no-sdist --no-isolation` with the locked backend, then
 `docker build --platform linux/amd64 --load -t nci-sip-mcp:local .`; `--load` puts the image in
 the local store, where a buildx `docker-container` builder would otherwise leave it in the build
 cache. The `docker` CLI on a Podman engine builds the OCI format, which drops the
@@ -176,8 +178,7 @@ The build downloads about 200 MB of torch from `download.pytorch.org` and produc
 about 1.6 GB, so it needs that network access, the disk and several minutes.
 The build trusts the PyTorch wheel index at `https://download.pytorch.org/whl/cpu` as an
 additional dependency source; the committed lock binds the selected wheel hashes.
-Keep one current MCP wheel and the verified terminology index wheel in `dist/`. The builder
-installs the terminology wheel by hash without network access or Git. Run
+Keep one current MCP wheel in `dist/`; every other package comes from the hash lock. Run
 `pdm run python -m scripts.container_smoke nci-sip-mcp:local` to check the image with an
 external, test-only model and a recorded concept. CI builds the same wheel/image and runs
 the same smoke check, including default-auth refusal, explicit local serving and Docker's
@@ -207,26 +208,22 @@ PDM runtime versions drift; ordinary developer dependencies are unchanged.
 
 ### Offline install and rollback
 
-CI rebuilds each MCP wheel from its clean candidate or tagged predecessor checkout and its
-locked build inputs. The candidate wheelhouse reuses only the digest-verified terminology wheel
-from image staging. CI runs the installation with Docker networking disabled, outside both
-source checkouts. The image and wheelhouse inputs must match the source pin, the MCP wheel's
-packaged pin and its base requirement. The rehearsal compares the receipt and installed wheel
-digests and checks MCP and NumPy membership for the base, server-only and indexed installs.
-It then installs the predecessor into a fresh environment. The first predecessor, `v0.58.0`,
-has no terminology index dependency; the rollback check requires that distribution to be absent.
-Keep each selected checkout unchanged for the duration of a rehearsal.
+CI builds the MCP wheel from the clean candidate checkout and its locked build input, exports one
+hash lock each for the base, server-only and indexed installs, and downloads their wheels. It then
+installs every variant from that set with Docker networking disabled, outside the checkout. The
+rehearsal compares the receipt with the installed wheel's digest, checks MCP and NumPy membership,
+and runs `pip check`, which proves that the installed index package is the version that the MCP
+wheel requires.
+
+The rollback check does the same for the predecessor, `v0.62.0`, with the predecessor's own scripts:
+that version pins the index package by Git commit, and builds its wheel from it. Keep each selected
+checkout unchanged for the duration of a rehearsal.
 
 The paired CI artifacts expire after 30 days and are rehearsal evidence, not release retention.
 For deployment, keep the previous immutable release image and its recorded digest. To rebuild
-a wheelhouse, use the predecessor's tagged source and build lock: its packaged record binds the
-terminology index commit to the wheel SHA-256. The wheel producer uses the locked Hatchling
-backend and the terminology commit's timestamp. The Linux runner checks the digest measured by a
-macOS build at a different path and time. A mismatch blocks the recipe-only route; retain
-the verified release wheel before adopting a non-reproducible recipe.
-
-Rebuilds still depend on the terminology repository retaining the commit and PyPI serving the
-hashed Hatchling build inputs. Revisit retention at EVS handover or on a repository transfer.
+a wheelhouse, use that version's tagged source, scripts and build lock. A rebuild depends on PyPI
+serving the hashed files; for versions up to the last Git pin it also depends on the index package's
+repository retaining the commit.
 
 ### Scan policy and publication
 

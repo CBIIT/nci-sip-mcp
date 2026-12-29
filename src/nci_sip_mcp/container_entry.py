@@ -13,8 +13,13 @@ from .audit import emit
 from .config import Settings, configure_logging, require_local_stdio_access
 from .context import Context, HashingEmbeddingProvider, create_embedding_provider
 from .errors import PlatformError
-from .index_adapter import LocalIndexAdapter, open_read_index
-from .index_errors import IndexCapabilityError, IndexCompatibilityError, NoActiveIndexError
+from .index_adapter import LocalIndexAdapter
+from .index_errors import (
+    IndexCapabilityError,
+    IndexCompatibilityError,
+    IndexSearchModesError,
+    NoActiveIndexError,
+)
 from .server import create_mcp
 from .traffic_identity import capture_identity, user_agent
 from .transport import HTTPStartError, prepared_http
@@ -26,10 +31,12 @@ def startup_failure(asset: str, error: Exception) -> None:
     # Library exceptions can contain paths, URLs or secrets; retain only a setting's name.
     configure_logging("ERROR")
     logger.setLevel(logging.ERROR)  # A fatal startup diagnostic survives CRITICAL verbosity.
-    fields: dict[str, str | None]
+    fields: dict[str, str | tuple[str, ...] | None]
     if isinstance(error, PlatformError):
         # Its code and parameter are static names the specification lists, never the value.
         fields = {"code": error.code, "parameter": error.details.get("parameter")}
+    elif isinstance(error, IndexSearchModesError):
+        fields = {"missingModes": error.missing_modes}
     else:
         named = asset in {"settings", "server"}
         parameter = re.search(r"NCI_SIP_[A-Z_]+", str(error)) if named else None
@@ -40,20 +47,18 @@ def startup_failure(asset: str, error: Exception) -> None:
         "container_startup_failed",
         asset=asset,
         errorType="PlatformError"
-        if isinstance(error, IndexCapabilityError)
+        if isinstance(error, IndexCapabilityError) and not isinstance(error, IndexSearchModesError)
         else type(error).__name__,
         **fields,
     )
 
 
 def prepared_index(settings: Settings) -> LocalIndexAdapter:
-    if settings.http_require_index and not (settings.data_dir / "nci_si.sqlite3").is_file():
-        raise NoActiveIndexError("Supply the index in NCI_SIP_DATA_DIR")
-    index = open_read_index(settings.data_dir)
+    index = LocalIndexAdapter(settings.data_dir)
     manifest = index.get_active_manifest()
     if manifest is None:
         if settings.http_require_index:
-            raise NoActiveIndexError("Supply a completed active index")
+            raise NoActiveIndexError("Supply a completed active index in NCI_SIP_DATA_DIR")
         return index
     # Checked by name before the model loads: an image holds no cache for a wrong model, and
     # that failure would otherwise be reported as the model's rather than the index's.
@@ -126,7 +131,7 @@ def _prepared(held: ExitStack[Any]) -> Callable[[], None] | None:
         )
         asset = "index"
         if settings.http_require_index or index.get_active_manifest() is not None:
-            index.verify_active(provider)
+            index.verify_active(provider, require_search_modes=settings.http_require_index)
         asset = "identity"
         # Refuses a malformed id or an unsafe version before any client is built; Context
         # captures the same label again for the clients it creates.

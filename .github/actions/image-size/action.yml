@@ -31,7 +31,8 @@ runs:
         set -euo pipefail
         directory="$RUNNER_TEMP/image-size-$NAME"
         mkdir -p "$directory"
-        git show "$BASE_SHA:$DOCKERFILE" > "$directory/Dockerfile"
+        # A base from before the index package came from PyPI copies a file that no longer exists.
+        git show "$BASE_SHA:$DOCKERFILE" | sed '/terminology-index\.txt/d' > "$directory/Dockerfile"
         version="$(pdm run python -c \
           'from importlib.metadata import version; print(version("nci-sip-mcp"))')"
         docker build --platform linux/amd64 --load \

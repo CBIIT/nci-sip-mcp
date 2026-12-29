@@ -14,15 +14,12 @@ The [platforms and prerequisites](QUICKSTART.md#platforms-and-prerequisites) com
 ```bash
 pdm lock --check
 pdm sync --no-default --no-self -G build --without server --without index
-pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
 pdm install --check --no-self --without acceptance --without workflow-lint
 pdm --no-cache sync -G acceptance --without server --without index --no-isolation
 ```
 
-A fresh checkout or a changed terminology pin uses this order. The first sync installs the
-locked build tools. The second sync builds only the pinned Git dependency with those tools,
-without reusing a cached wheel. It leaves an already installed copy at the same commit in place.
-The registry install adds the server and index extras and test and lint tools to `.venv`,
+A fresh checkout uses this order. The first sync installs the locked build tools. The registry
+install adds the index package, the server and index extras and test and lint tools to `.venv`,
 leaving both checkout projects and the workflow linter out. The final sync installs the MCP
 and acceptance editables with the locked backend.
 
@@ -56,7 +53,7 @@ a diagnosis of the underlying TLS failure.
 | Command | What it does |
 | --- | --- |
 | `pdm run test` | The whole core-and-scripts suite with the coverage minimum; see the [HANDOFF checks](docs/process.md#how-work-is-done) |
-| `pdm run pytest tests/test_index.py -k name` | A selection of tests, without the minimum |
+| `pdm run pytest tests/test_index_store.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
 | `pdm run fmt` | Format with Ruff |
 | `pdm lock --exclude-newer 5d` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
@@ -265,9 +262,14 @@ from nci_sip_mcp.traffic_identity import product_user_agent
 
 with SupervisedRun.create(authorization, owned_directory) as owner:
     client = HttpClient(
-        base_url, label="diagnostic", timeout_seconds=10, max_attempts=2,
-        retry_backoff_seconds=0.25, max_response_bytes=65536,
-        size_bound="diagnostic_response", request_policy=ControlledHttpPolicy(owner.run),
+        base_url,
+        label="diagnostic",
+        timeout_seconds=10,
+        max_attempts=2,
+        retry_backoff_seconds=0.25,
+        max_response_bytes=65536,
+        size_bound="diagnostic_response",
+        request_policy=ControlledHttpPolicy(owner.run),
         user_agent=product_user_agent(),
     )
     result = client.get_json(path)
@@ -593,7 +595,7 @@ the generated document by hand.
 
 These are the target conventions for new and changed code, not a claim that legacy upstream
 dictionaries have already been migrated. Validate at the owning boundary; the only core base
-dependency is the exact `terminology-semantic-index` Git pin. Existing typing escapes need a
+dependency is the exact `terminology-semantic-index` version. Existing typing escapes need a
 reason; the exact-count ratchet in `tests/test_typing_conventions.py` prevents growth and requires reductions to lower
 their recorded counts in the same commit.
 
@@ -607,7 +609,7 @@ their recorded counts in the same commit.
 | Standard | Interfaces | Structural `Protocol`, without `@abstractmethod`; use an ABC only when its base supplies shared behavior. |
 | Project convention | Closed sets | `Literal`, once in `validation.py` (error codes in `errors.py`), checked through `get_args`; `StrEnum` only for named runtime constants. |
 | Standard | Distinct identifiers | `NewType` where mixing identifiers is a bug; migration is separate work. |
-| Project convention | Storage | stdlib `sqlite3` through `LocalIndex._connect`, parameterized SQL, and index dataclasses at the storage edge. |
+| Project convention | Storage | The index store only through the package's `SemanticIndex`; no SQL of our own against it. |
 | Project convention | Escapes | No new `cast`, `pyright: ignore`, `type: ignore`, or `dict[str, Any]` outside upstream parsing. Remove an escape rather than replace it with an alias; existing counts only go down. |
 
 ## The gates
@@ -633,7 +635,7 @@ ignored `tmp/` directories.
 | gitleaks, zizmor | No secrets; safe GitHub Actions workflows |
 | actionlint, shellcheck | Workflow syntax, expressions and shell scripts. `lint` supplies ShellCheck and the locked build inputs; `workflow-lint` supplies only the actionlint wrapper. Only the unsupported `$/` self-repository diagnostics are ignored in `.github/actionlint.yaml`; local target existence is tested separately. |
 | Upstream requirement packages | `docs/upstream/*.md` are the current render of `docs/upstream/catalogue.yaml` (`scripts/upstream_requirements.py --check`) |
-| Installer requirements | The package-shipped server lock is the current PDM export of the `server` and `build` groups: `pdm export -G server -G build --no-default -o src/nci_sip_mcp/server-requirements.txt` |
+| Installer requirements | The package-shipped server lock is the current PDM export of the base package with the `server` and `build` groups: `pdm export -G server -G build -o src/nci_sip_mcp/server-requirements.txt` |
 | PDM bootstrap requirements | `container/pdm-bootstrap-requirements.txt` holds the four pinned PDM roots and their closure with wheel hashes, apart from `pdm.lock`; its header gives the refresh recipe, and the five-day age check covers it. Keep PDM, hishel, unearth and virtualenv as a compatible HTTP/cache stack; exercise real install, lock check and export when advancing it (#547) |
 | Pin consistency | Tests read mutable versions, action SHAs and image digests from their owning manifests, validate their full form and compare consumers. Non-pin workflow expectations remain exact independent values. The Trivy image reference lives in `container/trivy-image.txt`; each standalone Dockerfile retains its own Amazon Linux base reference, checked for equality. |
 | Acceptance ratchet (CI) | Every fixture-mode test has the outcome in `acceptance/expected/fixture.json`, including expected failures. An intentional move updates that file in the same pull request; a base `passed` outcome that regresses or is removed also needs its exact base-bound transition in `acceptance/expected/regressions.yaml`. `pdm run acceptance-expected update acceptance/fixture.json` writes current outcomes from a fresh report, and `pdm run acceptance-status` updates the functional-status tables. Review the ratchet diff, not just the CI result. See the [acceptance ratchet](acceptance/README.md#ci-the-ratchet-on-expected-outcomes) for scope. |
@@ -673,17 +675,8 @@ the list; its files are used unmodified. Other copyleft licences need an approve
 test-only or unshipped package exception. The sole exception here is `pkg:npm/elkjs`: Mermaid
 installs it, but the [bundle build](docs/site-assets/build-mermaid.mjs) rejects ELK inputs and the
 [browser check](docs/site-assets/browser/journeys.spec.mjs) checks the published asset.
-For `terminology-semantic-index`, GitHub's graph can report one root `pyproject.toml` added
-pip runtime row with blank version, null source and null licence. This is not an action-level
-exception. The reporting step resolves that one row only after reading the exact PR head's
-canonical Git requirement and packaged pin, and confirming Apache-2.0 for the `LICENSE` file
-at that upstream commit. The reporting step runs from the merge checkout and reads the exact
-PR base and head commits. If the canonical pin is new or changed, it verifies the same evidence
-even when the graph has no additions. The step scans all keys and string values in the root
-`pyproject.toml` for the normalized package name. Only the exact canonical `project.dependencies`
-entry with its packaged pin and the Ruff import-ban key may name the package. Other mentions fail
-with their key path. The step logs the commit and licence evidence. Other manifests, sources,
-registry requirements and unknown licences still fail the check.
+No package is exempt from a detected licence. The reporting step logs every graph change and
+fails when an added dependency has none.
 
 In [dry-run `51008309410`](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410), the
 [Action bump](https://github.com/CBIIT/nci-sip-mcp/actions/runs/51008309410/job/157477953638)
@@ -724,7 +717,7 @@ At A, `scripts/ci_images.py` matches these families, including both endpoints of
 | Family | Paths |
 | --- | --- |
 | Python manifests/lock | `pyproject.toml`, `pdm.lock`, `acceptance/pyproject.toml` |
-| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt`, `src/nci_sip_mcp/terminology-index.toml` |
+| Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt` |
 | npm | `docs/site-assets/package.json`, `docs/site-assets/package-lock.json` |
 | Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
 
@@ -757,18 +750,29 @@ issue creation is added. The Audit npm job remains unrequired. Follow the projec
 The [`$/` self-repository syntax](https://github.blog/changelog/2026-07-30-reference-same-repository-actions-with-self-repository-syntax/)
 resolves local actions and reusable workflows at the running commit without a checkout.
 
-A dependency security fix inside the five-day window is an exception only when the owner records
+#### Dependency age and security exceptions
+
+Third-party packages wait five days to give new releases time to be scrutinized, including any
+dependencies of `terminology-semantic-index` (TSI). TSI is code we develop. When pinning a TSI PyPI
+release, add its exact version and filename-to-SHA-256 map under
+`[tool.nci-si.dependency-age.reviewed.terminology-semantic-index]`. This waives the wait only for
+the matching files in each lock. The release must appear in `pdm.lock`, both container dependency
+locks and the installer requirements. Remove a reviewed version when no lock uses it. Take a TSI
+security repair promptly, normally the same day, with a release of the server.
+
+A third-party security fix inside the five-day window is an exception only when the owner records
 its exact version and GHSA, CVE or PYSEC advisory in `[tool.nci-si.dependency-age.exceptions]`.
 The audit reads that list and fails with “remove this exception” once the fixed release is five
 days old; remove the entry then. An exception never admits another version in the audit.
 
 Run `pdm lock --exclude-newer 5d`; the project lock options select all groups (`-G :all`).
-Only for a recorded exception, verify the newest distribution upload timestamp for the exact
-approved version in the package index. Pass `--exclude-newer-override NAME=TIMESTAMP` alongside
-the five-day cutoff for that package, using the UTC timestamp. The override is a cutoff, not a
-version pin: check that the resulting lock selects the approved version. Do not disable the cutoff
-or commit its timestamp. Treat a re-lock as a separate reviewed dependency refresh with an
-old → new version table in its PR, never as a side effect of feature work.
+Only for a recorded security exception or reviewed TSI release, verify the newest distribution
+upload timestamp for the exact approved version in the package index. Pass
+`--exclude-newer-override NAME=TIMESTAMP` alongside the five-day cutoff for that package, using the
+UTC timestamp. The override is a cutoff, not a version pin: check that the resulting lock selects
+the approved version. Do not disable the cutoff or commit its timestamp. Treat a re-lock as a
+separate reviewed dependency refresh with an old → new version table in its PR, never as a side
+effect of feature work.
 
 Direct-URL wheels are checked by their index's upload time, matching the filename and locked
 SHA-256; a missing or unverifiable index record fails the audit.

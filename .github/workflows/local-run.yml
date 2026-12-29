@@ -171,7 +171,6 @@ jobs:
         run: |
           pdm lock --check
           pdm sync --no-default --no-self -G build --without server --without index
-          pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
           pdm install --check --no-self --without acceptance --without workflow-lint
           pdm --no-cache sync -G acceptance --without server --without index --no-isolation
 

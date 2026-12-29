@@ -196,8 +196,8 @@ export NCI_SIP_EMBEDDING_PROVIDER=sentence-transformers
 export NCI_SIP_EMBEDDING_MODEL=cambridgeltl/SapBERT-from-PubMedBERT-fulltext
 ```
 
-A Hub model name loads the snapshot already in the model cache (`SENTENCE_TRANSFORMERS_HOME` when
-set, else the Hugging Face hub cache, `HF_HUB_CACHE`) and is downloaded, into that cache, only
+A Hub model name loads the snapshot already in the [model cache](docs/ncit-semantic-index.md#build-evaluate-and-activate)
+and is downloaded, into that cache, only
 when it holds none; a refresh that brings a newer commit changes the model revision, which an index built
 before the refresh refuses (see [model revision](docs/ncit-semantic-index.md#model-rationale-and-reproducibility-limits)).
 
@@ -494,8 +494,9 @@ pdm run nci-sip-mcp evaluate
 `index-sample` adds concepts to the index while the configured channel's release stays the
 same. After a new release, the next `index-sample` activates a snapshot
 with the concepts it names. The previous build remains available for rollback.
-Samples use their own data directory; `index-sample` refuses to modify an active production
-or unclassified build.
+Samples use their own data directory; `index-sample` is refused while the directory holds a
+production build being written or already complete, active or not. A production build still downloading
+is not in the store yet. The command does not see an index of an earlier server version.
 `search` only sees what has been indexed; no MCP
 tool builds the index.
 
@@ -513,8 +514,11 @@ reads the caller's pinned release directly from EVS.
 Embedding provider/model/dimensions must match the index, and so must the model revision: a build that stores one is refused when the serving
 revision differs or cannot be determined, and a build that stores none is served with a warning
 record (see [model revision](docs/ncit-semantic-index.md#model-rationale-and-reproducibility-limits)). The guide covers
-[offline rebuild and legacy migration](docs/ncit-semantic-index.md#rebuilds-and-future-handover),
-including evaluation and preserved rollback data. Opening the index never re-embeds it.
+[offline rebuild](docs/ncit-semantic-index.md#rebuilds-and-future-handover), including evaluation.
+Opening the index never re-embeds it.
+
+An update from a version that kept its index in `nci_si.sqlite3` needs a new index. Until it is built, semantic
+and hybrid search are missing: follow [Move from an earlier version](docs/ncit-semantic-index.md#move-from-an-earlier-version).
 
 ## Usage examples
 
@@ -811,7 +815,7 @@ not. The same fields everywhere:
 | `release` | `{terminology, identifier, date?}` of the terminology release the item was read from; `date` is left out when the supplying surface gave none. `list_mapsets` omits `release`: mapsets have their own versions. Graph provenance uses only the NCIt graph's version/date and omits `release` entirely when its version is absent. EVS concept provenance still requires a release |
 | `source` | `evs_rest` for EVS REST, `evs_fhir` for EVS FHIR expansion, `evs_index` for the local NCIt index |
 | `servedBy` | `live` or `fixture` for a configured-upstream read, following `NCI_SIP_UPSTREAM_MODE`; `index` for local NCIt content. The record also permits `cache`; the current lookup fallback reports `index` |
-| `retrievedAt` | When the item was retrieved; for an indexed concept, when it was indexed |
+| `retrievedAt` | When the item was retrieved; for an indexed concept, when it was read from EVS for the index, which a rebuild does not change |
 | `sourceUri` | The upstream URL read for the item or resource, including query parameters. A cached upstream answer retains its original URL. Absent on NCIt index items and when no upstream URL was read |
 | `correlationId` | The call's `_meta.correlationId`, or one the server generated; the same in every item of the call and in the error record |
 | `upstream` | Origin fields the platform supplied, unchanged, including in a cached upstream answer. Joined handling may bundle those fields with their actual request origins: GDC values name the map row and separately read map-set record/URI; grounding retains that GDC origin even for an empty hop. Result-level provenance retains the origin of the concept, mapset or graphs read even when no rows match. Absent on NCIt index items and where no answer supplied origin fields (release reports, caDSR call-level provenance and empty search pages) |

@@ -24,6 +24,9 @@ from .http_listener import inherited_listener
 from .index_errors import (
     IndexCapabilityError,
     IndexCompatibilityError,
+    IndexEvaluationError,
+    IndexSearchModesError,
+    IndexStateError,
     IndexStorageError,
     NoActiveIndexError,
 )
@@ -418,10 +421,14 @@ def _readiness_error(context: Context, require_index: bool) -> str | None:
     try:
         if not require_index and context.index.get_active_manifest() is None:
             return None
-        context.index.verify_active(context.embedding_provider)
+        context.index.verify_active(context.embedding_provider, require_search_modes=require_index)
+    except IndexSearchModesError as exc:
+        return type(exc).__name__  # The log names it; the public answer stays status-only.
     except (
         IndexStorageError,
         IndexCompatibilityError,
+        IndexEvaluationError,
+        IndexStateError,
         NoActiveIndexError,
         IndexCapabilityError,
         PlatformError,
