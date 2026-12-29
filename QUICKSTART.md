@@ -1135,7 +1135,9 @@ version, then put that version in the resource URI. CLI `release-info` remains t
 ## MCP output schemas
 
 Every tool declares an `outputSchema` covering its success object and the shared error
-record. Successful `structuredContent` is validated by the MCP SDK and has the same fields
+record. An answer that breaks this schema, because a source sent a field of another type, is refused
+as `upstream_unavailable` and names the field; the JSON resources are checked in the same way.
+Successful `structuredContent` has the same fields
 as the JSON text content, which is compact with sorted keys and is the one text form every tool
 result takes, errors included; optional fields remain omitted, and there is no extra `result`
 wrapper. The schema includes the closed error-code set, provenance and recursive truncation

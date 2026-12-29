@@ -296,6 +296,11 @@ or `ResourceError`.
 appending the next step and retaining declared details. Raisers own wording:
 `cadsr_matching` supplies match-timeout guidance. There is no tool-name branch in invocation.
 `invocation.error_record` serializes embedded errors without a `call_failed` warning.
+`registry.invoke` takes the adapter's check of the finished answer and runs it inside the audit
+scope. `server._check_answer` gives it the published output type, strictly, for tools and resources.
+A wrong type that a handler passed through is thus one `upstream_unavailable` record; the SDK's own
+output validation, which answers in plain text, only remains behind it. The CLI has no such check,
+because the core does not depend on pydantic.
 New expected failures use a specific mapped type or a `PlatformError` where data is needed;
 unmapped exceptions propagate. Empty results are not errors and errors are never empty data.
 

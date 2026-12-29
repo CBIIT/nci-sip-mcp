@@ -1,0 +1,16 @@
+# Refuse unusable answers with the one error record
+
+## Changes for users
+
+A source that sends a field of the wrong type now gives the normal error record:
+`upstream_unavailable`, a correlation ID and the name of the field. Before, tools such as
+`get_concept`, `resolve_release` and `list_terminologies` answered with plain text and no record, and
+the audit record said `internal_error`. A concept resource served the wrong type; it is now refused.
+
+## Upgrade
+
+No action is needed. A client that handles `upstream_unavailable` already handles every new refusal.
+
+## Security
+
+No security fixes in this release.

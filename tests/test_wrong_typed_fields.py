@@ -1,0 +1,101 @@
+"""A source field of the wrong type is one handled failure at the MCP boundary."""
+
+import json
+
+from mcp.shared.exceptions import MCPError
+
+from fakes import captured, concept, records, terminology_row
+from test_server import ServerFixture
+
+CONCEPT = {"terminology": "ncit", "release": "26.06e", "code": "C1"}
+
+
+class WrongTypedFieldTest(ServerFixture):
+    """The handlers pass these fields through, so only the published schema names their type."""
+
+    def setUp(self):
+        super().setUp()
+        self.evs.concepts = {
+            "C1": concept("C1", active=True, children=[{"code": "C2", "name": "Child"}]),
+            "C2": concept("C2", active=True),
+        }
+
+    def assert_one_error_record(self, tool, arguments, field):
+        """The caller, the text content and the audit record all tell the same failure."""
+        with captured() as stream:
+            result = self.session(
+                lambda client: client.call_tool(tool, arguments, meta={"correlationId": "typed-1"})
+            )
+        self.assertTrue(result.is_error)
+        self.assertEqual(json.loads(result.content[0].text), result.structured_content)
+        error = result.structured_content["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        self.assertEqual(error["correlationId"], "typed-1")
+        self.assertIn(f" {field}. ", error["message"])
+        (completed,) = records(stream)
+        self.assertEqual(
+            (completed["responseCode"], completed["correlationId"], completed["errorType"]),
+            ("upstream_unavailable", "typed-1", None),
+        )
+        self.assertEqual(len(records(stream, "call_failed")), 1)
+
+    def test_a_concept_field_of_the_wrong_type_is_one_error_record(self):
+        cases = (
+            ("get_concept", CONCEPT, "C1", {"conceptStatus": 7}, "status"),
+            (
+                "get_concepts",
+                {"terminology": "ncit", "release": "26.06e", "codes": ["C1", "C2"]},
+                "C2",
+                {"conceptStatus": ["DEFAULT"]},
+                "concepts.1.status",
+            ),
+            (
+                "get_concept_hierarchy",
+                CONCEPT | {"direction": "child"},
+                "C2",
+                {"conceptStatus": {"value": "DEFAULT"}},
+                "nodes.0.status",
+            ),
+            (
+                "get_concept_hierarchy",
+                CONCEPT | {"direction": "child"},
+                "C2",
+                {"name": 7},
+                "nodes.0.name",
+            ),
+            ("resolve_retired_code", CONCEPT, "C1", {"conceptStatus": True}, "status"),
+            (
+                "expand_cohort",
+                {"conceptCode": "C1", "release": "26.06e"},
+                "C1",
+                {"conceptStatus": 7},
+                "status",
+            ),
+        )
+        for tool, arguments, code, fields, named in cases:
+            with self.subTest(tool=tool, fields=fields):
+                sound = self.evs.concepts[code]
+                self.evs.concepts[code] = sound | fields
+                try:
+                    self.assert_one_error_record(tool, arguments, named)
+                finally:
+                    self.evs.concepts[code] = sound
+
+    def test_a_release_field_of_the_wrong_type_is_one_error_record(self):
+        for tool, arguments, fields, named in (
+            ("resolve_release", {"terminology": "ncit"}, {"date": 7}, "date"),
+            ("list_terminologies", {}, {"version": 26.09}, "terminologies.0.release"),
+        ):
+            with self.subTest(tool=tool):
+                self.evs.rows = [terminology_row() | fields]
+                self.assert_one_error_record(tool, arguments, named)
+
+    def test_a_resource_with_a_wrong_typed_field_is_refused_and_not_served(self):
+        self.evs.concepts["C1"]["conceptStatus"] = 7
+        with captured() as stream, self.assertRaises(MCPError) as raised:
+            self.read("ncit://concept/26.06e/C1")
+        error = json.loads(str(raised.exception))["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        (completed,) = records(stream)
+        self.assertEqual(completed["responseCode"], "upstream_unavailable")
+        self.assertEqual(completed["correlationId"], error["correlationId"])

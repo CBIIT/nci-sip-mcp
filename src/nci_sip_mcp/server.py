@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from functools import update_wrapper
+from functools import cache, partial, update_wrapper
 from importlib.metadata import version
 from inspect import Parameter, Signature
 from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
@@ -18,6 +18,7 @@ from .config import Settings, configure_logging
 from .context import Context
 from .errors import (
     InputValidationError,
+    PlatformError,
     is_error_record,
     safe_correlation,
     serialise,
@@ -43,6 +44,7 @@ from .validation import validate_entry_counts, validate_input_sizes
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
     from mcp.server.auth.settings import AuthSettings
+    from pydantic import ValidationError
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,7 +203,7 @@ def create_mcp(
         result = (
             call(SEARCH_TOOL, lambda: spec.handler(context, **arguments))
             if spec is search
-            else invoke(context, spec.operation, **arguments)
+            else invoke(context, spec.operation, _check=partial(_check_answer, spec), **arguments)
         )
         text = compact(result)
         summarise_result(result, text)
@@ -210,7 +212,13 @@ def create_mcp(
     def resource_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
         request = _resource_correlation.get()
         correlation = request.supplied if request and request.protected else None
-        result = invoke(context, spec.operation, _correlation_id=correlation, **arguments)
+        result = invoke(
+            context,
+            spec.operation,
+            _correlation_id=correlation,
+            _check=partial(_check_answer, spec),
+            **arguments,
+        )
         if is_error_record(result):
             raise ResourceError(compact(result))
         return result
@@ -642,6 +650,40 @@ def _validate_meta_correlation(meta: Any) -> Any:
 def _invalid_tool_result(result: Any) -> Any:
     answer = _tool_result(result, compact(result)).model_dump(by_alias=True, exclude_none=True)
     return {**answer, "_meta": private_cache_hint()}
+
+
+@cache
+def _answer_adapter(output: Any) -> Any:
+    from pydantic import TypeAdapter
+
+    return TypeAdapter(output)
+
+
+def _check_answer(spec: ToolSpec, result: dict[str, Any]) -> None:
+    """Refuse an answer that breaks its published schema: a source sent a field of another type.
+
+    Handlers check the fields they work with and pass the others through. Without this check the
+    SDK finds the wrong type and answers in plain text, without an error record; a resource
+    would serve it. Strict, because a client compares the answer with the schema and not with
+    what pydantic can convert.
+    """
+    from pydantic import ValidationError
+
+    try:
+        _answer_adapter(spec.output).validate_python(result, strict=True)
+    except ValidationError as exc:
+        raise PlatformError(
+            "upstream_unavailable",
+            f"A source returned an unusable value for {_wrong_field(exc)}. Retry later; if it "
+            "persists, report the field to the service operator.",
+        ) from None
+
+
+def _wrong_field(exc: ValidationError) -> str:
+    # The answer is a union, so pydantic also lists what each other member would have required.
+    errors = exc.errors(include_input=False, include_url=False)
+    error = next((row for row in errors if row["type"] != "missing"), errors[0])
+    return ".".join(str(part) for part in error["loc"][1:]) or "the answer"
 
 
 def _tool_result(result: Any, text: str) -> Any:
