@@ -260,6 +260,8 @@ class ImageSelectionTest(unittest.TestCase):
             "pyproject.toml",
             "pdm.lock",
             "acceptance/pyproject.toml",
+            "infra/aws/pyproject.toml",
+            "infra/aws/pdm.lock",
             "container/requirements-amd64.txt",
             "container/companion-requirements.txt",
             "container/pdm-bootstrap-requirements.txt",

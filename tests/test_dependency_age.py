@@ -42,6 +42,7 @@ def security_exception(module, version="2026.10.19", advisory="GHSA-6q48-6c7w-9g
 def lock_fixture(root):
     contents = {
         "pdm.lock": '[[package]]\nname = "certifi"\nversion = "2026.10.19"\n',
+        "infra/aws/pdm.lock": '[[package]]\nname = "deploy"\nversion = "1"\n',
         "container/requirements-amd64.txt": "demo==1\n",
         "container/companion-requirements.txt": "demo==1\n",
         "container/pdm-bootstrap-requirements.txt": "demo==1\n",
@@ -226,6 +227,9 @@ class DependencyAgeTest(unittest.TestCase):
             )
             container = root / "container"
             container.mkdir()
+            aws = root / "infra/aws"
+            aws.mkdir(parents=True)
+            (aws / "pdm.lock").write_text('[[package]]\nname = "shared-name"\nversion = "2.0"\n')
             requirement = "other_pkg==2.0 \\\n+    --hash=sha256:a\n"
             for name in ("requirements-amd64.txt", "companion-requirements.txt"):
                 (container / name).write_text(requirement, encoding="utf-8")
@@ -265,6 +269,7 @@ class DependencyAgeTest(unittest.TestCase):
                     "https://pypi.org/pypi/bootstrap-pkg/3.0/json",
                     "https://pypi.org/pypi/other-pkg/2.0/json",
                     "https://pypi.org/pypi/shared-name/1.0/json",
+                    "https://pypi.org/pypi/shared-name/2.0/json",
                 ],
             )
 
@@ -314,6 +319,11 @@ class DependencyAgeTest(unittest.TestCase):
     def test_unsupported_external_lock_entries_fail_instead_of_disappearing(self):
         module = checker()
         for filename, text, offending in (
+            (
+                "infra/aws/pdm.lock",
+                '[[package]]\nname="external"\nversion="1"\npath="./acceptance"\n',
+                "external",
+            ),
             (
                 "pdm.lock",
                 '[[package]]\nname="external"\nversion="1"\nurl="https://example/wheel.whl"\n',
@@ -504,7 +514,7 @@ class DependencyAgeTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(output.getvalue(), "pypi:new==1 was uploaded inside the five-day window\n")
 
-        for young in ("certifi", "server", "companion", "tool"):
+        for young in ("certifi", "deploy", "server", "companion", "tool"):
             with self.subTest(young=young):
                 self.assert_young_lock_fails(module, young)
 
@@ -538,6 +548,7 @@ class DependencyAgeTest(unittest.TestCase):
         self.assertEqual(
             output.getvalue(),
             "pdm.lock: 1 releases checked, 0 exceptions\n"
+            "infra/aws/pdm.lock: 1 releases checked, 0 exceptions\n"
             "container/requirements-amd64.txt: 1 releases checked, 0 exceptions\n"
             "container/companion-requirements.txt: 1 releases checked, 0 exceptions\n"
             "container/pdm-bootstrap-requirements.txt: 1 releases checked, 0 exceptions\n"
@@ -579,6 +590,7 @@ class DependencyAgeTest(unittest.TestCase):
         self.assertEqual(
             output.getvalue(),
             "pdm.lock: 1 releases checked, 1 exception (certifi 2026.10.19, GHSA-6q48-6c7w-9gw2)\n"
+            "infra/aws/pdm.lock: 1 releases checked, 0 exceptions\n"
             "container/requirements-amd64.txt: 2 releases checked, 0 exceptions\n"
             "container/companion-requirements.txt: 1 releases checked, 0 exceptions\n"
             "container/pdm-bootstrap-requirements.txt: 1 releases checked, 0 exceptions\n"
@@ -589,6 +601,7 @@ class DependencyAgeTest(unittest.TestCase):
         module = checker()
         empty = {
             "pdm.lock": "package = []\n",
+            "infra/aws/pdm.lock": "package = []\n",
             "container/requirements-amd64.txt": "# no releases\n",
             "container/companion-requirements.txt": "# no releases\n",
             "container/pdm-bootstrap-requirements.txt": "# no releases\n",

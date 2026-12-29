@@ -238,22 +238,29 @@ class CommitHookTest(unittest.TestCase):
 
 
 class PullRequestCheckTest(unittest.TestCase):
-    def test_ci_runs_commit_hooks_and_http_fixtures_in_their_own_jobs(self):
+    def test_ci_runs_hooks_and_aws_checks_in_quality_and_http_fixtures_separately(self):
         workflow = yaml.safe_load(CI.read_text())
+        http_step = "Run every applicable remote fixture case and report required skips"
         for job, expected in (
-            ("quality", {"run": "pdm run pre-commit run --all-files --show-diff-on-failure"}),
+            (
+                "quality",
+                [
+                    {"run": "pdm run pre-commit run --all-files --show-diff-on-failure"},
+                    {
+                        "name": "Check the independent AWS project offline",
+                        "working-directory": "infra/aws",
+                        "env": {"PDM_IGNORE_ACTIVE_VENV": "1", "AWS_EC2_METADATA_DISABLED": "true"},
+                        "run": "pdm lock --check\npdm sync -G test\npdm run test\n",
+                    },
+                ],
+            ),
             (
                 "acceptance-http",
-                {
-                    "name": "Run every applicable remote fixture case and report required skips",
-                    "run": "pdm run acceptance-http",
-                },
+                [{"name": http_step, "run": "pdm run acceptance-http"}],
             ),
         ):
             with self.subTest(job=job):
                 configured = workflow["jobs"][job]
                 self.assertIsNone(configured.get("if"))
                 self.assertIsNone(configured.get("continue-on-error"))
-                self.assertEqual(
-                    [step for step in configured["steps"] if "run" in step], [expected]
-                )
+                self.assertEqual([step for step in configured["steps"] if "run" in step], expected)

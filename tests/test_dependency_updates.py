@@ -247,6 +247,10 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                 },
                 {"uses": "$/.github/actions/setup"},
                 {
+                    "name": "Check the independent AWS lock",
+                    "run": "pdm lock -p infra/aws --check",
+                },
+                {
                     "name": "Reject dependencies released inside five days",
                     "run": "pdm run python -m scripts.dependency_age",
                 },
@@ -269,6 +273,23 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                             'pdm run pip-audit -r "$RUNNER_TEMP/requirements.txt" '
                             "--no-deps --disable-pip --strict",
                             "project-audit.json",
+                        )
+                    ),
+                },
+                {
+                    "name": "Audit every AWS group separately from the server",
+                    "id": "aws",
+                    "if": "${{ !cancelled() }}",
+                    "continue-on-error": True,
+                    "run": (
+                        "pdm export -p infra/aws -G :all --without-hashes --no-extras "
+                        '-o "$RUNNER_TEMP/aws-export.txt"\n'
+                        "pdm run python -m scripts.terminology_audit prepare-export "
+                        '"$RUNNER_TEMP/aws-export.txt" "$RUNNER_TEMP/aws-requirements.txt"\n'
+                        + captured(
+                            'pdm run pip-audit -r "$RUNNER_TEMP/aws-requirements.txt" '
+                            "--no-deps --disable-pip --strict",
+                            "aws-audit.json",
                         )
                     ),
                 },
@@ -297,6 +318,16 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                     "run": reporter("pip", "project-audit.json"),
                 },
                 {
+                    "name": "Report AWS audit verdict",
+                    "id": "aws-verdict",
+                    "if": "${{ !cancelled() }}",
+                    "env": {
+                        "AUDIT_EXIT": "${{ steps.aws.outputs.exit_code }}",
+                        "ENFORCE": ENFORCE,
+                    },
+                    "run": reporter("pip", "aws-audit.json"),
+                },
+                {
                     "name": "Report bootstrap audit verdict",
                     "id": "bootstrap-verdict",
                     "if": "${{ !cancelled() }}",
@@ -310,9 +341,10 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                     "name": "Record clean Python audit for Release",
                     "if": (
                         "${{ steps.project-verdict.outputs.advisories == 'none' && "
+                        "steps.aws-verdict.outputs.advisories == 'none' && "
                         "steps.bootstrap-verdict.outputs.advisories == 'none' }}"
                     ),
-                    "run": 'echo "Both Python audit reports are clean."',
+                    "run": 'echo "All three Python audit reports are clean."',
                 },
                 {
                     "uses": "actions/upload-artifact@PIN",

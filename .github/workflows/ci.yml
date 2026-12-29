@@ -537,6 +537,15 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
       - run: pdm run pre-commit run --all-files --show-diff-on-failure
+      - name: Check the independent AWS project offline
+        working-directory: infra/aws
+        env:
+          PDM_IGNORE_ACTIVE_VENV: "1"
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: |
+          pdm lock --check
+          pdm sync -G test
+          pdm run test
 
   test:
     name: test (3.14, ${{ matrix.shard }})

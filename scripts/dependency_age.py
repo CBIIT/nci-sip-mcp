@@ -71,14 +71,15 @@ def _reviewed_git_row(path: Path, row: Mapping[str, object]) -> bool:
     )
 
 
-def _pdm_packages(path: Path) -> set[Package]:
+def _pdm_packages(path: Path, *, registry_only: bool = False) -> set[Package]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     packages = set()
+    non_registry = {"url", "git", "path"} if registry_only else {"url", "git"}
     for row in data["package"]:
-        if {"url", "git"}.intersection(row):
-            if not _reviewed_git_row(path, row):
+        if non_registry.intersection(row):
+            if registry_only or not _reviewed_git_row(path, row):
                 raise ValueError(f"{path}: unsupported dependency entry: {row.get('name', row)}")
-        elif "name" in row and "version" in row and "path" not in row:
+        elif "path" not in row:
             packages.add(Package("pypi", _python_name(row["name"]), row["version"]))
     return packages
 
@@ -126,6 +127,7 @@ def _npm_package(path: Path, key: str, row: dict[str, Any]) -> Package:
 def inventories(root: Path) -> dict[str, list[Dependency]]:
     parsers = {
         Path("pdm.lock"): _pdm_packages,
+        Path("infra/aws/pdm.lock"): lambda path: _pdm_packages(path, registry_only=True),
         **dict.fromkeys(PYTHON_LOCKS, _requirements_packages),
         NPM_LOCK: _npm_packages,
     }
