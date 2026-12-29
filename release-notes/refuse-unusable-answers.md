@@ -32,7 +32,8 @@ newly issued credential works with caDSR production, and staging still needs the
 
 ## Upgrade
 
-No action is needed. A client that handles `upstream_unavailable` already handles every new refusal.
+No action is needed for a client that handles both error codes: an unusable answer of a source is
+`upstream_unavailable`, and a resource URI of more than 2,048 characters is `invalid_request`.
 
 ## Security
 
