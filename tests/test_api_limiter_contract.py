@@ -4,7 +4,9 @@ import asyncio
 from threading import Event
 from unittest.mock import patch
 
-from api_limits import LimitedApiTestCase, refused
+from api_limits import LimitedApiTestCase, SlowBody, refused
+
+from nci_sip_mcp.registry import invoke
 
 
 class ApiLimiterContractTest(LimitedApiTestCase):
@@ -96,6 +98,99 @@ class ApiLimiterContractTest(LimitedApiTestCase):
                 )
                 self.assertEqual(waits, eligible_waits)
                 self.assertEqual(len(self.wire.starts), 3)
+
+    def test_an_overload_retry_blocked_by_the_rate_window_keeps_the_http_cause(self):
+        self.restarted({"evs": 1}, NCI_SIP_CALL_DEADLINE_SECONDS="2.5")
+        self.wire.script.append(refused(503, "2"))
+        since = self.clock.now
+
+        async def interact(client):
+            loop = asyncio.get_running_loop()
+            retry_woke, release_retry = asyncio.Event(), Event()
+
+            def wait(seconds):
+                self.clock.sleep(seconds)
+                loop.call_soon_threadsafe(retry_woke.set)
+                if not release_retry.wait(15):
+                    raise AssertionError("the test did not release the retry")
+
+            with patch.object(self.context.evs.http, "sleep", wait):
+                original = asyncio.create_task(client.call_tool("list_terminologies", {}))
+                try:
+                    await asyncio.wait_for(retry_woke.wait(), 6)
+                    # Take the single EVS start at pause expiry before the first caller retries.
+                    other = await client.call_tool(
+                        "get_concept", {"terminology": "ncit", "code": "C1", "release": "26.06e"}
+                    )
+                    self.assertFalse(other.is_error, other.structured_content)
+                finally:
+                    release_retry.set()
+                    result = await original
+                return result
+
+        result = self.session(interact)
+
+        self.assertEqual(self.wire.offsets(since, "evs"), [0, 2])
+        self.assertTrue(result.is_error, result.structured_content)
+        error = result.structured_content["error"]
+        self.assertEqual(error["code"], "upstream_unavailable", error)
+        self.assertEqual(
+            error["details"], {"surface": "evs", "attempts": 1, "status": 503, "retryAfter": "2"}
+        )
+
+    def test_traversal_keeps_overload_when_its_error_body_outlasts_the_deadline(self):
+        self.restarted(NCI_SIP_CALL_DEADLINE_SECONDS="8")
+        self.wire.script.extend(
+            (lambda: None, lambda: None, refused(503, "7", SlowBody(self.clock, 9)))
+        )
+
+        failed, answer = self.tool(
+            "get_concept_hierarchy",
+            terminology="ncit",
+            code="C1",
+            direction="child",
+            release="26.06e",
+            depth=2,
+        )
+
+        self.assertEqual(len(self.wire.starts), 3)
+        self.assertTrue(failed, answer)
+        self.assertEqual(set(answer), {"error"})
+        self.assertEqual(answer["error"]["code"], "upstream_unavailable")
+        self.assertEqual(
+            answer["error"]["details"],
+            {"surface": "evs", "attempts": 1, "status": 503, "retryAfter": "7"},
+        )
+
+    def test_deadline_free_index_command_retries_overload_advice_up_to_sixty_seconds(self):
+        for status, advice, retries in ((503, 3, True), (429, 60, True), (503, 61, False)):
+            with self.subTest(status=status, advice=advice):
+                self.restarted(
+                    NCI_SIP_INDEX_BATCH_SIZE="1",
+                    NCI_SIP_CALL_DEADLINE_SECONDS="1",
+                    NCI_SIP_EVS_MAX_ATTEMPTS="2",
+                )
+                since = self.clock.now
+                self.wire.starts.clear()
+                self.wire.script.extend([lambda: None] * 3 + [refused(status, str(advice))])
+
+                built = invoke(self.context, "index_codes", ["C1", "C2", "C3", "C4"])
+
+                if retries:
+                    self.assertEqual(built.get("concepts"), 4, built)
+                    self.assertEqual(self.wire.offsets(since, "evs"), [0] * 4 + [advice] * 2)
+                else:
+                    self.assertEqual(built["error"]["code"], "upstream_unavailable")
+                    self.assertEqual(
+                        built["error"]["details"],
+                        {
+                            "surface": "evs",
+                            "attempts": 1,
+                            "status": status,
+                            "retryAfter": str(advice),
+                        },
+                    )
+                    self.assertEqual(self.wire.offsets(since, "evs"), [0] * 4)
 
     def test_the_ninth_running_evs_call_is_refused_while_cadsr_is_admitted(self):
         async def interact(client):
