@@ -186,5 +186,8 @@ class DeadlineTraversalTest(ServerFixture):
         self.assertEqual(
             [(node["code"], node["active"]) for node in result["nodes"]], [("C1", False)]
         )
+        provenance = result["nodes"][0]["provenance"]
+        self.assertEqual(provenance["depth"], 1)
+        self.assertEqual(provenance["relationship"]["kind"], "child")
         self.assertEqual(result["truncation"]["bound"], "deadline")
         self.assertNotIn("nextCursor", result)

@@ -15,6 +15,26 @@ from test_server import ServerFixture, pinned
 
 
 class ContentTest(ServerFixture):
+    def test_outward_mapping_to_the_same_code_in_another_terminology_is_not_discarded(self):
+        self.evs.concepts["C1"]["maps"] = [
+            {
+                "source": "ncit",
+                "sourceCode": "C1",
+                "targetCode": "C1",
+                "targetTerminology": "Other",
+                "targetName": "Other concept",
+                "type": "Maps_To",
+            }
+        ]
+
+        failed, result = self.call("get_concept_mappings", code="C1")
+
+        self.assertFalse(failed, result)
+        self.assertEqual(
+            [(row["targetTerminology"], row["targetCode"]) for row in result["mappings"]],
+            [("Other", "C1")],
+        )
+
     def test_filtered_mappings_keep_the_read_concepts_origin(self):
         self.evs.concepts["C1"]["maps"] = [
             {

@@ -1151,14 +1151,16 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertIn("malformed", error)
 
     def test_stop_waits_out_a_call_at_the_deadline_and_reports_a_forced_end(self):
-        actions = installer.LocalActions(self.data_dir, transport="http", profile="unified")
+        self.write_completed_state(transport="http")
         for ends_after, sent, reported in (
             (DEFAULT_CALL_DEADLINE_SECONDS, [signal.SIGTERM], {}),
             (float("inf"), [signal.SIGTERM, signal.SIGKILL], {"forced": True}),
         ):
             slept, signals = [], []
 
-            def kill(_pid, number, ends_after=ends_after, slept=slept, signals=signals):
+            def kill(pid, number, ends_after=ends_after, slept=slept, signals=signals):
+                self.assertEqual(pid, 42)
+                self.assertIsInstance(number, int)
                 if number:
                     signals.append(number)
                 elif sum(slept) >= ends_after or signal.SIGKILL in signals:
@@ -1170,8 +1172,20 @@ class LocalInstallerTest(unittest.TestCase):
                 patch.object(installer.os, "kill", kill),
                 patch.object(installer.time, "sleep", slept.append),
             ):
-                self.assertEqual(installer._stop_http(actions), {"status": "stopped"} | reported)
-                self.assertEqual(signals, sent)
+                code, output, error = self.run_main(
+                    "stop",
+                    "--target",
+                    "local",
+                    "--transport",
+                    "http",
+                    "--data-dir",
+                    str(self.data_dir),
+                )
+            self.assertEqual(
+                (code, json.loads(output), error), (0, {"status": "stopped"} | reported, "")
+            )
+            self.assertEqual(signals, sent)
+            self.assertEqual(sum(slept), installer.STOP_GRACE_SECONDS if reported else ends_after)
 
     def test_stop_escalates_and_never_reports_a_live_process_stopped(self):
         with (

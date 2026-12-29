@@ -49,21 +49,41 @@ class DiscoveryTest(ServerFixture):
                 # EVS tags only NCIt's releases with a channel; none is invented for the others.
                 self.assertEqual(found.get("channel"), "monthly" if name == "ncit" else None)
 
-    def test_a_terminology_without_channels_fails_closed_with_advice_that_can_help(self):
-        row = {"terminology": "other", "latest": True}
-        for rows, arguments in (
-            ([], {}),
-            ([row | {"version": "one"}, row | {"version": "two"}], {}),
-            ([row | {"version": "one"}], {"channel": "weekly"}),
-            ([row | {"version": "one", "terminologyVersion": "ncit_one"}], {}),
+    def test_conflicting_or_invalid_latest_release_keeps_terminology_specific_advice(self):
+        self.context.evs = EVSClient("https://evs.invalid", user_agent=product_user_agent())
+        ncit = terminology_row()
+        other = {"terminology": "other", "latest": True, "version": "one"}
+        for terminology, channel, rows, requested in (
+            ("other", None, [], "other"),
+            ("other", None, [other, other | {"version": "two"}], "other"),
+            ("other", None, [other | {"version": ""}], "other"),
+            ("other", "weekly", [other], "weekly"),
+            ("other", None, [other | {"terminologyVersion": "ncit_one"}], "other"),
+            ("other", None, [ncit], "other"),
+            ("other", None, [other | {"version": "bad/path"}], "other"),
+            ("ncit", None, [other], "ncit monthly"),
+            ("ncit", None, [ncit | {"version": "bad/path"}], "ncit monthly"),
+            ("ncit", None, [ncit | {"terminologyVersion": "other_one"}], "ncit"),
+            ("ncit", None, [ncit | {"tags": {}}], "monthly"),
         ):
-            with self.subTest(rows=rows, arguments=arguments):
-                self.evs.rows = rows
-                failed, result = self.call("resolve_release", terminology="other", **arguments)
-                self.assertTrue(failed)
-                self.assertEqual(result["error"]["code"], "release_not_available")
-                self.assertIn("list_terminologies", result["error"]["message"])
-                self.assertNotIn("NCI_SIP_RELEASE_CHANNEL", result["error"]["message"])
+            with (
+                self.subTest(terminology=terminology, channel=channel, rows=rows),
+                patch(
+                    "nci_sip_mcp.http_client._open",
+                    return_value=FakeResponse(json.dumps(rows).encode()),
+                ),
+            ):
+                failed, result = self.call(
+                    "resolve_release", terminology=terminology, channel=channel
+                )
+                self.assertTrue(failed, result)
+                error = result["error"]
+                self.assertEqual(error["code"], "release_not_available")
+                self.assertEqual(error["details"]["requested"], requested)
+                self.assertEqual("list_terminologies" in error["message"], terminology == "other")
+                self.assertEqual(
+                    "NCI_SIP_RELEASE_CHANNEL" in error["message"], terminology == "ncit"
+                )
 
     def test_discovery_is_fresh_and_has_public_zero_ttl(self):
         for tool, arguments in (
