@@ -109,11 +109,37 @@ class DiscoveryTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "release_not_available")
                 self.assertNotIn("selected_release", result)
 
-    def test_unusable_alternative_is_not_silently_omitted(self):
-        self.evs.rows = [terminology_row(), terminology_row("", latest=False)]
-        failed, result = self.call("resolve_release", terminology="ncit")
-        self.assertTrue(failed)
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+    def test_unusable_alternative_is_neither_omitted_nor_turned_into_text(self):
+        for version in ("", None, 26.08, ["26.08e"]):
+            with self.subTest(version=version):
+                self.evs.rows = [terminology_row(), terminology_row(version, latest=False)]
+                failed, result = self.call("resolve_release", terminology="ncit")
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_a_number_that_json_does_not_have_makes_the_reply_unusable(self):
+        # Python's parser reads these three; RFC 8259 has none of them.
+        rows = json.dumps([terminology_row(), terminology_row("OLD", latest=False)])
+        self.context.evs = EVSClient(
+            "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
+        )
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            body = rows.replace('"OLD"', constant).encode()
+            for tool, arguments in (
+                ("resolve_release", {"terminology": "ncit"}),
+                ("list_terminologies", {}),
+            ):
+                with (
+                    self.subTest(constant=constant, tool=tool),
+                    patch(
+                        "nci_sip_mcp.http_client._open",
+                        side_effect=lambda *_args, body=body, **_kwargs: FakeResponse(body),
+                    ),
+                ):
+                    failed, result = self.call(tool, **arguments)
+                    self.assertTrue(failed, result)
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                    self.assertIn("invalid JSON", result["error"]["message"])
 
     def test_listing_uses_monthly_ncit_and_every_other_terminologys_latest(self):
         self.evs.rows = [

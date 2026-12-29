@@ -304,7 +304,8 @@ because the core does not depend on pydantic.
 New expected failures use a specific mapped type or a `PlatformError` where data is needed;
 unmapped exceptions propagate. Empty results are not errors and errors are never empty data.
 
-Every upstream client parses through `HttpClient` and `upstream.parse_upstream_json`.
+Every upstream client parses through `HttpClient` and `upstream.parse_upstream_json`, which refuses
+`NaN` and `Infinity`: Python reads them, but they are not JSON.
 Default and controlled upstream connections share a typed `HTTPResponse` adapter. It rejects
 decimal response lengths that exceed CPython's integer conversion limit before reading the
 body, rather than treating them as EOF framing or letting a conversion error escape.

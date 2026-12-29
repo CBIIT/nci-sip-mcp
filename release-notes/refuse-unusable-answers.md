@@ -15,6 +15,10 @@ total; an expansion with `total: 0` is still an empty value set.
 `resolve_stored_value` and `ground_value` refuse a GDC map that names another map set than
 `NCIt_Maps_To_GDC`. Before, they gave its value the name of the verified map set.
 
+A reply that holds `NaN` or `Infinity`, which are not JSON, is refused as invalid JSON.
+`resolve_release` refuses a listed release whose version is not text; before, it turned such a version
+into text in `alternatives`, for example `"nan"`.
+
 ## Upgrade
 
 No action is needed. A client that handles `upstream_unavailable` already handles every new refusal.

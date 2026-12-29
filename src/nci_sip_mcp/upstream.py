@@ -54,6 +54,12 @@ def _surface(source: str) -> str:
     return source.split(maxsplit=1)[0].lower()
 
 
+def _refused_constant(name: str) -> None:
+    """Python reads NaN and Infinity, which are not JSON (RFC 8259, section 6)."""
+
+    raise ValueError(f"{name} is not JSON")
+
+
 def parse_upstream_json(payload: bytes, source: str) -> Any:
     """Parse a response body as JSON content, or raise `upstream_unavailable`.
 
@@ -61,9 +67,9 @@ def parse_upstream_json(payload: bytes, source: str) -> Any:
     """
 
     try:
-        data = json.loads(payload)
+        data = json.loads(payload, parse_constant=_refused_constant)
     except (ValueError, RecursionError) as exc:
-        # ValueError: bad JSON, bad UTF-8 or an integer over the configured digit limit
+        # ValueError: bad JSON, NaN, bad UTF-8 or an integer over the configured digit limit
         what = "an HTML page" if payload.lstrip().startswith(b"<") else "invalid JSON"
         raise PlatformError(
             "upstream_unavailable",

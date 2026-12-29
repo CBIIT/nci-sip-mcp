@@ -30,6 +30,8 @@ class ResponseParsingTest(ServerTestCase):
         decoder = json.JSONDecoder()
         self.enterContext(patch.object(decoder, "scan_once", py_make_scanner(decoder)))
         self.enterContext(patch.object(json, "_default_decoder", decoder))
+        # json.loads with an option, as for upstream replies, builds a decoder of its own.
+        self.enterContext(patch.object(json.scanner, "make_scanner", py_make_scanner))
 
     def test_deep_form_json_reaches_common_unavailable_error_classification(self):
         body = b"[" * 2000 + b"0" + b"]" * 2000
