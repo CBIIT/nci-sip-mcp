@@ -51,9 +51,9 @@ resolve_release:
   group: evs
   inputs: (terminology, channel?)
   patterns: {terminology: &terminology "^[a-z][a-z0-9_]*$"}
-  returns: "{ terminology, channel, version, date, alternatives[] }"
+  returns: "{ terminology, channel?, version, date, alternatives[] }"
   items: ["."]
-  summary: Which release of a terminology is current, by channel (without one, the channel configured, A3.6.2); called explicitly for discovery; NCIt content calls may instead omit release under X-22.
+  summary: Which release of a terminology is current, for NCIt by channel (without one, the channel configured, A3.6.2), for a terminology without channels its sole latest release, with channel absent; called explicitly for discovery; NCIt content calls may instead omit release under X-22.
 get_concept:
   title: Concept details
   group: evs
@@ -217,7 +217,7 @@ resolve_retired_code:
   group: evs
   inputs: (terminology, release?, code)
   patterns: {terminology: *terminology, release: *release, code: *code}
-  returns: "{ code, terminology, active, status?, replacements[] }"
+  returns: "{ code, terminology, active, status?, leaf?, replacements[] }"
   items: [".", "replacements[]"]
   not_offered: {full_concept_history: [history]}
   summary: >-
@@ -291,10 +291,11 @@ get_data_element:
   items: ["."]
   values: {include: [permissibleValues, valueDomain, conceptAssociations, alternateNames, classificationSchemes, referenceDocuments, dataElementConcept]}
   summary: >-
-    One data element, at its latest version or the version given, with the sections include
-    selects; without include, the record's own fields. questionText finds it by its preferred
-    question text, an invalid request naming the candidates where several have it and not_found
-    where none has; longName is capability_unavailable until the platform serves that lookup
+    One data element, with the sections include selects; without include, the record's own fields.
+    For publicId, use the requested version or the latest. For questionText, only versions
+    returned by the preferred-question lookup qualify. Use the requested version or the latest
+    match, with an invalid request naming the candidates when several public IDs qualify and
+    not_found when none does. longName is capability_unavailable until the platform serves that lookup
     (OP-C02). Item versions compare by exact numeric value (4 equals 4.0); request spelling
     and the upstream version string in content and provenance are preserved.
     Latest means highest version regardless of workflow or registration status, including
@@ -349,9 +350,8 @@ match_data_elements:
     platform does not take, are an invalid request when given. At most 10 entities a call: the
     contract states no maximum, and one entity took 28.9 s (10 September 2026) against a match
     timeout of 45 s.
-    Requires a caDSR credential accepted by the configured endpoint; the credential issued to
-    this project is for caDSR staging and must be paired with the staging address and the NIH
-    VPN.
+    Requires a caDSR credential accepted by the configured endpoint; the staging endpoint also
+    needs the NIH VPN.
     Each entity may supply at most 10 permissible values. An oversized nested list is
     invalid_request naming entities.permissibleValues before any upstream call, never
     silently truncated; omitted and empty lists retain their meaning.
@@ -425,9 +425,8 @@ list_contexts:
   bounds: {limit: {default: 100, maximum: 1000}}
   summary: >-
     The registry's contexts, by name.
-    Requires a caDSR credential accepted by the configured endpoint; the credential issued to
-    this project is for caDSR staging and must be paired with the staging address and the NIH
-    VPN.
+    Requires a caDSR credential accepted by the configured endpoint; the staging endpoint also
+    needs the NIH VPN.
 list_classification_schemes:
   title: Classification schemes
   group: cadsr
@@ -634,10 +633,11 @@ harmonize_data_dictionary:
 
     Use these results as candidates for curator review, not as approved mappings.
 
-    A data dictionary's columns matched to data elements, one match call per column (its name
-    as the entity, its description as entityUserTip), and each column's sample values aligned to
-    value meanings (vmMatch); unmatched names the columns without a match. Match provenance
-    names caDSR, not a registry release or a common snapshot across calls.
+    Matches a data dictionary's columns to data elements using each column's name as the entity
+    and description as entityUserTip. Within one tool call the server reuses one CDE match for
+    identical column names and descriptions and retains each column's result. Each column's
+    sample values are aligned to value meanings (vmMatch); unmatched names the columns without
+    a match. Match provenance names caDSR, not a registry release or a common snapshot across calls.
     The server passes workflowStatus and registrationStatus unchanged as CDE Match headers
     and does not compare returned statuses with those filters. filters.context names one context: a
     comma, which caDSR reads as a separator, is invalid_request before any upstream call.
@@ -645,5 +645,4 @@ harmonize_data_dictionary:
     invalid_request naming columns.sampleValues before any upstream call, never silently
     truncated; omitted and empty lists retain their meaning.
     Its CDE matching calls require a caDSR credential accepted by the configured endpoint; the
-    credential issued to this project is for caDSR staging and must be paired with the staging
-    address and the NIH VPN.
+    staging endpoint also needs the NIH VPN.

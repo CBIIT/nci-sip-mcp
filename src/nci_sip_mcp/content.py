@@ -33,10 +33,12 @@ from .evs import (
     EVSResponseError,
     concept_path,
     concepts_by_code,
+    is_inward_map,
     normalize_concept,
     object_list,
     replacements_path,
     search_request,
+    verify_maps,
 )
 from .index_errors import IndexIdentityError, NoActiveIndexError
 from .models import (
@@ -52,7 +54,7 @@ from .models import (
     with_attribution,
 )
 from .parameters import Code, Cursor, Described, Release, Terminology, count_bound
-from .release import ReleaseContext, resolve_evs_release
+from .release import ReleaseContext, current_release
 from .release_selection import implicit_selection, select
 from .traversal import BATCH_SIZE, traverse_ncit
 from .validation import (
@@ -230,7 +232,8 @@ def expand_value_set(
     """List the members of an NCIt subset (a value set), a page at a time.
 
     count and offset page the members in place of a cursor; activeOnly filters before paging. EVS
-    cannot pin an expansion, so release must match what it serves now.
+    cannot pin an expansion, so release must match the ValueSet version and every member
+    code-system version EVS supplies, before filtering or paging.
 
     Returns members in platform order with FHIR provenance, total and truncation. Pages, clamped
     and past-the-end ones included, are not truncation; inactive appears on a member only when
@@ -273,9 +276,11 @@ def get_concept_mappings(
     cannot answer, failing the whole call.
     """
     rows, provenance = _concept_rows(context, terminology, release, code, "maps")
+    version = provenance["release"]["identifier"]
+    rows = [row for row in rows if not is_inward_map(row, code, terminology)]
+    verify_maps(rows, code, terminology, version, context.evs.http._redact)
     mappings = [_mapping_record(row, provenance) for row in rows]
-    if targetTerminology is not None:
-        mappings = [row for row in mappings if row["targetTerminology"] == targetTerminology]
+    mappings = [row for row in mappings if targetTerminology in (None, row["targetTerminology"])]
     return {"mappings": mappings} | ({"provenance": provenance} if not mappings else {})
 
 
@@ -509,9 +514,9 @@ def search_concepts(
     mode: Annotated[
         PublicSearchMode,
         Described(
-            "How to match: lexical (EVS order, the default), typeahead (names that start "
-            "with the text), or semantic and hybrid (ranked with scores from the local "
-            "NCIt index)."
+            "How to match: lexical (EVS order, the default), typeahead (EVS prefix matches; "
+            "the name of a result need not start with the text), or semantic and hybrid "
+            "(ranked with scores from the local NCIt index)."
         ),
     ] = "lexical",
     limit: Annotated[int, count_bound("Most results on a page.", 10, 1000)] = 10,
@@ -569,8 +574,10 @@ def search_concepts(
     Semantic and hybrid results come from the index, so their provenance has no sourceUri or
     upstream. Also totalKnown and nextCursor: pass nextCursor
     back unchanged as cursor for the next page. Lexical and typeahead keep EVS order and have no
-    scores. Semantic and hybrid carry a score (not comparable between queries) and matchedOn
-    naming name, synonym or definition; exact preferred names win ties.
+    scores. Lexical matchedOn is the EVS highlight: the matched text, not a field name, with the
+    query's terms between <em> and </em>. Semantic and hybrid carry a score (not comparable
+    between queries) and matchedOn naming name, synonym or definition; exact preferred names win
+    ties.
     Every lexical/typeahead hit, and an empty page, names the actual search-page URL in sourceUri
     with all text, type, paging, status and filter parameters. Other tools' URIs are unchanged.
     Cursors bind the exact applied filters, and values are not trimmed or case folded.
@@ -826,9 +833,7 @@ def _retired_status(context: Context, selected: ReleaseContext) -> str:
 
 
 def _expired_release(context: Context, selected: ReleaseContext) -> NoReturn:
-    current = resolve_evs_release(
-        context.evs, selected.terminology, context.settings.release_channel
-    )
+    current = current_release(context.evs, selected.terminology, context.settings.release_channel)
     raise PlatformError(
         "cursor_expired",
         "EVS no longer serves the cursor release. Restart with the current release.",

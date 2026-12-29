@@ -81,6 +81,16 @@ class ExportListingTest(unittest.TestCase):
             with self.subTest(layout=layout):
                 self.assertEqual(export_state(listing).generated_at, "2026-07-01T22:19")
 
+    def test_a_line_break_separates_the_distribution_from_the_date_of_another_file(self):
+        readme = '<a href="README">README</a> 2024-01-22 12:01 395'
+        archive = '<a href="releasedCDEsXML-OD.zip">file</a>'
+        for separator in ("\n", "<br>", "<br/>"):
+            with self.subTest(separator=separator):
+                dated = f"<pre>{archive} 2026-07-01 22:19 116M{separator}{readme}</pre>"
+                self.assertEqual(export_state(dated).generated_at, "2026-07-01T22:19")
+                with self.assertRaises(RegistryMetadataError):
+                    export_state(f"<pre>{archive} - 116M{separator}{readme}</pre>")
+
     def test_missing_duplicate_or_invalid_distribution_metadata_fails_closed(self):
         for listing in (
             LISTING.replace('href="releasedCDEsXML-OD.zip"', 'href="other.zip"'),

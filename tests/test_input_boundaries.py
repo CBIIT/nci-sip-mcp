@@ -14,9 +14,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import yaml
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.shared.exceptions import MCPError
+from mcp.types import METHOD_NOT_FOUND, EmptyResult, SubscribeRequest, SubscribeRequestParams
 
-from fakes import cde_response, data_element
+from fakes import FakeResponse, captured, cde_response, data_element, records, terminology_row
 from nci_sip_mcp.cadsr import CaDSRClient
+from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_cadsr_client import reply
 from test_http_client import ServerTestCase
@@ -123,6 +126,108 @@ def text_descriptions(schema, fields):
         # Select the contractual schema locations, not whether their guidance survived.
         if path in fields and node.get("type") != "null":
             yield path, node
+
+
+def digest(text):
+    """The audit's name for a text it does not write: the hash of its JSON form."""
+    return json.dumps(
+        {"sha256": hashlib.sha256(json.dumps(text).encode()).hexdigest()}, separators=(",", ":")
+    )
+
+
+class EchoedNameTest(ServerFixture):
+    """A refusal shows which name is meant, not all of a name as long as the request."""
+
+    LONG = "z" * 100_000
+
+    def refusal(self, request):
+        """The whole answer to `request(client)`, as it is sent."""
+
+        async def interaction(client):
+            try:
+                return (await request(client)).model_dump_json(by_alias=True)
+            except MCPError as error:
+                return error.error.model_dump_json()
+
+        return self.session(interaction)
+
+    def test_a_refusal_repeats_at_most_the_start_of_a_name_the_caller_chose(self):
+        arguments = {"terminology": "ncit", "release": "26.06e", "code": "C3262"}
+        many = {f"{number}{'z' * 200}": "1" for number in range(500)}
+        for place, request in (
+            ("argument", lambda c: c.call_tool("get_concept", arguments | {self.LONG: 1})),
+            ("tool", lambda c: c.call_tool(self.LONG, {})),
+            ("prompt", lambda c: c.get_prompt(self.LONG, {})),
+            ("prompt argument", lambda c: c.get_prompt("protocol_authoring", {self.LONG: "1"})),
+            ("prompt arguments", lambda c: c.get_prompt("protocol_authoring", many)),
+        ):
+            with self.subTest(place=place):
+                answer = self.refusal(request)
+                self.assertIn("z" * 200, answer)
+                self.assertLess(len(answer), 2_000)
+
+    def test_a_name_is_repeated_whole_up_to_256_characters_and_marked_when_cut(self):
+        arguments = {"terminology": "ncit", "release": "26.06e", "code": "C3262"}
+        for name, repeated in (("z" * 256, "z" * 256), ("z" * 257, "z" * 256 + "…")):
+            with self.subTest(length=len(name)):
+                answer = self.refusal(
+                    lambda c, name=name: c.call_tool("get_concept", arguments | {name: 1})
+                )
+                error = json.loads(answer)["structuredContent"]["error"]
+                self.assertEqual(error["details"]["parameter"], repeated)
+
+    def test_a_resource_uri_longer_than_any_resource_has_is_refused_without_repeating_it(self):
+        for prefix, resource in (
+            ("ncit://concept/26.06e/C", "concept_resource"),
+            ("ncit://nothing/", digest("ncit://nothing/" + self.LONG)),
+        ):
+            with self.subTest(prefix=prefix), captured() as stream:
+                answer = self.refusal(lambda c, prefix=prefix: c.read_resource(prefix + self.LONG))
+                record = json.loads(json.loads(answer)["message"])["error"]
+                self.assertEqual(record["code"], "invalid_request")
+                self.assertEqual(record["details"]["parameter"], "uri")
+                self.assertNotIn("zz", answer + stream.getvalue())
+                (completion,), (failure,) = records(stream), records(stream, "call_failed")
+                self.assertIn(resource, completion["tool"])
+                self.assertEqual(failure["tool"], completion["tool"])
+                self.assertIn("2,048", record["message"])
+                self.assertEqual(
+                    (completion["responseCode"], completion["correlationId"]),
+                    ("invalid_request", record["correlationId"]),
+                )
+                self.assertEqual(
+                    completion["parameters"],
+                    {digest("uri"): {"sha256": json.loads(digest(prefix + self.LONG))["sha256"]}},
+                )
+        self.assertEqual(self.evs.calls, [])
+
+    def test_the_uri_limit_counts_only_longer_uris_of_a_resource_read(self):
+        prefix = "ncit://concept/26.06e/C"
+        for length, refused in ((2048, "code"), (2049, "uri")):
+            with self.subTest(length=length):
+                uri = prefix + "1" * (length - len(prefix))
+                answer = json.loads(self.refusal(lambda c, uri=uri: c.read_resource(uri)))
+                error = json.loads(answer["message"])["error"]
+                self.assertEqual(error["details"]["parameter"], refused)
+        subscribe = SubscribeRequest(params=SubscribeRequestParams(uri=prefix + self.LONG))
+        answer = self.refusal(lambda c: c.session.send_request(subscribe, EmptyResult))
+        self.assertEqual(json.loads(answer)["code"], METHOD_NOT_FOUND)
+        self.assertEqual(self.evs.calls, [])
+
+    def test_a_resource_identifier_beyond_its_limit_never_reaches_evs(self):
+        answer = self.refusal(lambda c: c.read_resource("ncit://concept/26.06e/C" + "1" * 256))
+        self.assertEqual(self.evs.calls, [])
+        error = json.loads(json.loads(answer)["message"])["error"]
+        self.assertEqual(
+            (error["code"], error["details"]["parameter"]), ("invalid_request", "code")
+        )
+
+    def test_the_longest_identifiers_a_resource_can_name_are_not_too_long_a_uri(self):
+        # Each of the two identifiers may have 256 characters, each sent as three.
+        release, code = "2" * 256, "C" + "1" * 255
+        encoded = ("".join(f"%{ord(char):x}" for char in text) for text in (release, code))
+        self.refusal(lambda c: c.read_resource("ncit://concept/" + "/".join(encoded)))
+        self.assertEqual(self.evs.calls, [("get_concept", f"ncit_{release}", code)])
 
 
 class InputBoundaryTest(ServerFixture, ServerTestCase):
@@ -250,8 +355,8 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
         return error
 
     def assert_correlation_omission(self, answer):
-        # Correlation refusal short-circuits before cache hints are selected.
-        self.assertNotIn("_meta", answer)
+        # The private error hint only, never the rejected value.
+        self.assertEqual(answer.get("_meta"), {"ttlMs": 0, "cacheScope": "private"})
         for item in answer["content"]:
             self.assertNotIn("_meta", item)
             self.assertNotIn("annotations", item)
@@ -334,7 +439,7 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
     def test_question_maximum_passes_unchanged_and_plus_one_never_reaches_cadsr(self):
         for transport in ("http", "stdio"):
             server = self.upstream(
-                reply({"DataElements": [{"publicId": "123"}]}),
+                reply({"DataElements": [{"publicId": "123", "version": "1"}]}),
                 reply({"DataElement": data_element(version="1")}),
             )
             answers, _ = self.exchange(
@@ -353,7 +458,7 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
         self.assertEqual(len(text), 1011)
         self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), FIXTURE["question_sha256"])
         server = self.upstream(
-            reply({"DataElements": [{"publicId": "6148373"}]}),
+            reply({"DataElements": [{"publicId": "6148373", "version": "1"}]}),
             reply({"DataElement": data_element("6148373", version="1")}),
         )
         answers, _ = self.exchange("http", [self.request(questionText=text)])
@@ -372,6 +477,23 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
             error = self.assert_invalid(answers[0], "questionText")
             self.assertRegex(error["details"]["reason"], r"Encoded request target is 12\d+ bytes")
             self.assertEqual(server.seen, [])
+
+    def test_grounding_accounts_for_the_pinned_release_and_page_size_before_evs(self):
+        # 108 fixed bytes for the pinned path and pageSize=10, plus the encoded term.
+        self.context.evs = EVSClient("https://evs.invalid", user_agent=product_user_agent())
+        text = "😀" * 574 + "x" * 5
+
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            return_value=FakeResponse(json.dumps([terminology_row()]).encode()),
+        ) as opened:
+            failed, result = self.call("ground_value", text=text, release="26.06e")
+
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "invalid_request")
+        self.assertEqual(result["error"]["details"]["parameter"], "text")
+        self.assertIn("7001 bytes", result["error"]["details"]["reason"])
+        self.assertEqual(opened.call_count, 0)
 
     def test_every_specified_scalar_has_its_concrete_public_schema_maximum(self):
         spec = yaml.safe_load((Path(__file__).parents[1] / "spec/tools.yaml").read_text())

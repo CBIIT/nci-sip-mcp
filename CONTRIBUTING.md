@@ -142,14 +142,16 @@ to the snapshot; a fresh stats subprocess reading it there must not resolve it t
 working directory. The stock runner still starts from the clean project and runs the selected
 tests from the generated snapshot.
 
-The unit advisory deselects only these source inventories:
+The unit advisory deselects only these tests, which need clean source:
 
 - `tests/test_typing_conventions.py::TypingConventionsTest::test_each_package_matches_its_exact_recorded_escape_counts`
   measures clean repository source, not Mutmut's generated typing escapes.
 - `tests/test_docs.py::DocumentationTest::test_quickstart_introduces_exactly_the_settings_the_code_reads`
   inventories settings in clean source; Mutmut generates strings that look like new settings.
+- `tests/test_traffic_identity_cli.py::CoreIdentityWheelSmokeTest::test_installed_wheel_shows_and_generates_an_identity_without_network_use`
+  installs the wheel in a fresh environment; Mutmut's generated source imports `mutmut`, which is not there.
 
-Required CI still runs both tests and the ratchet's parser test. Each advisory lane reports
+Required CI still runs all three tests and the ratchet's parser test. Each advisory lane reports
 its configured exact node IDs and reasons. An empty list of uncollected IDs means full collection
 found them all; `null` means full collection did not complete.
 
@@ -628,6 +630,7 @@ ignored `tmp/` directories.
 | basedpyright | Types, over `src`, `scripts` and `acceptance/src` |
 | Complexity and length | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support`. The same checker enforces the physical bounds below. |
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |
+| Import and typing ratchets | The recorded counts of imports between test modules (`tests/test_test_module_imports.py`) and of typing escapes (`tests/test_typing_conventions.py`) are exact. Both count every tracked file, so the commit hook runs them on each commit. |
 | Dead code | Vulture flags unused functions, classes and variables at confidence 60 or above in `src`, `scripts`, `tests`, `acceptance` and `test_support`, with explicit dynamic-use exceptions. |
 | gitleaks, zizmor | No secrets; safe GitHub Actions workflows |
 | actionlint, shellcheck | Workflow syntax, expressions and shell scripts. `lint` supplies ShellCheck and the locked build inputs; `workflow-lint` supplies only the actionlint wrapper. Only the unsupported `$/` self-repository diagnostics are ignored in `.github/actionlint.yaml`; local target existence is tested separately. |
@@ -931,8 +934,9 @@ immutable container digest.
 The EVS-only live workflow may use an issued EVS licence key. Fixture CI needs no credentials.
 The live workflow treats empty values and the legacy `NCI_SIP_CONFIGURE_ME` placeholder as absent
 and lists absent names in its summary.
-The caDSR credential is issued for staging only and is no
-longer a workflow input. On 10 December 2026, the reactivated credential worked over the NIH VPN
+The caDSR credential is no longer a workflow input. The credential newly issued to this project works
+with production: on 28 December 2026 `list_contexts` returned 54 contexts there. On 10 December 2026,
+the credential then reactivated for staging worked over the NIH VPN
 for MCP CDE Match (three matches) and a direct v1 context-names GET (54 names)
 ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). The 2 December
 collaborator results do not identify that credential

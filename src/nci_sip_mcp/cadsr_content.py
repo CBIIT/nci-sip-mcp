@@ -271,22 +271,28 @@ def _lookup_fields(
     return list(dict.fromkeys(include or []))
 
 
-def _question_id(context: Context, text: str) -> str:
-    rows = context.cadsr.get_by_question_text(text)
-    identifiers = list(dict.fromkeys(_candidate_id(row) for row in rows))
-    if not identifiers:
+def _question_match(context: Context, text: str, version: str | None) -> tuple[str, str]:
+    requested = Decimal(version) if version is not None else None
+    matches: dict[str, list[str]] = {}
+    for row in context.cadsr.get_by_question_text(text):
+        _validate_key(row)
+        if requested in (None, Decimal(row["version"])):
+            matches.setdefault(row["publicId"], []).append(row["version"])
+    if not matches:
         raise PlatformError(
             "not_found",
-            "No data element has that preferred question text. Check the text or use a public id.",
+            "No data element matches that preferred question text and version selection. "
+            "Check the text and version or use a public id.",
             identifiers=[text],
         )
-    if len(identifiers) != 1:
+    if len(matches) != 1:
         raise InputValidationError(
             "Several data elements have that question text; use a publicId from: "
-            + ", ".join(identifiers),
+            + ", ".join(matches),
             "questionText",
         )
-    return identifiers[0]
+    ((identifier, versions),) = matches.items()
+    return identifier, version if version is not None else max(versions, key=Decimal)
 
 
 def _candidate_id(raw: dict[str, Any]) -> str:
@@ -324,7 +330,8 @@ def get_data_element(
     version: Annotated[
         str | None,
         Described(
-            "Version of the data element, for example 1.0. Leave unset for the highest version, "
+            "Version of the data element, for example 1.0. With questionText, only versions "
+            "matching the text qualify. Leave unset for the highest eligible version, "
             "regardless of workflow or registration status.",
             pattern=ITEM_VERSION_FORM,
         ),
@@ -357,13 +364,15 @@ def get_data_element(
     conceptAssociations includes representationTerm; all API derivations preserve source order,
     primary from explicit Yes/No and supplied integer displayOrder. Item versions compare
     numerically (4 equals 4.0); request and upstream version spellings are preserved.
-    Latest means highest version, including retired or draft versions. valueDomain preserves raw
+    With questionText, only versions returned by the preferred-question lookup qualify; the
+    detail request is pinned to the selected version. Latest means highest eligible version,
+    including retired or draft versions. valueDomain preserves raw
     type and referenceTerminology; URI permissible values stay unchanged. Request valueDomain
     alongside permissibleValues to distinguish non-enumerated from an empty enumerated domain;
     an empty values list alone does not establish type.
 
-    not_found when no element has that publicId and version or that question text;
-    invalid_request naming the candidates when several have the text. longName is not served by
+    not_found when no element matches the selector and version; invalid_request naming the
+    candidates when several public IDs match the question and version. longName is not served by
     caDSR today and is capability_unavailable (OP-C02). upstream_unavailable when caDSR
     sends the element without its longName, workflowStatus or registrationStatus, or an included
     scheme, scheme item or value meaning without its longName (a scheme also its context), or
@@ -379,7 +388,9 @@ def get_data_element(
         )
     if longName is not None:
         _unavailable("longName lookup (OP-C02)")
-    identifier = publicId if publicId is not None else _question_id(context, questionText or "")
+    identifier = publicId
+    if identifier is None:
+        identifier, version = _question_match(context, questionText or "", version)
     raw = context.cadsr.get_data_element(identifier, version)
     if raw is None:
         raise PlatformError(
@@ -397,9 +408,11 @@ def get_data_element(
 def _verify_item(raw: dict[str, Any], identifier: str, version: str | None) -> None:
     _validate_key(raw)
     if raw.get("publicId") != identifier:
-        _malformed("data element identity (different from the public id requested)")
+        _malformed("item identity (different from the public id requested)")
     if version is not None and Decimal(raw["version"]) != Decimal(version):
-        _malformed("data element version (different from the item version requested)")
+        _malformed("item version (different from the item version requested)")
+    if version is None and raw.get("latestVersionIndicator") == "No":
+        _malformed("latest version (the reply marks its own version as superseded)")
 
 
 def _page(
@@ -438,9 +451,8 @@ def list_contexts(
 ) -> dict[str, Any]:
     """List the caDSR contexts, the owner groups under which data elements are registered, by name.
 
-    Requires a caDSR credential accepted by the configured endpoint; the credential issued to
-    this project is for caDSR staging and must be paired with the staging address and the NIH
-    VPN.
+    Requires a caDSR credential accepted by the configured endpoint; the staging endpoint also
+    needs the NIH VPN.
 
     Returns contexts in platform order, each its name with registry provenance, and nextCursor,
     bound to the applied limit. caDSR supplies no context definitions, so none are
@@ -540,7 +552,7 @@ def get_form(
     context: Context,
     publicId: Annotated[
         str | None,
-        Described("Public id of the form, for example 2200604.", pattern=REGISTRY_ID_FORM),
+        Described("Public id of the form, for example 5406471.", pattern=REGISTRY_ID_FORM),
     ] = None,
     keyword: Annotated[
         str | None,

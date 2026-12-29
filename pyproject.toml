@@ -280,6 +280,8 @@ ignore_names = [
     "process_id", "lock_holders", "lock_holder_scope", "lock_holder_status", "capture_error",
     # Uvicorn reads this externally assigned shutdown flag in its server loop.
     "should_exit",
+    # socketserver reads this class attribute when it starts a handler thread.
+    "daemon_threads",
     # Principal equality binds the tenant too; dataclasses reads this field implicitly.
     "tenant",
     "row_factory", "built_at", "state",

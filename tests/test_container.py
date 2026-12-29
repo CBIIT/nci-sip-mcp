@@ -1,12 +1,18 @@
 import io
 import json
 import logging
+import os
 import runpy
+import select
+import signal
+import socket
+import subprocess
 import sys
 import tempfile
 import types
-from contextlib import contextmanager, nullcontext, redirect_stderr
+from contextlib import closing, contextmanager, nullcontext, redirect_stderr
 from dataclasses import replace
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
@@ -203,6 +209,78 @@ class ContainerTest(ServerFixture):
         )
 
 
+class ContainerStopTest(ServerFixture):
+    @contextmanager
+    def child(self, script, pass_fds=(), **environment):
+        with subprocess.Popen(  # noqa: S603 - this interpreter and a fixed script
+            [sys.executable, "-c", script],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            pass_fds=pass_fds,
+            env=os.environ
+            | {
+                "NCI_SIP_DATA_DIR": str(self.settings.data_dir),
+                "NCI_SIP_TRANSPORT": "streamable-http",
+            }
+            | environment,
+        ) as child:
+            try:
+                yield child
+            finally:
+                child.kill()
+
+    def test_a_stop_during_the_model_load_ends_the_start(self):
+        # The kernel ignores a signal that PID 1 of a container does not handle; so does SIG_IGN.
+        script = (
+            "import signal, sys\n"
+            "from nci_sip_mcp import container_entry\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "def load(*_, **__):\n"
+            "    print('loading', flush=True)\n"
+            "    sys.stdin.read()\n"
+            "    raise SystemExit('The stopped start went on')\n"
+            "container_entry.create_embedding_provider = load\n"
+            "raise SystemExit(container_entry.main())\n"
+        )
+        with self.child(script) as child:
+            loading, _, _ = select.select([child.stdout], [], [], 60)
+            self.assertTrue(loading, "The child did not reach the model load")
+            self.assertEqual(child.stdout.readline(), "loading\n")
+            child.send_signal(signal.SIGTERM)
+            _, errors = child.communicate(timeout=60)
+        self.assertEqual((child.returncode, errors), (128 + signal.SIGTERM, ""))
+
+    def test_a_stop_of_the_ready_server_keeps_the_status_of_the_signal(self):
+        # Behind an init process the signal ends the process; PID 1 (SIG_IGN) returns normally.
+        for action, status in (("SIG_DFL", -signal.SIGTERM), ("SIG_IGN", 0)):
+            script = (
+                "import signal\n"
+                "from nci_sip_mcp import container_entry\n"
+                f"signal.signal(signal.SIGTERM, signal.{action})\n"
+                "raise SystemExit(container_entry.main())\n"
+            )
+            with (
+                self.subTest(action=action),
+                socket.create_server(("127.0.0.1", 0)) as listener,
+                self.child(
+                    script,
+                    pass_fds=(listener.fileno(),),
+                    NCI_SIP_EMBEDDING_PROVIDER="hashing",
+                    NCI_SIP_HTTP_PORT=str(listener.getsockname()[1]),
+                    NCI_SIP_HTTP_FD=str(listener.fileno()),
+                ) as child,
+            ):
+                # The listener is open already, so the request waits for the server.
+                with closing(HTTPConnection(*listener.getsockname(), timeout=60)) as connection:
+                    connection.request("GET", "/health")
+                    self.assertEqual(connection.getresponse().status, 200)
+                child.send_signal(signal.SIGTERM)
+                child.communicate(timeout=60)
+                self.assertEqual(child.returncode, status)
+
+
 class OfflineModel:
     def __init__(self, _name, *, local_files_only=False):
         if not local_files_only:
@@ -308,6 +386,35 @@ class ContainerOfflineTest(ServerFixture):
         self.assertEqual(old.read_bytes(), b"schema 6")
         self.assertEqual([path.name for path in self.settings.data_dir.iterdir()], [old.name])
 
+    def test_a_damaged_model_is_one_diagnostic_whatever_its_library_raises(self):
+        settings = replace(
+            self.settings,
+            transport="streamable-http",
+            embedding_provider="sentence-transformers",
+            embedding_model=str(self.model_directory()),
+        )
+        logging.disable(logging.NOTSET)
+        # Seen with the real libraries: cut weights raise a type whose only base is Exception,
+        # a pooling module without its configuration raises TypeError.
+        for error in (type("LibraryError", (Exception,), {}), TypeError):
+
+            def damaged(_path, *, local_files_only, error=error):
+                raise error(f"private-path {local_files_only}")
+
+            with (
+                self.subTest(error=error.__name__),
+                fake_sentence_transformers(damaged),
+                patch.object(container_entry.Settings, "from_env", return_value=settings),
+                patch.object(container_entry, "configure_logging"),
+                self.assertLogs("nci_sip_mcp.container_entry", level="ERROR") as logs,
+            ):
+                self.assertEqual(container_entry.main(), 1)
+                (record,) = [json.loads(JsonFormatter().format(r)) for r in logs.records]
+                self.assertEqual(
+                    (record["event"], record["asset"]), ("container_startup_failed", "model")
+                )
+                self.assertNotIn("private-path", json.dumps(record))
+
     def test_startup_serves_an_external_model_with_network_loading_disabled(self):
         settings = replace(
             self.settings,
@@ -326,12 +433,15 @@ class ContainerOfflineTest(ServerFixture):
             provider = SentenceTransformersProvider(settings.embedding_model, local_files_only=True)
             activate_sample(open_test_index(self.settings.data_dir, provider), [concept("C1")])
             before = self.context.index.get_active_manifest()
-            with (
-                patch.object(container_entry.Settings, "from_env", return_value=settings),
-                patch.object(container_entry, "prepared_http", serve),
-            ):
-                self.assertEqual(container_entry.main(), 0)
-        self.assertEqual(served, [[[3.0, 1.0]]])
+            for spelling in ("sentence-transformers", " Sentence-Transformers "):
+                spelled = replace(settings, embedding_provider=spelling)
+                with (
+                    self.subTest(spelling=spelling),
+                    patch.object(container_entry.Settings, "from_env", return_value=spelled),
+                    patch.object(container_entry, "prepared_http", serve),
+                ):
+                    self.assertEqual(container_entry.main(), 0)
+        self.assertEqual(served, [[[3.0, 1.0]]] * 2)
         self.assertEqual(self.context.index.get_active_manifest(), before)
 
     def test_startup_refuses_a_model_directory_that_changed_since_the_index_was_built(self):

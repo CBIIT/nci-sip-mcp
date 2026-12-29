@@ -30,7 +30,7 @@ class DeadlineBoundaryTest(ServerFixture, ServerTestCase):
     def test_discovery_and_content_share_the_call_deadline(self):
         """Given a spent budget, a second upstream request never starts."""
         server = self.serve(
-            reply({"DataElements": [{"publicId": "123"}]}),
+            reply({"DataElements": [{"publicId": "123", "version": "2"}]}),
             reply({"DataElement": data_element()}),
         )
         self.context.cadsr.http.base_url = server.url
@@ -52,7 +52,7 @@ class DeadlineBoundaryTest(ServerFixture, ServerTestCase):
     def test_a_fresh_call_can_succeed_after_an_expired_call(self):
         """Given an earlier expiry, the next caller still receives its content."""
         server = self.serve(
-            reply({"DataElements": [{"publicId": "123"}]}),
+            reply({"DataElements": [{"publicId": "123", "version": "2"}]}),
             reply({"DataElement": data_element()}),
             reply({"DataElement": data_element()}),
         )

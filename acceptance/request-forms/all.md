@@ -41,9 +41,11 @@ contracts prescribe (M3.2): without it the API answers HTTP 200 with HTML, recor
 and the fixture naming the most headers a request carries answers it. A refusal of the arguments
 and an unknown data element both come back as HTTP 200, with `apiResponse` saying so (X-15).
 
-harmonize_data_dictionary's form is prescribed: each column goes to CDE Match as one entity, its
-name and its description as `userTip`, and its sample values go to vmMatch only. CDE Match is
-matched on its whole body, so a form left to each server would leave its answers unanswerable.
+`harmonize_data_dictionary` prescribes the CDE Match request shape: one entity with the column's
+name and its description as `entityUserTip`. Sample values go to vmMatch only. This shape does not
+require a separate CDE Match submission for identical column names and descriptions within a tool
+call; the server can reuse a match while reporting a result for each column. The fixture matches
+the whole CDE Match body so each test can specify the exact upstream request.
 
 ## Shared SI: graph identities, and the query text
 
@@ -90,7 +92,7 @@ missing argument with HTTP 200 (X-15).
 | OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&property=FDA_UNII_Code&value=R16CO5Y76E&subset=C157225` | 200 | recorded | Property/value-only search combined with a subset constraint. | `recorded/evs/search-property-subset-empty.json` |
 | OP-E08 | `GET evs /api/v1/concept/ncit_26.09d/search?include=minimal%2Chighlights&pageSize=1&fromRecord=0&type=contains&property=FDA_UNII_Code&value=R16CO5Y76E-294-NO-MATCH` | 200 | recorded | Property/value-only search with the approved no-match value. | `recorded/evs/search-property-no-match.json` |
 | OP-E13 | `GET evs /api/v1/concept/ncit_26.09d/C4817/pathsToRoot?include=minimal` | 200 | recorded | The paths from the concept to the root of the hierarchy. | `recorded/evs/paths-to-root.json` |
-| OP-E12 | `GET evs /api/v1/concept/ncit_26.09d/C4817/descendants?maxLevel=2` | 200 | recorded | The descendants of C4817 to two levels (27), each with its level: the route a cohort or hierarchy to depth 2 may take in place of a children walk (expand_cohort's default maxDepth). | `recorded/evs/descendants-c4817-level-2.json` |
+| OP-E12 | `GET evs /api/v1/concept/ncit_26.09d/C4817/descendants?maxLevel=2` | 200 | recorded | The descendants of C4817 to two levels (27), each with its one level. Not the same set as a children walk to depth 2, which the recorded child lists of the same release take to 29: C189261 and C213629 are reached in two steps and in three, and EVS leaves them out here. Evidence of the compact rows; the tools walk children. | `recorded/evs/descendants-c4817-level-2.json` |
 | OP-E21 | `GET evs /api/v1/history/ncit_26.09d/C4817/replacements` | 200 | recorded | An active code's replacements, one code. | `recorded/evs/replacement-active.json` |
 | OP-E21 | `GET evs /api/v1/history/ncit_26.09d/C15368/replacements` | 200 | recorded | Source-specific merge replacement with its own action and date. | `recorded/evs/replacement-merge-c15368.json` |
 | OP-E01 | `GET evs /api/v1/metadata/ncit_26.09d/conceptStatuses` | 200 | recorded | Status metadata omits DEFAULT, although concept payloads supply it. | `recorded/evs/concept-statuses.json` |

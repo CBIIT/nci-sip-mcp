@@ -143,8 +143,8 @@ process; `/ready` checks local index/model compatibility, not upstream availabil
 `/health` and `/ready` probes are unauthenticated and must be reachable only from the
 orchestrator network. The
 default image has no client authentication configured. Keep it private until the approved
-identity integration is supplied. Allow 60 seconds for SIGTERM shutdown, more
-than the call deadline; commands and mount requirements are in the [runbook](container.md#start-with-external-assets).
+identity integration is supplied. See the runbook for [commands and mounts](container.md#start-with-external-assets)
+and [shutdown grace](container.md#shutdown-grace).
 
 ## Cloud One reference layout
 

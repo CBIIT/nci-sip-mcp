@@ -14,13 +14,16 @@ The factory receives `Settings` and returns `HTTPAuthIntegration(auth, token_ver
 authority_resolver)` from `nci_sip_mcp.http_auth`. It supplies:
 
 - SDK `AuthSettings` with the approved issuer, resource-server audience, required transport
-  scopes, and `validate_token_resource=True`.
+  scopes, and `validate_token_resource=True`. Pass `issuer_url` as text, exactly as in the
+  token's `iss`: the SDK's `AnyHttpUrl` adds a final `/` to an issuer without a path, and
+  every token is then refused with 401.
 - An SDK `TokenVerifier` implementation using the approved provider/library to verify tokens.
   It must return the verified issuer in `claims['iss']`, subject, client, resource and finite
   expiry. If tenant applies, normalize its verified value to `claims['tenant']`
   as text; a token with a tenant of another type is refused with 401.
-- An asynchronous policy resolver returning the immutable authority described in
-  [caller permissions](caller-permissions.md). Its principal must exactly match that verified
+- An asynchronous policy resolver returning the immutable `Authority` described in
+  [caller permissions](caller-permissions.md). `Authority` and its `Principal` are in
+  `nci_sip_mcp.permissions`. Its principal must exactly match that verified
   token's issuer, subject, tenant and client. Missing/mismatched policy denies access.
 
 The module does not implement OAuth or JWT cryptography. It additionally checks issuer and

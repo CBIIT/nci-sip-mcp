@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -78,11 +79,25 @@ def serving_snapshot(
 ) -> Iterator[dict[str, Any]]:
     snapshot = capture(settings, environment_names, cli_transport=cli_transport)
     raw = json.dumps(snapshot, sort_keys=True).encode()
-    _publish(path, raw)
+
+    def stop(number: int, _frame: object) -> None:
+        # The default action ends the process without the clean-up below.
+        _remove_owned(path, raw)
+        signal.signal(number, signal.SIG_DFL)
+        signal.raise_signal(number)
+
+    # Only the default action ends the process, and the kernel drops it for PID 1. A server that
+    # keeps serving after SIGTERM must keep its snapshot, or another one takes the path.
+    ends = signal.getsignal(signal.SIGTERM) is signal.SIG_DFL and os.getpid() != 1
+    if ends:
+        signal.signal(signal.SIGTERM, stop)
     try:
+        _publish(path, raw)
         yield snapshot
     finally:
         _remove_owned(path, raw)
+        if ends:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
 def _publish(path: Path, raw: bytes) -> None:

@@ -33,6 +33,7 @@ from fakes import (
     NCIT,
     FakeEVS,
     FakeSSIS,
+    MCPSessionTestCase,
     Reply,
     ServerTestCase,
     captured,
@@ -318,32 +319,14 @@ logging.getLogger("operator").debug("startup-diagnostic-canary")
         self.assertNotIn("startup-diagnostic-canary", result.stderr)
 
 
-class ServerFixture(unittest.TestCase):
+class ServerFixture(MCPSessionTestCase):
     def setUp(self):
-        # Creating an MCPServer installs a root log handler; keep it quiet and
-        # take it out again so later tests are not affected.
-        root = logging.getLogger()
-        self.addCleanup(setattr, root, "handlers", root.handlers[:])
-        self.addCleanup(root.setLevel, root.level)
-        logging.disable(logging.CRITICAL)
-        self.addCleanup(logging.disable, logging.NOTSET)
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.settings = Settings(data_dir=Path(directory.name))
+        super().setUp()
         self.evs = complete_graph(FakeEVS(deepcopy([NEOPLASM, MORPHOLOGY])))
         self.context = Context(
             self.settings, evs=self.evs, embedding_provider=HashingEmbeddingProvider()
         )
         self.local_index = indexing.open_index(self.context)
-
-    def session(self, interaction, **options):
-        """Run `interaction(client)` against the server over an in-process MCP session."""
-
-        async def run():
-            async with Client(create_mcp(self.settings, context=self.context, **options)) as client:
-                return await interaction(client)
-
-        return asyncio.run(run())
 
     def call(self, tool, **arguments):
         if tool in {
@@ -449,8 +432,8 @@ class CompactToolTest(ServerFixture):
     def test_search_refuses_invalid_queries_and_oversized_schemas_without_partial_results(self):
         async def interact(client):
             invalid = [
-                await client.call_tool("search_tools", {"query": query})
-                for query in ("  ", "x" * 129)
+                await client.call_tool("search_tools", arguments)
+                for arguments in (None, {"query": "  "}, {"query": "x" * 129})
             ]
             with patch("nci_sip_mcp.tool_search.MAX_TOOL_SEARCH_SCHEMA_BYTES", 1):
                 oversized = await client.call_tool(
@@ -458,7 +441,11 @@ class CompactToolTest(ServerFixture):
                 )
             return invalid, oversized
 
-        invalid, oversized = self.session(interact)
+        with captured() as stream:
+            invalid, oversized = self.session(interact)
+        self.assertEqual(
+            [row["tool"] for row in records(stream, "call_failed")], ["search_tools"] * 4
+        )
         for result in invalid:
             error = result.structured_content["error"]
             self.assertEqual(
@@ -1786,9 +1773,8 @@ class ServerTest(ServerFixture):
 
     def test_protected_cadsr_tools_state_the_credential_requirement_and_no_other_tool_does(self, _):
         requirement = (
-            "a caDSR credential accepted by the configured endpoint; the credential issued to "
-            "this project is for caDSR staging and must be paired with the staging address and "
-            "the NIH VPN."
+            "a caDSR credential accepted by the configured endpoint; the staging endpoint also "
+            "needs the NIH VPN."
         )
         expected = {
             "match_data_elements": "Requires " + requirement,

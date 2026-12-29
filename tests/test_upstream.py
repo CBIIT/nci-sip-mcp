@@ -33,18 +33,24 @@ class ParseUpstreamJsonTest(unittest.TestCase):
     def test_html_failure_names_classification_source_and_next_step(self):
         for page in (b"<html></html>", b"  \n<!DOCTYPE html><title>x</title>"):
             with self.subTest(page=page):
-                self.assertIn("an HTML page", self.failure(page))
+                self.assertEqual(
+                    self.failure(page),
+                    "EVS /api/v1/version answered with an HTML page instead of JSON. "
+                    "Retry later; if it persists, check that the platform's base URL "
+                    "is the right one.",
+                )
 
-        message = self.failure(b"<html>")
         self.assertEqual(self.details(b"<html>"), {"surface": "evs"})
-
-        self.assertIn("EVS /api/v1/version", message)
-        self.assertIn("Retry later", message)
 
     def test_text_that_is_not_json(self):
         for payload in (b"", b"not json", b"\xff\xfe\x00"):
             with self.subTest(payload=payload):
-                self.assertIn("invalid JSON", self.failure(payload))
+                self.assertEqual(
+                    self.failure(payload),
+                    "EVS /api/v1/version answered with invalid JSON instead of JSON. "
+                    "Retry later; if it persists, check that the platform's base URL "
+                    "is the right one.",
+                )
 
     def test_a_webmethods_error_envelope_uses_server_owned_wording(self):
         # E is an error, A an abort. An empty list beside either is no result.

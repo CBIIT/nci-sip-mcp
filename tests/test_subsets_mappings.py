@@ -117,6 +117,63 @@ class SubsetsMappingsTest(ServerFixture):
                 source = result["mappings"][0] if count else result
                 self.assertEqual(source["provenance"]["release"]["identifier"], "26.06e")
 
+    def test_only_maps_from_the_requested_concept_and_release_are_its_mappings(self):
+        compact = self.mapping | {"sourceCode": "C1", "sourceTerminologyVersion": "26.06e"}
+        own = compact | {"source": "ncit", "target": "ICD10"}
+        inward = self.mapping | {"sourceCode": "9260/3", "targetCode": "C1"}
+        named = inward | {"source": "icd10", "target": "ncit"}
+        # The other terminology may use the same code for a concept of its own.
+        same_code = named | {"sourceCode": "C1"}
+        self.raw["maps"] = [inward, named, same_code, own, compact | {"sourceCode": None}]
+        result, _ = self.reply("mappings")
+        self.assertIn("mappings", result, result)
+        self.assertEqual([row["targetCode"] for row in result["mappings"]], [" X/1 "] * 2)
+        for fields, expected in (
+            ({"sourceCode": "C2"}, "upstream_unavailable"),
+            ({"source": "icd10"}, "upstream_unavailable"),
+            ({"sourceCode": "C2", "target": "mdr", "targetCode": "C1"}, "upstream_unavailable"),
+            ({"sourceTerminologyVersion": "26.05e"}, "release_mismatch"),
+        ):
+            with self.subTest(fields=fields):
+                self.raw["maps"] = [own, own | fields]
+                result, _ = self.reply("mappings")
+                self.assertEqual(set(result), {"error"})
+                self.assertEqual(result["error"]["code"], expected)
+
+    def test_a_map_of_another_ncit_concept_or_a_gdc_map_is_refused_and_not_left_out(self):
+        inward = self.mapping | {"targetCode": "C1", "sourceCode": "C2"}
+        for row in (
+            inward | {"source": "ncit"},
+            inward | {"source": "NCIt", "target": "ncit"},
+            inward | {"targetTerminology": "GDC"},
+            inward | {"targetTerminology": "GDC", "sourceCode": "9260/3", "source": "icd10"},
+        ):
+            with self.subTest(row=row):
+                self.raw["maps"] = [self.mapping, row]
+                result, _ = self.reply("mappings")
+                self.assertEqual(set(result), {"error"})
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_a_compact_map_to_a_target_with_the_code_of_the_concept_is_kept(self):
+        for label in ("GDC", "Other Target"):
+            with self.subTest(label=label):
+                own = self.mapping | {"targetCode": "C1", "targetTerminology": label}
+                # A blank source names no other concept, like an absent one.
+                self.raw["maps"] = [own, own | {"source": ""}, own | {"sourceCode": ""}]
+                result, _ = self.reply("mappings")
+                self.assertEqual([row["targetCode"] for row in result["mappings"]], ["C1"] * 3)
+
+    def test_the_label_of_the_source_terminology_does_not_decide_whose_map_it_is(self):
+        # Recorded EVS maps of one NCIt concept spell the label in the first two ways.
+        for label in ("NCI Thesaurus", "NCI_Thesaurus", "NCIt"):
+            with self.subTest(label=label):
+                self.raw["maps"] = [
+                    self.mapping
+                    | {"source": "ncit", "sourceCode": "C1", "sourceTerminology": label}
+                ]
+                result, _ = self.reply("mappings")
+                self.assertEqual([row["targetCode"] for row in result["mappings"]], [" X/1 "])
+
     def test_missing_required_fields_fail_instead_of_skipping_even_a_filtered_map(self):
         for field in self.mapping:
             with self.subTest(field=field):

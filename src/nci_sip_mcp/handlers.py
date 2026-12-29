@@ -50,7 +50,13 @@ from .models import (
     with_attribution,
 )
 from .parameters import Cursor, Described, Terminology, count_bound
-from .release import ReleaseContext, current_terminologies, resolve_evs_release, served_evs_release
+from .release import (
+    ReleaseContext,
+    current_release,
+    current_terminologies,
+    resolve_evs_release,
+    served_evs_release,
+)
 from .results import MapsetEntry, ReleaseFields
 from .traversal import (
     select_edge_types,
@@ -94,27 +100,29 @@ def resolve_release(
     channel: Annotated[
         ReleaseChannel | None,
         Described(
-            "Release channel, monthly or weekly. Leave unset to use the channel the "
-            "server is configured with (monthly by default)."
+            "Release channel of NCIt, monthly or weekly. Leave unset to use the channel the "
+            "server is configured with (monthly by default), and for every other terminology."
         ),
     ] = None,
 ) -> dict[str, Any]:
-    """Find the current release of an EVS terminology in its monthly or weekly channel.
+    """Find the current release of an EVS terminology, for NCIt in its monthly or weekly channel.
 
-    Returns the terminology, channel, version and date of the release, the other versions EVS
+    Returns the terminology, version and date of the release, its channel for NCIt only (EVS
+    publishes the others without channels, at one latest release), the other versions EVS
     serves in alternatives, and provenance naming the configured EVS listing (servedBy fixture
     in fixture mode, live otherwise). Use it to learn which
     release to name in later calls.
 
-    release_not_available when no single release is latest in that channel; upstream_unavailable
+    release_not_available when no single release is latest, in that channel; upstream_unavailable
     when EVS cannot answer. A guessed version is never returned, and discovery is always fresh.
     """
 
     terminology = validate_terminology(terminology)
-    selected_channel = validate_channel(
-        context.settings.release_channel if channel is None else channel
-    )
-    selected = resolve_evs_release(context.evs, terminology, selected_channel).to_dict()
+    if channel is not None:
+        validate_channel(channel)
+    selected = current_release(
+        context.evs, terminology, context.settings.release_channel, channel
+    ).to_dict()
     return selected | {
         "alternatives": _alternatives(context.evs.get_terminologies(), selected),
         "provenance": _release_provenance(context, selected),
@@ -123,10 +131,12 @@ def resolve_release(
 
 def _alternatives(rows: list[dict[str, Any]], selected: ReleaseFields) -> list[str]:
     rows = [row for row in rows if row.get("terminology") == selected["terminology"]]
-    versions = [str(row.get("version") or "") for row in rows]
-    if not all(versions):
-        raise EVSResponseError("EVS listed an alternative release without a version")
-    alternatives = dict.fromkeys(versions)
+    alternatives: dict[str, None] = {}
+    for row in rows:
+        version = row.get("version")
+        if not isinstance(version, str) or not version:
+            raise EVSResponseError("EVS listed an alternative release without a usable version")
+        alternatives[version] = None
     alternatives.pop(selected["version"], None)
     return list(alternatives)
 

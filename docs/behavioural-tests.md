@@ -10,7 +10,7 @@ An NCIt concept is a coded terminology entry. A caDSR data element defines a dat
 
 The [specification and requirement-to-test map](specification.md#4-requirements) remain the authority for behaviour. Stories explain the tests; they do not add requirements. The same shared rule is exercised across different tools and inputs, so a story may cover many cases.
 
-This is an inventory, not a passing test report. [Run reports](../acceptance/README.md#the-report) say what passed, failed or did not run. Fixture cases include recorded responses and contract-crafted scenarios. On 10 December 2026 the staging-only caDSR credential worked over the NIH VPN for MCP CDE Match and a direct v1 context-names GET; see the [dated access evidence](functional-status.md). A fixture result does not establish live access, clinical suitability or production search quality. Implementation unit tests and harness self-tests are outside this MCP catalogue.
+This is an inventory, not a passing test report. [Run reports](../acceptance/README.md#the-report) say what passed, failed or did not run. Fixture cases include recorded responses and contract-crafted scenarios. On 10 December 2026 the caDSR credential then issued for staging worked over the NIH VPN for MCP CDE Match and a direct v1 context-names GET; see the [dated access evidence](functional-status.md). A fixture result does not establish live access, clinical suitability or production search quality. Implementation unit tests and harness self-tests are outside this MCP catalogue.
 
 | User story | Cases |
 |---|---:|
@@ -613,7 +613,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
 | Logged upstream requests contain no identical repeated request during the successful call. | 27 | [`X-11`](specification.md#requirement-X-11) | [Test](../acceptance/tests/test_crosscutting.py#L230) |
-| A rate-limited request is retried after the required wait, without an intervening request to that endpoint. | 2 | [`X-16`](specification.md#requirement-X-16) | [Test](../acceptance/tests/test_crosscutting.py#L450) |
+| A rate-limited request is retried after the required wait, and the call does not repeat it in between. | 2 | [`X-16`](specification.md#requirement-X-16) | [Test](../acceptance/tests/test_crosscutting.py#L450) |
 
 <details>
 <summary>Exact executable cases (29)</summary>

@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from fakes import code_map
+from fakes import code_map, form
 from fakes import data_element as element
 from nci_sip_mcp import cursor
 from nci_sip_mcp.caching import cache_call
@@ -49,17 +49,49 @@ class CaDSRContentTest(CaDSRFixture):
         self.assertEqual(self.hint, {"ttlMs": 3_600_000, "cacheScope": "public"})
         self.assertEqual([path for path, _ in server.seen], ["/NCIAPI/1.0/api/DataElement/123"])
 
+    def test_the_latest_version_is_never_answered_with_a_superseded_one(self):
+        for operation, raw in (
+            ("get_data_element", {"DataElement": element(latestVersionIndicator="No")}),
+            ("get_form", {"form": form(latestVersionIndicator="No")}),
+        ):
+            with self.subTest(operation=operation):
+                named = self.call(self.serve(reply(raw)), operation, publicId="123", version="2")
+                self.assertEqual(named["version"], "2")
+                latest = self.call(self.serve(reply(raw)), operation, publicId="123")
+                self.assertIn("error", latest, latest)
+                self.assertEqual(latest["error"]["code"], "upstream_unavailable")
+
     def test_question_text_resolves_the_full_item_and_preserves_requested_version(self):
         server = self.serve(
-            reply({"DataElements": [{"publicId": "123"}]}), reply({"DataElement": element()})
+            reply({"DataElements": [{"publicId": "123", "version": "2"}]}),
+            reply({"DataElement": element()}),
         )
-        result = self.call(server, questionText="A & B", version="2")
+        result = self.call(server, questionText="A & B", version="2.0")
         self.assertEqual(result["dateModified"], "2026-08-25")
         self.assertEqual(parse_qs(urlsplit(server.seen[0][0]).query)["documentText"], ["A & B"])
-        self.assertEqual(server.seen[1][0], "/NCIAPI/1.0/api/DataElement/123?version=2")
+        self.assertEqual(server.seen[1][0], "/NCIAPI/1.0/api/DataElement/123?version=2.0")
+
+    def test_explicit_version_must_match_the_question(self):
+        server = self.serve(
+            reply({"DataElements": [{"publicId": "123", "version": "2"}]}),
+            reply({"DataElement": element(version="1", longName="Other question's element")}),
+        )
+        result = self.call(server, questionText="A & B", version="1")
+        self.assertIn("error", result, result)
+        self.assertEqual(result["error"]["code"], "not_found")
+        self.assertEqual(len(server.seen), 1)
 
     def test_ambiguous_question_names_candidates_without_fetching_one(self):
-        server = self.serve(reply({"DataElements": [{"publicId": "123"}, {"publicId": "456"}]}))
+        server = self.serve(
+            reply(
+                {
+                    "DataElements": [
+                        {"publicId": "123", "version": "2"},
+                        {"publicId": "456", "version": "1"},
+                    ]
+                }
+            ),
+        )
         result = self.call(server, questionText="Shared question")
         error = result["error"]
         self.assertEqual(error["code"], "invalid_request")
@@ -380,17 +412,19 @@ class CaDSRContentBoundaryTest(CaDSRFixture):
             reply(
                 {
                     "DataElements": [
-                        {"publicId": "123", "version": "1"},
+                        {"publicId": "123", "version": "10"},
                         {"publicId": "123", "version": "2"},
                     ]
                 }
             ),
-            reply({"DataElement": element()}),
+            reply({"DataElement": element(version="10")}),
         )
         result = self.call(server, questionText="  A & B  ")
         self.assertNotIn("error", result)
         self.assertEqual(result["publicId"], "123")
+        self.assertEqual(result["version"], "10")
         self.assertEqual(parse_qs(urlsplit(server.seen[0][0]).query)["documentText"], ["  A & B  "])
+        self.assertEqual(server.seen[1][0], "/NCIAPI/1.0/api/DataElement/123?version=10")
 
     def test_multiple_requested_sections_are_all_returned(self):
         raw = element(AlternateNames=[{"name": "Alias"}], ValueDomain={"type": "Text"})

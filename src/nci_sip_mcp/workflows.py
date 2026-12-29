@@ -148,7 +148,8 @@ def ground_value(
     release: Annotated[
         str | None,
         Described(
-            "NCIt release for the EVS concept, for example 26.06e. Leave unset for normal "
+            "NCIt release for the EVS concept, spelled as resolve_release returns it. "
+            "Leave unset for normal "
             "EVS channel selection, held in stateful handshake HTTP sessions and stdio "
             "connections. Sessionless 2026-07-28 HTTP resolves per call. An explicit release "
             "must also match the Shared SI NCIt graph: release_mismatch on a difference, "
@@ -264,8 +265,7 @@ def harmonize_data_dictionary(
     in one call.
 
     Its CDE matching calls require a caDSR credential accepted by the configured endpoint; the
-    credential issued to this project is for caDSR staging and must be paired with the staging
-    address and the NIH VPN.
+    staging endpoint also needs the NIH VPN.
 
     Each column name, description and sample value is bounded by its inputSchema maxLength;
     longer input is refused with invalid_request before any upstream work, never shortened.

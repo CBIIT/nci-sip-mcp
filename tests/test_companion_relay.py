@@ -1,14 +1,29 @@
 """The local ingress relay transfers bytes only to its fixed administration service."""
 
 import json
+import select
 import socket
 import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from http.client import HTTPResponse
 from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
+import yaml
 from scripts.companion_relay import Relay, Server, transfer
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PublishedServer(Server):
+    # Only the in-container probe arrives from loopback. Model the bridge peer for host traffic.
+    probe = False
+
+    def get_request(self):
+        stream, peer = super().get_request()
+        return stream, peer if self.probe else ("192.0.2.1", peer[1])
 
 
 class CompanionRelayTest(unittest.TestCase):
@@ -68,7 +83,7 @@ class CompanionRelayTest(unittest.TestCase):
         self.addCleanup(outgoing.close)
         self.addCleanup(target.close)
         target.sendall(b"HTTP/1.0 200 OK\r\n\r\nhealthy")
-        with Server(("127.0.0.1", 0), Relay) as server:
+        with PublishedServer(("127.0.0.1", 0), Relay) as server:
             server.timeout = 2
 
             def serve():
@@ -99,3 +114,109 @@ class CompanionRelayTest(unittest.TestCase):
             {"event": "admin_relay_failed", "errorType": "ConnectionRefusedError"},
         )
         self.assertEqual(errors.getvalue(), "")
+
+    def test_open_connections_leave_the_container_tasks_for_the_relay_and_its_probe(self):
+        compose = yaml.safe_load((ROOT / "container/compose.local.yaml").read_text())
+        tasks = compose["services"]["admin-ingress"]["pids_limit"]
+        real_select = select.select
+        finished = threading.Event()
+
+        class ObservedServer(PublishedServer):
+            def process_request_thread(self, request, client_address):
+                super().process_request_thread(request, client_address)
+                if client_address[0] != "127.0.0.1":
+                    finished.set()
+
+        def connect(*_arguments, **_options):
+            outgoing, target = socket.socketpair()
+            self.addCleanup(target.close)
+            target.sendall(b"served")
+            return outgoing
+
+        def opened(server):
+            client = socket.socket()
+            self.addCleanup(client.close)
+            client.settimeout(10)
+            client.connect(server.server_address)
+            return client, client.recv(1024) == b"served"
+
+        output = StringIO()
+        with (
+            ObservedServer(("127.0.0.1", 0), Relay) as server,
+            redirect_stdout(output),
+            patch("scripts.companion_relay.socket.create_connection", connect),
+            # An idle connection stays open for the whole test, however slow the computer is.
+            patch(
+                "scripts.companion_relay.select.select",
+                lambda *streams: real_select(*streams[:3], 60),
+            ),
+        ):
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            self.addCleanup(thread.join, 10)
+            self.addCleanup(server.shutdown)
+            clients = [opened(server) for _ in range(tasks)]
+            held = [client for client, served in clients if served]
+            self.assertEqual(len(held), 8)
+            # Relay process, probe process and its worker must all fit alongside the clients.
+            self.assertLessEqual(len(held) + 3, tasks)
+            self.assertEqual(
+                json.loads(output.getvalue().splitlines()[0]),
+                {"event": "admin_relay_failed", "errorType": "RelayFullError"},
+            )
+            self.assert_probe_served(server)
+            held[0].close()
+            self.assertTrue(finished.wait(10), "The relay must end a closed connection")
+            # Its slot is free before the thread ends, so one attempt decides.
+            served = opened(server)[1]
+            self.assertTrue(served, "A closed connection must make room for another one")
+
+    def assert_probe_served(self, server):
+        outgoing, target = socket.socketpair()
+        with target, socket.socket() as probe, target.makefile("rb") as forwarded:
+            self.addCleanup(outgoing.close)
+            probe.settimeout(3)
+            target.settimeout(3)
+            server.probe = True
+            with patch("scripts.companion_relay.socket.create_connection", return_value=outgoing):
+                probe.connect(server.server_address)
+                probe.sendall(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1:8081\r\n\r\n")
+                self.assertEqual(forwarded.readline(), b"GET /health HTTP/1.1\r\n")
+            with socket.socket() as excess:
+                excess.settimeout(3)
+                excess.connect(server.server_address)
+                self.assertEqual(excess.recv(1), b"", "Only one probe worker is reserved")
+            target.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            with HTTPResponse(probe) as response:
+                response.begin()
+                self.assertEqual((response.status, response.read()), (200, b"ok"))
+            server.probe = False
+
+    def test_an_idle_connection_does_not_delay_another_one(self):
+        idle, held = socket.socketpair()
+        outgoing, target = socket.socketpair()
+        for stream in (idle, held, outgoing, target):
+            self.addCleanup(stream.close)
+        target.sendall(b"HTTP/1.0 200 OK\r\n\r\nhealthy")
+        targets, opened = iter((idle, outgoing)), threading.Event()
+
+        def connect(*_arguments, **_options):
+            stream = next(targets)
+            opened.set()
+            return stream
+
+        with (
+            PublishedServer(("127.0.0.1", 0), Relay) as server,
+            patch("scripts.companion_relay.socket.create_connection", connect),
+            socket.socket() as waiting,
+            socket.socket() as client,
+        ):
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            self.addCleanup(thread.join, 10)
+            self.addCleanup(server.shutdown)
+            waiting.connect(server.server_address)
+            self.assertTrue(opened.wait(10))
+            client.settimeout(3)  # The limit of the declared health probe.
+            client.connect(server.server_address)
+            self.assertIn(b"200 OK", client.recv(1024))

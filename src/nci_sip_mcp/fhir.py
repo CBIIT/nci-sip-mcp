@@ -27,7 +27,7 @@ def expand(
     raw = client.get_json("/ValueSet/$expand", params)
     _verify_value_set(raw, release, canonical, redact=client._redact)
     provenance = _provenance(raw, release, client.url("/ValueSet/$expand", params))
-    members = [_member(row, provenance, canonical) for row in _contains(raw)]
+    members = _members(raw, provenance, canonical, release.version, redact=client._redact)
     if active_only:
         members = [member for member in members if not member.get("inactive")]
     page = members[offset : offset + count]
@@ -50,16 +50,38 @@ def _verify_value_set(
     verify_release([raw], release.version, redact=redact)
 
 
-def _contains(raw: dict[str, Any]) -> list[dict[str, Any]]:
+def _expansion(raw: dict[str, object]) -> dict[str, object]:
     expansion = raw.get("expansion")
     if not isinstance(expansion, dict):
         raise EVSResponseError("EVS FHIR returned no expansion")
+    if expansion.get("contains") is None and "total" not in expansion:
+        raise EVSResponseError("EVS FHIR returned an expansion with neither members nor a total")
+    return expansion
+
+
+def _contains(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    expansion = _expansion(raw)
     rows = object_list(expansion, "contains")
     total = expansion.get("total", len(rows))
     offset = expansion.get("offset", 0)
     if type(total) is not int or total != len(rows) or type(offset) is not int or offset != 0:
         raise EVSResponseError("EVS FHIR returned an incomplete expansion")
     return rows
+
+
+def _members(
+    raw: dict[str, object],
+    provenance: dict[str, object],
+    canonical: str,
+    version: str,
+    *,
+    redact: Callable[[str], str],
+) -> list[dict[str, object]]:
+    rows = _contains(raw)
+    members = [_member(row, provenance, canonical) for row in rows]
+    # Omitted member versions are allowed once the ValueSet version has been checked.
+    verify_release((row for row in rows if "version" in row), version, redact=redact)
+    return members
 
 
 def _member(row: dict[str, Any], provenance: dict[str, Any], canonical: str) -> dict[str, Any]:

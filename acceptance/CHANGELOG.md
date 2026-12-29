@@ -14,6 +14,19 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 29 December 2026 (A7.6): a resource URI of more than 2,048 characters is an invalid request, and
+  a refusal repeats at most 256 characters of a name the caller chose. No existing check changes.
+- Review of 28 December 2026 (resolve_release): channel is optional and absent for a terminology whose
+  releases EVS does not tag; such a terminology resolves to its sole latest release. No existing
+  check changes.
+- Review of 28 December 2026 (X-17): a concept can appear twice when the order at EVS changes between
+  two pages of a search. No existing check changes.
+- Review of 28 December 2026 (X-16): the wait after a 429 covers the request that received it, not the
+  endpoint for all callers. No existing check changes.
+- Review of 28 December 2026 (M5.1): the CRDC alignment prompt says what to do with a conceptCode that
+  joins several codes. No existing check changes.
+- Review of 28 December 2026 (A4.1): the node record and resolve_retired_code name the leaf flag that
+  the concept record already carries. No existing check changes.
 - Review of 26 December 2026 (match_data_elements, harmonize_data_dictionary): a comma in filters.context
   is invalid_request, because the platform reads several contexts. No existing check changes.
 - Review of 26 December 2026 (A4.2): the traversal record names the platform's mark that a parent link

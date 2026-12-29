@@ -84,7 +84,7 @@ class ExactGdcReaderTest(ServerTestCase):
             "/api/v1/concept/ncit_26.06e/C1": concept("C1", active=True),
             MAPSET_PATH + "/maps": {"total": 0, "maps": []},
         }
-        if path not in payloads:
+        if payloads.get(path) is None:
             return Reply(404, b'{"message":"Unexpected fixture path"}')
         return Reply(body=json.dumps(payloads[path]).encode())
 
@@ -212,6 +212,79 @@ class ExactGdcReaderTest(ServerTestCase):
                 self.assertNotIn("mapsetCode", origin["upstream"]["map"])
                 self.assertEqual(self.mapping_paths(), [MAPSET_PATH, MAPS_PATH])
 
+    def test_a_gdc_map_of_another_map_set_is_refused_and_not_attributed_to_the_verified_one(self):
+        for operation in ("resolve_stored_value", "ground_value"):
+            for named, accepted in (
+                ("NCIt_Maps_To_GDC", True),
+                (None, True),
+                ("", True),
+                ("Other_Map", False),
+                (7, False),
+            ):
+                with self.subTest(operation=operation, mapset=named):
+                    self.maps[0]["mapsetCode"] = named
+                    result = self.secured_call(operation, CAPABILITIES).structured_content
+                    if accepted:
+                        (value,) = result["storedValues"]
+                        self.assertEqual(value["source"]["mapset"], "NCIt_Maps_To_GDC")
+                    else:
+                        self.assertEqual(set(result), {"error"})
+                        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                        self.assertEqual(result["error"]["details"]["surface"], "evs")
+
+    def test_a_gdc_answer_names_its_release_and_the_licence_text_of_the_map_set(self):
+        self.mapset["licenseText"] = "map set attribution"
+        del self.maps[0]["licenseText"]
+        gdc_map = self.maps[0]
+        for maps in ([gdc_map], []):
+            with self.subTest(maps=len(maps)):
+                self.maps = maps
+                result = invoke(
+                    self.context, "resolve_stored_value", conceptCode="C1", commons="GDC"
+                )
+                self.assertEqual(len(result["storedValues"]), len(maps))
+                # Only an answer without values carries the provenance itself.
+                (item,) = result["storedValues"] or [result]
+                origin = item["provenance"]
+                self.assertEqual(
+                    origin["release"],
+                    {"terminology": "ncit", "identifier": "26.06e", "date": "2026-06-29"},
+                )
+                self.assertEqual(origin["attribution"], "map set attribution")
+
+    def test_a_code_evs_has_no_maps_for_is_named_as_the_thing_to_check(self):
+        self.maps = None
+
+        result = self.secured_call("resolve_stored_value", CAPABILITIES)
+
+        self.assertTrue(result.is_error)
+        error = result.structured_content["error"]
+        self.assertEqual((error["code"], error["details"]["status"]), ("upstream_unavailable", 404))
+        self.assertIn("no concept C1 in ncit_26.06e", error["message"])
+        self.assertIn("Check the code with `get_concept`", error["message"])
+        self.assertNotIn("Retry later", error["message"])
+        self.assertNotIn("NCI_SIP_EVS_BASE_URL", error["message"])
+
+    def test_a_credential_inside_the_unknown_code_does_not_reach_the_answer(self):
+        key = "94711206"
+        self.context.evs = EVSClient(
+            self.server.url, max_attempts=1, license_key=key, user_agent=product_user_agent()
+        )
+
+        result = invoke(
+            self.context,
+            "resolve_stored_value",
+            conceptCode=f"C1{key}",
+            commons="GDC",
+            release="26.06e",
+        )
+
+        error = result["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        self.assertIn("no concept C1[redacted] in ncit_26.06e", error["message"])
+        self.assertIn("Check the code with `get_concept`", error["message"])
+        self.assertNotIn(key, json.dumps(result))
+
     def test_empty_gdc_hop_still_names_the_exact_maps_and_mapset_reads(self):
         self.maps = []
         for operation in ("resolve_stored_value", "ground_value"):
@@ -276,6 +349,37 @@ class ExactGdcReaderTest(ServerTestCase):
                     [value["value"] for value in result["storedValues"]], [" exact literal "]
                 )
                 self.assertEqual(self.mapping_paths(), [MAPSET_PATH, MAPS_PATH])
+
+    def test_a_gdc_row_is_only_a_value_of_the_concept_and_release_it_names(self):
+        own = self.maps[0] | {
+            "source": "ncit",
+            "sourceCode": "C1",
+            "sourceTerminologyVersion": "26.06e",
+            "target": "GDC",
+        }
+        inward = self.maps[1] | {"sourceCode": "C00", "targetCode": "C1"}
+        # A GDC row is no map into the concept, also when only its label names the target.
+        compact = {key: value for key, value in own.items() if key != "target"}
+        for row, code in (
+            (own, None),
+            (own | {"sourceCode": "C2"}, "upstream_unavailable"),
+            (own | {"source": "icd10"}, "upstream_unavailable"),
+            (own | {"sourceCode": "C2", "targetCode": "C1"}, "upstream_unavailable"),
+            (compact | {"sourceCode": "C2", "targetCode": "C1"}, "upstream_unavailable"),
+            (own | {"sourceTerminologyVersion": "26.05d"}, "release_mismatch"),
+        ):
+            self.maps = [own, row, inward]
+            for operation in ("resolve_stored_value", "ground_value"):
+                with self.subTest(operation=operation, code=code):
+                    result = self.call_gdc(operation)
+                    if code is None:
+                        self.assertEqual(
+                            [value["value"] for value in result["storedValues"]],
+                            [" exact literal "] * 2,
+                        )
+                    else:
+                        self.assertEqual(set(result), {"error"})
+                        self.assertEqual(result["error"]["code"], code)
 
     def test_mapset_release_mismatch_precedes_the_exact_mapping_request(self):
         self.mapset["version"] = "26.05d"

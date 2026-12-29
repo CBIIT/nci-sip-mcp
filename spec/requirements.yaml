@@ -99,10 +99,10 @@ X-15:
   statement: An upstream failure masked as a successful response (an error envelope in an HTTP 200, HTML where JSON was asked for) is an upstream error, never parsed as content. JSON nesting beyond the parser's capacity in success or error bodies is upstream_unavailable, never internal_error.
   basis: [A2.5, M3.2]
 X-16:
-  statement: After a 429 with Retry-After, the module waits at least that long before it asks again, and makes no request to that endpoint in between.
+  statement: After a 429 with Retry-After, the call that received it waits at least that long before it repeats that request, and does not repeat it in between. The wait covers that one request, not the endpoint; other requests and other callers are not held back.
   basis: [A6.5, A5.3]
 X-17:
-  statement: A page smaller than the result carries nextCursor; following it returns the next items, repeats none of the page before, and keeps the release the first page was pinned to. Presented with any argument that differs from the first call's as applied, release and limit among them, the cursor is an invalid request; an optional argument the first call left out may be given as its default.
+  statement: A page smaller than the result carries nextCursor; following it returns the next items, repeats none of the page before while the platform keeps its order, and keeps the release the first page was pinned to. When EVS changes the order of a search between two pages, a concept can appear twice and another can be left out; the search is not stopped. Presented with any argument that differs from the first call's as applied, release and limit among them, the cursor is an invalid request; an optional argument the first call left out may be given as its default.
   basis: [M6.1, M2.4]
 X-18:
   statement: A value below 1 for an argument with bounds is an invalid request, never raised to 1.
@@ -293,7 +293,7 @@ get_data_element-1:
   statement: Each include returns its section, and without include the record's own fields alone; the data element's own version and statuses are surfaced; a version given returns that exact numeric version (4 equals 4.0), preserving the request spelling upstream and the returned version string in content and provenance. Cited items retain their own supplied identity and dates, omitted metadata stays absent and explicit null stays null. dataElementConcept contains only DEC and objectClass/property identities and dates; concepts occur only in conceptAssociations, including representationTerm. API derivations retain source order without deduplication, with primary boolean from explicit Yes/No and optional integer displayOrder, never inferred. Permissible values have own dates but no invented version; provenance is unchanged.
   basis: [get_data_element, data_element, A3.8.3]
 get_data_element-2:
-  statement: questionText finds the data element whose preferred question text it is; where several have it, the call is an invalid request naming their public ids, and where none has it, not_found; longName is capability_unavailable until the platform serves that lookup (OP-C02), never an empty result.
+  statement: questionText resolves only among the item versions the preferred-question lookup returns. A version given filters those matches by exact numeric version; otherwise use the highest matching version of the unique public id. Several qualifying public ids are an invalid request naming those ids; no qualifying matches is not_found. The detail request uses the selected version, never an unpinned lookup. longName is capability_unavailable until the platform serves that lookup (OP-C02), never an empty result.
   basis: [get_data_element, M1.2, A9.3]
 match_data_elements-1:
   statement: Matches are scored and rule-attributed, at most matchLimit for an entity; where caDSR announces another number of matches than it sends and matchLimit does not explain it, the matches are returned with a warning that names both numbers, and announced matches without any row are upstream_unavailable; modelVariant and similarityThreshold are refused as an invalid request, never ignored; more entities than the tool's maximum is an invalid request; more than the provisional ten permissible values per entity is invalid_request naming entities.permissibleValues before any upstream call, never truncated, with omitted and empty lists unchanged; a platform slower than the match timeout is a timeout error, never an empty result.
@@ -389,7 +389,7 @@ expand_cohort-1:
   statement: The codes are the concept itself and its descendants to maxDepth, less the codes an exclusion role of the concept asserts, each assertion listed in excluded; with includeNegative they stay in codes and are still listed; maxNodes counts the codes, the concept included; the result equals composing get_concept_hierarchy and get_concept_neighborhood.
   basis: [expand_cohort, A5.6]
 harmonize_data_dictionary-1:
-  statement: One upstream match call per column, its description as the entity's user tip; unmatched columns listed by name; each sample value aligned to the value meanings vmMatch gives; more than the provisional ten samples per column is invalid_request naming columns.sampleValues before any upstream call, never truncated, with omitted and empty lists unchanged and vmMatch batching retained. All matches name the caDSR registry without a release identifier or date (X-21).
+  statement: The server matches each column using its name as the entity and its description as the user tip. Within one tool call it reuses one CDE match for identical column names and descriptions and retains a result for each column. Unmatched columns are listed by name and each sample value is aligned to the value meanings vmMatch gives. More than the provisional ten samples per column is invalid_request naming columns.sampleValues before any upstream call, never truncated, with omitted and empty lists unchanged and vmMatch batching retained. All matches name the caDSR registry without a release identifier or date (X-21).
   basis: [harmonize_data_dictionary, data_element_match]
 
 # Approved caller-policy contracts (ADR labels AUTH-1 through AUTH-3).

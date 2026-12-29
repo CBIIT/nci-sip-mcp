@@ -14,6 +14,7 @@ from threading import Barrier, get_ident
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
+from urllib.parse import quote
 
 import yaml
 from index_cases import activate_sample, open_test_index
@@ -259,6 +260,22 @@ class AuditAdapterTest(ServerFixture):
         )
         self.assertNotEqual(walked, [])
         self.assertNotIn(serving, walked)
+
+    def test_a_resource_read_that_repeats_the_cadsr_credential_does_not_log_it(self):
+        credential = "canary-user:canary-password"
+        self.settings = replace(self.settings, cadsr_credential=credential)
+        self.context.settings = self.settings
+        for form, text in (
+            ("whole", credential),
+            ("header", base64.b64encode(credential.encode()).decode()),
+            ("password", "canary-password"),
+        ):
+            with self.subTest(form=form), captured() as stream:
+                with self.assertRaises(MCPError):
+                    self.read(f"ncit://concept/26.06e/{quote(text, safe='')}")
+                self.assertNotIn(text, stream.getvalue())
+                (failure,), (completion,) = records(stream, "call_failed"), records(stream)
+                self.assertEqual([failure["tool"], completion["tool"]], ["concept_resource"] * 2)
 
     def test_non_object_tool_arguments_are_refused_and_hashed_without_disclosure(self):
         async def rejected(client, arguments):

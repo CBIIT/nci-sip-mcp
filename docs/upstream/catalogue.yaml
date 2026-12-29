@@ -11,7 +11,7 @@ entries:
     tests: ["tests/test_cadsr.py::test_a_form_returns_its_modules_and_its_status_unchanged_a_retired_one_too"]
     evidence: [acceptance/fixtures/recorded/cadsr/data-element-2413218.json, acceptance/fixtures/recorded/cadsr/form-5406471.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/379
-    observation: Latest 2413218/v2 supplies registrationStatus Superceded. Form 5406471 supplies publicID and latesetVersionIndicator, unlike DataElement publicId and latestVersionIndicator.
+    observation: Latest 2413218/v2 supplies registrationStatus Superceded. Form 5406471 supplies publicID and latesetVersionIndicator, unlike DataElement publicId and latestVersionIndicator. On 29 December 2026 (UTC) the published list of accepted values, GET /rad/NCILovAPI/1.0/api/getRegistrationStatusList, answered 404 in production with a credential, so the accepted spelling stays unknown ([#1188](https://github.com/CBIIT/nci-sip-mcp/issues/1188)).
     reproduction: Inspect the linked recorded DataElement and Form responses offline.
     expected: Document whether Superceded and Superseded are accepted filter spellings and whether publicID and latesetVersionIndicator are intentional, aliases or planned corrections.
     impact: Normalizing spelling or assuming consistent keys can discard or misattribute upstream metadata.
@@ -286,7 +286,7 @@ entries:
     evidence: [acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json, acceptance/fixtures/recorded/cadsr/context-names-refused.json, acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr-contracts/lists-of-values.json, docs/evidence/phase-5/benchmark-live.json, docs/upstream/collaborator-2026-12-02.md, tests/fixtures/cadsr/staging-context-names-2026-12-10.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-5966334217
     observation: >-
-      Anonymous calls are recorded 401. A credential has been issued for caDSR staging only;
+      Anonymous calls are recorded 401. The first credential was issued for caDSR staging only;
       protected staging attempts were recorded as 401 on 24 November 2026
       (https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7139797516; direct HTTP,
       not an MCP acceptance run); the cause was not inferred.
@@ -311,23 +311,29 @@ entries:
       On 15 December 2026 at 15:44 EST,
       [anonymous production probes](https://github.com/CBIIT/nci-sip-mcp/issues/921#issuecomment-7749248002)
       returned 404 for the legacy `getContextNames` route and 401 for `v1/context_names`.
-      Production v1 requires an authorized production credential; authenticated access has
-      not been verified.
+      On 28 December 2026 (UTC) `list_contexts` with a newly issued credential returned 54
+      contexts from production v1. On 29 December (UTC) direct production requests with it
+      returned 200 for `DataElement/2436860` and `Form/5406471`
+      ([#1380](https://github.com/CBIIT/nci-sip-mcp/issues/1380#issuecomment-8169663743)) and for
+      CDE Match. The form had returned 401 anonymously on 21 December, the data element 401 on
+      22 December with the earlier credential. Staging was not reached in these checks, so whether it accepts this
+      credential is unknown.
       The unrelated-input CDE Match case still returns a malformed-match error (#639).
       Credentialed fixture answers follow published contracts and are crafted. Live matching
       and harmonization measurements returned upstream errors.
       The 25 October 2026 Engine evaluation could not find its contract in the sources then
       reviewed. The [updated Engine evaluation dated 6 December 2026](cadsr-ai-engine.md)
       records the separately published Basic Auth contract, anonymous operation refusals and
-      the 3 December credentialed staging refusal; that resolves contract discovery, not
-      authorized operation access or parity with Match 2.0.
+      the 3 December credentialed staging refusal, and that production listed the Engine's
+      variants with a credential on 29 December (UTC). That does not establish authorized
+      matching or parity with Match 2.0.
       On 21 December 2026, [production probes (#1380)](https://github.com/CBIIT/nci-sip-mcp/issues/1380)
       returned HTTP 401 for anonymous DataElement and Form-by-ID reads. The separate production
       DataElement probe with the staging credential also returned 401. Anonymous vmMatch
       returned 200. These are dated responses, not a provider access policy.
     reproduction: Repeat the recorded anonymous requests; after access is provided, re-record with an environment-supplied credential and never write its value to evidence.
     expected: Restore or verify authorized access for this project's staging credential, or provide a documented public tier, with a stable access policy.
-    impact: The issued credential worked for the two recorded staging operations on 10 December; this does not establish access to other lists of values, matching inputs or production.
+    impact: The issued credential worked for the two recorded staging operations on 10 December; the newly issued one worked for the production requests of 28 and 29 December. This does not establish access to other lists of values or a stable access policy.
     workaround: Use `/NCILovAPI/1.0/api/v1/context_names` for `list_contexts` on staging and production. Offline fixtures and the dated live observations are separate evidence.
     acceptance: Authorized requests return real identities, scores/rules and contexts that pass the same assertions; unauthorized requests fail explicitly and credentials reach only the intended origin.
 
@@ -339,7 +345,14 @@ entries:
     tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says", "tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule"]
     evidence: [acceptance/fixtures/recorded/cadsr/cde-match-refused.json, acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json, acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr/vm-match-male.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011568485
-    observation: CDE Match's contract declares one object, but the issue reports a successful array request in September; both recorded forms now get 401. vmMatch's published header descriptions conflict with its recorded Restricted/match wire form. Recorded crosswalkCode=NA is interpreted as no crosswalk, pending confirmation.
+    observation: >-
+      CDE Match's contract declares one object, but the issue reports a successful array request
+      in September. Both request forms, recorded without a credential on 3 October 2026, got 401.
+      On 29 December 2026 (UTC), with a credential, production returned 200 for both. The object
+      form returned matches. The array form returned a null entity, no matches and
+      `numberOfMatches: 0`, so it was accepted without an error and matched nothing.
+      vmMatch's published header descriptions conflict with its recorded Restricted/match wire
+      form. Recorded crosswalkCode=NA is interpreted as no crosswalk, pending confirmation.
     reproduction: With approved access, compare object and array CDE requests; compare vmMatch header descriptions with the recorded Male request and inspect its NA crosswalk fields.
     expected: Publish one authoritative body/header mapping and declare whether NA is a reserved sentinel or a possible real crosswalk identifier.
     impact: Consumers otherwise implement incompatible wire forms or expose a sentinel as a real mapping.
@@ -354,7 +367,11 @@ entries:
     tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says"]
     evidence: [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/1461
-    observation: The contract describes numberOfMatches only as "number of Matches" and matchLimit as "Maximum number of matches returned". It does not say whether the number is counted before or after the filter headers and matchLimit. No successful CDE Match reply that shows how the two numbers relate is recorded in this repository, and no wrong reply was seen. The five recorded vmMatch groups agree with their number.
+    observation: >-
+      The contract describes numberOfMatches only as "number of Matches" and matchLimit as "Maximum number of matches returned". It does not say whether the number is counted before or after the filter headers and matchLimit. No successful CDE Match reply that shows how the two numbers relate is recorded in this repository, and no wrong reply was seen. The five recorded vmMatch groups agree with their number.
+      The project's [comment of 29 December 2026](https://github.com/CBIIT/nci-sip-mcp/issues/1461#issuecomment-8169663303)
+      records what production did, not a statement by caDSR:
+      "Observed on 29 December 2026 (UTC) against production: for the same entity with `matchLimit` 1, 10 and 100, `numberOfMatches` was 1, 10 and 100 and always equal to the rows sent. It counts the rows returned after the limit, not the candidates found. With `workflowStatus: RELEASED` the limit applies after the filter."
     reproduction: With approved access, send one entity with different values of matchLimit, with and without a filter header, and compare numberOfMatches with the number of rows, as the linked issue shows.
     expected: State what numberOfMatches counts when more matches exist than matchLimit allows and when filters are set, whether the service has a maximum of its own, and whether more rows than announced can come.
     impact: The contract has no paging parameter. If the numbers differ without an explanation, a client cannot tell a complete answer from a cut one.

@@ -199,7 +199,7 @@ def _entry_tools(entry: dict[str, Any], requirements: dict[str, Any]) -> tuple[s
 
 
 STAGING_CREDENTIAL_CONTEXT: Final[str] = (
-    "staging-only credential; 10 December 2026 NIH VPN spot checks: MCP CDE Match and "
+    "staging credential; 10 December 2026 NIH VPN spot checks: MCP CDE Match and "
     "direct v1 context-names GET succeeded "
     "([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512))"
 )

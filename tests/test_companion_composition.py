@@ -1,11 +1,14 @@
 """Local composition separates public docs, bounded fixture workers and serving assets."""
 
+import shlex
 import tomllib
 import unittest
 from pathlib import Path
 
 import yaml
 from scripts.companion_lock import render
+
+from nci_sip_mcp.config import DEFAULT_CALL_DEADLINE_SECONDS
 
 
 class CompanionCompositionTest(unittest.TestCase):
@@ -72,6 +75,7 @@ class CompanionCompositionTest(unittest.TestCase):
                 "pids_limit": 128,
                 "mem_limit": "8g",
                 "cpus": 4,
+                "stop_grace_period": "60s",
                 "environment": {
                     "NCI_SIP_EMBEDDING_MODEL": "/model",
                     "NCI_SIP_HTTP_AUTH_MODE": "trusted-local",
@@ -113,6 +117,14 @@ class CompanionCompositionTest(unittest.TestCase):
                     if key not in {"profiles", "depends_on"}
                 }
                 self.assertEqual(controls, expected[name])
+
+    def test_documented_docker_stop_timeout_exceeds_the_default_call_deadline(self):
+        runbook = Path("docs/container.md").read_text(encoding="utf-8")
+        command = next(line for line in runbook.splitlines() if line.startswith("docker run "))
+        args = shlex.split(command.removesuffix("\\"))
+        timeout = int(args[args.index("--stop-timeout") + 1])
+        self.assertGreater(timeout, DEFAULT_CALL_DEADLINE_SECONDS)
+        self.assertEqual(self.compose["services"]["mcp"].get("stop_grace_period"), f"{timeout}s")
 
     def test_each_service_has_exactly_its_independent_profile_and_dependencies(self):
         self.assertEqual(

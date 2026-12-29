@@ -200,6 +200,15 @@ class CommitHookTest(unittest.TestCase):
                 },
                 common
                 | {
+                    "id": "test-ratchets",
+                    "name": "import and typing ratchets",
+                    "entry": "pdm run pytest -q tests/test_test_module_imports.py "
+                    "tests/test_typing_conventions.py",
+                    "pass_filenames": False,
+                    "always_run": True,
+                },
+                common
+                | {
                     "id": "dead-code",
                     "name": "dead code",
                     "entry": "pdm run vulture",

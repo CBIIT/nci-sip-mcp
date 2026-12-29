@@ -4,7 +4,7 @@ import json
 import sys
 from urllib.parse import parse_qs, urlsplit
 
-from fakes import code_map, form
+from fakes import code_map, data_element, form
 from test_cadsr_client import reply
 from test_cadsr_content import CaDSRFixture
 from test_http_client import Reply
@@ -64,8 +64,22 @@ class FormsTest(CaDSRFixture):
         )
         result = self.call(server, "get_form", publicId="123")
         self.assertEqual(result["error"]["code"], "not_found")
+        self.assertEqual(
+            result["error"]["message"],
+            "No form has that public id and version. Check the identifier or version.",
+        )
         self.assertEqual(result["error"]["details"], {"identifiers": ["123"]})
         self.assertEqual(len(server.seen), 1)
+
+    def test_invalid_json_cannot_establish_form_absence(self):
+        for token in (b"NaN", b"Infinity", b"-Infinity"):
+            with self.subTest(token=token):
+                body = b'{"form":null,"apiResponse":{"type":"E"},"bad":' + token + b"}"
+                server = self.serve(Reply(200, body))
+                result = self.call(server, "get_form", publicId="123")
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertIn("invalid JSON", result["error"]["message"])
+                self.assertEqual(len(server.seen), 1)
 
     def test_other_form_error_shapes_and_statuses_stay_upstream_failures(self):
         cases = [
@@ -116,6 +130,26 @@ class FormsTest(CaDSRFixture):
                     self.serve(reply({"form": response})), "get_form", publicId="123", version="2"
                 )
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_the_refusal_of_another_item_does_not_call_a_form_a_data_element(self):
+        for operation, key, make in (
+            ("get_form", "form", lambda **fields: form(publicID=fields.pop("id"), **fields)),
+            (
+                "get_data_element",
+                "DataElement",
+                lambda **fields: data_element(fields.pop("id"), **fields),
+            ),
+        ):
+            for fields, named in (
+                ({"id": "124"}, "item identity"),
+                ({"id": "123", "version": "3"}, "item version"),
+            ):
+                with self.subTest(operation=operation, fields=fields):
+                    server = self.serve(reply({key: make(**fields)}))
+                    result = self.call(server, operation, publicId="123", version="2")
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                    self.assertIn(named, result["error"]["message"])
+                    self.assertNotIn("data element", result["error"]["message"])
 
     def test_form_and_value_invalid_arguments_do_not_send_requests(self):
         server = self.serve()

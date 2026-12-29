@@ -14,7 +14,7 @@ from typing import get_args
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from fakes import primary_element, terminology_row
+from fakes import FakeResponse, primary_element, terminology_row
 from nci_sip_acceptance.spec import RECORDS
 from nci_sip_mcp import invocation as invocation_module
 from nci_sip_mcp.admission import MAX_TOOL_STARTS, Admission, AdmissionRefusedError
@@ -28,7 +28,6 @@ from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.traffic_identity import product_user_agent
 from nci_sip_mcp.validation import ErrorDetailKey
 from test_docs import QUICKSTART, section
-from test_evs_client import FakeResponse
 from test_handlers import NEOPLASM, HandlerTestCase, release
 
 SPEC_KEYS = {code: set(keys) for code, keys in RECORDS["error"]["detail_keys"].items()}

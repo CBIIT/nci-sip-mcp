@@ -63,7 +63,7 @@ class GroundTextAdmissionTest(ServerFixture, ServerTestCase):
         for extra in ("x", ""):
             with self.subTest(extra=extra):
                 server = self.serve(
-                    reply({"DataElements": [{"publicId": "123"}]}),
+                    reply({"DataElements": [{"publicId": "123", "version": "2"}]}),
                     reply({"DataElement": data_element()}),
                 )
                 self.context.cadsr = CaDSRClient(

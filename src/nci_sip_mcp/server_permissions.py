@@ -27,6 +27,12 @@ from .server_targets import CALL_TOOL, SEARCH_TOOL, ToolTargets
 
 logger = logging.getLogger(__name__)
 
+# The JSON-RPC number of a refused prompt, resource or listing. MCP leaves -32000 to -32019 to
+# implementations. The SDK numbers its own errors from -32000 up (-32001 is its request timeout),
+# and earlier protocol versions retired -32002, so this one is taken from the middle of the band.
+# Clients see it: change it only with an owner decision.
+REFUSED = -32010
+
 
 def authorization(
     profile: str,
@@ -76,15 +82,17 @@ def _session_owner(state: dict[str, Any] | None, authority: Authority) -> None:
 
 
 def _prompt_permitted(name: str, specs: list[Any]) -> bool:
-    available = {spec.name for spec in specs if spec.name and permits(spec.operation)}
+    available = {spec.name for spec in specs if spec.name and permits_discovery(spec.operation)}
     return name in servable_prompts(available)
 
 
 def _resource_permitted(uri: str, specs: list[Any]) -> bool:
-    return any(spec.uri and _matches(spec.uri, uri) and permits(spec.operation) for spec in specs)
+    return any(
+        spec.uri and matches_resource(spec.uri, uri) and permits(spec.operation) for spec in specs
+    )
 
 
-def _matches(template: str, uri: str) -> bool:
+def matches_resource(template: str, uri: str) -> bool:
     pattern = re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(template))
     return re.fullmatch(pattern, uri) is not None
 
@@ -147,4 +155,4 @@ def _refusal(method: str, error: PlatformError) -> Any:
             content=[TextContent(type="text", text=compact(result))],
             _meta=private_cache_hint(),
         ).model_dump(by_alias=True, exclude_none=True)
-    raise MCPError(-32001, error.message, result)
+    raise MCPError(REFUSED, error.message, result)

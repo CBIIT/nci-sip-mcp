@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from functools import update_wrapper
+from functools import cache, partial, update_wrapper
 from importlib.metadata import version
 from inspect import Parameter, Signature
-from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn, get_args, get_origin
 
 from . import __version__
 from .admission import Admission, AdmissionRefusedError
@@ -18,6 +18,8 @@ from .config import Settings, configure_logging
 from .context import Context
 from .errors import (
     InputValidationError,
+    PlatformError,
+    echoed,
     is_error_record,
     safe_correlation,
     serialise,
@@ -43,6 +45,7 @@ from .validation import validate_entry_counts, validate_input_sizes
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
     from mcp.server.auth.settings import AuthSettings
+    from pydantic import ValidationError
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +54,9 @@ class _ResourceCorrelation:
     protected: bool
 
 
+# The longest URI of a resource holds two identifiers of at most 256 characters each, every one
+# percent-encoded as three. Recheck the registered templates before lowering this.
+MAX_RESOURCE_URI = 2048
 _admission = Admission()
 _resource_correlation: ContextVar[_ResourceCorrelation | None] = ContextVar(
     "resource_correlation", default=None
@@ -190,6 +196,7 @@ def create_mcp(
                 if protected
                 else []
             ),
+            _bound_resource_uris(resolved_settings.profile, hidden),
             _cache_results,
             _validate_inputs(targets, search),
             _known_prompts(resolved_settings.profile, targets.compact),
@@ -201,16 +208,20 @@ def create_mcp(
         result = (
             call(SEARCH_TOOL, lambda: spec.handler(context, **arguments))
             if spec is search
-            else invoke(context, spec.operation, **arguments)
+            else invoke(context, spec.operation, _check=partial(_check_answer, spec), **arguments)
         )
         text = compact(result)
         summarise_result(result, text)
         return _tool_result(result, text)
 
     def resource_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
-        request = _resource_correlation.get()
-        correlation = request.supplied if request and request.protected else None
-        result = invoke(context, spec.operation, _correlation_id=correlation, **arguments)
+        result = invoke(
+            context,
+            spec.operation,
+            _correlation_id=_protected_correlation(),
+            _check=partial(_check_answer, spec),
+            **arguments,
+        )
         if is_error_record(result):
             raise ResourceError(compact(result))
         return result
@@ -551,6 +562,48 @@ def _admission_refusal(
     return _tool_result(result, compact(result))
 
 
+def _protected_correlation() -> str | None:
+    request = _resource_correlation.get()
+    return request.supplied if request and request.protected else None
+
+
+def _long_uri(ctx: Any) -> str | None:
+    uri = (ctx.params or {}).get("uri") if ctx.method == "resources/read" else None
+    return uri if isinstance(uri, str) and len(uri) > MAX_RESOURCE_URI else None
+
+
+def _refuse_long_uri() -> NoReturn:
+    raise InputValidationError(
+        f"Use at most {MAX_RESOURCE_URI:,} characters; no resource has a longer URI", "uri"
+    )
+
+
+def _bound_resource_uris(profile: str, hidden: tuple[str, ...]) -> Callable[..., Any]:
+    """Refuse a URI no resource can have, because the SDK would repeat all of it, twice.
+
+    This runs behind the caller policy, so that a caller without a grant gets its usual denial.
+    """
+    from mcp.shared.exceptions import MCPError
+    from mcp.types import INVALID_PARAMS
+
+    from .server_permissions import matches_resource
+
+    resources = {
+        spec.uri: spec.operation for spec in SPECS if spec.uri and spec.visible_in(profile)
+    }
+
+    async def bound(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+        if (uri := _long_uri(ctx)) is None:
+            return await call_next(ctx)
+        named = (name for template, name in resources.items() if matches_resource(template, uri))
+        operation = next(named, compact(hashed(uri)))
+        with audited(operation, {"uri": uri}, {}, hidden, _protected_correlation()) as record:
+            record.result = result = call(operation, _refuse_long_uri)
+        raise MCPError(INVALID_PARAMS, compact(result))
+
+    return bound
+
+
 async def _audit_resource_read(
     ctx: Any, call_next: Callable[[Any], Awaitable[Any]], *, protected: bool
 ) -> Any:
@@ -640,7 +693,61 @@ def _validate_meta_correlation(meta: Any) -> Any:
 
 
 def _invalid_tool_result(result: Any) -> Any:
-    return _tool_result(result, compact(result)).model_dump(by_alias=True, exclude_none=True)
+    answer = _tool_result(result, compact(result)).model_dump(by_alias=True, exclude_none=True)
+    return {**answer, "_meta": private_cache_hint()}
+
+
+@cache
+def _answer_adapter(output: Any) -> Any:
+    from pydantic import TypeAdapter
+
+    return TypeAdapter(output)
+
+
+def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
+    """Refuse an answer that breaks its published schema: a source sent a field of another type.
+
+    Handlers check the fields they work with and pass the others through. Without this check the
+    SDK finds the wrong type and answers in plain text, without an error record; a resource
+    would serve it. Strict, because a client compares the answer with the schema and not with
+    what pydantic can convert.
+    """
+    from pydantic import ValidationError
+
+    try:
+        _answer_adapter(spec.output).validate_python(result, strict=True)
+    except ValidationError as exc:
+        raise PlatformError(
+            "upstream_unavailable",
+            f"A source returned an unusable value for {_wrong_field(exc, result)}. "
+            "Retry later; if it persists, report the field to the service operator.",
+        ) from None
+
+
+def _wrong_field(exc: ValidationError, result: dict[str, object]) -> str:
+    # The answer is a union, so pydantic also lists what each other member would have required.
+    errors = exc.errors(include_input=False, include_url=False)
+    error = next((row for row in errors if row["type"] != "missing"), errors[0])
+    location = error["loc"][1:]
+    if location and error["type"] == "missing":
+        return ".".join([*_answer_path(result, location[:-1]), str(location[-1])])
+    return ".".join(_answer_path(result, location)) or "the answer"
+
+
+def _answer_path(value: object, location: tuple[str | int, ...]) -> list[str]:
+    # Nested unions add branch labels too. Keep only steps a caller can take in the answer.
+    path: list[str] = []
+    for part in location:
+        if isinstance(value, dict):
+            if part not in value:
+                continue
+            value = value[part]
+        elif isinstance(value, list) and isinstance(part, int):
+            value = value[part]
+        else:
+            continue
+        path.append(str(part))
+    return path
 
 
 def _tool_result(result: Any, text: str) -> Any:
@@ -651,6 +758,12 @@ def _tool_result(result: Any, text: str) -> Any:
         structured_content=result,
         content=[TextContent(type="text", text=text)],
     )
+
+
+def _short_name(params: Mapping[str, object]) -> dict[str, object]:
+    """The change to a call of an unknown tool, because the SDK repeats the name in its answer."""
+    name = params.get("name")
+    return {**params, "name": echoed(name)} if isinstance(name, str) else {}
 
 
 def _validate_inputs(targets: ToolTargets, search: ToolSpec | None = None) -> Callable[..., Any]:
@@ -667,7 +780,7 @@ def _validate_inputs(targets: ToolTargets, search: ToolSpec | None = None) -> Ca
         if spec is None:
             if targets.compact:
                 raise InputValidationError("Name an available MCP tool.", "name")
-            return {}
+            return _short_name(params)
         arguments = targets.arguments(params)
         if not targets.compact:
             return _check_arguments(models[spec.operation], arguments)
@@ -770,7 +883,7 @@ def _argument_faults(declared: dict[str, bool], given: dict[str, str]) -> str:
         ("Missing required prompt arguments", sorted(required - given.keys())),
         ("Unknown prompt arguments", sorted(given.keys() - declared.keys())),
     )
-    return ". ".join(f"{fault}: {', '.join(names)}" for fault, names in faults if names)
+    return ". ".join(f"{fault}: {echoed(', '.join(names))}" for fault, names in faults if names)
 
 
 def _known_prompts(profile: str, compact_mode: bool) -> Callable[..., Any]:
@@ -780,7 +893,7 @@ def _known_prompts(profile: str, compact_mode: bool) -> Callable[..., Any]:
 
     def fault(name: str, given: dict[str, str]) -> str | None:
         if name not in known:
-            return f"Unknown prompt: {name}"
+            return f"Unknown prompt: {echoed(name)}"
         declared = {row["name"]: row["required"] for row in known[name]["arguments"]}
         return _argument_faults(declared, given) or None
 

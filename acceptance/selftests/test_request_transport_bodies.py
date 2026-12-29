@@ -347,8 +347,16 @@ def test_deadline_checks_after_known_fragment_before_waiting_for_more(tmp_path, 
     clock, finished = [0.0], Event()
     monkeypatch.setattr(bounds, "monotonic", lambda: clock[0])
 
-    def partial(handler):
+    read1 = HTTPResponse.read1
+
+    def expire_after_fragment(response, maximum):
+        fragment = read1(response, maximum)
         clock[0] = 2.0
+        return fragment
+
+    monkeypatch.setattr(HTTPResponse, "read1", expire_after_fragment)
+
+    def partial(handler):
         handler.wfile.write(b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{"ok": ')
         handler.wfile.flush()
         assert finished.wait(2), "The client did not stop its owned partial response"

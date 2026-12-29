@@ -134,11 +134,13 @@ caDSR's own behaviour is in the ordinary fixtures, with no scenario of its own:
   `cadsr/credentialed` answers for a server that holds `NCI_SIP_CADSR_CREDENTIAL` with answers
   crafted from the published contracts, recorded under `recorded/cadsr-contracts/`.
 
-  On 10 December 2026, the reactivated staging-only credential worked over the NIH VPN:
+  On 10 December 2026, the credential then reactivated for staging worked over the NIH VPN:
   MCP `match_data_elements` returned three matches, and a direct
   `GET /rad/NCILovAPI/1.0/api/v1/context_names` returned 54 names
   ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
   The MCP `list_contexts` call still used the legacy route and returned 404.
+  On 28 December 2026, `list_contexts` with a newly issued credential returned 54 contexts from
+  production.
 
   The credentialed scenario remains contract-crafted and runs offline. Its data elements and
   contexts come from recorded content; CDE Match's scores and rule (marked "Crafted") are

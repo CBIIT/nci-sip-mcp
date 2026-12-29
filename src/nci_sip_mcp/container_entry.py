@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
-from contextlib import ExitStack
-from typing import Any
+import signal
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
+from typing import Any, NoReturn
 
 from .audit import emit
 from .config import Settings, configure_logging, require_local_stdio_access
@@ -71,10 +72,35 @@ def prepared_index(settings: Settings) -> LocalIndexAdapter:
     return index
 
 
+class _StoppedError(KeyboardInterrupt):
+    """SIGTERM during the start. Like Ctrl-C, it is not an `Exception` that a library can catch."""
+
+
+def _stop(_signum: int, _frame: object) -> NoReturn:
+    raise _StoppedError
+
+
+@contextmanager
+def _stoppable() -> Iterator[None]:
+    """As PID 1 the process ignores SIGTERM unless it has a handler, also while assets load.
+
+    Only for the start: while serving, the transport decides how a stop ends the process.
+    """
+    previous = signal.signal(signal.SIGTERM, _stop)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def main() -> int:
-    with ExitStack() as held:
-        serve = _prepared(held)
-        return 1 if serve is None else _served(serve)
+    try:
+        with ExitStack() as held:
+            with _stoppable():
+                serve = _prepared(held)
+            return 1 if serve is None else _served(serve)
+    except _StoppedError:
+        return 128 + signal.SIGTERM
 
 
 def _served(serve: Callable[[], None]) -> int:

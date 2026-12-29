@@ -42,7 +42,7 @@ class SentenceTransformersProvider(EmbeddingProvider):
         self.name = "sentence-transformers"
         self.model = model_name
         # Load from the path the revision is taken from, so the record names what was loaded.
-        self._model = _sentence_transformer()(resolved.path, local_files_only=True)
+        self._model = _loaded(resolved.path)
         self.revision = _loaded_revision(model_name, resolved)
 
     @override
@@ -56,6 +56,17 @@ class SentenceTransformersProvider(EmbeddingProvider):
 
 def _sentence_transformer() -> type[_SentenceTransformer]:
     return _embedding_export("sentence_transformers", lambda module: module.SentenceTransformer)
+
+
+def _loaded(path: str) -> _SentenceTransformer:
+    load = _sentence_transformer()
+    try:
+        return load(path, local_files_only=True)
+    except RuntimeError, ValueError, OSError:
+        raise
+    except Exception as exc:
+        # The library and its file formats raise types of their own for a damaged model.
+        raise RuntimeError(f"The embedding model cannot be loaded: {type(exc).__name__}") from exc
 
 
 def _embedding_export[Export](package: str, select: Callable[[ModuleType], Export]) -> Export:

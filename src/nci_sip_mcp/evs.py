@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -118,6 +118,10 @@ class EVSResponseError(EVSError):
     """EVS returned unusable content or lacks an endpoint that must exist."""
 
 
+class EVSMapsNotFoundError(EVSResponseError):
+    """EVS answered 404 for a concept's maps: it does not know the code or serves no maps for it."""
+
+
 class EVSReleaseMismatchError(EVSResponseError):
     """EVS served content of another release than the one requested."""
 
@@ -204,6 +208,23 @@ def _validate_search_start(parameters: object, offset: int) -> None:
         raise EVSResponseError("EVS search page starts at a different record")
 
 
+def _validate_search_release(
+    parameters: object, release: ReleaseContext, redact: Callable[[str], str]
+) -> None:
+    """A page without rows names its release only here; one it reports must be the pin."""
+
+    reported = parameters.get("terminology") if isinstance(parameters, dict) else None
+    if reported in (None, [release.pinned_terminology]):
+        return
+    prefix = f"{release.terminology}_"
+    match reported:
+        case [str(name)] if name.startswith(prefix):
+            served = {"version": name.removeprefix(prefix)}
+            verify_release([served], release.version, redact=redact)
+        case _:
+            raise EVSResponseError("EVS search page describes a different terminology")
+
+
 def _validate_search_filters(parameters: object, sent: dict[str, object]) -> None:
     expected = {
         key: value if key == "value" else [value]
@@ -221,7 +242,7 @@ def _empty_terminologies(data: Any) -> str | None:
 
 
 def verify_release(
-    concepts: Iterable[dict[str, Any]],
+    concepts: Iterable[Mapping[str, object]],
     release_version: str,
     *,
     redact: Callable[[str], str],
@@ -243,6 +264,57 @@ def verify_release(
         else "EVS served content of another release than the one requested"
     )
     raise EVSReleaseMismatchError(message, **details)
+
+
+def is_inward_map(row: Mapping[str, object], code: str, terminology: str) -> bool:
+    """Whether a concept of another terminology maps to this one, so that the map is not its own.
+
+    A source of this terminology and a target labelled GDC exclude that. Such a row stays with
+    the others, and `verify_maps` refuses it when it names another concept.
+    """
+
+    named = row.get("source")
+    ours = (
+        str(named).casefold() == terminology.casefold()
+        if named not in (None, "")
+        else row.get("sourceCode") in (None, "", code)
+    )
+    return (
+        not ours
+        and row.get("targetTerminology") != "GDC"
+        and bool(row.get("targetCode"))
+        and _is_side(row, "target", code, terminology)
+    )
+
+
+def verify_maps(
+    rows: Iterable[Mapping[str, object]],
+    code: str,
+    terminology: str,
+    release_version: str,
+    redact: Callable[[str], str],
+) -> None:
+    """A map may omit its source; one it names must be the requested concept and release."""
+
+    for row in rows:
+        if not _is_side(row, "source", code, terminology):
+            raise EVSResponseError("EVS returned a map from a concept other than the one requested")
+        version = row.get("sourceTerminologyVersion")
+        if version not in (None, ""):
+            verify_release([{"version": version}], release_version, redact=redact)
+
+
+def _is_side(row: Mapping[str, object], side: str, code: str, terminology: str) -> bool:
+    """Whether this side of a map is the concept, as far as the row names it.
+
+    `source` and `target` hold the short name of the terminology, in the case the mapset uses
+    (EVS sends `ncit`, but also `GDC`). `sourceTerminology` is a label that EVS spells in two ways.
+    """
+
+    named = row.get(side)
+    return row.get(f"{side}Code") in (None, "", code) and (
+        named in (None, "") or str(named).casefold() == terminology.casefold()
+    )
 
 
 def _served_releases(
@@ -418,7 +490,17 @@ class EVSClient:
     def get_gdc_maps(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
         """Read the exact pinned concept's map array; the seam selects GDC target rows."""
         path = concept_path(release.pinned_terminology, code) + "/maps"
-        return _object_list(self._get_existing(path), "concept maps")
+        try:
+            rows = self._get_json(path)
+        except EVSNotFoundError as exc:
+            # The mapset was just read from the same base URL, so the address is not in doubt.
+            # A code can contain the configured key, which the path in `exc` no longer shows.
+            message = (
+                f"{exc}; EVS has no concept {code} in {release.pinned_terminology}, "
+                "or no maps for it"
+            )
+            raise EVSMapsNotFoundError(self.http._redact(message), **exc.details) from exc
+        return _object_list(rows, "concept maps")
 
     def _get_json(
         self,
@@ -500,6 +582,11 @@ class EVSClient:
         )
         concepts = _object_list(data, "concept list response")
         verify_content(concepts, release, redact=self.http._redact)
+        for raw in concepts:
+            if "children" in include.split(","):
+                _verify_children(raw)
+            for key in ("parents", "children"):
+                _verify_supplied(object_list(raw, key), release, redact=self.http._redact)
         return concepts
 
     def get_relationship_catalogue(
@@ -570,6 +657,7 @@ class EVSClient:
         rows = object_list(data, "concepts")
         _validate_search_page(rows, total, offset, limit)
         verify_content(rows, release, redact=self.http._redact)
+        _validate_search_release(data.get("parameters"), release, self.http._redact)
         _validate_search_start(data.get("parameters"), offset)
         _validate_search_filters(data.get("parameters"), params)
         return total, rows
@@ -614,12 +702,14 @@ class EVSClient:
         """Fetch the descendants EVS places within `max_level` levels, each with its `level`.
 
         The concept must be known to exist: a 404 here is not reported as a
-        missing concept. Compact entries do not self-describe their release;
-        the pinned path establishes it, and later full concept reads verify it.
+        missing concept. Compact entries need not self-describe their release: the
+        pinned path establishes it, but an identity they do supply must agree with it.
         """
 
         data = self._get_existing(*descendants_target(release.pinned_terminology, code, max_level))
-        return _object_list(data, "descendants response")
+        rows = _object_list(data, "descendants response")
+        _verify_supplied(rows, release, redact=self.http._redact)
+        return rows
 
     def get_replacements(self, code: str, release: ReleaseContext) -> list[dict[str, Any]]:
         """Read one verified concept's compact replacement history in the pinned release.
@@ -677,7 +767,22 @@ def _verify_history_row(
         raise EVSResponseError(
             "EVS returned replacement history for another or missing source code"
         )
-    if "version" in row:
-        verify_release([row], release.version, redact=redact)
-    if "terminology" in row and row["terminology"] != release.terminology:
-        raise EVSResponseError("EVS returned replacement history of another terminology")
+    _verify_supplied([row], release, redact=redact)
+
+
+def _verify_children(raw: dict[str, object]) -> None:
+    """EVS omits an empty list, so only the leaf flag tells no children from children not sent."""
+    if raw.get("leaf") is False and not object_list(raw, "children"):
+        raise EVSResponseError("EVS says a concept has children but sent none")
+
+
+def _verify_supplied(
+    rows: Sequence[Mapping[str, object]], release: ReleaseContext, *, redact: Callable[[str], str]
+) -> None:
+    """Compact rows may omit their identity; one they supply must agree with the pin.
+
+    Reading a linked concept later proves that the concept exists, not that this release links it.
+    """
+    verify_release([row for row in rows if "version" in row], release.version, redact=redact)
+    if any(row.get("terminology", release.terminology) != release.terminology for row in rows):
+        raise EVSResponseError("EVS returned a row of another terminology")

@@ -37,8 +37,9 @@ Open documentation at `http://127.0.0.1:8080/` and administration at
 Stop another listener if either is occupied; do not widen publication to all host interfaces.
 Both services expose their own `/health`. They run as UID/GID 65532 with read-only roots,
 dropped capabilities, process/memory/CPU limits and explicit temporary storage. Diagnostics go
-to stdout. The admin evidence volume persists between restarts; queued or active runs interrupted
-by restart are recorded as interrupted and are never retried automatically.
+to stdout. The admin evidence volume persists between restarts; an orderly stop
+records queued and active runs as `cancelled`. After a crash or forced kill, the next start records them
+as `interrupted`. Neither is retried automatically.
 
 The admin container offers only fixture acceptance and benchmark profiles. Owned disposable
 subprocesses share its bounded resource allocation and internal network. It has no serving
@@ -52,7 +53,9 @@ bound `host` and `port` before serving. With `--port 0`, the OS assigns the serv
 The listener requests `socket.SOMAXCONN` for bursts of connections waiting to be accepted.
 The operating system can cap that queue. Request timeouts are unchanged.
 A small ingress relay publishes port 8081 on host loopback and forwards bytes only to
-`administration:8081`; request headers cannot select its destination. It has no evidence
+`administration:8081`; request headers cannot select its destination. Eight connections can
+use the published port. A separate slot on container loopback keeps the health probe working
+when all eight are busy. The relay has no evidence
 volume or serving network. This extra process supports Docker engines that do not publish
 ports for containers attached only to an internal network, without giving workers egress.
 This composition does not test production latency. The admin container runs fixture profiles
@@ -106,14 +109,20 @@ configurable proxy target or operational storage.
 
 CI builds both images, runs a real fixture benchmark, checks network and mount isolation,
 tests that stopping administration leaves a separate MCP healthy, and retains vulnerability
-reports and CycloneDX SBOMs. The existing scan gate requires zero High and zero Critical findings.
+reports and CycloneDX SBOMs. Under the
+[CI advisory policy](../CONTRIBUTING.md#advisory-findings-and-publication), companion
+scans fail on High or Critical findings on a manual dispatch or when the change touches
+dependency-bearing paths.
+Otherwise those findings warn; scan errors still fail.
+
 These local images are not published as new GHCR packages. The hash-locked companion dependency
 file is derived from `pdm.lock`; regenerate with `pdm run python -m scripts.companion_lock write`
 when the relevant lock groups change. Model and embedding runtimes are excluded.
 
 Stop and remove one component with the component-scoped commands in the complete local guide.
 For the optional MCP service, use `docker compose -f container/compose.local.yaml stop mcp`
-followed by `docker compose -f container/compose.local.yaml rm -f mcp`.
+followed by `docker compose -f container/compose.local.yaml rm -f mcp`. See the
+[MCP shutdown grace](container.md#shutdown-grace) before changing its call deadline.
 
 Removing the companion containers preserves evidence. Use a project-wide `down --volumes` only
 when deliberately removing every selected component and deleting that local history.

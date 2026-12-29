@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import json
 import re
 from collections.abc import Mapping
 from functools import partial
@@ -18,6 +17,7 @@ from .config import CADSR_STAGING_ORIGIN, Settings
 from .errors import PlatformError
 from .http_client import HttpClient
 from .release import RegistryMetadataError, RegistryState, registry_state
+from .upstream import decode_upstream_json
 from .validation import (
     ITEM_VERSION_FORM,
     REGISTRY_ID_FORM,
@@ -50,7 +50,7 @@ def _form_absence(public_id: str, payload: bytes, status: int | None) -> None:
     if status != HTTPStatus.OK:
         return
     try:
-        data = json.loads(payload)
+        data = decode_upstream_json(payload)
     except ValueError, RecursionError:
         # ValueError: bad JSON, bad UTF-8 or an integer over the configured digit limit; the
         # common parser reports malformed JSON and HTML.
@@ -139,6 +139,8 @@ class _ExportListing(HTMLParser):
         if tag == "tr":
             self.finish_row()
             self.in_row = True
+        if tag == "br" and not self.in_row:
+            self.finish_row()
         if tag == "a" and dict(attrs).get("href") == DISTRIBUTION:
             self.links += 1
 

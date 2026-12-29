@@ -85,7 +85,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 Evidence (linked request/response files retain their original form):
 
 - [docs/retrieval-evaluation.md](../../docs/retrieval-evaluation.md) — document; SHA-256 `87e4c7731e8339e3d20249539e796e9f350eb1f74d8c1bfe258c082051897029`.
-- [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `d9dae2900ddd33df640ed5e3aedcbd114dc207f99581c997a7c7e7fa0a87a9b8`.
+- [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `0845b9b80d6a6148c14ad438d7eae88d828d3888933a589353f62203535edad4`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
@@ -147,7 +147,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/evs/terminologies.json](../../acceptance/fixtures/recorded/evs/terminologies.json) — recorded on 2026-10-02; GET evs /api/v1/metadata/terminologies; SHA-256 `ba9c019d97d677bdf68dee2f119f62047d6448f715ec4b3157fb9c59e1b7fe4e`.
-- [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `d9dae2900ddd33df640ed5e3aedcbd114dc207f99581c997a7c7e7fa0a87a9b8`.
+- [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `0845b9b80d6a6148c14ad438d7eae88d828d3888933a589353f62203535edad4`.
 
 | Affected test function | Fixture | Live |
 |---|---|---|
@@ -175,7 +175,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 
 Evidence (linked request/response files retain their original form):
 
-- [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `d9dae2900ddd33df640ed5e3aedcbd114dc207f99581c997a7c7e7fa0a87a9b8`.
+- [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `0845b9b80d6a6148c14ad438d7eae88d828d3888933a589353f62203535edad4`.
 - [acceptance/fixtures/crafted/OP-E06/subset-gdc.json](../../acceptance/fixtures/crafted/OP-E06/subset-gdc.json) — crafted; GET evs /api/v1/subset/ncit_26.09d/C177537; SHA-256 `4a2ad1a01962939f03d09147f91a0ca446717df1e72bbf08eb35b1afb06620ae`.
 - [acceptance/fixtures/crafted/OP-F05/expand-c85492.json](../../acceptance/fixtures/crafted/OP-F05/expand-c85492.json) — crafted; GET evs-fhir /ValueSet/$expand; SHA-256 `007f987080252d9294440a22f54c3cc4a21dc3879bed70f412da4f337ccb533c`.
 
@@ -207,7 +207,7 @@ Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/
 Evidence (linked request/response files retain their original form):
 
 - [acceptance/fixtures/recorded/evs-fhir/expand-c85492.json](../../acceptance/fixtures/recorded/evs-fhir/expand-c85492.json) — recorded on 2026-10-02; GET evs-fhir /ValueSet/$expand; SHA-256 `836a85af27adff039bc0ba948313dc3e62f31ff9aca3d03ec2091f0331bd840e`.
-- [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `d9dae2900ddd33df640ed5e3aedcbd114dc207f99581c997a7c7e7fa0a87a9b8`.
+- [acceptance/request-forms/evs.md](../../acceptance/request-forms/evs.md) — document; SHA-256 `0845b9b80d6a6148c14ad438d7eae88d828d3888933a589353f62203535edad4`.
 - [docs/evidence/upstream/evs-fhir-filter.json](../../docs/evidence/upstream/evs-fhir-filter.json) — dated upstream observation summary; SHA-256 `13c713fa68f0cec9edd72f78971c8f1b4c93fbd919dd4f75b0c695337a49ebe6`.
 
 | Affected test function | Fixture | Live |

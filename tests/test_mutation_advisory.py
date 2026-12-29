@@ -42,7 +42,15 @@ UNIT_SETTINGS_REASON = (
     "Stock Mutmut generates strings that look like new settings; "
     "the inventory measures clean repository source."
 )
+UNIT_WHEEL_FILE = "tests/test_traffic_identity_cli.py"
+UNIT_WHEEL_METHOD = "test_installed_wheel_shows_and_generates_an_identity_without_network_use"
+UNIT_WHEEL_NODE = f"{UNIT_WHEEL_FILE}::CoreIdentityWheelSmokeTest::{UNIT_WHEEL_METHOD}"
+UNIT_WHEEL_REASON = (
+    "Stock Mutmut's generated source imports mutmut, which the fresh environment "
+    "of the installed wheel does not have; the smoke test measures the clean wheel."
+)
 UNIT_DESELECTIONS = {
+    UNIT_WHEEL_NODE: UNIT_WHEEL_REASON,
     UNIT_SETTINGS_NODE: UNIT_SETTINGS_REASON,
     UNIT_RATCHET_NODE: UNIT_RATCHET_REASON,
 }
@@ -1042,23 +1050,25 @@ def test_changed():
         self.write(
             "snapshot-plugins/mutation_advisory.py", '"""Older runner with no unit plugin."""\n'
         )
-        self.write(
-            "src/core_demo.py", "def value():\n    return True\n\ndef other():\n    return True\n"
+        source = (
+            "def value():\n    return True\n\n"
+            "def other():\n    return True\n\n"
+            "def wheel():\n    return True\n"
         )
+        self.write("src/core_demo.py", source)
         base = self.commit()
-        self.write(
-            "src/core_demo.py", "def value():\n    return False\n\ndef other():\n    return False\n"
-        )
-        inventories = (
+        self.write("src/core_demo.py", source.replace("True", "False"))
+        deselected = (
             (UNIT_RATCHET_FILE, "TypingConventionsTest", UNIT_RATCHET_METHOD, "value"),
             (UNIT_SETTINGS_FILE, "DocumentationTest", UNIT_SETTINGS_METHOD, "other"),
+            (UNIT_WHEEL_FILE, "CoreIdentityWheelSmokeTest", UNIT_WHEEL_METHOD, "wheel"),
         )
         for case, present in (("present", True), ("absent", False)):
             with self.subTest(case=case):
-                for file, owner, method, function in inventories:
+                for file, owner, method, function in deselected:
                     exact_test = (
                         f"    def {method}(self):\n"
-                        "        self.fail('inventory ran in the generated snapshot')\n\n"
+                        "        self.fail('deselected test ran in the generated snapshot')\n\n"
                         if present
                         else ""
                     )
@@ -1076,7 +1086,7 @@ def test_changed():
                 report = json.loads((evidence / "summary.json").read_text())
                 log = (evidence / "run.log").read_text()
                 self.assertEqual(report["status"], "COMPLETE", log)
-                self.assertEqual(report["stock_counts"], {"killed": 2})
+                self.assertEqual(report["stock_counts"], {"killed": 3})
                 self.assertEqual(report.get("unit_deselection_reasons"), UNIT_DESELECTIONS)
                 uncollected = [] if present else sorted(UNIT_DESELECTIONS)
                 self.assertEqual(report["uncollected_unit_deselections"], uncollected)

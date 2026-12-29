@@ -235,7 +235,8 @@ class LookupTest(HandlerTestCase):
                 self.assertEqual(
                     result["error"]["message"],
                     "EVS served content of another release than the one requested. "
-                    "Retry later; no content of another release is used.",
+                    "Name a release that `resolve_release` lists; "
+                    "no content of another release is used.",
                 )
 
     def test_invalid_code_is_rejected_before_any_request(self):
@@ -764,7 +765,7 @@ class ErrorModelTest(HandlerTestCase):
             (
                 EVSReleaseMismatchError("served 2", requested="1", served=["2"], source="evs"),
                 "release_mismatch",
-                "Retry later",
+                "Name a release that `resolve_release` lists",
                 {"requested": "1", "served": ["2"], "source": "evs"},
             ),
             (

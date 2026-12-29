@@ -1149,11 +1149,54 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertEqual((code, output), (2, ""))
         self.assertIn("malformed", error)
 
+    def test_stop_waits_out_a_call_at_the_deadline_and_reports_a_forced_end(self):
+        self.write_completed_state(transport="http")
+        # docs/installer-targets.md: allow a 50-second call and escalate within 60 seconds.
+        call_deadline, grace_limit = 50, 60
+        for ends_after, sent, reported in (
+            (call_deadline, [signal.SIGTERM], {}),
+            (float("inf"), [signal.SIGTERM, signal.SIGKILL], {"forced": True}),
+        ):
+            elapsed, signals = [0.0], []
+
+            def sleep(seconds, elapsed=elapsed):
+                elapsed[0] += seconds
+
+            def kill(pid, number, elapsed=elapsed, signals=signals, ends_after=ends_after):
+                self.assertEqual(pid, 42)
+                self.assertIsInstance(number, int)
+                if number:
+                    signals.append((number, elapsed[0]))
+                elif elapsed[0] >= ends_after or signals[-1][0] == signal.SIGKILL:
+                    raise ProcessLookupError
+
+            with (
+                self.subTest(ends_after=ends_after),
+                patch.object(installer, "_owned_process", return_value=42),
+                patch.object(installer.os, "kill", kill),
+                patch.object(installer.time, "sleep", sleep),
+            ):
+                code, output, error = self.run_main(
+                    "stop",
+                    "--target",
+                    "local",
+                    "--transport",
+                    "http",
+                    "--data-dir",
+                    str(self.data_dir),
+                )
+            self.assertEqual(
+                (code, json.loads(output), error), (0, {"status": "stopped"} | reported, "")
+            )
+            self.assertEqual([number for number, _ in signals], sent)
+            if reported:
+                force_time = signals[-1][1]
+                self.assertGreaterEqual(force_time, call_deadline)
+                self.assertLessEqual(force_time, grace_limit)
+
     def test_stop_escalates_and_never_reports_a_live_process_stopped(self):
         with (
-            patch.object(
-                installer.os, "kill", side_effect=[None] * 30 + [None] + [None] * 30
-            ) as kill,
+            patch.object(installer.os, "kill") as kill,
             patch.object(installer.time, "sleep"),
             self.assertRaisesRegex(installer.InstallerStateError, "Cannot stop"),
         ):

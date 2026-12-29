@@ -54,6 +54,7 @@ class ReleaseContext:
 CHANNEL_NEXT_STEP = (
     "Retry later, or set NCI_SIP_RELEASE_CHANNEL to the other channel (monthly or weekly)"
 )
+OTHER_NEXT_STEP = "Read list_terminologies for what EVS serves, and name a channel for NCIt only"
 
 
 def _not_available(
@@ -80,29 +81,58 @@ def resolve_evs_release(evs: EVSClient, terminology: str, channel: str) -> Relea
     """
 
     rows = evs.get_terminologies(terminology, latest=True, tag=channel)
-    row = _one_release_row(rows, f"{terminology} {channel}")
-    _verify_selection(row, terminology, channel)
-    return ReleaseContext(
-        terminology=terminology,
-        channel=validate_channel(channel),
-        version=str(row["version"]),
-        date=row.get("date"),
-        pinned_terminology=row.get("terminologyVersion") or f"{terminology}_{row['version']}",
-    )
-
-
-def _verify_selection(row: dict[str, Any], terminology: str, channel: str) -> None:
+    requested = f"{terminology} {channel}"
+    row = _one_release_row(rows, requested, _next_step(terminology))
     tags = row.get("tags")
+    if row.get("terminology") == terminology and (
+        not isinstance(tags, dict) or tags.get(channel) != "true"
+    ):
+        raise _not_available(
+            "EVS returned a release without the requested channel",
+            channel,
+            next_step=_next_step(terminology),
+        )
+    return _selected(row, terminology, validate_channel(channel), requested)
+
+
+def current_release(
+    evs: EVSClient, terminology: str, configured: str, channel: str | None = None
+) -> ReleaseContext:
+    """The release EVS serves now, for discovery and to replace a withdrawn cursor release.
+
+    EVS tags only NCIt's releases with a channel. Any other terminology's is its sole latest row,
+    and then no channel is reported. A channel the caller names must be tagged.
+    """
+
+    if terminology == "ncit" or channel is not None:
+        return resolve_evs_release(evs, terminology, channel or configured)
+    rows = evs.get_terminologies(terminology, latest=True)
+    row = _one_release_row(rows, terminology, OTHER_NEXT_STEP)
+    return _selected(row, terminology, None, terminology)
+
+
+def _next_step(terminology: str) -> str:
+    return CHANNEL_NEXT_STEP if terminology == "ncit" else OTHER_NEXT_STEP
+
+
+def _selected(
+    row: dict[str, Any], terminology: str, channel: ReleaseChannel | None, requested: str
+) -> ReleaseContext:
     if row.get("terminology") != terminology or row.get("latest") is not True:
         raise _not_available(
-            "EVS returned conflicting release identity", f"{terminology} {channel}"
+            "EVS returned conflicting release identity",
+            requested,
+            next_step=_next_step(terminology),
         )
-    if not isinstance(tags, dict) or tags.get(channel) != "true":
-        raise _not_available("EVS returned a release without the requested channel", channel)
-    version = row.get("version")
+    version, pinned = row.get("version"), row.get("terminologyVersion")
     if not isinstance(version, str) or re.fullmatch(RELEASE_FORM, version) is None:
-        raise _not_available("EVS returned an invalid release version", f"{terminology} {channel}")
-    _verify_pinned_segment(row.get("terminologyVersion"), terminology)
+        raise _not_available(
+            "EVS returned an invalid release version", requested, next_step=_next_step(terminology)
+        )
+    _verify_pinned_segment(pinned, terminology)
+    return ReleaseContext(
+        terminology, channel, version, row.get("date"), pinned or f"{terminology}_{version}"
+    )
 
 
 def _verify_pinned_segment(segment: Any, terminology: str) -> None:
@@ -114,7 +144,11 @@ def _verify_pinned_segment(segment: Any, terminology: str) -> None:
         not isinstance(segment, str)
         or re.fullmatch(re.escape(terminology) + "_" + RELEASE_FORM.strip("^$"), segment) is None
     ):
-        raise _not_available("EVS returned a conflicting pinned terminology", terminology)
+        raise _not_available(
+            "EVS returned a conflicting pinned terminology",
+            terminology,
+            next_step=_next_step(terminology),
+        )
 
 
 def served_evs_release(
@@ -160,17 +194,20 @@ def _served_channel(row: dict[str, Any], version: str, preferred: str) -> Releas
     return validate_channel(channels.pop())
 
 
-def _one_release_row(rows: list[dict[str, Any]], requested: str) -> dict[str, Any]:
+def _one_release_row(
+    rows: list[dict[str, Any]], requested: str, next_step: str = CHANNEL_NEXT_STEP
+) -> dict[str, Any]:
     versions = [str(row.get("version") or "") for row in rows]
     if len(rows) != 1:
         raise _not_available(
             f"EVS lists {len(rows)} releases as latest, not exactly one",
             requested,
             versions,
+            next_step,
         )
     (row,) = rows
     if not versions[0]:
-        raise _not_available("The latest release has no version", requested)
+        raise _not_available("The latest release has no version", requested, next_step=next_step)
     return row
 
 
