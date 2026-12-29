@@ -228,6 +228,16 @@ class RecoveryTest(PausedApiTestCase):
         self.fail_once(refused(503))
         self.assertEqual(self.next_start(now), [2])
 
+    def test_without_a_rate_a_successful_trial_frees_the_api_at_once(self):
+        now = self.clock.now
+        self.fail_once(refused(503))
+        self.assertEqual(self.read(), {"ok": True})
+        self.assertEqual(self.wire.offsets(now), [0, 2])
+        # The trial has its answer; 12 more requests at that same moment need no spacing.
+        for _ in range(12):
+            self.read()
+        self.assertEqual(self.wire.offsets(now), [0, 2] + [2] * 12)
+
     def test_each_failed_trial_doubles_the_pause_up_to_a_minute(self):
         self.steady()
         self.fail_once(*[refused(503)] * 8)
