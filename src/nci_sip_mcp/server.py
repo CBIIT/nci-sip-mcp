@@ -40,7 +40,7 @@ from .tool_search import (
     search_spec,
     validate_tool_query,
 )
-from .validation import validate_entry_counts, validate_input_sizes
+from .validation import is_server_built_answer_field, validate_entry_counts, validate_input_sizes
 
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
@@ -705,7 +705,7 @@ def _answer_adapter(output: Any) -> Any:
 
 
 def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
-    """Refuse an answer that breaks its published schema: a source sent a field of another type.
+    """Refuse an answer that breaks its published schema, identifying who owns the bad value.
 
     Handlers check the fields they work with and pass the others through. Without this check the
     SDK finds the wrong type and answers in plain text, without an error record; a resource
@@ -717,21 +717,30 @@ def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
     try:
         _answer_adapter(spec.output).validate_python(result, strict=True)
     except ValidationError as exc:
+        path, present = _wrong_field(exc, result)
+        field = ".".join(path) or "the answer"
+        # This split is for wrong values, not missing fields or unclassified paths.
+        if present and is_server_built_answer_field(path):
+            raise PlatformError(
+                "internal_error",
+                f"The server built an unusable value for {field}. "
+                "Report the field to the service operator.",
+            ) from None
         raise PlatformError(
             "upstream_unavailable",
-            f"A source returned an unusable value for {_wrong_field(exc, result)}. "
+            f"A source returned an unusable value for {field}. "
             "Retry later; if it persists, report the field to the service operator.",
         ) from None
 
 
-def _wrong_field(exc: ValidationError, result: dict[str, object]) -> str:
+def _wrong_field(exc: ValidationError, result: dict[str, object]) -> tuple[list[str], bool]:
     # The answer is a union, so pydantic also lists what each other member would have required.
     errors = exc.errors(include_input=False, include_url=False)
     error = next((row for row in errors if row["type"] != "missing"), errors[0])
     location = error["loc"][1:]
     if location and error["type"] == "missing":
-        return ".".join([*_answer_path(result, location[:-1]), str(location[-1])])
-    return ".".join(_answer_path(result, location)) or "the answer"
+        return [*_answer_path(result, location[:-1]), str(location[-1])], False
+    return _answer_path(result, location), error["type"] != "missing"
 
 
 def _answer_path(value: object, location: tuple[str | int, ...]) -> list[str]:

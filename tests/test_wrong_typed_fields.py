@@ -1,20 +1,31 @@
-"""A source field of the wrong type is one handled failure at the MCP boundary."""
+"""A field of the wrong type is one handled failure at the MCP boundary."""
 
 import json
 from unittest.mock import patch
 
 from mcp.shared.exceptions import MCPError
 
-from fakes import FakeResponse, captured, concept, primary_element, records, terminology_row
+from fakes import (
+    FakeResponse,
+    FakeSSIS,
+    captured,
+    concept,
+    primary_element,
+    records,
+    terminology_row,
+)
+from nci_sip_mcp import content, seam
 from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.models import ProvenanceEnvelope, TraversalProvenance
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_server import ServerFixture
 
 CONCEPT = {"terminology": "ncit", "release": "26.06e", "code": "C1"}
+CHILDREN = CONCEPT | {"direction": "child"}
 
 
 class WrongTypedFieldTest(ServerFixture):
-    """The handlers pass these fields through, so only the published schema names their type."""
+    """The published output schema and field ownership determine the refusal."""
 
     def setUp(self):
         super().setUp()
@@ -23,7 +34,7 @@ class WrongTypedFieldTest(ServerFixture):
             "C2": concept("C2", active=True),
         }
 
-    def assert_one_error_record(self, tool, arguments, field):
+    def assert_one_error_record(self, tool, arguments, field, code="upstream_unavailable"):
         """The caller, the text content and the audit record all tell the same failure."""
         with captured() as stream:
             result = self.session(
@@ -32,15 +43,99 @@ class WrongTypedFieldTest(ServerFixture):
         self.assertTrue(result.is_error)
         self.assertEqual(json.loads(result.content[0].text), result.structured_content)
         error = result.structured_content["error"]
-        self.assertEqual(error["code"], "upstream_unavailable")
-        self.assertEqual(error["correlationId"], "typed-1")
-        self.assertIn(f" {field}. ", error["message"])
+        if code == "internal_error":
+            message = (
+                f"The server built an unusable value for {field}. "
+                "Report the field to the service operator."
+            )
+        else:
+            message = (
+                f"A source returned an unusable value for {field}. "
+                "Retry later; if it persists, report the field to the service operator."
+            )
+        self.assertEqual(
+            (error["code"], error["message"], error["correlationId"]), (code, message, "typed-1")
+        )
         (completed,) = records(stream)
         self.assertEqual(
-            (completed["responseCode"], completed["correlationId"], completed["errorType"]),
-            ("upstream_unavailable", "typed-1", None),
+            (completed["status"], completed["responseCode"], completed["correlationId"]),
+            ("error", code, "typed-1"),
         )
-        self.assertEqual(len(records(stream, "call_failed")), 1)
+        self.assertIsNone(completed["errorType"])
+        (failed,) = records(stream, "call_failed")
+        self.assertEqual(failed["responseCode"], code)
+
+    def assert_built_provenance_fields(self, record, keys, tool, arguments, parent):
+        original = record.to_dict
+        for key in keys:
+            with (
+                self.subTest(field=key),
+                patch.object(record, "to_dict", lambda item, key=key: original(item) | {key: None}),
+            ):
+                self.assert_one_error_record(tool, arguments, f"{parent}.{key}", "internal_error")
+
+    def test_server_provenance_metadata_is_refused_as_internal_error(self):
+        self.assert_built_provenance_fields(
+            ProvenanceEnvelope,
+            ("source", "servedBy", "retrievedAt", "correlationId", "sourceUri"),
+            "get_concept",
+            CONCEPT,
+            "provenance",
+        )
+
+    def test_server_traversal_metadata_in_a_list_is_refused_as_internal_error(self):
+        self.assert_built_provenance_fields(
+            TraversalProvenance,
+            ("depth", "polarity"),
+            "get_concept_hierarchy",
+            CHILDREN,
+            "nodes.0.provenance",
+        )
+
+    def test_server_traversal_direction_is_refused_as_internal_error(self):
+        original = content._provenance
+        with patch.object(
+            content, "_provenance", side_effect=lambda row: original(row) | {"direction": 7}
+        ):
+            self.assert_one_error_record(
+                "get_concept_hierarchy", CHILDREN, "nodes.0.provenance.direction", "internal_error"
+            )
+
+    def test_server_relationship_kind_is_refused_as_internal_error(self):
+        with patch("nci_sip_mcp.traversal._relationship", return_value={"kind": 7, "name": ""}):
+            self.assert_one_error_record(
+                "get_concept_hierarchy",
+                CHILDREN,
+                "nodes.0.provenance.relationship.kind",
+                "internal_error",
+            )
+
+    def test_server_registry_marker_is_refused_as_internal_error(self):
+        self.context.ssis = FakeSSIS(self.settings)
+        original = seam._provenance
+        with patch.object(
+            seam, "_provenance", side_effect=lambda *args: original(*args) | {"registry": 7}
+        ):
+            self.assert_one_error_record(
+                "find_data_elements_for_concept",
+                {"conceptCode": "C1"},
+                "provenance.registry",
+                "internal_error",
+            )
+
+    def test_server_truncation_field_is_refused_as_internal_error(self):
+        with patch("nci_sip_mcp.content._truncation", return_value={"occurred": 7}):
+            self.assert_one_error_record(
+                "get_concept_hierarchy", CHILDREN, "truncation.occurred", "internal_error"
+            )
+
+    def test_server_next_cursor_is_refused_as_internal_error(self):
+        self.evs.concepts["C1"]["children"].append({"code": "C3", "name": "Other child"})
+        self.evs.concepts["C3"] = concept("C3", active=True)
+        with patch("nci_sip_mcp.cursor.encode", return_value=7):
+            self.assert_one_error_record(
+                "get_concept_hierarchy", CHILDREN | {"limit": 1}, "nextCursor", "internal_error"
+            )
 
     def test_a_concept_field_of_the_wrong_type_is_one_error_record(self):
         cases = (
@@ -115,17 +210,17 @@ class WrongTypedFieldTest(ServerFixture):
     def test_a_release_field_of_the_wrong_type_is_one_error_record(self):
         for tool, arguments, fields, named in (
             ("resolve_release", {"terminology": "ncit"}, {"date": 7}, "date"),
-            (
-                "get_concept",
-                {"terminology": "ncit", "code": "C1"},
-                {"date": 7},
-                "provenance.release.date",
-            ),
             ("list_terminologies", {}, {"version": 26.09}, "terminologies.0.release"),
         ):
             with self.subTest(tool=tool):
                 self.evs.rows = [terminology_row() | fields]
                 self.assert_one_error_record(tool, arguments, named)
+
+    def test_source_release_date_inside_provenance_still_blames_the_source(self):
+        self.evs.rows = [terminology_row() | {"date": 7}]
+        self.assert_one_error_record(
+            "get_concept", {"terminology": "ncit", "code": "C1"}, "provenance.release.date"
+        )
 
     def test_a_value_that_only_converts_to_the_published_type_is_one_error_record(self):
         # Python reads true as the integer 1; a client that checks the schema refuses it.

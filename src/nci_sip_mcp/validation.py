@@ -1,4 +1,4 @@
-"""Validation and normalization for public service inputs."""
+"""Validation rules and closed sets for the public service."""
 
 from __future__ import annotations
 
@@ -54,6 +54,35 @@ ErrorDetailKey = Literal[
     "currentRelease",
     "missingCodes",
 ]
+
+# Server-authored metadata, matched by wire-path components at any record depth.
+# An entry covers its descendants. Release, graph and attribution facts come from
+# the source; mixed fields such as totalKnown must also stay off this list.
+_SERVER_BUILT_ANSWER_FIELDS = frozenset(
+    {
+        ("provenance", "source"),
+        ("provenance", "servedBy"),
+        ("provenance", "retrievedAt"),
+        ("provenance", "correlationId"),
+        ("provenance", "sourceUri"),
+        ("provenance", "registry"),
+        ("provenance", "depth"),
+        ("provenance", "direction"),
+        ("provenance", "polarity"),
+        ("provenance", "relationship", "kind"),
+        ("truncation",),
+        ("nextCursor",),
+    }
+)
+
+
+def is_server_built_answer_field(path: list[str]) -> bool:
+    return any(
+        tuple(path[start : start + len(field)]) == field
+        for field in _SERVER_BUILT_ANSWER_FIELDS
+        for start in range(len(path))
+    )
+
 
 SearchMode = Literal["hybrid", "bm25", "vector"]
 UnresolvedConceptReason = Literal["compound_code", "missing_source", "non_ncit_source"]
