@@ -1,5 +1,6 @@
 """Enforce dependency ages, temporary exact-version security exceptions and their removal."""
 
+import argparse
 import json
 import re
 import sys
@@ -16,6 +17,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from nci_sip_mcp import terminology_pin
 
 ROOT = Path(__file__).resolve().parents[1]
+AWS_PROJECT = Path("infra/aws")
 MINIMUM_AGE = timedelta(days=5)
 PYTHON_LOCKS = (
     Path("container/requirements-amd64.txt"),
@@ -124,13 +126,14 @@ def _npm_package(path: Path, key: str, row: dict[str, Any]) -> Package:
     return Package("npm", row.get("name", key.rsplit("node_modules/", 1)[1]), row["version"])
 
 
-def inventories(root: Path) -> dict[str, list[Dependency]]:
-    parsers = {
+def inventories(root: Path, *, aws: bool = False) -> dict[str, list[Dependency]]:
+    parsers: dict[Path, Callable[[Path], set[Package] | set[Dependency]]] = {
         Path("pdm.lock"): _pdm_packages,
-        Path("infra/aws/pdm.lock"): lambda path: _pdm_packages(path, registry_only=True),
         **dict.fromkeys(PYTHON_LOCKS, _requirements_packages),
         NPM_LOCK: _npm_packages,
     }
+    if aws:
+        parsers = {AWS_PROJECT / "pdm.lock": lambda path: _pdm_packages(path, registry_only=True)}
     result = {}
     for relative, parser in parsers.items():
         path = root / relative
@@ -162,7 +165,7 @@ def _parse_exception(raw_name: object, record: object) -> tuple[str, SecurityExc
     return _python_name(raw_name), SecurityException(version, advisory)
 
 
-def read_exceptions(root: Path = ROOT) -> dict[str, SecurityException]:
+def read_exceptions(root: Path) -> dict[str, SecurityException]:
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     records = (
         project.get("tool", {}).get("nci-si", {}).get("dependency-age", {}).get("exceptions", {})
@@ -362,7 +365,11 @@ def run(
 
 
 def main() -> int:
-    return check(ROOT, read_exceptions(), datetime.now(UTC), fetch_metadata)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--aws", action="store_true", help="Check only the independent AWS lock")
+    aws = parser.parse_args().aws
+    exceptions = read_exceptions(ROOT / AWS_PROJECT if aws else ROOT)
+    return check(ROOT, exceptions, datetime.now(UTC), fetch_metadata, aws=aws)
 
 
 def check(
@@ -370,9 +377,11 @@ def check(
     exceptions: dict[str, SecurityException],
     now: datetime,
     fetch: MetadataFetch,
+    *,
+    aws: bool = False,
 ) -> int:
     try:
-        locks = inventories(root)
+        locks = inventories(root, aws=aws)
     except (ValueError, OSError) as error:
         print(str(error), file=sys.stderr)
         return 1

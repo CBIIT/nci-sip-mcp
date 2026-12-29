@@ -693,10 +693,10 @@ this check for range-only edits. In
 adding `sqlite-vec` to `[dependency-groups].test` also produced no graph rows. That run does not
 show whether other dependency-group entries are visible.
 
-The repository has 20 candidate dependency-graph manifests: `pyproject.toml`,
+The repository has 21 candidate dependency-graph manifests: `pyproject.toml`,
 `acceptance/pyproject.toml`, `infra/aws/pyproject.toml`,
 the four pinned requirements exports, `docs/site-assets/package.json` and `package-lock.json`,
-and the 11 files under `.github/workflows/`. The exports cover locked server, container,
+and the 12 files under `.github/workflows/`. The exports cover locked server, container,
 companion and PDM bootstrap dependencies. Confirm visibility of the new AWS manifest in the
 PR graph; do not assume dependency-group entries appear. GitHub does not read either
 `pdm.lock` or `infra/aws/pdm.lock`. Dependabot does not update PDM locks; refresh and audit
@@ -709,6 +709,7 @@ packages are outside the graph.
 ```text
 A producing change set → dependency flag → CI image and Audit enforcement
 B main Audit's clean Python verdict → newest-run/latest-attempt guard → release preparation
+AWS infra/aws changes → independent AWS checks; main and daily → separate AWS audit report
 C exact-main server scan clean → release preparation → rebuilt Release image scan → publication
 D same-run npm verdict none → fresh-main check → Pages deployment
 L Local run PR setup → Audit owns npm verdict; main/manual/scheduled setup → documented npm audit
@@ -739,7 +740,7 @@ including unfixable findings. Missing, skipped or malformed evidence is not a fi
 audit. Python reports are retained as `python-audit-evidence`; npm JSON is in its producer log.
 
 At B, `scripts/release_ci.py --audit` requires a successful Python job and its explicit clean
-verdict for all three Python reports. It verifies the newest Audit run for the checked-out main SHA and
+verdict for both the project and bootstrap Python reports. It verifies the newest Audit run for the checked-out main SHA and
 uses that run's latest attempt; an older success cannot hide a newer failure or warning. Missing,
 unfinished, failed or warning-only evidence refuses preparation: wait for a clean Python audit,
 then run `gh workflow run release.yml`. Automatic, manual and image-retry paths share this guard
@@ -765,7 +766,12 @@ days old; remove the entry then. An exception never admits another version in th
 
 Run `pdm lock --exclude-newer 5d` in each project being refreshed. The root lock options
 select all groups (`-G :all`); the AWS project locks its default and test groups together.
-CI quality checks the AWS lock, syncs its own environment and runs its offline tests.
+Until deployment, [AWS audit](.github/workflows/aws-audit.yml) checks the independent lock,
+five-day age (`scripts.dependency_age --aws`) and advisories on AWS-changing PRs, CI dispatches,
+every main push and daily. Its report is `aws-audit-evidence`. Record AWS-only age exceptions
+in `infra/aws/pyproject.toml`. CI requires both AWS audit and Node 24 offline template tests
+for PRs changing `infra/aws`. Unrelated PRs skip them. AWS-only PRs skip both image builds.
+The independent AWS report cannot block a server release or substitute for either server verdict.
 Only for a recorded exception, verify the newest distribution upload timestamp for the exact
 approved version in the package index. Pass `--exclude-newer-override NAME=TIMESTAMP` alongside
 the five-day cutoff for that package, using the UTC timestamp. The override is a cutoff, not a

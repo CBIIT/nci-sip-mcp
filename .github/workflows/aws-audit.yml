@@ -1,0 +1,58 @@
+name: AWS audit
+
+# CI calls this on AWS-changing PRs and branch dispatches. Standalone runs cannot
+# replace the newest main Audit evidence that Release checks for the server.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "37 6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  aws-audit:
+    name: AWS lock audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - name: Check the independent AWS lock
+        run: pdm lock -p infra/aws --check
+      - name: Reject AWS dependencies released inside five days
+        if: ${{ !cancelled() }}
+        run: pdm run python -m scripts.dependency_age --aws
+      - name: Audit every AWS group separately from the server
+        id: aws
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          pdm export -p infra/aws -G :all --without-hashes --no-extras -o "$RUNNER_TEMP/aws-export.txt"
+          pdm run python -m scripts.terminology_audit prepare-export "$RUNNER_TEMP/aws-export.txt" "$RUNNER_TEMP/aws-requirements.txt"
+          set +e
+          pdm run pip-audit -r "$RUNNER_TEMP/aws-requirements.txt" --no-deps --disable-pip --strict --format=json > "$RUNNER_TEMP/aws-audit.json"
+          audit_exit=$?
+          set -e
+          printf 'exit_code=%s\n' "$audit_exit" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/aws-audit.json"
+          exit "$audit_exit"
+      - name: Report AWS audit verdict
+        if: ${{ !cancelled() }}
+        env:
+          AUDIT_EXIT: ${{ steps.aws.outputs.exit_code }}
+          ENFORCE: "true"
+        run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/aws-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE" --output-advisories
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: aws-audit-evidence
+          path: ${{ runner.temp }}/aws-audit.json
+          if-no-files-found: error
+          retention-days: 30

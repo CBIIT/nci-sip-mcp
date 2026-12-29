@@ -80,6 +80,8 @@ class BadgeTokenBoundaryTest(unittest.TestCase):
                 "pages-deploy-schedule",
                 "documentation-audit",
                 "advisory-policy",
+                "aws-audit",
+                "aws-test",
                 "mutmut-proof",
                 "mutation",
             },

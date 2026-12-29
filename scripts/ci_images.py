@@ -7,7 +7,9 @@ from fnmatch import fnmatchcase
 
 from scripts.formats import SHA1_HEX
 
-TESTS_AND_TEMPLATES = (
+AWS_INPUTS = "infra/aws/*"
+SHARED_NONINPUTS = (
+    AWS_INPUTS,
     "tests/*",
     ".github/ISSUE_TEMPLATE/*",
     ".github/PULL_REQUEST_TEMPLATE*",
@@ -18,7 +20,7 @@ TESTS_AND_TEMPLATES = (
 # Unknown paths deliberately match neither list: new build inputs fail safe.
 NONINPUTS = {
     "image": (
-        *TESTS_AND_TEMPLATES,
+        *SHARED_NONINPUTS,
         "acceptance/selftests/*",
         "AGENTS.md",
         "QUICKSTART.md",
@@ -26,7 +28,7 @@ NONINPUTS = {
         "ARCHITECTURE.md",
         "docs/*.md",
     ),
-    "companions": TESTS_AND_TEMPLATES,
+    "companions": SHARED_NONINPUTS,
 }
 
 DEPENDENCY_PATHS = (
@@ -93,15 +95,21 @@ def _image_selected(event: str, paths: list[str] | None, patterns: tuple[str, ..
     )
 
 
-def main() -> int:
-    event, base, head = sys.argv[1:]
-    scoped = event in {"pull_request", "push", "schedule"}
-    paths = changed_paths(base, head, event) if scoped else None
+def _write_selection(event: str, paths: list[str] | None) -> None:
     for job, patterns in NONINPUTS.items():
         selected = _image_selected(event, paths, patterns)
         print(f"{job}={str(selected).lower()}")
     dependencies = paths is None or any(dependency_path(path) for path in paths)
     print(f"dependencies={str(dependencies).lower()}")
+    aws = paths is None or any(fnmatchcase(path, AWS_INPUTS) for path in paths)
+    print(f"aws={str(aws).lower()}")
+
+
+def main() -> int:
+    event, base, head = sys.argv[1:]
+    scoped = event in {"pull_request", "push", "schedule"}
+    paths = changed_paths(base, head, event) if scoped else None
+    _write_selection(event, paths)
     if scoped and paths is None:
         print(
             "::error::Git change evidence is unavailable; rerun with the full base/head history.",

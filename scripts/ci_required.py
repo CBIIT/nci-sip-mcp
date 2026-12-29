@@ -5,6 +5,7 @@ import os
 import sys
 
 ALLOWED_SKIPS = frozenset({"image", "companions", "coverage-badges"})
+AWS_JOBS = frozenset({"aws-test", "aws-audit"})
 
 
 def job_result(name: str, row: object) -> str:
@@ -25,16 +26,27 @@ def results(value: object) -> dict[str, str]:
     return found
 
 
+def allowed_skips(event: str, changes: object) -> frozenset[str]:
+    # Push audits run independently of Release. A PR needs positive evidence to skip AWS.
+    outputs = changes.get("outputs") if isinstance(changes, dict) else None
+    unrelated = isinstance(outputs, dict) and outputs.get("aws") == "false"
+    if event == "push" or (event == "pull_request" and unrelated):
+        return ALLOWED_SKIPS | AWS_JOBS
+    return ALLOWED_SKIPS
+
+
 def main() -> int:
     try:
-        needs = results(json.loads(os.environ.get("NEEDS_JSON", "")))
+        raw = json.loads(os.environ.get("NEEDS_JSON", ""))
+        needs = results(raw)
     except ValueError as error:
         print(f"Invalid CI needs: {error}", file=sys.stderr)
         return 1
+    skips = allowed_skips(os.environ.get("GITHUB_EVENT_NAME", ""), raw.get("changes"))
     failed = [
         name
         for name, result in needs.items()
-        if result != "success" and not (result == "skipped" and name in ALLOWED_SKIPS)
+        if result != "success" and not (result == "skipped" and name in skips)
     ]
     for name in failed:
         print(f"CI job {name}: {needs[name]!r} is not an allowed result", file=sys.stderr)

@@ -269,9 +269,44 @@ class DependencyAgeTest(unittest.TestCase):
                     "https://pypi.org/pypi/bootstrap-pkg/3.0/json",
                     "https://pypi.org/pypi/other-pkg/2.0/json",
                     "https://pypi.org/pypi/shared-name/1.0/json",
-                    "https://pypi.org/pypi/shared-name/2.0/json",
                 ],
             )
+            seen.clear()
+            self.assertEqual(module.check(root, {}, NOW, fetch, aws=True), 0)
+            self.assertEqual(seen, ["https://pypi.org/pypi/shared-name/2.0/json"])
+
+    def test_age_command_uses_only_the_selected_project_lock_and_exceptions(self):
+        module = checker()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            lock_fixture(root)
+            module.ROOT = root
+            (root / "pyproject.toml").write_text("")
+            (root / "infra/aws/pyproject.toml").write_text(
+                '[tool.nci-si.dependency-age.exceptions.deploy]\nversion="1"\n'
+                'advisory="GHSA-6q48-6c7w-9gw2"\n'
+            )
+
+            def metadata(url):
+                if urlsplit(url).hostname == "registry.npmjs.org":
+                    return {"time": {"1": "2026-10-01T00:00:00Z"}}
+                return pypi("2026-10-01T00:00:00Z")
+
+            with (
+                patch.object(module, "datetime", wraps=datetime) as clock,
+                patch.object(module, "fetch_metadata", metadata),
+                redirect_stderr(io.StringIO()) as errors,
+                redirect_stdout(io.StringIO()),
+            ):
+                clock.now.return_value = NOW
+                with patch("sys.argv", ["dependency_age", "--aws"]):
+                    self.assertEqual(module.main(), 1)
+                self.assertEqual(
+                    errors.getvalue(), "pypi:deploy==1 is five days old; remove this exception\n"
+                )
+                (root / "infra/aws/pdm.lock").unlink()
+                with patch("sys.argv", ["dependency_age"]):
+                    self.assertEqual(module.main(), 0)
 
     def test_pypi_and_npm_use_their_registry_metadata(self):
         module = checker()
@@ -356,7 +391,13 @@ class DependencyAgeTest(unittest.TestCase):
                 path.write_text(text)
                 output, errors = io.StringIO(), io.StringIO()
                 with redirect_stdout(output), redirect_stderr(errors):
-                    status = module.check(root, {}, NOW, lambda _: pypi("2026-10-01T00:00:00Z"))
+                    status = module.check(
+                        root,
+                        {},
+                        NOW,
+                        lambda _: pypi("2026-10-01T00:00:00Z"),
+                        aws=filename == "infra/aws/pdm.lock",
+                    )
                 self.assertEqual(status, 1)
                 self.assertEqual(
                     errors.getvalue(), f"{path}: unsupported dependency entry: {offending}\n"
@@ -534,7 +575,7 @@ class DependencyAgeTest(unittest.TestCase):
                 return pypi(uploaded)
 
             with redirect_stdout(output), redirect_stderr(errors):
-                status = module.check(root, {}, NOW, fetch)
+                status = module.check(root, {}, NOW, fetch, aws=young == "deploy")
         self.assertEqual(status, 1)
         ecosystem, version = (
             ("npm", "1")
@@ -547,8 +588,9 @@ class DependencyAgeTest(unittest.TestCase):
         )
         self.assertEqual(
             output.getvalue(),
-            "pdm.lock: 1 releases checked, 0 exceptions\n"
             "infra/aws/pdm.lock: 1 releases checked, 0 exceptions\n"
+            if young == "deploy"
+            else "pdm.lock: 1 releases checked, 0 exceptions\n"
             "container/requirements-amd64.txt: 1 releases checked, 0 exceptions\n"
             "container/companion-requirements.txt: 1 releases checked, 0 exceptions\n"
             "container/pdm-bootstrap-requirements.txt: 1 releases checked, 0 exceptions\n"
@@ -590,7 +632,6 @@ class DependencyAgeTest(unittest.TestCase):
         self.assertEqual(
             output.getvalue(),
             "pdm.lock: 1 releases checked, 1 exception (certifi 2026.10.19, GHSA-6q48-6c7w-9gw2)\n"
-            "infra/aws/pdm.lock: 1 releases checked, 0 exceptions\n"
             "container/requirements-amd64.txt: 2 releases checked, 0 exceptions\n"
             "container/companion-requirements.txt: 1 releases checked, 0 exceptions\n"
             "container/pdm-bootstrap-requirements.txt: 1 releases checked, 0 exceptions\n"
@@ -619,7 +660,13 @@ class DependencyAgeTest(unittest.TestCase):
                         path.write_text(contents, encoding="utf-8")
                     output, errors = io.StringIO(), io.StringIO()
                     with redirect_stdout(output), redirect_stderr(errors):
-                        status = module.check(root, {}, NOW, lambda _: pypi(NOW.isoformat()))
+                        status = module.check(
+                            root,
+                            {},
+                            NOW,
+                            lambda _: pypi(NOW.isoformat()),
+                            aws=name == "infra/aws/pdm.lock",
+                        )
                     self.assertEqual(status, 1)
                     reason = "is missing" if missing else "contains no registry releases"
                     self.assertEqual(errors.getvalue(), f"{name}: {reason}\n")

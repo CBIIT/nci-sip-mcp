@@ -93,8 +93,6 @@ jobs:
           fetch-depth: 0  # the package version is derived from the nearest tag
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - name: Check the independent AWS lock
-        run: pdm lock -p infra/aws --check
       - name: Reject dependencies released inside five days
         run: pdm run python -m scripts.dependency_age
       - name: Verify the reviewed terminology index pin
@@ -114,22 +112,6 @@ jobs:
           set -e
           printf 'exit_code=%s\n' "$audit_exit" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/project-audit.json"
-          exit "$audit_exit"
-
-      # Independent locks can select different versions of the same distribution.
-      - name: Audit every AWS group separately from the server
-        id: aws
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          pdm export -p infra/aws -G :all --without-hashes --no-extras -o "$RUNNER_TEMP/aws-export.txt"
-          pdm run python -m scripts.terminology_audit prepare-export "$RUNNER_TEMP/aws-export.txt" "$RUNNER_TEMP/aws-requirements.txt"
-          set +e
-          pdm run pip-audit -r "$RUNNER_TEMP/aws-requirements.txt" --no-deps --disable-pip --strict --format=json > "$RUNNER_TEMP/aws-audit.json"
-          audit_exit=$?
-          set -e
-          printf 'exit_code=%s\n' "$audit_exit" >> "$GITHUB_OUTPUT"
-          cat "$RUNNER_TEMP/aws-audit.json"
           exit "$audit_exit"
 
       - name: Audit the actual PDM tool environment
@@ -154,13 +136,6 @@ jobs:
           AUDIT_EXIT: ${{ steps.project.outputs.exit_code }}
           ENFORCE: ${{ needs.changes.outputs.dependencies != 'false' }}
         run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/project-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE" --output-advisories
-      - name: Report AWS audit verdict
-        id: aws-verdict
-        if: ${{ !cancelled() }}
-        env:
-          AUDIT_EXIT: ${{ steps.aws.outputs.exit_code }}
-          ENFORCE: ${{ needs.changes.outputs.dependencies != 'false' }}
-        run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/aws-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE" --output-advisories
       - name: Report bootstrap audit verdict
         id: bootstrap-verdict
         if: ${{ !cancelled() }}
@@ -169,8 +144,8 @@ jobs:
           ENFORCE: ${{ needs.changes.outputs.dependencies != 'false' }}
         run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/bootstrap-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE" --output-advisories
       - name: Record clean Python audit for Release
-        if: ${{ steps.project-verdict.outputs.advisories == 'none' && steps.aws-verdict.outputs.advisories == 'none' && steps.bootstrap-verdict.outputs.advisories == 'none' }}
-        run: echo "All three Python audit reports are clean."
+        if: ${{ steps.project-verdict.outputs.advisories == 'none' && steps.bootstrap-verdict.outputs.advisories == 'none' }}
+        run: echo "Project and bootstrap Python audit reports are clean."
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: ${{ !cancelled() }}
         with:
