@@ -56,13 +56,25 @@ class PlatformError(Exception):
         self.details = details
 
 
+# A refusal repeats a name the caller chose, to show which one is meant. A request can carry a name
+# of megabytes; 256 characters, the bound of an identifier, are far above every declared argument
+# path. Recheck those paths before lowering this.
+MAX_ECHOED_NAME = 256
+
+
+def echoed(name: str) -> str:
+    """A name the caller chose, cut to what a refusal repeats of it."""
+
+    return name if len(name) <= MAX_ECHOED_NAME else name[:MAX_ECHOED_NAME] + "…"
+
+
 class InputValidationError(ValueError):
     """Raised when a public API input is invalid; `parameter` names the argument."""
 
     def __init__(self, message: str, /, parameter: str | None = None) -> None:
         super().__init__(message)
         self.details: dict[str, Any] = (
-            {"parameter": parameter, "reason": message} if parameter else {}
+            {"parameter": echoed(parameter), "reason": message} if parameter else {}
         )
 
 

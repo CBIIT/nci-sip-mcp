@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import yaml
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.shared.exceptions import MCPError
 
 from fakes import cde_response, data_element
 from nci_sip_mcp.cadsr import CaDSRClient
@@ -123,6 +124,55 @@ def text_descriptions(schema, fields):
         # Select the contractual schema locations, not whether their guidance survived.
         if path in fields and node.get("type") != "null":
             yield path, node
+
+
+class EchoedNameTest(ServerFixture):
+    """A refusal shows which name is meant, not all of a name as long as the request."""
+
+    LONG = "z" * 100_000
+
+    def refusal(self, request):
+        """The whole answer to `request(client)`, as it is sent."""
+
+        async def interaction(client):
+            try:
+                return (await request(client)).model_dump_json(by_alias=True)
+            except MCPError as error:
+                return error.error.model_dump_json()
+
+        return self.session(interaction)
+
+    def test_a_refusal_repeats_at_most_the_start_of_a_name_the_caller_chose(self):
+        arguments = {"terminology": "ncit", "release": "26.06e", "code": "C3262"}
+        many = {f"{number}{'z' * 200}": "1" for number in range(500)}
+        for place, request in (
+            ("argument", lambda c: c.call_tool("get_concept", arguments | {self.LONG: 1})),
+            ("tool", lambda c: c.call_tool(self.LONG, {})),
+            ("prompt", lambda c: c.get_prompt(self.LONG, {})),
+            ("prompt argument", lambda c: c.get_prompt("protocol_authoring", {self.LONG: "1"})),
+            ("prompt arguments", lambda c: c.get_prompt("protocol_authoring", many)),
+        ):
+            with self.subTest(place=place):
+                answer = self.refusal(request)
+                self.assertIn("z" * 200, answer)
+                self.assertLess(len(answer), 2_000)
+
+    def test_a_resource_uri_longer_than_any_resource_has_is_refused_without_repeating_it(self):
+        for prefix in ("ncit://concept/26.06e/C", "ncit://nothing/"):
+            with self.subTest(prefix=prefix):
+                answer = self.refusal(lambda c, prefix=prefix: c.read_resource(prefix + self.LONG))
+                record = json.loads(json.loads(answer)["message"])["error"]
+                self.assertEqual(record["code"], "invalid_request")
+                self.assertEqual(record["details"]["parameter"], "uri")
+                self.assertNotIn("zz", answer)
+        self.assertEqual(self.evs.calls, [])
+
+    def test_the_longest_identifiers_a_resource_can_name_are_not_too_long_a_uri(self):
+        # Each of the two identifiers may have 256 characters, each sent as three.
+        release, code = "2" * 256, "C" + "1" * 255
+        encoded = ("".join(f"%{ord(char):x}" for char in text) for text in (release, code))
+        self.refusal(lambda c: c.read_resource("ncit://concept/" + "/".join(encoded)))
+        self.assertEqual(self.evs.calls, [("get_concept", f"ncit_{release}", code)])
 
 
 class InputBoundaryTest(ServerFixture, ServerTestCase):

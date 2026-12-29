@@ -37,13 +37,13 @@ from nci_sip_mcp.bounds import MAX_TRAVERSAL_REQUESTS
 from nci_sip_mcp.cli import build_parser
 from nci_sip_mcp.config import DEFAULT_CALL_DEADLINE_SECONDS, DEFAULT_EXCLUSION_ROLE_CODES, Settings
 from nci_sip_mcp.context import Context
-from nci_sip_mcp.errors import CORRELATION_ID_FORM, ErrorCode, correlated
+from nci_sip_mcp.errors import CORRELATION_ID_FORM, MAX_ECHOED_NAME, ErrorCode, correlated
 from nci_sip_mcp.evs import LICENSE_KEY_HEADER
 from nci_sip_mcp.handlers import DEFAULT_MAPSET_PAGE_SIZE, MAX_MAPSET_PAGE_SIZE
 from nci_sip_mcp.http_client import MAX_RETRY_DELAY_SECONDS
 from nci_sip_mcp.models import IndexManifest
 from nci_sip_mcp.registry import _JSON_LEVELS, SPECS
-from nci_sip_mcp.server import create_mcp
+from nci_sip_mcp.server import MAX_RESOURCE_URI, create_mcp
 from nci_sip_mcp.traffic_identity import IdentitySnapshot, installation_label, user_agent
 from nci_sip_mcp.transport import (
     GRACEFUL_SHUTDOWN_SECONDS,
@@ -855,6 +855,8 @@ class DocumentationTest(unittest.TestCase):
             "Codes, ids, releases, versions and terminologies in tool arguments": (
                 f"{MAX_IDENTIFIER_TEXT} Unicode code points"
             ),
+            "Name repeated in a refusal": f"{MAX_ECHOED_NAME} characters, then `…`",
+            "Resource URI": f"{MAX_RESOURCE_URI:,} characters",
             "One caDSR match header (a filter, or all of `terminologyScope` joined)": (
                 f"{MAX_HEADER_TEXT:,} characters"
             ),

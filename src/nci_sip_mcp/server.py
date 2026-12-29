@@ -19,12 +19,13 @@ from .context import Context
 from .errors import (
     InputValidationError,
     PlatformError,
+    echoed,
     is_error_record,
     safe_correlation,
     serialise,
     validate_correlation,
 )
-from .invocation import call
+from .invocation import call, error_record
 from .parameters import Described
 from .permissions import AuthorityResolver, require_operation
 from .registry import SPECS, ToolSpec, invoke, servable_prompts
@@ -53,6 +54,9 @@ class _ResourceCorrelation:
     protected: bool
 
 
+# The longest URI of a resource holds two identifiers of at most 256 characters each, every one
+# percent-encoded as three. Recheck the registered templates before lowering this.
+MAX_RESOURCE_URI = 2048
 _admission = Admission()
 _resource_correlation: ContextVar[_ResourceCorrelation | None] = ContextVar(
     "resource_correlation", default=None
@@ -559,9 +563,22 @@ def _admission_refusal(
     return _tool_result(result, compact(result))
 
 
+def _check_resource_uri(uri: object) -> None:
+    """Refuse a URI no resource can have, because the SDK would repeat all of it, twice."""
+    from mcp.shared.exceptions import MCPError
+    from mcp.types import INVALID_PARAMS
+
+    if isinstance(uri, str) and len(uri) > MAX_RESOURCE_URI:
+        refusal = InputValidationError(
+            f"Use at most {MAX_RESOURCE_URI:,} characters; no resource has a longer URI", "uri"
+        )
+        raise MCPError(INVALID_PARAMS, compact(error_record(refusal)))
+
+
 async def _audit_resource_read(
     ctx: Any, call_next: Callable[[Any], Awaitable[Any]], *, protected: bool
 ) -> Any:
+    _check_resource_uri((ctx.params or {}).get("uri"))
     # Carry metadata through authorization and URI resolution without binding the audit ID.
     # Only the refusal or registry audit may bind it, not the SDK diagnostic after either.
     token = _resource_correlation.set(
@@ -696,6 +713,12 @@ def _tool_result(result: Any, text: str) -> Any:
     )
 
 
+def _short_name(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The change to a call of an unknown tool, because the SDK repeats the name in its answer."""
+    name = params.get("name")
+    return {**params, "name": echoed(name)} if isinstance(name, str) else {}
+
+
 def _validate_inputs(targets: ToolTargets, search: ToolSpec | None = None) -> Callable[..., Any]:
     # The SDK renders argument-validation failures as plain text. Validate the same
     # registry fields first so invalid requests use the platform's one error path.
@@ -710,7 +733,7 @@ def _validate_inputs(targets: ToolTargets, search: ToolSpec | None = None) -> Ca
         if spec is None:
             if targets.compact:
                 raise InputValidationError("Name an available MCP tool.", "name")
-            return {}
+            return _short_name(params)
         arguments = targets.arguments(params)
         if not targets.compact:
             return _check_arguments(models[spec.operation], arguments)
@@ -813,7 +836,7 @@ def _argument_faults(declared: dict[str, bool], given: dict[str, str]) -> str:
         ("Missing required prompt arguments", sorted(required - given.keys())),
         ("Unknown prompt arguments", sorted(given.keys() - declared.keys())),
     )
-    return ". ".join(f"{fault}: {', '.join(names)}" for fault, names in faults if names)
+    return ". ".join(f"{fault}: {echoed(', '.join(names))}" for fault, names in faults if names)
 
 
 def _known_prompts(profile: str, compact_mode: bool) -> Callable[..., Any]:
@@ -823,7 +846,7 @@ def _known_prompts(profile: str, compact_mode: bool) -> Callable[..., Any]:
 
     def fault(name: str, given: dict[str, str]) -> str | None:
         if name not in known:
-            return f"Unknown prompt: {name}"
+            return f"Unknown prompt: {echoed(name)}"
         declared = {row["name"]: row["required"] for row in known[name]["arguments"]}
         return _argument_faults(declared, given) or None
 

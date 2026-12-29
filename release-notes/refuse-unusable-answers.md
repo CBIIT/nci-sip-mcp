@@ -19,6 +19,10 @@ A reply that holds `NaN` or `Infinity`, which are not JSON, is refused as invali
 `resolve_release` refuses a listed release whose version is not text; before, it turned such a version
 into text in `alternatives`, for example `"nan"`.
 
+A refusal repeats at most 256 characters of an argument, tool or prompt name the caller chose, then
+`…`. A resource URI of more than 2,048 characters is `invalid_request` and is not repeated. Before,
+both came back at full length, the URI twice.
+
 ## Upgrade
 
 No action is needed. A client that handles `upstream_unavailable` already handles every new refusal.
