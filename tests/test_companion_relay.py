@@ -1,14 +1,20 @@
 """The local ingress relay transfers bytes only to its fixed administration service."""
 
 import json
+import select
 import socket
 import threading
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
+import yaml
 from scripts.companion_relay import Relay, Server, transfer
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class CompanionRelayTest(unittest.TestCase):
@@ -99,6 +105,57 @@ class CompanionRelayTest(unittest.TestCase):
             {"event": "admin_relay_failed", "errorType": "ConnectionRefusedError"},
         )
         self.assertEqual(errors.getvalue(), "")
+
+    def test_open_connections_leave_the_container_tasks_for_the_relay_and_its_probe(self):
+        compose = yaml.safe_load((ROOT / "container/compose.local.yaml").read_text())
+        tasks = compose["services"]["admin-ingress"]["pids_limit"]
+        real_select = select.select
+        targets = []
+
+        def connect(*_arguments, **_options):
+            outgoing, target = socket.socketpair()
+            self.addCleanup(target.close)
+            targets.append(target)
+            target.sendall(b"served")
+            return outgoing
+
+        def opened(server):
+            client = socket.socket()
+            self.addCleanup(client.close)
+            client.settimeout(10)
+            client.connect(server.server_address)
+            return client, client.recv(1024) == b"served"
+
+        output = StringIO()
+        with (
+            Server(("127.0.0.1", 0), Relay) as server,
+            redirect_stdout(output),
+            patch("scripts.companion_relay.socket.create_connection", connect),
+            # An idle connection stays open for the whole test, however slow the computer is.
+            patch(
+                "scripts.companion_relay.select.select",
+                lambda *streams: real_select(*streams[:3], 60),
+            ),
+        ):
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            self.addCleanup(thread.join, 10)
+            self.addCleanup(server.shutdown)
+            clients = [opened(server) for _ in range(tasks)]
+            held = [client for client, served in clients if served]
+            # One task is the relay itself and one is the declared health probe.
+            self.assertLessEqual(len(held) + 2, tasks)
+            # A browser opens about six connections to one host, and the probe needs one.
+            self.assertGreaterEqual(len(held), 7)
+            self.assertEqual(
+                json.loads(output.getvalue().splitlines()[0]),
+                {"event": "admin_relay_failed", "errorType": "RelayFullError"},
+            )
+            held[0].close()
+            deadline = time.monotonic() + 10
+            while not (served := opened(server)[1]) and time.monotonic() < deadline:
+                pass
+            self.assertTrue(served, "A closed connection must make room for another one")
 
     def test_an_idle_connection_does_not_delay_another_one(self):
         idle, held = socket.socketpair()

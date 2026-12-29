@@ -36,7 +36,8 @@ and a GDC map of another concept, as `resolve_stored_value` does. Before, it lef
 a word. A map from another terminology into the concept is still left out.
 
 For operators: a stdio server that ignores SIGTERM, or runs as PID 1, keeps its configuration snapshot
-while it goes on serving. Before, SIGTERM removed it and a second server could take the same path.
+while it goes on serving. Before, SIGTERM removed it and a second server could take the same path. The relay
+of the local companion holds at most eight connections at a time, below the task limit of its container.
 
 ## Upgrade
 

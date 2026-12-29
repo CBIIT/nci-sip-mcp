@@ -7,6 +7,7 @@ import select
 import socket
 import socketserver
 import sys
+import threading
 import time
 from contextlib import suppress
 from typing import Any
@@ -37,11 +38,40 @@ class Relay(socketserver.BaseRequestHandler):
             transfer(self.request, target)
 
 
+# A browser opens about six connections to one host and the health probe one. With the relay itself
+# and the process of the probe this stays well below the container's pids_limit of 16
+# (container/compose.local.yaml); recheck both together.
+MAX_CONNECTIONS = 8
+
+
+class RelayFullError(Exception):
+    """All connections the relay may hold are open."""
+
+
 class Server(socketserver.ThreadingTCPServer):
-    # One thread for each connection, so an idle one delays nobody. The container's pids_limit
-    # bounds them: a connection without a thread is closed and reported by handle_error.
+    # One thread for each connection, so an idle one delays nobody. A connection above the bound
+    # is closed and reported by handle_error.
     allow_reuse_address = True
     daemon_threads = True
+
+    def __init__(self, *arguments: Any) -> None:
+        self._free = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(*arguments)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._free.acquire(blocking=False):
+            raise RelayFullError
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._free.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._free.release()
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         del request, client_address
