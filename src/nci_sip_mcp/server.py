@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Annotated, Any, NoReturn, get_args, get_origin
 
 from . import __version__
 from .admission import Admission, AdmissionRefusedError
+from .answer_schema import AnswerPath, Schema, answer_fields
 from .audit import audited, compact, hashed, identify_tool, secrets, summarise_result
 from .caching import LONG_TTL_MS, cache_call, private_cache_hint
 from .config import Settings, configure_logging
@@ -40,7 +41,7 @@ from .tool_search import (
     search_spec,
     validate_tool_query,
 )
-from .validation import is_server_built_answer_field, validate_entry_counts, validate_input_sizes
+from .validation import SERVER_ANSWER_FIELDS, validate_entry_counts, validate_input_sizes
 
 if TYPE_CHECKING:
     from mcp.server.auth.provider import TokenVerifier
@@ -143,7 +144,8 @@ def create_mcp(
         from mcp.server.mcpserver import MCPServer
         from mcp.server.mcpserver.exceptions import ResourceError
         from mcp.server.session import ServerSession
-        from pydantic import TypeAdapter
+
+        error_detail_properties = _error_details_schema()
     except ImportError as exc:
         raise RuntimeError(
             "The MCP server needs the 'server' extra, which installs mcp>=2,<3. "
@@ -157,9 +159,6 @@ def create_mcp(
     context = context or Context(resolved_settings)
     from .server_permissions import authorization
 
-    error_detail_properties = _drop_titles(TypeAdapter(CheckedErrorDetails).json_schema())[
-        "properties"
-    ]
     protected = authority_resolver is not None or auth is not None
     hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
     targets = _tool_targets(
@@ -205,8 +204,13 @@ def create_mcp(
     )
 
     def tool_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
+        def search_answer() -> dict[str, object]:
+            answer = spec.handler(context, **arguments)
+            _check_answer(spec, answer)
+            return answer
+
         result = (
-            call(SEARCH_TOOL, lambda: spec.handler(context, **arguments))
+            call(SEARCH_TOOL, search_answer)
             if spec is search
             else invoke(context, spec.operation, _check=partial(_check_answer, spec), **arguments)
         )
@@ -363,10 +367,15 @@ def _serve_schemas(mcp: Any, name: str, error_detail_properties: dict[str, objec
         # An open summary row would also accept one stray half of a schema pair.
         for row in (SearchSummaryRow, SearchSchemaRow):
             definitions[row.__name__]["additionalProperties"] = False
-    # Keep the open details dictionary on Python 3.14 while publishing its closed fields.
-    if record := definitions.get("ErrorRecord"):
-        record["properties"]["details"]["properties"] = error_detail_properties
+    _publish_error_details(metadata.output_schema, error_detail_properties)
     return tool.parameters, metadata.output_schema
+
+
+def _publish_error_details(schema: Schema, properties: dict[str, object]) -> None:
+    # Keep the details dictionary open while publishing the types of its checked fields.
+    definitions = schema.get("$defs")
+    if isinstance(definitions, dict) and (record := definitions.get("ErrorRecord")):
+        record["properties"]["details"]["properties"] = properties
 
 
 def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -704,6 +713,18 @@ def _answer_adapter(output: Any) -> Any:
     return TypeAdapter(output)
 
 
+@cache
+def _error_details_schema() -> dict[str, object]:
+    return _drop_titles(_answer_adapter(CheckedErrorDetails).json_schema())["properties"]
+
+
+@cache
+def _answer_schema(output: object) -> Schema:
+    schema = _answer_adapter(output).json_schema()
+    _publish_error_details(schema, _error_details_schema())
+    return schema
+
+
 def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
     """Refuse an answer that breaks its published schema, identifying who owns the bad value.
 
@@ -717,35 +738,57 @@ def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
     try:
         _answer_adapter(spec.output).validate_python(result, strict=True)
     except ValidationError as exc:
-        path, present = _wrong_field(exc, result)
-        field = ".".join(path) or "the answer"
-        # This split is for wrong values, not missing fields or unclassified paths.
-        if present and is_server_built_answer_field(path):
-            raise PlatformError(
-                "internal_error",
-                f"The server built an unusable value for {field}. "
-                "Report the field to the service operator.",
-            ) from None
+        _refuse_answer(spec, _wrong_field(exc, result))
+    _check_error_details(spec, result)
+
+
+def _check_error_details(spec: ToolSpec, result: dict[str, object]) -> None:
+    from pydantic import ValidationError
+
+    if not is_error_record(result):
+        return
+    error = result.get("error")
+    if isinstance(error, dict) and isinstance(details := error.get("details"), dict):
+        try:
+            _answer_adapter(CheckedErrorDetails).validate_python(details, strict=True)
+        except ValidationError as exc:
+            _refuse_answer(spec, ("error", "details", *_wrong_field(exc, details, union=False)))
+
+
+def _refuse_answer(spec: ToolSpec, path: AnswerPath) -> NoReturn:
+    field = ".".join(map(str, path)) or "the answer"
+    owners = (
+        {owner for _, owner in answer_fields(_answer_schema(spec.output), path)} if path else set()
+    )
+    # An omitted server field has the same owner as a present one: neither came from a source.
+    if owners and owners <= SERVER_ANSWER_FIELDS:
         raise PlatformError(
-            "upstream_unavailable",
-            f"A source returned an unusable value for {field}. "
-            "Retry later; if it persists, report the field to the service operator.",
+            "internal_error",
+            f"The server built an unusable value for {field}. "
+            "Report the field to the service operator.",
         ) from None
+    raise PlatformError(
+        "upstream_unavailable",
+        f"A source returned an unusable value for {field}. "
+        "Retry later; if it persists, report the field to the service operator.",
+    ) from None
 
 
-def _wrong_field(exc: ValidationError, result: dict[str, object]) -> tuple[list[str], bool]:
+def _wrong_field(
+    exc: ValidationError, result: dict[str, object], *, union: bool = True
+) -> AnswerPath:
     # The answer is a union, so pydantic also lists what each other member would have required.
     errors = exc.errors(include_input=False, include_url=False)
     error = next((row for row in errors if row["type"] != "missing"), errors[0])
-    location = error["loc"][1:]
+    location = error["loc"][int(union) :]
     if location and error["type"] == "missing":
-        return [*_answer_path(result, location[:-1]), str(location[-1])], False
-    return _answer_path(result, location), error["type"] != "missing"
+        return (*_answer_path(result, location[:-1]), location[-1])
+    return _answer_path(result, location)
 
 
-def _answer_path(value: object, location: tuple[str | int, ...]) -> list[str]:
+def _answer_path(value: object, location: AnswerPath) -> AnswerPath:
     # Nested unions add branch labels too. Keep only steps a caller can take in the answer.
-    path: list[str] = []
+    path: list[str | int] = []
     for part in location:
         if isinstance(value, dict):
             if part not in value:
@@ -755,8 +798,8 @@ def _answer_path(value: object, location: tuple[str | int, ...]) -> list[str]:
             value = value[part]
         else:
             continue
-        path.append(str(part))
-    return path
+        path.append(part)
+    return tuple(path)
 
 
 def _tool_result(result: Any, text: str) -> Any:

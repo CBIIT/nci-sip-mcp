@@ -298,9 +298,10 @@ appending the next step and retaining declared details. Raisers own wording:
 `invocation.error_record` serializes embedded errors without a `call_failed` warning.
 `registry.invoke` takes the adapter's check of the finished answer and runs it inside the audit
 scope. `server._check_answer` gives it the published output type, strictly, for tools and resources.
-A wrong type in server-built metadata listed in `validation.py` (provenance fields, truncation and
-cursors) is one `internal_error` record. A wrong type passed through from a source, including
-`provenance.release`, remains `upstream_unavailable`. The same code reaches the completion audit.
+A missing or wrong-typed server-built field is one `internal_error` record. The answer schema
+maps the error path to a defining record; `validation.py` lists who owns each declared leaf.
+A wrong type passed through from a source, including `provenance.release.date`, remains
+`upstream_unavailable`. The same code reaches the completion audit.
 The SDK's own plain-text output validation remains behind this check. The CLI has no such check
 because the core does not depend on pydantic.
 New expected failures use a specific mapped type or a `PlatformError` where data is needed;

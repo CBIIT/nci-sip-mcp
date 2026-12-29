@@ -55,33 +55,147 @@ ErrorDetailKey = Literal[
     "missingCodes",
 ]
 
-# Server-authored metadata, matched by wire-path components at any record depth.
-# An entry covers its descendants. Release, graph and attribution facts come from
-# the source; mixed fields such as totalKnown must also stay off this list.
-_SERVER_BUILT_ANSWER_FIELDS = frozenset(
-    {
-        ("provenance", "source"),
-        ("provenance", "servedBy"),
-        ("provenance", "retrievedAt"),
-        ("provenance", "correlationId"),
-        ("provenance", "sourceUri"),
-        ("provenance", "registry"),
-        ("provenance", "depth"),
-        ("provenance", "direction"),
-        ("provenance", "polarity"),
-        ("provenance", "relationship", "kind"),
-        ("truncation",),
-        ("nextCursor",),
-    }
-)
 
-
-def is_server_built_answer_field(path: list[str]) -> bool:
-    return any(
-        tuple(path[start : start + len(field)]) == field
-        for field in _SERVER_BUILT_ANSWER_FIELDS
-        for start in range(len(path))
+def _answer_field_set(*rows: tuple[str, str]) -> frozenset[str]:
+    return frozenset(
+        f"{record}.{field}"
+        for records, fields in rows
+        for record in records.split()
+        for field in fields.split()
     )
+
+
+# These names are qualified by the defining output record, not by the spelling of a
+# dotted error message. Every schema-declared leaf must have one owner. Values that
+# can come from source content, even after verification or projection, remain source.
+SERVER_ANSWER_FIELDS = _answer_field_set(
+    (
+        "Provenance GraphProvenance TraversalProvenance _ProvenanceFields",
+        "source servedBy retrievedAt correlationId sourceUri",
+    ),
+    ("TraversalProvenance", "depth direction polarity"),
+    ("Relationship", "kind"),
+    ("RegistryReference", "registry"),
+    ("Untruncated", "occurred"),
+    ("Truncated", "occurred bound limit reached omitted exact"),
+    (
+        (
+            "ClassificationSchemesResult CodeMapResource CodeMapsResult ConceptSearch "
+            "ContextsResult DataElementUses Hierarchy MapsetEntriesResult Neighborhood"
+        ),
+        "nextCursor",
+    ),
+    ("CatalogueRelationship", "kind polarity"),
+    ("CodeMap", "coverage valueLevelBinding"),
+    ("ConceptAssociation GraphConceptUse", "role"),
+    ("ConceptBatch", "missing"),
+    ("CrosswalkSource", "crosswalk"),
+    ("DataElementMatch", "entity"),
+    ("DataElementMatches ValueMeaningMatches ReleaseAlignment HarmonizedDictionary", "warning"),
+    ("DatasetRelease HarmonizedColumn", "name"),
+    ("ErrorRecord", "code correlationId details message"),
+    ("ErrorRecord.details", "redirectTarget windowMs withheld"),
+    ("HarmonizedDictionary", "unmatched"),
+    ("IndexManifestResult", "builtAt concepts embedding"),
+    ("MapsetEntriesResult", "mapsetCode"),
+    ("PermissibleValueIdentity", "value"),
+    ("RegistryReleaseResult", "published"),
+    ("ReleaseAlignment", "intervalDays"),
+    ("ResolvedReleaseResult", "channel"),
+    ("SearchResult", "truncated"),
+    ("SearchSchemaRow SearchSummaryRow", "group name title"),
+    ("SearchSchemaRow", "inputSchema outputSchema"),
+    ("SearchSummaryRow", "summary summaryTruncated"),
+    ("StoredValueEvidence", "coverage valueLevelBinding"),
+    ("StoredValuesResult", "confidence"),
+    ("Subset ValueSetMember", "terminology"),
+    ("UnresolvedPermissibleValueConcept", "unresolvedReason"),
+    ("ValueSetExpansion", "total"),
+    ("ValueUse", "conceptTerminology"),
+)
+SOURCE_ANSWER_FIELDS = _answer_field_set(
+    ("Provenance GraphProvenance TraversalProvenance _ProvenanceFields", "attribution upstream"),
+    ("TraversalProvenance", "defining evidence group qualifiers"),
+    ("ReleaseReference", "date identifier terminology"),
+    ("GraphReference", "date graph version"),
+    ("Relationship", "code name"),
+    ("APIConcept", "conceptCode longName terminology"),
+    ("CatalogueRelationship Subset", "code name"),
+    ("CatalogueRelationship", "terminology"),
+    (
+        "CitedItem DataElementConcept ValueMeaning",
+        "beginDate dateModified endDate longName publicId version",
+    ),
+    ("ClassificationScheme", "beginDate context dateModified endDate longName publicId version"),
+    ("CodeMap", "crdcName usedBy"),
+    ("CodeMapIdentity", "publicId version"),
+    ("CodeMapValue", "beginDate conceptCode endDate value"),
+    ("Cohort", "active codes status"),
+    (
+        "Concept PermissibleValueConcept",
+        "active code definitions leaf name properties semanticType status synonyms terminology",
+    ),
+    (
+        "ConceptAssociation ValueMeaningConcept",
+        "conceptCode displayOrder longName primary terminology",
+    ),
+    ("ConceptSearch MapsetEntriesResult", "totalKnown"),
+    ("CrosswalkStoredValue", "beginDate conceptCode endDate field value"),
+    (
+        "DataElement",
+        (
+            "alternateNames beginDate context dateCreated dateModified definition endDate "
+            "latestVersionIndicator longName origin publicId referenceDocuments registrationStatus "
+            "shortName valueDomain version workflowStatus"
+        ),
+    ),
+    ("DataElementMatch", "matchedText rule score"),
+    ("DataElementUse", "registrationStatuses workflowStatuses"),
+    ("DatasetRelease", "date version"),
+    ("DerivationValueIdentity", "beginDate endDate publicId value"),
+    ("Edge", "sourceCode sourceTerminology targetCode targetTerminology"),
+    ("ExcludedCode", "code terminology"),
+    (
+        "Form",
+        (
+            "beginDate classificationSchemes context dateCreated dateModified definition endDate "
+            "instructions longName modules publicId registrationStatus type version workflowStatus"
+        ),
+    ),
+    ("GraphConceptUse", "conceptCode displayOrder"),
+    ("GraphElementIdentity", "longName publicId"),
+    ("GraphValueIdentity", "publicId"),
+    ("Hierarchy Neighborhood", "paths"),
+    ("IndexManifestResult", "terminology version"),
+    (
+        "Mapping",
+        "targetCode targetName targetTermType targetTerminology targetTerminologyVersion type",
+    ),
+    ("Mapset", "active code name terminology version"),
+    ("MapsetEntriesResult", "mapsetVersion"),
+    ("MapsetSource", "mapset version"),
+    ("MapsetStoredValue", "field value"),
+    ("MatchCrosswalk", "code description"),
+    (
+        "MatchedRegistryItem",
+        (
+            "concept context evsSource itemType matchedDefinition name publicId "
+            "registrationStatus version workflowStatus"
+        ),
+    ),
+    ("Node RetiredCode", "active code leaf status terminology"),
+    ("Node", "name"),
+    ("PermissibleValue", "beginDate dateModified endDate publicId value"),
+    ("RankedConcept", "matchedOn score"),
+    ("RegistryContext", "name"),
+    ("RegistryReleaseResult", "generatedAt sourceDistribution"),
+    ("Replacement", "action code date name terminology"),
+    ("ResolvedReleaseResult", "alternatives date terminology version"),
+    ("TerminologyResult", "release retiredStatusValue tags terminology"),
+    ("ValueMeaningMatch", "rule score value"),
+    ("ValueSetMember", "code inactive name"),
+    ("ValueUse", "conceptCode value"),
+)
 
 
 SearchMode = Literal["hybrid", "bm25", "vector"]

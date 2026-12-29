@@ -1,27 +1,68 @@
-"""A field of the wrong type is one handled failure at the MCP boundary."""
+"""Published output leaves have one owner; a bad field is one handled MCP failure."""
 
 import json
+from collections import defaultdict
+from dataclasses import replace
+from functools import wraps
 from unittest.mock import patch
 
 from mcp.shared.exceptions import MCPError
+from pydantic import TypeAdapter
 
-from fakes import (
-    FakeResponse,
-    FakeSSIS,
-    captured,
-    concept,
-    primary_element,
-    records,
-    terminology_row,
-)
-from nci_sip_mcp import content, seam
+from fakes import FakeResponse, captured, concept, primary_element, records, terminology_row
+from nci_sip_mcp import registry, server
+from nci_sip_mcp.answer_schema import answer_fields
 from nci_sip_mcp.evs import EVSClient
-from nci_sip_mcp.models import ProvenanceEnvelope, TraversalProvenance
+from nci_sip_mcp.models import ProvenanceEnvelope
 from nci_sip_mcp.traffic_identity import product_user_agent
+from nci_sip_mcp.validation import SERVER_ANSWER_FIELDS, SOURCE_ANSWER_FIELDS
 from test_server import ServerFixture
 
 CONCEPT = {"terminology": "ncit", "release": "26.06e", "code": "C1"}
-CHILDREN = CONCEPT | {"direction": "child"}
+TOOL_INPUTS = {
+    "get_concept": CONCEPT,
+    "get_concepts": {"terminology": "ncit", "release": "26.06e", "codes": ["C1"]},
+    "get_concept_subsets": CONCEPT,
+    "get_concept_hierarchy": CONCEPT | {"direction": "child"},
+    "get_concept_neighborhood": CONCEPT | {"kinds": ["child"]},
+    "list_relationships": {"terminology": "ncit", "release": "26.06e"},
+    "get_data_element": {"publicId": "123"},
+    "find_data_elements_for_concept": {"conceptCode": "C1"},
+    "get_concept_for_permissible_value": {"dataElementId": "123", "value": "Male"},
+    "get_code_map": {},
+    "list_contexts": {},
+    "list_classification_schemes": {},
+    "match_data_elements": {"entities": [{"name": "A"}]},
+    "match_value_meanings": {"values": ["A"]},
+    "harmonize_data_dictionary": {"columns": [{"name": "Q", "sampleValues": ["A"]}]},
+    "resolve_stored_value": {"conceptCode": "C1", "commons": "PDC"},
+    "get_release_alignment": {},
+    "resolve_registry_release": {},
+    "resolve_release": {"terminology": "ncit"},
+    "list_mapset_entries": {"mapsetCode": "NCIt_Maps_To_GDC"},
+    "search_concepts": {"terminology": "ncit", "release": "26.06e", "query": "a"},
+    "expand_value_set": CONCEPT,
+    "search_tools": {"query": "get_concept", "detail": "schema"},
+}
+RESOURCE_INPUTS = {
+    "crosswalk_resource": "cadsr://crosswalk/crdc",
+    "index_resource": "ncit://index/manifest/26.06e",
+}
+
+
+def _broken_answer(path):
+    # Give the validator one faulty value at the advertised path. Missing siblings are
+    # not competing type faults. The real MCP adapter invokes this producer as usual.
+    value = object()
+    for step in reversed(path):
+        value = [value] if isinstance(step, int) else {step: value}
+    if path[0] == "error":
+        value["error"] = {
+            "code": "upstream_unavailable",
+            "message": "Example refusal.",
+            "correlationId": "owner-test",
+        } | value["error"]
+    return value
 
 
 class WrongTypedFieldTest(ServerFixture):
@@ -65,76 +106,17 @@ class WrongTypedFieldTest(ServerFixture):
         (failed,) = records(stream, "call_failed")
         self.assertEqual(failed["responseCode"], code)
 
-    def assert_built_provenance_fields(self, record, keys, tool, arguments, parent):
-        original = record.to_dict
-        for key in keys:
-            with (
-                self.subTest(field=key),
-                patch.object(record, "to_dict", lambda item, key=key: original(item) | {key: None}),
-            ):
-                self.assert_one_error_record(tool, arguments, f"{parent}.{key}", "internal_error")
+    def test_missing_server_retrieval_time_does_not_blame_the_source(self):
+        original = ProvenanceEnvelope.to_dict
 
-    def test_server_provenance_metadata_is_refused_as_internal_error(self):
-        self.assert_built_provenance_fields(
-            ProvenanceEnvelope,
-            ("source", "servedBy", "retrievedAt", "correlationId", "sourceUri"),
-            "get_concept",
-            CONCEPT,
-            "provenance",
-        )
+        def without_retrieval_time(envelope):
+            value = original(envelope)
+            del value["retrievedAt"]
+            return value
 
-    def test_server_traversal_metadata_in_a_list_is_refused_as_internal_error(self):
-        self.assert_built_provenance_fields(
-            TraversalProvenance,
-            ("depth", "polarity"),
-            "get_concept_hierarchy",
-            CHILDREN,
-            "nodes.0.provenance",
-        )
-
-    def test_server_traversal_direction_is_refused_as_internal_error(self):
-        original = content._provenance
-        with patch.object(
-            content, "_provenance", side_effect=lambda row: original(row) | {"direction": 7}
-        ):
+        with patch.object(ProvenanceEnvelope, "to_dict", without_retrieval_time):
             self.assert_one_error_record(
-                "get_concept_hierarchy", CHILDREN, "nodes.0.provenance.direction", "internal_error"
-            )
-
-    def test_server_relationship_kind_is_refused_as_internal_error(self):
-        with patch("nci_sip_mcp.traversal._relationship", return_value={"kind": 7, "name": ""}):
-            self.assert_one_error_record(
-                "get_concept_hierarchy",
-                CHILDREN,
-                "nodes.0.provenance.relationship.kind",
-                "internal_error",
-            )
-
-    def test_server_registry_marker_is_refused_as_internal_error(self):
-        self.context.ssis = FakeSSIS(self.settings)
-        original = seam._provenance
-        with patch.object(
-            seam, "_provenance", side_effect=lambda *args: original(*args) | {"registry": 7}
-        ):
-            self.assert_one_error_record(
-                "find_data_elements_for_concept",
-                {"conceptCode": "C1"},
-                "provenance.registry",
-                "internal_error",
-            )
-
-    def test_server_truncation_field_is_refused_as_internal_error(self):
-        with patch("nci_sip_mcp.content._truncation", return_value={"occurred": 7}):
-            self.assert_one_error_record(
-                "get_concept_hierarchy", CHILDREN, "truncation.occurred", "internal_error"
-            )
-
-    def test_server_next_cursor_is_refused_as_internal_error(self):
-        self.evs.concepts["C1"]["children"].append({"code": "C3", "name": "Other child"})
-        self.evs.concepts["C3"] = concept("C3", active=True)
-        with patch("nci_sip_mcp.cursor.encode", return_value=7):
-            self.assert_one_error_record(
-                "get_concept_hierarchy", CHILDREN | {"limit": 1}, "nextCursor", "internal_error"
+                "get_concept", CONCEPT, "provenance.retrievedAt", "internal_error"
             )
 
     def test_a_concept_field_of_the_wrong_type_is_one_error_record(self):
@@ -244,3 +226,92 @@ class WrongTypedFieldTest(ServerFixture):
         (completed,) = records(stream)
         self.assertEqual(completed["responseCode"], "upstream_unavailable")
         self.assertEqual(completed["correlationId"], error["correlationId"])
+
+
+class AnswerFieldsTest(ServerFixture):
+    def output_schemas(self):
+        listing = self.session(lambda client: client.list_tools())
+        with patch.object(self, "settings", replace(self.settings, mcp_tool_mode="compact")):
+            compact = self.session(lambda client: client.list_tools())
+        schemas = {row.name: row.output_schema for row in (*listing.tools, *compact.tools)}
+        for spec in registry.SPECS:
+            if spec.uri and not spec.name:
+                schemas[spec.operation] = TypeAdapter(spec.output).json_schema()
+        return schemas
+
+    def test_every_answer_leaf_has_exactly_one_owner(self):
+        self.assertFalse(SERVER_ANSWER_FIELDS & SOURCE_ANSWER_FIELDS)
+        leaves = set()
+        ownership = defaultdict(set)
+        for name, schema in self.output_schemas().items():
+            for path, field in answer_fields(schema):
+                leaves.add(field)
+                ownership[name, path].add(field in SERVER_ANSWER_FIELDS)
+        self.assertSetEqual(leaves, SERVER_ANSWER_FIELDS | SOURCE_ANSWER_FIELDS)
+        self.assertFalse({key: owners for key, owners in ownership.items() if len(owners) != 1})
+
+    def inject_tool(self, name, answer):
+        spec = next(spec for spec in registry.SPECS if (spec.name or spec.operation) == name)
+        handler = wraps(spec.handler)(lambda *_args, **_kwargs: answer)
+        with patch.dict(registry.OPERATIONS, {spec.operation: replace(spec, handler=handler)}):
+            if name in RESOURCE_INPUTS:
+                with self.assertRaises(MCPError) as raised:
+                    self.read(RESOURCE_INPUTS[name])
+                return json.loads(str(raised.exception))["error"]
+            return self.call_error(name, TOOL_INPUTS[name])
+
+    def call_error(self, name, arguments):
+        result = self.session(
+            lambda client: client.call_tool(name, arguments, meta={"correlationId": "owner-test"})
+        )
+        self.assertTrue(result.is_error, result.content)
+        self.assertEqual(json.loads(result.content[0].text), result.structured_content)
+        return result.structured_content["error"]
+
+    def inject_search(self, answer):
+        original = server.search_spec
+
+        def faulty(*args):
+            spec = original(*args)
+            return replace(spec, handler=wraps(spec.handler)(lambda *_args, **_kwargs: answer))
+
+        with (
+            patch.object(server, "search_spec", side_effect=faulty),
+            patch.object(self, "settings", replace(self.settings, mcp_tool_mode="compact")),
+        ):
+            return self.call_error("search_tools", TOOL_INPUTS["search_tools"])
+
+    def assert_server_error(self, name, path):
+        answer = _broken_answer(path)
+        with captured() as stream:
+            error = (
+                self.inject_search(answer)
+                if name == "search_tools"
+                else self.inject_tool(name, answer)
+            )
+        field = ".".join(map(str, path))
+        self.assertEqual(error["code"], "internal_error", error)
+        self.assertEqual(
+            error["message"],
+            f"The server built an unusable value for {field}. "
+            "Report the field to the service operator.",
+        )
+        (completed,) = records(stream)
+        self.assertEqual(
+            (completed["status"], completed["responseCode"], completed["correlationId"]),
+            ("error", "internal_error", error["correlationId"]),
+        )
+        (failed,) = records(stream, "call_failed")
+        self.assertEqual(failed["responseCode"], "internal_error")
+
+    def test_each_server_built_answer_field_is_refused_and_audited(self):
+        cases = {}
+        for name, schema in self.output_schemas().items():
+            if name in TOOL_INPUTS or name in RESOURCE_INPUTS:
+                for path, field in answer_fields(schema):
+                    if field in SERVER_ANSWER_FIELDS:
+                        cases.setdefault(field, (name, path))
+        self.assertSetEqual(set(cases), SERVER_ANSWER_FIELDS)
+        for field, (name, path) in sorted(cases.items()):
+            with self.subTest(field=field, tool=name):
+                self.assert_server_error(name, path)
