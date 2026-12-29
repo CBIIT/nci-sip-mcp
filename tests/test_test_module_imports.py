@@ -55,6 +55,15 @@ def tracked_test_sources() -> list[Path]:
 
 
 class TestModuleImportRatchet(unittest.TestCase):
+    def test_missing_git_names_the_path_requirement_instead_of_counting_no_sources(self):
+        with (
+            TemporaryDirectory() as empty,
+            patch.dict(os.environ, PATH=empty),
+            self.assertRaises(FileNotFoundError) as raised,
+        ):
+            tracked_test_sources()
+        self.assertEqual(str(raised.exception), "The test import ratchet requires git on PATH")
+
     def test_tracked_sources_use_the_git_on_the_committers_path(self):
         with TemporaryDirectory() as directory, patch.dict(os.environ, PATH=directory):
             git = Path(directory) / "git"

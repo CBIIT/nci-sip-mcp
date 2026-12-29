@@ -68,22 +68,24 @@ READINESS_LINE_BYTES = 512  # Includes the newline; all launcher records are wel
 STDERR_TAIL_BYTES = 8192
 
 
-def child_announcement(process: Popen[bytes], stderr: Path) -> bytes:
-    """Wait for one short, flushed readiness line from an owned child."""
+def child_announcement(
+    process: Popen[bytes], stderr: Path, *, expected: str = "readiness line"
+) -> bytes:
+    """Wait for one short, flushed line from an owned child."""
     stdout = process.stdout
     if stdout is None:
-        raise AssertionError("Child has no readiness pipe")
+        raise AssertionError(f"Child has no pipe for the {expected}")
     deadline = monotonic() + STARTUP_WATCHDOG_SECONDS
     received = bytearray()
-    reason = f"exceeded the {READINESS_LINE_BYTES}-byte readiness line limit"
+    reason = f"exceeded the {READINESS_LINE_BYTES}-byte limit for the {expected}"
     while len(received) < READINESS_LINE_BYTES:
         remaining = deadline - monotonic()
         if remaining <= 0 or not select.select([stdout], [], [], remaining)[0]:
-            reason = f"did not announce readiness within {STARTUP_WATCHDOG_SECONDS} s"
+            reason = f"did not send a complete {expected} within {STARTUP_WATCHDOG_SECONDS} s"
             break
         chunk = os.read(stdout.fileno(), READINESS_LINE_BYTES - len(received))
         if not chunk:
-            reason = "closed its pipe without a complete readiness line"
+            reason = f"closed its pipe without a complete {expected}"
             break
         received.extend(chunk)
         line, newline, _ = received.partition(b"\n")
