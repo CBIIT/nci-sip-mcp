@@ -711,7 +711,7 @@ def invoke(
     /,
     *args: Any,
     _correlation_id: object = None,
-    _check: Callable[[dict[str, Any]], None] | None = None,
+    _check: Callable[[dict[str, object]], None] | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Invoke any producer under the same correlation, error and cache boundary.
@@ -739,7 +739,7 @@ def invoke(
             ):
                 return spec.handler(context, **spec.arguments(args, kwargs))
 
-    def answer() -> dict[str, Any]:
+    def answer() -> dict[str, object]:
         result = produce()
         if _check is not None:
             _check(result)

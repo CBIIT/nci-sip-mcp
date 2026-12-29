@@ -704,7 +704,7 @@ def _answer_adapter(output: Any) -> Any:
     return TypeAdapter(output)
 
 
-def _check_answer(spec: ToolSpec, result: dict[str, Any]) -> None:
+def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
     """Refuse an answer that breaks its published schema: a source sent a field of another type.
 
     Handlers check the fields they work with and pass the others through. Without this check the
@@ -741,7 +741,7 @@ def _tool_result(result: Any, text: str) -> Any:
     )
 
 
-def _short_name(params: Mapping[str, Any]) -> dict[str, Any]:
+def _short_name(params: Mapping[str, object]) -> dict[str, object]:
     """The change to a call of an unknown tool, because the SDK repeats the name in its answer."""
     name = params.get("name")
     return {**params, "name": echoed(name)} if isinstance(name, str) else {}

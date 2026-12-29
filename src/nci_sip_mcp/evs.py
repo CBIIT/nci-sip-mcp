@@ -759,7 +759,7 @@ def _verify_history_row(
     _verify_supplied([row], release, redact=redact)
 
 
-def _verify_children(raw: dict[str, Any]) -> None:
+def _verify_children(raw: dict[str, object]) -> None:
     """EVS omits an empty list, so only the leaf flag tells no children from children not sent."""
     if raw.get("leaf") is False and not object_list(raw, "children"):
         raise EVSResponseError("EVS says a concept has children but sent none")

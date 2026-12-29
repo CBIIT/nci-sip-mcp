@@ -1,15 +1,15 @@
 """EVS rows that a reply promises but does not hold are an error, never an empty success."""
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
-from fakes import concept
+from fakes import FakeResponse, concept
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
-from test_evs_client import FakeResponse
 from test_server import ServerFixture
-from test_value_sets import FIXTURE as VALUE_SET
 
+VALUE_SET = Path(__file__).parents[1] / "acceptance/fixtures/recorded/evs-fhir/expand-c85492.json"
 ABSENT = object()
 
 

@@ -20,8 +20,9 @@ A reply that holds `NaN` or `Infinity`, which are not JSON, is refused as invali
 into text in `alternatives`, for example `"nan"`.
 
 A refusal repeats at most 256 characters of an argument, tool or prompt name the caller chose, then
-`…`. A resource URI of more than 2,048 characters is `invalid_request` and is not repeated. Before,
-both came back at full length, the URI twice.
+`…`. A resource URI of more than 2,048 characters is `invalid_request` and is not repeated; under a
+caller policy, a caller without the grant gets the usual `permission_denied` instead. Before, both
+came back at full length, the URI twice.
 
 Two error texts are corrected. When caDSR answers `get_form` with another form or version, the
 message speaks of the item, not of a data element. When `resolve_release` finds no single current
@@ -33,7 +34,8 @@ newly issued credential works with caDSR production, and staging still needs the
 ## Upgrade
 
 No action is needed for a client that handles both error codes: an unusable answer of a source is
-`upstream_unavailable`, and a resource URI of more than 2,048 characters is `invalid_request`.
+`upstream_unavailable`, and a resource URI of more than 2,048 characters is `invalid_request`, or
+`permission_denied` for a caller whose policy does not grant the resource.
 
 ## Security
 

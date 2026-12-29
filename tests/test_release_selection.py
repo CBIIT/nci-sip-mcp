@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx2
 from mcp.client import Client
 
-from fakes import FakeSSIS, concept, element, release, terminology_row
+from fakes import FakeResponse, FakeSSIS, concept, element, release, terminology_row
 from nci_sip_mcp.bounds import Budget
 from nci_sip_mcp.caching import cache_call
 from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
@@ -18,7 +18,6 @@ from nci_sip_mcp.release_selection import SessionRelease, select, selection_scop
 from nci_sip_mcp.server import create_mcp
 from nci_sip_mcp.traffic_identity import product_user_agent
 from nci_sip_mcp.transport import create_http_app
-from test_evs_client import FakeResponse
 from test_server import ServerFixture
 
 

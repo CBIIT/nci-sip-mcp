@@ -50,7 +50,7 @@ def _verify_value_set(
     verify_release([raw], release.version, redact=redact)
 
 
-def _expansion(raw: dict[str, Any]) -> dict[str, Any]:
+def _expansion(raw: dict[str, object]) -> dict[str, object]:
     expansion = raw.get("expansion")
     if not isinstance(expansion, dict):
         raise EVSResponseError("EVS FHIR returned no expansion")
