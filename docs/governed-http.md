@@ -5,7 +5,8 @@ deployment remain **disabled and unvalidated** until the security/hosting owners
 
 The stock entry point uses one `/mcp` endpoint. Local development defaults to `trusted-local`.
 For a governed deployment set `NCI_SIP_HTTP_AUTH_MODE=required` and
-`NCI_SIP_HTTP_AUTH_FACTORY=approved_package:integration`, then run
+`NCI_SIP_HTTP_AUTH_FACTORY=approved_package:integration`. Set all three positive
+[API start-rate shares](../QUICKSTART.md#settings) for this process before running
 `nci-sip-mcp serve --transport streamable-http`. The factory is trusted, installed Python code:
 only the operator may configure it. An absent or incomplete integration fails before listening.
 Required HTTP configuration cannot silently launch unrestricted stdio.

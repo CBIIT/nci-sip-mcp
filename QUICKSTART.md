@@ -277,6 +277,9 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_CADSR_CREDENTIAL` | unset | caDSR credential as `user:password` (the password at least 8 characters); handled like the licence key |
 | `NCI_SIP_TIMEOUT_SECONDS` | `30` | Per-request timeout |
 | `NCI_SIP_MATCH_TIMEOUT_SECONDS` | `45` | Timeout of a caDSR match request |
+| `NCI_SIP_EVS_STARTS_PER_SECOND` | unset | Positive integer share for EVS REST and FHIR together; required for governed HTTP |
+| `NCI_SIP_CADSR_STARTS_PER_SECOND` | unset | Positive integer share for caDSR API, Match and export together; required for governed HTTP |
+| `NCI_SIP_SSIS_STARTS_PER_SECOND` | unset | Positive integer share for Shared SI SPARQL; required for governed HTTP |
 | `NCI_SIP_CALL_DEADLINE_SECONDS` | `50` | Shared elapsed-time budget per call, including release discovery, retries and workflow hops; finite and positive, no disable switch. Index operator commands are outside this deadline. Semantic and hybrid searches run one at a time in a server process; the wait counts against this budget, and a search that ends after it is an error. DNS resolution is bounded only by the operating system, and connection setup may take one per-request timeout for each address of the host name: this is not a hard real-time cutoff |
 | `NCI_SIP_EVS_MAX_ATTEMPTS` | `2` | Total attempts per EVS REST or FHIR GET. `1` means no retry. Values `3`–`10` are accepted with an `evs_retry_attempts_capped` startup warning and an effective limit of two. Snapshots show requested `evs_max_attempts` and derived `evs_effective_max_attempts`; retry diagnostics show `requestedMaxAttempts` and effective `maxAttempts` |
 | `NCI_SIP_EVS_RETRY_BACKOFF_SECONDS` | `0.25` | Retry backoff base, jittered between half and all of it. The wait is capped at 60 seconds. If a valid `Retry-After` exceeds that cap or the wait cannot fit the call deadline, no retry is sent |
@@ -301,6 +304,31 @@ are terminal. caDSR GET and Shared SI SELECT allow two total attempts; caDSR CDE
 vmMatch POST make one attempt and are never replayed automatically. The terminal HTTP status
 is retained: an HTTP 504 is not a socket `timeout`. Every entered attempt counts against the
 same call budget ([A6.5](docs/specification.md#a6-audit-context-correlation-and-telemetry)).
+
+**Dividing API rates.** For each API group divide the deployment allowance by the most
+processes that can send at once, rounding down. Include old and new replicas during rollout,
+other tiers sharing the allowance, CLI callers and EVS index jobs. For example, a target of
+four starts/s with three serving processes and one builder gives each one EVS start/s.
+If the share would be zero, reduce simultaneous senders. Never give every copy the total.
+Governed HTTP needs all three settings before listening. For CLI, stdio and trusted-local
+HTTP an unset rate leaves that group uncapped; configure participating jobs explicitly.
+
+Each configured group starts with one real trial. After success its rate doubles from
+one start/s after each successful second, up to the configured share. Every entered attempt
+counts, even a retry or failed connection. A 429, 503 or 504 pauses the whole group, even
+when the original request cannot retry. The longest hold wins, including valid `Retry-After`
+seconds or HTTP dates. Only one caller tries again after the pause. A successful trial
+restarts the climb or immediately frees an uncapped group. Restart loses the window and
+pause; this is not a fleet-wide guarantee. Keep gateway and provider limits in place.
+
+Waits spend the original call deadline. A wait that cannot fit returns `bound_exceeded`
+with `bound: deadline`, `limit` and `reached` in milliseconds, not a partial graph. Ask for
+less work or retry later. EVS index builds and sampling wait without a call deadline;
+local rebuild, listing, activation and evaluation do not send. Watch `apiWaitMs` on debug
+`upstream_request` records, deadline-bound refusals and overload statuses. Halve a group's
+total after repeated overload; stop and consult the provider at the minimum. Raise only by
+one start/s with provider agreement after sustained waits and refusals without overload.
+Recalculate all shares before changing the number of senders.
 
 `NCI_SIP_INSTALLATION_ID` is not a server setting of the table above: the server captures it
 once at start-up and sends it in the `User-Agent` of every platform request
@@ -407,6 +435,9 @@ never truncated; omitted and empty lists retain their meaning.
 
 | Limit | Value | Reason / what to reassess before changing it |
 |---|---|---|
+| Outbound starts per API group | Configured share per sliding second | Many calls share one allowance. Count peak senders and remeasure waits and refusals with the provider before changing shares. |
+| API overload pause | 2 s minimum, 60 s local backoff ceiling | Skip two windows and double after each failed trial. Never shorten server advice. Recheck provider recovery times. |
+| Open sessions per verified principal | 4 per process | Governed stateful HTTP only: two clients plus reconnects. Extra openings get HTTP 503. Remeasure concurrent openings and session memory. |
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial and shared-client bursts before changing the limit. |
 | Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit. Remeasure shared clients, worker lifetimes and readiness before raising it; not a provider quota or a fairness guarantee. |
@@ -1265,7 +1296,7 @@ EVS wraps in a success status but that is an error envelope, an error
 | `release_mismatch` | The local index or upstream content names a different release than requested. When served information is unavailable, use `resolve_release` for the current EVS state, independent of the failed response | `requested`, `served` (checkable release elements only), `source` |
 | `upstream_unavailable` | EVS could not be reached or kept failing after the retries, rejected the request, or returned something unusable: a malformed, HTML or masked-error body, or a 404 from any request other than a single-concept lookup (check `NCI_SIP_EVS_BASE_URL`; for the GDC maps of a concept, check the code with `get_concept`); a caDSR request to the staging origin `https://cadsrapi-stage.cancer.gov` whose host name does not resolve, which adds a suggestion to check the NIH VPN (no other caDSR address or failure gets it); an empty unfiltered terminology listing, with its actual `status` and `attempts`. Call deadline exhaustion uses this code, with `attempts` counting all outbound requests actually started across the call, including retries and release discovery. When retry timing is unavailable, repeat the original call for updated guidance; no wait interval is implied | `surface`, `status`, `attempts`, `retryAfter`, `redirectTarget`, `candidates` (`status` where known, `retryAfter` where verifiable, `redirectTarget` for a classified caDSR redirect; `candidates` for a permissible value whose caDSR rows do not name exactly one primary concept; deadline `surface` where known) |
 | `timeout` | Every attempt at an upstream request timed out (`NCI_SIP_TIMEOUT_SECONDS`; `NCI_SIP_MATCH_TIMEOUT_SECONDS` for caDSR matching) before the call deadline; timeouts are errors, never empty results | `surface`, `seconds`, `attempts` |
-| `bound_exceeded` | Process admission is full (`tool_starts_per_window` or `concurrent_mcp_calls`); refusals are not queued and make no upstream request, so back off and retry. The start-rate refusal includes a window in milliseconds. Other causes: the next attempt would exceed the shared tool-call ceiling, an EVS response exceeds `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, the local request budget is exhausted before a graph is available, hierarchy page replay exhausts its request budget, or Shared SI descendant closure exceeds 1,000 distinct concepts before a data-element join | `bound`, `limit`, `reached` (for response size, the limit plus one when EVS declared no length), `windowMs` (start-rate refusal only) |
+| `bound_exceeded` | Process admission is full (`tool_starts_per_window` or `concurrent_mcp_calls`); refusals are not queued and make no upstream request, so back off and retry. The start-rate refusal includes a window in milliseconds. An API start or pause wait that cannot fit the call budget returns `deadline` (budget and elapsed time in ms), never a partial graph. Other causes: the next attempt would exceed the shared tool-call ceiling, an EVS response exceeds `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, the local request budget is exhausted before a graph is available, hierarchy page replay exhausts its request budget, or Shared SI descendant closure exceeds 1,000 distinct concepts before a data-element join | `bound`, `limit`, `reached` (for response size, the limit plus one when EVS declared no length), `windowMs` (start-rate refusal only) |
 | `capability_unavailable` | The requested terminology or operation is not supported yet, or an index resource has no active index; the MCP tool descriptions name the interim limits | `capability` |
 | `cursor_expired` | EVS no longer serves a hierarchy or live-search cursor’s release, or the active indexed-search build changed; restart the query. Same-release build replacement also expires a cursor, with equal release identifiers | `cursorRelease`, `currentRelease` |
 | `permission_denied` | Secured caller policy denies the operation, is missing, unavailable or expired; contact the service operator to review access | None; restricted identifiers and required permissions are not disclosed |

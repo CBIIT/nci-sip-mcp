@@ -14,6 +14,7 @@ from typing import NamedTuple, Protocol, override
 
 from terminology_semantic_index.embeddings import EmbeddingProvider, HashingEmbeddingProvider
 
+from .api_starts import ApiStarts
 from .audit import emit
 from .cadsr import CaDSRClient
 from .config import Settings, normalize_embedding_settings
@@ -254,6 +255,7 @@ class Context:
         agent = user_agent(capture_identity())
         self.cadsr = cadsr or CaDSRClient(settings, user_agent=agent)
         self.ssis = ssis or SSISClient(settings, user_agent=agent)
+        evs_starts = ApiStarts(settings.evs_starts_per_second)
         self.evs = evs or EVSClient(
             settings.evs_base_url,
             settings.timeout_seconds,
@@ -261,12 +263,14 @@ class Context:
             retry_backoff_seconds=settings.evs_retry_backoff_seconds,
             max_response_bytes=settings.evs_max_response_bytes,
             license_key=settings.evs_license_key,
+            starts=evs_starts,
             user_agent=agent,
         )
         self.index: IndexPort[EmbeddingProvider] = index or open_read_index(settings.data_dir)
         self.fhir = HttpClient(
             settings.evs_fhir_base_url,
             label="EVS_FHIR",
+            starts=evs_starts,
             timeout_seconds=settings.timeout_seconds,
             max_attempts=settings.evs_max_attempts,
             retry_backoff_seconds=settings.evs_retry_backoff_seconds,

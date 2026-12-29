@@ -7,6 +7,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlsplit
 
+from api_limits import Clock
 from mcp.shared.exceptions import MCPError
 
 from fakes import FakeResponse, FakeSSIS, captured, concept, records, terminology_row
@@ -50,6 +51,9 @@ class InputContractTest(ServerFixture):
             index=self.context.index,
             embedding_provider=self.context.embedding_provider,
         )
+        clock = Clock()
+        self.enterContext(patch("nci_sip_mcp.bounds.monotonic", clock.monotonic))
+        self.context.evs.http.sleep = clock.sleep
 
     def test_graph_errors_keep_only_verifiable_release_details(self):
         # Given independently identified graphs, a mismatch reports only a verified release.
@@ -234,14 +238,7 @@ class InputContractTest(ServerFixture):
     def test_retry_details_preserve_verified_server_guidance(self):
         key = "synthetic:licence/key"
         encoded = quote(key, safe="")
-        self.settings = replace(self.settings, evs_license_key=key)
-        self.context.settings = self.settings
-        self.context.evs = EVSClient(
-            "https://example.invalid",
-            license_key=key,
-            max_attempts=1,
-            user_agent=product_user_agent(),
-        )
+        # Each header is an independent first refusal, not a sequence of failed trials.
         values = (
             key,
             encoded,
@@ -254,19 +251,12 @@ class InputContractTest(ServerFixture):
             "15\n",
         )
         for case, value in enumerate(values, 1):
-            with self.subTest(case=case):
-
-                def unavailable(request, _timeout, value=value):
-                    raise HTTPError(
-                        request.full_url,
-                        503,
-                        "Unavailable",
-                        {"Retry-After": value},
-                        io.BytesIO(b"{}"),
-                    )
-
-                with patch("nci_sip_mcp.http_client._open", side_effect=unavailable):
-                    failed, result = self.call("get_concept", code="C3262")
+            with (
+                self.subTest(case=case),
+                patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
+            ):
+                self.licensed_context(key)
+                failed, result = self.call("get_concept", code="C3262")
                 self.assertTrue(failed)
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")
                 self.assertNotIn("retryAfter", result["error"]["details"])
@@ -286,31 +276,24 @@ class InputContractTest(ServerFixture):
             ),
             1,
         ):
-            with self.subTest(valid_case=case):
-
-                def unavailable(request, _timeout, value=value):
-                    raise HTTPError(
-                        request.full_url,
-                        503,
-                        "Unavailable",
-                        {"Retry-After": value},
-                        io.BytesIO(b"{}"),
-                    )
-
-                with patch("nci_sip_mcp.http_client._open", side_effect=unavailable):
-                    failed, result = self.call("get_concept", code="C3262")
+            with (
+                self.subTest(valid_case=case),
+                patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
+            ):
+                self.licensed_context(key)
+                failed, result = self.call("get_concept", code="C3262")
                 self.assertTrue(failed)
                 self.assertEqual(result["error"]["details"]["retryAfter"], value)
                 self.assertNotIn("Retry timing is unavailable", result["error"]["message"])
 
     def test_retry_details_respect_a_configured_value_of_the_declared_form(self):
         key = "77777777"
-        self.licensed_context(key)
         for value, details in ((key, {"withheld": ["retryAfter"]}), ("8", {"retryAfter": "8"})):
             with (
                 self.subTest(value=value),
                 patch("nci_sip_mcp.http_client._open", side_effect=self.retry_failure(value)),
             ):
+                self.licensed_context(key)
                 failed, result = self.call("get_concept", code="C3262")
                 self.assertTrue(failed)
                 self.assertEqual(result["error"]["code"], "upstream_unavailable")

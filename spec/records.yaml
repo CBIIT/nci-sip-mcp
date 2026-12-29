@@ -1189,7 +1189,8 @@ error:
       reached: >-
         The amount reached; where a response size is bounded and the platform declared no
         length, the limit plus one, since reading stops one byte past the bound. For admission,
-        the count already admitted before the refused invocation.
+        the count already admitted before the refused invocation. For an API wait that
+        cannot fit, elapsed milliseconds so far; limit is the call budget in milliseconds.
     capability_unavailable:
       capability: The capability that is not yet available
     cursor_expired:

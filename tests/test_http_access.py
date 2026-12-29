@@ -43,6 +43,9 @@ class GovernedFixture(ServerFixture):
             http_auth_mode="required",
             http_auth_factory="test_http_access:integration",
             http_sessions="stateless",
+            evs_starts_per_second=4,
+            cadsr_starts_per_second=4,
+            ssis_starts_per_second=4,
         )
 
 

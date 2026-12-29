@@ -122,8 +122,7 @@ class DeadlineHttpTest(ServerTestCase):
         response.close = close
 
     def observed_client(self, server, *, advance: float = 0, **options):
-        client = self.client(server, **options)
-        client.sleep = self.clock.sleep
+        client = self.client(server, sleep=self.clock.sleep, **options)
 
         self.advance = advance
         return client
@@ -235,7 +234,8 @@ class DeadlineHttpTest(ServerTestCase):
     def test_retry_waits_that_fit_return_content_after_full_delays(self):
         """Given time for a backoff or Retry-After, each full wait precedes a retry."""
         for delay, seconds, replies, waits, sends in (
-            ("backoff", 1, (Reply(503),), [0.25], 2),
+            ("backoff", 1, (Reply(500),), [0.25], 2),
+            ("backoff and pause", 3, (Reply(503),), [0.25, 1.75], 2),
             ("retry-after", 8, (Reply(429, headers={"Retry-After": "7"}),), [7.0], 2),
         ):
             with self.subTest(delay=delay):

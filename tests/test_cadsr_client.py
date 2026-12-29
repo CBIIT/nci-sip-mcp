@@ -288,17 +288,18 @@ class CaDSRClientTest(ServerTestCase):
         )
 
     def test_data_element_retry_waits_for_the_cadsr_backoff_before_returning_content(self):
-        """Given a transient caDSR error, when retried, then content follows one 0.25s wait."""
+        """A 503 waits out the API pause after the caDSR retry backoff."""
         server = self.serve(Reply(503), reply({"DataElement": {"publicId": "123"}}))
         client = self.cadsr(server)
         waits = []
         client.http.sleep = waits.append
+        self.enterContext(patch("nci_sip_mcp.bounds.monotonic", lambda: sum(waits)))
 
         with patch.object(client.http, "jitter", side_effect=lambda low, high: high):
             data_element = client.get_data_element("123")
 
         self.assertEqual(data_element, {"publicId": "123"})
-        self.assertEqual(waits, [0.25])
+        self.assertEqual(waits, [0.25, 1.75])
 
     def test_export_origin_gets_no_authorization_even_with_a_configured_credential(self):
         credential = "fixture:" + uuid4().hex

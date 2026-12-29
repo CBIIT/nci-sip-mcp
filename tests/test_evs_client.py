@@ -8,6 +8,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
+from api_limits import Clock
+
 from fakes import FakeResponse, concept, release
 from nci_sip_mcp.errors import PlatformError
 from nci_sip_mcp.evs import (
@@ -100,6 +102,9 @@ class EVSClientTest(unittest.TestCase):
         return client
 
     def test_transient_failures_are_retried_until_one_succeeds(self, urlopen, sleep):
+        clock = Clock()
+        self.enterContext(patch("nci_sip_mcp.bounds.monotonic", clock.monotonic))
+        sleep.side_effect = clock.sleep
         failures = {
             "network": URLError("temporary"),
             "timeout": TimeoutError("timed out"),
@@ -207,6 +212,9 @@ class EVSClientTest(unittest.TestCase):
         self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 2, "status": 500})
 
     def test_an_unavailable_error_carries_the_status_attempts_and_retry_after(self, urlopen, sleep):
+        clock = Clock()
+        self.enterContext(patch("nci_sip_mcp.bounds.monotonic", clock.monotonic))
+        sleep.side_effect = clock.sleep
         headers = Message()
         headers["Retry-After"] = "120"
         busy = HTTPError("https://example.invalid", 429, "Too Many Requests", headers, io.BytesIO())
@@ -218,6 +226,7 @@ class EVSClientTest(unittest.TestCase):
             {"surface": "evs", "attempts": 1, "status": 503},
         ]
 
+        started = clock.now
         for attempts, details in enumerate(expected, start=1):
             with self.subTest(details=details):
                 with self.assertRaises(UpstreamUnavailableError) as raised:
@@ -225,7 +234,9 @@ class EVSClientTest(unittest.TestCase):
 
                 self.assertEqual(raised.exception.details, details)
                 self.assertEqual(urlopen.call_count, attempts)
-        sleep.assert_not_called()
+                # No replay. The next caller observes the full advice and the failed trial
+                # doubles the local pause for the caller after that.
+                self.assertEqual(clock.now - started, (0, 120, 124)[attempts - 1])
 
     def test_the_uri_of_a_concept_is_the_url_its_request_goes_to(self, urlopen, sleep):
         urlopen.side_effect = lambda request, timeout: FakeResponse(

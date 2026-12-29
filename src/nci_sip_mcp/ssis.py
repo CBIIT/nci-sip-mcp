@@ -14,6 +14,7 @@ from functools import partial
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import quote, unquote
 
+from .api_starts import ApiStarts
 from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .config import Settings
 from .errors import InputValidationError, PlatformError
@@ -244,6 +245,7 @@ class SSISClient:
     def __init__(self, settings: Settings, *, user_agent: str) -> None:
         transport = partial(
             HttpClient,
+            starts=ApiStarts(settings.ssis_starts_per_second),
             timeout_seconds=settings.timeout_seconds,
             max_attempts=MAX_REPLAYABLE_ATTEMPTS,
             retry_backoff_seconds=0.25,

@@ -25,6 +25,20 @@ class CallDeadlineError(PlatformError):
         )
 
 
+class ApiWaitLimitError(PlatformError):
+    """A shared API wait cannot fit. Unlike traversal expiry this is never partial."""
+
+    def __init__(self, deadline: Deadline) -> None:
+        limit, elapsed, _ = deadline.figures()
+        super().__init__(
+            "bound_exceeded",
+            "The upstream API wait exceeds the call budget. Retry later or ask for less work.",
+            bound="deadline",
+            limit=limit,
+            reached=elapsed,
+        )
+
+
 class ToolAttemptLimitError(PlatformError):
     """The shared tool ceiling refused an attempt before transport entry."""
 
@@ -54,12 +68,15 @@ class Deadline:
         if self.remaining() <= wait:
             raise CallDeadlineError(self.attempts, self.surface, self.figures())
 
-    def request(self, surface: str) -> None:
-        self.surface = surface
-        self.check()
+    def check_attempt_limit(self) -> None:
         if self.tool_call and self.attempts >= MAX_TRAVERSAL_REQUESTS:
             # Do not let a local traversal handler convert this refusal to a partial result.
             raise ToolAttemptLimitError(self.attempts)
+
+    def request(self, surface: str) -> None:
+        self.surface = surface
+        self.check()
+        self.check_attempt_limit()
         self.attempts += 1
 
     def figures(self) -> tuple[int, int, int]:
@@ -82,6 +99,7 @@ def deadline_description(seconds: float) -> str:
     """One client-visible contract, shared by every deadline-bound tool description."""
     return (
         f"Call elapsed-time budget: {seconds:g} s by default, shared across upstream work. "
+        "An API wait that cannot fit returns bound_exceeded (deadline), never partial. "
         "A stalled body read may overrun by its open-time socket timeout, capped by "
         "NCI_SIP_TIMEOUT_SECONDS (NCI_SIP_MATCH_TIMEOUT_SECONDS for matching); DNS/connection "
         "setup is not a hard real-time cutoff. Parent/child hierarchy and neighborhood walks "

@@ -198,7 +198,7 @@ class RetryTest(ServerTestCase):
         client.get_json("/x")
 
         self.assertEqual(bounds, [(0.5, 1.0)])
-        self.assertEqual(self.waits, [0.125])
+        self.assertEqual(self.waits, [0.125, 1.875])  # jitter, then the remaining API pause
 
     def test_a_wait_never_exceeds_the_cap(self):
         server = self.serve(Reply(503))
@@ -231,7 +231,7 @@ class RetryAfterTest(ServerTestCase):
                 self.assertEqual(self.waits, [wait])
                 self.assertEqual(len(server.seen), 2)
 
-    def test_unusable_or_elapsed_retry_after_uses_backoff(self):
+    def test_unusable_or_elapsed_retry_after_uses_backoff_then_the_remaining_pause(self):
         for value in (
             "Sun, 06 Nov 1994 08:49:37 GMT",
             "soon",
@@ -243,7 +243,7 @@ class RetryAfterTest(ServerTestCase):
             with self.subTest(value=value):
                 server = self.serve(Reply(429, headers={"Retry-After": value}))
                 self.assertEqual(self.client(server).get_json("/x"), {"ok": True})
-                self.assertEqual(self.waits, [0.25])
+                self.assertEqual(self.waits, [0.25, 1.75])
                 self.assertEqual(len(server.seen), 2)
 
     def test_the_longer_of_the_wait_named_and_the_backoff_is_taken(self):
@@ -554,12 +554,12 @@ class MessagesTest(ServerTestCase):
 
         self.assertEqual(str(error), "EVS request failed for /x: transport failure")
 
-    def test_a_negative_backoff_never_reaches_sleep(self):
+    def test_a_negative_backoff_leaves_only_the_api_pause(self):
         server = self.serve(Reply(503))
 
         self.client(server, retry_backoff_seconds=-5).get_json("/x")
 
-        self.assertEqual(self.waits, [])
+        self.assertEqual(self.waits, [2.0])
 
 
 class CredentialsStayOutTest(ServerTestCase):
@@ -594,7 +594,7 @@ class CredentialsStayOutTest(ServerTestCase):
                 )
                 self.assertIn("Retry timing is unavailable", str(error))
                 self.assertIn("Repeat the original call", str(error))
-                self.assertEqual(self.waits, [7.0 if canary == "7" else 0.25])
+                self.assertEqual(self.waits, [7.0] if canary == "7" else [0.25, 1.75])
                 self.assertEqual(len(server.seen), 2)
                 # A numeric canary can occur coincidentally in ports, hashes and timing.
                 # Exact details above own its omission; the text canary checks all output.
@@ -1308,8 +1308,9 @@ class BufferedPolicyTest(ServerTestCase):
             self.assertEqual(client.get_json("/x"), {"ok": True})
         self.assertEqual(accepted.outbound_requests, 2)
         self.assertEqual(policy.witnesses, [False, False, False, False])
-        self.assertEqual(policy.waits, [1.0, 0])
-        self.assertEqual(self.waits, [1.0])
+        # Both the retry and the rest of the shared hold need policy admission.
+        self.assertEqual(policy.waits, [1.0, 0, 1.0, 0])
+        self.assertEqual(self.waits, [1.0, 1.0])
         self.assertEqual(len(server.seen), 2)
         server = self.serve(Reply(503))
         client, policy = self.guarded(server, deny_wait=True)

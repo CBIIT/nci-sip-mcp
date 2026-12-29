@@ -154,6 +154,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `registry.py` | Declares each operation once with its handler, output union, optional cache default and adapter exposure. Handlers can select their own cache policy; CLI-only operations do not emit cache hints. Derives input models, CLI arguments and MCP parameters from handler signatures; selects tools by profile and invokes all producers through one boundary. Carries each tool's group metadata and read-only, idempotent, non-destructive, open-world annotations (M1.4). | `handlers.py`, `invocation.py`, `caching.py`, `results.py` |
 | `context.py` | Holds injectable settings, clients, read-only index port and embedding provider; constructs the local read adapter by default. Owns concrete model loading and revision checks for provider construction. No operator accessor. | EVS client, `index_port.py`, `index_adapter.py`, package embedding interface |
 | `admission.py` | Atomically checks the process's sliding tool-start window and shared tool/resource slots. A dispatcher returns an unclaimed slot; a worker returns a claimed slot on exit. | Python standard library, `errors.py` |
+| `api_starts.py` | Shares a rolling start window, overload pause and trial recovery across the clients of one API group. | Python standard library, `bounds.py` |
 | `audit.py` | Emits one redacted JSON completion record per invocation, classifies parameters from the registry, counts actual HTTP attempts in request-scoped state, and formats diagnostics. Completion records name withheld error-detail keys, including embedded errors, without recording their withheld values. | Correlation context, standard-library logging and SHA-256 |
 | `handlers.py` | Validates inputs, orchestrates use cases, pins EVS requests to the configured release channel, enforces index compatibility and implements lookup fallback. Owns tool contracts and pinned resource content; absent and mismatched indexes are explicit errors. | `context.py`, release, traversal, `indexing.py` |
 | `catalogue.py` | Reads release-pinned roles and associations once per call, validates row identities and the configured terminology-specific exclusion set, and projects relationship records with polarity by code. Missing exclusions fail the listing and neighborhood call with internal_error and missingCodes; no startup reads or cross-call cache. | EVS client, models, configuration |
@@ -268,6 +269,10 @@ public accessor when upgrading. `server._serve_schemas` uses private `mcp._tool_
 `tests/test_server.py` compares the published schemas. `transport.py` places its session guards
 inside `session_manager.asgi_app.app` and uses `coerce_request_id`, `GET_STREAM_KEY`,
 `HANDSHAKE_PROTOCOL_VERSIONS` and `principal_components`; `tests/test_http_session_requests.py` guards them with the real SDK.
+Governed stateful HTTP wraps that manager's `_admit_session` under the SDK's
+`_session_creation_lock`. It counts matching `_session_owners`, including openings, without
+duplicating session state. Startup checks the private accessors; `tests/test_http_session_cap.py`
+guards registration, owner isolation and cleanup against the installed SDK.
 
 Registered MCP callbacks check tool input size and argument-selected permissions before admission;
 resource reads reach admission after target authorization and URI resolution. All adapter instances
@@ -378,6 +383,15 @@ and the local budget before shared admission, then increments the local counter 
 attempt is admitted. A local exhaustion keeps its existing traversal result; a refusal by
 the shared count returns `bound_exceeded`, never a partial graph. Both count checks happen
 before transport.
+
+One serving `Context` holds the clients for a process. Each API group shares one `ApiStarts`
+lock across those clients. `HttpClient._enter` checks local bounds, the rolling window and
+the pause, and charges only admitted starts. Waiting and I/O happen outside the lock. A wait
+that cannot fit raises `ApiWaitLimitError`, not a traversal deadline exception. The transport
+uses the remaining timeout after waiting. A direct HTTP error starts the pause before its body
+is read; the controlled provider hands back headers only after reading its bounded error body.
+Older responses can extend a pause but cannot declare a later trial successful. See
+[API shares and recovery](QUICKSTART.md#settings) for the operator contract.
 
 Before each actual HTTP attempt, retry wait and traversal work-start checkpoint, remaining
 time is checked. Request and match operations use the smaller of their own timeout and the

@@ -27,6 +27,7 @@ from mcp.client import Client
 
 from nci_sip_acceptance import traffic_identity as acceptance_identity
 from nci_sip_mcp.admission import MAX_CONCURRENT_CALLS, MAX_TOOL_STARTS, START_WINDOW_MS
+from nci_sip_mcp.api_starts import MIN_API_PAUSE_SECONDS
 from nci_sip_mcp.audit import (
     MAX_AUDITED_LIST_TEXT,
     MAX_AUDITED_TEXT,
@@ -47,6 +48,7 @@ from nci_sip_mcp.server import MAX_RESOURCE_URI, create_mcp
 from nci_sip_mcp.traffic_identity import IdentitySnapshot, installation_label, user_agent
 from nci_sip_mcp.transport import (
     GRACEFUL_SHUTDOWN_SECONDS,
+    MAX_HTTP_SESSIONS_PER_PRINCIPAL,
     MAX_INITIALIZE_BYTES,
     MAX_INITIALIZE_ENTRIES,
     MAX_REQUEST_ENTRIES,
@@ -815,6 +817,14 @@ class DocumentationTest(unittest.TestCase):
         rows = [line.split("|")[1:-1] for line in table.splitlines() if line.startswith("| ")]
         documented = {name.strip(): value.strip() for name, value, _reason in rows[1:]}
         expected = {
+            "Outbound starts per API group": "Configured share per sliding second",
+            "API overload pause": (
+                f"{MIN_API_PAUSE_SECONDS:g} s minimum, "
+                f"{MAX_RETRY_DELAY_SECONDS:g} s local backoff ceiling"
+            ),
+            "Open sessions per verified principal": (
+                f"{MAX_HTTP_SESSIONS_PER_PRINCIPAL} per process"
+            ),
             "Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`)": (
                 f"{DEFAULT_CALL_DEADLINE_SECONDS:g} s default"
             ),

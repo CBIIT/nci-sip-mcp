@@ -448,7 +448,7 @@ def test_aggregate_shortage_refuses_before_another_contact(tmp_path):
                 b"HTTP/1.1 429 Slow down\r\nRetry-After: 0\r\n"
                 b"Retry-After: 99\r\nContent-Length: 0\r\n\r\n"
             ),
-            [],
+            [2],
         ),
         (
             (
@@ -457,13 +457,13 @@ def test_aggregate_shortage_refuses_before_another_contact(tmp_path):
             ),
             [2],
         ),
-        (b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n", []),
+        (b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n", [2]),
         (
             (
                 b"HTTP/1.1 429 Slow down\r\nRetry-After: Wed, 21 Oct 2015 07:28:00\r\n"
                 b"Content-Length: 0\r\n\r\n"
             ),
-            [],
+            [2],
         ),
     ],
     ids=[
@@ -474,10 +474,13 @@ def test_aggregate_shortage_refuses_before_another_contact(tmp_path):
         "zone-less-email-date",
     ],
 )
-def test_known_retryable_response_spends_a_separate_lease(tmp_path, first, expected_waits):
+def test_known_retryable_response_spends_a_separate_lease(
+    tmp_path, first, expected_waits, monkeypatch
+):
     with WireReceiver([first]) as receiver:
         owner = owned_run(tmp_path, receiver)
         waits = []
+        monkeypatch.setattr(bounds, "monotonic", lambda: sum(waits))
         with owner:
             client = owned_client(receiver, owner, attempts=3)
             client.sleep = waits.append
@@ -492,6 +495,27 @@ def test_known_retryable_response_spends_a_separate_lease(tmp_path, first, expec
         assert snapshot.active == snapshot.pending_receipts == 0
         assert waits == expected_waits
         assert snapshot.consumed_body_bytes == (24 if first.startswith(b"HTTP/1.1 200") else 12)
+
+
+def test_api_pause_reduces_the_controlled_wire_timeout_before_connect(tmp_path, monkeypatch):
+    """The provider prepares its connection before the core can impose the pause."""
+    timeouts, waits = [], []
+    connect = HTTPConnection.connect
+
+    def observed(connection):
+        timeouts.append(connection.timeout)
+        connect(connection)
+
+    monkeypatch.setattr(HTTPConnection, "connect", observed)
+    monkeypatch.setattr(bounds, "monotonic", lambda: sum(waits))
+    busy = b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n"
+    with WireReceiver([busy]) as receiver, owned_run(tmp_path, receiver) as owner:
+        client = owned_client(receiver, owner, attempts=2)
+        client.timeout_seconds = 10
+        client.sleep = waits.append
+        with deadline_scope(8):
+            assert client.get_json("/owned") == {"ok": True}
+        assert timeouts == [8, 6]
 
 
 @pytest.mark.parametrize("body", [b"not-json", b'"\xff"', b'{"apiResponse":{"type":"E"}}'])

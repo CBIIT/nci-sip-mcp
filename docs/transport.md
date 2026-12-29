@@ -17,7 +17,10 @@ Route a known `Mcp-Session-Id` to its owning process. Another replica returns HT
 the SDK's `Session not found` error; it does not accept the ID as a new session. Use one
 worker per replica and session affinity when choosing this mode. The SDK expires idle
 sessions after 30 minutes and caps each process at 10,000 sessions (`session_idle_timeout`
-and `max_sessions`, passed explicitly). A client returning after expiry gets HTTP 404.
+and `max_sessions`, passed explicitly). Governed stateful HTTP also caps sessions at four
+per verified issuer, subject, tenant (if supplied) and client, including openings. A fifth
+open gets HTTP 503; existing sessions continue. Failed opens, DELETE, idle expiry and
+teardown release the place. A client returning after expiry gets HTTP 404.
 Restarting the process
 also loses its sessions. Reinitialize after session loss; the new session can select a newer
 implicit release. There is no distributed session store or transparent session migration.

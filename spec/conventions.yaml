@@ -93,7 +93,35 @@ A5:
       no upstream request starts. A failed concurrency admission does not spend a tool start.
       A resource read does not spend a tool start. An admitted operation holds its slot through
       worker exit, even after client cancellation; the dispatcher returns it if the worker never starts.
+    A5.10: >-
+      All callers share one rolling second of outbound starts per API in the server process:
+      EVS REST and FHIR; caDSR API, Match and export; Shared SI SPARQL. Count each entered
+      attempt, including retries, failed connections and index work, never a refusal. Governed
+      HTTP requires three positive integer rates. Otherwise an unset rate means uncapped.
+      A configured group starts with one trial and doubles from one start per second after
+      each successful second up to its rate. HTTP 429, 503 or 504 pauses that group for at
+      least two seconds, preserving the latest pause or valid Retry-After expiry. Admit one
+      trial after the pause. Failed trials double local backoff up to 60 seconds without
+      shortening provider advice. A successful trial restarts the climb or immediately frees
+      an uncapped group. Retry eligibility is unchanged. A rate or pause wait that cannot fit
+      the call deadline returns bound_exceeded with bound deadline, limit and elapsed reached
+      in milliseconds, never partial content. Index commands wait outside the call deadline.
+    A5.11: >-
+      Governed stateful HTTP allows four open sessions per verified issuer, subject, tenant
+      if present and client in one process. Include openings. Refuse excess opens with HTTP
+      503 without displacing existing sessions. Release places on failed opening, deletion,
+      idle expiry or teardown. Sessionless calls use no place.
   why:
+    A5.10: >-
+      Per-call budgets cannot limit the combined traffic of many callers. The operator
+      divides each API allowance among peak simultaneous senders, including replacements
+      and jobs. Two windows give an overloaded API a rest. A single trial and gradual
+      recovery avoid a synchronized burst. Reassess with measured waits, refusals and
+      provider guidance. Process restarts lose history; only upstream controls can enforce
+      a strict deployment-wide ceiling.
+    A5.11: >-
+      Reserve room for other principals while allowing two clients and their reconnects.
+      Reassess opening patterns and retained session memory before raising the cap.
     A5.9: >-
       The [owner decision](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929913567)
       selects 290 after the [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678)

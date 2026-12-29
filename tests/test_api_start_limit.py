@@ -19,6 +19,7 @@ from api_limits import (
     serving,
 )
 
+from fakes import captured, records
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
 from nci_sip_mcp.http_client import UpstreamError
 from nci_sip_mcp.invocation import call
@@ -183,6 +184,22 @@ class StartLimitTest(LimitedApiTestCase):
         self.concept()
         self.concept()
         self.assertEqual(self.wire.offsets(now), [0, 1])
+
+    def test_starts_age_out_individually_and_diagnostics_measure_only_the_wait(self):
+        self.restarted({"evs": 2})
+        now = self.steady()
+        read = self.context.evs.http.get_json
+        self.clock.advance(0.75)
+        read("/first")
+        self.clock.advance(0.5)
+        read("/second")
+        with captured() as logs:
+            read("/third")
+            read("/fourth")
+        self.assertEqual(self.wire.offsets(now), [0.75, 1.25, 1.75, 2.25])
+        self.assertEqual(
+            [row["apiWaitMs"] for row in records(logs, "upstream_request")], [500, 500]
+        )
 
     def test_an_index_command_waits_as_long_as_it_needs(self):
         self.restarted({"evs": 1}, NCI_SIP_CALL_DEADLINE_SECONDS="2", NCI_SIP_INDEX_BATCH_SIZE="1")

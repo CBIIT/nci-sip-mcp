@@ -12,6 +12,7 @@ from http import HTTPStatus
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
+from .api_starts import ApiStarts
 from .audit import secrets
 from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .config import CADSR_STAGING_ORIGIN, Settings
@@ -257,6 +258,7 @@ class CaDSRClient:
         transport = partial(
             HttpClient,
             label="CADSR",
+            starts=ApiStarts(settings.cadsr_starts_per_second),
             max_attempts=CADSR_MAX_ATTEMPTS,
             retry_backoff_seconds=CADSR_RETRY_BACKOFF_SECONDS,
             max_response_bytes=CADSR_MAX_RESPONSE_BYTES,
