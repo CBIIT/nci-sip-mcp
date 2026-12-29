@@ -548,6 +548,23 @@ class CrossDomainQueryBoundaryTest(unittest.TestCase):
         self.hint = hint
         return result
 
+    def test_concept_lookup_shares_its_inherited_budget_between_discovery_and_graph_reads(self):
+        self.context.evs = EVSClient("https://evs.test", user_agent=product_user_agent())
+        self.context.ssis = SSISClient(self.context.settings, user_agent=product_user_agent())
+        responses = [FakeResponse(json.dumps([terminology_row()]).encode()), FakeResponse(b"{}")]
+        with (
+            budgeted(Budget(requests=1)),
+            patch("nci_sip_mcp.http_client._open", side_effect=responses) as opened,
+        ):
+            result = self.call(conceptCode="C1", expandDescendants=True)
+
+        self.assertEqual(set(result), {"error"})
+        self.assertEqual(result["error"]["code"], "bound_exceeded")
+        self.assertEqual(
+            result["error"]["details"], {"bound": "requests", "limit": 1, "reached": 1}
+        )
+        self.assertEqual(opened.call_count, 1)
+
     def resolve(self, **arguments):
         with patch.object(self.context.cadsr, "get_data_element", return_value=self.api_element):
             return self.call(

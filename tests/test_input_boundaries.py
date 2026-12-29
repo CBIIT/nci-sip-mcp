@@ -17,8 +17,9 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import METHOD_NOT_FOUND, EmptyResult, SubscribeRequest, SubscribeRequestParams
 
-from fakes import captured, cde_response, data_element, records
+from fakes import FakeResponse, captured, cde_response, data_element, records, terminology_row
 from nci_sip_mcp.cadsr import CaDSRClient
+from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_cadsr_client import reply
 from test_http_client import ServerTestCase
@@ -476,6 +477,23 @@ class InputBoundaryTest(ServerFixture, ServerTestCase):
             error = self.assert_invalid(answers[0], "questionText")
             self.assertRegex(error["details"]["reason"], r"Encoded request target is 12\d+ bytes")
             self.assertEqual(server.seen, [])
+
+    def test_grounding_accounts_for_the_pinned_release_and_page_size_before_evs(self):
+        # 108 fixed bytes for the pinned path and pageSize=10, plus the encoded term.
+        self.context.evs = EVSClient("https://evs.invalid", user_agent=product_user_agent())
+        text = "😀" * 574 + "x" * 5
+
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            return_value=FakeResponse(json.dumps([terminology_row()]).encode()),
+        ) as opened:
+            failed, result = self.call("ground_value", text=text, release="26.06e")
+
+        self.assertTrue(failed, result)
+        self.assertEqual(result["error"]["code"], "invalid_request")
+        self.assertEqual(result["error"]["details"]["parameter"], "text")
+        self.assertIn("7001 bytes", result["error"]["details"]["reason"])
+        self.assertEqual(opened.call_count, 0)
 
     def test_every_specified_scalar_has_its_concrete_public_schema_maximum(self):
         spec = yaml.safe_load((Path(__file__).parents[1] / "spec/tools.yaml").read_text())

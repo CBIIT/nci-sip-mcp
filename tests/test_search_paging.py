@@ -191,7 +191,10 @@ class LiveSearchTest(SearchFixture):
         )
         second = concept("C1", active=False, conceptStatus="Retired_Concept")
         with self.replies(
-            [{"total": 2, "concepts": [first]}, {"total": 2, "concepts": [second]}]
+            [
+                {"total": 2, "concepts": [first], "parameters": {"fromRecord": 0}},
+                {"total": 2, "concepts": [second], "parameters": {"fromRecord": 1}},
+            ]
         ) as opened:
             page = self.search(limit=1)
             last = self.search(limit=1, cursor=page["nextCursor"])
@@ -355,6 +358,8 @@ class LiveSearchTest(SearchFixture):
                 self.assertNotIn("results", result)
                 self.assertEqual(result["error"]["code"], code)
                 self.assertEqual(result["error"].get("details", {}).get("served"), served)
+                if served is not None:
+                    self.assertEqual(result["error"]["details"]["requested"], "26.06e")
 
     def test_withdrawn_cursor_discovers_current_only_after_the_pinned_failure(self):
         with self.replies([{"total": 2, "concepts": [concept("C1", active=True)]}]):
@@ -786,6 +791,28 @@ class FilteredSearchTest(SearchFixture):
                 self.assertIn("Encoded request target", error["message"])
                 self.assertIn("Encoded request target", error["details"]["reason"])
                 self.assertEqual(opened.call_count, 0)
+
+    def test_exact_target_ceiling_counts_the_pin_page_size_and_both_selectors(self):
+        # 165 fixed bytes including release, page size and both selectors; emoji costs 12 each.
+        query = "😀" * 569 + "x" * 7
+        selectors = {"subset": "C157225", "limit": 1000}
+        page = {"total": 0, "parameters": self.property_echo(subset=["C157225"])}
+        with self.replies([self.catalog(), page]):
+            accepted = self.filtered(query=query, **selectors)
+        self.assertFalse(accepted.is_error, accepted.structured_content)
+        self.assertEqual(accepted.structured_content["totalKnown"], 0)
+        uri = urlsplit(accepted.structured_content["provenance"]["sourceUri"])
+        self.assertEqual(len(f"{uri.path}?{uri.query}"), 7000)
+
+        with self.replies([self.catalog(), page]) as opened:
+            refused = self.filtered(query=query + "x", **selectors)
+        self.assertTrue(refused.is_error, refused.structured_content)
+        error = refused.structured_content["error"]
+        self.assertEqual(
+            (error["code"], error["details"]["parameter"]), ("invalid_request", "query")
+        )
+        self.assertIn("7001", error["details"]["reason"])
+        self.assertEqual(opened.call_count, 0)
 
     def test_catalog_and_search_attempts_are_audited_with_hashed_filters(self):
         disabled = logging.root.manager.disable

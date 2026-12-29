@@ -72,6 +72,20 @@ class InputBoundsTest(ServerFixture):
         self.assertEqual(result["error"]["code"], "invalid_request")
         self.assertEqual(self.evs.calls, [])
 
+    def test_limit_refusals_name_the_limit_that_the_caller_must_change(self):
+        for tool, arguments in (
+            ("search_concepts", {"query": "kinase"}),
+            ("find_data_elements_for_concept", {"conceptCode": "C3262"}),
+        ):
+            with self.subTest(tool=tool):
+                failed, result = self.call(tool, **arguments, limit=0)
+                self.assertTrue(failed, result)
+                error = result["error"]
+                self.assertEqual(
+                    (error["code"], error["details"]["parameter"]), ("invalid_request", "limit")
+                )
+        self.assertEqual(self.evs.calls, [])
+
 
 @patch("nci_sip_mcp.server.configure_logging")
 class NestedValueLimitsTest(ServerFixture):

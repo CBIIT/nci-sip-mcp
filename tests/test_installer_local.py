@@ -17,7 +17,6 @@ from unittest.mock import MagicMock, call, patch
 
 from fakes import ServerTestCase, closed_proxy_environment
 from nci_sip_mcp import installer, installer_state
-from nci_sip_mcp.config import DEFAULT_CALL_DEADLINE_SECONDS
 
 
 class LocalInstallerTest(unittest.TestCase):
@@ -1151,27 +1150,49 @@ class LocalInstallerTest(unittest.TestCase):
         self.assertIn("malformed", error)
 
     def test_stop_waits_out_a_call_at_the_deadline_and_reports_a_forced_end(self):
-        actions = installer.LocalActions(self.data_dir, transport="http", profile="unified")
+        self.write_completed_state(transport="http")
+        # docs/installer-targets.md: allow a 50-second call and escalate within 60 seconds.
+        call_deadline, grace_limit = 50, 60
         for ends_after, sent, reported in (
-            (DEFAULT_CALL_DEADLINE_SECONDS, [signal.SIGTERM], {}),
+            (call_deadline, [signal.SIGTERM], {}),
             (float("inf"), [signal.SIGTERM, signal.SIGKILL], {"forced": True}),
         ):
-            slept, signals = [], []
+            elapsed, signals = [0.0], []
 
-            def kill(_pid, number, ends_after=ends_after, slept=slept, signals=signals):
+            def sleep(seconds, elapsed=elapsed):
+                elapsed[0] += seconds
+
+            def kill(pid, number, elapsed=elapsed, signals=signals, ends_after=ends_after):
+                self.assertEqual(pid, 42)
+                self.assertIsInstance(number, int)
                 if number:
-                    signals.append(number)
-                elif sum(slept) >= ends_after or signal.SIGKILL in signals:
+                    signals.append((number, elapsed[0]))
+                elif elapsed[0] >= ends_after or signals[-1][0] == signal.SIGKILL:
                     raise ProcessLookupError
 
             with (
                 self.subTest(ends_after=ends_after),
                 patch.object(installer, "_owned_process", return_value=42),
                 patch.object(installer.os, "kill", kill),
-                patch.object(installer.time, "sleep", slept.append),
+                patch.object(installer.time, "sleep", sleep),
             ):
-                self.assertEqual(installer._stop_http(actions), {"status": "stopped"} | reported)
-                self.assertEqual(signals, sent)
+                code, output, error = self.run_main(
+                    "stop",
+                    "--target",
+                    "local",
+                    "--transport",
+                    "http",
+                    "--data-dir",
+                    str(self.data_dir),
+                )
+            self.assertEqual(
+                (code, json.loads(output), error), (0, {"status": "stopped"} | reported, "")
+            )
+            self.assertEqual([number for number, _ in signals], sent)
+            if reported:
+                force_time = signals[-1][1]
+                self.assertGreaterEqual(force_time, call_deadline)
+                self.assertLessEqual(force_time, grace_limit)
 
     def test_stop_escalates_and_never_reports_a_live_process_stopped(self):
         with (
