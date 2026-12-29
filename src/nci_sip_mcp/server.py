@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -720,9 +721,7 @@ def _error_details_schema() -> dict[str, object]:
 
 @cache
 def _answer_schema(output: object) -> Schema:
-    schema = _answer_adapter(output).json_schema()
-    _publish_error_details(schema, _error_details_schema())
-    return schema
+    return _answer_adapter(output).json_schema()
 
 
 def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
@@ -739,20 +738,6 @@ def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
         _answer_adapter(spec.output).validate_python(result, strict=True)
     except ValidationError as exc:
         _refuse_answer(spec, _wrong_field(exc, result))
-    _check_error_details(spec, result)
-
-
-def _check_error_details(spec: ToolSpec, result: dict[str, object]) -> None:
-    from pydantic import ValidationError
-
-    if not is_error_record(result):
-        return
-    error = result.get("error")
-    if isinstance(error, dict) and isinstance(details := error.get("details"), dict):
-        try:
-            _answer_adapter(CheckedErrorDetails).validate_python(details, strict=True)
-        except ValidationError as exc:
-            _refuse_answer(spec, ("error", "details", *_wrong_field(exc, details, union=False)))
 
 
 def _refuse_answer(spec: ToolSpec, path: AnswerPath) -> NoReturn:
@@ -760,8 +745,8 @@ def _refuse_answer(spec: ToolSpec, path: AnswerPath) -> NoReturn:
     owners = (
         {owner for _, owner in answer_fields(_answer_schema(spec.output), path)} if path else set()
     )
-    # An omitted server field has the same owner as a present one: neither came from a source.
-    if owners and owners <= SERVER_ANSWER_FIELDS:
+    # The envelope's shape belongs to the server even when its leaves have mixed owners.
+    if owners and (path[-1:] == ("provenance",) or owners <= SERVER_ANSWER_FIELDS):
         raise PlatformError(
             "internal_error",
             f"The server built an unusable value for {field}. "
@@ -774,16 +759,25 @@ def _refuse_answer(spec: ToolSpec, path: AnswerPath) -> NoReturn:
     ) from None
 
 
-def _wrong_field(
-    exc: ValidationError, result: dict[str, object], *, union: bool = True
-) -> AnswerPath:
-    # The answer is a union, so pydantic also lists what each other member would have required.
+def _wrong_field(exc: ValidationError, result: dict[str, object]) -> AnswerPath:
     errors = exc.errors(include_input=False, include_url=False)
-    error = next((row for row in errors if row["type"] != "missing"), errors[0])
-    location = error["loc"][int(union) :]
-    if location and error["type"] == "missing":
-        return (*_answer_path(result, location[:-1]), location[-1])
-    return _answer_path(result, location)
+    for row in errors:
+        if row["type"] != "missing":
+            return _answer_path(result, row["loc"][1:])
+    return _missing_field([row["loc"] for row in errors], result)
+
+
+def _missing_field(locations: list[AnswerPath], result: dict[str, object]) -> AnswerPath:
+    # Other union arms also report missing fields. Prefer a parent present in the answer,
+    # then the branch at that parent requiring the fewest missing siblings.
+    parents = Counter(location[:-1] for location in locations)
+
+    def rank(location: AnswerPath) -> tuple[int, int]:
+        parent = location[:-1]
+        return -len(_answer_path(result, parent[1:])), parents[parent]
+
+    location = min(locations, key=rank)
+    return (*_answer_path(result, location[1:-1]), location[-1]) if location else ()
 
 
 def _answer_path(value: object, location: AnswerPath) -> AnswerPath:

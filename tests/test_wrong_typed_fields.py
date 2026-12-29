@@ -25,6 +25,8 @@ TOOL_INPUTS = {
     "get_concept_subsets": CONCEPT,
     "get_concept_hierarchy": CONCEPT | {"direction": "child"},
     "get_concept_neighborhood": CONCEPT | {"kinds": ["child"]},
+    "resolve_retired_code": CONCEPT,
+    "expand_cohort": {"conceptCode": "C1", "release": "26.06e"},
     "list_relationships": {"terminology": "ncit", "release": "26.06e"},
     "get_data_element": {"publicId": "123"},
     "find_data_elements_for_concept": {"conceptCode": "C1"},
@@ -47,6 +49,36 @@ TOOL_INPUTS = {
 RESOURCE_INPUTS = {
     "crosswalk_resource": "cadsr://crosswalk/crdc",
     "index_resource": "ncit://index/manifest/26.06e",
+}
+# Keep these expectations independent of the ownership declarations they exercise.
+REVIEWED_OWNERS = {
+    "GraphConceptUse.role": (
+        "find_data_elements_for_concept",
+        ("dataElements", 0, "roles", 0, "role"),
+        "upstream_unavailable",
+    ),
+    "RankedConcept.score": ("search_concepts", ("results", 0, "score"), "internal_error"),
+    "Replacement.terminology": (
+        "resolve_retired_code",
+        ("replacements", 0, "terminology"),
+        "internal_error",
+    ),
+    "ResolvedReleaseResult.terminology": ("resolve_release", ("terminology",), "internal_error"),
+    "Edge.sourceTerminology": (
+        "get_concept_neighborhood",
+        ("edges", 0, "sourceTerminology"),
+        "internal_error",
+    ),
+    "Edge.targetTerminology": (
+        "get_concept_neighborhood",
+        ("edges", 0, "targetTerminology"),
+        "internal_error",
+    ),
+    "ExcludedCode.terminology": (
+        "expand_cohort",
+        ("excluded", 0, "terminology"),
+        "internal_error",
+    ),
 }
 
 
@@ -281,8 +313,7 @@ class AnswerFieldsTest(ServerFixture):
         ):
             return self.call_error("search_tools", TOOL_INPUTS["search_tools"])
 
-    def assert_server_error(self, name, path):
-        answer = _broken_answer(path)
+    def assert_field_error(self, name, path, answer, code):
         with captured() as stream:
             error = (
                 self.inject_search(answer)
@@ -290,28 +321,70 @@ class AnswerFieldsTest(ServerFixture):
                 else self.inject_tool(name, answer)
             )
         field = ".".join(map(str, path))
-        self.assertEqual(error["code"], "internal_error", error)
-        self.assertEqual(
-            error["message"],
-            f"The server built an unusable value for {field}. "
-            "Report the field to the service operator.",
-        )
+        if code == "internal_error":
+            message = (
+                f"The server built an unusable value for {field}. "
+                "Report the field to the service operator."
+            )
+        else:
+            message = (
+                f"A source returned an unusable value for {field}. "
+                "Retry later; if it persists, report the field to the service operator."
+            )
+        self.assertEqual((error["code"], error["message"]), (code, message))
         (completed,) = records(stream)
         self.assertEqual(
             (completed["status"], completed["responseCode"], completed["correlationId"]),
-            ("error", "internal_error", error["correlationId"]),
+            ("error", code, error["correlationId"]),
         )
         (failed,) = records(stream, "call_failed")
-        self.assertEqual(failed["responseCode"], "internal_error")
+        self.assertEqual(failed["responseCode"], code)
 
-    def test_each_server_built_answer_field_is_refused_and_audited(self):
+    def test_answer_field_ownership_drives_refusals_and_audit(self):
+        # These details are published for serialised errors, not produced by checked handlers.
+        checked = SERVER_ANSWER_FIELDS - {
+            "ErrorRecord.details.redirectTarget",
+            "ErrorRecord.details.windowMs",
+            "ErrorRecord.details.withheld",
+        }
         cases = {}
         for name, schema in self.output_schemas().items():
             if name in TOOL_INPUTS or name in RESOURCE_INPUTS:
                 for path, field in answer_fields(schema):
-                    if field in SERVER_ANSWER_FIELDS:
-                        cases.setdefault(field, (name, path))
-        self.assertSetEqual(set(cases), SERVER_ANSWER_FIELDS)
-        for field, (name, path) in sorted(cases.items()):
+                    if field in checked:
+                        cases.setdefault(field, (name, path, "internal_error"))
+        self.assertSetEqual(set(cases), checked)
+        for field, (name, path, code) in sorted((cases | REVIEWED_OWNERS).items()):
             with self.subTest(field=field, tool=name):
-                self.assert_server_error(name, path)
+                self.assert_field_error(name, path, _broken_answer(path), code)
+
+    def test_unresolved_union_reports_the_missing_server_field(self):
+        name = "get_concept_for_permissible_value"
+        reference = {
+            "conceptCode": "C0009219",
+            "evsSource": "NCI_META_CUI",
+            "primaryIndicator": "Yes",
+        }
+        element = primary_element(publicId="123", value="Male", codes=[reference])
+        with patch.object(self.context.cadsr, "get_data_element", return_value=element):
+            failed, answer = self.call(name, **TOOL_INPUTS[name])
+        self.assertFalse(failed, answer)
+        self.assertEqual(answer["unresolvedReason"], "non_ncit_source")
+        provenance = answer["provenance"]
+        self.assertEqual(provenance["release"], {"registry": "cadsr"})
+        no_time = provenance.copy()
+        del no_time["retrievedAt"]
+        no_provenance = answer.copy()
+        del no_provenance["provenance"]
+        cases = (
+            (("provenance", "retrievedAt"), answer | {"provenance": no_time}),
+            (("provenance",), no_provenance),
+            (("provenance",), answer | {"provenance": 7}),
+            (
+                ("provenance", "release", "registry"),
+                answer | {"provenance": provenance | {"release": {}}},
+            ),
+        )
+        for path, broken in cases:
+            with self.subTest(path=path, present="provenance" in broken):
+                self.assert_field_error(name, path, broken, "internal_error")
