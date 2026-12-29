@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import aws_cdk as cdk
-from preflight import Inventory, preflight, require
+from preflight import preflight, require
 from sandbox import aliases, budget, network
 from service import service
 
@@ -52,16 +52,14 @@ def synth(action: str, folder: Path, now: datetime, verify: Path | None) -> None
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["check", "shares", *BUILDERS])
+    parser.add_argument("action", choices=["check", *BUILDERS])
     parser.add_argument("folder", type=Path)
     parser.add_argument("--as-of", type=datetime.fromisoformat)
     parser.add_argument("--verify", type=Path)
     args = parser.parse_args(argv)
     try:
         now = args.as_of or datetime.now(UTC)
-        if args.action == "shares":
-            sys.stdout.write(json.dumps(Inventory.read(args.folder, "senders").shares()) + "\n")
-        elif args.action == "check":
+        if args.action == "check":
             require(args.verify is None, "use service --verify to verify a template")
             preflight(args.folder, now)
         else:

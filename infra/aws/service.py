@@ -5,7 +5,7 @@ from pathlib import Path
 
 from aws_cdk import CfnOutput, CfnResource, Stack
 from preflight import Profile, Tier, preflight
-from resources import resource
+from resources import resource, tag_resources
 from workload import Release, task
 
 ELB = "ElasticLoadBalancingV2::"
@@ -174,12 +174,7 @@ def service(stack: Stack, folder: Path, now: datetime) -> None:
     alb, targets = _edge(stack, t)
     rules = _routes(stack, t, alb.ref, targets.ref)
     association = _firewall(stack, alb.ref)
-    cluster = resource(
-        stack,
-        "Cluster",
-        "ECS::Cluster",
-        Tags=[{"Key": key, "Value": value} for key, value in t.tags.items()],
-    )
+    cluster = resource(stack, "Cluster", "ECS::Cluster")
     count = 1 if t.sandbox else 2
     workload = resource(
         stack,
@@ -208,3 +203,4 @@ def service(stack: Stack, folder: Path, now: datetime) -> None:
     for dependency in [*rules, association]:
         workload.add_resource_dependency(dependency)
     _alarms(stack, p, alb, targets, cluster, workload, count)
+    tag_resources(stack, t.tags)

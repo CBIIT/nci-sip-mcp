@@ -15,6 +15,106 @@ TLS = "arn:aws:secretsmanager:us-east-1:000000000000:secret:example-gateway-AbCd
 POLICY = "arn:aws:secretsmanager:us-east-1:000000000000:secret:example-policy-GhIjKl"
 ASSETS = "arn:aws:s3:::example-assets-000000000000/release"
 KEY = "arn:aws:kms:us-east-1:000000000000:key/"
+TAGS = [
+    {"Key": "PRODUCT", "Value": "example"},
+    {"Key": "ENVIRONMENT", "Value": "stage"},
+    {"Key": "VERSION", "Value": "v1.0.0"},
+]
+
+
+def _containers(mcp_environment):
+    release = json.loads(Path("examples/release.json").read_bytes())
+    mounts = [
+        {"SourceVolume": "data", "ContainerPath": "/data", "ReadOnly": False},
+        {"SourceVolume": "tmp", "ContainerPath": "/tmp", "ReadOnly": False},  # noqa: S108
+        {"SourceVolume": "model", "ContainerPath": "/model-cache", "ReadOnly": False},
+    ]
+
+    def base(name):
+        return {
+            "Name": name,
+            "Image": {
+                "Fn::Sub": "000000000000.dkr.ecr.us-east-1.${AWS::URLSuffix}/"
+                + release["images"][name]
+            },
+            "ReadonlyRootFilesystem": True,
+            "LogConfiguration": {
+                "LogDriver": "awslogs",
+                "Options": {
+                    "awslogs-group": {"Ref": "Audit"},
+                    "awslogs-region": "us-east-1",
+                    "awslogs-stream-prefix": "STAGE",
+                    "mode": "blocking",
+                },
+            },
+        }
+
+    return [
+        {
+            **base("initialize"),
+            "Essential": False,
+            "User": "0",
+            "StartTimeout": 120,
+            "MountPoints": mounts,
+            "Command": [
+                "stage",
+                "--bucket",
+                "example-assets-000000000000",
+                "--index",
+                "release/index.tar",
+                "demo1",
+                release["index"]["sha256"],
+                "--model",
+                "release/model.tar",
+                "demo2",
+                release["model"]["sha256"],
+                "--owner",
+                "65532:65532",
+            ],
+        },
+        {
+            **base("mcp"),
+            "Essential": True,
+            "User": "65532:65532",
+            "StopTimeout": 90,
+            "MountPoints": [*mounts[:2], mounts[2] | {"ReadOnly": True}],
+            "Environment": mcp_environment,
+            "Secrets": [{"Name": "POLICY_CLIENT_SECRET", "ValueFrom": POLICY}],
+            "DependsOn": [{"ContainerName": "initialize", "Condition": "SUCCESS"}],
+            "HealthCheck": {
+                "Command": [
+                    "CMD",
+                    "python",
+                    "-c",
+                    (
+                        "import urllib.request; urllib.request.build_opener("
+                        "urllib.request.ProxyHandler({}))"
+                        ".open('http://127.0.0.1:8000/health',timeout=3).close()"
+                    ),
+                ],
+                "Interval": 30,
+                "Timeout": 5,
+                "StartPeriod": 180,
+                "Retries": 3,
+            },
+        },
+        {
+            **base("gateway"),
+            "Essential": True,
+            "StopTimeout": 90,
+            "DependsOn": [{"ContainerName": "mcp", "Condition": "HEALTHY"}],
+            "Secrets": [{"Name": "TLS", "ValueFrom": TLS}],
+            "PortMappings": [{"ContainerPort": 8443, "Protocol": "tcp"}],
+            "Environment": [
+                {"Name": "HOST", "Value": "mcp.stage.example.test"},
+                {"Name": "ISSUER", "Value": "https://issuer.stage.example.test"},
+                {"Name": "PROFILE", "Value": "example-v3"},
+                {"Name": "TARGET", "Value": "http://127.0.0.1:8000"},
+                {"Name": "LISTEN_HTTPS", "Value": "8443"},
+                {"Name": "DEADLINE_SECONDS", "Value": "60"},
+            ],
+        },
+    ]
 
 
 class TemplatesTest(unittest.TestCase):
@@ -49,6 +149,11 @@ class TemplatesTest(unittest.TestCase):
                 "SandboxBudget": {
                     "Type": "AWS::Budgets::Budget",
                     "Properties": {
+                        "ResourceTags": [
+                            TAGS[0],
+                            {"Key": "ENVIRONMENT", "Value": "sandbox"},
+                            TAGS[2],
+                        ],
                         "Budget": {
                             "BudgetType": "COST",
                             "TimeUnit": "MONTHLY",
@@ -75,55 +180,67 @@ class TemplatesTest(unittest.TestCase):
                 }
             },
         )
-        aliases = self.templates["Aliases"]["Resources"]
+        records = {
+            "Issuer": {
+                "HostedZoneId": {"Ref": "Zone"},
+                "Name": "issuer.demo.example.test",
+                "Type": "A",
+                "TTL": "30",
+                "ResourceRecords": [{"Ref": "SupportIp"}],
+            },
+            "Fixtures": {
+                "HostedZoneId": {"Ref": "Zone"},
+                "Name": "fixtures.demo.example.test",
+                "Type": "A",
+                "TTL": "30",
+                "ResourceRecords": [{"Ref": "SupportIp"}],
+            },
+            "Mcp": {
+                "HostedZoneId": {"Ref": "Zone"},
+                "Name": "mcp.demo.example.test",
+                "Type": "A",
+                "AliasTarget": {
+                    "DNSName": {"Ref": "AlbDns"},
+                    "HostedZoneId": {"Ref": "AlbZone"},
+                },
+            },
+        }
         self.assertEqual(
-            {k: v["Properties"] for k, v in aliases.items()},
+            self.templates["Aliases"]["Resources"],
             {
-                "Issuer": {
-                    "HostedZoneId": {"Ref": "Zone"},
-                    "Name": "issuer.demo.example.test",
-                    "Type": "A",
-                    "TTL": "30",
-                    "ResourceRecords": [{"Ref": "SupportIp"}],
-                },
-                "Fixtures": {
-                    "HostedZoneId": {"Ref": "Zone"},
-                    "Name": "fixtures.demo.example.test",
-                    "Type": "A",
-                    "TTL": "30",
-                    "ResourceRecords": [{"Ref": "SupportIp"}],
-                },
-                "Mcp": {
-                    "HostedZoneId": {"Ref": "Zone"},
-                    "Name": "mcp.demo.example.test",
-                    "Type": "A",
-                    "AliasTarget": {
-                        "DNSName": {"Ref": "AlbDns"},
-                        "HostedZoneId": {"Ref": "AlbZone"},
-                    },
-                },
+                name: {"Type": "AWS::Route53::RecordSet", "Properties": props}
+                for name, props in records.items()
             },
         )
 
     def test_service_is_asset_free_and_cannot_install_network_or_custom_writers(self):
         self.assertEqual(set(self.templates["Service"]), {"Resources", "Outputs"})
         self.assertEqual(
-            {r["Type"] for r in self.service.values()},
+            set(self.service),
             {
-                "AWS::ElasticLoadBalancingV2::LoadBalancer",
-                "AWS::ElasticLoadBalancingV2::Listener",
-                "AWS::ElasticLoadBalancingV2::ListenerRule",
-                "AWS::ElasticLoadBalancingV2::TargetGroup",
-                "AWS::WAFv2::WebACL",
-                "AWS::WAFv2::WebACLAssociation",
-                "AWS::IAM::Role",
-                "AWS::Logs::LogGroup",
-                "AWS::CloudWatch::Alarm",
-                "AWS::ECS::Cluster",
-                "AWS::ECS::TaskDefinition",
-                "AWS::ECS::Service",
+                "LoadBalancer",
+                "Listener",
+                "McpRule",
+                "DiscoveryRule",
+                "Targets",
+                "Firewall",
+                "Association",
+                "Reader",
+                "Execution",
+                "Audit",
+                "Cluster",
+                "Task",
+                "Workload",
+                "LostTargets",
+                "Errors",
+                "Latency",
+                "Memory",
+                "MissingAudit",
             },
         )
+
+    def assert_resource(self, name, kind, properties):
+        self.assertEqual(self.service.get(name), {"Type": "AWS::" + kind, "Properties": properties})
 
     def test_rolling_service_uses_both_private_subnets_and_only_gateway(self):
         self.assertIn("Workload", self.service)
@@ -133,6 +250,7 @@ class TemplatesTest(unittest.TestCase):
                 "Type": "AWS::ECS::Service",
                 "DependsOn": ["Association", "DiscoveryRule", "McpRule"],
                 "Properties": {
+                    "Tags": TAGS,
                     "Cluster": {"Ref": "Cluster"},
                     "TaskDefinition": {"Ref": "Task"},
                     "LaunchType": "FARGATE",
@@ -160,65 +278,105 @@ class TemplatesTest(unittest.TestCase):
             },
         )
 
-    def test_replicas_must_stage_before_private_read_only_model_use(self):
-        self.assertIn("Task", self.service)
-        task = self.service["Task"]["Properties"]
+    def test_cluster_and_encrypted_audit_log_survive_as_specified(self):
         self.assertEqual(
-            (task["Cpu"], task["Memory"], task["EphemeralStorage"]),
-            ("2048", "12288", {"SizeInGiB": 40}),
-        )
-        init, mcp, gateway = task["ContainerDefinitions"]
-        self.assertEqual((init["Essential"], init["User"], init["StartTimeout"]), (False, "0", 120))
-        self.assertEqual(
-            mcp["DependsOn"], [{"ContainerName": "initialize", "Condition": "SUCCESS"}]
+            self.service["Cluster"], {"Type": "AWS::ECS::Cluster", "Properties": {"Tags": TAGS}}
         )
         self.assertEqual(
-            (mcp["User"], mcp["ReadonlyRootFilesystem"], mcp["StopTimeout"]),
-            ("65532:65532", True, 90),
-        )
-        self.assertEqual(
-            mcp["MountPoints"],
-            [
-                {"SourceVolume": "data", "ContainerPath": "/data", "ReadOnly": False},
-                {"SourceVolume": "tmp", "ContainerPath": "/tmp", "ReadOnly": False},  # noqa: S108
-                {"SourceVolume": "model", "ContainerPath": "/model-cache", "ReadOnly": True},
-            ],
-        )
-        self.assertEqual(gateway["PortMappings"], [{"ContainerPort": 8443, "Protocol": "tcp"}])
-        self.assertEqual(
-            {c["Name"]: c.get("Secrets", []) for c in task["ContainerDefinitions"]},
+            self.service["Audit"],
             {
-                "initialize": [],
-                "gateway": [
-                    {
-                        "Name": "TLS",
-                        "ValueFrom": TLS,
-                    }
-                ],
-                "mcp": [
-                    {
-                        "Name": "POLICY_CLIENT_SECRET",
-                        "ValueFrom": POLICY,
-                    }
-                ],
+                "Type": "AWS::Logs::LogGroup",
+                "DeletionPolicy": "Retain",
+                "UpdateReplacePolicy": "Retain",
+                "Properties": {
+                    "Tags": TAGS,
+                    "KmsKeyId": KEY + "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                    "RetentionInDays": 30,
+                },
             },
         )
 
-    def test_execution_and_task_grants_cannot_escape_their_boundary(self):
-        roles = {
-            key: value["Properties"]
-            for key, value in self.service.items()
-            if value["Type"] == "AWS::IAM::Role"
+    def test_all_five_alarms_notify_operations_with_the_right_threshold_and_missing_data_policy(
+        self,
+    ):
+        targets = [
+            {
+                "Name": "LoadBalancer",
+                "Value": {"Fn::GetAtt": ["LoadBalancer", "LoadBalancerFullName"]},
+            },
+            {"Name": "TargetGroup", "Value": {"Fn::GetAtt": ["Targets", "TargetGroupFullName"]}},
+        ]
+        service = [
+            {"Name": "ClusterName", "Value": {"Ref": "Cluster"}},
+            {"Name": "ServiceName", "Value": {"Fn::GetAtt": ["Workload", "Name"]}},
+        ]
+        below = {"ComparisonOperator": "LessThanThreshold", "TreatMissingData": "breaching"}
+        above = {
+            "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+            "TreatMissingData": "notBreaching",
         }
-        self.assertEqual(set(roles), {"Execution", "Reader"})
-        for name, role in roles.items():
-            self.assertEqual(
-                role["PermissionsBoundary"], "arn:aws:iam::000000000000:policy/ExampleBoundary"
-            )
-            self.assertEqual(role["RoleName"], "example-stg-" + name)
-            self.assertEqual(
-                role["AssumeRolePolicyDocument"],
-                {
+        alarms = {
+            "LostTargets": ("AWS/ApplicationELB", "HealthyHostCount", targets, "Minimum", 2, below),
+            "Errors": ("AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", targets, "Sum", 1, above),
+            "Latency": ("AWS/ApplicationELB", "TargetResponseTime", targets, "Average", 5, above),
+            "Memory": ("AWS/ECS", "MemoryUtilization", service, "Average", 85, above),
+            "MissingAudit": ("SIP/Collector", "DeliveryAcknowledged", service, "Sum", 1, below),
+        }
+        for name, (namespace, metric, dimensions, statistic, threshold, policy) in alarms.items():
+            with self.subTest(alarm=name):
+                self.assertEqual(
+                    self.service.get(name),
+                    {
+                        "Type": "AWS::CloudWatch::Alarm",
+                        "Properties": {
+                            "Tags": TAGS,
+                            "Namespace": namespace,
+                            "MetricName": metric,
+                            "Dimensions": dimensions,
+                            "Statistic": statistic,
+                            "Threshold": threshold,
+                            "Period": 60,
+                            "EvaluationPeriods": 5,
+                            "AlarmActions": [ALERTS],
+                            **policy,
+                        },
+                    },
+                )
+
+    def test_replicas_must_stage_before_private_read_only_model_use(self):
+        self.assertEqual(
+            self.service["Task"],
+            {
+                "Type": "AWS::ECS::TaskDefinition",
+                "Properties": {
+                    "Tags": TAGS,
+                    "Cpu": "2048",
+                    "Memory": "12288",
+                    "EphemeralStorage": {"SizeInGiB": 40},
+                    "NetworkMode": "awsvpc",
+                    "RequiresCompatibilities": ["FARGATE"],
+                    "RuntimePlatform": {
+                        "CpuArchitecture": "X86_64",
+                        "OperatingSystemFamily": "LINUX",
+                    },
+                    "ExecutionRoleArn": {"Fn::GetAtt": ["Execution", "Arn"]},
+                    "TaskRoleArn": {"Fn::GetAtt": ["Reader", "Arn"]},
+                    "Volumes": [{"Name": name} for name in ("data", "tmp", "model")],
+                    "ContainerDefinitions": _containers(self.mcp_environment()),
+                },
+            },
+        )
+
+    def assert_role(self, name, policies):
+        self.assert_resource(
+            name,
+            "IAM::Role",
+            {
+                "Tags": TAGS,
+                "RoleName": "example-stg-" + name,
+                "PermissionsBoundary": "arn:aws:iam::000000000000:policy/ExampleBoundary",
+                "Policies": policies,
+                "AssumeRolePolicyDocument": {
                     "Version": "2012-10-17",
                     "Statement": [
                         {
@@ -228,9 +386,12 @@ class TemplatesTest(unittest.TestCase):
                         }
                     ],
                 },
-            )
-        self.assertEqual(
-            roles["Reader"]["Policies"],
+            },
+        )
+
+    def test_execution_and_task_grants_cannot_escape_their_boundary(self):
+        self.assert_role(
+            "Reader",
             [
                 {
                     "PolicyName": "Reader",
@@ -259,8 +420,8 @@ class TemplatesTest(unittest.TestCase):
                 }
             ],
         )
-        self.assertEqual(
-            roles["Execution"]["Policies"],
+        self.assert_role(
+            "Execution",
             [
                 {
                     "PolicyName": "Execution",
@@ -311,10 +472,11 @@ class TemplatesTest(unittest.TestCase):
         )
 
     def test_listener_denies_everything_but_exact_mcp_and_discovery(self):
-        resources = self.service
-        self.assertEqual(
-            resources["Listener"]["Properties"],
+        self.assert_resource(
+            "Listener",
+            "ElasticLoadBalancingV2::Listener",
             {
+                "Tags": TAGS,
                 "LoadBalancerArn": {"Ref": "LoadBalancer"},
                 "Protocol": "HTTPS",
                 "Port": 443,
@@ -336,9 +498,11 @@ class TemplatesTest(unittest.TestCase):
             ("McpRule", 1, "/mcp", []),
             ("DiscoveryRule", 2, "/.well-known/oauth-protected-resource/mcp", [method]),
         ]:
-            self.assertEqual(
-                resources[name]["Properties"],
+            self.assert_resource(
+                name,
+                "ElasticLoadBalancingV2::ListenerRule",
                 {
+                    "Tags": TAGS,
                     "ListenerArn": {"Ref": "Listener"},
                     "Priority": priority,
                     "Conditions": [
@@ -349,9 +513,11 @@ class TemplatesTest(unittest.TestCase):
                     "Actions": [{"Type": "forward", "TargetGroupArn": {"Ref": "Targets"}}],
                 },
             )
-        self.assertEqual(
-            resources["Targets"]["Properties"],
+        self.assert_resource(
+            "Targets",
+            "ElasticLoadBalancingV2::TargetGroup",
             {
+                "Tags": TAGS,
                 "VpcId": "vpc-0123456789abcdef0",
                 "Protocol": "HTTPS",
                 "Port": 8443,
@@ -363,9 +529,11 @@ class TemplatesTest(unittest.TestCase):
         )
 
     def test_private_alb_and_core_have_only_the_body_size_exception(self):
-        self.assertEqual(
-            self.service["LoadBalancer"]["Properties"],
+        self.assert_resource(
+            "LoadBalancer",
+            "ElasticLoadBalancingV2::LoadBalancer",
             {
+                "Tags": TAGS,
                 "Type": "application",
                 "Scheme": "internal",
                 "IpAddressType": "ipv4",
@@ -380,9 +548,11 @@ class TemplatesTest(unittest.TestCase):
             },
         )
         visibility = {"SampledRequestsEnabled": False, "CloudWatchMetricsEnabled": True}
-        self.assertEqual(
-            self.service["Firewall"]["Properties"],
+        self.assert_resource(
+            "Firewall",
+            "WAFv2::WebACL",
             {
+                "Tags": TAGS,
                 "Scope": "REGIONAL",
                 "DefaultAction": {"Allow": {}},
                 "VisibilityConfig": visibility | {"MetricName": "SipAcl"},
@@ -405,39 +575,37 @@ class TemplatesTest(unittest.TestCase):
                 ],
             },
         )
-        self.assertEqual(
-            self.service["Association"]["Properties"],
+        self.assert_resource(
+            "Association",
+            "WAFv2::WebACLAssociation",
             {
                 "ResourceArn": {"Ref": "LoadBalancer"},
                 "WebACLArn": {"Fn::GetAtt": ["Firewall", "Arn"]},
             },
         )
 
-    def test_mcp_is_governed_loopback_only_with_all_five_fixture_urls(self):
-        containers = self.service["Task"]["Properties"]["ContainerDefinitions"]
-        self.assertEqual(
-            containers[1]["Environment"],
-            [
-                {"Name": name, "Value": value}
-                for name, value in {
-                    "NCI_SIP_HTTP_HOST": "127.0.0.1",
-                    "NCI_SIP_HTTP_PORT": "8000",
-                    "NCI_SIP_HTTP_ALLOWED_HOSTS": "mcp.stage.example.test,127.0.0.1:8000",
-                    "NCI_SIP_HTTP_ALLOWED_ORIGINS": "https://mcp.stage.example.test",
-                    "NCI_SIP_HTTP_AUTH_MODE": "required",
-                    "NCI_SIP_HTTP_AUTH_FACTORY": "example_auth:integration",
-                    "NCI_SIP_HTTP_SESSIONS": "stateless",
-                    "NCI_SIP_HTTP_REQUIRE_INDEX": "1",
-                    "NCI_SIP_EMBEDDING_MODEL": "example/model",
-                    "NCI_SIP_UPSTREAM_MODE": "fixture",
-                    "NCI_SIP_EVS_BASE_URL": "https://fixtures.stage.example.test/evs",
-                    "NCI_SIP_EVS_FHIR_BASE_URL": "https://fixtures.stage.example.test/evs-fhir",
-                    "NCI_SIP_CADSR_BASE_URL": "https://fixtures.stage.example.test/cadsr",
-                    "NCI_SIP_CADSR_FTP_URL": "https://fixtures.stage.example.test/cadsr-ftp",
-                    "NCI_SIP_SSIS_SPARQL_URL": "https://fixtures.stage.example.test/ssis-sparql",
-                    "ISSUER": "https://issuer.stage.example.test",
-                    "POLICY_URL": "https://policy.stage.example.test",
-                    "RESOURCE": "https://mcp.stage.example.test/mcp",
-                }.items()
-            ],
-        )
+    @staticmethod
+    def mcp_environment():
+        return [
+            {"Name": name, "Value": value}
+            for name, value in {
+                "NCI_SIP_HTTP_HOST": "127.0.0.1",
+                "NCI_SIP_HTTP_PORT": "8000",
+                "NCI_SIP_HTTP_ALLOWED_HOSTS": "mcp.stage.example.test,127.0.0.1:8000",
+                "NCI_SIP_HTTP_ALLOWED_ORIGINS": "https://mcp.stage.example.test",
+                "NCI_SIP_HTTP_AUTH_MODE": "required",
+                "NCI_SIP_HTTP_AUTH_FACTORY": "example_auth:integration",
+                "NCI_SIP_HTTP_SESSIONS": "stateless",
+                "NCI_SIP_HTTP_REQUIRE_INDEX": "1",
+                "NCI_SIP_EMBEDDING_MODEL": "example/model",
+                "NCI_SIP_UPSTREAM_MODE": "fixture",
+                "NCI_SIP_EVS_BASE_URL": "https://fixtures.stage.example.test/evs",
+                "NCI_SIP_EVS_FHIR_BASE_URL": "https://fixtures.stage.example.test/evs-fhir",
+                "NCI_SIP_CADSR_BASE_URL": "https://fixtures.stage.example.test/cadsr",
+                "NCI_SIP_CADSR_FTP_URL": "https://fixtures.stage.example.test/cadsr-ftp",
+                "NCI_SIP_SSIS_SPARQL_URL": "https://fixtures.stage.example.test/ssis-sparql",
+                "ISSUER": "https://issuer.stage.example.test",
+                "POLICY_URL": "https://policy.stage.example.test",
+                "RESOURCE": "https://mcp.stage.example.test/mcp",
+            }.items()
+        ]

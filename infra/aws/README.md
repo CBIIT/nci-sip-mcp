@@ -12,7 +12,6 @@ pdm lock --check
 pdm sync -G test
 pdm run test
 pdm run python app.py check examples --as-of 2026-12-29T15:00:00Z
-pdm run python app.py shares examples
 mkdir -p tmp
 for stack in network aliases budget service; do
   pdm run python app.py "$stack" examples --as-of 2026-12-29T15:00:00Z > "tmp/$stack.json" || exit 1
@@ -22,7 +21,8 @@ pdm run python app.py service examples --as-of 2026-12-29T15:00:00Z --verify tmp
 ```
 
 The test command synthesizes the stacks with fixed inputs, rejects missing context and
-checks the inline limit and CloudFormation schema. For CLI parity with the preinstalled
+checks the inline limit and CloudFormation schema. The root Ruff checks cover this project;
+root basedpyright, vulture and coverage thresholds do not. For CLI parity with the preinstalled
 CDK CLI 2.1152.0 in an offline, credential-free shell, use:
 
 ```sh
@@ -47,7 +47,9 @@ confirm actual permissions. `inputs` is the SHA-256 of the concatenated UTF-8 Py
 exact release file. These detect drift, not forgery. A profile version is immutable.
 `rules` is the complete effective TCP flow list (source, destination, port), including
 both sides of each group pair, with post-translation clients. Give every effective route
-target; only an explicit null inherits the main table. Reserve eight ALB, three task,
+target; only an explicit null inherits the main table. Client ranges must be /8 or narrower
+even after merging adjacent ranges. Use the smallest approved ranges. Evidence expires at
+its declared expiry or four hours after observation, whichever comes first. Reserve eight ALB, three task,
 one spare and all concurrent job addresses per subnet. No CIDR lookup.
 
 Require owner evidence for every invisible control, including actual caller, subnet share,
@@ -59,10 +61,17 @@ Neither may grant itself rights or mutate EC2, rules, DNS or other networking. O
 service-managed interfaces and target registration are expected. Cloud One owns the DNS
 alias to AlbDns and AlbZone, both groups, and the private STAGE fixture host and identity.
 
+Every taggable resource carries PRODUCT, ENVIRONMENT and VERSION in the template, not
+just on the stack. Network resources also carry Run and Expires. The firewall association,
+individual network rules, subnet associations and DNS records have no tag property.
+Service role names are fixed by prefix and require `CAPABILITY_NAMED_IAM`. Use one active
+Service per account and role prefix. Check for leftover roles before another sandbox run.
+
 ## Disposable run order (not executed here)
 
-Keep Budget separate: one sandbox-wide monthly USD 250 budget at 80% and 100%, not a
-cleanup timer. Also shared: protected-environment repository OIDC with STS audience,
+Budget reads only `budget.json` (account, region, alert topic and tags with environment
+`sandbox`). It needs no active run. Use one sandbox-wide monthly USD 250 budget at 80%
+and 100%, not a cleanup timer. Also shared: protected-environment repository OIDC with STS audience,
 NetworkCfn, synthetic execution role, test trust and secrets, keys, logs destination,
 images and retained releases. No stored keys. A separate runner must reclaim cancelled
 or expired runs from the four-hour lease, including interrupted starts.
@@ -74,7 +83,8 @@ or expired runs from the four-hour lease, including interrupted starts.
    selects by issuer/fixtures host on 443. Test images supply trusted certificates and
    synthetic policy. No live fallback.
 2. Copy the output key/value map to `outputs.json` for automatic mode. Supply matching tier
-   IDs, Client group, Support and Endpoint groups and S3 prefix, the five private fixture
+   IDs, just the Client group in `clients`, and Support group, Endpoint group and S3 prefix
+   list in `egress` in that order. Supply the five private fixture
    URLs, fresh evidence and release. Use the same Service as existing mode. Feed the
    private zone, support task IP and ALB outputs to Aliases. Run ClientTask once in the
    Client group with no public IP. Repeat in existing mode against the same outputs.
@@ -98,11 +108,16 @@ backend certificates. Only the Core body-size rule counts; this is not full body
 The platform collector supplies the per-service delivery acknowledgement metric. Alert
 thresholds, retention and WAF exception in the examples are not operational approvals.
 
-Keep live egress closed. `shares` checks each API's proposed inventory independently;
-rolling includes old, new and draining overlap beyond steady replicas. Count every job
-and CLI process. Four starts per second is a target, not a fleet cap. No zero share,
-uncapped jobs, scaling, or live access before limiter and overlap qualification.
-STAGE uses fixtures, not the sandbox issuer. No live PROD profile is enabled here.
+Keep live egress closed. STAGE uses fixtures, not the sandbox issuer. No live PROD profile
+is enabled here. Before any live pilot, divide each approved target by peak simultaneous
+senders, including old, new and draining copies, jobs and CLI processes. Round down. A
+zero share means stop. These examples are planning targets, not enforced fleet caps.
+
+| API group | Target starts/s | Serving + rollout + jobs | Starts/s per sender |
+|---|---:|---|---:|
+| EVS REST and FHIR | 4 | 2 + 1 + 1 | 1 |
+| caDSR API, Match and export | 4 | 2 + 1 + 0 | 1 |
+| Shared SI SPARQL | 4 | 2 + 1 + 0 | 1 |
 
 Under separate approval close admission, drain calls (90 seconds to stop does not
 extend the 20-second HTTP drain), then switch. Verify each manifest, readiness,

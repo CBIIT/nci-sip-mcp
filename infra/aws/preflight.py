@@ -4,8 +4,8 @@
 import hashlib
 import json
 import re
-from datetime import datetime
-from ipaddress import IPv4Network
+from datetime import datetime, timedelta
+from ipaddress import IPv4Network, collapse_addresses
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -13,8 +13,17 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 MAX_PREFIX = 27
+SANDBOX_EGRESS_COUNT = 3  # Support group, endpoint group and regional S3 prefix list.
+SANDBOX_GROUP_COUNT = 5  # Client, ALB, task, support and endpoint must all be distinct.
+# At most one private class-A-sized block per client entry. Narrow further if the
+# network owner supplies smaller translated ranges. Reject aggregates wider than /8 too.
+MIN_CLIENT_PREFIX = 8
+# A snapshot cannot extend its own trust indefinitely. Use at most one sandbox lease;
+# shorten this if route changes or observed address churn demand fresher evidence.
+MAX_EVIDENCE_AGE = timedelta(hours=4)
 type Account = Annotated[str, Field(pattern=r"^\d{12}$")]
 type Name = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")]
+type Tags = dict[Literal["PRODUCT", "ENVIRONMENT", "VERSION"], Name]
 type Host = Annotated[str, Field(pattern=r"^([a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$")]
 type Origin = Annotated[
     str, Field(pattern=r"^https://([a-z0-9][a-z0-9-]*\.)+[a-z]{2,}(/[a-zA-Z0-9._/-]+)?$")
@@ -74,7 +83,7 @@ class Tier(Record):
     certificate: str
     boundary: str
     rolePrefix: Annotated[str, Field(pattern=r"^[a-zA-Z0-9-]{1,40}-$")]
-    tags: dict[Literal["PRODUCT", "ENVIRONMENT", "VERSION"], Name]
+    tags: Tags
     kms: Keys
     logBucket: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")]
     securityProfile: Name
@@ -165,33 +174,14 @@ class Evidence(Record):
     passRoles: dict[str, dict[str, list[str]]]
 
 
-class Senders(Record):
-    target: Annotated[int, Field(ge=1, le=4)]
-    stage: Literal[0, 2]
-    prod: Literal[2]
-    rolling: Annotated[int, Field(ge=1)]
-    jobs: Annotated[int, Field(ge=0)]
-    cli: Annotated[int, Field(ge=0)]
-    allCapped: bool
-
-    def share(self, name: str) -> int:
-        peak = self.stage + self.prod + self.rolling + self.jobs + self.cli
-        require(self.allCapped and peak <= self.target, f"{name}: no safe share")
-        return self.target // peak
-
-
-class Inventory(Record):
-    evs: Senders
-    cadsr: Senders
-    ssis: Senders
-
-    def shares(self) -> dict[str, int]:
-        return {name: group.share(name) for name, group in self}
-
-
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise ValueError(message)
+
+
+def require_tags(tags: Tags, environment: str) -> None:
+    require(set(tags) == {"PRODUCT", "ENVIRONMENT", "VERSION"}, "missing tags")
+    require(tags["ENVIRONMENT"] == environment, "wrong environment tag")
 
 
 def _references(t: Tier, p: Profile) -> None:
@@ -207,17 +197,25 @@ def _references(t: Tier, p: Profile) -> None:
     require("cadsr" not in secrets.lower() and p.tlsSecret != p.policySecret, "forbidden secret")
     require(t.groups.alb != t.groups.task, "separate groups required")
     require(t.privateSubnets[0] != t.privateSubnets[1], "distinct subnet IDs required")
+    _clients(t)
+    require(t.mode == "existing" or t.sandbox, "automatic mode requires DEV or CI")
+
+
+def _clients(t: Tier) -> None:
+    ranges = []
     for client in t.clients:
         if isinstance(client, str):
             require(t.sandbox, "client group requires sandbox")
         else:
-            require(bool(client.prefixlen), "unrestricted client range")
-    require(t.mode == "existing" or t.sandbox, "automatic mode requires DEV or CI")
+            ranges.append(client)
+    for client in collapse_addresses(ranges):
+        require(client.prefixlen >= MIN_CLIENT_PREFIX, "unrestricted client range")
 
 
 def _identity(t: Tier, e: Evidence, now: datetime) -> None:
     require(now.utcoffset() is not None, "time zone required")
     require(e.observed <= now < e.expires, f"{t.tier} evidence: not current")
+    require(now - e.observed < MAX_EVIDENCE_AGE, f"{t.tier} evidence: not current")
     prefix = f"arn:aws:sts::{t.account}:assumed-role/{t.rolePrefix}Preflight/"
     require(
         bool(re.fullmatch(prefix + r"[\w+=,.@-]+", e.caller)),
@@ -226,8 +224,7 @@ def _identity(t: Tier, e: Evidence, now: datetime) -> None:
     same = t.account == t.networkOwner
     require(same == (t.placement == "same"), f"{t.tier} placement: wrong owner")
     require(e.sharedWith == (None if same else t.account), f"{t.tier} share: not confirmed")
-    require(set(t.tags) == {"PRODUCT", "ENVIRONMENT", "VERSION"}, "missing tags")
-    require(t.tags["ENVIRONMENT"] == t.tier.lower(), "wrong environment tag")
+    require_tags(t.tags, t.tier.lower())
 
 
 def _match(t: Tier, p: Profile, e: Evidence) -> None:
@@ -276,19 +273,37 @@ def _routes(s: Subnet, p: Profile, e: Evidence, label: str) -> None:
             raise ValueError(f"{label}: {source} route to unapproved transit")
 
 
-def _outputs(folder: Path, t: Tier) -> None:
-    try:
-        outputs = json.loads((folder / "outputs.json").read_bytes())
-    except OSError as exc:
-        raise ValueError("network outputs required") from exc
-    require(isinstance(outputs, dict), "expected network output map")
-    for key, value in {
+def _expected_outputs(t: Tier, p: Profile) -> dict[str, str]:
+    require(len(t.clients) == 1 and isinstance(t.clients[0], str), "expected Client group")
+    require(
+        len(p.egress) == SANDBOX_EGRESS_COUNT and p.egress[2].startswith("pl-"),
+        "expected sandbox egress",
+    )
+    support, endpoint, _ = p.egress
+    groups = {t.groups.task, t.groups.alb, t.clients[0], support, endpoint}
+    require(
+        len(groups) == SANDBOX_GROUP_COUNT and all(g.startswith("sg-") for g in groups),
+        "expected five groups",
+    )
+    return {
         "VpcOutput": t.vpc,
         "Subnet0Output": t.privateSubnets[0],
         "Subnet1Output": t.privateSubnets[1],
         "AlbOutput": t.groups.alb,
         "TaskOutput": t.groups.task,
-    }.items():
+        "ClientOutput": t.clients[0],
+        "SupportOutput": support,
+        "EndpointOutput": endpoint,
+    }
+
+
+def _outputs(folder: Path, t: Tier, p: Profile) -> None:
+    try:
+        outputs = json.loads((folder / "outputs.json").read_bytes())
+    except OSError as exc:
+        raise ValueError("network outputs required") from exc
+    require(isinstance(outputs, dict), "expected network output map")
+    for key, value in _expected_outputs(t, p).items():
         require(outputs.get(key) == value, f"{t.tier} {key}: network mismatch")
 
 
@@ -300,7 +315,7 @@ def preflight(folder: Path, now: datetime) -> tuple[Tier, Profile, Evidence]:
     _identity(t, e, now)
     _match(t, p, e)
     if t.mode == "automatic":
-        _outputs(folder, t)
+        _outputs(folder, t, p)
     free = 8 + 3 + 1 + p.concurrentJobs
     zones: set[str] = set()
     for i, subnet in enumerate(e.subnets):

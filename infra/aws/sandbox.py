@@ -6,12 +6,19 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from aws_cdk import CfnOutput, CfnParameter, Stack
-from preflight import Account, Host, Image, Record, require
+from preflight import Account, Host, Image, Record, Tags, require, require_tags
 from pydantic import AwareDatetime, Field
-from resources import environment, image, logging_config, resource
+from resources import environment, image, logging_config, resource, tag_resources
 
 VPC_PREFIX = 24
 type Component = Literal["nav", "fixture", "proxy", "client"]
+
+
+class Budget(Record):
+    account: Account
+    region: Annotated[str, Field(pattern=r"^[a-z]{2}-[a-z]+-\d$")]
+    alerts: str
+    tags: Tags
 
 
 class Sandbox(Record):
@@ -24,7 +31,7 @@ class Sandbox(Record):
     domain: Host
     started: AwareDatetime
     s3_prefix: Annotated[str, Field(alias="s3Prefix", pattern=r"^pl-[a-f0-9]{8,17}$")]
-    alerts: str
+    tags: Tags
     execution_role: str = Field(alias="executionRole")
     support_tls: str = Field(alias="supportTls")
     log_key: str = Field(alias="logKey")
@@ -35,12 +42,12 @@ class Sandbox(Record):
         return self.started + timedelta(hours=4)
 
     def validate_run(self, now: datetime) -> None:
+        require_tags(self.tags, self.tier.lower())
         require(now.utcoffset() is not None and self.started <= now < self.expires, "inactive run")
         require(self.zones[0] != self.zones[1], "distinct zones required")
         require(self.cidr.prefixlen == VPC_PREFIX, "provide a /24 for two isolated /25s")
         require(set(self.images) == {"nav", "fixture", "proxy", "client"}, "missing sandbox images")
         for service, arn in [
-            ("sns", self.alerts),
             ("iam", self.execution_role),
             ("secretsmanager", self.support_tls),
             ("kms", self.log_key),
@@ -216,7 +223,6 @@ def network(stack: Stack, folder: Path, now: datetime) -> None:
         CidrBlock=str(s.cidr),
         EnableDnsSupport=True,
         EnableDnsHostnames=True,
-        Tags=[{"Key": "Run", "Value": s.run}, {"Key": "Expires", "Value": s.expires.isoformat()}],
     )
     groups = _groups(stack, vpc.ref, s.s3_prefix)
     subnets = _subnets(stack, s, vpc.ref, groups["Endpoint"])
@@ -237,6 +243,7 @@ def network(stack: Stack, folder: Path, now: datetime) -> None:
     }
     for key, value in values.items():
         CfnOutput(stack, key + "Output", value=value)
+    tag_resources(stack, {**s.tags, "Run": s.run, "Expires": s.expires.isoformat()})
 
 
 def aliases(stack: Stack, folder: Path, now: datetime) -> None:
@@ -269,9 +276,10 @@ def aliases(stack: Stack, folder: Path, now: datetime) -> None:
     )
 
 
-def budget(stack: Stack, folder: Path, now: datetime) -> None:
-    s = Sandbox.read(folder, "sandbox")
-    s.validate_run(now)
+def budget(stack: Stack, folder: Path, _now: datetime) -> None:
+    s = Budget.read(folder, "budget")
+    require_tags(s.tags, "sandbox")
+    require(s.alerts.startswith(f"arn:aws:sns:{s.region}:{s.account}:"), "wrong ARN scope")
     resource(
         stack,
         "SandboxBudget",
@@ -294,3 +302,4 @@ def budget(stack: Stack, folder: Path, now: datetime) -> None:
             for threshold in (80, 100)
         ],
     )
+    tag_resources(stack, s.tags)

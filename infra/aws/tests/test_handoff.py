@@ -4,10 +4,14 @@ import json
 import shutil
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import app
+from aws_cdk import CfnResource
+from aws_cdk.cloud_assembly_schema import ContextProvider
 
 
 class HandoffTest(unittest.TestCase):
@@ -32,6 +36,8 @@ class HandoffTest(unittest.TestCase):
         path = self.folder / "handoff.json"
         path.write_text(body)
         self.assertEqual(self.invoke("--verify", str(path)), "")
+        path.write_text('{"Resources":{},' + body[1:])
+        self.assertEqual(self.invoke("--verify", str(path), error="duplicate template key"), "")
         for kind in (
             "AWS::EC2::SecurityGroupIngress",
             "AWS::CloudFormation::Stack",
@@ -51,26 +57,38 @@ class HandoffTest(unittest.TestCase):
         path.write_text(json.dumps(data))
         self.assertEqual(self.invoke("--verify", str(path), error="unapproved template"), "")
 
-    def test_sender_inventory_counts_rollout_jobs_and_cli_without_opening_live_access(self):
-        path = self.folder / "senders.json"
-        initial = path.read_text()
-        for group, extra in [
-            ("evs", {"cli": 1}),
-            ("cadsr", {"stage": 2}),
-            ("ssis", {"allCapped": False}),
+    def test_cli_emits_nothing_when_synthesis_needs_an_upload_or_lookup(self):
+        def oversized(stack, *_):
+            CfnResource(
+                stack,
+                "TooLarge",
+                type="AWS::SSM::Parameter",
+                properties={"Type": "String", "Value": "x" * 51_201},
+            )
+
+        def missing(stack, *_):
+            CfnResource(stack, "NoLookup", type="AWS::S3::Bucket")
+            stack.report_missing_context_key(
+                key="zones",
+                provider=ContextProvider.AVAILABILITY_ZONE_PROVIDER,
+                props={"account": "000000000000", "region": "us-east-1"},
+            )
+
+        for builder, message in [
+            (oversized, "template exceeds inline limit"),
+            (missing, "context lookup refused"),
         ]:
-            with self.subTest(group=group):
-                data = json.loads(initial)
-                data[group].update(extra)
-                path.write_text(json.dumps(data))
-                error = io.StringIO()
-                with redirect_stderr(error):
-                    self.assertEqual(app.main(["shares", str(self.folder)]), 1)
-                self.assertEqual(error.getvalue(), f"{group}: no safe share. No writes made.\n")
-        path.write_text(initial)
-        with redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(app.main(["shares", str(self.folder)]), 0)
-        self.assertEqual(json.loads(out.getvalue()), {"evs": 1, "cadsr": 1, "ssis": 1})
+            with (
+                self.subTest(message),
+                patch.dict(app.BUILDERS, service=builder),
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                with self.assertRaises(ValueError) as caught:
+                    app.synth(
+                        "service", self.folder, datetime.fromisoformat("2026-12-29T15:00:00Z"), None
+                    )
+                self.assertEqual(str(caught.exception), message)
+                self.assertEqual(output.getvalue(), "")
 
     def test_changed_release_or_unsafe_sizing_cannot_be_handed_off(self):
         path = self.folder / "release.json"
@@ -79,11 +97,40 @@ class HandoffTest(unittest.TestCase):
             ({"stageSeconds": 120}, "release.stageSeconds: invalid"),
             ({"scratchGiB": 40}, "release.scratchGiB: invalid"),
             ({"retained": False}, "release.retained: invalid"),
-            ({"bucket": "different-bucket"}, "unapproved release"),
+            ({"bucket": "example-stage-audit-000000000000"}, "unapproved release"),
         ]:
             with self.subTest(change=change):
                 path.write_text(json.dumps(release | change))
                 self.assertEqual(self.invoke(error=reason), "")
+
+    def test_approved_index_and_model_must_still_be_distinct(self):
+        release = self.folder / "release.json"
+        data = json.loads(release.read_bytes())
+        data["model"]["key"] = data["index"]["key"]
+        release.write_text(json.dumps(data))
+        evidence = self.folder / "evidence.json"
+        snapshot = json.loads(evidence.read_bytes())
+        snapshot["release"] = hashlib.sha256(release.read_bytes()).hexdigest()
+        evidence.write_text(json.dumps(snapshot))
+        self.assertEqual(self.invoke(error="separate model and index required"), "")
+
+    def test_budget_needs_no_sandbox_run(self):
+        (self.folder / "sandbox.json").unlink()
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            result = app.main(["budget", str(self.folder), "--as-of", "2027-01-01T00:00:00Z"])
+        self.assertEqual((result, err.getvalue()), (0, ""))
+        self.assertEqual(set(json.loads(out.getvalue())["Resources"]), {"SandboxBudget"})
+
+    def test_budget_rejects_a_topic_outside_its_account(self):
+        path = self.folder / "budget.json"
+        budget = json.loads(path.read_bytes())
+        budget["account"] = "111111111111"
+        path.write_text(json.dumps(budget))
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            result = app.main(["budget", str(self.folder)])
+        self.assertEqual(
+            (result, out.getvalue(), err.getvalue()), (1, "", "wrong ARN scope. No writes made.\n")
+        )
 
     def test_automatic_outputs_match_the_same_existing_service(self):
         tier_path = self.folder / "tier.json"
@@ -94,12 +141,20 @@ class HandoffTest(unittest.TestCase):
         evidence = json.loads(evidence_path.read_text())
         evidence.update(issuedBy=tier["account"], sharedWith=None)
         profile = json.loads((self.folder / "profile.json").read_text())
+        tier["clients"] = ["sg-ddddddddddddddddd"]
+        profile["egress"] = ["sg-ccccccccccccccccc", "sg-eeeeeeeeeeeeeeeee", "pl-aaaaaaaa"]
+        (self.folder / "profile.json").write_text(json.dumps(profile))
+        evidence["rules"][0][0] = tier["clients"][0]
+        evidence["rules"].append([tier["groups"]["task"], profile["egress"][1], 443])
         outputs = {
             "VpcOutput": tier["vpc"],
             "Subnet0Output": tier["privateSubnets"][0],
             "Subnet1Output": tier["privateSubnets"][1],
             "TaskOutput": tier["groups"]["task"],
             "AlbOutput": tier["groups"]["alb"],
+            "ClientOutput": tier["clients"][0],
+            "SupportOutput": profile["egress"][0],
+            "EndpointOutput": profile["egress"][1],
         }
         path = self.folder / "outputs.json"
         path.write_text(json.dumps(outputs))
@@ -120,5 +175,9 @@ class HandoffTest(unittest.TestCase):
             workload["DeploymentConfiguration"],
             {"MinimumHealthyPercent": 100, "MaximumPercent": 200},
         )
-        path.write_text(json.dumps(outputs | {"VpcOutput": "vpc-bbbbbbbbbbbbbbbbb"}))
-        self.assertEqual(self.invoke(error="CI VpcOutput: network mismatch"), "")
+        for field in outputs:
+            with self.subTest(field=field):
+                path.write_text(json.dumps(outputs | {field: "other"}))
+                self.assertEqual(self.invoke(error=f"CI {field}: network mismatch"), "")
+        path.unlink()
+        self.assertEqual(self.invoke(error="network outputs required"), "")

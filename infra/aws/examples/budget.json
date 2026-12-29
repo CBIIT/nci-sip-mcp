@@ -1,0 +1,6 @@
+{
+  "account": "000000000000",
+  "region": "us-east-1",
+  "alerts": "arn:aws:sns:us-east-1:000000000000:example-alerts",
+  "tags": {"PRODUCT": "example", "ENVIRONMENT": "sandbox", "VERSION": "v1.0.0"}
+}
