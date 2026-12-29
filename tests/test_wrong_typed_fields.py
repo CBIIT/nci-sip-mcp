@@ -1,10 +1,14 @@
 """A source field of the wrong type is one handled failure at the MCP boundary."""
 
 import json
+from unittest.mock import patch
 
 from mcp.shared.exceptions import MCPError
 
-from fakes import captured, concept, records, terminology_row
+from fakes import captured, concept, primary_element, records, terminology_row
+from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.traffic_identity import product_user_agent
+from test_evs_client import FakeResponse
 from test_server import ServerFixture
 
 CONCEPT = {"terminology": "ncit", "release": "26.06e", "code": "C1"}
@@ -80,6 +84,34 @@ class WrongTypedFieldTest(ServerFixture):
                     self.assert_one_error_record(tool, arguments, named)
                 finally:
                     self.evs.concepts[code] = sound
+
+    def test_a_found_concept_with_a_field_of_the_wrong_type_is_one_error_record(self):
+        found = concept("C1", active=True) | {"conceptStatus": 7}
+        body = json.dumps({"total": 1, "concepts": [found]}).encode()
+        self.context.evs = EVSClient(
+            "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
+        )
+        with patch("nci_sip_mcp.http_client._open", return_value=FakeResponse(body)):
+            self.assert_one_error_record(
+                "search_concepts",
+                {"terminology": "ncit", "release": "26.06e", "query": "a", "mode": "lexical"},
+                "results.0.concept.status",
+            )
+
+    def test_the_concept_of_a_value_with_a_field_of_the_wrong_type_is_one_error_record(self):
+        meaning = {
+            "conceptCode": "C1",
+            "evsSource": "NCI_CONCEPT_CODE",
+            "primaryIndicator": "Yes",
+        }
+        element = primary_element(publicId="123", value="Male", codes=[meaning])
+        self.evs.concepts["C1"]["conceptStatus"] = 7
+        with patch.object(self.context.cadsr, "get_data_element", return_value=element):
+            self.assert_one_error_record(
+                "get_concept_for_permissible_value",
+                {"dataElementId": "123", "value": "Male", "release": "26.06e"},
+                "status",
+            )
 
     def test_a_release_field_of_the_wrong_type_is_one_error_record(self):
         for tool, arguments, fields, named in (
