@@ -139,17 +139,11 @@ class PullRequestTitleTest(unittest.TestCase):
                 )
 
 
-class PackageDependenciesTest(unittest.TestCase):
-    def test_the_package_declares_only_the_packaged_git_pin_and_exposes_both_commands(self):
+class PackageCommandsTest(unittest.TestCase):
+    def test_the_package_exposes_both_commands(self):
         with (ROOT / "pyproject.toml").open("rb") as file:
             project = tomllib.load(file)["project"]
-        with (ROOT / "src/nci_sip_mcp/terminology-index.toml").open("rb") as file:
-            pin = tomllib.load(file)
 
-        self.assertEqual(
-            project["dependencies"],
-            [f"terminology-semantic-index @ git+{pin['repository']}@{pin['commit']}"],
-        )
         self.assertEqual(
             project["scripts"],
             {

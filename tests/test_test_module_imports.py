@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-CROSS_IMPORT_TARGETS = 167
+CROSS_IMPORT_TARGETS = 151
 
 
 def is_test_module(name: str) -> bool:

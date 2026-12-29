@@ -19,7 +19,7 @@ for events are event-specific; `audit.emit` also adds `timestamp`, `level`, `eve
 | --- | --- | --- |
 | `/health` | `[200, {"status": "ok"}]` | HTTP process response; `transport.create_http_app`. No dependency check. |
 | `/ready` | `[200, {"status": "ready"}]` | Local index is usable, or absent when optional; `transport._readiness_error`. |
-| `/ready:unavailable` | `[503, {"status": "not_ready"}]` | Required index absent, or index storage/compatibility/capability failure. |
+| `/ready:unavailable` | `[503, {"status": "not_ready"}]` | Required index absent or unable to serve semantic and hybrid search, or index storage/compatibility/capability failure. |
 | `http_not_ready` | `["errorType"]` | Warning only on transition into not-ready, not on every probe; `transport.create_http_app`. |
 | `call_completed` | `["elapsedMs", "errorType", "outboundRequests", "parameters", "release", "responseCode", "resultSize", "status", "target", "tool", "truncation"]` | One completion per audited call, including validation failures; `audit.Audit.finish`. |
 | `ErrorCode` | `["bound_exceeded", "timeout", "upstream_unavailable"]` | Selected caller error codes for alert derivation; `errors.ErrorCode`. |
@@ -41,7 +41,7 @@ index age; it does not measure upstream release currency or install a freshness 
 Existing behavior owners remain `tests/test_transport.py` (health, required/optional index,
 storage responsiveness, transition warnings), `tests/test_audit.py` (completion, redaction,
 latency, bytes, retries and truncation), `tests/test_server.py` (release-bound resources),
-and `tests/test_index_builds.py` (public manifest). The documentation contract adds no
+and `tests/test_indexing.py` (operator records). The documentation contract adds no
 replacement runtime health or audit suite.
 
 ## Operational settings

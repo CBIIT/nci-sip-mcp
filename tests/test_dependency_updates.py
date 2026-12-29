@@ -147,7 +147,6 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                             "HEAD": "${{ github.event.pull_request.head.sha }}",
                             "CHANGES": "${{ steps.licences.outputs.dependency-changes }}",
                             "INVALID": "${{ steps.licences.outputs.invalid-license-changes }}",
-                            "GH_TOKEN": "${{ github.token }}",
                         },
                         "run": "python3 -m scripts.dependency_licence",
                     },
@@ -251,11 +250,6 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                     "run": "pdm run python -m scripts.dependency_age",
                 },
                 {
-                    "name": "Verify the reviewed terminology index pin",
-                    "env": {"GH_TOKEN": "${{ github.token }}"},
-                    "run": "pdm run python -m scripts.terminology_audit verify-upstream",
-                },
-                {
                     "name": "Audit every locked dependency group",
                     "id": "project",
                     "if": "${{ !cancelled() }}",
@@ -263,8 +257,8 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                     "run": (
                         "pdm export -G :all --without-hashes --no-extras "
                         '-o "$RUNNER_TEMP/all-requirements.txt"\n'
-                        "pdm run python -m scripts.terminology_audit prepare-export "
-                        '"$RUNNER_TEMP/all-requirements.txt" "$RUNNER_TEMP/requirements.txt"\n'
+                        r"sed -e '/^-e \.\/acceptance$/d' -e 's/;.*//' "
+                        '"$RUNNER_TEMP/all-requirements.txt" > "$RUNNER_TEMP/requirements.txt"\n'
                         + captured(
                             'pdm run pip-audit -r "$RUNNER_TEMP/requirements.txt" '
                             "--no-deps --disable-pip --strict",

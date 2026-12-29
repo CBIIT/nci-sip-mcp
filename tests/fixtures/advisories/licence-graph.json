@@ -1,0 +1,5 @@
+[
+  {"change_type":"added","manifest":"pyproject.toml","ecosystem":"pip","name":"terminology-semantic-index","version":"","package_url":"pkg:pypi/terminology-semantic-index","license":null,"source_repository_url":null,"scope":"runtime","vulnerabilities":[]},
+  {"change_type":"added","manifest":"src/nci_sip_mcp/server-requirements.txt","ecosystem":"pip","name":"pathspec","version":"1.1.1","package_url":"pkg:pypi/pathspec@1.1.1","license":"MPL-2.0","source_repository_url":null,"scope":"runtime","vulnerabilities":[]},
+  {"change_type":"added","manifest":"src/nci_sip_mcp/server-requirements.txt","ecosystem":"pip","name":"tomlkit","version":"0.15.3","package_url":"pkg:pypi/tomlkit@0.15.3","license":"MIT","source_repository_url":null,"scope":"runtime","vulnerabilities":[]}
+]

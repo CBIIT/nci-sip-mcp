@@ -19,7 +19,8 @@ COMMAND = """\
 set -euo pipefail
 directory="$RUNNER_TEMP/image-size-$NAME"
 mkdir -p "$directory"
-git show "$BASE_SHA:$DOCKERFILE" > "$directory/Dockerfile"
+# A base from before the index package came from PyPI copies a file that no longer exists.
+git show "$BASE_SHA:$DOCKERFILE" | sed '/terminology-index\\.txt/d' > "$directory/Dockerfile"
 version="$(pdm run python -c \\
   'from importlib.metadata import version; print(version("nci-sip-mcp"))')"
 docker build --platform linux/amd64 --load \\
@@ -168,6 +169,10 @@ class ImageSizeComparisonTest(unittest.TestCase):
                     self.assertFalse(evidence.exists())
                     continue
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    (Path(directory) / "image-size-server/Dockerfile").read_text(),
+                    "FROM base\nCOPY dist/*.whl /build/\n",
+                )
                 expected = {
                     "image": "candidate",
                     "dockerfile": "Dockerfile",
@@ -188,7 +193,14 @@ class ImageSizeComparisonTest(unittest.TestCase):
     def run_comparison(self, directory, failure):
         command = yaml.safe_load(ACTION.read_text())["runs"]["steps"][0]["run"]
         doubles = """\
-git() { echo fixture; }
+git() {
+  if [ "$1" = show ]; then
+    printf '%s\\n' 'FROM base' 'COPY dist/terminology-index.txt /build/' \\
+      'RUN pip install -r terminology-index.txt' 'COPY dist/*.whl /build/'
+  else
+    echo fixture
+  fi
+}
 pdm() { echo 1.0; }
 docker() {
   if [ "$1" = "$FAILURE" ] || { [ "$1" = image ] && [ "$FAILURE" = inspect ]; }; then

@@ -1,14 +1,15 @@
 # Moving the interim NCIt index into EVS
 
 For the team that would host semantic search in EVS. Phase 30 separates the local index from
-MCP; **caller impact is none**. The hosted service, HTTP read adapter, one-setting switch and
+MCP. See the [engine upgrade notes](../release-notes/index-engine-1-0.md) for changes callers
+and operators can observe today. The hosted service, HTTP read adapter, one-setting switch and
 retirement of local operators are **not implemented**. This guide prescribes no EVS deployment
 technology or future command syntax.
 
 ## What moves and what stays
 
 The installed `terminology_semantic_index` package now supplies the SQLite engine. In a future
-EVS handover, move its schema 6 data and ownership of the build/evaluate/activate/rollback cycle.
+EVS handover, move its schema 7 data and ownership of the build/evaluate/activate/rollback cycle.
 Carry the embedding model assets and pinned revision, provider/model/dimensions identity,
 versioned evaluation judgments, calibration and build-specific reports. Preserve recorded EVS
 releases and retrieval timestamps. See the [schema and lifecycle](../ARCHITECTURE.md#index-lifecycle)
@@ -19,27 +20,21 @@ provenance projection, audit and `invocation._ERROR_CODES`. The local adapter co
 records and supplies an event-to-audit callback. The package imports no MCP code; MCP still
 imports the installed index for settings, factories, operators and error translation.
 
-`terminology_semantic_index.ingest` reconciles pages before opening operator storage. Each page names its source,
-opaque version and total; duplicate keys, mixed identities, stalled continuations and incomplete
-totals fail before any build write. Sources can supply labelled text fields; dates, preferred fields
-and status are optional. The MCP NCIt source adapter checks the evidence values that normalization
-will use before staging the unchanged raw payload. Schema-6 field derivation runs once after
-reconciliation.
-Its preferred name, exact-name, field deduplication, retirement and code rules are unchanged.
-Reconciliation does not make
-schema 6 a generic text store: arbitrary labels are not new indexable kinds. One store holds one
-source across sample merges, activation and rollback. Those operators and rebuild reject stored
-NCIt raw identity conflicts before a build write or switch. The stream writer checks the identity
-of each batch before writing it. Sample updates check every supplied identity before any write or
-deduplication; the last valid record for a duplicate code still wins. The `index-sample` command
-refuses an EVS reply with a duplicate code before that, as the full build does.
+`terminology_semantic_index.ingest` reconciles pages before opening operator storage. Each page names
+its source, opaque version and total; duplicate keys, mixed identities, stalled continuations and
+incomplete totals fail before any build write. The MCP NCIt source adapter checks the evidence values
+that normalization will use before staging the unchanged raw payload, refuses a payload of another
+terminology or release, and selects the texts and the status of each concept. The package can hold
+several sources and other kinds of text; this server writes NCIt only and refuses to read, rebuild,
+activate or evaluate a build of another source. Sample updates check every supplied identity before
+any write; the last record for a duplicate code wins. The `index-sample` command refuses an EVS reply with a
+duplicate code before that, as the full build does.
 
 Today, CLI operators open the package directly through the small factory in `indexing.py`.
-NCIt rebuild, activation and evaluation pass the expected source to the package. The package checks
-the selected build, not just the active build, before those operations. `index-builds` still lists
-completed builds from any source for diagnosis.
-The MCP CLI's `evaluate` handler delegates to `indexing.py`, which calls the installed
-`terminology_semantic_index.evaluation` evaluator through the operator API, not the read port.
+NCIt rebuild, activation and evaluation check the source of the selected build, not just the active
+build, before those operations. `index-builds` still lists completed builds from any source for diagnosis.
+The MCP CLI's `evaluate` handler delegates to `indexing.py`, which calls the evaluator of the
+installed package through the operator API, not the read port.
 Context has no operator accessor. Future EVS operators own ingestion, sample/upsert,
 rebuild, activation/rollback, build listing, candidate search and evaluation records; these are
 not service operations exposed to the MCP server.
@@ -61,12 +56,8 @@ are represented without changing retrieval behavior.
 - **Identity:** one build holds one recorded EVS release. Verify the requested release and
   embedding compatibility in the same snapshot as the result. Results name that release;
   an empty page still has a manifest and provenance. Never silently substitute another build.
-  The first serving read of each build checks stored source and version, plus any raw NCIt source
-  or version present, in the same snapshot. Startup or readiness normally runs the check; search
-  still checks a newly activated build before scoring if no other read has done so. The verdict is
-  shared while the store has open handles, including across rollback to a checked predecessor.
-  No marker is stored in the database. A missing raw version stays absent; indexed MCP projection
-  refuses a hit that lacks its raw terminology rather than supplying a replacement.
+  Each returned concept must hold an EVS payload of the manifest's terminology and release; a
+  payload without them is refused rather than completed.
 - **Paging:** MCP owns opaque cursors binding applied arguments, release and build id. The
   adapter passes the expected build id and offset; a replacement expires the cursor even at
   the same release. Current indexed cursor identities require 32 lowercase hexadecimal characters.
@@ -104,8 +95,7 @@ See [tool and error contracts](specification.md) for public semantics and
 Before removal, migration rollback means switching that future setting back to local reads;
 the retained local index continues working. After removal, that switch-back path no longer exists.
 
-**Caller contract:** Phase 30 changes no results, errors, audit records or provenance. For the
-future hosted service, the intended caller-visible difference is provenance identifying EVS as
+**Future hosted service:** the intended caller-visible difference is provenance identifying EVS as
 the serving source instead of the local index. Its exact fields and values require explicit
 agreement in `spec/` before implementation; this guide introduces no source enum value and does
 not relabel today's `evs_index` results. All other public behavior is intended to remain unchanged.

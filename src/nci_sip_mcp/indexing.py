@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from terminology_semantic_index import evaluation, evaluation_sets
-from terminology_semantic_index.embeddings import EmbeddingProvider
-from terminology_semantic_index.index import LocalIndex
+from terminology_semantic_index import evaluation_sets
+from terminology_semantic_index.catalog import Embedding, Manifest
+from terminology_semantic_index.engine import SemanticIndex
 from terminology_semantic_index.ingest import (
     DuplicateKeyError,
     IngestError,
@@ -20,84 +20,137 @@ from terminology_semantic_index.ingest import (
     SourceRelease,
     reconcile_pages,
 )
-from terminology_semantic_index.records import Concept, IndexManifest
+from terminology_semantic_index.profile import Profile, TextKind, TextPolicy
+from terminology_semantic_index.results import BuildStatus
+from terminology_semantic_index.words import is_blank, is_storable
 
 from .audit import emit
 from .context import Context
-from .errors import InputValidationError
+from .errors import PlatformError
 from .evs import EVSClient, EVSResponseError, normalize_concept, object_list
-from .index_adapter import index_event, manifest_record
-from .index_errors import IndexCompatibilityError
+from .index_adapter import (
+    STATUS_ATTRIBUTE,
+    manifest_record,
+    missing_store_is_inactive,
+    open_semantic_index,
+)
+from .index_errors import (
+    IndexCompatibilityError,
+    IndexEvaluationError,
+    IndexStateError,
+    IndexStorageError,
+    NoActiveIndexError,
+)
+from .models import NcitConcept
 from .release import ReleaseContext
-from .validation import MAX_INDEX_SEARCH_LIMIT, NCIT_CODE_RE, validate_search
+from .validation import NCIT_CODE_RE
 
 logger = logging.getLogger(__name__)
 
-
-def evaluation_options(
-    modes: Iterable[str] = ("bm25", "vector", "hybrid"),
-    limit: int = 10,
-    *,
-    build_id: str | None = None,
-) -> evaluation.EvaluationOptions:
-    if type(limit) is int and limit > MAX_INDEX_SEARCH_LIMIT:
-        raise InputValidationError(
-            f"Search limit must be between 1 and {MAX_INDEX_SEARCH_LIMIT}", "limit"
-        )
-    return evaluation.EvaluationOptions(modes, limit, build_id)
-
-
-def evaluate_retrieval(
-    index: LocalIndex,
-    provider: EmbeddingProvider,
-    queries: Iterable[evaluation_sets.GoldQuery],
-    *,
-    options: evaluation.EvaluationOptions,
-) -> list[evaluation.EvaluationResult]:
-    """Keep MCP search errors structured without catching errors raised by the index."""
-    gold = tuple(queries)
-    for mode in options.modes:
-        for query in gold:
-            validate_search(query.query, options.limit, mode, maximum=MAX_INDEX_SEARCH_LIMIT)
-    return evaluation.evaluate_retrieval(index, provider, gold, options=options)
+# Which texts a build holds and what each is used for, in order of priority. Its digest is part of
+# every evaluation set: a change here, also of the policy name, needs newly measured floors.
+PROFILE = Profile(
+    kinds=(
+        TextKind(name="name", required=True, single=True, exact=True),
+        TextKind(name="synonym"),
+        TextKind(name="definition"),
+    ),
+    policies={"ncit": TextPolicy(name="nci-sip-mcp-fields-1")},
+    attributes=(STATUS_ATTRIBUTE,),
+)
+_PRODUCTION_SET = Path(__file__).with_name("data") / "ncit-26.11e-sapbert-mcp-v1.json"
 
 
-def open_index(data_dir: Path) -> LocalIndex:
+def production_set() -> evaluation_sets.EvaluationSet:
+    """The shipped engineering calibration for full NCIt 26.11e with SapBERT."""
+    return evaluation_sets.load_set(_PRODUCTION_SET)
+
+
+def open_index(context: Context) -> SemanticIndex:
     """Open local operator storage separately from the serving read port."""
-    return LocalIndex(data_dir, on_event=index_event)
+    return open_semantic_index(context.settings.data_dir, context.embedding_provider)
 
 
-def stored_concept(raw: dict[str, Any], date: str | None) -> Concept:
-    """Project the NCIt payload into the existing schema-6 stored record."""
-    return Concept(**asdict(normalize_concept(raw, date, "active_cache")))
+def source_release(release: ReleaseContext) -> SourceRelease:
+    return SourceRelease(release.terminology, release.version, release.date)
 
 
-def full_build(context: Context, release: ReleaseContext) -> tuple[IndexManifest, int]:
+def _concept_texts(concept: NcitConcept) -> tuple[tuple[str, Any], ...]:
+    """The texts of a concept with their kinds. EVS text that no store can hold is refused."""
+    texts = (
+        ("name", concept.preferred_name),
+        *(("synonym", item["name"]) for item in object_list(concept.evidence, "synonyms")),
+        *(
+            ("definition", item["definition"])
+            for item in object_list(concept.evidence, "definitions")
+        ),
+    )
+    if not all(is_storable(text) for _, text in texts if isinstance(text, str)):
+        raise EVSResponseError(f"EVS concept {concept.code} contains text that cannot be indexed")
+    return texts
+
+
+def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
+    """One NCIt concept: its texts for the index, its unchanged payload and when it was read."""
+    if raw.get("version") != release.version or raw.get("terminology") != release.source:
+        raise IndexCompatibilityError("Concept payload release did not match the selected release")
+    concept = normalize_concept(raw, release.date, "active_cache")
+    status = raw.get("conceptStatus")
+    if isinstance(status, str) and not is_storable(status):
+        raise EVSResponseError(f"EVS concept {concept.code} has a status that cannot be indexed")
+    return SourceRecord(
+        concept.code,
+        _concept_texts(concept),
+        payload={"retrievedAt": concept.retrieved_at, "raw": raw},
+        attributes={STATUS_ATTRIBUTE: (status,)} if isinstance(status, str) else {},
+    )
+
+
+def upsert_sample(
+    context: Context, raw_concepts: Iterable[dict[str, Any]], release: ReleaseContext
+) -> Manifest:
+    """Add concepts to the active sample, or start one, and activate the result."""
+    refuse_sample_beside_production(context)  # again: a build can have begun since the first check
+    identity = source_release(release)
+    return open_index(context).upsert_records(
+        [_source_record(raw, identity) for raw in raw_concepts], [identity], PROFILE
+    )
+
+
+def refuse_sample_beside_production(context: Context) -> None:
+    """Activating a sample would delete a production build that is, or soon will be, waiting."""
+    for build in _listed_builds(open_index(context)):
+        running = build.state == "building" and not build.abandoned
+        if build.manifest.kind == "production" and (running or build.state == "complete"):
+            state = " (still running; not listed by index-builds)" if running else ""
+            raise PlatformError(
+                "internal_error",
+                "A sample cannot be built in the data directory of production build "
+                f"{build.manifest.build_id}{state}; the index was not changed. "
+                "Set NCI_SIP_DATA_DIR to a separate directory for samples and rerun.",
+            )
+
+
+def full_build(context: Context, release: ReleaseContext) -> tuple[Manifest, int]:
     """Reconcile a pinned download before opening operator storage.
 
     Returns the build and how many evidence lists EVS sent as null. They count as empty, so the
-    number shows a gap that the stored records cannot.
+    number shows a gap that the texts of the build cannot.
     """
-    identity = SourceRelease(release.terminology, release.version, release.date)
+    identity = source_release(release)
     null_lists = 0
 
     def read_page(cursor: str | None) -> SourcePage:
         nonlocal null_lists
-        page = _source_page(context.evs, release, identity, cursor)
-        null_lists += sum(_null_lists(record.payload) for record in page.records)
+        page, found = _source_page(context.evs, release, identity, cursor)
+        null_lists += found
         return page
 
     try:
         with reconcile_pages(
             identity, read_page, progress=partial(_progress, release.version)
         ) as records:
-            built = open_index(context.settings.data_dir).build(
-                (stored_concept(record.payload, release.date) for record in records),
-                release.date,
-                context.embedding_provider,
-                expected_release_version=release.version,
-                build_kind="production",
-            )
+            built = open_index(context).build(records, [identity], PROFILE, kind="production")
             return built, null_lists
     except DuplicateKeyError:
         raise EVSResponseError(
@@ -107,46 +160,150 @@ def full_build(context: Context, release: ReleaseContext) -> tuple[IndexManifest
         raise EVSResponseError(f"EVS {error}") from None
 
 
-def build_result(context: Context, built: IndexManifest) -> dict[str, object]:
+def _listed_builds(index: SemanticIndex) -> tuple[BuildStatus, ...]:
+    """Every build in the store, whatever its state; none before the first build."""
+    try:
+        with missing_store_is_inactive():
+            return index.list_builds()
+    except NoActiveIndexError:
+        return ()
+
+
+def _completed_builds(index: SemanticIndex) -> list[BuildStatus]:
+    return [build for build in _listed_builds(index) if build.state == "complete"]
+
+
+def _selected_build(index: SemanticIndex, build_id: str | None) -> BuildStatus:
+    """The named completed NCIt build, or the active one."""
+    for build in _completed_builds(index):
+        if build.active if build_id is None else build.manifest.build_id == build_id:
+            manifest_record(build.manifest)  # refuses another source
+            return build
+    if build_id is None:
+        raise NoActiveIndexError("No active NCIt index is available")
+    raise IndexStateError("Unknown build; list available builds with index-builds.")
+
+
+def list_builds(context: Context) -> list[dict[str, object]]:
+    """Completed builds as operator records, with the evaluation under this server's ranking."""
+    index = open_index(context)
+    ranking = index.ranking.identity(index.store.ranking)
+    return [_build_result(build, ranking) for build in _completed_builds(index)]
+
+
+def _build_result(build: BuildStatus, ranking: str) -> dict[str, object]:
+    # A build of any source is listed, for diagnosis; only NCIt builds can be used.
+    manifest = build.manifest
+    release = manifest.releases[0]
+    embedding, counts = manifest.embedding, manifest.counts
+    return {
+        "build_id": manifest.build_id,
+        "active": build.active,
+        "build_kind": manifest.kind,
+        "terminology": release.source,
+        "release_version": release.version,
+        "release_date": release.date,
+        "embedding_provider": embedding and embedding.provider,
+        "embedding_model": embedding and embedding.model,
+        "embedding_revision": embedding and embedding.revision,
+        "embedding_dimensions": embedding and embedding.dimensions,
+        "concept_count": counts and counts.records,
+        "built_at": manifest.started_at,
+        "admitted": build.admitted,
+        # What `evaluate` measured on a sample is no evaluation: no floors apply to it.
+        "evaluation_report": build.reports.get(ranking) if manifest.kind == "production" else None,
+    }
+
+
+def activate(context: Context, build_id: str) -> dict[str, object]:
+    """Serve a completed NCIt build; name the builds it deletes and those still to be deleted.
+
+    `deletedBuilds` includes completed builds left over from an earlier activation. It compares
+    two readings of the store, so it is best effort: a command that runs at the same time can
+    change it. It is left out when the second reading fails, because the activation is done by
+    then and must be reported.
+    """
+    index = open_index(context)
+    _selected_build(index, build_id)
+    before = {
+        build.manifest.build_id
+        for build in _listed_builds(index)
+        if build.state in {"complete", "superseded"}
+    }
+    activation = index.activate(build_id)
+    result = _built(activation.manifest) | {"pendingRemoval": list(activation.pending)}
+    try:
+        after = {build.manifest.build_id for build in _listed_builds(index)}
+    except IndexStorageError:
+        emit(logger, logging.WARNING, "index_deleted_builds_unknown", build_id=build_id)
+        return result
+    return result | {"deletedBuilds": sorted(before - after - set(activation.pending))}
+
+
+def rebuild(context: Context, build_id: str) -> dict[str, object]:
+    """Embed the stored concepts of a completed NCIt build again, as a new inactive build."""
+    index = open_index(context)
+    _selected_build(index, build_id)
+    return build_result(context, index.rebuild(build_id))
+
+
+def _built(manifest: Manifest) -> dict[str, object]:
+    return {"buildId": manifest.build_id, "manifest": manifest_record(manifest).to_result()}
+
+
+def build_result(context: Context, built: Manifest) -> dict[str, object]:
     """Report a finished build; evaluate it first when it is a production build."""
-    if built.build_kind == "production":
-        built = evaluation.evaluate_build(
-            open_index(context.settings.data_dir),
-            context.embedding_provider,
-            evaluation_sets.production_set(),
-            built.build_id,
-        )
-        return {
-            "buildId": built.build_id,
-            "manifest": manifest_record(built).to_result(),
-            "evaluation": built.evaluation_report,
-        }
-    return {"buildId": built.build_id, "manifest": manifest_record(built).to_result()}
+    if built.kind != "production":
+        return _built(built)
+    return _built(built) | {"evaluation": _passed_evaluation(open_index(context), built.build_id)}
+
+
+def _passed_evaluation(index: SemanticIndex, build_id: str) -> dict[str, object]:
+    """The report of a production build. A failed one is an error; the store keeps its report."""
+    report = dict(index.evaluate(build_id, production_set()))
+    if not report["passed"]:
+        raise IndexEvaluationError(f"Build {build_id} did not pass its evaluation.")
+    return report
 
 
 def evaluation_result(context: Context, build_id: str | None) -> dict[str, object]:
-    """Gate a production build with the versioned queries; only measure a sample or legacy one."""
-    index = open_index(context.settings.data_dir)
-    dataset = evaluation_sets.production_set()
-    codes = {code for gold in dataset.queries for code in gold.expected_codes}
-    manifest, missing = index.evaluation_inputs(build_id, codes, requested_source="ncit")
-    build_id = manifest.build_id
-    if manifest.build_kind not in {"sample", "legacy"}:
-        evaluated = evaluation.evaluate_build(index, context.embedding_provider, dataset, build_id)
-        return cast("dict[str, object]", evaluated.evaluation_report)
-    results = evaluate_retrieval(
-        index,
-        context.embedding_provider,
-        dataset.queries,
-        options=evaluation_options(build_id=build_id),
+    """Gate a production build with the versioned queries; only measure a sample."""
+    index = open_index(context)
+    manifest = _selected_build(index, build_id).manifest
+    if manifest.kind == "production":
+        return _passed_evaluation(index, manifest.build_id)
+    judged = _for_measuring(production_set(), index, manifest)
+    report = dict(index.evaluate(manifest.build_id, judged))
+    # A sample needs no evaluation, so the floors of the full terminology say nothing about it.
+    for gate in ("passed", "floors", "score"):
+        del report[gate]
+    return report | {"gate_applies": False}
+
+
+def _for_measuring(
+    judged: evaluation_sets.EvaluationSet, index: SemanticIndex, manifest: Manifest
+) -> evaluation_sets.EvaluationSet:
+    """The same questions, bound to a sample's own model and release so that they can be asked."""
+    embedding = manifest.embedding
+    if embedding is None:
+        raise IndexStateError(f"Build {manifest.build_id} is not complete")
+    return replace(
+        judged,
+        test_only=True,
+        releases={"ncit": None},
+        model=_with_revision(embedding, manifest.build_id),
+        profile=manifest.profile.digest,
+        ranking=index.ranking.identity(index.store.ranking),
     )
-    return {
-        "build_id": build_id,
-        "evaluation_version": dataset.version,
-        "gate_applies": False,
-        "results": [result.to_dict() for result in results],
-        "gold_codes_not_indexed": missing,
-    }
+
+
+def _with_revision(embedding: Embedding, build_id: str) -> Embedding:
+    if embedding.revision is None:
+        raise IndexEvaluationError(
+            f"Build {build_id} records no revision of its embedding model, so a measurement cannot "
+            "name the model. Run `index-rebuild` with a provider that reports one."
+        )
+    return embedding
 
 
 def _progress(release: str, pages: int, concepts: int, total: int) -> None:
@@ -163,17 +320,19 @@ def _progress(release: str, pages: int, concepts: int, total: int) -> None:
 
 def _source_page(
     evs: EVSClient, release: ReleaseContext, identity: SourceRelease, cursor: str | None
-) -> SourcePage:
+) -> tuple[SourcePage, int]:
+    """One page of records, and how many evidence lists EVS sent as null in it."""
     offset = int(cursor) if cursor is not None else 0
     total, rows = evs.get_index_page(release, offset)
     end = offset + len(rows)
-    return SourcePage(
+    page = SourcePage(
         identity,
         tuple(_source_record(raw, identity) for raw in rows),
         total,
         str(end) if end < total else None,
         expected_count=min(1000, total - offset),
     )
+    return page, sum(map(_null_lists, rows))
 
 
 def _null_lists(raw: Mapping[str, object]) -> int:
@@ -181,26 +340,23 @@ def _null_lists(raw: Mapping[str, object]) -> int:
     return sum(field in raw and raw[field] is None for field in fields)
 
 
-def _ncit_key(raw: dict[str, object]) -> str:
+def _ncit_key(raw: dict[str, object]) -> None:
     code = raw.get("code")
     name = raw.get("name")
     if not isinstance(code, str) or not NCIT_CODE_RE.fullmatch(code):
-        raise EVSResponseError("EVS index page contains a missing or invalid NCIt code")
-    if not isinstance(name, str) or not name.strip():
-        raise EVSResponseError("EVS index page contains a missing preferred name")
-    return code
+        raise EVSResponseError("EVS returned a missing or invalid NCIt code")
+    if not isinstance(name, str) or is_blank(name):
+        raise EVSResponseError("EVS returned a missing preferred name")
 
 
 def _source_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
-    code = _ncit_key(raw)
-    if raw.get("version") != release.version or raw.get("terminology") != release.source:
-        raise IndexCompatibilityError("Concept payload release did not match the selected release")
-    # Refuse malformed evidence before storage opens; derive the index fields only when writing.
+    _ncit_key(raw)
+    # Refuse malformed evidence with the field's name, before any storage opens.
     object_list(raw, "properties")
     for field, text_key in (("definitions", "definition"), ("synonyms", "name")):
         for item in object_list(raw, field):
             text = item.get(text_key)
-            # EVS normalization drops falsy text values; leave the raw payload unchanged.
+            # EVS normalization drops falsy text values; the raw payload stays unchanged.
             if text and not isinstance(text, str):
-                raise EVSResponseError(f"EVS index page contains non-text {field}")
-    return SourceRecord(code, (), payload=raw)
+                raise EVSResponseError(f"EVS returned non-text {field}")
+    return index_record(raw, release)

@@ -108,6 +108,9 @@ export NCI_SIP_HTTP_REQUIRE_INDEX=1
 "$INDEX_VENV/bin/nci-sip-mcp" serve --transport streamable-http
 ```
 
+This sample uses the built-in test embeddings. A full index with a real model also needs the `embeddings`
+extra: install `nci-sip-mcp[server,index,embeddings]` in the same way.
+
 Verify `http://127.0.0.1:8000/ready`, then call `search_concepts` with terminology `ncit`, query
 `Neoplasm` and mode `semantic`. The first result is C3262 with `source: evs_index` and
 `servedBy: index`. Opening an index never downloads a model or starts a full build. This subset is a smoke test,
