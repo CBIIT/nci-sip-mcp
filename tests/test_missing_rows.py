@@ -1,0 +1,56 @@
+"""EVS rows that a reply promises but does not hold are an error, never an empty success."""
+
+import json
+from unittest.mock import patch
+
+from fakes import concept
+from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.traffic_identity import product_user_agent
+from test_evs_client import FakeResponse
+from test_server import ServerFixture
+
+ABSENT = object()
+
+
+class MissingRowsTest(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        self.context.evs = EVSClient(
+            "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
+        )
+
+    def answer(self, body, tool, **arguments):
+        with patch(
+            "nci_sip_mcp.http_client._open",
+            side_effect=lambda *_args, **_kwargs: FakeResponse(json.dumps(body).encode()),
+        ):
+            return self.session(lambda client: client.call_tool(tool, arguments))
+
+    def children(self, **fields):
+        row = {key: value for key, value in fields.items() if value is not ABSENT}
+        return self.answer(
+            [concept("C1", active=True, **row)],
+            "get_concept_hierarchy",
+            terminology="ncit",
+            release="26.06e",
+            code="C1",
+            direction="child",
+        )
+
+    def assert_unavailable(self, result):
+        self.assertTrue(result.is_error, result.content[0].text)
+        self.assertEqual(set(result.structured_content), {"error"})
+        self.assertEqual(result.structured_content["error"]["code"], "upstream_unavailable")
+
+    def test_a_concept_marked_as_having_children_without_any_is_refused(self):
+        for value in (ABSENT, None, []):
+            with self.subTest(children=value):
+                self.assert_unavailable(self.children(leaf=False, children=value))
+
+    def test_a_concept_not_marked_as_having_children_may_have_none(self):
+        for leaf in (True, None, ABSENT):
+            for value in (ABSENT, None, []):
+                with self.subTest(leaf=leaf, children=value):
+                    result = self.children(leaf=leaf, children=value)
+                    self.assertFalse(result.is_error, result.content[0].text)
+                    self.assertEqual(result.structured_content["nodes"], [])

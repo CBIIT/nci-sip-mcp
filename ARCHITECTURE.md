@@ -645,6 +645,8 @@ It returns a specification concept record with upstream name, active/status and 
    a depth cut from a leaf or a cycle to returned nodes. Each batch is processed
    before the next request so the first bound reached keeps precedence.
    A depth cut counts distinct unseen targets one level further, with `exact: false`.
+   EVS leaves out an empty list, so a concept read with its children that has none and is marked
+   `leaf: false` is `upstream_unavailable`, not a concept without children.
    A reported global node cut skips this check; otherwise it reads only kinds
    with no prior cut. The content adapter still fetches missing node status
    without relation lists before returning public concept records.

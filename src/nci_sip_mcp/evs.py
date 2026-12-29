@@ -572,6 +572,8 @@ class EVSClient:
         concepts = _object_list(data, "concept list response")
         verify_content(concepts, release, redact=self.http._redact)
         for raw in concepts:
+            if "children" in include.split(","):
+                _verify_children(raw)
             for key in ("parents", "children"):
                 _verify_supplied(object_list(raw, key), release, redact=self.http._redact)
         return concepts
@@ -755,6 +757,12 @@ def _verify_history_row(
             "EVS returned replacement history for another or missing source code"
         )
     _verify_supplied([row], release, redact=redact)
+
+
+def _verify_children(raw: dict[str, Any]) -> None:
+    """EVS omits an empty list, so only the leaf flag tells no children from children not sent."""
+    if raw.get("leaf") is False and not object_list(raw, "children"):
+        raise EVSResponseError("EVS says a concept has children but sent none")
 
 
 def _verify_supplied(

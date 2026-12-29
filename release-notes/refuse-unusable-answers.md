@@ -7,6 +7,10 @@ A source that sends a field of the wrong type now gives the normal error record:
 `get_concept`, `resolve_release` and `list_terminologies` answered with plain text and no record, and
 the audit record said `internal_error`. A concept resource served the wrong type; it is now refused.
 
+Answers with missing rows are errors and no longer empty successes. `get_concept_hierarchy` and
+`get_concept_neighborhood` refuse a concept that EVS marks as having children (`leaf: false`) when
+EVS sends none of them.
+
 ## Upgrade
 
 No action is needed. A client that handles `upstream_unavailable` already handles every new refusal.
