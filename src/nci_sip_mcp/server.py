@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Annotated, Any, NoReturn, get_args, get_origin
 
 from . import __version__
 from .admission import Admission, AdmissionRefusedError
-from .api_starts import MAX_API_PAUSE_SECONDS
 from .audit import audited, compact, hashed, identify_tool, secrets, summarise_result
 from .caching import LONG_TTL_MS, cache_call, private_cache_hint
 from .config import Settings, configure_logging
@@ -357,6 +356,11 @@ def _serve_schemas(mcp: Any, name: str, error_detail_properties: dict[str, objec
         tool.parameters = {**parameters, "additionalProperties": False}
     else:
         tool.parameters = _served_input_schema(parameters)
+        if name != CALL_TOOL:
+            tool.parameters["description"] = (
+                "API wait exceeds deadline: follow retryAfter on upstream_unavailable "
+                "or retry later on bound_exceeded."
+            )
     metadata = tool.fn_metadata
     metadata.output_schema = {"title": f"{name} result", **_drop_titles(metadata.output_schema)}
     definitions = metadata.output_schema.get("$defs", {})
@@ -436,10 +440,6 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
     projected = project({key: value for key, value in schema.items() if key != "$defs"}, "")
     return {
         **projected,
-        "description": (
-            "API start limits are operator settings, not arguments. "
-            f"Each overload response can pause its API for up to {MAX_API_PAUSE_SECONDS:g} seconds."
-        ),
         **({"$defs": definitions} if definitions else {}),
         "additionalProperties": False,
     }

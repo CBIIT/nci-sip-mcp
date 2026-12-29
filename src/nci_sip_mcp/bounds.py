@@ -100,12 +100,11 @@ def deadline_description(seconds: float) -> str:
     """One client-visible contract, shared by every deadline-bound tool description."""
     return (
         f"Call elapsed-time budget: {seconds:g} s by default, shared across upstream work. "
-        "If an API wait cannot fit, overload recovery returns upstream_unavailable with "
-        "retryAfter; a configured rate returns bound_exceeded (deadline). Neither is partial. "
         "A stalled body read may overrun by its open-time socket timeout, capped by "
         "NCI_SIP_TIMEOUT_SECONDS (NCI_SIP_MATCH_TIMEOUT_SECONDS for matching); DNS/connection "
-        "setup is not a hard real-time cutoff. Parent/child hierarchy and neighborhood walks "
-        "preserve verified partial results without nextCursor: the first bound remains, else "
+        "setup is not a hard real-time cutoff. Except on API wait refusals, "
+        "parent/child hierarchy and neighborhood walks preserve verified partial results "
+        "without nextCursor: the first bound remains, else "
         "truncation.bound is deadline with limit/reached in ms; before a verified start, "
         "upstream_unavailable. Ask for less depth/fewer kinds or retry."
     )
