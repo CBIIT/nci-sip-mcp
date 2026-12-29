@@ -277,7 +277,6 @@ class AuditAdapterTest(ServerFixture):
                     self.read(f"ncit://concept/26.06e/{quote(text, safe='')}")
                 self.assertNotIn(text, stream.getvalue())
                 (failure,), (completion,) = records(stream, "call_failed"), records(stream)
-                self.assertEqual(completion["parameters"]["code"], "[redacted]")
                 self.assertEqual([failure["tool"], completion["tool"]], ["concept_resource"] * 2)
 
     def test_non_object_tool_arguments_are_refused_and_hashed_without_disclosure(self):

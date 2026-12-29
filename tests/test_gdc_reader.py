@@ -242,7 +242,10 @@ class ExactGdcReaderTest(ServerTestCase):
                 result = invoke(
                     self.context, "resolve_stored_value", conceptCode="C1", commons="GDC"
                 )
-                origin = (result["storedValues"] or [result])[0]["provenance"]
+                self.assertEqual(len(result["storedValues"]), len(maps))
+                # Only an answer without values carries the provenance itself.
+                (item,) = result["storedValues"] or [result]
+                origin = item["provenance"]
                 self.assertEqual(
                     origin["release"],
                     {"terminology": "ncit", "identifier": "26.06e", "date": "2026-06-29"},
