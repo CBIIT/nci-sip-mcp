@@ -35,6 +35,9 @@ newly issued credential works with caDSR production, and staging still needs the
 and a GDC map of another concept, as `resolve_stored_value` does. Before, it left them out without
 a word. A map from another terminology into the concept is still left out.
 
+For operators: a stdio server that ignores SIGTERM, or runs as PID 1, keeps its configuration snapshot
+while it goes on serving. Before, SIGTERM removed it and a second server could take the same path.
+
 ## Upgrade
 
 No action is needed for a client that handles both error codes: an unusable answer of a source is

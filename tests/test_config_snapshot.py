@@ -88,6 +88,55 @@ class ConfigurationSnapshotTest(unittest.TestCase):
                     child.kill()
             self.assertFalse(path.exists())
 
+    def test_a_stdio_server_that_ignores_sigterm_keeps_serving_and_keeps_its_snapshot(self):
+        # As a server started by a parent that ignores SIGTERM: the child inherits that.
+        ignoring = (
+            "import signal, sys; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "from nci_sip_mcp.cli import main; sys.exit(main())"
+        )
+        serve = ["serve", "--transport", "stdio", "--configuration-snapshot"]
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "target.json"
+            command = [sys.executable, "-c", ignoring, *serve, str(path)]
+            environment = os.environ | {"NCI_SIP_DATA_DIR": str(Path(temporary) / "data")}
+            with subprocess.Popen(  # noqa: S603 - this interpreter and fixed arguments
+                command,
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            ) as child:
+
+                def ping(number):
+                    request = {"jsonrpc": "2.0", "id": number, "method": "ping"}
+                    child.stdin.write(json.dumps(request) + "\n")
+                    child.stdin.flush()
+                    return json.loads(child.stdout.readline())["id"]
+
+                try:
+                    self.assertEqual(ping(1), 1)
+                    published = path.read_bytes()
+                    child.send_signal(signal.SIGTERM)
+                    self.assertEqual(ping(2), 2)
+                    self.assertTrue(path.exists())
+                    self.assertEqual(path.read_bytes(), published)
+                    child.stdin.close()
+                    self.assertEqual(child.wait(timeout=60), 0)
+                finally:
+                    child.kill()
+            self.assertFalse(path.exists())
+
+    def test_as_pid_1_the_default_disposition_stays_because_the_kernel_drops_the_signal(self):
+        previous = signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        with TemporaryDirectory() as temporary, patch("os.getpid", return_value=1):
+            path = Path(temporary) / "target.json"
+            with serving_snapshot(path, Settings(), set()):
+                self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+                self.assertTrue(path.exists())
+            self.assertFalse(path.exists())
+
     def test_shutdown_preserves_a_replacement_snapshot(self):
         with TemporaryDirectory() as temporary:
             path = Path(temporary) / "target.json"
