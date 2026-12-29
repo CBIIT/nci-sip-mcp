@@ -1,0 +1,157 @@
+"""One verified principal keeps at most four HTTP sessions open in a process (#1481).
+
+The cap uses private names of the SDK's session manager, so these tests run the real one.
+"""
+
+import asyncio
+from unittest.mock import patch
+
+import anyio
+from api_limits import (
+    GOVERNED,
+    PILOT_RATES,
+    LimitedApiTestCase,
+    in_session,
+    open_session,
+    serving,
+    session_headers,
+)
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+
+OWNER = "ada/lab/desk/1"
+FULL = [200, 200, 200, 200, 503]
+
+
+class SessionCapTestCase(LimitedApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.restarted(PILOT_RATES, **GOVERNED)
+
+    def serving(self, *wrapped):
+        return serving(self.settings, self.context, *wrapped)
+
+    async def fill(self, client, token=OWNER):
+        """Open sessions until one more is refused; returns the four that are open."""
+        opened = [await open_session(client, token) for _ in FULL]
+        self.assertEqual([answer.status_code for answer in opened], FULL)
+        return opened[:4]
+
+
+class SessionManagerGuardTest(SessionCapTestCase):
+    def test_the_server_does_not_start_when_the_sdk_lacks_a_name_the_cap_needs(self):
+        build = StreamableHTTPSessionManager.__init__
+
+        def without(name):
+            def built(manager, *args, **kwargs):
+                build(manager, *args, **kwargs)
+                delattr(manager, name)
+
+            return patch.object(StreamableHTTPSessionManager, "__init__", built)
+
+        async def start():
+            async with self.serving():
+                self.fail("the server started without its session cap")
+
+        for name in ("_session_owners", "_session_creation_lock"):
+            with (
+                self.subTest(name),
+                without(name),
+                self.assertRaisesRegex((AttributeError, RuntimeError), name),
+            ):
+                asyncio.run(start())
+        admit = StreamableHTTPSessionManager._admit_session
+        del StreamableHTTPSessionManager._admit_session
+        try:
+            with self.assertRaisesRegex((AttributeError, RuntimeError), "_admit_session"):
+                asyncio.run(start())
+        finally:
+            StreamableHTTPSessionManager._admit_session = admit
+
+    def test_concurrent_opens_cannot_pass_the_cap_together(self):
+        async def scenario():
+            async with self.serving() as client:
+                return await asyncio.gather(*(open_session(client, OWNER) for _ in range(12)))
+
+        statuses = [answer.status_code for answer in asyncio.run(scenario())]
+        self.assertEqual(sorted(statuses), [200] * 4 + [503] * 8)
+
+    def test_a_session_counts_while_it_is_still_opening(self):
+        async def scenario():
+            answering, let_go = asyncio.Event(), asyncio.Event()
+
+            def held(app):
+                async def serve(scope, receive, send):
+                    slow = (b"x-slow", b"1") in scope.get("headers", [])
+
+                    async def report(message):
+                        if slow:
+                            answering.set()
+                            await let_go.wait()
+                        await send(message)
+
+                    await app(scope, receive, report)
+
+                return serve
+
+            async with self.serving(held) as client:
+                for _ in range(3):
+                    self.assertEqual((await open_session(client, OWNER)).status_code, 200)
+                client.headers["x-slow"] = "1"
+                last = asyncio.create_task(open_session(client, OWNER))
+                try:
+                    await asyncio.wait_for(answering.wait(), 10)
+                    del client.headers["x-slow"]
+                    beyond = await open_session(client, OWNER)
+                finally:
+                    let_go.set()
+                return (await last).status_code, beyond.status_code
+
+        self.assertEqual(asyncio.run(scenario()), (200, 503))
+
+    def test_every_way_a_session_can_end_gives_its_place_back(self):
+        async def deleted(client, session):
+            headers = session_headers(OWNER, session)
+            self.assertEqual((await client.delete("/mcp", headers=headers)).status_code, 200)
+
+        async def expired(client, session):
+            # The SDK moves this same deadline when the last request of a session ends.
+            scope = client.manager._server_instances[session].idle_scope
+            scope.deadline = anyio.current_time()
+            await anyio.wait_all_tasks_blocked()
+
+        async def scenario(end):
+            async with self.serving() as client:
+                sessions = await self.fill(client)
+                await end(client, sessions[1].headers["mcp-session-id"])
+                gone = await in_session(client, sessions[1], OWNER)
+                self.assertEqual(gone.status_code, 404)
+                answers = [await open_session(client, OWNER) for _ in range(2)]
+                self.assertEqual([answer.status_code for answer in answers], [200, 503])
+
+        for end in (deleted, expired):
+            with self.subTest(end.__name__):
+                asyncio.run(scenario(end))
+
+    def test_a_request_that_opens_no_session_takes_no_place(self):
+        async def scenario():
+            async with self.serving() as client:
+                for _ in range(6):
+                    # Without a session only an initialize request can succeed.
+                    failed = await client.post(
+                        "/mcp",
+                        headers=session_headers(OWNER),
+                        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                    )
+                    self.assertEqual(failed.status_code, 400)
+                await self.fill(client)
+
+        asyncio.run(scenario())
+
+    def test_a_stopped_application_leaves_no_session_behind(self):
+        async def scenario():
+            async with self.serving() as stopped:
+                await self.fill(stopped)
+            async with self.serving() as client:
+                return (await open_session(client, OWNER)).status_code
+
+        self.assertEqual(asyncio.run(scenario()), 200)

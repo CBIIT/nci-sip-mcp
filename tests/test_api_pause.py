@@ -1,0 +1,253 @@
+"""After 429, 503 or 504 an upstream API rests for every caller of the process (#1482)."""
+
+from datetime import UTC, datetime
+from itertools import pairwise
+from unittest.mock import patch
+from urllib.error import URLError
+
+from api_limits import (
+    PILOT_RATES,
+    LimitedApiTestCase,
+    SlowBody,
+    failing,
+    refused,
+)
+
+from nci_sip_mcp.bounds import deadline_scope
+from nci_sip_mcp.http_client import UpstreamError
+from nci_sip_mcp.invocation import call
+from nci_sip_mcp.request_policy import Exchange, using_request_policy
+
+ONCE = {"NCI_SIP_EVS_MAX_ATTEMPTS": "1"}
+
+
+class PausedApiTestCase(LimitedApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.restarted(**ONCE)
+
+    def fail_once(self, *answers, send=None):
+        """Requests that are not retried, one for each answer."""
+        for answer in answers:
+            self.wire.script.append(answer)
+            with self.assertRaises((UpstreamError, RuntimeError)):
+                (send or self.read)()
+
+    def read(self):
+        return self.context.evs.http.get_json("/x")
+
+    def next_start(self, since):
+        """How long after `since` the next request of an unbounded caller starts."""
+        self.wire.starts.clear()
+        self.assertEqual(self.read(), {"ok": True})
+        return self.wire.offsets(since)
+
+    def assert_climbs(self, since, limit):
+        """One start in the first second, at most twice as many in each next one, then the limit."""
+        seconds = [int(offset) for offset in self.wire.offsets(since)]
+        counts = [seconds.count(second) for second in range(seconds[-1])]
+        self.assertEqual(counts[:1], [1], "all of them started in the first second")
+        for before, after in pairwise(counts):
+            self.assertLessEqual(before, after, counts)
+            self.assertLessEqual(after, min(2 * before, limit), counts)
+        self.assertEqual(counts[-1], limit, counts)
+
+
+class PauseTest(PausedApiTestCase):
+    def test_only_overload_answers_pause_the_api(self):
+        for status, pause in ((429, 2), (503, 2), (504, 2), (500, 0), (502, 0), (404, 0)):
+            with self.subTest(status=status):
+                now = self.steady()
+                self.fail_once(refused(status))
+                self.assertEqual(self.next_start(now), [pause])
+
+    def test_a_pause_holds_every_client_of_its_api_and_no_other_api(self):
+        context = self.context
+        clients = {
+            "evs": (context.evs.http.get_json, context.fhir.get_json),
+            "cadsr": (
+                lambda path: context.cadsr.match_http.post_json(path, {}),
+                context.cadsr.http.get_json,
+                context.cadsr.export_http.get_text,
+            ),
+            "ssis": (
+                lambda path: context.ssis.sparql_http.post_form(path, {}, accept="*/*"),
+                context.ssis.sparql_http.get_json,
+            ),
+        }
+        for api, (first, *others) in clients.items():
+            for other in others:
+                with self.subTest(api=api, other=other):
+                    now = self.steady()
+                    self.fail_once(refused(503), send=lambda first=first: first("/x"))
+                    for unaffected in clients.keys() - {api}:
+                        clients[unaffected][0]("/x")
+                    other("/x")
+                    self.assertEqual(self.wire.offsets(now, api), [0, 2])
+                    self.assertEqual(len(self.wire.starts), 4)
+                    self.assertEqual({start.at for start in self.wire.starts[1:3]}, {now})
+
+    def test_a_pause_lasts_as_long_as_retry_after_asks_and_at_least_two_seconds(self):
+        for advice, pause in (
+            ("7", 7),
+            ("Sun, 06 Nov 1994 08:49:37 GMT", 30),
+            ("1", 2),
+            ("soon", 2),
+            # Longer than a call waits before its own retry; the API asked for it all the same.
+            ("120", 120),
+        ):
+            with (
+                self.subTest(advice=advice),
+                patch("nci_sip_mcp.http_client.datetime") as calendar,
+            ):
+                calendar.now.return_value = datetime(1994, 11, 6, 8, 49, 7, tzinfo=UTC)
+                now = self.steady()
+                self.fail_once(refused(503, advice))
+                self.assertEqual(self.next_start(now), [pause])
+
+    def test_a_pause_starts_when_the_headers_arrive_not_after_the_error_body(self):
+        now = self.steady()
+        self.fail_once(refused(503, "5", SlowBody(self.clock, 3)))
+        self.assertEqual(self.next_start(now), [5])
+
+    def test_a_controlled_request_starts_the_pause_when_its_exchange_returns(self):
+        clock = self.clock
+
+        class Controlled:
+            """The policy reads the bounded error body itself, so the headers come with it."""
+
+            def request(self, _request):
+                return self
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return None
+
+            def check_wait(self, _seconds):
+                return None
+
+            def exchange(self, *, on_start, **_):
+                on_start()
+                starts.append(clock.now)
+                clock.advance(3)
+                return answers.pop() if answers else Exchange(200, {}, b'{"ok": true}')
+
+        starts, answers = [], [Exchange(503, {"Retry-After": "5"}, b"")]
+        with using_request_policy(Controlled()):
+            self.restarted(**ONCE)
+        with self.assertRaises(UpstreamError):
+            self.read()
+        self.read()
+        self.assertEqual([at - starts[0] for at in starts], [0, 8])
+
+    def test_a_late_answer_cannot_shorten_a_longer_pause(self):
+        for during, after in (("30", "5"), ("5", "30")):
+            with self.subTest(during=during, after=after):
+                now = self.steady()
+
+                def overlapping(during=during, after=after):
+                    # Another caller is refused while this request is still in flight.
+                    self.fail_once(refused(503, during))
+                    refused(503, after)()
+
+                self.fail_once(overlapping)
+                self.assertEqual(self.wire.offsets(now), [0, 0])
+                self.assertEqual(self.next_start(now), [30])
+
+
+class RetryDuringPauseTest(PausedApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.restarted()
+
+    def test_a_retry_waits_for_the_rest_of_the_pause(self):
+        for answer, pause in ((refused(503), 2), (refused(429, "7"), 7)):
+            with self.subTest(pause=pause):
+                now = self.steady()
+                self.wire.script.append(answer)
+                self.assertEqual(self.read(), {"ok": True})
+                self.assertEqual(self.wire.offsets(now), [0, pause])
+
+    def test_a_retry_that_the_pause_leaves_no_time_for_is_refused_as_a_bound(self):
+        now = self.steady()
+        self.wire.script.append(refused(503))
+        with deadline_scope(1):
+            error = call("read", self.read).get("error", {})
+        self.assertEqual(error.get("code"), "bound_exceeded")
+        self.assertEqual((error["details"]["bound"], error["details"]["limit"]), ("deadline", 1000))
+        self.assertEqual(self.wire.offsets(now), [0])
+
+
+class RecoveryTest(PausedApiTestCase):
+    def test_one_request_tries_the_api_again_while_all_others_wait(self):
+        self.steady()
+        self.fail_once(refused(503))
+        others = []
+
+        def trial():
+            # A second caller, while the trial is still without an answer.
+            with deadline_scope(5):
+                others.append(call("read", self.read))
+            others.append(len(self.wire.starts))
+
+        self.wire.starts.clear()
+        self.wire.script.append(trial)
+        self.assertEqual(self.read(), {"ok": True})
+
+        refusal, starts = others
+        self.assertEqual(refusal.get("error", {}).get("code"), "bound_exceeded")
+        self.assertEqual(starts, 1)
+
+    def test_after_the_trial_the_rate_doubles_each_second_up_to_the_limit(self):
+        self.restarted(PILOT_RATES, **ONCE)
+        now = self.steady()
+        self.fail_once(refused(503, "7"))
+        self.wire.starts.clear()
+        for _ in range(24):
+            self.read()
+        self.assert_climbs(now + 7, limit=4)
+
+    def test_a_restarted_server_forgets_the_pause_and_climbs_from_the_lowest_step(self):
+        self.restarted(PILOT_RATES, **ONCE)
+        now = self.steady()
+        self.fail_once(refused(503, "120"))
+        self.restarted(PILOT_RATES, **ONCE)
+        self.wire.starts.clear()
+        for _ in range(24):
+            self.read()
+        self.assert_climbs(now, limit=4)
+
+    def test_each_failed_trial_doubles_the_pause_up_to_a_minute(self):
+        self.steady()
+        self.fail_once(*[refused(503)] * 8)
+        starts = [start.at for start in self.wire.starts]
+        pauses = [after - before for before, after in pairwise(starts)]
+        self.assertEqual(pauses, [2, 4, 8, 16, 32, 60, 60])
+
+    def test_a_failed_trial_does_not_shorten_what_the_api_asks_for(self):
+        self.steady()
+        self.fail_once(refused(503), refused(503), refused(503, "120"))
+        since = self.clock.now
+        self.assertEqual(self.next_start(since), [120])
+
+    def test_a_new_overload_after_recovery_starts_with_the_short_pause_again(self):
+        self.steady()
+        self.fail_once(*[refused(503)] * 4)
+        now = self.steady()
+        self.fail_once(refused(503))
+        self.assertEqual(self.next_start(now), [2])
+
+    def test_a_trial_without_an_overload_answer_never_blocks_the_api_for_good(self):
+        for name, answer in {
+            "no connection": failing(URLError("refused")),
+            "server error": refused(500),
+            "not found": refused(404),
+            "unforeseen": failing(RuntimeError("defect")),
+        }.items():
+            with self.subTest(name):
+                now = self.steady()
+                self.fail_once(refused(503), answer)
+                self.assertEqual(self.wire.offsets(now), [0, 2])
+                self.assertLessEqual(self.next_start(now + 2)[0], 60)
