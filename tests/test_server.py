@@ -458,6 +458,37 @@ class CompactToolTest(ServerFixture):
         self.assertEqual(oversized.structured_content["error"]["code"], "bound_exceeded")
         self.assertEqual(self.evs.calls, [])
 
+    def test_an_unusable_search_answer_is_one_error_record(self):
+        with (
+            patch(
+                "nci_sip_mcp.tool_search._summaries", return_value={"results": [], "truncated": 7}
+            ),
+            captured() as stream,
+        ):
+            result = self.session(
+                lambda client: client.call_tool(
+                    "search_tools", {"query": "concept"}, meta={"correlationId": "search-1"}
+                )
+            )
+        self.assertTrue(result.is_error)
+        self.assertIsNotNone(result.structured_content, result.content)
+        self.assertEqual(json.loads(result.content[0].text), result.structured_content)
+        error = result.structured_content["error"]
+        message = (
+            "The server built an unusable value for truncated. "
+            "Report the field to the service operator."
+        )
+        self.assertEqual(
+            (error["code"], error["message"], error["correlationId"]),
+            ("internal_error", message, "search-1"),
+        )
+        for event in ("call_completed", "call_failed"):
+            (record,) = records(stream, event)
+            self.assertEqual(
+                (record["tool"], record["responseCode"], record["correlationId"]),
+                ("search_tools", "internal_error", "search-1"),
+            )
+
     def test_search_spends_one_admission(self):
         async def interact(client):
             single = await client.call_tool("search_tools", {"query": "concept"})

@@ -1,6 +1,7 @@
 """MCP returns one error record for an invalid server or source field."""
 
 import json
+from dataclasses import replace
 from typing import NotRequired, TypedDict
 from unittest.mock import patch
 
@@ -10,6 +11,7 @@ from fakes import FakeResponse, captured, concept, primary_element, records, ter
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.registry import OPERATIONS, ToolSpec
+from nci_sip_mcp.release import current_release
 from nci_sip_mcp.results import ErrorResult
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_server import ServerFixture
@@ -85,6 +87,22 @@ class WrongTypedFieldTest(ServerFixture):
                 patch("nci_sip_mcp.content.project_concept", return_value=value),
             ):
                 self.assert_one_error_record("get_concept", CONCEPT, field, "internal_error")
+
+    def test_bad_channel_of_a_resolved_release_does_not_blame_the_source(self):
+        selected = replace(current_release(self.evs, "ncit", "monthly"), channel=7)
+        with patch("nci_sip_mcp.handlers.current_release", return_value=selected):
+            self.assert_one_error_record(
+                "resolve_release", {"terminology": "ncit"}, "channel", "internal_error"
+            )
+
+    def test_bad_field_inside_a_truncation_record_does_not_blame_the_source(self):
+        with patch("nci_sip_mcp.content._truncation", return_value={"occurred": 7}):
+            self.assert_one_error_record(
+                "get_concept_hierarchy",
+                CONCEPT | {"direction": "child"},
+                "truncation.occurred",
+                "internal_error",
+            )
 
     def test_missing_name_and_active_do_not_blame_the_error_arm(self):
         failed, answer = self.call("get_concept", **CONCEPT)
