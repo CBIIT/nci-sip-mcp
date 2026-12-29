@@ -1,0 +1,138 @@
+"""Caller contracts for the rolling start window, timed pause and per-API call cap."""
+
+import asyncio
+from threading import Event
+from unittest.mock import patch
+
+from api_limits import LimitedApiTestCase, refused
+
+
+class ApiLimiterContractTest(LimitedApiTestCase):
+    def test_a_configured_rate_is_available_in_full_at_server_start(self):
+        self.restarted({"evs": 4}, NCI_SIP_CALL_DEADLINE_SECONDS="0.25")
+        since = self.clock.now
+
+        for _ in range(4):
+            failed, answer = self.concept()
+            self.assertFalse(failed, answer)
+
+        self.assertEqual(self.wire.offsets(since, "evs"), [0] * 4)
+
+    def test_recovery_allowance_doubles_by_time_even_after_not_found(self):
+        self.restarted(
+            {"evs": 4}, NCI_SIP_EVS_MAX_ATTEMPTS="1", NCI_SIP_CALL_DEADLINE_SECONDS="0.25"
+        )
+        self.wire.script.append(refused(503))
+        failed, overload = self.concept()
+        self.assertTrue(failed, overload)
+        self.assertEqual(overload["error"]["details"]["status"], 503)
+        self.clock.advance(2)
+        expiry = self.clock.now
+
+        for second, allowance in enumerate((1, 2, 4, 4)):
+            self.clock.now = expiry + second
+            self.wire.starts.clear()
+            self.wire.script.append(refused(404))
+            failed, missing = self.concept()
+            self.assertTrue(failed, missing)
+            self.assertEqual(missing["error"]["code"], "not_found")
+            for _ in range(allowance - 1):
+                failed, answer = self.concept()
+                self.assertFalse(failed, f"recovery second {second}: {answer}")
+            failed, full = self.concept()
+            self.assertTrue(failed, full)
+            self.assertEqual(full["error"]["code"], "bound_exceeded")
+            self.assertEqual(full["error"]["details"]["bound"], "deadline")
+            self.assertEqual(self.wire.offsets(expiry, "evs"), [second] * allowance)
+
+    def test_each_overload_at_expiry_starts_the_same_two_second_pause(self):
+        self.restarted(NCI_SIP_EVS_MAX_ATTEMPTS="1")
+        self.wire.script.extend((refused(503), refused(503)))
+        since = self.clock.now
+        for offset in (0, 2):
+            self.clock.now = since + offset
+            failed, overload = self.concept()
+            self.assertTrue(failed, overload)
+            self.assertEqual(overload["error"]["details"]["status"], 503)
+            failed, paused = self.concept()
+            self.assertTrue(failed, paused)
+            self.assertEqual(paused["error"]["code"], "upstream_unavailable")
+            self.assertEqual(paused["error"]["details"], {"surface": "evs", "retryAfter": "2"})
+
+        self.clock.advance(2)
+        failed, answer = self.concept()
+        self.assertFalse(failed, answer)
+        self.assertEqual(self.wire.offsets(since, "evs"), [0, 2, 4])
+
+    def test_traversal_refuses_overload_without_returning_a_verified_partial_graph(self):
+        for advice, eligible_waits in (("7", []), ("2", [2])):
+            with self.subTest(advice=advice):
+                self.restarted(NCI_SIP_CALL_DEADLINE_SECONDS="8", NCI_SIP_EVS_MAX_ATTEMPTS="2")
+                self.wire.starts.clear()
+                # The seed and its child are usable. The next frontier gets this overload.
+                self.wire.script.extend((lambda: None, lambda: None, refused(503, advice)))
+                waits = []
+
+                def late_wake(seconds, waits=waits):
+                    waits.append(seconds)
+                    self.clock.advance(8.25)
+
+                with patch.object(self.context.evs.http, "sleep", late_wake):
+                    failed, answer = self.tool(
+                        "get_concept_hierarchy",
+                        terminology="ncit",
+                        code="C1",
+                        direction="child",
+                        release="26.06e",
+                        depth=2,
+                    )
+
+                self.assertTrue(failed, answer)
+                self.assertEqual(set(answer), {"error"})
+                self.assertEqual(answer["error"]["code"], "upstream_unavailable")
+                self.assertEqual(
+                    answer["error"]["details"],
+                    {"surface": "evs", "attempts": 1, "status": 503, "retryAfter": advice},
+                )
+                self.assertEqual(waits, eligible_waits)
+                self.assertEqual(len(self.wire.starts), 3)
+
+    def test_the_ninth_running_evs_call_is_refused_while_cadsr_is_admitted(self):
+        async def interact(client):
+            loop = asyncio.get_running_loop()
+            arrived, release = asyncio.Queue(), Event()
+
+            def hold():
+                loop.call_soon_threadsafe(arrived.put_nowait, None)
+                if not release.wait(20):
+                    raise AssertionError("the test did not release an EVS request")
+
+            async def evs():
+                return await client.call_tool("list_terminologies", {})
+
+            self.wire.script.extend([hold] * 8)
+            running = [asyncio.create_task(evs()) for _ in range(8)]
+            try:
+                for _ in running:
+                    await asyncio.wait_for(arrived.get(), 10)
+                ninth = await asyncio.wait_for(evs(), 6)
+                cadsr = await client.call_tool("get_data_element", {"publicId": "123"})
+            finally:
+                release.set()
+                completed = await asyncio.gather(*running)
+            return ninth, cadsr, completed
+
+        since = self.clock.now
+        ninth, cadsr, completed = self.session(interact)
+
+        self.assertFalse(cadsr.is_error, cadsr.structured_content)
+        self.assertTrue(ninth.is_error, ninth.structured_content)
+        error = ninth.structured_content["error"]
+        self.assertEqual(error["code"], "bound_exceeded")
+        self.assertEqual(
+            error["details"], {"bound": "concurrent_api_calls", "limit": 8, "reached": 8}
+        )
+        self.assertEqual([start.api for start in self.wire.starts], ["evs"] * 8 + ["cadsr"])
+        self.assertEqual(self.clock.now, since)
+        for result in completed:
+            self.assertFalse(result.is_error, result.structured_content)
