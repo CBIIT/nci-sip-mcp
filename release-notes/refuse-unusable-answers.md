@@ -41,7 +41,8 @@ are compared; a map whose label `sourceTerminology` names another terminology is
 
 For operators: a stdio server that ignores SIGTERM, or runs as PID 1, keeps its configuration snapshot
 while it goes on serving. Before, SIGTERM removed it and a second server could take the same path. The relay
-of the local companion holds at most eight connections at a time, below the task limit of its container.
+of the local companion allows eight client connections and reserves one more for its container's
+health probe, below the container's task limit.
 
 ## Upgrade
 

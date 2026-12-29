@@ -38,9 +38,8 @@ class Relay(socketserver.BaseRequestHandler):
             transfer(self.request, target)
 
 
-# A browser opens about six connections to one host and the health probe one. With the relay itself
-# and the process of the probe this stays well below the container's pids_limit of 16
-# (container/compose.local.yaml); recheck both together.
+# Allow a browser's usual six connections plus two more. The relay, probe process and
+# reserved probe worker take three more tasks; recheck against compose.local.yaml's 16.
 MAX_CONNECTIONS = 8
 
 
@@ -56,22 +55,29 @@ class Server(socketserver.ThreadingTCPServer):
 
     def __init__(self, *arguments: Any) -> None:
         self._free = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self._probe = threading.BoundedSemaphore(1)
         super().__init__(*arguments)
 
+    def _slots(self, client_address: tuple[str, int]) -> threading.BoundedSemaphore:
+        # Only the container's own probe connects over its loopback. Published connections
+        # arrive over the bridge, even when a host client asks for /health.
+        return self._probe if client_address[0] == "127.0.0.1" else self._free
+
     def process_request(self, request: Any, client_address: Any) -> None:
-        if not self._free.acquire(blocking=False):
+        slots = self._slots(client_address)
+        if not slots.acquire(blocking=False):
             raise RelayFullError
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self._free.release()
+            slots.release()
             raise
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._free.release()
+            self._slots(client_address).release()
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         del request, client_address
