@@ -284,6 +284,28 @@ class DeadlineHttpTest(ServerTestCase):
         self.assertEqual(self.clock.waits, [0.25])
         self.assertEqual(len(server.seen), 1)
 
+    def test_final_transient_attempt_expiry_reports_deadline_instead_of_status(self):
+        server = self.serve(Reply(500))
+        client = self.observed_client(server, advance=1, max_attempts=1)
+        with deadline_scope(1), correlated("final-attempt-expiry"):
+            result = call("lookup", lambda: client.get_json("/x"))
+        self.assertEqual(
+            result,
+            {
+                "error": {
+                    "code": "upstream_unavailable",
+                    "message": (
+                        "The call exhausted its elapsed-time budget. "
+                        "Retry later or ask for less work."
+                    ),
+                    "details": {"surface": "evs", "attempts": 1},
+                    "correlationId": "final-attempt-expiry",
+                }
+            },
+        )
+        self.assertEqual([path for path, _ in server.seen], ["/x"])
+        self.assertEqual(self.clock.waits, [])
+
     def test_expiry_on_close_keeps_the_final_overload_and_its_advice(self):
         server = self.serve(Reply(503, headers={"Retry-After": "7"}))
         client = self.observed_client(server, advance=1, max_attempts=1)

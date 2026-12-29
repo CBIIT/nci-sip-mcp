@@ -439,8 +439,10 @@ complexity. Measure recorded EVS/caDSR live timings for stalls before building t
 Deadline exhaustion follows the one error path as `upstream_unavailable`, with correlation,
 retry guidance, platform where known and the actual total outbound attempts started across
 the call. Ordinary request or match timeout that ends before the deadline remains `timeout`.
-Neighborhood, CLI traversal and parent/child hierarchy preserve existing verified partial
-content on deadline exhaustion; before any start is verified they return the deadline error.
+Except on API wait refusals or overload
+([A5.10](docs/specification.md#a5-result-bounding-truncation-and-traversal)), neighborhood,
+CLI traversal and parent/child hierarchy preserve verified partial content on deadline
+exhaustion; before any start is verified they return the deadline error.
 `pathsToRoot` returns an error, never partial paths. Other upstream failures remain errors.
 The first actual bound remains reported; the deadline never overwrites it;
 otherwise `deadline` uses integer milliseconds for `limit` and `reached`. Per-kind omissions

@@ -1154,9 +1154,10 @@ the first bound that dropped anything, using `requests` if no earlier bound was 
 their own truncation record with `omitted: 0` and `exact: false` when the omitted
 relation count is unknown. An explicit kind allowance uses `kind_budget`
 truncation. These budgets are independent for concurrent calls.
-The shared 50 s default call deadline also stops traversal work. On deadline exhaustion,
-neighborhood, CLI traversal and parent/child hierarchy preserve existing verified partial
-content; before any start node is verified it is `upstream_unavailable`. `pathsToRoot` returns
+The shared 50 s default call deadline also stops traversal work. Except on API wait refusals
+or overload ([A5.10](docs/specification.md#a5-result-bounding-truncation-and-traversal)),
+neighborhood, CLI traversal and parent/child hierarchy preserve verified partial content
+on expiry; before any start node is verified it is `upstream_unavailable`. `pathsToRoot` returns
 an error, never partial paths. Other upstream failures remain errors.
 The first actual bound still wins; the deadline never overwrites it. Otherwise truncation
 reports `deadline`, with `limit` and

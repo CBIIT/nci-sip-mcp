@@ -72,9 +72,10 @@ A5:
     A5.3: The outbound request bound counts retries.
     A5.4: >-
       A bound reached is reported with which bound and how much was omitted, exactly or as a
-      stated estimate; a flag alone is not enough. Deadline exhaustion preserves verified
-      partial content for neighborhood, CLI traversal and parent/child hierarchy, with no
-      nextCursor. The first actual bound stays; deadline never overwrites it. Otherwise
+      stated estimate; a flag alone is not enough. Except on API wait refusals or overload
+      (A5.10), deadline exhaustion preserves verified partial content for neighborhood,
+      CLI traversal and parent/child hierarchy, with no nextCursor. The first actual bound
+      stays; deadline never overwrites it. Otherwise
       truncation.bound is deadline, limit and reached are integer milliseconds, and omissions
       are lower bounds (exact false, zero when no positive minimum is known). Ask for less
       depth or fewer relationship kinds, or retry. Before any verified start, and for

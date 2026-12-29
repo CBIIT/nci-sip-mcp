@@ -14,6 +14,8 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 29 December 2026 (A5.4): clarify that API wait refusals and overloads (A5.10)
+  return errors rather than partial walks on deadline expiry. No fixture change.
 - Review of 29 December 2026 (A5.10, X-16): allow eight upstream requests in flight per
   API group. Start at the full configured rate; after a pause double the allowance from
   one each second by elapsed time, or reopen immediately if unset. Preserve the overload
