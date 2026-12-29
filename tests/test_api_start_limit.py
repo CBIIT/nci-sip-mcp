@@ -20,7 +20,10 @@ from api_limits import (
 )
 
 from fakes import captured, records
+from nci_sip_mcp.api_starts import ApiStarts
 from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
+from nci_sip_mcp.context import Context
+from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.registry import invoke
@@ -92,6 +95,17 @@ class StartLimitTest(LimitedApiTestCase):
         self.context.fhir.get_json("/metadata")
         self.concept()
         self.assertEqual(self.wire.offsets(now), [0, 0, 0, 0, 1])
+
+    def test_a_supplied_evs_client_shares_its_limit_with_fhir(self):
+        settings = self.configured()
+        evs = EVSClient(settings.evs_base_url, starts=ApiStarts(1), user_agent="test")
+        context = Context(settings, evs=evs)
+        for client in (context.evs.http, context.fhir):
+            client.sleep = self.clock.sleep
+        now = self.clock.now
+        context.evs.http.get_json("/x")
+        context.fhir.get_json("/x")
+        self.assertEqual(self.wire.offsets(now), [0, 1])
 
     def test_two_principals_share_the_limit(self):
         self.restarted(PILOT_RATES, **GOVERNED)
@@ -279,13 +293,39 @@ class StartLimitSettingsTest(LimitedApiTestCase):
 
     def test_governed_http_needs_all_three_rates_and_names_the_missing_one(self):
         def start(rates):
-            create_http_app(self.configured(rates, **GOVERNED), context=self.context)
+            create_http_app(self.configured(rates, **GOVERNED), context=self.restarted(rates))
 
         start(PILOT_RATES)
         for api, variable in RATE_SETTINGS.items():
             rates = {name: rate for name, rate in PILOT_RATES.items() if name != api}
             with self.subTest(variable), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
                 start(rates)
+
+    def test_governed_http_refuses_clients_that_do_not_use_its_rates(self):
+        settings = self.configured(PILOT_RATES, **GOVERNED)
+        served = {
+            f"{api}, {case}": (variable, Context(self.configured(rates)))
+            for api, variable in RATE_SETTINGS.items()
+            for case, rates in (
+                ("no limit", {name: 4 for name in PILOT_RATES if name != api}),
+                ("another rate", PILOT_RATES | {api: 5}),
+            )
+        }
+        evs = EVSClient(settings.evs_base_url, user_agent="test")
+        served["a supplied client"] = (RATE_SETTINGS["evs"], Context(settings, evs=evs))
+        for case, (variable, context) in served.items():
+            with self.subTest(case), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
+                create_http_app(settings, context=context)
+
+    def test_every_input_schema_says_that_the_limits_are_the_operators(self):
+        tools = self.session(lambda client: client.list_tools()).tools
+        self.assertGreater(len(tools), 1)
+        for tool in tools:
+            with self.subTest(tool.name):
+                self.assertEqual(
+                    tool.input_schema.get("description"),
+                    "API start limits are operator settings, not arguments.",
+                )
 
     def test_the_quick_start_documents_the_three_settings_and_the_fixed_limits(self):
         for variable in RATE_SETTINGS.values():

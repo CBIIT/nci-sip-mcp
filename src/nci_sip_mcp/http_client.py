@@ -49,12 +49,18 @@ from urllib.request import (
 )
 
 from . import bounds
-from .api_starts import MAX_RETRY_DELAY_SECONDS, ApiStarts
+from .api_starts import (
+    MAX_RETRY_DELAY_SECONDS,
+    MIN_TRIAL_RECHECK_SECONDS,
+    TRIAL_RECHECK_SECONDS,
+    ApiStarts,
+)
 from .audit import emit, hashed, requested
 from .bounds import (
     MAX_REPLAYABLE_ATTEMPTS,
     ApiWaitLimitError,
     CallDeadlineError,
+    Deadline,
     RequestBudgetError,
     ToolAttemptLimitError,
     check_deadline,
@@ -439,6 +445,17 @@ def _declared_length(response: Any) -> int:
         return 0
 
 
+def _api_wait(deadline: Deadline | None, delay: float) -> float:
+    """The known delay, or without one the time until the next look at the trial in flight."""
+    if deadline is None:
+        return delay or TRIAL_RECHECK_SECONDS
+    deadline.check_attempt_limit()
+    remaining = deadline.remaining()
+    if remaining <= delay:
+        raise ApiWaitLimitError(deadline)
+    return delay or min(TRIAL_RECHECK_SECONDS, max(remaining / 2, MIN_TRIAL_RECHECK_SECONDS))
+
+
 class HttpClient:
     """Read JSON, post JSON/forms, or read bounded export text under one base URL.
 
@@ -808,7 +825,8 @@ class HttpClient:
                 check_deadline()
                 if budget := current_budget():
                     budget.check_request()
-                if not (delay := self.starts.delay()):
+                delay = self.starts.delay()
+                if not delay and not self.starts.in_trial:
                     self._charge(attempt)
                     return
             self._wait_for_api(attempt, delay)
@@ -824,10 +842,7 @@ class HttpClient:
     def _wait_for_api(self, attempt: _Attempt, delay: float) -> None:
         controlled = attempt.controlled
         deadline = current_deadline()
-        if deadline is not None:
-            deadline.check_attempt_limit()
-            if deadline.remaining() <= delay:
-                raise ApiWaitLimitError(deadline)
+        delay = _api_wait(deadline, delay)
         if controlled is not None:
             controlled.check_wait(delay)
         before = bounds.monotonic()
@@ -1005,9 +1020,14 @@ class HttpClient:
                 delay = self._delay(attempts, failure)
                 if attempts >= max_attempts or delay is None:
                     raise self._unavailable(failure, attempts, timeouts, last_http) from failure
-                if deadline := current_deadline():
-                    deadline.check(delay)
-                self._retry_wait(controlled, path, attempts, delay, failure.message)
+                if self._pause_fits():
+                    self._retry_wait(controlled, path, attempts, delay, failure.message)
+
+    def _pause_fits(self) -> bool:
+        """If not, the retry goes straight to `_enter`, whose checks name the bound."""
+        deadline = current_deadline()
+        with self.starts.lock:
+            return deadline is None or self.starts.pause() < deadline.remaining()
 
     def _retry_wait(
         self,
@@ -1017,6 +1037,8 @@ class HttpClient:
         delay: float,
         message: str,
     ) -> None:
+        if deadline := current_deadline():
+            deadline.check(delay)
         if controlled is not None:
             controlled.check_wait(delay)
         self._wait(path, attempt, delay, message)

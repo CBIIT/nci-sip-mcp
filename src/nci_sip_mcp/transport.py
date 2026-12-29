@@ -434,7 +434,8 @@ def _limit_session_opens(manager: Any) -> None:
     """Extend only this manager's admission, under the SDK's existing creation lock."""
     # Guard these private SDK interfaces at startup. The real-SDK session tests also
     # exercise the lock, registration before the opening reply, and every removal path.
-    if not hasattr(manager._session_creation_lock, "__aenter__"):
+    lock = type(manager._session_creation_lock)
+    if not (hasattr(lock, "__aenter__") and hasattr(lock, "__aexit__")):
         raise RuntimeError("Incompatible MCP _session_creation_lock")
     owners = manager._session_owners
     if not isinstance(owners, dict):
@@ -469,6 +470,25 @@ def _guard_requests(manager: Any, settings: Settings) -> None:
     limited.app = EntryLimit(limited.app)
 
 
+def _require_served_rates(settings: Settings, context: Context) -> None:
+    """A supplied context has clients of its own; their limits are the ones that count."""
+    for name, starts, rate in (
+        ("NCI_SIP_EVS_STARTS_PER_SECOND", context.evs.http.starts, settings.evs_starts_per_second),
+        (
+            "NCI_SIP_CADSR_STARTS_PER_SECOND",
+            context.cadsr.http.starts,
+            settings.cadsr_starts_per_second,
+        ),
+        (
+            "NCI_SIP_SSIS_STARTS_PER_SECOND",
+            context.ssis.sparql_http.starts,
+            settings.ssis_starts_per_second,
+        ),
+    ):
+        if starts.limit != rate:
+            raise ValueError(f"{name} is not the rate that the supplied context's clients use")
+
+
 def create_http_app(
     settings: Settings,
     *,
@@ -493,6 +513,8 @@ def create_http_app(
         authority_resolver = integration.authority_resolver
     token_verifier = _owner_verifier(settings, token_verifier, authority_resolver)
     context = context or Context(settings)
+    if settings.http_auth_mode == "required":
+        _require_served_rates(settings, context)
     mcp = create_mcp(
         settings,
         context=context,

@@ -14,30 +14,42 @@ MAX_RETRY_DELAY_SECONDS = 60.0
 # A trial has no known completion time. Recheck without holding the lock or spinning;
 # trade off worker wakeups against added latency if trial contention becomes material.
 TRIAL_RECHECK_SECONDS = 0.05
+# Near its deadline a caller rechecks sooner, so that a trial can still finish in time for it.
+# This floor ends the halving; keep it well above the cost of one wakeup.
+MIN_TRIAL_RECHECK_SECONDS = 0.005
 
 
 class ApiStarts:
-    """The caller holds lock across delay, its other admission checks and record only."""
+    """The caller holds lock across the waits, its other admission checks and record only."""
 
     def __init__(self, limit: int | None) -> None:
         self.lock = Lock()
-        self._limit = limit
+        self.limit = limit
         self._starts: deque[float] = deque()
         self._rate = 1
         self._success: float | None = None
         # A configured server starts with one trial. An uncapped one needs a trial
         # only after an actual overload, and does not climb afterwards.
         self._until: float | None = 0.0 if limit is not None else None
-        self._trial = False
+        # The generation of the trial in flight. Later overloads move the current one on.
+        self._trial: int | None = None
         self._backoff = 0.0
         self._generation = 0
 
+    @property
+    def in_trial(self) -> bool:
+        """One request tries the API again; nobody can know when it finishes."""
+        return self._trial is not None
+
+    def pause(self) -> float:
+        """What is left of an overload hold. Nothing but time shortens it."""
+        return 0.0 if self._until is None else max(0.0, self._until - bounds.monotonic())
+
     def delay(self) -> float:
-        if self._trial:
-            return TRIAL_RECHECK_SECONDS
-        if self._until is not None:
-            return max(0.0, self._until - bounds.monotonic())
-        return self._window_delay(bounds.monotonic(), self._limit) if self._limit else 0.0
+        """The known wait before the next start, without the open end of a trial in flight."""
+        if self._until is not None or not self.limit:
+            return self.pause()
+        return self._window_delay(bounds.monotonic(), self.limit)
 
     def _window_delay(self, now: float, limit: int) -> float:
         while self._starts and self._starts[0] + 1 <= now:
@@ -49,17 +61,23 @@ class ApiStarts:
         return self._starts[0] + 1 - now if len(self._starts) >= self._rate else 0.0
 
     def record(self) -> int:
-        if self._limit is not None:
+        if self.limit is not None:
             self._starts.append(bounds.monotonic())
-        self._trial = self._until is not None
+        if self._until is not None:
+            self._trial = self._generation
         return self._generation
 
     def overload(self, generation: int, retry_after: float | None) -> None:
         with self.lock:
-            # Even an older request can extend the hold, but it cannot fail a newer trial.
-            self._pause(
-                retry_after or 0.0, failed_trial=generation == self._generation and self._trial
-            )
+            # Even an older request can extend the hold, but it cannot end or fail a newer trial.
+            self._pause(retry_after or 0.0, failed_trial=self._end_trial(generation))
+
+    def _end_trial(self, generation: int) -> bool:
+        """Whether this request was the trial in flight, which its answer ends."""
+        if generation != self._trial:
+            return False
+        self._trial = None
+        return True
 
     def _pause(self, advice: float, *, failed_trial: bool) -> None:
         if failed_trial:
@@ -68,24 +86,22 @@ class ApiStarts:
         until = bounds.monotonic() + max(self._backoff, advice)
         self._until = max(self._until or 0.0, until)
         self._generation += 1
-        self._trial = False
         self._success = None
         self._rate = 1
         self._starts.clear()  # The pause outlasts the whole rolling window.
 
     def finish(self, generation: int, success: bool) -> None:
         with self.lock:
-            if generation != self._generation:
-                return
-            if self._trial and not success and self._backoff:
+            if self._end_trial(generation) and not success and self._backoff:
                 self._pause(0.0, failed_trial=True)
                 return
-            self._trial = False
+            if generation != self._generation:
+                return  # An overload since this start owns the hold, whatever this answer says.
             self._until = None
             self._backoff = 0.0
             if success and self._success is None:
                 self._begin_step()
 
     def _begin_step(self) -> None:
-        if self._limit is not None and self._rate < self._limit:
+        if self.limit is not None and self._rate < self.limit:
             self._success = bounds.monotonic()

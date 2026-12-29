@@ -67,6 +67,29 @@ class SessionManagerGuardTest(SessionCapTestCase):
         finally:
             StreamableHTTPSessionManager._admit_session = admit
 
+    def test_the_server_does_not_start_when_the_sdk_lock_cannot_hold_an_async_block(self):
+        build = StreamableHTTPSessionManager.__init__
+
+        async def step(_lock, *_):
+            """One half of the asynchronous context manager protocol."""
+
+        async def start():
+            async with self.serving():
+                self.fail("the server started without its session cap")
+
+        for half in ("__aenter__", "__aexit__"):
+
+            def built(manager, *args, half=half, **kwargs):
+                build(manager, *args, **kwargs)
+                manager._session_creation_lock = type("HalfLock", (), {half: step})()
+
+            with (
+                self.subTest(only=half),
+                patch.object(StreamableHTTPSessionManager, "__init__", built),
+                self.assertRaisesRegex(RuntimeError, "_session_creation_lock"),
+            ):
+                asyncio.run(start())
+
     def test_concurrent_opens_cannot_pass_the_cap_together(self):
         async def scenario():
             async with self.serving() as client:
@@ -151,10 +174,12 @@ class SessionManagerGuardTest(SessionCapTestCase):
         async def scenario():
             async with self.serving() as stopped:
                 await self.fill(stopped)
-            async with self.serving() as client:
-                return (await open_session(client, OWNER)).status_code
+                manager = stopped.manager
+                self.assertEqual(len(manager._session_owners), 4)
+            # The stopped manager itself: a new application would start with an empty one.
+            return manager._session_owners, manager._server_instances
 
-        self.assertEqual(asyncio.run(scenario()), 200)
+        self.assertEqual(asyncio.run(scenario()), ({}, {}))
 
 
 class SessionCapTest(SessionCapTestCase):

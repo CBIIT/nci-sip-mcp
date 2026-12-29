@@ -390,7 +390,10 @@ the pause, and charges only admitted starts. Waiting and I/O happen outside the 
 that cannot fit raises `ApiWaitLimitError`, not a traversal deadline exception. The transport
 uses the remaining timeout after waiting. A direct HTTP error starts the pause before its body
 is read; the controlled provider hands back headers only after reading its bounded error body.
-Older responses can extend a pause but cannot declare a later trial successful. See
+Older responses can extend a pause but cannot end, fail or declare successful a later trial,
+and a successful trial does not cancel a pause that came after it. A known wait that cannot fit
+is refused at once; a trial in flight has no known end, so callers recheck it. Governed HTTP
+refuses a supplied `Context` whose clients do not use the configured rates. See
 [API shares and recovery](QUICKSTART.md#settings) for the operator contract.
 
 Before each actual HTTP attempt, retry wait and traversal work-start checkpoint, remaining

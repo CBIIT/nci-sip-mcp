@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 
 from nci_sip_mcp import http_client
 from nci_sip_mcp.bounds import (
+    ApiWaitLimitError,
     Budget,
     CallDeadlineError,
     RequestBudgetError,
@@ -214,20 +215,30 @@ class DeadlineHttpTest(ServerTestCase):
 
     def test_retry_wait_that_cannot_fit_does_not_sleep_or_send(self):
         """A backoff or Retry-After at or beyond the deadline cannot be shortened."""
-        for delay, backoff, seconds, reply in (
-            ("backoff", 10, 5, Reply(503)),
-            ("backoff", 10, 10, Reply(503)),
-            ("retry-after", 0.25, 6, Reply(429, headers={"Retry-After": "7"})),
-            ("retry-after", 0.25, 7, Reply(429, headers={"Retry-After": "7"})),
+        ordinary = {"surface": "evs", "attempts": 1}
+        for delay, backoff, seconds, reply, refusal, details in (
+            ("backoff", 10, 5, Reply(503), CallDeadlineError, ordinary),
+            ("backoff", 10, 10, Reply(503), CallDeadlineError, ordinary),
+            *(
+                (
+                    "retry-after",
+                    0.25,
+                    seconds,
+                    Reply(429, headers={"Retry-After": "7"}),
+                    ApiWaitLimitError,
+                    {"bound": "deadline", "limit": seconds * 1000, "reached": 0},
+                )
+                for seconds in (6, 7)
+            ),
         ):
             with self.subTest(delay=delay, seconds=seconds):
                 self.clock.waits.clear()
                 server = self.serve(reply)
                 # The deadline also bounds the real request, so it leaves the server seconds.
                 client = self.observed_client(server, retry_backoff_seconds=backoff)
-                with deadline_scope(seconds), self.assertRaises(CallDeadlineError) as raised:
+                with deadline_scope(seconds), self.assertRaises(refusal) as raised:
                     client.get_json("/x")
-                self.assertEqual(raised.exception.details, {"surface": "evs", "attempts": 1})
+                self.assertEqual(raised.exception.details, details)
                 self.assertEqual(len(server.seen), 1)
                 self.assertEqual(self.clock.waits, [])
 
@@ -260,7 +271,7 @@ class DeadlineHttpTest(ServerTestCase):
 
     def test_sleep_overrun_is_checked_before_the_next_attempt(self):
         """Given a fitting sleep returns late, no request starts after the deadline."""
-        server = self.serve(Reply(503))
+        server = self.serve(Reply(500))  # an overload answer would not leave time for a sleep
         client = self.observed_client(server)
 
         def oversleep(seconds: float) -> None:

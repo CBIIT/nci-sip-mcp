@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from itertools import pairwise
+from threading import Event, Thread
 from unittest.mock import patch
 from urllib.error import URLError
 
@@ -13,12 +14,40 @@ from api_limits import (
     refused,
 )
 
-from nci_sip_mcp.bounds import deadline_scope
+from nci_sip_mcp.bounds import Budget, budgeted, deadline_scope
 from nci_sip_mcp.http_client import UpstreamError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
 
 ONCE = {"NCI_SIP_EVS_MAX_ATTEMPTS": "1"}
+
+
+class HeldRequest:
+    """A request in its own thread that has left the process and has no answer yet."""
+
+    def __init__(self, case, answer):
+        self.sent, self.let_go = Event(), Event()
+        self.result = None
+
+        def held():
+            self.sent.set()
+            self.let_go.wait(10)
+            return answer()
+
+        case.wire.script.append(held)
+        self.thread = Thread(target=self.run, args=(case.read,))
+        self.thread.start()
+        case.addCleanup(self.finish)
+        case.assertTrue(self.sent.wait(10), "the request did not start")
+
+    def run(self, read):
+        self.result = call("read", read)
+
+    def finish(self):
+        """Let the answer arrive and the caller deal with it."""
+        self.let_go.set()
+        self.thread.join(10)
+        return self.result
 
 
 class PausedApiTestCase(LimitedApiTestCase):
@@ -171,13 +200,25 @@ class RetryDuringPauseTest(PausedApiTestCase):
                 self.assertEqual(self.wire.offsets(now), [0, pause])
 
     def test_a_retry_that_the_pause_leaves_no_time_for_is_refused_as_a_bound(self):
-        now = self.steady()
-        self.wire.script.append(refused(503))
-        with deadline_scope(1):
+        for status, advice in ((503, None), (503, "7"), (429, "7"), (504, "7")):
+            with self.subTest(status=status, advice=advice):
+                now = self.steady()
+                self.wire.script.append(refused(status, advice))
+                with deadline_scope(1):
+                    error = call("read", self.read).get("error", {})
+                self.assertEqual(error.get("code"), "bound_exceeded")
+                details = error["details"]
+                self.assertEqual((details["bound"], details["limit"]), ("deadline", 1000))
+                self.assertEqual(self.wire.offsets(now), [0])
+                self.assertEqual(self.clock.now, now, "it waited for nothing")
+
+    def test_a_used_up_request_budget_is_named_before_the_pause(self):
+        # A walk turns this refusal into a partial graph; the pause must not take its place.
+        self.steady()
+        self.wire.script.append(refused(503, "7"))
+        with deadline_scope(1), budgeted(Budget(requests=1)):
             error = call("read", self.read).get("error", {})
-        self.assertEqual(error.get("code"), "bound_exceeded")
-        self.assertEqual((error["details"]["bound"], error["details"]["limit"]), ("deadline", 1000))
-        self.assertEqual(self.wire.offsets(now), [0])
+        self.assertEqual(error.get("details", {}).get("bound"), "requests")
 
 
 class RecoveryTest(PausedApiTestCase):
@@ -199,6 +240,59 @@ class RecoveryTest(PausedApiTestCase):
         refusal, starts = others
         self.assertEqual(refusal.get("error", {}).get("code"), "bound_exceeded")
         self.assertEqual(starts, 1)
+
+    def late_overload_during_a_trial(self, trial_answer):
+        """The trial, still in flight, after an older request brought a pause of 5 s."""
+        self.steady()
+        late = HeldRequest(self, refused(503, "5"))
+        self.fail_once(refused(503))
+        trial = HeldRequest(self, trial_answer)
+        late.finish()
+        return trial, self.clock.now
+
+    def test_a_late_overload_extends_the_pause_and_leaves_the_trial_alone(self):
+        trial, _began = self.late_overload_during_a_trial(lambda: None)
+        self.wire.starts.clear()
+        waits = self.clock.waits
+        with deadline_scope(5):
+            known = call("read", self.read)
+        self.assertEqual(self.clock.waits, waits, "a pause that cannot fit is refused at once")
+        self.clock.advance(6)
+        with deadline_scope(1):
+            in_flight = call("read", self.read)
+        for refusal in (known, in_flight):
+            self.assertEqual(refusal.get("error", {}).get("code"), "bound_exceeded")
+        self.assertEqual(self.wire.starts, [], "a second trial started beside the first")
+        self.assertEqual(trial.finish(), {"ok": True})
+        self.assertEqual(self.next_start(self.clock.now), [0])
+
+    def test_a_successful_trial_does_not_end_a_pause_that_came_after_it(self):
+        trial, began = self.late_overload_during_a_trial(lambda: None)
+        self.clock.advance(1)
+        self.assertEqual(trial.finish(), {"ok": True})
+        self.assertEqual(self.next_start(began), [5])
+
+    def test_a_trial_that_fails_after_a_late_overload_still_doubles_the_pause(self):
+        for status in (503, 500):
+            with self.subTest(status=status):
+                self.restarted(**ONCE)
+                trial, began = self.late_overload_during_a_trial(refused(status))
+                self.clock.advance(4)
+                self.assertIn("error", trial.finish())
+                self.assertEqual(self.next_start(began), [8])
+
+    def test_a_caller_with_little_time_left_still_profits_from_a_finished_trial(self):
+        self.steady()
+        self.fail_once(refused(503))
+        trial = HeldRequest(self, lambda: None)
+
+        def sleep(seconds):
+            self.clock.sleep(seconds)
+            trial.finish()
+
+        self.context.evs.http.sleep = sleep
+        with deadline_scope(0.04):
+            self.assertEqual(call("read", self.read), {"ok": True})
 
     def test_after_the_trial_the_rate_doubles_each_second_up_to_the_limit(self):
         self.restarted(PILOT_RATES, **ONCE)

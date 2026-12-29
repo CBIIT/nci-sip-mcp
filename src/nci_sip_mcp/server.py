@@ -435,7 +435,8 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
     projected = project({key: value for key, value in schema.items() if key != "$defs"}, "")
     return {
         **projected,
-        "description": "API start limits are shared, not caller-adjustable.",
+        # A caller meets the limits as bound_exceeded, so they need an entry here (AGENTS.md).
+        "description": "API start limits are operator settings, not arguments.",
         **({"$defs": definitions} if definitions else {}),
         "additionalProperties": False,
     }
