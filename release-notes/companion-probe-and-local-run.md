@@ -14,9 +14,9 @@ concepts in one batch. The requests share a correlation ID and are at least five
 apart. Only index rows require the sample upload. Each index build uses those same EVS
 responses. The commands you run locally still contact EVS directly.
 
-MCP reports `internal_error` for an invalid server-built field and `upstream_unavailable`
-for an invalid source field. When several answer shapes are allowed, a missing field or a
-wrong type can cause the error to name a neighbouring field and use that field's owner.
+MCP reports `internal_error` for a wrong type in a listed server field such as
+`provenance.retrievedAt`. Unlisted fields, even new server fields, keep `upstream_unavailable`.
+For answers with several shapes, the error can name a neighbouring field and use its code.
 
 ## Upgrade
 

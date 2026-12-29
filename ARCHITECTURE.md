@@ -145,7 +145,6 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `http_listener.py` | Validates the project-specific local HTTP descriptor handover against the configured TCP address and listening state; owns the child's copy and prevents inheritance by descendants. | `config.py`, stdlib sockets |
 | `traffic_identity.py` | Local `generate` and `show` commands for an installation identity; captures the raw configured value and installed-version snapshot once, then validates it when rendering the label. `user_agent` renders the server's `User-Agent` (A6.2b), which `Context` hands to every platform client; an unset id gives the product label alone, and `product_user_agent` renders that product-only form whatever is configured. It does not persist the generated value. | Python standard library, `errors.py` |
 | `server.py` | Registers profile-selected tools, five resource templates and two concrete resources from the registry on an `mcp` 2.x `MCPServer`, and flags error records as protocol errors. Middleware carries cache decisions from SDK worker threads into tool `_meta` and resource fields, without inspecting content or matching names. Undeclared successful responses fail. The served input and output schemas are the SDK-derived ones without pydantic's generated titles (an output schema is named for its tool), with the nested records described and closed. SDK hints cover lists/discovery. Prompts are packaged in `data/prompts.json`, kept equal to `spec/prompts.yaml` by a test, exposed only by profiles that contain every tool they name, and make no content calls. | `registry.py`, `caching.py`, optional `mcp` package |
-| `answer_schema.py` | Walks declared answer leaves, resolving schema references and mapping wire paths to their defining records. It follows recursive records only as far as a concrete error path requires. | Python standard library |
 | `parameters.py` | What each tool parameter means, in the handler signature (`Described` in `Annotated`): description, stated form and list limits, which `server.py` serves as schema keywords; the nested records' field descriptions. No dependencies. | standard library |
 | `permissions.py` | Immutable request authority, capability checks and compound dependencies | `errors.py`, registry, standard-library context variables |
 | `server_permissions.py` | Caller-filtered MCP surfaces and session ownership | `permissions.py`, registry, caching, optional MCP package |
@@ -299,13 +298,10 @@ appending the next step and retaining declared details. Raisers own wording:
 `invocation.error_record` serializes embedded errors without a `call_failed` warning.
 `registry.invoke` takes the adapter's check of the finished answer and runs it inside the audit
 scope. `server._check_answer` gives it the published output type, strictly, for tools and resources.
-The answer schema maps the error path to a defining record; `validation.py` lists who owns each
-declared leaf. For a wrong-typed field, the owner determines the code: `internal_error` for a
-server-built field, `upstream_unavailable` for a source field such as `provenance.release.date`.
-The provenance envelope itself is server-built. In a union answer, `_wrong_field` takes the first
-validation error other than `missing`, or the first omission if all errors are `missing`.
-For a wrong type as well as an omission, that error can come from another union arm and name
-a neighbouring field. Its owner determines the code in both the answer and the completion audit.
+Only fields listed in `validation.SERVER_ANSWER_FIELDS` give `internal_error` in the answer and audit.
+An unlisted field, even a new server-built one, keeps `upstream_unavailable`.
+For unions, `_wrong_field` takes the first non-missing error or, failing that, the first omission.
+Either can name a neighbouring field from another arm and use its code.
 The SDK's own plain-text output validation remains behind this check. The CLI has no such check
 because the core does not depend on pydantic.
 New expected failures use a specific mapped type or a `PlatformError` where data is needed;

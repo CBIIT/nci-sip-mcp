@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Annotated, Any, NoReturn, get_args, get_origin
 
 from . import __version__
 from .admission import Admission, AdmissionRefusedError
-from .answer_schema import AnswerPath, Schema, answer_fields
 from .audit import audited, compact, hashed, identify_tool, secrets, summarise_result
 from .caching import LONG_TTL_MS, cache_call, private_cache_hint
 from .config import Settings, configure_logging
@@ -367,15 +366,10 @@ def _serve_schemas(mcp: Any, name: str, error_detail_properties: dict[str, objec
         # An open summary row would also accept one stray half of a schema pair.
         for row in (SearchSummaryRow, SearchSchemaRow):
             definitions[row.__name__]["additionalProperties"] = False
-    _publish_error_details(metadata.output_schema, error_detail_properties)
+    # Keep the open details dictionary on Python 3.14 while publishing its closed fields.
+    if record := definitions.get("ErrorRecord"):
+        record["properties"]["details"]["properties"] = error_detail_properties
     return tool.parameters, metadata.output_schema
-
-
-def _publish_error_details(schema: Schema, properties: dict[str, object]) -> None:
-    # Keep the details dictionary open while publishing the types of its checked fields.
-    definitions = schema.get("$defs")
-    if isinstance(definitions, dict) and (record := definitions.get("ErrorRecord")):
-        record["properties"]["details"]["properties"] = properties
 
 
 def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -718,13 +712,8 @@ def _error_details_schema() -> dict[str, object]:
     return _drop_titles(_answer_adapter(CheckedErrorDetails).json_schema())["properties"]
 
 
-@cache
-def _answer_schema(output: object) -> Schema:
-    return _answer_adapter(output).json_schema()
-
-
 def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
-    """Refuse an answer that breaks its published schema, identifying who owns the bad value.
+    """Refuse an invalid answer, distinguishing listed server fields from the default error.
 
     Handlers check the fields they work with and pass the others through. Without this check the
     SDK finds the wrong type and answers in plain text, without an error record; a resource
@@ -736,36 +725,43 @@ def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
     try:
         _answer_adapter(spec.output).validate_python(result, strict=True)
     except ValidationError as exc:
-        _refuse_answer(spec, _wrong_field(exc, result))
-
-
-def _refuse_answer(spec: ToolSpec, path: AnswerPath) -> NoReturn:
-    field = ".".join(map(str, path)) or "the answer"
-    owners = (
-        {owner for _, owner in answer_fields(_answer_schema(spec.output), path)} if path else set()
-    )
-    # The envelope's shape belongs to the server even when its leaves have mixed owners.
-    if owners and (path[-1:] == ("provenance",) or owners <= SERVER_ANSWER_FIELDS):
+        record, path = _wrong_field(exc, result)
+        field = ".".join(map(str, path)) or "the answer"
+        if _server_built(record, path):
+            raise PlatformError(
+                "internal_error",
+                f"The server built an unusable value for {field}. "
+                "Report the field to the service operator.",
+            ) from None
         raise PlatformError(
-            "internal_error",
-            f"The server built an unusable value for {field}. "
-            "Report the field to the service operator.",
+            "upstream_unavailable",
+            f"A source returned an unusable value for {field}. "
+            "Retry later; if it persists, report the field to the service operator.",
         ) from None
-    raise PlatformError(
-        "upstream_unavailable",
-        f"A source returned an unusable value for {field}. "
-        "Retry later; if it persists, report the field to the service operator.",
-    ) from None
 
 
-def _wrong_field(exc: ValidationError, result: dict[str, object]) -> AnswerPath:
+type AnswerPath = tuple[str | int, ...]
+
+
+def _server_built(record: str, path: AnswerPath) -> bool:
+    names = [part for part in path if isinstance(part, str)]
+    if not names:
+        return False
+    parent = names[-2] if len(names) > 1 else record
+    return not SERVER_ANSWER_FIELDS.isdisjoint(
+        (names[-1], f"{parent}.{names[-1]}", f"{record}.*", f"{names[0]}.*")
+    )
+
+
+def _wrong_field(exc: ValidationError, result: dict[str, object]) -> tuple[str, AnswerPath]:
     # Other union arms also report missing fields. Prefer a wrong type when present.
     errors = exc.errors(include_input=False, include_url=False)
     error = next((row for row in errors if row["type"] != "missing"), errors[0])
     location = error["loc"][1:]
+    record = str(error["loc"][0]) if location else ""
     if location and error["type"] == "missing":
-        return (*_answer_path(result, location[:-1]), location[-1])
-    return _answer_path(result, location)
+        return record, (*_answer_path(result, location[:-1]), location[-1])
+    return record, _answer_path(result, location)
 
 
 def _answer_path(value: object, location: AnswerPath) -> AnswerPath:
