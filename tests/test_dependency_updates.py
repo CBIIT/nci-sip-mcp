@@ -344,27 +344,29 @@ class DependabotTest(unittest.TestCase):
         return read_yaml(".github/dependabot.yml")["updates"]
 
     def test_every_update_entry_has_the_exact_policy(self):
-        expected = {
+        groups = {
             ("github-actions", "/"): "actions",
             ("docker", "/"): "docker",
             ("docker", "/container"): "docker",
             ("npm", "/docs/site-assets"): "npm",
         }
-        actual = {}
-        for entry in self.entries():
-            key = (entry["package-ecosystem"], entry["directory"])
-            (group,) = entry["groups"]
-            self.assertEqual(
-                {k: entry[k] for k in ("schedule", "cooldown", "groups", "commit-message")},
-                {
-                    "schedule": {"interval": "weekly"},
-                    "cooldown": {"default-days": 7},
-                    "groups": {group: {"patterns": ["*"]}},
-                    "commit-message": {"prefix": "ci"},
-                },
-            )
-            actual[key] = group
-        self.assertEqual(actual, expected)
+        expected = []
+        for (ecosystem, directory), group in groups.items():
+            entry = {
+                "package-ecosystem": ecosystem,
+                "directory": directory,
+                "schedule": {"interval": "weekly"},
+                "cooldown": {"default-days": 7},
+                "groups": {group: {"patterns": ["*"]}},
+                "commit-message": {"prefix": "ci"},
+            }
+            if directory == "/docs/site-assets":
+                entry["ignore"] = [
+                    {"dependency-name": "mermaid", "update-types": ["version-update:semver-major"]}
+                ]
+            expected.append(entry)
+        self.maxDiff = None
+        self.assertCountEqual(self.entries(), expected)
 
     def test_every_dockerfile_directory_is_covered(self):
         entries = {(row["package-ecosystem"], row["directory"]) for row in self.entries()}
