@@ -60,6 +60,11 @@ def _refused_constant(name: str) -> None:
     raise ValueError(f"{name} is not JSON")
 
 
+def decode_upstream_json(payload: bytes) -> Any:
+    """Apply the same JSON syntax rules before interpreting any platform envelope."""
+    return json.loads(payload, parse_constant=_refused_constant)
+
+
 def parse_upstream_json(payload: bytes, source: str) -> Any:
     """Parse a response body as JSON content, or raise `upstream_unavailable`.
 
@@ -67,7 +72,7 @@ def parse_upstream_json(payload: bytes, source: str) -> Any:
     """
 
     try:
-        data = json.loads(payload, parse_constant=_refused_constant)
+        data = decode_upstream_json(payload)
     except (ValueError, RecursionError) as exc:
         # ValueError: bad JSON, NaN, bad UTF-8 or an integer over the configured digit limit
         what = "an HTML page" if payload.lstrip().startswith(b"<") else "invalid JSON"

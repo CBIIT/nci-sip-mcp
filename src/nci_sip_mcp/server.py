@@ -721,16 +721,35 @@ def _check_answer(spec: ToolSpec, result: dict[str, object]) -> None:
     except ValidationError as exc:
         raise PlatformError(
             "upstream_unavailable",
-            f"A source returned an unusable value for {_wrong_field(exc)}. Retry later; if it "
-            "persists, report the field to the service operator.",
+            f"A source returned an unusable value for {_wrong_field(exc, result)}. "
+            "Retry later; if it persists, report the field to the service operator.",
         ) from None
 
 
-def _wrong_field(exc: ValidationError) -> str:
+def _wrong_field(exc: ValidationError, result: dict[str, object]) -> str:
     # The answer is a union, so pydantic also lists what each other member would have required.
     errors = exc.errors(include_input=False, include_url=False)
     error = next((row for row in errors if row["type"] != "missing"), errors[0])
-    return ".".join(str(part) for part in error["loc"][1:]) or "the answer"
+    location = error["loc"][1:]
+    if location and error["type"] == "missing":
+        return ".".join([*_answer_path(result, location[:-1]), str(location[-1])])
+    return ".".join(_answer_path(result, location)) or "the answer"
+
+
+def _answer_path(value: object, location: tuple[str | int, ...]) -> list[str]:
+    # Nested unions add branch labels too. Keep only steps a caller can take in the answer.
+    path: list[str] = []
+    for part in location:
+        if isinstance(value, dict):
+            if part not in value:
+                continue
+            value = value[part]
+        elif isinstance(value, list) and isinstance(part, int):
+            value = value[part]
+        else:
+            continue
+        path.append(str(part))
+    return path
 
 
 def _tool_result(result: Any, text: str) -> Any:

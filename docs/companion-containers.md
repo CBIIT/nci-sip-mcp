@@ -53,7 +53,9 @@ bound `host` and `port` before serving. With `--port 0`, the OS assigns the serv
 The listener requests `socket.SOMAXCONN` for bursts of connections waiting to be accepted.
 The operating system can cap that queue. Request timeouts are unchanged.
 A small ingress relay publishes port 8081 on host loopback and forwards bytes only to
-`administration:8081`; request headers cannot select its destination. It has no evidence
+`administration:8081`; request headers cannot select its destination. Eight connections can
+use the published port. A separate slot on container loopback keeps the health probe working
+when all eight are busy. The relay has no evidence
 volume or serving network. This extra process supports Docker engines that do not publish
 ports for containers attached only to an internal network, without giving workers egress.
 This composition does not test production latency. The admin container runs fixture profiles

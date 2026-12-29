@@ -67,6 +67,16 @@ class FormsTest(CaDSRFixture):
         self.assertEqual(result["error"]["details"], {"identifiers": ["123"]})
         self.assertEqual(len(server.seen), 1)
 
+    def test_invalid_json_cannot_establish_form_absence(self):
+        for token in (b"NaN", b"Infinity", b"-Infinity"):
+            with self.subTest(token=token):
+                body = b'{"form":null,"apiResponse":{"type":"E"},"bad":' + token + b"}"
+                server = self.serve(Reply(200, body))
+                result = self.call(server, "get_form", publicId="123")
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                self.assertIn("invalid JSON", result["error"]["message"])
+                self.assertEqual(len(server.seen), 1)
+
     def test_other_form_error_shapes_and_statuses_stay_upstream_failures(self):
         cases = [
             reply({"apiResponse": {"type": "E"}}),

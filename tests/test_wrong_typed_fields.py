@@ -115,6 +115,12 @@ class WrongTypedFieldTest(ServerFixture):
     def test_a_release_field_of_the_wrong_type_is_one_error_record(self):
         for tool, arguments, fields, named in (
             ("resolve_release", {"terminology": "ncit"}, {"date": 7}, "date"),
+            (
+                "get_concept",
+                {"terminology": "ncit", "code": "C1"},
+                {"date": 7},
+                "provenance.release.date",
+            ),
             ("list_terminologies", {}, {"version": 26.09}, "terminologies.0.release"),
         ):
             with self.subTest(tool=tool):
