@@ -219,6 +219,15 @@ class RecoveryTest(PausedApiTestCase):
             self.read()
         self.assert_climbs(now, limit=4)
 
+    def test_without_a_rate_a_restarted_server_runs_free_until_an_overload_pauses_it(self):
+        # No warm-up: these are the first requests of a process with no rate set.
+        now = self.clock.now
+        for _ in range(12):
+            self.read()
+        self.assertEqual(self.wire.offsets(now), [0] * 12)
+        self.fail_once(refused(503))
+        self.assertEqual(self.next_start(now), [2])
+
     def test_each_failed_trial_doubles_the_pause_up_to_a_minute(self):
         self.steady()
         self.fail_once(*[refused(503)] * 8)
