@@ -302,8 +302,10 @@ scope. `server._check_answer` gives it the published output type, strictly, for 
 The answer schema maps the error path to a defining record; `validation.py` lists who owns each
 declared leaf. For a wrong-typed field, the owner determines the code: `internal_error` for a
 server-built field, `upstream_unavailable` for a source field such as `provenance.release.date`.
-The provenance envelope itself is server-built. For a missing field in a union answer, the error
-may name a neighbouring field and use that field's owner. The same code reaches the completion audit.
+The provenance envelope itself is server-built. In a union answer, `_wrong_field` takes the first
+validation error other than `missing`, or the first omission if all errors are `missing`.
+For a wrong type as well as an omission, that error can come from another union arm and name
+a neighbouring field. Its owner determines the code in both the answer and the completion audit.
 The SDK's own plain-text output validation remains behind this check. The CLI has no such check
 because the core does not depend on pydantic.
 New expected failures use a specific mapped type or a `PlatformError` where data is needed;

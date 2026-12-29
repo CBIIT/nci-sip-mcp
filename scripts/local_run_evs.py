@@ -3,10 +3,11 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from nci_sip_mcp.config import DEFAULT_EVS_BASE_URL
-from nci_sip_mcp.errors import PlatformError
+from nci_sip_mcp.errors import PlatformError, correlated
 from nci_sip_mcp.evs import (
     TERMINOLOGIES_PATH,
     EVSClient,
@@ -47,6 +48,7 @@ def _capture_sample(
         target.write_text(json.dumps(rows), encoding="utf-8")
 
 
+@correlated()
 def main() -> None:
     client = EVSClient(DEFAULT_EVS_BASE_URL, user_agent=product_user_agent(), max_attempts=1)
     try:
@@ -60,6 +62,7 @@ def main() -> None:
 
     _publish_release(release.version)
     sys.stdout.write(f"Monthly NCIt release: {release.version}\n")
+    time.sleep(5)  # Minimum interval between live requests (AGENTS.md).
     try:
         _capture_sample(client, release, metadata)
     except EVSError, UpstreamError, PlatformError:

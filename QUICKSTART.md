@@ -1144,8 +1144,9 @@ version, then put that version in the resource URI. CLI `release-info` remains t
 Every tool declares an `outputSchema` covering its success object and the shared error
 record. A field of the wrong type is classified by its owner: `internal_error` for a server-built
 field, `upstream_unavailable` for a source field. The JSON resources are checked in the same way.
-If a field is missing from an answer with several allowed shapes, the error may name a neighbouring
-field and use that field's owner.
+If an answer has several allowed shapes, a missing field or a wrong type can cause the error
+to name a neighbouring field and use that field's owner. For example, a bad limit inside
+`truncation.perKind` can be reported as `truncation.occurred`.
 Successful `structuredContent` has the same fields
 as the JSON text content, which is compact with sorted keys and is the one text form every tool
 result takes, errors included; optional fields remain omitted, and there is no extra `result`

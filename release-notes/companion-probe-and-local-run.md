@@ -10,12 +10,20 @@ The documentation keeps its current major version of Mermaid for diagrams. Minor
 patch updates remain eligible.
 
 The Local run workflow checks the monthly NCIt release once and fetches the sample
-concepts in one batch. Each index build uses those same EVS responses. The commands
-you run locally still contact EVS directly.
+concepts in one batch. The requests share a correlation ID and are at least five seconds
+apart. Only index rows require the sample upload. Each index build uses those same EVS
+responses. The commands you run locally still contact EVS directly.
+
+MCP reports `internal_error` for an invalid server-built field and `upstream_unavailable`
+for an invalid source field. When several answer shapes are allowed, a missing field or a
+wrong type can cause the error to name a neighbouring field and use that field's owner.
 
 ## Upgrade
 
-No action required.
+If you already run the local Compose companion, rebuild `nci-si-docs:local` from a fresh
+context as described in `docs/local-guide.md`. Then recreate `admin-ingress` with
+`docker compose -f container/compose.local.yaml --profile companion up -d --force-recreate admin-ingress`.
+The old image does not listen on the new health check port.
 
 ## Security
 

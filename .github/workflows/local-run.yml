@@ -63,6 +63,7 @@ jobs:
     outputs:
       release: ${{ steps.evs.outputs.release }}
       reachable: ${{ steps.evs.outputs.reachable }}
+      sample: ${{ steps.sample.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -73,13 +74,15 @@ jobs:
         id: evs
         run: pdm run python -m scripts.local_run_evs
       - name: Upload the pinned EVS sample (CI only)
+        id: sample
         if: steps.evs.outputs.reachable == 'true'
+        # Only index rows require this outcome. Compose still needs its context below.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: local-evs-sample-${{ github.sha }}
           path: ${{ runner.temp }}/local-evs-sample/
-          # A failed sample fetch must not block server-only or Compose rows.
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 1
       - run: npm ci --prefix docs/site-assets --ignore-scripts
       - run: npm run build --prefix docs/site-assets
@@ -153,6 +156,11 @@ jobs:
           else
             echo "::error::The shared EVS check did not find a usable monthly NCIt release."
           fi
+          exit 1
+      - name: Require the pinned EVS sample for index rows (CI only)
+        if: matrix.index && needs.prepare-containers.outputs.sample != 'success'
+        run: |
+          echo "::error::The pinned EVS sample was not uploaded."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

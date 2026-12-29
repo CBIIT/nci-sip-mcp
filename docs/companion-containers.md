@@ -109,6 +109,12 @@ configurable proxy target or operational storage.
 
 ## Verification and lifecycle
 
+When upgrading a local companion from the single-port relay, rebuild `nci-si-docs:local`
+from a fresh context using the [local guide](local-guide.md#documentation-and-companion-containers).
+Then recreate the ingress with
+`docker compose -f container/compose.local.yaml --profile companion up -d --force-recreate admin-ingress`.
+The old image has no listener for the new health check on port 8082.
+
 CI builds both images, runs a real fixture benchmark, checks network and mount isolation,
 tests that stopping administration leaves a separate MCP healthy, and retains vulnerability
 reports and CycloneDX SBOMs. Under the

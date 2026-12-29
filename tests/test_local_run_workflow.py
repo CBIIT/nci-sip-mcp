@@ -35,6 +35,12 @@ EVS_REQUIRED = {
     ),
 }
 
+SAMPLE_REQUIRED = {
+    "name": "Require the pinned EVS sample for index rows (CI only)",
+    "if": "matrix.index && needs.prepare-containers.outputs.sample != 'success'",
+    "run": 'echo "::error::The pinned EVS sample was not uploaded."\nexit 1\n',
+}
+
 # Every step in order: its name and its condition.
 STEPS = [
     ("Resolve upstream hosts to loopback (CI only)", None),
@@ -46,6 +52,7 @@ STEPS = [
         ),
     ),
     (EVS_REQUIRED["name"], EVS_REQUIRED["if"]),
+    (SAMPLE_REQUIRED["name"], SAMPLE_REQUIRED["if"]),
     ("Remove the runner's python.org Python (macOS)", f"({PDM_ROWS}) && {MACOS}"),
     ("Remove preinstalled Python and PDM (macOS)", f"({PDM_ROWS}) && {MACOS}"),
     ("Install Python and PDM (macOS)", f"({PDM_ROWS}) && {MACOS}"),
@@ -148,6 +155,7 @@ status=$?
 
 # What exists only in CI, by step name (the whole step) or by exact line, and why.
 CI_ONLY = {
+    SAMPLE_REQUIRED["name"]: "only index rows depend on the sample upload",
     EVS_REQUIRED[
         "name"
     ]: "server rows fail closed on an unusable shared release; other rows still run",
@@ -907,6 +915,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
             {
                 "release": "${{ steps.evs.outputs.release }}",
                 "reachable": "${{ steps.evs.outputs.reachable }}",
+                "sample": "${{ steps.sample.outcome }}",
             },
         )
         self.assertEqual(prepare["steps"][2], EVS_CHECK)
@@ -923,17 +932,20 @@ class LocalRunWorkflowTest(unittest.TestCase):
             load(LOCAL_RUN)["jobs"]["prepare-containers"]["steps"][3],
             {
                 "name": "Upload the pinned EVS sample (CI only)",
+                "id": "sample",
                 "if": "steps.evs.outputs.reachable == 'true'",
+                "continue-on-error": True,
                 "uses": "actions/upload-artifact@PIN",
                 "with": {
                     "name": artifact,
                     "path": "${{ runner.temp }}/local-evs-sample/",
-                    "if-no-files-found": "warn",
+                    "if-no-files-found": "error",
                     "retention-days": 1,
                 },
             },
         )
         by_name = {step["name"]: step for step in steps()}
+        self.assertEqual(by_name.get(SAMPLE_REQUIRED["name"]), SAMPLE_REQUIRED)
         self.assertEqual(
             by_name["Download the pinned EVS sample (CI only)"],
             {

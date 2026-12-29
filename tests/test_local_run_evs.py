@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import URLError
 
 from fakes import FakeResponse, concept, terminology_row
@@ -50,15 +50,7 @@ class LocalRunEVSTest(unittest.TestCase):
             with self.subTest(case=case), TemporaryDirectory() as directory:
                 outputs = Path(directory) / "outputs"
                 snapshot = Path(directory) / "local-evs-sample"
-                with (
-                    patch.dict(
-                        os.environ, {"GITHUB_OUTPUT": str(outputs), "RUNNER_TEMP": directory}
-                    ),
-                    patch("nci_sip_mcp.http_client._open", side_effect=replies) as opened,
-                    redirect_stderr(io.StringIO()),
-                    redirect_stdout(io.StringIO()),
-                ):
-                    runpy.run_module("scripts.local_run_evs", run_name="__main__")
+                attempts = self.run_preflight(outputs, replies)
 
                 expected = (
                     "release=26.06e\nreachable=true\n"
@@ -66,14 +58,43 @@ class LocalRunEVSTest(unittest.TestCase):
                     else "release=\nreachable=false\n"
                 )
                 self.assertEqual(outputs.read_text(), expected)
-                self.assertEqual(self.requests(opened), self.expected_requests(reachable))
+                self.assertEqual(
+                    [(req.get_method(), req.full_url) for _, req in attempts],
+                    self.expected_requests(reachable),
+                )
+                ids = [req.get_header("X-correlation-id") for _, req in attempts]
+                with self.subTest(contract="correlation"):
+                    self.assertTrue(ids[0])
+                    self.assertEqual(ids, [ids[0]] * len(attempts))
+                if reachable:
+                    self.assertGreaterEqual(attempts[1][0] - attempts[0][0], 5)
                 self.assert_sample(snapshot, complete, metadata, concepts)
 
     @staticmethod
-    def requests(opened):
-        return [
-            (call.args[0].get_method(), call.args[0].full_url) for call in opened.call_args_list
-        ]
+    def run_preflight(outputs, replies):
+        elapsed = 0
+        attempts = []
+        respond = Mock(side_effect=replies)
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def open_request(request, timeout):
+            attempts.append((elapsed, request))
+            return respond(request, timeout)
+
+        with (
+            patch.dict(
+                os.environ, {"GITHUB_OUTPUT": str(outputs), "RUNNER_TEMP": str(outputs.parent)}
+            ),
+            patch("nci_sip_mcp.http_client._open", open_request),
+            patch("time.sleep", advance),
+            redirect_stderr(io.StringIO()),
+            redirect_stdout(io.StringIO()),
+        ):
+            runpy.run_module("scripts.local_run_evs", run_name="__main__")
+        return attempts
 
     @staticmethod
     def expected_requests(reachable):
