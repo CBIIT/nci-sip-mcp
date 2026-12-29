@@ -18,10 +18,26 @@ LOCAL_GUIDE = ROOT / "docs" / "local-guide.md"
 MACOS = "runner.os == 'macOS'"
 LINUX = "runner.os == 'Linux'"
 PDM_ROWS = "matrix.server || matrix.host_docs"
+EVS_CHECK = {
+    "name": "Check the shared EVS release (CI only)",
+    "id": "evs",
+    "run": "pdm run python -m scripts.local_run_evs",
+}
+EVS_REQUIRED = {
+    "name": "Require a usable EVS release for server rows (CI only)",
+    "if": "matrix.server && (env.EVS_REACHABLE != 'true' || env.EVS_RELEASE == '')",
+    "run": (
+        'if [ -z "$EVS_REACHABLE" ]; then\n'
+        '  echo "::error::The preparation job did not publish an EVS check result."\n'
+        "else\n"
+        '  echo "::error::The shared EVS check did not find a usable monthly NCIt release."\n'
+        "fi\nexit 1\n"
+    ),
+}
 
 # Every step in order: its name and its condition.
 STEPS = [
-    ("Resolve prohibited caDSR and Shared SI hosts to loopback (CI only)", None),
+    ("Resolve upstream hosts to loopback (CI only)", None),
     (
         "Require container contexts for Compose rows (CI only)",
         (
@@ -29,6 +45,7 @@ STEPS = [
             "needs.prepare-containers.result != 'success'"
         ),
     ),
+    (EVS_REQUIRED["name"], EVS_REQUIRED["if"]),
     ("Remove the runner's python.org Python (macOS)", f"({PDM_ROWS}) && {MACOS}"),
     ("Remove preinstalled Python and PDM (macOS)", f"({PDM_ROWS}) && {MACOS}"),
     ("Install Python and PDM (macOS)", f"({PDM_ROWS}) && {MACOS}"),
@@ -38,20 +55,20 @@ STEPS = [
     ("Install the project", PDM_ROWS),
     ("Check that the documented Python and PDM are in use (macOS)", f"({PDM_ROWS}) && {MACOS}"),
     ("Check that the documented Python and PDM are in use (Linux)", f"({PDM_ROWS}) && {LINUX}"),
-    ("Print the EVS release", "matrix.combination == 'server'"),
     ("Select release or candidate index source (CI only)", "matrix.server || matrix.index"),
     ("Install released server and optional index environments", "matrix.server || matrix.index"),
-    ("Start the loopback caDSR and Shared SI recorder (CI only)", "matrix.server"),
+    ("Download the pinned EVS sample (CI only)", "matrix.index"),
+    ("Start the loopback upstream recorder (CI only)", "matrix.server"),
     ("Verify the local server lifecycle", "matrix.server"),
-    (
-        "Stop the loopback recorder and check its requests (CI only)",
-        "always() && matrix.server && steps.recorder.outcome != 'skipped'",
-    ),
     ("Build and evaluate a small local index", "matrix.index"),
     ("Write the readiness probe (CI only)", None),
     ("Serve over stdio and initialize (CI only)", "matrix.server"),
     ("Verify required-index HTTP and indexed search (CI only)", "matrix.index"),
     ("Verify server-only search without an index (CI only)", "matrix.index"),
+    (
+        "Stop the loopback recorder and check its requests (CI only)",
+        "always() && matrix.server && steps.recorder.outcome != 'skipped'",
+    ),
     ("Run the acceptance suite against the fixtures", "matrix.combination == 'server'"),
     ("Compare the outcomes with the expected ones", "matrix.combination == 'server'"),
     ("Remove a preinstalled Node.js (macOS)", "matrix.host_docs && runner.os == 'macOS'"),
@@ -102,7 +119,6 @@ DOCUMENTS = {
     "Install uv (Linux)": "QUICKSTART.md",
     "Install Python and PDM (Linux)": "QUICKSTART.md",
     "Install the project": "CONTRIBUTING.md",
-    "Print the EVS release": "QUICKSTART.md",
     "Install released server and optional index environments": "docs/local-guide.md",
     "Verify the local server lifecycle": "docs/local-guide.md",
     "Build and evaluate a small local index": "docs/local-guide.md",
@@ -132,17 +148,20 @@ status=$?
 
 # What exists only in CI, by step name (the whole step) or by exact line, and why.
 CI_ONLY = {
+    EVS_REQUIRED[
+        "name"
+    ]: "server rows fail closed on an unusable shared release; other rows still run",
     "Audit documentation dependencies": "the condition is CI-only: on pull requests the npm "
     "verdict is owned by Audit's npm job, enforcing dependency-changing PRs and reporting "
     "otherwise. Local run proves the documented setup; a second audit verdict would block "
     "unrelated PRs on a new advisory. The documented command is checked exactly in its owning test",
-    "Resolve prohibited caDSR and Shared SI hosts to loopback (CI only)": "defense in depth: "
-    "the listed caDSR and Shared SI names resolve to loopback for resolvers that read "
+    "Resolve upstream hosts to loopback (CI only)": "defense in depth: "
+    "the listed EVS REST, caDSR and Shared SI names resolve to loopback for resolvers that read "
     "/etc/hosts; not an egress guarantee",
-    "Start the loopback caDSR and Shared SI recorder (CI only)": "the installer's caDSR "
-    "reachability check probes this recorder instead of production caDSR",
+    "Start the loopback upstream recorder (CI only)": "answers prerequisite probes and replays "
+    "the pinned EVS sample instead of going live from each server row",
     "Stop the loopback recorder and check its requests (CI only)": "stops the owned recorder "
-    "and proves the check probed it, with only caDSR and Shared SI paths",
+    "and checks that it received only prerequisite and pinned sample requests",
     "Remove the runner's python.org Python (macOS)": "the runner image ships python.org builds "
     "in /Library/Frameworks that a clean Mac lacks, and PDM picks them over Homebrew's",
     "Remove preinstalled Python and PDM (macOS)": "brew install exits 0 without installing a "
@@ -212,20 +231,27 @@ CI_ONLY = {
     "not pass, which the comparison judges; any other status, or no report, is no run",
 }
 
-# The job points caDSR and Shared SI at loopback: step shells get loopback URLs and no_proxy for
-# loopback and the listed hosts, which resolve to loopback for resolvers that read /etc/hosts.
+# The job points EVS REST, caDSR and Shared SI at loopback. Step shells bypass proxies for
+# loopback and the listed hosts. Those hosts resolve to loopback via /etc/hosts.
 # local-run.yml says what this does not cover; tests/test_workflow_containment.py ties both
 # installer jobs to the same design.
 LOOPBACK_ENV = {
+    "NCI_SIP_EVS_BASE_URL": "http://127.0.0.1:8767/evs",
     "NCI_SIP_CADSR_BASE_URL": "http://127.0.0.1:8767/cadsr",
     "NCI_SIP_CADSR_FTP_URL": "http://127.0.0.1:8767/cadsr-ftp",
     "NCI_SIP_SSIS_SPARQL_URL": "http://127.0.0.1:8767/ssis-sparql",
-    "no_proxy": "127.0.0.1,localhost,::1,cadsrapi.cancer.gov,cadsrapi-stage.cancer.gov,"
+    "no_proxy": "127.0.0.1,localhost,::1,api-evsrest.nci.nih.gov,"
+    "cadsrapi.cancer.gov,cadsrapi-stage.cancer.gov,"
     "cadsr.nci.nih.gov,shared.semantics.cancer.gov",
 }
 
+EVS_ENV = {
+    "EVS_RELEASE": "${{ needs.prepare-containers.outputs.release }}",
+    "EVS_REACHABLE": "${{ needs.prepare-containers.outputs.reachable }}",
+}
+SAMPLE_ENV = {"NCI_SIP_EVS_BASE_URL": "http://127.0.0.1:8767/sample"}
 HOSTS_BACKSTOP_RUN = r"""set -euo pipefail
-hosts="cadsrapi.cancer.gov cadsrapi-stage.cancer.gov cadsr.nci.nih.gov shared.semantics.cancer.gov"
+hosts="api-evsrest.nci.nih.gov cadsrapi.cancer.gov cadsrapi-stage.cancer.gov cadsr.nci.nih.gov shared.semantics.cancer.gov"
 printf '127.0.0.1 %s\n::1 %s\n' "$hosts" "$hosts" | sudo tee -a /etc/hosts
 if [ "$RUNNER_OS" = "macOS" ]; then sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; fi
 HOSTS="$hosts" python3 - <<'PY'
@@ -263,11 +289,16 @@ for attempt in $(seq 1 100); do
   if [ "$attempt" -eq 100 ]; then echo "::error::The loopback recorder did not stop."; exit 1; fi
   sleep 0.1
 done
-python3 - "$RUNNER_TEMP/upstream-requests.log" <<'PY'
+python3 - "$RUNNER_TEMP/upstream-requests.log" "$WITH_INDEX" <<'PY'
 import re, sys
 request = re.compile(r'"(?P<method>[A-Z]+) (?P<path>\S+) HTTP/1\.[01]" (?P<status>\d{3}) ')
 notice = re.compile(r"code 404, message File not found$")
 allowed = re.compile(r"/(cadsr|cadsr-ftp|ssis-sparql)(/\S*)?")
+metadata = "/sample/api/v1/metadata/terminologies?terminology=ncit&latest=true&tag=monthly"
+concepts = re.compile(
+    r"/sample/api/v1/concept/ncit_[A-Za-z0-9][A-Za-z0-9._-]*\?list=C3262%2CC2991%2CC40704%2CC153397%2CC116938"
+    r"&include=summary%2Cdefinitions%2Csynonyms%2Cproperties"
+)
 records = []
 for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
     found = request.search(line)
@@ -275,8 +306,17 @@ for line in open(sys.argv[1], encoding="utf-8").read().splitlines():
         records.append((found["method"], found["path"], found["status"]))
     else:
         assert notice.search(line), line
-assert all(method in ("GET", "HEAD") and allowed.fullmatch(path) and status == "404" for method, path, status in records), records
+assert all(
+    (method in ("GET", "HEAD") and (path == "/evs" or allowed.fullmatch(path)) and status == "404")
+    or (method == "GET" and (path == metadata or concepts.fullmatch(path)) and status == "200")
+    for method, path, status in records
+), records
+assert ("GET", "/evs", "404") in records, records
 assert ("GET", "/cadsr", "404") in records, records
+with_index = sys.argv[2] == "true"
+# An index row discovers the release once to build and once in each started MCP server.
+assert records.count(("GET", metadata, "200")) == (3 if with_index else 0), records
+assert sum(bool(concepts.fullmatch(path)) for _, path, _ in records) == int(with_index), records
 print("loopback requests:", records)
 PY
 """  # noqa: E501
@@ -336,11 +376,13 @@ server=$!
 python3 "$RUNNER_TEMP/ready.py" http://127.0.0.1:8000/ready --pid "$server"
 "$INDEX_VENV/bin/python" - <<'PY'
 import asyncio
+import os
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 
 async def check():
     async with Client(streamable_http_client("http://127.0.0.1:8000/mcp")) as client:
+        release = os.environ["EVS_RELEASE"]
         arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
         reply = await client.call_tool("search_concepts", arguments)
         result = reply.structured_content
@@ -348,6 +390,7 @@ async def check():
         assert concept["code"] == "C3262", result
         assert concept["provenance"]["servedBy"] == "index", result
         assert concept["provenance"]["source"] == "evs_index", result
+        assert concept["provenance"]["release"]["identifier"] == release, result
 
 asyncio.run(check())
 PY
@@ -364,7 +407,10 @@ async def check():
     server = StdioServerParameters(
         command=os.environ["SERVER_VENV"] + "/bin/nci-sip-mcp",
         args=["serve"],
-        env={"NCI_SIP_DATA_DIR": os.environ["RUNNER_TEMP"] + "/server-only-data"},
+        env={
+            "NCI_SIP_DATA_DIR": os.environ["RUNNER_TEMP"] + "/server-only-data",
+            "NCI_SIP_EVS_BASE_URL": os.environ["NCI_SIP_EVS_BASE_URL"],
+        },
     )
     async with Client(stdio_client(server)) as client:
         arguments = {"terminology": "ncit", "query": "Neoplasm", "mode": "semantic"}
@@ -797,6 +843,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
             [
                 "actions/checkout@PIN",
                 "actions/download-artifact@PIN",
+                "actions/download-artifact@PIN",
             ],
         )
 
@@ -805,7 +852,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
         self.assertEqual(
             {key: prepare[key] for key in ("name", "runs-on", "timeout-minutes")},
             {
-                "name": "prepare local container contexts",
+                "name": "prepare local run inputs",
                 "runs-on": "ubuntu-24.04",
                 "timeout-minutes": 10,
             },
@@ -819,7 +866,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
             },
         )
         self.assertEqual(
-            [step.get("run") for step in prepare["steps"][2:5]],
+            [step.get("run") for step in prepare["steps"][4:7]],
             [
                 "npm ci --prefix docs/site-assets --ignore-scripts",
                 "npm run build --prefix docs/site-assets",
@@ -827,7 +874,7 @@ class LocalRunWorkflowTest(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            prepare["steps"][5]["with"],
+            prepare["steps"][7]["with"],
             {
                 "name": "local-companion-context-${{ github.sha }}",
                 "path": "tmp/companion-context/",
@@ -846,6 +893,57 @@ class LocalRunWorkflowTest(unittest.TestCase):
             {
                 "name": "local-companion-context-${{ github.sha }}",
                 "path": "tmp/companion-context",
+            },
+        )
+
+    def test_one_shared_evs_check_exports_release_and_reachability_before_the_matrix(self):
+        jobs = load(LOCAL_RUN)["jobs"]
+        self.assertEqual(list(jobs), ["prepare-containers", "local-run"])
+        prepare = jobs["prepare-containers"]
+        self.assertEqual(set(prepare), {"name", "runs-on", "timeout-minutes", "outputs", "steps"})
+        self.assertEqual(len(prepare["steps"]), 8)
+        self.assertEqual(
+            prepare.get("outputs"),
+            {
+                "release": "${{ steps.evs.outputs.release }}",
+                "reachable": "${{ steps.evs.outputs.reachable }}",
+            },
+        )
+        self.assertEqual(prepare["steps"][2], EVS_CHECK)
+        by_name = {step["name"]: step for step in steps()}
+        self.assertEqual(by_name.get(EVS_REQUIRED["name"]), EVS_REQUIRED)
+        self.assertEqual(
+            by_name["Build and evaluate a small local index"].get("env"),
+            SAMPLE_ENV,
+        )
+
+    def test_only_index_rows_download_the_sample_exported_by_the_preparation_job(self):
+        artifact = "local-evs-sample-${{ github.sha }}"
+        self.assertEqual(
+            load(LOCAL_RUN)["jobs"]["prepare-containers"]["steps"][3],
+            {
+                "name": "Upload the pinned EVS sample (CI only)",
+                "if": "steps.evs.outputs.reachable == 'true'",
+                "uses": "actions/upload-artifact@PIN",
+                "with": {
+                    "name": artifact,
+                    "path": "${{ runner.temp }}/local-evs-sample/",
+                    "if-no-files-found": "warn",
+                    "retention-days": 1,
+                },
+            },
+        )
+        by_name = {step["name"]: step for step in steps()}
+        self.assertEqual(
+            by_name["Download the pinned EVS sample (CI only)"],
+            {
+                "name": "Download the pinned EVS sample (CI only)",
+                "if": "matrix.index",
+                "uses": "actions/download-artifact@PIN",
+                "with": {
+                    "name": artifact,
+                    "path": "${{ runner.temp }}/upstream-recorder/sample",
+                },
             },
         )
 
@@ -1097,16 +1195,31 @@ class LocalRunWorkflowTest(unittest.TestCase):
             )
 
     def test_required_index_readiness_and_search_are_exact(self):
-        by_name = run_by_name()
+        name = "Verify required-index HTTP and indexed search (CI only)"
+        by_name = {step["name"]: step for step in steps()}
         self.assertEqual(
-            by_name["Verify required-index HTTP and indexed search (CI only)"],
-            REQUIRED_INDEX_RUN,
+            by_name[name],
+            {
+                "name": name,
+                "if": "matrix.index",
+                "timeout-minutes": 3,
+                "env": SAMPLE_ENV,
+                "run": REQUIRED_INDEX_RUN,
+            },
         )
 
     def test_server_only_search_has_the_exact_no_index_error(self):
-        by_name = run_by_name()
+        name = "Verify server-only search without an index (CI only)"
+        by_name = {step["name"]: step for step in steps()}
         self.assertEqual(
-            by_name["Verify server-only search without an index (CI only)"], SERVER_ONLY_RUN
+            by_name[name],
+            {
+                "name": name,
+                "if": "matrix.index",
+                "timeout-minutes": 3,
+                "env": SAMPLE_ENV,
+                "run": SERVER_ONLY_RUN,
+            },
         )
 
     def test_combination_cleanup_classifies_every_process_exit_exactly(self):
@@ -1225,29 +1338,34 @@ class LocalRunWorkflowTest(unittest.TestCase):
             {
                 "Select release or candidate index source (CI only)": ["env"],
                 "Install released server and optional index environments": ["env"],
-                "Start the loopback caDSR and Shared SI recorder (CI only)": ["id"],
+                "Start the loopback upstream recorder (CI only)": ["id"],
+                "Build and evaluate a small local index": ["env"],
+                "Verify required-index HTTP and indexed search (CI only)": ["env"],
+                "Verify server-only search without an index (CI only)": ["env"],
+                "Stop the loopback recorder and check its requests (CI only)": ["env"],
                 "Build selected local container images": ["env"],
                 "Verify the selected Compose profiles (CI only)": ["env"],
                 "Verify every selected component together (CI only)": ["env"],
             },
         )
 
-    def test_the_job_points_cadsr_and_shared_si_at_loopback_with_a_hosts_backstop(self):
-        self.assertEqual(job().get("env"), LOOPBACK_ENV)
+    def test_the_job_points_upstreams_at_loopback_with_a_hosts_backstop(self):
+        self.assertEqual(job().get("env"), LOOPBACK_ENV | EVS_ENV)
         by_name = {step["name"]: step for step in steps()}
         self.assertEqual(
-            by_name.get("Resolve prohibited caDSR and Shared SI hosts to loopback (CI only)"),
+            by_name.get("Resolve upstream hosts to loopback (CI only)"),
             {
-                "name": "Resolve prohibited caDSR and Shared SI hosts to loopback (CI only)",
+                "name": "Resolve upstream hosts to loopback (CI only)",
                 "run": HOSTS_BACKSTOP_RUN,
             },
         )
 
     def test_the_recorder_is_owned_ready_and_judged_exactly(self):
         by_name = {step["name"]: step for step in steps()}
-        start = by_name.get("Start the loopback caDSR and Shared SI recorder (CI only)", {})
+        start = by_name.get("Start the loopback upstream recorder (CI only)", {})
         self.assertEqual((start.get("id"), start.get("run")), ("recorder", RECORDER_START_RUN))
         stop = by_name.get("Stop the loopback recorder and check its requests (CI only)", {})
+        self.assertEqual(stop.get("env"), {"WITH_INDEX": "${{ matrix.index }}"})
         self.assertEqual(stop.get("run"), RECORDER_STOP_RUN)
 
     def test_only_the_fixture_run_survives_a_failing_command_to_judge_its_status(self):

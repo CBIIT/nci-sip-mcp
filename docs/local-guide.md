@@ -16,6 +16,14 @@ the latest published release. An unpublished tag is not a release, and the sched
 if the selected release does not belong to the scheduled checkout's history. Both CI installs
 use the selected commit, not a second resolution of its tag.
 
+Local run CI checks the monthly NCIt release once in its preparation job and fetches the sample
+concepts for that release in one batch. Server rows require the shared release check to pass.
+Each index row builds and evaluates its own index using those EVS responses over loopback.
+The installer probes the loopback recorder. The two MCP searches omit the release, so each
+started server resolves it from the recorder. The indexed hit must name the shared release.
+The preparation job replaces the separate `pdm run nci-sip-mcp release-info` check in the
+matrix; CI does not walk that command. Local commands still use live EVS when run as written.
+
 ## Combinations
 
 | Combination | Platform | Processes | Fixed ports | Sections |
