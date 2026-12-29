@@ -11,7 +11,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
-    "terminology-semantic-index @ git+https://github.com/hniedner/terminology-semantic-index@6c7c5d99d761a9f495670ca64d063d4477f94099",
+    "terminology-semantic-index==1.0.0",
 ]
 
 [project.optional-dependencies]
@@ -21,7 +21,8 @@ server = [
     "mcp>=2.0,<3",
 ]
 index = [
-    "numpy>=2.5,<3",
+    # NumPy 2.5.0 and 2.5.1 compute wrong similarities on Linux ARM without an error.
+    "numpy>=2.5.2,<3",
 ]
 embeddings = [
     "sentence-transformers>=3.0.0",
@@ -64,15 +65,18 @@ docs = [
 release = [
     "python-semantic-release==10.7.0",
 ]
-# The local installer builds both exact Git commits without build isolation; their backends
-# therefore belong in its hash-locked requirements file.
+# The local installer builds this project's exact Git commit without build isolation; its backend
+# therefore belongs in the hash-locked requirements file.
 build = [
     "pdm-backend==2.5.0",
-    "hatchling==1.33.0",
 ]
 mutation = [
     "mutmut==3.10.0",
 ]
+
+# Add one exact version with every locked filename and its SHA-256 when pinning a PyPI release.
+[tool.nci-si.dependency-age.reviewed.terminology-semantic-index]
+"1.0.0" = { "terminology_semantic_index-1.0.0-py3-none-any.whl" = "df503f766e84ee545fbfd9f2280506f0eddc2e22d16b7d138c5f8cfe3cdc6180", "terminology_semantic_index-1.0.0.tar.gz" = "0567ce1d81272e19627244184031afea955d4140cac11fc4c72869c43e8bd7df" }
 
 [tool.pdm]
 distribution = true
@@ -256,7 +260,7 @@ ignore = [
 banned-module-level-imports = ["mcp", "numpy", "sentence_transformers"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"terminology_semantic_index" = { msg = "Import the pinned index only in its four boundary modules." }
+"terminology_semantic_index" = { msg = "Import the index package only in its four boundary modules." }
 
 # Dead code. The names listed are used in ways vulture cannot see: the MCP SDK
 # calls the decorated tools and resources, pytest its fixtures and hooks, http.server

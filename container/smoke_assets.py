@@ -10,7 +10,8 @@ from sentence_transformers.sentence_transformer.modules import BoW
 
 from nci_sip_mcp.config import configure_logging
 from nci_sip_mcp.context import SentenceTransformersProvider
-from nci_sip_mcp.indexing import open_index, stored_concept
+from nci_sip_mcp.index_adapter import LocalIndexAdapter, open_semantic_index
+from nci_sip_mcp.indexing import PROFILE, SourceRelease, index_record
 
 root = Path("/assets")
 configure_logging("INFO")
@@ -31,12 +32,20 @@ with patch("socket.socket.connect", side_effect=AssertionError("Model attempted 
         pass  # Missing external assets must fail even with network calls forbidden.
     else:
         raise RuntimeError("Missing model unexpectedly loaded")
-index = open_index(root / "data")
-concept = stored_concept(json.loads(Path("/concept.json").read_text())["response"]["body"], None)
-index.upsert_concepts([concept], None, provider)
-manifest = index.upsert_concepts([concept], None, provider)
-results = index.search("neoplasm", provider, limit=1, mode="vector")
+index = open_semantic_index(root / "data", provider)
+raw = json.loads(Path("/concept.json").read_text())["response"]["body"]
+release = SourceRelease(raw["terminology"], raw["version"])
+for _ in range(2):
+    index.upsert_records([index_record(raw, release)], [release], PROFILE)
+results, _, manifest = LocalIndexAdapter(root / "data").search_page(
+    "neoplasm", provider, limit=1, mode="vector"
+)
 if not results or results[0].concept.code != "C3262":
     raise RuntimeError("The externally loaded test model did not retrieve the fixture concept")
-(root / "manifest.json").write_text(json.dumps(manifest.to_dict()))
-(root / "builds.json").write_text(json.dumps([build.build_id for build in index.list_builds()]))
+(root / "manifest.json").write_text(
+    json.dumps(
+        {"release_version": manifest.release_version, "embedding_revision": provider.revision}
+    )
+)
+builds = sorted(build.manifest.build_id for build in index.list_builds())
+(root / "builds.json").write_text(json.dumps(builds))

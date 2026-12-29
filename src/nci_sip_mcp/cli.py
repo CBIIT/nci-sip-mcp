@@ -18,7 +18,7 @@ from .config import Settings, configure_logging, require_local_stdio_access
 from .config_snapshot import serving_snapshot
 from .context import Context
 from .errors import PlatformError, correlated, is_error_record, serialise, with_next_step
-from .index_errors import IndexStorageError
+from .index_errors import SemanticIndexError
 from .invocation import platform_error
 from .registry import OPERATIONS, SPECS, cli_arguments, invoke
 from .server import create_mcp
@@ -75,7 +75,7 @@ def _configuration_error(exc: ValueError) -> PlatformError:
 
 
 def _startup_error(args: argparse.Namespace, settings: Settings, exc: Exception) -> PlatformError:
-    if isinstance(exc, IndexStorageError):
+    if isinstance(exc, SemanticIndexError):
         operation = getattr(args, "operation", "serve")
         spec = OPERATIONS.get(operation)
         arguments = {p.name: getattr(args, p.name) for p in spec.parameters} if spec else {}

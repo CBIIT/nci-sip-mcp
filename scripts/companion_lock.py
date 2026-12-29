@@ -14,7 +14,7 @@ from scripts.requirements_lock import requirement_line
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "container/companion-requirements.txt"
-GROUPS = {"server", "index", "acceptance", "test"}
+GROUPS = {"default", "server", "index", "acceptance", "test"}
 ENVIRONMENT = {key: str(value) for key, value in default_environment().items()} | {
     "sys_platform": "linux",
     "platform_system": "Linux",

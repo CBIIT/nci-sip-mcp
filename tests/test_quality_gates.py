@@ -93,7 +93,7 @@ class AnalysisPolicyTest(unittest.TestCase):
                 "banned-module-level-imports": ["mcp", "numpy", "sentence_transformers"],
                 "banned-api": {
                     "terminology_semantic_index": {
-                        "msg": "Import the pinned index only in its four boundary modules."
+                        "msg": "Import the index package only in its four boundary modules."
                     },
                 },
             },

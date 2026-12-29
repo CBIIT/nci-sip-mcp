@@ -36,7 +36,7 @@ jobs:
         continue-on-error: true
         run: |
           pdm export -p infra/aws -G :all --without-hashes --no-extras -o "$RUNNER_TEMP/aws-export.txt"
-          pdm run python -m scripts.terminology_audit prepare-export "$RUNNER_TEMP/aws-export.txt" "$RUNNER_TEMP/aws-requirements.txt"
+          sed 's/;.*//' "$RUNNER_TEMP/aws-export.txt" > "$RUNNER_TEMP/aws-requirements.txt"
           set +e
           pdm run pip-audit -r "$RUNNER_TEMP/aws-requirements.txt" --no-deps --disable-pip --strict --format=json > "$RUNNER_TEMP/aws-audit.json"
           audit_exit=$?

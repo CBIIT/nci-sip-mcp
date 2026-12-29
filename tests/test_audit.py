@@ -17,6 +17,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 import yaml
+from index_cases import activate_sample, open_test_index
 from mcp.shared.exceptions import MCPError
 from mcp.types import JSONRPCMessage
 from pydantic import TypeAdapter
@@ -37,14 +38,11 @@ from nci_sip_mcp.context import Context
 from nci_sip_mcp.errors import PlatformError, current_correlation_id, serialise
 from nci_sip_mcp.evs import EVSClient
 from nci_sip_mcp.http_client import UpstreamUnavailableError
-from nci_sip_mcp.index_adapter import LocalIndexAdapter
-from nci_sip_mcp.indexing import LocalIndex
 from nci_sip_mcp.registry import SPECS, invoke
 from nci_sip_mcp.server import _audit_requests, _tool_targets, _validate_inputs
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_evs_client import FakeResponse, http_error
 from test_http_client import Reply, ServerTestCase
-from test_index import normalized
 from test_server import ServerFixture, pinned
 
 
@@ -812,8 +810,10 @@ class RegistryAuditPrivacyTest(ServerFixture):
 
 class IndexStorageProtocolTest(ServerFixture):
     message = (
-        "Index storage is unavailable. Check that the index file is readable and writable "
-        "and that nothing else holds it."
+        "Index storage is unavailable. Check that the index file is readable and writable, "
+        "that nothing else holds it and that the disk has space. If the file is damaged, move "
+        "`terminology_index.sqlite3` with its `-wal` and `-shm` files out of the data directory "
+        "and build again."
     )
 
     def index_at(self, path, *, credentials=False):
@@ -824,22 +824,18 @@ class IndexStorageProtocolTest(ServerFixture):
             evs_license_key="license-secret-4711" if credentials else None,
             cadsr_credential="operator:password-secret-6722" if credentials else None,
         )
-        index = LocalIndex(path)
-        index.upsert_concepts(
-            normalized([concept("C3262", "Neoplasm", active=True)]), None, provider
-        )
-        self.context = Context(
-            self.settings, evs=self.evs, index=LocalIndexAdapter(index), embedding_provider=provider
-        )
+        index = open_test_index(path)
+        activate_sample(index, [concept("C3262", "Neoplasm", active=True)])
+        self.context = Context(self.settings, evs=self.evs, embedding_provider=provider)
         return index
 
     def fault(self, index, kind):
         if kind == "corrupt":
-            index.db_path.write_bytes(b"not a database" * 100)
+            index.store.path.write_bytes(b"not a database" * 100)
             return nullcontext()
         if kind == "cannot_open":
-            index.db_path.unlink()
-            index.db_path.mkdir()
+            index.store.path.unlink()
+            index.store.path.mkdir()
             return nullcontext()
         failure = sqlite3.OperationalError("sqlite-diagnostic-canary")
         failure.sqlite_errorcode = {
@@ -871,7 +867,7 @@ class IndexStorageProtocolTest(ServerFixture):
                     },
                 )
                 wire = json.dumps(result.structured_content) + result.content[0].text
-                self.assertNotIn(str(index.db_path), wire)
+                self.assertNotIn(str(index.store.path), wire)
                 self.assertNotIn("secret-directory-canary", wire)
                 self.assertNotIn("sqlite-diagnostic-canary", wire)
         self.index_at(base / "healthy")
@@ -890,7 +886,7 @@ class IndexStorageProtocolTest(ServerFixture):
         text = str(raised.exception)
         self.assertIn("internal_error", text)
         self.assertIn(self.message, text)
-        self.assertNotIn(str(index.db_path), text)
+        self.assertNotIn(str(index.store.path), text)
         self.assertNotIn("secret-resource-directory", text)
         self.assertNotIn("not a database", text)
 
@@ -921,7 +917,7 @@ class IndexStorageProtocolTest(ServerFixture):
         self.assertEqual(record["correlationId"], "storage-private")
         self.assertEqual(
             record["indexFile"],
-            str(index.db_path)
+            str(index.store.path)
             .replace("license-secret-4711", "[redacted]")
             .replace("password-secret-6722", "[redacted]"),
         )
@@ -1008,11 +1004,7 @@ class IndexActivationAuditTest(ServerFixture):
     def test_each_index_activation_logs_its_new_release_and_build_identity(self):
         with captured() as stream:
             for version in ("26.06e", "26.07a"):
-                self.local_index.upsert_concepts(
-                    normalized([concept("C1", version=version)]),
-                    None,
-                    self.context.embedding_provider,
-                )
+                activate_sample(self.local_index, [concept("C1", version=version)])
         first, second = records(stream, "index_activated")
         self.assertEqual((first["release"], second["release"]), ("26.06e", "26.07a"))
         self.assertNotEqual(first["build_id"], second["build_id"])

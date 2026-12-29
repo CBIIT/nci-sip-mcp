@@ -42,8 +42,6 @@ class ImageWorkflowTest(unittest.TestCase):
                         "pdm run python -m scripts.container_lock check\n"
                         'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"\n'
                         "pdm build --no-sdist --no-isolation\n"
-                        "pdm run python -m scripts.terminology_wheel --output dist\n"
-                        "pdm run python -m scripts.offline_wheelhouse --check-staged dist\n"
                     ),
                 },
             ],
@@ -273,7 +271,6 @@ class ImageSelectionTest(unittest.TestCase):
             "container/companion-requirements.txt",
             "container/pdm-bootstrap-requirements.txt",
             "src/nci_sip_mcp/server-requirements.txt",
-            "src/nci_sip_mcp/terminology-index.toml",
             "docs/site-assets/package.json",
             "docs/site-assets/package-lock.json",
             "Dockerfile",

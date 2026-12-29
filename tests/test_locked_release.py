@@ -433,8 +433,6 @@ class ReleaseWorkflowTest(unittest.TestCase):
                             "pdm lock --check\n"
                             "pdm sync --no-default --no-self -G build "
                             "--without server --without index\n"
-                            "pdm --no-cache sync --prod --no-self "
-                            "--without server --without index --no-isolation\n"
                             "pdm install --check --no-self --without acceptance "
                             "--without workflow-lint\n"
                             "pdm --no-cache sync -G acceptance --without server "

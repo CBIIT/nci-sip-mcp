@@ -139,12 +139,11 @@ runs:
           ${{ steps.pdm-paths.outputs.cache-dir }}
           ${{ steps.pdm-paths.outputs.venv-location }}
         key: pdm-bootstrap-v3-${{ inputs.workflow-lint }}-${{ runner.os }}-${{ runner.arch }}-python-${{ steps.py.outputs.python-version }}-${{ hashFiles('pdm.lock') }}
-    # Keep registry builds isolated; build the Git dependency and checkout editables with the locked backends.
+    # Keep registry builds isolated; build the checkout editables with the locked backend.
     - if: inputs.release-only != 'true' && inputs.bootstrap-only != 'true'
       run: |
         pdm lock --check
         pdm sync --no-default --no-self -G build --without server --without index
-        pdm --no-cache sync --prod --no-self --without server --without index --no-isolation
         pdm install --check --no-self --without acceptance --without workflow-lint
         pdm --no-cache sync -G acceptance --without server --without index --no-isolation
       shell: bash

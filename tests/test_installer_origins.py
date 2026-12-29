@@ -71,18 +71,6 @@ class InstallerOriginsTest(unittest.TestCase):
             python.touch()
         if argv[1:4] == ["-m", "pip", "install"] and "--no-deps" in argv:
             write_distribution(self.installed, direct_url(self.installed_origin))
-            write_distribution(
-                self.installed.with_name("terminology_semantic_index-0.1.0.dist-info"),
-                {
-                    "url": installer.terminology_pin.REPOSITORY,
-                    "vcs_info": {
-                        "vcs": "git",
-                        "commit_id": installer.terminology_pin.read_commit(),
-                    },
-                },
-                version="0.1.0",
-                name=installer.terminology_pin.NAME,
-            )
         return subprocess.CompletedProcess(argv, 0)
 
     def invoke(self, command):

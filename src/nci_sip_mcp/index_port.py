@@ -12,8 +12,10 @@ class IndexPort[Provider](Protocol):
         """Return the active manifest, or None when no completed build is active."""
         ...
 
-    def verify_active(self, provider: Provider) -> IndexManifest:
-        """Return a usable active manifest; raise on absence or incompatible embeddings/schema."""
+    def verify_active(
+        self, provider: Provider, *, require_search_modes: bool = False
+    ) -> IndexManifest:
+        """Verify the active index, including semantic and hybrid when required."""
         ...
 
     def get_concept_snapshot(self, code: str) -> tuple[IndexManifest | None, NcitConcept | None]:
