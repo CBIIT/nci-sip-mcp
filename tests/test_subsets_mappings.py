@@ -140,6 +140,17 @@ class SubsetsMappingsTest(ServerFixture):
                 self.assertEqual(set(result), {"error"})
                 self.assertEqual(result["error"]["code"], expected)
 
+    def test_the_label_of_the_source_terminology_does_not_decide_whose_map_it_is(self):
+        # Recorded EVS maps of one NCIt concept spell the label in the first two ways.
+        for label in ("NCI Thesaurus", "NCI_Thesaurus", "NCIt"):
+            with self.subTest(label=label):
+                self.raw["maps"] = [
+                    self.mapping
+                    | {"source": "ncit", "sourceCode": "C1", "sourceTerminology": label}
+                ]
+                result, _ = self.reply("mappings")
+                self.assertEqual([row["targetCode"] for row in result["mappings"]], [" X/1 "])
+
     def test_missing_required_fields_fail_instead_of_skipping_even_a_filtered_map(self):
         for field in self.mapping:
             with self.subTest(field=field):
