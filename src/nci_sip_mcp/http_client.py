@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import random
 import re
 import socket
@@ -445,18 +446,6 @@ def _declared_length(response: Any) -> int:
         return 0
 
 
-def _api_wait(deadline: Deadline | None, delay: float) -> float:
-    """The known delay, or without one the time until the next look at the trial in flight."""
-    if deadline is None:
-        return delay or TRIAL_RECHECK_SECONDS
-    deadline.check_attempt_limit()
-    remaining = deadline.remaining()
-    if remaining <= delay:
-        raise ApiWaitLimitError(deadline)
-    recheck = max(remaining / 2, MIN_TRIAL_RECHECK_SECONDS)
-    return delay or min(TRIAL_RECHECK_SECONDS, recheck, remaining)
-
-
 class HttpClient:
     """Read JSON, post JSON/forms, or read bounded export text under one base URL.
 
@@ -646,7 +635,11 @@ class HttpClient:
             HTTPStatus.SERVICE_UNAVAILABLE,
             HTTPStatus.GATEWAY_TIMEOUT,
         ):
-            self.starts.overload(attempt.generation, _retry_after_seconds(retry_after))
+            self.starts.overload(
+                attempt.generation,
+                _retry_after_seconds(retry_after),
+                sensitive=retry_after is not None and self._redact(retry_after) != retry_after,
+            )
 
     def _status_failure(
         self,
@@ -830,7 +823,8 @@ class HttpClient:
                 if not delay and not self.starts.in_trial:
                     self._charge(attempt)
                     return
-            self._wait_for_api(attempt, delay)
+                recovering = self.starts.recovering
+            self._wait_for_api(attempt, delay, recovering=recovering)
 
     def _charge(self, attempt: _Attempt) -> None:
         if deadline := current_deadline():
@@ -840,10 +834,51 @@ class HttpClient:
         attempt.generation = self.starts.record()
         attempt.entered = True
 
-    def _wait_for_api(self, attempt: _Attempt, delay: float) -> None:
-        controlled = attempt.controlled
+    def _wait_for_api(self, attempt: _Attempt, delay: float, *, recovering: bool) -> None:
         deadline = current_deadline()
-        delay = _api_wait(deadline, delay)
+        remaining = math.inf
+        if deadline is not None:
+            deadline.check_attempt_limit()
+            remaining = deadline.remaining()
+            if remaining <= delay:
+                raise self._api_wait_error(deadline, recovering=recovering)
+        recheck = max(remaining / 2, MIN_TRIAL_RECHECK_SECONDS)
+        self._sleep_for_api(attempt, delay or min(TRIAL_RECHECK_SECONDS, recheck, remaining))
+        if deadline is not None and deadline.remaining() <= 0:
+            raise self._api_wait_error(deadline, recovering=recovering)
+        attempt.timeout = self._request_timeout(attempt.controlled)
+
+    def _api_wait_error(self, deadline: Deadline, *, recovering: bool) -> ApiWaitLimitError:
+        if not recovering:
+            return ApiWaitLimitError.rate(deadline)
+        # The trial may have finished or another overload extended the pause while we slept.
+        with self.starts.lock:
+            pause = self.starts.retry_after()
+            trial = self.starts.in_trial
+        if trial and pause == 0:
+            return ApiWaitLimitError(
+                "upstream_unavailable",
+                "A recovery request is in flight. "
+                f"Retry in {TRIAL_RECHECK_SECONDS} seconds to check the trial.",
+                surface=self.surface,
+                retryAfter=str(TRIAL_RECHECK_SECONDS),
+            )
+        if pause is None or self._redact(str(pause)) != str(pause):
+            return ApiWaitLimitError(
+                "upstream_unavailable",
+                "The API paused after overload. Retry later for updated guidance.",
+                surface=self.surface,
+                withheld=["retryAfter"],
+            )
+        return ApiWaitLimitError(
+            "upstream_unavailable",
+            f"The API paused after overload. Retry after {pause} seconds.",
+            surface=self.surface,
+            retryAfter=str(pause),
+        )
+
+    def _sleep_for_api(self, attempt: _Attempt, delay: float) -> None:
+        controlled = attempt.controlled
         if controlled is not None:
             controlled.check_wait(delay)
         before = bounds.monotonic()
@@ -853,9 +888,6 @@ class HttpClient:
         attempt.wait_seconds += bounds.monotonic() - before
         if controlled is not None:
             controlled.check_wait(0)
-        if deadline is not None and deadline.remaining() <= 0:
-            raise ApiWaitLimitError(deadline)
-        attempt.timeout = self._request_timeout(controlled)
 
     def _delay(self, attempt: int, failure: _Transient) -> float | None:
         """The wait before the next attempt, or None when the platform asks for too long."""
@@ -1025,7 +1057,7 @@ class HttpClient:
                     self._retry_wait(controlled, path, attempts, delay, failure.message)
 
     def _pause_fits(self) -> bool:
-        """If not, the retry goes straight to `_enter`, whose checks name the bound."""
+        """If not, the retry goes straight to `_enter`, whose checks name the refusal."""
         deadline = current_deadline()
         with self.starts.lock:
             return deadline is None or self.starts.pause() < deadline.remaining()

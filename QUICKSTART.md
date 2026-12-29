@@ -321,9 +321,13 @@ seconds or HTTP dates. Only one caller tries again after the pause. A successful
 restarts the climb or immediately frees an uncapped group. Restart loses the window and
 pause; this is not a fleet-wide guarantee. Keep gateway and provider limits in place.
 
-Waits spend the original call deadline. A wait that cannot fit returns `bound_exceeded`
-with `bound: deadline`, `limit` and `reached` in milliseconds, not a partial graph. Ask for
-less work or retry later. EVS index builds and sampling wait without a call deadline;
+Waits spend the original call deadline. If the pause or the recovery trial takes too long,
+`upstream_unavailable` names the service in `surface`. Wait the `retryAfter` interval before
+retrying. If the configured start rate causes the wait instead, `bound_exceeded` reports
+`bound: deadline`, `limit` and `reached` in milliseconds. Ask for less work or retry later
+in that case. Neither refusal returns a partial graph.
+
+EVS index builds and sampling wait without a call deadline;
 local rebuild, listing, activation and evaluation do not send. Watch `apiWaitMs` on debug
 `upstream_request` records, deadline-bound refusals and overload statuses. Halve a group's
 total after repeated overload; stop and consult the provider at the minimum. Raise only by
@@ -1266,10 +1270,14 @@ the marker names its key while the checkable elements remain available. Withheld
 are neither returned nor logged; the completion audit names keys only.
 
 `release_mismatch.served` preserves elements matching the `release` pattern of the tool
-schema. `upstream_unavailable.retryAfter` preserves a complete RFC 9110
-`Retry-After` value unchanged: ASCII digits or an HTTP-date, including its obsolete date
-forms and leap seconds. Surrounding whitespace is not part of those forms and is withheld.
-No retry time is converted for the error record; retry scheduling is unchanged.
+schema. For `upstream_unavailable`, read `details.retryAfter` as follows:
+
+- When the server refuses a start during overload recovery, it gives its own wait in seconds
+  as a string. A timed pause rounds the remaining seconds up. If only the recovery request
+  is in flight, `"0.05"` is the server's recheck interval, not a promise of completion.
+- When reporting a platform response, the server preserves a complete RFC 9110 `Retry-After`
+  value unchanged: ASCII digits or an HTTP-date, including its obsolete date forms and leap
+  seconds. Surrounding whitespace is not part of those forms and is withheld.
 
 A refused caDSR API, Match, or export redirect returns `upstream_unavailable` and can report
 `details.redirectTarget`. The server strips spaces and tabs from the ends of the `Location`
@@ -1294,9 +1302,9 @@ EVS wraps in a success status but that is an error envelope, an error
 | `not_found` | The requested release has no concept with that code, or `index-sample` named codes the release does not contain (nothing was indexed); Form-by-ID alone also reads HTTP 200 with `form: null` and `apiResponse.type` E as `not_found`, after the id is validated ([cadsr-forms](docs/upstream/cadsr.md#cadsr-forms)) | `identifiers` |
 | `release_not_available` | EVS did not name exactly one latest NCIt release for the channel (`requested` names the requested channel; optional `found` lists versions when several rows were returned), current NCIt tags are malformed (`requested: ncit`), EVS no longer serves the pinned release, or a release resource names an unserved version or one with absent/ambiguous channel metadata | `requested`, `source`, `found` |
 | `release_mismatch` | The local index or upstream content names a different release than requested. When served information is unavailable, use `resolve_release` for the current EVS state, independent of the failed response | `requested`, `served` (checkable release elements only), `source` |
-| `upstream_unavailable` | EVS could not be reached or kept failing after the retries, rejected the request, or returned something unusable: a malformed, HTML or masked-error body, or a 404 from any request other than a single-concept lookup (check `NCI_SIP_EVS_BASE_URL`; for the GDC maps of a concept, check the code with `get_concept`); a caDSR request to the staging origin `https://cadsrapi-stage.cancer.gov` whose host name does not resolve, which adds a suggestion to check the NIH VPN (no other caDSR address or failure gets it); an empty unfiltered terminology listing, with its actual `status` and `attempts`. Call deadline exhaustion uses this code, with `attempts` counting all outbound requests actually started across the call, including retries and release discovery. When retry timing is unavailable, repeat the original call for updated guidance; no wait interval is implied | `surface`, `status`, `attempts`, `retryAfter`, `redirectTarget`, `candidates` (`status` where known, `retryAfter` where verifiable, `redirectTarget` for a classified caDSR redirect; `candidates` for a permissible value whose caDSR rows do not name exactly one primary concept; deadline `surface` where known) |
+| `upstream_unavailable` | An API overload pause or recovery trial cannot fit the call budget; retry after the indicated interval. EVS could not be reached or kept failing after the retries, rejected the request, or returned something unusable: a malformed, HTML or masked-error body, or a 404 from any request other than a single-concept lookup (check `NCI_SIP_EVS_BASE_URL`; for the GDC maps of a concept, check the code with `get_concept`); a caDSR request to the staging origin `https://cadsrapi-stage.cancer.gov` whose host name does not resolve, which adds a suggestion to check the NIH VPN (no other caDSR address or failure gets it); an empty unfiltered terminology listing, with its actual `status` and `attempts`. Call deadline exhaustion uses this code, with `attempts` counting all outbound requests actually started across the call, including retries and release discovery. When retry timing is unavailable, repeat the original call for updated guidance; no wait interval is implied | `surface`, `status`, `attempts`, `retryAfter`, `redirectTarget`, `candidates` (`status` where known, `retryAfter` where verifiable, `redirectTarget` for a classified caDSR redirect; `candidates` for a permissible value whose caDSR rows do not name exactly one primary concept; deadline `surface` where known) |
 | `timeout` | Every attempt at an upstream request timed out (`NCI_SIP_TIMEOUT_SECONDS`; `NCI_SIP_MATCH_TIMEOUT_SECONDS` for caDSR matching) before the call deadline; timeouts are errors, never empty results | `surface`, `seconds`, `attempts` |
-| `bound_exceeded` | Process admission is full (`tool_starts_per_window` or `concurrent_mcp_calls`); refusals are not queued and make no upstream request, so back off and retry. The start-rate refusal includes a window in milliseconds. An API start or pause wait that cannot fit the call budget returns `deadline` (budget and elapsed time in ms), never a partial graph. Other causes: the next attempt would exceed the shared tool-call ceiling, an EVS response exceeds `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, the local request budget is exhausted before a graph is available, hierarchy page replay exhausts its request budget, or Shared SI descendant closure exceeds 1,000 distinct concepts before a data-element join | `bound`, `limit`, `reached` (for response size, the limit plus one when EVS declared no length), `windowMs` (start-rate refusal only) |
+| `bound_exceeded` | Process admission is full (`tool_starts_per_window` or `concurrent_mcp_calls`); refusals are not queued and make no upstream request, so back off and retry. The start-rate refusal includes a window in milliseconds. A configured API rate wait that cannot fit the call budget returns `deadline` (budget and elapsed time in ms), never a partial graph. Other causes: the next attempt would exceed the shared tool-call ceiling, an EVS response exceeds `NCI_SIP_EVS_MAX_RESPONSE_BYTES`, the local request budget is exhausted before a graph is available, hierarchy page replay exhausts its request budget, or Shared SI descendant closure exceeds 1,000 distinct concepts before a data-element join | `bound`, `limit`, `reached` (for response size, the limit plus one when EVS declared no length), `windowMs` (start-rate refusal only) |
 | `capability_unavailable` | The requested terminology or operation is not supported yet, or an index resource has no active index; the MCP tool descriptions name the interim limits | `capability` |
 | `cursor_expired` | EVS no longer serves a hierarchy or live-search cursor’s release, or the active indexed-search build changed; restart the query. Same-release build replacement also expires a cursor, with equal release identifiers | `cursorRelease`, `currentRelease` |
 | `permission_denied` | Secured caller policy denies the operation, is missing, unavailable or expired; contact the service operator to review access | None; restricted identifiers and required permissions are not disclosed |

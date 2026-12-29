@@ -2,10 +2,13 @@
 
 ## Changes for users
 
-Calls to the same API group now wait together after HTTP 429, 503 or 504. A rate or pause
-wait that cannot fit the call deadline returns `bound_exceeded` with `bound: deadline`,
-never partial content. Governed stateful HTTP refuses a fifth open session for the same
-verified principal with HTTP 503. Existing sessions continue.
+Calls to the same API group now wait together after HTTP 429, 503 or 504. If the call
+deadline cannot cover the pause or the recovery request, `upstream_unavailable` names
+the service in `surface`. `retryAfter` gives the remaining pause rounded up to whole
+seconds, or `"0.05"` seconds before rechecking a recovery request in flight. A configured
+rate wait that cannot fit returns `bound_exceeded` with `bound: deadline`. Neither returns
+partial content. Governed stateful HTTP refuses a fifth open session for the same verified
+principal with HTTP 503. Existing sessions continue.
 
 ## Upgrade
 

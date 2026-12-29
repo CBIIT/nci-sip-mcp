@@ -28,9 +28,10 @@ class CallDeadlineError(PlatformError):
 class ApiWaitLimitError(PlatformError):
     """A shared API wait cannot fit. Unlike traversal expiry this is never partial."""
 
-    def __init__(self, deadline: Deadline) -> None:
+    @classmethod
+    def rate(cls, deadline: Deadline) -> ApiWaitLimitError:
         limit, elapsed, _ = deadline.figures()
-        super().__init__(
+        return cls(
             "bound_exceeded",
             "The upstream API wait exceeds the call budget. Retry later or ask for less work.",
             bound="deadline",
@@ -99,7 +100,8 @@ def deadline_description(seconds: float) -> str:
     """One client-visible contract, shared by every deadline-bound tool description."""
     return (
         f"Call elapsed-time budget: {seconds:g} s by default, shared across upstream work. "
-        "An API wait that cannot fit returns bound_exceeded (deadline), never partial. "
+        "If an API wait cannot fit, overload recovery returns upstream_unavailable with "
+        "retryAfter; a configured rate returns bound_exceeded (deadline). Neither is partial. "
         "A stalled body read may overrun by its open-time socket timeout, capped by "
         "NCI_SIP_TIMEOUT_SECONDS (NCI_SIP_MATCH_TIMEOUT_SECONDS for matching); DNS/connection "
         "setup is not a hard real-time cutoff. Parent/child hierarchy and neighborhood walks "

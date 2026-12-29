@@ -160,6 +160,25 @@ class PauseTest(PausedApiTestCase):
         self.fail_once(refused(503, "5", SlowBody(self.clock, 3)))
         self.assertEqual(self.next_start(now), [5])
 
+    def test_shared_pause_withholds_sensitive_or_unrepresentable_retry_timing(self):
+        # Match has a credential; export shares its pause but not its credential.
+        for advice in ("87654321", "9" * 400):
+            with self.subTest(advice=advice):
+                self.restarted(NCI_SIP_CADSR_CREDENTIAL="fixture:87654321")
+                self.wire.script.append(refused(503, advice))
+                with self.assertRaises(UpstreamError):
+                    self.context.cadsr.match_http.post_json("/x", {})
+                self.clock.advance(1)  # A countdown would reveal even a redacted header.
+                with deadline_scope(1):
+                    answer = call("export", lambda: self.context.cadsr.export_http.get_text("/x"))
+                error = answer["error"]
+                self.assertEqual(error["code"], "upstream_unavailable")
+                self.assertEqual(
+                    error["message"],
+                    "The API paused after overload. Retry later for updated guidance.",
+                )
+                self.assertEqual(error["details"], {"surface": "cadsr", "withheld": ["retryAfter"]})
+
     def test_the_longer_pause_after_a_failed_trial_also_starts_at_its_headers(self):
         now = self.steady()
         self.fail_once(refused(503), refused(503, body=SlowBody(self.clock, 3)))
@@ -218,16 +237,15 @@ class RetryDuringPauseTest(PausedApiTestCase):
                 self.assertEqual(self.read(), {"ok": True})
                 self.assertEqual(self.wire.offsets(now), [0, pause])
 
-    def test_a_retry_that_the_pause_leaves_no_time_for_is_refused_as_a_bound(self):
+    def test_a_retry_that_the_pause_leaves_no_time_for_reports_the_pause(self):
         for status, advice in ((503, None), (503, "7"), (429, "7"), (504, "7")):
             with self.subTest(status=status, advice=advice):
                 now = self.steady()
                 self.wire.script.append(refused(status, advice))
                 with deadline_scope(1):
                     error = call("read", self.read).get("error", {})
-                self.assertEqual(error.get("code"), "bound_exceeded")
-                details = error["details"]
-                self.assertEqual((details["bound"], details["limit"]), ("deadline", 1000))
+                self.assertEqual(error.get("code"), "upstream_unavailable")
+                self.assertEqual(error["details"], {"surface": "evs", "retryAfter": advice or "2"})
                 self.assertEqual(self.wire.offsets(now), [0])
                 self.assertEqual(self.clock.now, now, "it waited for nothing")
 
@@ -257,7 +275,7 @@ class RecoveryTest(PausedApiTestCase):
         self.assertEqual(self.read(), {"ok": True})
 
         refusal, starts = others
-        self.assertEqual(refusal.get("error", {}).get("code"), "bound_exceeded")
+        self.assertEqual(refusal.get("error", {}).get("code"), "upstream_unavailable")
         self.assertEqual(starts, 1)
 
     def late_overload_during_a_trial(self, trial_answer):
@@ -279,8 +297,9 @@ class RecoveryTest(PausedApiTestCase):
         self.clock.advance(6)
         with deadline_scope(1):
             in_flight = call("read", self.read)
-        for refusal in (known, in_flight):
-            self.assertEqual(refusal.get("error", {}).get("code"), "bound_exceeded")
+        for refusal, delay in ((known, "5"), (in_flight, "0.05")):
+            self.assertEqual(refusal["error"]["code"], "upstream_unavailable")
+            self.assertEqual(refusal["error"]["details"], {"surface": "evs", "retryAfter": delay})
         self.assertEqual(self.wire.starts, [], "a second trial started beside the first")
         self.assertEqual(trial.finish(), {"ok": True})
         self.assertEqual(self.next_start(self.clock.now), [0])
@@ -347,13 +366,13 @@ class RecoveryTest(PausedApiTestCase):
                 self.context.evs.http.sleep = sleep
                 with deadline_scope(seconds):
                     refusal = call("read", self.read)
-                self.assertEqual(refusal.get("error", {}).get("code"), "bound_exceeded")
+                self.assertEqual(refusal.get("error", {}).get("code"), "upstream_unavailable")
                 self.assertTrue(sleeps)
                 for wait, left in sleeps:
                     self.assertLessEqual(wait, left)
                 self.assertEqual(self.clock.now, ends)
 
-    def test_a_controlled_caller_that_waits_in_vain_names_no_api_as_failed(self):
+    def test_a_controlled_caller_names_the_api_only_for_a_trial_refusal(self):
         # Each look at the clock takes a tick, so over all budgets the time ends at every look.
         tick, refusals = 1 / 1024, []
 
@@ -365,7 +384,7 @@ class RecoveryTest(PausedApiTestCase):
             with patch("nci_sip_mcp.bounds.monotonic", ticking):
                 for ticks in range(1, 65):
                     with deadline_scope(ticks * tick):
-                        refusals.append(call("read", self.read).get("error", {}).get("details"))
+                        refusals.append(call("read", self.read)["error"])
             return Exchange(200, {}, b'{"ok": true}')
 
         overload = [Exchange(503, {}, b"")]
@@ -377,10 +396,11 @@ class RecoveryTest(PausedApiTestCase):
             self.read()
         self.assertEqual(self.read(), {"ok": True})
         self.assertEqual(len(refusals), 64)
-        for ticks, details in enumerate(refusals, 1):
+        for ticks, error in enumerate(refusals, 1):
             with self.subTest(ticks=ticks):
-                if details != {"attempts": 0}:
-                    self.assertEqual(details.keys(), {"bound", "limit", "reached"})
+                self.assertEqual(error["code"], "upstream_unavailable")
+                if error["details"] != {"attempts": 0}:
+                    self.assertEqual(error["details"], {"surface": "evs", "retryAfter": "0.05"})
 
     def test_after_the_trial_the_rate_doubles_each_second_up_to_the_limit(self):
         self.restarted(PILOT_RATES, **ONCE)

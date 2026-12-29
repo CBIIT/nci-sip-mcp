@@ -103,9 +103,11 @@ A5:
       least two seconds, preserving the latest pause or valid Retry-After expiry. Admit one
       trial after the pause. Failed trials double local backoff up to 60 seconds without
       shortening provider advice. A successful trial restarts the climb or immediately frees
-      an uncapped group. Retry eligibility is unchanged. A rate or pause wait that cannot fit
-      the call deadline returns bound_exceeded with bound deadline, limit and elapsed reached
-      in milliseconds, never partial content. Index commands wait outside the call deadline.
+      an uncapped group. Retry eligibility is unchanged. If the call deadline cannot cover
+      an overload pause or its recovery trial, return upstream_unavailable with surface and
+      retryAfter. For a configured rate wait that cannot fit, return bound_exceeded with
+      bound deadline, limit and elapsed reached in milliseconds. Neither refusal returns
+      partial content. Index commands wait outside the call deadline.
     A5.11: >-
       Governed stateful HTTP allows four open sessions per verified issuer, subject, tenant
       if present and client in one process. Include openings. Refuse excess opens with HTTP

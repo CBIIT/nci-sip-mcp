@@ -71,7 +71,7 @@ class ApiWaitErrorTest(LimitedApiTestCase):
         error = result.structured_content["error"]
         self.assertEqual(error["code"], "upstream_unavailable")
         self.assertEqual(error["details"]["surface"], "evs")
-        self.assertEqual(error["details"]["retryAfter"], "0")
+        self.assertEqual(error["details"]["retryAfter"], "0.05")
         self.assertRegex(error["message"], r"(?i)\bretry\b.*\btrial\b")
         self.assertNotIn("less work", error["message"].lower())
 

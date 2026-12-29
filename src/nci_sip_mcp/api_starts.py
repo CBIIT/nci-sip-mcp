@@ -1,5 +1,6 @@
 """One rolling start window and overload recovery shared by the clients of an API."""
 
+import math
 from collections import deque
 from threading import Lock
 
@@ -31,6 +32,7 @@ class ApiStarts:
         # A configured server starts with one trial. An uncapped one needs a trial
         # only after an actual overload, and does not climb afterwards.
         self._until: float | None = 0.0 if limit is not None else None
+        self._withhold_pause = False
         # The generation of the trial in flight. Later overloads move the current one on.
         self._trial: int | None = None
         self._backoff = 0.0
@@ -41,9 +43,21 @@ class ApiStarts:
         """One request tries the API again; nobody can know when it finishes."""
         return self._trial is not None
 
+    @property
+    def recovering(self) -> bool:
+        """Overload recovery includes its trial, unlike a configured rate's startup trial."""
+        return self._backoff > 0
+
     def pause(self) -> float:
         """What is left of an overload hold. Nothing but time shortens it."""
         return 0.0 if self._until is None else max(0.0, self._until - bounds.monotonic())
+
+    def retry_after(self) -> int | None:
+        """Whole seconds to report, not the raw header or a countdown from a secret."""
+        pause = self.pause()
+        if pause and (self._withhold_pause or not math.isfinite(pause)):
+            return None
+        return math.ceil(pause)
 
     def delay(self) -> float:
         """The known wait before the next start, without the open end of a trial in flight."""
@@ -67,10 +81,12 @@ class ApiStarts:
             self._trial = self._generation
         return self._generation
 
-    def overload(self, generation: int, retry_after: float | None) -> None:
+    def overload(self, generation: int, retry_after: float | None, *, sensitive: bool) -> None:
         with self.lock:
             # Even an older request can extend the hold, but it cannot end or fail a newer trial.
-            self._pause(retry_after or 0.0, failed_trial=self._end_trial(generation))
+            self._pause(
+                retry_after or 0.0, failed_trial=self._end_trial(generation), sensitive=sensitive
+            )
 
     def _end_trial(self, generation: int) -> bool:
         """Whether this request was the trial in flight, which its answer ends."""
@@ -79,12 +95,17 @@ class ApiStarts:
         self._trial = None
         return True
 
-    def _pause(self, advice: float, *, failed_trial: bool) -> None:
+    def _pause(self, advice: float, *, failed_trial: bool, sensitive: bool = False) -> None:
         if failed_trial:
             self._backoff = min(MAX_RETRY_DELAY_SECONDS, self._backoff * 2)
         self._backoff = max(MIN_API_PAUSE_SECONDS, self._backoff)
         until = bounds.monotonic() + max(self._backoff, advice)
-        self._until = max(self._until or 0.0, until)
+        # Other clients in the group may not have the credential needed to redact this hold.
+        if self._until is None or until > self._until:
+            self._until = until
+            self._withhold_pause = sensitive
+        elif until == self._until and sensitive:
+            self._withhold_pause = True
         self._generation += 1
         self._success = None
         self._rate = 1

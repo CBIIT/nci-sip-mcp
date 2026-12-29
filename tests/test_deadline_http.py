@@ -226,7 +226,7 @@ class DeadlineHttpTest(ServerTestCase):
                     seconds,
                     Reply(429, headers={"Retry-After": "7"}),
                     ApiWaitLimitError,
-                    {"bound": "deadline", "limit": seconds * 1000, "reached": 0},
+                    {"surface": "evs", "retryAfter": "7"},
                 )
                 for seconds in (6, 7)
             ),
@@ -238,6 +238,7 @@ class DeadlineHttpTest(ServerTestCase):
                 client = self.observed_client(server, retry_backoff_seconds=backoff)
                 with deadline_scope(seconds), self.assertRaises(refusal) as raised:
                     client.get_json("/x")
+                self.assertEqual(raised.exception.code, "upstream_unavailable")
                 self.assertEqual(raised.exception.details, details)
                 self.assertEqual(len(server.seen), 1)
                 self.assertEqual(self.clock.waits, [])

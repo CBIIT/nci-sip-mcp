@@ -387,8 +387,16 @@ before transport.
 One serving `Context` holds the clients for a process. Each API group shares one `ApiStarts`
 lock across those clients. `HttpClient._enter` checks local bounds, the rolling window and
 the pause, and charges only admitted starts. Waiting and I/O happen outside the lock. A wait
-that cannot fit raises `ApiWaitLimitError`, not a traversal deadline exception. The transport
-uses the remaining timeout after waiting. A direct HTTP error starts the pause before its body
+that cannot fit raises `ApiWaitLimitError`, not a traversal deadline exception. `_enter`
+captures the cause under the lock: a configured rate (including its startup trial) gives
+`bound_exceeded`; overload recovery gives `upstream_unavailable` with the waiting client's
+`surface`. At refusal the client reads the current pause under the lock. `retryAfter` gives
+the remaining seconds rounded up, or `TRIAL_RECHECK_SECONDS` if only the recovery trial
+is in flight. This is local guidance, not a status or header from a refused start. If the
+header echoed a credential, the group withholds the countdown even from clients that
+do not have that credential.
+
+The transport uses the remaining timeout after waiting. A direct HTTP error starts the pause before its body
 is read; the controlled provider hands back headers only after reading its bounded error body.
 Older responses can extend a pause but cannot end, fail or declare successful a later trial,
 and a successful trial does not cancel a pause that came after it. A known wait that cannot fit

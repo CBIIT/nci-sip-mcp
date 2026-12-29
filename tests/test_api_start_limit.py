@@ -265,16 +265,16 @@ class PauseAtTheBoundaryTest(LimitedApiTestCase):
         with self.assertRaises(UpstreamError):
             self.context.cadsr.match_http.post_json("/x", {})
         self.wire.starts.clear()
+        self.clock.advance(1.75)  # The remaining 58.25 seconds round up, not to nearest.
         name, arguments = ONE_START["cadsr"]
         failed, answer = self.tool(name, **arguments)
         self.assertTrue(failed, answer)
-        self.assertEqual(answer["error"]["code"], "bound_exceeded")
+        self.assertEqual(answer["error"]["code"], "upstream_unavailable")
         self.assertEqual(
             answer["error"]["message"],
-            "The upstream API wait exceeds the call budget. Retry later or ask for less work.",
+            "The API paused after overload. Retry after 59 seconds.",
         )
-        details = answer["error"]["details"]
-        self.assertEqual((details["bound"], details["limit"]), ("deadline", 50_000))
+        self.assertEqual(answer["error"]["details"], {"surface": "cadsr", "retryAfter": "59"})
         self.assertEqual(self.wire.starts, [])
 
 
