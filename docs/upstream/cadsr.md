@@ -227,7 +227,7 @@ Platform requirement/operation: **OP-M01**.
 Specification requirements: `match_data_elements-1`, `harmonize_data_dictionary-1`.
 Source discussion: [issue evidence](https://github.com/CBIIT/nci-sip-mcp/issues/1461).
 
-**Observation.** The contract describes numberOfMatches only as "number of Matches" and matchLimit as "Maximum number of matches returned". It does not say whether the number is counted before or after the filter headers and matchLimit. No successful CDE Match reply that shows how the two numbers relate is recorded in this repository, and no wrong reply was seen. The five recorded vmMatch groups agree with their number.
+**Observation.** The contract describes numberOfMatches only as "number of Matches" and matchLimit as "Maximum number of matches returned". It does not say whether the number is counted before or after the filter headers and matchLimit. No successful CDE Match reply that shows how the two numbers relate is recorded in this repository, and no wrong reply was seen. The five recorded vmMatch groups agree with their number. The project's [comment of 29 December 2026](https://github.com/CBIIT/nci-sip-mcp/issues/1461#issuecomment-8169663303) records what production did, not a statement by caDSR: "Observed on 29 December 2026 (UTC) against production: for the same entity with `matchLimit` 1, 10 and 100, `numberOfMatches` was 1, 10 and 100 and always equal to the rows sent. It counts the rows returned after the limit, not the candidates found. With `workflowStatus: RELEASED` the limit applies after the filter."
 
 **Reproduction.** With approved access, send one entity with different values of matchLimit, with and without a filter header, and compare numberOfMatches with the number of rows, as the linked issue shows.
 

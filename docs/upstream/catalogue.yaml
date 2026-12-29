@@ -357,7 +357,11 @@ entries:
     tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says"]
     evidence: [acceptance/fixtures/recorded/cadsr-contracts/cde-match.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/1461
-    observation: The contract describes numberOfMatches only as "number of Matches" and matchLimit as "Maximum number of matches returned". It does not say whether the number is counted before or after the filter headers and matchLimit. No successful CDE Match reply that shows how the two numbers relate is recorded in this repository, and no wrong reply was seen. The five recorded vmMatch groups agree with their number.
+    observation: >-
+      The contract describes numberOfMatches only as "number of Matches" and matchLimit as "Maximum number of matches returned". It does not say whether the number is counted before or after the filter headers and matchLimit. No successful CDE Match reply that shows how the two numbers relate is recorded in this repository, and no wrong reply was seen. The five recorded vmMatch groups agree with their number.
+      The project's [comment of 29 December 2026](https://github.com/CBIIT/nci-sip-mcp/issues/1461#issuecomment-8169663303)
+      records what production did, not a statement by caDSR:
+      "Observed on 29 December 2026 (UTC) against production: for the same entity with `matchLimit` 1, 10 and 100, `numberOfMatches` was 1, 10 and 100 and always equal to the rows sent. It counts the rows returned after the limit, not the candidates found. With `workflowStatus: RELEASED` the limit applies after the filter."
     reproduction: With approved access, send one entity with different values of matchLimit, with and without a filter header, and compare numberOfMatches with the number of rows, as the linked issue shows.
     expected: State what numberOfMatches counts when more matches exist than matchLimit allows and when filters are set, whether the service has a maximum of its own, and whether more rows than announced can come.
     impact: The contract has no paging parameter. If the numbers differ without an explanation, a client cannot tell a complete answer from a cut one.
