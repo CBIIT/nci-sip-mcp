@@ -623,6 +623,7 @@ ignored `tmp/` directories.
 | basedpyright | Types, over `src`, `scripts` and `acceptance/src` |
 | Complexity and length | Every function below cyclomatic complexity 8, including nested functions in `src`, `scripts`, `tests`, `acceptance` and `test_support`. The same checker enforces the physical bounds below. |
 | Test quality | No test without an assertion, or with only mock or `callable` assertions. In test and support Python, reject returning a port from its owning socket context or using it after release (`scripts/validation/check_test_quality.py`). |
+| Import and typing ratchets | The recorded counts of imports between test modules (`tests/test_test_module_imports.py`) and of typing escapes (`tests/test_typing_conventions.py`) are exact. Both count every tracked file, so the commit hook runs them on each commit. |
 | Dead code | Vulture flags unused functions, classes and variables at confidence 60 or above in `src`, `scripts`, `tests`, `acceptance` and `test_support`, with explicit dynamic-use exceptions. |
 | gitleaks, zizmor | No secrets; safe GitHub Actions workflows |
 | actionlint, shellcheck | Workflow syntax, expressions and shell scripts. `lint` supplies ShellCheck and the locked build inputs; `workflow-lint` supplies only the actionlint wrapper. Only the unsupported `$/` self-repository diagnostics are ignored in `.github/actionlint.yaml`; local target existence is tested separately. |
