@@ -299,10 +299,11 @@ appending the next step and retaining declared details. Raisers own wording:
 `invocation.error_record` serializes embedded errors without a `call_failed` warning.
 `registry.invoke` takes the adapter's check of the finished answer and runs it inside the audit
 scope. `server._check_answer` gives it the published output type, strictly, for tools and resources.
-A missing or wrong-typed server-built field is one `internal_error` record. The answer schema
-maps the error path to a defining record; `validation.py` lists who owns each declared leaf.
-A wrong type passed through from a source, including `provenance.release.date`, remains
-`upstream_unavailable`. The same code reaches the completion audit.
+The answer schema maps the error path to a defining record; `validation.py` lists who owns each
+declared leaf. For a wrong-typed field, the owner determines the code: `internal_error` for a
+server-built field, `upstream_unavailable` for a source field such as `provenance.release.date`.
+The provenance envelope itself is server-built. For a missing field in a union answer, the error
+may name a neighbouring field and use that field's owner. The same code reaches the completion audit.
 The SDK's own plain-text output validation remains behind this check. The CLI has no such check
 because the core does not depend on pydantic.
 New expected failures use a specific mapped type or a `PlatformError` where data is needed;

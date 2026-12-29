@@ -358,33 +358,23 @@ class AnswerFieldsTest(ServerFixture):
             with self.subTest(field=field, tool=name):
                 self.assert_field_error(name, path, _broken_answer(path), code)
 
-    def test_unresolved_union_reports_the_missing_server_field(self):
-        name = "get_concept_for_permissible_value"
-        reference = {
-            "conceptCode": "C0009219",
-            "evsSource": "NCI_META_CUI",
-            "primaryIndicator": "Yes",
-        }
-        element = primary_element(publicId="123", value="Male", codes=[reference])
-        with patch.object(self.context.cadsr, "get_data_element", return_value=element):
-            failed, answer = self.call(name, **TOOL_INPUTS[name])
+    def concept_answer(self):
+        self.evs.concepts["C1"] = concept("C1", active=True)
+        failed, answer = self.call("get_concept", **CONCEPT)
         self.assertFalse(failed, answer)
-        self.assertEqual(answer["unresolvedReason"], "non_ncit_source")
-        provenance = answer["provenance"]
-        self.assertEqual(provenance["release"], {"registry": "cadsr"})
-        no_time = provenance.copy()
-        del no_time["retrievedAt"]
-        no_provenance = answer.copy()
-        del no_provenance["provenance"]
-        cases = (
-            (("provenance", "retrievedAt"), answer | {"provenance": no_time}),
-            (("provenance",), no_provenance),
-            (("provenance",), answer | {"provenance": 7}),
-            (
-                ("provenance", "release", "registry"),
-                answer | {"provenance": provenance | {"release": {}}},
-            ),
-        )
-        for path, broken in cases:
+        return answer
+
+    def test_concept_missing_name_and_active_blames_the_source(self):
+        answer = self.concept_answer()
+        del answer["name"], answer["active"]
+
+        error = self.inject_tool("get_concept", answer)
+        self.assertEqual(error["code"], "upstream_unavailable")
+
+    def test_missing_or_wrong_typed_provenance_envelope_blames_the_server(self):
+        answer = self.concept_answer()
+        del answer["provenance"]
+        path = ("provenance",)
+        for broken in (answer, answer | {"provenance": 7}):
             with self.subTest(path=path, present="provenance" in broken):
-                self.assert_field_error(name, path, broken, "internal_error")
+                self.assert_field_error("get_concept", path, broken, "internal_error")

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -760,24 +759,13 @@ def _refuse_answer(spec: ToolSpec, path: AnswerPath) -> NoReturn:
 
 
 def _wrong_field(exc: ValidationError, result: dict[str, object]) -> AnswerPath:
+    # Other union arms also report missing fields. Prefer a wrong type when present.
     errors = exc.errors(include_input=False, include_url=False)
-    for row in errors:
-        if row["type"] != "missing":
-            return _answer_path(result, row["loc"][1:])
-    return _missing_field([row["loc"] for row in errors], result)
-
-
-def _missing_field(locations: list[AnswerPath], result: dict[str, object]) -> AnswerPath:
-    # Other union arms also report missing fields. Prefer a parent present in the answer,
-    # then the branch at that parent requiring the fewest missing siblings.
-    parents = Counter(location[:-1] for location in locations)
-
-    def rank(location: AnswerPath) -> tuple[int, int]:
-        parent = location[:-1]
-        return -len(_answer_path(result, parent[1:])), parents[parent]
-
-    location = min(locations, key=rank)
-    return (*_answer_path(result, location[1:-1]), location[-1]) if location else ()
+    error = next((row for row in errors if row["type"] != "missing"), errors[0])
+    location = error["loc"][1:]
+    if location and error["type"] == "missing":
+        return (*_answer_path(result, location[:-1]), location[-1])
+    return _answer_path(result, location)
 
 
 def _answer_path(value: object, location: AnswerPath) -> AnswerPath:
