@@ -1,22 +1,22 @@
 {
-  "commit": "588ddcdc07333c23384e2e06d75292865f95fb1a",
-  "run": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/52537082963",
+  "commit": "e613b6b0b0e56b2e7a3a2d4b29233717b5035907",
+  "run": "https://github.com/CBIIT/nci-sip-mcp/actions/runs/52587552548",
   "totals": {
     "server": {
-      "covered_lines": 8220,
-      "num_statements": 8257,
-      "percent_covered": 99.4136306834567,
-      "percent_covered_display": "99.41",
-      "missing_lines": 37,
-      "excluded_lines": 85,
-      "percent_statements_covered": 99.55189536151144,
-      "percent_statements_covered_display": "99.55",
-      "num_branches": 2146,
-      "num_partial_branches": 20,
-      "covered_branches": 2122,
-      "missing_branches": 24,
-      "percent_branches_covered": 98.8816402609506,
-      "percent_branches_covered_display": "98.88"
+      "covered_lines": 8303,
+      "num_statements": 8341,
+      "percent_covered": 99.40085592011413,
+      "percent_covered_display": "99.40",
+      "missing_lines": 38,
+      "excluded_lines": 86,
+      "percent_statements_covered": 99.54441913439635,
+      "percent_statements_covered_display": "99.54",
+      "num_branches": 2174,
+      "num_partial_branches": 21,
+      "covered_branches": 2149,
+      "missing_branches": 25,
+      "percent_branches_covered": 98.85004599816007,
+      "percent_branches_covered_display": "98.85"
     },
     "harness": {
       "covered_lines": 6718,
