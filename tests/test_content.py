@@ -38,6 +38,10 @@ class ContentTest(ServerFixture):
     def test_filtered_mappings_keep_the_read_concepts_origin(self):
         self.evs.concepts["C1"]["maps"] = [
             {
+                # EVS can leave the source identity unspecified with empty values.
+                "source": "",
+                "sourceCode": "",
+                "sourceTerminologyVersion": "",
                 "targetCode": "T1",
                 "targetTerminology": "Other",
                 "targetName": "One",
@@ -47,6 +51,7 @@ class ContentTest(ServerFixture):
         full = self.content("get_concept_mappings", code="C1")
         empty = self.content("get_concept_mappings", code="C1", targetTerminology="Missing")
 
+        self.assertNotIn("error", full, full)
         self.assertEqual(empty["mappings"], [])
         for provenance in (full["mappings"][0]["provenance"], empty["provenance"]):
             self.assertEqual(provenance["upstream"], {"terminology": "ncit", "version": "26.06e"})

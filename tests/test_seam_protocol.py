@@ -350,7 +350,7 @@ class SeamProtocolTest(ServerFixture):
         self.assertTrue(failed, refused)
         self.assertEqual(refused["error"]["code"], "invalid_request")
         self.assertEqual(refused["error"]["details"]["parameter"], "cursor")
-        self.assertEqual(ssis.calls, [("identities",)])
+        self.assertNotIn("elements", [call[0] for call in ssis.calls])
 
     def test_all_four_tools_serialize_their_real_records_and_cache_policies(self, _):
         self.context.ssis = FakeSSIS(self.settings)

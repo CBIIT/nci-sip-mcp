@@ -173,7 +173,7 @@ class SettingsTest(unittest.TestCase):
             with self.subTest(variable=variable, value=value):
                 with self.assertRaises(ValueError) as raised:
                     settings_from(**{variable: value})
-                self.assertIn(variable, str(raised.exception))
+                self.assertRegex(str(raised.exception), rf"\b{variable}\b")
                 if (variable, value) in {
                     ("NCI_SIP_TIMEOUT_SECONDS", "soon"),
                     ("NCI_SIP_EVS_MAX_ATTEMPTS", "three"),
@@ -564,7 +564,7 @@ class LoggingTest(unittest.TestCase):
         self.addCleanup(root.setLevel, root.level)
         root.handlers.clear()
 
-        configure_logging("warning")
+        configure_logging(settings_from(NCI_SIP_LOG_LEVEL="warning").log_level)
 
         self.assertEqual(root.level, logging.WARNING)
         self.assertEqual([handler.stream for handler in root.handlers], [sys.stderr])
