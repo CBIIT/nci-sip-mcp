@@ -16,7 +16,7 @@ from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
 
-from fakes import cde_response, data_element
+from fakes import captured, cde_response, data_element, records
 from nci_sip_mcp.cadsr import CaDSRClient
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_cadsr_client import reply
@@ -158,13 +158,22 @@ class EchoedNameTest(ServerFixture):
                 self.assertLess(len(answer), 2_000)
 
     def test_a_resource_uri_longer_than_any_resource_has_is_refused_without_repeating_it(self):
-        for prefix in ("ncit://concept/26.06e/C", "ncit://nothing/"):
-            with self.subTest(prefix=prefix):
+        for prefix, resource in (
+            ("ncit://concept/26.06e/C", "concept_resource"),
+            ("ncit://nothing/", '"sha256"'),
+        ):
+            with self.subTest(prefix=prefix), captured() as stream:
                 answer = self.refusal(lambda c, prefix=prefix: c.read_resource(prefix + self.LONG))
                 record = json.loads(json.loads(answer)["message"])["error"]
                 self.assertEqual(record["code"], "invalid_request")
                 self.assertEqual(record["details"]["parameter"], "uri")
-                self.assertNotIn("zz", answer)
+                self.assertNotIn("zz", answer + stream.getvalue())
+                (completion,) = records(stream)
+                self.assertIn(resource, completion["tool"])
+                self.assertEqual(
+                    (completion["responseCode"], completion["correlationId"]),
+                    ("invalid_request", record["correlationId"]),
+                )
         self.assertEqual(self.evs.calls, [])
 
     def test_the_longest_identifiers_a_resource_can_name_are_not_too_long_a_uri(self):

@@ -605,6 +605,41 @@ class SurfacePermissionTest(ServerFixture):
 
         self.secured_session(["get_data_element"], inspect)
 
+    def test_a_uri_too_long_for_a_resource_is_denied_like_any_other_without_a_grant(self):
+        async def inspect(client):
+            refusals = []
+            for code in ("C3262", "C" + "1" * 3000):
+                with captured() as stream, self.assertRaises(MCPError) as denied:
+                    await client.read_resource(
+                        f"ncit://concept/26.06e/{code}", meta={"correlationId": "uri-denied"}
+                    )
+                refusals.append((denied.exception.code, denied.exception.data, records(stream)))
+            self.assertEqual(refusals[0][1]["error"]["code"], "permission_denied")
+            self.assertEqual(refusals[0][1]["error"]["correlationId"], "uri-denied")
+            self.assertEqual(refusals[1], refusals[0])
+
+        self.secured_session(["get_data_element"], inspect)
+
+    def test_a_uri_too_long_for_a_permitted_resource_is_one_correlated_audited_refusal(self):
+        async def inspect(client):
+            uri = "ncit://concept/26.06e/C" + "1" * 3000
+            with captured() as stream, self.assertRaises(MCPError) as refused:
+                await client.read_resource(uri, meta={"correlationId": "uri-refused"})
+            error = json.loads(str(refused.exception))["error"]
+            self.assertEqual(
+                (error["code"], error["details"]["parameter"], error["correlationId"]),
+                ("invalid_request", "uri", "uri-refused"),
+            )
+            (completion,) = records(stream)
+            self.assertEqual(
+                (completion["tool"], completion["responseCode"], completion["correlationId"]),
+                ("concept_resource", "invalid_request", "uri-refused"),
+            )
+            self.assertNotIn("1" * 300, stream.getvalue())
+            self.assertEqual(self.evs.calls, [])
+
+        self.secured_session(["get_concept"], inspect)
+
     def test_explicit_release_content_is_still_private(self):
         async def inspect(client):
             result = await client.call_tool("get_concept", pinned(code="C3262"))

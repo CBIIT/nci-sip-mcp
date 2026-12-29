@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from functools import cache, partial, update_wrapper
 from importlib.metadata import version
 from inspect import Parameter, Signature
-from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn, get_args, get_origin
 
 from . import __version__
 from .admission import Admission, AdmissionRefusedError
@@ -25,7 +25,7 @@ from .errors import (
     serialise,
     validate_correlation,
 )
-from .invocation import call, error_record
+from .invocation import call
 from .parameters import Described
 from .permissions import AuthorityResolver, require_operation
 from .registry import SPECS, ToolSpec, invoke, servable_prompts
@@ -196,6 +196,7 @@ def create_mcp(
                 if protected
                 else []
             ),
+            _bound_resource_uris(resolved_settings.profile, hidden),
             _cache_results,
             _validate_inputs(targets, search),
             _known_prompts(resolved_settings.profile, targets.compact),
@@ -214,12 +215,10 @@ def create_mcp(
         return _tool_result(result, text)
 
     def resource_call(spec: ToolSpec, arguments: dict[str, Any]) -> Any:
-        request = _resource_correlation.get()
-        correlation = request.supplied if request and request.protected else None
         result = invoke(
             context,
             spec.operation,
-            _correlation_id=correlation,
+            _correlation_id=_protected_correlation(),
             _check=partial(_check_answer, spec),
             **arguments,
         )
@@ -563,22 +562,51 @@ def _admission_refusal(
     return _tool_result(result, compact(result))
 
 
-def _check_resource_uri(uri: object) -> None:
-    """Refuse a URI no resource can have, because the SDK would repeat all of it, twice."""
+def _protected_correlation() -> str | None:
+    request = _resource_correlation.get()
+    return request.supplied if request and request.protected else None
+
+
+def _long_uri(ctx: Any) -> str | None:
+    uri = (ctx.params or {}).get("uri") if ctx.method == "resources/read" else None
+    return uri if isinstance(uri, str) and len(uri) > MAX_RESOURCE_URI else None
+
+
+def _refuse_long_uri() -> NoReturn:
+    raise InputValidationError(
+        f"Use at most {MAX_RESOURCE_URI:,} characters; no resource has a longer URI", "uri"
+    )
+
+
+def _bound_resource_uris(profile: str, hidden: tuple[str, ...]) -> Callable[..., Any]:
+    """Refuse a URI no resource can have, because the SDK would repeat all of it, twice.
+
+    This runs behind the caller policy, so that a caller without a grant gets its usual denial.
+    """
     from mcp.shared.exceptions import MCPError
     from mcp.types import INVALID_PARAMS
 
-    if isinstance(uri, str) and len(uri) > MAX_RESOURCE_URI:
-        refusal = InputValidationError(
-            f"Use at most {MAX_RESOURCE_URI:,} characters; no resource has a longer URI", "uri"
-        )
-        raise MCPError(INVALID_PARAMS, compact(error_record(refusal)))
+    from .server_permissions import matches_resource
+
+    resources = {
+        spec.uri: spec.operation for spec in SPECS if spec.uri and spec.visible_in(profile)
+    }
+
+    async def bound(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+        if (uri := _long_uri(ctx)) is None:
+            return await call_next(ctx)
+        named = (name for template, name in resources.items() if matches_resource(template, uri))
+        operation = next(named, compact(hashed(uri)))
+        with audited(operation, {"uri": uri}, {}, hidden, _protected_correlation()) as record:
+            record.result = result = call(operation, _refuse_long_uri)
+        raise MCPError(INVALID_PARAMS, compact(result))
+
+    return bound
 
 
 async def _audit_resource_read(
     ctx: Any, call_next: Callable[[Any], Awaitable[Any]], *, protected: bool
 ) -> Any:
-    _check_resource_uri((ctx.params or {}).get("uri"))
     # Carry metadata through authorization and URI resolution without binding the audit ID.
     # Only the refusal or registry audit may bind it, not the SDK diagnostic after either.
     token = _resource_correlation.set(
