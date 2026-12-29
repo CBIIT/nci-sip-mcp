@@ -106,8 +106,9 @@ A5:
       only, trim outer spaces and tabs from Retry-After. Accept finite ASCII delay seconds
       and valid HTTP dates (including leap seconds), excluding credential echoes. Cap each response's
       pause at 180 seconds and preserve the latest expiry. Admit one trial after the pause.
-      Failed trials double local backoff up to 60 seconds. A successful trial restarts the climb or immediately frees
-      an uncapped group. The original request may wait for its eligible retry. During a
+      Only a trial that gets 429, 503 or 504 doubles local backoff up to 60 seconds.
+      Other failures do not start or extend a pause. A successful trial restarts the climb
+      or immediately frees an uncapped group. The original request may wait for its eligible retry. During a
       pause or recovery trial, refuse new calls at once with upstream_unavailable, surface
       and retryAfter. At most 11 calls per group can wait for a configured rate or overload
       retry. For a full rate wait limit return bound_exceeded with bound api_waiters and

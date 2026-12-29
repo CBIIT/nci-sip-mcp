@@ -347,15 +347,15 @@ class RecoveryTest(PausedApiTestCase):
         self.advance_pause(2)
         self.assertEqual(self.next_start(now), [2])
 
-    def test_a_trial_that_fails_after_a_late_overload_still_doubles_the_pause(self):
-        for status in (503, 500):
+    def test_only_an_overloaded_trial_extends_a_late_overload_pause(self):
+        for status, remaining in ((503, 4), (500, 1)):
             with self.subTest(status=status):
                 self.restarted(**ONCE)
                 trial, began = self.late_overload_during_a_trial(refused(status))
                 self.clock.advance(4)
                 self.assertIn("error", trial.finish())
-                self.advance_pause(4)
-                self.assertEqual(self.next_start(began), [8])
+                self.advance_pause(remaining)
+                self.assertEqual(self.next_start(began), [4 + remaining])
 
     def test_a_caller_can_retry_as_soon_as_the_recovery_trial_finishes(self):
         for left in (1 / 32, 10):
@@ -496,7 +496,7 @@ class RecoveryTest(PausedApiTestCase):
         self.advance_pause(2)
         self.assertEqual(self.next_start(now), [2])
 
-    def test_a_trial_without_an_overload_answer_never_blocks_the_api_for_good(self):
+    def test_a_trial_failure_without_overload_does_not_renew_the_pause(self):
         for name, answer in {
             "no connection": failing(URLError("refused")),
             "server error": refused(500),
@@ -509,5 +509,4 @@ class RecoveryTest(PausedApiTestCase):
                 self.advance_pause(2)
                 self.fail_once(answer)
                 self.assertEqual(self.wire.offsets(now), [0, 2])
-                self.advance_pause(4)
-                self.assertEqual(self.next_start(now + 2), [4])
+                self.assertEqual(self.next_start(now + 2), [0])

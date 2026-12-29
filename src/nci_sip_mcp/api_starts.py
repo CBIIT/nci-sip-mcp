@@ -83,7 +83,17 @@ class ApiStarts:
     def overload(self, generation: int, retry_after: float | None) -> None:
         with self.lock:
             # Even an older request can extend the hold, but it cannot end or fail a newer trial.
-            self._pause(retry_after or 0.0, failed_trial=self._end_trial(generation))
+            if self._end_trial(generation):
+                self._backoff = min(MAX_RETRY_DELAY_SECONDS, self._backoff * 2)
+            self._backoff = max(MIN_API_PAUSE_SECONDS, self._backoff)
+            delay = min(MAX_API_PAUSE_SECONDS, max(self._backoff, retry_after or 0.0))
+            until = bounds.monotonic() + delay
+            if self._until is None or until > self._until:
+                self._until = until
+            self._generation += 1
+            self._success = None
+            self._rate = 1
+            self._starts.clear()  # The pause outlasts the whole rolling window.
 
     def _end_trial(self, generation: int) -> bool:
         """Whether this request was the trial in flight, which its answer ends."""
@@ -92,23 +102,10 @@ class ApiStarts:
         self._trial = None
         return True
 
-    def _pause(self, advice: float, *, failed_trial: bool) -> None:
-        if failed_trial:
-            self._backoff = min(MAX_RETRY_DELAY_SECONDS, self._backoff * 2)
-        self._backoff = max(MIN_API_PAUSE_SECONDS, self._backoff)
-        until = bounds.monotonic() + min(MAX_API_PAUSE_SECONDS, max(self._backoff, advice))
-        if self._until is None or until > self._until:
-            self._until = until
-        self._generation += 1
-        self._success = None
-        self._rate = 1
-        self._starts.clear()  # The pause outlasts the whole rolling window.
-
     def finish(self, generation: int, success: bool) -> None:
         with self.lock:
-            if self._end_trial(generation) and not success and self._backoff:
-                self._pause(0.0, failed_trial=True)
-                return
+            # Only overload headers renew a pause. A failed parse still ends the trial.
+            self._end_trial(generation)
             if generation != self._generation:
                 return  # An overload since this start owns the hold, whatever this answer says.
             self._until = None

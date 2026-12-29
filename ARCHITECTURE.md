@@ -410,8 +410,9 @@ Every start refreshes its timeout after taking the group lock. Controlled provid
 timeout passed to `exchange`. Direct and controlled HTTP start the pause at the headers,
 before any body read. `on_start.on_headers` reports the status and first `Retry-After`.
 Only providers without that notice start the pause on return of the buffered `Exchange`.
-Older responses can extend a pause but cannot end, fail or declare successful a later trial,
-and a successful trial does not cancel a pause that came after it. See
+Only 429, 503 and 504 can start or extend a pause. A parse or connection failure ends
+the trial without renewing the pause. Older overloads can extend a pause but cannot end
+a later trial, and a trial cannot cancel a newer pause. See
 [API shares and recovery](QUICKSTART.md#settings) for the operator contract.
 
 Before each actual HTTP attempt, retry wait and traversal work-start checkpoint, remaining

@@ -229,7 +229,7 @@ class EVSClientTest(unittest.TestCase):
 
         started = clock.now
         for attempts, (delay, details) in enumerate(
-            zip((0, 120, 4), expected, strict=True), start=1
+            zip((0, 120, 0), expected, strict=True), start=1
         ):
             with self.subTest(details=details):
                 if delay:
@@ -244,9 +244,8 @@ class EVSClientTest(unittest.TestCase):
 
                 self.assertEqual(raised.exception.details, details)
                 self.assertEqual(urlopen.call_count, attempts)
-                # No replay. The next caller observes the full advice and the failed trial
-                # doubles the local pause for the caller after that.
-                self.assertEqual(clock.now - started, (0, 120, 124)[attempts - 1])
+                # The 429 sets the pause. The connection failure does not renew it.
+                self.assertEqual(clock.now - started, (0, 120, 120)[attempts - 1])
 
     def test_the_uri_of_a_concept_is_the_url_its_request_goes_to(self, urlopen, sleep):
         urlopen.side_effect = lambda request, timeout: FakeResponse(
