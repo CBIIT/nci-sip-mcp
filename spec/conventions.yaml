@@ -97,22 +97,24 @@ A5:
       All callers of one server share one rolling second of outbound starts per API group:
       EVS REST and FHIR; caDSR API, Match and export; Shared SI SPARQL. Count each entered
       attempt, including retries, failed connections and index work, never a refusal. Governed
-      HTTP requires three positive integer rates and one shared allowance for all clients
-      in each group. Otherwise an unset rate means uncapped. Independently embedded servers
-      in one process have separate rates and pauses.
-      A configured group starts with one trial and doubles from one start per second after
-      each successful second up to its rate. HTTP 429, 503 or 504 pauses that group for at
+      HTTP requires three positive integer rates. Clients supplied at construction must
+      share the configured rate for their group. Independently embedded servers in one
+      process have separate rates and pauses. A configured group starts at its full rate.
+      Only HTTP 429, 503 or 504 pauses that group for at
       least two seconds from receipt of the headers, even if the body read fails. For timing
       only, trim outer spaces and tabs from Retry-After. Accept finite ASCII delay seconds
       and valid HTTP dates (including leap seconds), excluding credential echoes. Cap each response's
-      pause at 180 seconds and preserve the latest expiry. Admit one trial after the pause.
-      Only a trial that gets 429, 503 or 504 doubles local backoff up to 60 seconds.
-      Other failures do not start or extend a pause. A successful trial restarts the climb
-      or immediately frees an uncapped group. The original request may wait for its eligible retry. During a
-      pause or recovery trial, refuse new calls at once with upstream_unavailable, surface
-      and retryAfter. At most 11 calls per group can wait for a configured rate or overload
-      retry. For a full rate wait limit return bound_exceeded with bound api_waiters and
-      limit and reached both 11. For a rate wait that cannot fit, use bound_exceeded with
+      pause at 180 seconds and preserve the latest expiry. During the pause refuse new calls
+      at once with upstream_unavailable, surface and retryAfter rounded up to whole seconds
+      (at least one). Only the request that received the overload may wait and retry once,
+      only for a two-second pause and within its retry rules and deadline. If it cannot
+      retry, retain the HTTP cause and Retry-After subject to the error detail rules.
+      After expiry allow one start per rolling second, doubling each elapsed second up to
+      the configured rate, regardless of results. With no rate set, a single local user
+      can retry immediately at expiry without a start limit.
+      At most eight calls may run per group, including rate waits and retries. Refuse excess
+      calls immediately with bound_exceeded, bound concurrent_api_calls and limit and reached
+      both 8. For a rate wait that cannot fit, use bound_exceeded with
       bound deadline, limit and elapsed reached in milliseconds. Never return partial content
       on these refusals, even on expiry between waking and entry. Transport uses the time
       left at entry, including time spent taking the lock. Index commands have no call deadline.
@@ -126,10 +128,11 @@ A5:
     A5.10: >-
       Per-call budgets cannot limit the combined traffic of many callers. The operator
       divides each API allowance among peak simultaneous senders, including replacements
-      and jobs. Two windows give an overloaded API a rest. The 180-second ceiling lets
-      other callers respect advice beyond the 60-second retry limit without letting one
-      response suspend the group indefinitely. A single trial and gradual recovery avoid
-      a synchronized burst. One group's waiters must not take all 12 shared call slots.
+      and jobs. Two windows give an overloaded API a rest without tying up workers for
+      longer retries. The 180-second ceiling respects longer advice without letting one
+      response suspend the group indefinitely. Timed recovery limits the burst at expiry
+      without waiting for a response. Eight calls leave four of the 12 shared slots for
+      other work even when one API is slow.
       Reassess with measured recovery times, refusals and provider
       guidance. Server restarts lose history; only upstream controls can enforce
       a strict deployment-wide ceiling.

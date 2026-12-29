@@ -49,7 +49,7 @@ class ApiWaitIsolationTest(LimitedApiTestCase):
             self.assertEqual(error["details"], {"surface": "evs", "retryAfter": "7"})
         self.assertEqual([start.api for start in self.wire.starts], ["evs", "cadsr"])
 
-    def test_configured_evs_rate_waiters_leave_at_least_one_slot_for_cadsr(self):
+    def test_rate_waits_count_toward_the_same_eight_running_calls(self):
         self.restarted({"evs": 1})
         failed, first = self.tool("list_terminologies")
         self.assertFalse(failed, first)  # A healthy start filled the window; there was no overload.
@@ -57,13 +57,12 @@ class ApiWaitIsolationTest(LimitedApiTestCase):
         result, waiting, refused_calls = self.session(self.cadsr_during_evs_waits)
 
         self.assertFalse(result.is_error, f"{waiting} EVS waiters: {result.structured_content}")
-        # Test the upper bound, not an exact policy: one of the shared slots must remain free.
-        self.assertLessEqual(waiting, MAX_CONCURRENT_CALLS - 1)
-        self.assertGreater(waiting, 0)
+        self.assertEqual(waiting, 8)
+        self.assertEqual(len(refused_calls), MAX_CONCURRENT_CALLS - 8)
         for error in refused_calls:
             self.assertEqual(error["code"], "bound_exceeded")
             self.assertEqual(
-                error["details"], {"bound": "api_waiters", "limit": waiting, "reached": waiting}
+                error["details"], {"bound": "concurrent_api_calls", "limit": 8, "reached": 8}
             )
         self.assertEqual([start.api for start in self.wire.starts], ["evs", "cadsr"])
 

@@ -50,7 +50,7 @@ class StartLimitTest(LimitedApiTestCase):
     def test_each_api_has_its_own_limit_in_every_second(self):
         rates = {"evs": 4, "cadsr": 2, "ssis": 1}
         self.restarted(rates)
-        now = self.steady()
+        now = self.start_recording()
         # Nothing has used an API before its turn, so its first calls start without a wait.
         for api, rate in rates.items():
             with self.subTest(api):
@@ -63,7 +63,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_an_api_without_a_setting_is_not_limited(self):
         self.restarted({"evs": 1})
-        now = self.steady()
+        now = self.start_recording()
         name, arguments = ONE_START["cadsr"]
         for _ in range(12):
             self.tool(name, **arguments)
@@ -74,7 +74,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_retries_and_failed_connections_count_as_starts(self):
         self.restarted(PILOT_RATES)
-        now = self.steady()
+        now = self.start_recording()
         self.wire.script += [refused(500), self.answered, failing(URLError("refused"))]
         for _ in range(3):
             failed, _answer = self.concept()
@@ -87,7 +87,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_tools_resources_and_both_evs_services_share_the_limit(self):
         self.restarted(PILOT_RATES)
-        now = self.steady()
+        now = self.start_recording()
         self.concept()
         self.session(lambda client: client.read_resource("ncit://concept/26.06e/C1"))
         invoke(self.context, "get_concept", "ncit", "C1", release="26.06e")
@@ -108,7 +108,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_two_principals_share_the_limit(self):
         self.restarted(PILOT_RATES, **GOVERNED)
-        now = self.steady()
+        now = self.start_recording()
         name, arguments = ONE_START["evs"]
 
         async def scenario():
@@ -127,7 +127,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_callers_at_the_same_moment_cannot_pass_the_limit_together(self):
         self.restarted(PILOT_RATES)
-        now = self.steady()
+        now = self.start_recording()
         together, answers = Barrier(12), []
 
         def caller():
@@ -153,7 +153,7 @@ class StartLimitTest(LimitedApiTestCase):
                 unlimited = self.walk(tool)
                 count = len(self.wire.starts)
                 self.restarted({"evs": 1})
-                now = self.steady()
+                now = self.start_recording()
                 limited = self.walk(tool)
                 self.assertFalse(limited[0])
                 self.assertEqual(self.stable(limited[1]), self.stable(unlimited[1]))
@@ -167,7 +167,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_after_a_wait_the_transport_timeout_fits_what_is_left_of_the_deadline(self):
         self.restarted({"evs": 1}, NCI_SIP_CALL_DEADLINE_SECONDS="10")
-        self.steady()
+        self.start_recording()
         self.walk("get_concept_hierarchy")
         self.assertEqual([start.timeout for start in self.wire.starts], [10, 9, 8, 7, 6])
 
@@ -175,7 +175,7 @@ class StartLimitTest(LimitedApiTestCase):
         for tool in WALKS:
             with self.subTest(tool):
                 self.restarted({"evs": 1}, NCI_SIP_CALL_DEADLINE_SECONDS="2.5")
-                now = self.steady()
+                now = self.start_recording()
                 failed, answer = self.walk(tool)
                 self.assertTrue(failed, answer)
                 self.assertEqual(answer.keys(), {"error"})
@@ -190,7 +190,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_a_local_refusal_uses_no_place(self):
         self.restarted({"evs": 1})
-        now = self.steady()
+        now = self.start_recording()
         with budgeted(Budget(requests=0)):
             refusal = call("read", lambda: self.context.evs.http.get_json("/x"))
         self.assertEqual(refusal["error"]["details"]["bound"], "requests")
@@ -200,7 +200,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_starts_age_out_individually_and_diagnostics_measure_only_the_wait(self):
         self.restarted({"evs": 2})
-        now = self.steady()
+        now = self.start_recording()
         read = self.context.evs.http.get_json
         self.clock.advance(0.75)
         read("/first")
@@ -216,7 +216,7 @@ class StartLimitTest(LimitedApiTestCase):
 
     def test_an_index_command_waits_as_long_as_it_needs(self):
         self.restarted({"evs": 1}, NCI_SIP_CALL_DEADLINE_SECONDS="2", NCI_SIP_INDEX_BATCH_SIZE="1")
-        now = self.steady()
+        now = self.start_recording()
         built = invoke(self.context, "index_codes", ["C1", "C2", "C3", "C4"])
         self.assertNotIn("error", built)
         # The release and four batches, past the deadline that a call would have.
@@ -249,7 +249,7 @@ class StartLimitTest(LimitedApiTestCase):
         policy = Controlled()
         with using_request_policy(policy):
             self.restarted({"evs": 1})
-        self.steady()
+        self.start_recording()
         policy.witnesses = ()
         read = self.context.evs.http.get_json
         self.assertEqual(read("/x"), {"ok": True})
@@ -261,7 +261,7 @@ class StartLimitTest(LimitedApiTestCase):
 
 class PauseAtTheBoundaryTest(LimitedApiTestCase):
     def test_a_caller_during_a_long_pause_gets_an_error_not_an_empty_answer(self):
-        self.steady()
+        self.start_recording()
         self.wire.script.append(refused(503, "60"))
         with self.assertRaises(UpstreamError):
             self.context.cadsr.match_http.post_json("/x", {})
@@ -314,11 +314,16 @@ class StartLimitSettingsTest(LimitedApiTestCase):
                 ("another rate", PILOT_RATES | {api: 5}),
             )
         }
-        evs = EVSClient(settings.evs_base_url, user_agent="test")
-        served["a supplied client"] = (RATE_SETTINGS["evs"], Context(settings, evs=evs))
         for case, (variable, context) in served.items():
             with self.subTest(case), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
                 create_http_app(settings, context=context)
+
+    def test_a_supplied_client_cannot_bypass_a_configured_rate(self):
+        settings = self.configured({"evs": 4})
+        for rate in (None, 5):
+            evs = EVSClient(settings.evs_base_url, starts=ApiStarts(rate), user_agent="test")
+            with self.subTest(rate=rate), self.assertRaisesRegex(ValueError, RATE_SETTINGS["evs"]):
+                Context(settings, evs=evs)
 
     def test_governed_http_refuses_separate_allowances_even_at_the_same_rate(self):
         settings = self.configured(PILOT_RATES, **GOVERNED)

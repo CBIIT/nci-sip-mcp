@@ -280,6 +280,32 @@ class Context:
             else None,
             user_agent=agent,
         )
+        self.require_rates(settings)
         self.embedding_provider = embedding_provider or create_embedding_provider(
             settings.embedding_provider, settings.embedding_model
         )
+
+    def require_rates(self, settings: Settings) -> None:
+        """A supplied context has clients of its own; their limits are the ones that count."""
+        for name, rate, clients in (
+            (
+                "NCI_SIP_EVS_STARTS_PER_SECOND",
+                settings.evs_starts_per_second,
+                (self.evs.http, self.fhir),
+            ),
+            (
+                "NCI_SIP_CADSR_STARTS_PER_SECOND",
+                settings.cadsr_starts_per_second,
+                (self.cadsr.http, self.cadsr.match_http, self.cadsr.export_http),
+            ),
+            (
+                "NCI_SIP_SSIS_STARTS_PER_SECOND",
+                settings.ssis_starts_per_second,
+                (self.ssis.sparql_http,),
+            ),
+        ):
+            if rate is None:
+                continue
+            starts = clients[0].starts
+            if starts.limit != rate or any(client.starts is not starts for client in clients[1:]):
+                raise ValueError(f"The supplied context's clients must share one {name} allowance")

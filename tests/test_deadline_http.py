@@ -9,7 +9,6 @@ from urllib.error import HTTPError
 
 from nci_sip_mcp import http_client
 from nci_sip_mcp.bounds import (
-    ApiWaitLimitError,
     Budget,
     CallDeadlineError,
     RequestBudgetError,
@@ -18,7 +17,7 @@ from nci_sip_mcp.bounds import (
 )
 from nci_sip_mcp.config import Settings
 from nci_sip_mcp.errors import correlated
-from nci_sip_mcp.http_client import UpstreamRejectedError
+from nci_sip_mcp.http_client import UpstreamRejectedError, UpstreamUnavailableError
 from nci_sip_mcp.invocation import call
 from nci_sip_mcp.request_policy import Exchange
 from test_http_client import BufferedPolicy, Reply, ServerTestCase
@@ -217,18 +216,18 @@ class DeadlineHttpTest(ServerTestCase):
         """A backoff or Retry-After at or beyond the deadline cannot be shortened."""
         ordinary = {"surface": "evs", "attempts": 1}
         for delay, backoff, seconds, reply, refusal, details in (
-            ("backoff", 10, 5, Reply(503), CallDeadlineError, ordinary),
-            ("backoff", 10, 10, Reply(503), CallDeadlineError, ordinary),
+            ("backoff", 10, 5, Reply(500), CallDeadlineError, ordinary),
+            ("backoff", 10, 10, Reply(500), CallDeadlineError, ordinary),
             *(
                 (
                     "retry-after",
                     0.25,
                     seconds,
-                    Reply(429, headers={"Retry-After": "7"}),
-                    ApiWaitLimitError,
-                    {"surface": "evs", "retryAfter": "7"},
+                    Reply(429, headers={"Retry-After": "2"}),
+                    UpstreamUnavailableError,
+                    {**ordinary, "status": 429, "retryAfter": "2"},
                 )
-                for seconds in (6, 7)
+                for seconds in (1, 2)
             ),
         ):
             with self.subTest(delay=delay, seconds=seconds):
@@ -238,7 +237,6 @@ class DeadlineHttpTest(ServerTestCase):
                 client = self.observed_client(server, retry_backoff_seconds=backoff)
                 with deadline_scope(seconds), self.assertRaises(refusal) as raised:
                     client.get_json("/x")
-                self.assertEqual(raised.exception.code, "upstream_unavailable")
                 self.assertEqual(raised.exception.details, details)
                 self.assertEqual(len(server.seen), 1)
                 self.assertEqual(self.clock.waits, [])
@@ -247,8 +245,8 @@ class DeadlineHttpTest(ServerTestCase):
         """Given time for a backoff or Retry-After, each full wait precedes a retry."""
         for delay, seconds, replies, waits, sends in (
             ("backoff", 1, (Reply(500),), [0.25], 2),
-            ("backoff and pause", 3, (Reply(503),), [0.25, 1.75], 2),
-            ("retry-after", 8, (Reply(429, headers={"Retry-After": "7"}),), [7.0], 2),
+            ("backoff and pause", 3, (Reply(503),), [2.0], 2),
+            ("retry-after", 8, (Reply(500, headers={"Retry-After": "7"}),), [7.0], 2),
         ):
             with self.subTest(delay=delay):
                 self.clock.waits.clear()

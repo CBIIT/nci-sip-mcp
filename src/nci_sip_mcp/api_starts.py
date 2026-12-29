@@ -1,29 +1,19 @@
-"""One rolling start window and overload recovery shared by the clients of an API."""
+"""One rolling start window and timed overload pause shared by the clients of an API."""
 
 from collections import deque
 from threading import BoundedSemaphore, Lock
 
 from . import bounds
-from .admission import MAX_CONCURRENT_CALLS
 
-# A full group of sleepers shut out other APIs in test_api_wait_review. Leave one
-# call slot for other work; reassess with mixed-service waits and refusals.
-MAX_API_WAITERS = MAX_CONCURRENT_CALLS - 1
-
-# Skip two complete start windows on overload, even without usable server advice.
+# One busy API can otherwise occupy all 12 MCP slots (test_api_limiter_contract).
+# Leave four for other work; reassess with mixed-service occupancy and refusals.
+MAX_CONCURRENT_API_CALLS = 8
+# Skip two start windows. Only this shortest pause permits an automatic retry.
 # Reassess against provider recovery and observed refusals, not single-call throughput.
 MIN_API_PAUSE_SECONDS = 2.0
-# Limit local backoff and the wait this call will accept for a retry.
-MAX_RETRY_DELAY_SECONDS = 60.0
 # Keep the 180 s recovery case in test_api_wait_errors, but never let one response
 # suspend every caller indefinitely. Reassess with observed provider recovery times.
 MAX_API_PAUSE_SECONDS = 180.0
-# A startup trial has no known end. Recheck without holding the lock or spinning;
-# trade off worker wakeups against added latency if trial contention becomes material.
-TRIAL_RECHECK_SECONDS = 0.05
-# Near its deadline a caller rechecks sooner, so that a trial can still finish in time for it.
-# This floor ends the halving; keep it well above the cost of one wakeup.
-MIN_TRIAL_RECHECK_SECONDS = 0.005
 
 
 class ApiStarts:
@@ -31,88 +21,43 @@ class ApiStarts:
 
     def __init__(self, limit: int | None) -> None:
         self.lock = Lock()
-        self.waiters = BoundedSemaphore(MAX_API_WAITERS)
+        self.calls = BoundedSemaphore(MAX_CONCURRENT_API_CALLS)
         self.limit = limit
         self._starts: deque[float] = deque()
-        self._rate = 1
-        self._success: float | None = None
-        # A configured server starts with one trial. An uncapped one needs a trial
-        # only after an actual overload, and does not climb afterwards.
-        self._until: float | None = 0.0 if limit is not None else None
-        # The generation of the trial in flight. Later overloads move the current one on.
-        self._trial: int | None = None
-        self._backoff = 0.0
-        self._generation = 0
+        # The same instant becomes the recovery origin once the pause expires.
+        self._pause_until: float | None = None
 
-    @property
-    def in_trial(self) -> bool:
-        """One request tries the API again; nobody can know when it finishes."""
-        return self._trial is not None
-
-    @property
-    def recovering(self) -> bool:
-        """Overload recovery includes its trial, unlike a configured rate's startup trial."""
-        return self._backoff > 0
+    def overload(self, retry_after: float | None) -> None:
+        delay = min(MAX_API_PAUSE_SECONDS, max(MIN_API_PAUSE_SECONDS, retry_after or 0.0))
+        until = bounds.monotonic() + delay
+        with self.lock:
+            if self._pause_until is None or until > self._pause_until:
+                self._pause_until = until
 
     def pause(self) -> float:
-        """What is left of an overload hold. Nothing but time shortens it."""
-        return 0.0 if self._until is None else max(0.0, self._until - bounds.monotonic())
+        return (
+            0.0 if self._pause_until is None else max(0.0, self._pause_until - bounds.monotonic())
+        )
 
     def delay(self) -> float:
-        """The known wait before the next start, without the open end of a trial in flight."""
-        if self._until is not None or not self.limit:
-            return self.pause()
-        return self._window_delay(bounds.monotonic(), self.limit)
-
-    def _window_delay(self, now: float, limit: int) -> float:
+        """After the pause, wake on either a free start or an increase in allowance."""
+        if self.limit is None:
+            return 0.0
+        now = bounds.monotonic()
         while self._starts and self._starts[0] + 1 <= now:
             self._starts.popleft()
-        if self._success is not None and self._success + 1 <= now:
-            self._rate = min(limit, self._rate * 2)
-            self._success = None
-            self._generation += 1
-        return self._starts[0] + 1 - now if len(self._starts) >= self._rate else 0.0
+        available = now + 1
+        limit = self.limit
+        if (pause_ended_at := self._pause_until) is not None:
+            step = int(now - pause_ended_at)
+            # Bound the shift even after a long idle period.
+            if step < (limit - 1).bit_length():
+                limit = 1 << step
+                available = pause_ended_at + step + 1
+        if len(self._starts) < limit:
+            return 0.0
+        return min(available, self._starts[0] + 1) - now
 
-    def record(self) -> int:
+    def record(self) -> None:
         if self.limit is not None:
             self._starts.append(bounds.monotonic())
-        if self._until is not None:
-            self._trial = self._generation
-        return self._generation
-
-    def overload(self, generation: int, retry_after: float | None) -> None:
-        with self.lock:
-            # Even an older request can extend the hold, but it cannot end or fail a newer trial.
-            if self._end_trial(generation):
-                self._backoff = min(MAX_RETRY_DELAY_SECONDS, self._backoff * 2)
-            self._backoff = max(MIN_API_PAUSE_SECONDS, self._backoff)
-            delay = min(MAX_API_PAUSE_SECONDS, max(self._backoff, retry_after or 0.0))
-            until = bounds.monotonic() + delay
-            if self._until is None or until > self._until:
-                self._until = until
-            self._generation += 1
-            self._success = None
-            self._rate = 1
-            self._starts.clear()  # The pause outlasts the whole rolling window.
-
-    def _end_trial(self, generation: int) -> bool:
-        """Whether this request was the trial in flight, which its answer ends."""
-        if generation != self._trial:
-            return False
-        self._trial = None
-        return True
-
-    def finish(self, generation: int, success: bool) -> None:
-        with self.lock:
-            # Only overload headers renew a pause. A failed parse still ends the trial.
-            self._end_trial(generation)
-            if generation != self._generation:
-                return  # An overload since this start owns the hold, whatever this answer says.
-            self._until = None
-            self._backoff = 0.0
-            if success and self._success is None:
-                self._begin_step()
-
-    def _begin_step(self) -> None:
-        if self.limit is not None and self._rate < self.limit:
-            self._success = bounds.monotonic()

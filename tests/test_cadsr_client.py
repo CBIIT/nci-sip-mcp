@@ -287,8 +287,7 @@ class CaDSRClientTest(ServerTestCase):
             raised.exception.details, {"surface": "cadsr", "seconds": 45, "attempts": 1}
         )
 
-    def test_data_element_retry_waits_for_the_cadsr_backoff_before_returning_content(self):
-        """A 503 waits out the API pause after the caDSR retry backoff."""
+    def test_data_element_retry_waits_out_the_pause_before_returning_content(self):
         server = self.serve(Reply(503), reply({"DataElement": {"publicId": "123"}}))
         client = self.cadsr(server)
         waits = []
@@ -299,7 +298,7 @@ class CaDSRClientTest(ServerTestCase):
             data_element = client.get_data_element("123")
 
         self.assertEqual(data_element, {"publicId": "123"})
-        self.assertEqual(waits, [0.25, 1.75])
+        self.assertEqual(waits, [2.0])
 
     def test_export_origin_gets_no_authorization_even_with_a_configured_credential(self):
         credential = "fixture:" + uuid4().hex

@@ -186,7 +186,7 @@ class RetryTest(ServerTestCase):
         self.assertEqual(len(server.seen), 2)
 
     def test_the_retry_backoff_is_jittered_between_half_and_all_of_it(self):
-        server = self.serve(Reply(503))
+        server = self.serve(Reply(500))
         bounds = []
 
         def lowest(low, high):
@@ -198,10 +198,10 @@ class RetryTest(ServerTestCase):
         client.get_json("/x")
 
         self.assertEqual(bounds, [(0.5, 1.0)])
-        self.assertEqual(self.waits, [0.125, 1.875])  # jitter, then the remaining API pause
+        self.assertEqual(self.waits, [0.125])
 
     def test_a_wait_never_exceeds_the_cap(self):
-        server = self.serve(Reply(503))
+        server = self.serve(Reply(500))
 
         self.client(server, retry_backoff_seconds=3600).get_json("/x")
 
@@ -217,21 +217,22 @@ class RetryAfterTest(ServerTestCase):
         ):
             with self.subTest(value=value), patch("nci_sip_mcp.http_client.datetime") as clock:
                 clock.now.return_value = datetime(1994, 11, day, 8, 49, 7, tzinfo=UTC)
-                server = self.serve(Reply(429, headers={"Retry-After": value}))
+                server = self.serve(Reply(500, headers={"Retry-After": value}))
                 self.assertEqual(self.client(server).get_json("/x"), {"ok": True})
                 self.assertEqual(self.waits, [30.0])
                 self.assertEqual(len(server.seen), 2)
 
-    def test_a_429_is_retried_after_the_seconds_or_http_date_it_names(self):
-        for value, wait in (("7", 7.0), ("Sun, 06 Nov 1994 08:49:37 GMT", 30.0)):
+    def test_a_429_with_long_advice_reports_the_seconds_or_http_date_without_retry(self):
+        for value in ("3", "Sun, 06 Nov 1994 08:49:37 GMT"):
             with self.subTest(value=value), patch("nci_sip_mcp.http_client.datetime") as clock:
                 clock.now.return_value = datetime(1994, 11, 6, 8, 49, 7, tzinfo=UTC)
                 server = self.serve(Reply(429, headers={"Retry-After": value}))
-                self.assertEqual(self.client(server).get_json("/x"), {"ok": True})
-                self.assertEqual(self.waits, [wait])
-                self.assertEqual(len(server.seen), 2)
+                error = self.failure(self.client(server))
+                self.assertEqual(error.details["retryAfter"], value)
+                self.assertEqual(self.waits, [])
+                self.assertEqual(len(server.seen), 1)
 
-    def test_unusable_or_elapsed_retry_after_uses_backoff_then_the_remaining_pause(self):
+    def test_unusable_or_elapsed_retry_after_uses_the_minimum_pause(self):
         for value in (
             "Sun, 06 Nov 1994 08:49:37 GMT",
             "soon",
@@ -243,31 +244,31 @@ class RetryAfterTest(ServerTestCase):
             with self.subTest(value=value):
                 server = self.serve(Reply(429, headers={"Retry-After": value}))
                 self.assertEqual(self.client(server).get_json("/x"), {"ok": True})
-                self.assertEqual(self.waits, [0.25, 1.75])
+                self.assertEqual(self.waits, [2.0])
                 self.assertEqual(len(server.seen), 2)
 
     def test_the_longer_of_the_wait_named_and_the_backoff_is_taken(self):
         for value, backoff, wait in (("1", 4, 4.0), ("5", 0.25, 5.0)):
             with self.subTest(value=value, backoff=backoff):
-                server = self.serve(Reply(503, headers={"Retry-After": value}))
+                server = self.serve(Reply(500, headers={"Retry-After": value}))
                 self.client(server, retry_backoff_seconds=backoff).get_json("/x")
                 self.assertEqual(self.waits, [wait])
 
     def test_retry_after_at_cap_is_honored_and_above_cap_is_refused(self):
-        at_cap = self.serve(Reply(429, headers={"Retry-After": "60"}))
+        at_cap = self.serve(Reply(500, headers={"Retry-After": "60"}))
 
         self.client(at_cap).get_json("/x")
 
         self.assertEqual(self.waits, [60.0])
         for value in ("61", "3600"):
             with self.subTest(value=value):
-                above = self.serve(Reply(429, headers={"Retry-After": value}))
+                above = self.serve(Reply(500, headers={"Retry-After": value}))
                 error = self.failure(self.client(above))
                 self.assertEqual(len(above.seen), 1)
                 self.assertEqual(self.waits, [])
                 self.assertEqual(
                     error.details,
-                    {"surface": "evs", "attempts": 1, "status": 429, "retryAfter": value},
+                    {"surface": "evs", "attempts": 1, "status": 500, "retryAfter": value},
                 )
 
     def test_padded_retry_after_schedules_the_plain_delay_without_exposing_the_raw_value(self):
@@ -601,7 +602,7 @@ class CredentialsStayOutTest(ServerTestCase):
         ),
     }
 
-    def test_retry_after_preserves_the_wait_without_exposing_an_echoed_credential(self):
+    def test_retry_after_preserves_retry_eligibility_without_exposing_a_credential(self):
         for status, canary in ((429, KEY), (503, KEY), (429, "7"), (503, "7")):
             with self.subTest(status=status, canary=canary):
                 server = self.serve(*[Reply(status, headers={"Retry-After": canary})] * 2)
@@ -611,19 +612,20 @@ class CredentialsStayOutTest(ServerTestCase):
                 with self.assertLogs("nci_sip_mcp", level="DEBUG") as logs:
                     error = self.failure(client)
 
+                attempts = 1 if canary == "7" else 2
                 self.assertEqual(
                     error.details,
                     {
                         "surface": "evs",
-                        "attempts": 2,
+                        "attempts": attempts,
                         "status": status,
                         "withheld": ["retryAfter"],
                     },
                 )
                 self.assertIn("Retry timing is unavailable", str(error))
                 self.assertIn("Repeat the original call", str(error))
-                self.assertEqual(self.waits, [7.0] if canary == "7" else [0.25, 1.75])
-                self.assertEqual(len(server.seen), 2)
+                self.assertEqual(self.waits, [] if canary == "7" else [2.0])
+                self.assertEqual(len(server.seen), attempts)
                 # A numeric canary can occur coincidentally in ports, hashes and timing.
                 # Exact details above own its omission; the text canary checks all output.
                 if canary == KEY:
@@ -1345,9 +1347,8 @@ class BufferedPolicyTest(ServerTestCase):
             self.assertEqual(client.get_json("/x"), {"ok": True})
         self.assertEqual(accepted.outbound_requests, 2)
         self.assertEqual(policy.witnesses, [False, False, False, False])
-        # Both the retry and the rest of the shared hold need policy admission.
-        self.assertEqual(policy.waits, [1.0, 0, 1.0, 0])
-        self.assertEqual(self.waits, [1.0, 1.0])
+        self.assertEqual(policy.waits, [2.0, 0])
+        self.assertEqual(self.waits, [2.0])
         self.assertEqual(len(server.seen), 2)
         server = self.serve(Reply(503))
         client, policy = self.guarded(server, deny_wait=True)

@@ -480,30 +480,6 @@ def _guard_requests(manager: Any, settings: Settings) -> None:
     limited.app = EntryLimit(limited.app)
 
 
-def _require_served_rates(settings: Settings, context: Context) -> None:
-    """A supplied context has clients of its own; their limits are the ones that count."""
-    for name, rate, clients in (
-        (
-            "NCI_SIP_EVS_STARTS_PER_SECOND",
-            settings.evs_starts_per_second,
-            (context.evs.http, context.fhir),
-        ),
-        (
-            "NCI_SIP_CADSR_STARTS_PER_SECOND",
-            settings.cadsr_starts_per_second,
-            (context.cadsr.http, context.cadsr.match_http, context.cadsr.export_http),
-        ),
-        (
-            "NCI_SIP_SSIS_STARTS_PER_SECOND",
-            settings.ssis_starts_per_second,
-            (context.ssis.sparql_http,),
-        ),
-    ):
-        starts = clients[0].starts
-        if starts.limit != rate or any(client.starts is not starts for client in clients[1:]):
-            raise ValueError(f"The supplied context's clients must share one {name} allowance")
-
-
 def create_http_app(
     settings: Settings,
     *,
@@ -527,9 +503,10 @@ def create_http_app(
         token_verifier = integration.token_verifier
         authority_resolver = integration.authority_resolver
     token_verifier = _owner_verifier(settings, token_verifier, authority_resolver)
-    context = context or Context(settings)
-    if settings.http_auth_mode == "required":
-        _require_served_rates(settings, context)
+    if context is None:
+        context = Context(settings)
+    elif settings.http_auth_mode == "required":
+        context.require_rates(settings)
     mcp = create_mcp(
         settings,
         context=context,

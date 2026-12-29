@@ -1157,8 +1157,7 @@ error:
       attempts: The number of requests made; for deadline exhaustion, all outbound requests actually started across the call, including retries
       retryAfter: >-
         For an overload pause refusal, the server's remaining pause rounded up to whole
-        seconds as a string, at least "1". If only the recovery request is still in flight,
-        the message says so and retryAfter is "1", not a prediction of completion.
+        seconds as a string, at least "1".
         For a platform response, return its Retry-After
         unchanged only when the complete value matches RFC 9110 Retry-After: 1*DIGIT or
         HTTP-date (including the two obsolete date forms). List retryAfter in withheld for
@@ -1192,8 +1191,8 @@ error:
       reached: >-
         The amount reached; where a response size is bounded and the platform declared no
         length, the limit plus one, since reading stops one byte past the bound. For admission,
-        the count already admitted before the refused invocation. For api_waiters, the number
-        already waiting in that group. For a configured API rate wait that
+        the count already admitted before the refused invocation. For concurrent_api_calls,
+        the number already running in that group. For a configured API rate wait that
         cannot fit, elapsed milliseconds so far; limit is the call budget in milliseconds.
     capability_unavailable:
       capability: The capability that is not yet available

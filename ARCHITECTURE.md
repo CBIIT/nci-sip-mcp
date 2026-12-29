@@ -153,7 +153,7 @@ The registry derives adapter parameters from handler signatures; closed choices 
 | `registry.py` | Declares each operation once with its handler, output union, optional cache default and adapter exposure. Handlers can select their own cache policy; CLI-only operations do not emit cache hints. Derives input models, CLI arguments and MCP parameters from handler signatures; selects tools by profile and invokes all producers through one boundary. Carries each tool's group metadata and read-only, idempotent, non-destructive, open-world annotations (M1.4). | `handlers.py`, `invocation.py`, `caching.py`, `results.py` |
 | `context.py` | Holds injectable settings, clients, read-only index port and embedding provider; constructs the local read adapter by default. Owns concrete model loading and revision checks for provider construction. No operator accessor. | EVS client, `index_port.py`, `index_adapter.py`, package embedding interface |
 | `admission.py` | Atomically checks the process's sliding tool-start window and shared tool/resource slots. A dispatcher returns an unclaimed slot; a worker returns a claimed slot on exit. | Python standard library, `errors.py` |
-| `api_starts.py` | Shares a rolling start window, overload pause and trial recovery across the clients of one API group. | Python standard library, `bounds.py` |
+| `api_starts.py` | Shares a running-call limit, rolling start window and timed overload pause across the clients of one API group. | Python standard library, `bounds.py` |
 | `audit.py` | Emits one redacted JSON completion record per invocation, classifies parameters from the registry, counts actual HTTP attempts in request-scoped state, and formats diagnostics. Completion records name withheld error-detail keys, including embedded errors, without recording their withheld values. | Correlation context, standard-library logging and SHA-256 |
 | `handlers.py` | Validates inputs, orchestrates use cases, pins EVS requests to the configured release channel, enforces index compatibility and implements lookup fallback. Owns tool contracts and pinned resource content; absent and mismatched indexes are explicit errors. | `context.py`, release, traversal, `indexing.py` |
 | `catalogue.py` | Reads release-pinned roles and associations once per call, validates row identities and the configured terminology-specific exclusion set, and projects relationship records with polarity by code. Missing exclusions fail the listing and neighborhood call with internal_error and missingCodes; no startup reads or cross-call cache. | EVS client, models, configuration |
@@ -386,19 +386,24 @@ before transport.
 
 One serving `Context` holds a server's clients. Each API group shares one `ApiStarts`
 lock across those clients. Independent contexts in one process have separate rates and
-pauses. Governed HTTP refuses a supplied context unless every client in each group shares
-the same limiter at the configured rate. `HttpClient._try_enter` checks local bounds and
-the group under the lock. It charges only admitted starts. During a pause or recovery
-trial it refuses new calls at once with `upstream_unavailable` and the client's `surface`.
-`retryAfter` rounds the remaining seconds up to at least one, even during the trial.
-This is local guidance, not a header from a refused start.
+pauses. `Context.require_rates` checks that all clients of each configured group share
+the same limiter at construction and when governed HTTP accepts a supplied context.
+`HttpClient._api_call` takes a nonblocking permit for the logical request through its
+retry or failure. Eight permits leave four of the 12 shared slots for other work. Excess
+calls get `bound_exceeded` with `concurrent_api_calls` immediately.
 
-Only the original request may wait for its eligible retry. Rate waits and overload retries
-take a nonblocking semaphore permit per group, released on wake or failure. At most 11
-of the 12 shared slots can wait on one group. A full rate wait limit gives `bound_exceeded`
-with `api_waiters`; a rate wait past the deadline gives `deadline`. Only a configured
-startup trial needs polling. Waiting and I/O happen outside the lock. `ApiWaitLimitError`
-keeps these refusals out of partial graphs even on expiry between wake and entry.
+`HttpClient._try_enter` checks local bounds and the group under the lock. It charges only
+admitted starts. During a pause new calls get `upstream_unavailable` immediately with
+`surface` and `retryAfter` (remaining seconds rounded up to at least one). Only the original
+request can wait for a retry, and only for the minimum two-second pause, subject to retry
+rules and deadline. If that retry cannot start, the caller keeps the original HTTP error.
+
+The configured rate is available in full at startup. The pause expiry is also the origin
+for recovery: one start per rolling second, doubling each elapsed second up to the rate.
+No response is needed. A rate wait ends when a start ages out or the allowance increases,
+whichever comes first. Waiting and I/O happen outside the lock. A rate wait beyond the
+deadline gives `bound_exceeded` with `deadline`, even on expiry between wake and entry.
+With an unset rate a single local user can retry without a rate limit at expiry.
 
 For timing only, trim outer spaces and tabs from `Retry-After`. Before sharing advice, the receiving client excludes
 credential echoes, non-finite seconds and invalid dates. A leap second counts as the second
@@ -410,9 +415,8 @@ Every start refreshes its timeout after taking the group lock. Controlled provid
 timeout passed to `exchange`. Direct and controlled HTTP start the pause at the headers,
 before any body read. `on_start.on_headers` reports the status and first `Retry-After`.
 Only providers without that notice start the pause on return of the buffered `Exchange`.
-Only 429, 503 and 504 can start or extend a pause. A parse or connection failure ends
-the trial without renewing the pause. Older overloads can extend a pause but cannot end
-a later trial, and a trial cannot cancel a newer pause. See
+Only 429, 503 and 504 can start or extend a pause. The latest expiry wins, regardless
+of request order. No success can shorten a pause. See
 [API shares and recovery](QUICKSTART.md#settings) for the operator contract.
 
 Before each actual HTTP attempt, retry wait and traversal work-start checkpoint, remaining

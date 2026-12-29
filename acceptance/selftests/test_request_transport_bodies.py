@@ -947,7 +947,8 @@ def test_bodyless_status_rejects_mixed_physical_framing(tmp_path, status):
 
 
 def test_retry_delay_refused_before_sleep_or_second_contact(tmp_path):
-    reply = b"HTTP/1.1 503 Unavailable\r\nRetry-After: 60\r\nContent-Length: 0\r\n\r\n"
+    # A long overload pause would stop the retry before it reaches the run deadline gate.
+    reply = b"HTTP/1.1 500 Error\r\nRetry-After: 60\r\nContent-Length: 0\r\n\r\n"
     with WireReceiver([reply]) as receiver:
         owner = owned_run(tmp_path, receiver, seconds=30)
         waits, outcome = [], None

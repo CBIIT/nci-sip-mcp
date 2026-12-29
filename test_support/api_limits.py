@@ -210,16 +210,7 @@ class LimitedApiTestCase(MCPSessionTestCase):
             client.sleep = self.clock.sleep
         return context
 
-    def steady(self):
-        """Every API has answered well for long enough to be at its full rate; none is in use."""
-        for _ in range(8):
-            for client in (
-                self.context.evs.http,
-                self.context.cadsr.http,
-                self.context.ssis.sparql_http,
-            ):
-                client.get_json("/warm")
-            self.clock.advance(2)
+    def start_recording(self):
         self.wire.starts.clear()
         return self.clock.now
 

@@ -101,10 +101,11 @@ X-15:
 X-16:
   statement: >-
     HTTP 429, 503 or 504 headers pause that API group on the server for two to 180 seconds
-    per response (A5.10). Only one request tries again first. New calls during the pause or
-    that trial get upstream_unavailable at once, naming the service and when to retry.
-    The original request may wait for an eligible retry. No request starts during the pause.
-    Other API groups are not paused by that response.
+    per response (A5.10). No request starts during the pause. New calls get upstream_unavailable
+    at once, naming the service and when to retry. Only the original request may wait for
+    one eligible retry after a two-second pause. Other API groups are unaffected. From expiry
+    the rolling allowance doubles each second from one to the configured rate, regardless
+    of results. An unset rate reopens immediately.
   basis: [A6.5, A5.3, A5.10]
 X-17:
   statement: A page smaller than the result carries nextCursor; following it returns the next items, repeats none of the page before while the platform keeps its order, and keeps the release the first page was pinned to. When EVS changes the order of a search between two pages, a concept can appear twice and another can be left out; the search is not stopped. Presented with any argument that differs from the first call's as applied, release and limit among them, the cursor is an invalid request; an optional argument the first call left out may be given as its default.
