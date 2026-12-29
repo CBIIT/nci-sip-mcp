@@ -35,6 +35,10 @@ newly issued credential works with caDSR production, and staging still needs the
 and a GDC map of another concept, as `resolve_stored_value` does. Before, it left them out without
 a word. A map from another terminology into the concept is still left out.
 
+Correction to the v0.62.0 note: it said that a concept map that names another source concept or
+terminology is refused. That was too broad. Only `source`, `sourceCode` and `sourceTerminologyVersion`
+are compared; a map whose label `sourceTerminology` names another terminology is not refused for it.
+
 For operators: a stdio server that ignores SIGTERM, or runs as PID 1, keeps its configuration snapshot
 while it goes on serving. Before, SIGTERM removed it and a second server could take the same path. The relay
 of the local companion holds at most eight connections at a time, below the task limit of its container.
