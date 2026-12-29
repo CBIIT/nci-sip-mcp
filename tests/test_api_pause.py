@@ -294,6 +294,27 @@ class RecoveryTest(PausedApiTestCase):
         with deadline_scope(0.04):
             self.assertEqual(call("read", self.read), {"ok": True})
 
+    def test_a_caller_never_sleeps_past_its_deadline_beside_a_trial(self):
+        self.steady()
+        self.fail_once(refused(503))
+        HeldRequest(self, lambda: None)
+        for seconds in (1 / 256, 1 / 32):  # below and above the shortest recheck
+            with self.subTest(milliseconds=seconds * 1000):
+                ends, sleeps = self.clock.now + seconds, []
+
+                def sleep(wait, ends=ends, sleeps=sleeps):
+                    sleeps.append((wait, ends - self.clock.now))
+                    self.clock.sleep(wait)
+
+                self.context.evs.http.sleep = sleep
+                with deadline_scope(seconds):
+                    refusal = call("read", self.read)
+                self.assertEqual(refusal.get("error", {}).get("code"), "bound_exceeded")
+                self.assertTrue(sleeps)
+                for wait, left in sleeps:
+                    self.assertLessEqual(wait, left)
+                self.assertEqual(self.clock.now, ends)
+
     def test_after_the_trial_the_rate_doubles_each_second_up_to_the_limit(self):
         self.restarted(PILOT_RATES, **ONCE)
         now = self.steady()

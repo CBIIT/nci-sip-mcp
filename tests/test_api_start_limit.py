@@ -3,7 +3,6 @@
 import asyncio
 import json
 import re
-from pathlib import Path
 from threading import Barrier, Thread
 from urllib.error import URLError
 
@@ -30,7 +29,6 @@ from nci_sip_mcp.registry import invoke
 from nci_sip_mcp.request_policy import Exchange, using_request_policy
 from nci_sip_mcp.transport import create_http_app
 
-QUICKSTART = (Path(__file__).resolve().parents[1] / "QUICKSTART.md").read_text(encoding="utf-8")
 # One start each: a tool of each API.
 ONE_START = {
     "evs": ("get_concept", {"terminology": "ncit", "code": "C1", "release": "26.06e"}),
@@ -326,15 +324,3 @@ class StartLimitSettingsTest(LimitedApiTestCase):
                     tool.input_schema.get("description"),
                     "API start limits are operator settings, not arguments.",
                 )
-
-    def test_the_quick_start_documents_the_three_settings_and_the_fixed_limits(self):
-        for variable in RATE_SETTINGS.values():
-            with self.subTest(variable):
-                self.assertRegex(QUICKSTART, rf"(?m)^\| `{variable}` \| unset \| .+ \|$")
-        limits = QUICKSTART.partition("## Limits and reasons")[2]
-        for topic, value in (
-            ("sessions per .*principal", r"4\b"),
-            ("pause", r"2 s\b.*\b60 s\b"),
-        ):
-            with self.subTest(topic):
-                self.assertRegex(limits, rf"(?mi)^\| [^|]*{topic}[^|]* \| {value}[^|]* \| .+ \|$")

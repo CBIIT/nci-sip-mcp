@@ -453,7 +453,8 @@ def _api_wait(deadline: Deadline | None, delay: float) -> float:
     remaining = deadline.remaining()
     if remaining <= delay:
         raise ApiWaitLimitError(deadline)
-    return delay or min(TRIAL_RECHECK_SECONDS, max(remaining / 2, MIN_TRIAL_RECHECK_SECONDS))
+    recheck = max(remaining / 2, MIN_TRIAL_RECHECK_SECONDS)
+    return delay or min(TRIAL_RECHECK_SECONDS, recheck, remaining)
 
 
 class HttpClient:
