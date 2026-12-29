@@ -37,8 +37,9 @@ Open documentation at `http://127.0.0.1:8080/` and administration at
 Stop another listener if either is occupied; do not widen publication to all host interfaces.
 Both services expose their own `/health`. They run as UID/GID 65532 with read-only roots,
 dropped capabilities, process/memory/CPU limits and explicit temporary storage. Diagnostics go
-to stdout. The admin evidence volume persists between restarts; queued or active runs interrupted
-by restart are recorded as interrupted and are never retried automatically.
+to stdout. The admin evidence volume persists between restarts; an orderly stop
+records queued and active runs as `cancelled`. After a crash or forced kill, the next start records them
+as `interrupted`. Neither is retried automatically.
 
 The admin container offers only fixture acceptance and benchmark profiles. Owned disposable
 subprocesses share its bounded resource allocation and internal network. It has no serving

@@ -99,3 +99,32 @@ class CompanionRelayTest(unittest.TestCase):
             {"event": "admin_relay_failed", "errorType": "ConnectionRefusedError"},
         )
         self.assertEqual(errors.getvalue(), "")
+
+    def test_an_idle_connection_does_not_delay_another_one(self):
+        idle, held = socket.socketpair()
+        outgoing, target = socket.socketpair()
+        for stream in (idle, held, outgoing, target):
+            self.addCleanup(stream.close)
+        target.sendall(b"HTTP/1.0 200 OK\r\n\r\nhealthy")
+        targets, opened = iter((idle, outgoing)), threading.Event()
+
+        def connect(*_arguments, **_options):
+            stream = next(targets)
+            opened.set()
+            return stream
+
+        with (
+            Server(("127.0.0.1", 0), Relay) as server,
+            patch("scripts.companion_relay.socket.create_connection", connect),
+            socket.socket() as waiting,
+            socket.socket() as client,
+        ):
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            self.addCleanup(thread.join, 10)
+            self.addCleanup(server.shutdown)
+            waiting.connect(server.server_address)
+            self.assertTrue(opened.wait(10))
+            client.settimeout(3)  # The limit of the declared health probe.
+            client.connect(server.server_address)
+            self.assertIn(b"200 OK", client.recv(1024))

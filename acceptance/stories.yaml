@@ -117,7 +117,7 @@
   then: It does not duplicate successful reads within the call and waits for the required delay before retrying the rate-limited endpoint.
   tests:
     tests/test_crosscutting.py::test_no_upstream_request_is_repeated_within_a_call: Logged upstream requests contain no identical repeated request during the successful call.
-    tests/test_crosscutting.py::test_a_rate_limited_request_is_asked_once_more_after_the_wait: A rate-limited request is retried after the required wait, without an intervening request to that endpoint.
+    tests/test_crosscutting.py::test_a_rate_limited_request_is_asked_once_more_after_the_wait: A rate-limited request is retried after the required wait, and the call does not repeat it in between.
 
 - id: protect-credentials
   title: Use upstream credentials without exposing them

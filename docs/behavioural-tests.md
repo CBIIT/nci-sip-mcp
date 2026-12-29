@@ -613,7 +613,7 @@ This is an inventory, not a passing test report. [Run reports](../acceptance/REA
 | Behaviour checked | Cases | Requirements | Evidence |
 |---|---:|---|---|
 | Logged upstream requests contain no identical repeated request during the successful call. | 27 | [`X-11`](specification.md#requirement-X-11) | [Test](../acceptance/tests/test_crosscutting.py#L230) |
-| A rate-limited request is retried after the required wait, without an intervening request to that endpoint. | 2 | [`X-16`](specification.md#requirement-X-16) | [Test](../acceptance/tests/test_crosscutting.py#L450) |
+| A rate-limited request is retried after the required wait, and the call does not repeat it in between. | 2 | [`X-16`](specification.md#requirement-X-16) | [Test](../acceptance/tests/test_crosscutting.py#L450) |
 
 <details>
 <summary>Exact executable cases (29)</summary>

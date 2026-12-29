@@ -1,11 +1,13 @@
+import json
 import tracemalloc
 from unittest.mock import patch
 
-from fakes import concept, release
+from fakes import FakeResponse, concept, release, terminology_row
 from nci_sip_mcp import cursor as cursors
 from nci_sip_mcp.bounds import Budget, current_budget
-from nci_sip_mcp.evs import EVSReleaseNotFoundError
+from nci_sip_mcp.evs import EVSClient, EVSReleaseNotFoundError
 from nci_sip_mcp.registry import invoke
+from nci_sip_mcp.traffic_identity import product_user_agent
 from test_search_paging import reposition
 from test_server import ServerFixture, pinned
 from test_traversal import HubEVS
@@ -314,3 +316,69 @@ class HierarchyDefaultsTest(ServerFixture):
         self.assertIn("nodes", result)
         self.assertEqual(len(result["nodes"]), 150)
         self.assertEqual(result["truncation"], {"occurred": False})
+
+
+class HierarchyLinkIdentityTest(ServerFixture):
+    """A compact link may omit its release; one that names another release is not the pin's."""
+
+    def setUp(self):
+        super().setUp()
+        self.context.evs = EVSClient(
+            "https://evs.invalid", max_attempts=1, user_agent=product_user_agent()
+        )
+
+    def replies(self, *bodies):
+        return patch(
+            "nci_sip_mcp.http_client._open",
+            side_effect=[FakeResponse(json.dumps(body).encode()) for body in bodies],
+        )
+
+    def test_a_link_of_another_release_or_terminology_never_reaches_the_answer(self):
+        cases = (
+            ({}, None),
+            ({"version": "26.06e", "terminology": "ncit"}, None),
+            ({"version": "26.05e"}, "release_mismatch"),
+            ({"terminology": "other"}, "upstream_unavailable"),
+        )
+        for direction, key in (("child", "children"), ("parent", "parents")):
+            for identity, code in cases:
+                link = {"code": "C2", "name": "Two"} | identity
+                bodies = (
+                    [concept("C1", active=True, **{key: [link]})],
+                    [concept("C2", active=True)],
+                )
+                with self.subTest(direction=direction, identity=identity), self.replies(*bodies):
+                    failed, result = self.call(
+                        "get_concept_hierarchy", code="C1", direction=direction
+                    )
+                    if code is None:
+                        self.assertFalse(failed, result)
+                        self.assertEqual([node["code"] for node in result["nodes"]], ["C2"])
+                    else:
+                        self.assertTrue(failed, result)
+                        self.assertEqual(result["error"]["code"], code)
+                        self.assertNotIn("nodes", result)
+
+    def test_a_descendant_of_another_release_never_reaches_the_walk(self):
+        for identity, code in (
+            ({}, None),
+            ({"version": "26.06e"}, None),
+            ({"version": "26.05e"}, "release_mismatch"),
+        ):
+            row = {"code": "C2", "name": "Two", "level": 1} | identity
+            bodies = (
+                [terminology_row()],
+                [concept("C1", active=True)],
+                [row],
+                [concept("C2", active=True)],
+            )
+            with self.subTest(identity=identity), self.replies(*bodies):
+                result = invoke(
+                    self.context, "traverse", ["C1"], max_depth=1, edge_types=["descendant"]
+                )
+                if code is None:
+                    self.assertEqual([edge["target_code"] for edge in result["edges"]], ["C2"])
+                else:
+                    self.assertIn("error", result, result)
+                    self.assertEqual(result["error"]["code"], code)
+                    self.assertNotIn("edges", result)

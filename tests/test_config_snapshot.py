@@ -2,7 +2,13 @@
 
 import json
 import os
+import signal
+import socket
+import subprocess
+import sys
 import unittest
+from contextlib import closing
+from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -52,6 +58,34 @@ class ConfigurationSnapshotTest(unittest.TestCase):
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                 with self.assertRaises(FileExistsError), serving_snapshot(path, Settings(), set()):
                     self.fail("A second target must not overwrite the first")
+            self.assertFalse(path.exists())
+
+    def test_a_server_ended_by_sigterm_leaves_the_path_free_for_the_next_start(self):
+        command = [sys.executable, "-m", "nci_sip_mcp.cli", "serve", "--configuration-snapshot"]
+        with TemporaryDirectory() as temporary, socket.create_server(("127.0.0.1", 0)) as listener:
+            path, port = Path(temporary) / "target.json", listener.getsockname()[1]
+            environment = os.environ | {
+                "NCI_SIP_DATA_DIR": str(Path(temporary) / "data"),
+                "NCI_SIP_TRANSPORT": "streamable-http",
+                "NCI_SIP_HTTP_PORT": str(port),
+                "NCI_SIP_HTTP_FD": str(listener.fileno()),
+            }
+            with subprocess.Popen(  # noqa: S603 - this interpreter and fixed arguments
+                [*command, str(path)],
+                env=environment,
+                pass_fds=(listener.fileno(),),
+                stderr=subprocess.DEVNULL,
+            ) as child:
+                try:
+                    # The listener is open already, so the request waits for the server.
+                    with closing(HTTPConnection("127.0.0.1", port, timeout=60)) as connection:
+                        connection.request("GET", "/health")
+                        self.assertEqual(connection.getresponse().status, 200)
+                    self.assertTrue(path.exists())
+                    child.send_signal(signal.SIGTERM)
+                    self.assertEqual(child.wait(timeout=60), -signal.SIGTERM)
+                finally:
+                    child.kill()
             self.assertFalse(path.exists())
 
     def test_shutdown_preserves_a_replacement_snapshot(self):

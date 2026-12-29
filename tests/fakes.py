@@ -528,7 +528,7 @@ def terminology_row_matches(row, terminology, latest, tag):
     return (
         terminology in (None, row["terminology"])
         and (row["latest"] or not latest)
-        and (tag is None or row["tags"].get(tag) == "true")
+        and (tag is None or (row.get("tags") or {}).get(tag) == "true")
     )
 
 

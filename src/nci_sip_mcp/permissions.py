@@ -33,6 +33,8 @@ class Authority:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "capabilities", frozenset(self.capabilities))
+        # Raises in the resolver, which denies and logs, for an expiry that is not a number.
+        isfinite(self.expires_at)
 
 
 AuthorityResolver = Callable[[], Awaitable[Authority | None]]
