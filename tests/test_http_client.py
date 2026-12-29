@@ -270,6 +270,34 @@ class RetryAfterTest(ServerTestCase):
                     {"surface": "evs", "attempts": 1, "status": 429, "retryAfter": value},
                 )
 
+    def test_padded_retry_after_schedules_the_plain_delay_without_exposing_the_raw_value(self):
+        for field, disclosure in (
+            (b"120", {"retryAfter": "120"}),
+            (b" \t120 \t", {"withheld": ["retryAfter"]}),
+        ):
+            with self.subTest(field=field):
+                reply = (
+                    b"HTTP/1.1 503 Busy\r\nRetry-After: " + field + b"\r\nContent-Length: 0\r\n\r\n"
+                )
+                server = self.serve(Reply(raw_response=reply))
+                client = self.client(server, max_attempts=2, retry_backoff_seconds=0)
+                peer = self.client(server, starts=client.starts, sleep=client.sleep)
+
+                original = call("lookup", partial(client.get_json, "/initial"))
+                with deadline_scope(1):
+                    paused = call("lookup", partial(peer.get_json, "/peer"))
+
+                self.assertEqual([path for path, _ in server.seen], ["/initial"])
+                self.assertEqual(original["error"]["code"], "upstream_unavailable")
+                self.assertEqual(
+                    original["error"]["details"],
+                    {"surface": "evs", "attempts": 1, "status": 503, **disclosure},
+                )
+                self.assertEqual(paused["error"]["code"], "upstream_unavailable")
+                self.assertEqual(
+                    paused["error"]["details"], {"surface": "evs", "retryAfter": "120"}
+                )
+
     def test_a_429_repeated_until_the_attempts_are_used_reports_them(self):
         server = self.serve(*[Reply(429, headers={"Retry-After": "1"})] * 2)
 
