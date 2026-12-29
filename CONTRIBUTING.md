@@ -142,14 +142,16 @@ to the snapshot; a fresh stats subprocess reading it there must not resolve it t
 working directory. The stock runner still starts from the clean project and runs the selected
 tests from the generated snapshot.
 
-The unit advisory deselects only these source inventories:
+The unit advisory deselects only these tests, which need clean source:
 
 - `tests/test_typing_conventions.py::TypingConventionsTest::test_each_package_matches_its_exact_recorded_escape_counts`
   measures clean repository source, not Mutmut's generated typing escapes.
 - `tests/test_docs.py::DocumentationTest::test_quickstart_introduces_exactly_the_settings_the_code_reads`
   inventories settings in clean source; Mutmut generates strings that look like new settings.
+- `tests/test_traffic_identity_cli.py::CoreIdentityWheelSmokeTest::test_installed_wheel_shows_and_generates_an_identity_without_network_use`
+  installs the wheel in a fresh environment; Mutmut's generated source imports `mutmut`, which is not there.
 
-Required CI still runs both tests and the ratchet's parser test. Each advisory lane reports
+Required CI still runs all three tests and the ratchet's parser test. Each advisory lane reports
 its configured exact node IDs and reasons. An empty list of uncollected IDs means full collection
 found them all; `null` means full collection did not complete.
 
