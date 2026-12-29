@@ -1,16 +1,34 @@
 """A source field of the wrong type is one handled failure at the MCP boundary."""
 
 import json
+from typing import NotRequired, TypedDict
 from unittest.mock import patch
 
 from mcp.shared.exceptions import MCPError
 
 from fakes import FakeResponse, captured, concept, primary_element, records, terminology_row
+from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient
+from nci_sip_mcp.registry import OPERATIONS, ToolSpec
+from nci_sip_mcp.results import ErrorResult
 from nci_sip_mcp.traffic_identity import product_user_agent
 from test_server import ServerFixture
 
 CONCEPT = {"terminology": "ncit", "release": "26.06e", "code": "C1"}
+
+
+class Release(TypedDict):
+    identifier: str
+
+
+class Row(TypedDict):
+    code: int | str
+    release: Release
+
+
+class Report(TypedDict):
+    rows: list[Row]
+    notes: NotRequired[list[Row] | str]
 
 
 class WrongTypedFieldTest(ServerFixture):
@@ -139,6 +157,48 @@ class WrongTypedFieldTest(ServerFixture):
             ),
         ):
             self.assert_one_error_record("list_mapset_entries", {"mapsetCode": code}, "totalKnown")
+
+    def test_the_message_names_the_step_in_the_answer_that_breaks_the_schema(self):
+        # The output check is the last one before the client, so it must also name faults that
+        # today's handlers rule out, and never a pydantic branch label such as `list[Row]`.
+        sound = {"code": "C1", "release": {"identifier": "26.06e"}}
+        cases = {
+            "a missing field": (
+                {"rows": [sound, {"code": "C2", "release": {}}]},
+                "rows.1.release.identifier",
+            ),
+            "a wrong type after a missing field": (
+                {"rows": [{"release": {"identifier": 7}}]},
+                "rows.0.release.identifier",
+            ),
+            "a field of several types": ({"rows": [sound | {"code": 7.5}]}, "rows.0.code"),
+            "a list among several types": (
+                {"rows": [], "notes": [sound, sound | {"code": 7.5}]},
+                "notes.1.code",
+            ),
+            "no object at all": (["C1"], "the answer"),
+        }
+        answers = {case: answer for case, (answer, _) in cases.items()}
+
+        def report(context: Context, case: str):
+            return answers[case]
+
+        spec = ToolSpec(report, "evs", Report | ErrorResult, False, name="report")
+        with (
+            patch("nci_sip_mcp.server.SPECS", (spec,)),
+            patch.dict(OPERATIONS, {spec.operation: spec}),
+        ):
+            for case, (_, named) in cases.items():
+                with self.subTest(case):
+                    arguments = {"case": case}
+                    result = self.session(lambda client, a=arguments: client.call_tool("report", a))
+                    error = result.structured_content["error"]
+                    self.assertEqual(error["code"], "upstream_unavailable")
+                    self.assertEqual(
+                        error["message"],
+                        f"A source returned an unusable value for {named}. "
+                        "Retry later; if it persists, report the field to the service operator.",
+                    )
 
     def test_a_resource_with_a_wrong_typed_field_is_refused_and_not_served(self):
         self.evs.concepts["C1"]["conceptStatus"] = 7
