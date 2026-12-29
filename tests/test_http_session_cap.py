@@ -1,4 +1,4 @@
-"""One verified principal keeps at most four HTTP sessions open in a process (#1481).
+"""One verified principal keeps at most four HTTP sessions open on a server (#1481).
 
 The cap uses private names of the SDK's session manager, so these tests run the real one.
 """
@@ -56,13 +56,13 @@ class SessionManagerGuardTest(SessionCapTestCase):
             with (
                 self.subTest(name),
                 without(name),
-                self.assertRaisesRegex((AttributeError, RuntimeError), name),
+                self.assertRaisesRegex(RuntimeError, f"^Incompatible MCP {name}$"),
             ):
                 asyncio.run(start())
         admit = StreamableHTTPSessionManager._admit_session
         del StreamableHTTPSessionManager._admit_session
         try:
-            with self.assertRaisesRegex((AttributeError, RuntimeError), "_admit_session"):
+            with self.assertRaisesRegex(RuntimeError, "^Incompatible MCP _admit_session$"):
                 asyncio.run(start())
         finally:
             StreamableHTTPSessionManager._admit_session = admit

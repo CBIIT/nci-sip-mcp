@@ -1,4 +1,4 @@
-"""After 429, 503 or 504 an upstream API rests for every caller of the process (#1482)."""
+"""After 429, 503 or 504 an upstream API rests for every caller of the server (#1482)."""
 
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -137,7 +137,7 @@ class PauseTest(PausedApiTestCase):
                     self.assertEqual(len(self.wire.starts), 4)
                     self.assertEqual({start.at for start in self.wire.starts[1:3]}, {now})
 
-    def test_a_pause_lasts_as_long_as_retry_after_asks_and_at_least_two_seconds(self):
+    def test_a_pause_honours_retry_after_between_two_seconds_and_the_ceiling(self):
         for advice, pause in (
             ("7", 7),
             ("Sun, 06 Nov 1994 08:49:37 GMT", 30),
@@ -145,6 +145,7 @@ class PauseTest(PausedApiTestCase):
             ("soon", 2),
             # Longer than a call waits before its own retry; the API asked for it all the same.
             ("120", 120),
+            ("181", 180),
         ):
             with (
                 self.subTest(advice=advice),
@@ -160,24 +161,19 @@ class PauseTest(PausedApiTestCase):
         self.fail_once(refused(503, "5", SlowBody(self.clock, 3)))
         self.assertEqual(self.next_start(now), [5])
 
-    def test_shared_pause_withholds_sensitive_or_unrepresentable_retry_timing(self):
+    def test_shared_pause_does_not_count_down_an_echoed_credential(self):
         # Match has a credential; export shares its pause but not its credential.
-        for advice in ("87654321", "9" * 400):
-            with self.subTest(advice=advice):
-                self.restarted(NCI_SIP_CADSR_CREDENTIAL="fixture:87654321")
-                self.wire.script.append(refused(503, advice))
-                with self.assertRaises(UpstreamError):
-                    self.context.cadsr.match_http.post_json("/x", {})
-                self.clock.advance(1)  # A countdown would reveal even a redacted header.
-                with deadline_scope(1):
-                    answer = call("export", lambda: self.context.cadsr.export_http.get_text("/x"))
-                error = answer["error"]
-                self.assertEqual(error["code"], "upstream_unavailable")
-                self.assertEqual(
-                    error["message"],
-                    "The API paused after overload. Retry later for updated guidance.",
-                )
-                self.assertEqual(error["details"], {"surface": "cadsr", "withheld": ["retryAfter"]})
+        self.restarted(NCI_SIP_CADSR_CREDENTIAL="fixture:00000037")
+        self.wire.script.append(refused(503, "00000037"))
+        with self.assertRaises(UpstreamError):
+            self.context.cadsr.match_http.post_json("/x", {})
+        self.clock.advance(1)
+        with deadline_scope(1):
+            answer = call("export", lambda: self.context.cadsr.export_http.get_text("/x"))
+        error = answer["error"]
+        self.assertEqual(error["code"], "upstream_unavailable")
+        self.assertEqual(error["message"], "CADSR paused after overload. Retry after 1 second.")
+        self.assertEqual(error["details"], {"surface": "cadsr", "retryAfter": "1"})
 
     def test_the_longer_pause_after_a_failed_trial_also_starts_at_its_headers(self):
         now = self.steady()
@@ -185,7 +181,7 @@ class PauseTest(PausedApiTestCase):
         self.assertEqual(self.wire.offsets(now), [0, 2])
         self.assertEqual(self.next_start(now), [6])
 
-    def test_diagnostics_report_all_parts_of_a_long_wait(self):
+    def test_diagnostics_report_the_full_duration_of_a_long_wait(self):
         self.steady()
         self.fail_once(refused(503, "150"))
         with captured() as logs:
@@ -297,7 +293,7 @@ class RecoveryTest(PausedApiTestCase):
         self.clock.advance(6)
         with deadline_scope(1):
             in_flight = call("read", self.read)
-        for refusal, delay in ((known, "5"), (in_flight, "0.05")):
+        for refusal, delay in ((known, "5"), (in_flight, "1")):
             self.assertEqual(refusal["error"]["code"], "upstream_unavailable")
             self.assertEqual(refusal["error"]["details"], {"surface": "evs", "retryAfter": delay})
         self.assertEqual(self.wire.starts, [], "a second trial started beside the first")
@@ -400,7 +396,7 @@ class RecoveryTest(PausedApiTestCase):
             with self.subTest(ticks=ticks):
                 self.assertEqual(error["code"], "upstream_unavailable")
                 if error["details"] != {"attempts": 0}:
-                    self.assertEqual(error["details"], {"surface": "evs", "retryAfter": "0.05"})
+                    self.assertEqual(error["details"], {"surface": "evs", "retryAfter": "1"})
 
     def test_after_the_trial_the_rate_doubles_each_second_up_to_the_limit(self):
         self.restarted(PILOT_RATES, **ONCE)
@@ -447,7 +443,7 @@ class RecoveryTest(PausedApiTestCase):
         pauses = [after - before for before, after in pairwise(starts)]
         self.assertEqual(pauses, [2, 4, 8, 16, 32, 60, 60])
 
-    def test_a_failed_trial_does_not_shorten_what_the_api_asks_for(self):
+    def test_a_failed_trial_preserves_advice_above_the_local_backoff_ceiling(self):
         self.steady()
         self.fail_once(refused(503), refused(503), refused(503, "120"))
         since = self.clock.now

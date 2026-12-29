@@ -1147,6 +1147,7 @@ TRAVERSALS = [
 ]
 
 
+@pytest.mark.own_server
 @pytest.mark.scenario("upstream/unavailable")
 @pytest.mark.requirement("get_concept_neighborhood-5")
 @pytest.mark.parametrize(("name", "arguments"), TRAVERSALS)
@@ -1154,7 +1155,6 @@ def test_the_attempts_a_failed_call_reports_are_the_requests_it_made(
     tools, upstream, pinned, name, arguments
 ):
     before = len(upstream.log())
-
     result = tools.call(name, {**pinned, "code": CONCEPT, **arguments})
 
     made = len(upstream.log()) - before

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Annotated, Any, NoReturn, get_args, get_origin
 
 from . import __version__
 from .admission import Admission, AdmissionRefusedError
+from .api_starts import MAX_API_PAUSE_SECONDS
 from .audit import audited, compact, hashed, identify_tool, secrets, summarise_result
 from .caching import LONG_TTL_MS, cache_call, private_cache_hint
 from .config import Settings, configure_logging
@@ -435,8 +436,10 @@ def _served_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
     projected = project({key: value for key, value in schema.items() if key != "$defs"}, "")
     return {
         **projected,
-        # A caller meets the limits as bound_exceeded, so they need an entry here (AGENTS.md).
-        "description": "API start limits are operator settings, not arguments.",
+        "description": (
+            "API start limits are operator settings, not arguments. "
+            f"Each overload response can pause its API for up to {MAX_API_PAUSE_SECONDS:g} seconds."
+        ),
         **({"$defs": definitions} if definitions else {}),
         "additionalProperties": False,
     }

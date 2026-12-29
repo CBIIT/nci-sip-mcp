@@ -1,6 +1,5 @@
 """One rolling start window and overload recovery shared by the clients of an API."""
 
-import math
 from collections import deque
 from threading import Lock
 
@@ -9,9 +8,11 @@ from . import bounds
 # Skip two complete start windows on overload, even without usable server advice.
 # Reassess against provider recovery and observed refusals, not single-call throughput.
 MIN_API_PAUSE_SECONDS = 2.0
-# Limit local backoff and the wait this call will accept for a retry, never server advice
-# to other callers. Recheck provider retry guidance before changing the existing ceiling.
+# Limit local backoff and the wait this call will accept for a retry.
 MAX_RETRY_DELAY_SECONDS = 60.0
+# Keep the 180 s recovery case in test_api_wait_errors, but never let one response
+# suspend every caller indefinitely. Reassess with observed provider recovery times.
+MAX_API_PAUSE_SECONDS = 180.0
 # A trial has no known completion time. Recheck without holding the lock or spinning;
 # trade off worker wakeups against added latency if trial contention becomes material.
 TRIAL_RECHECK_SECONDS = 0.05
@@ -32,7 +33,6 @@ class ApiStarts:
         # A configured server starts with one trial. An uncapped one needs a trial
         # only after an actual overload, and does not climb afterwards.
         self._until: float | None = 0.0 if limit is not None else None
-        self._withhold_pause = False
         # The generation of the trial in flight. Later overloads move the current one on.
         self._trial: int | None = None
         self._backoff = 0.0
@@ -51,13 +51,6 @@ class ApiStarts:
     def pause(self) -> float:
         """What is left of an overload hold. Nothing but time shortens it."""
         return 0.0 if self._until is None else max(0.0, self._until - bounds.monotonic())
-
-    def retry_after(self) -> int | None:
-        """Whole seconds to report, not the raw header or a countdown from a secret."""
-        pause = self.pause()
-        if pause and (self._withhold_pause or not math.isfinite(pause)):
-            return None
-        return math.ceil(pause)
 
     def delay(self) -> float:
         """The known wait before the next start, without the open end of a trial in flight."""
@@ -81,12 +74,10 @@ class ApiStarts:
             self._trial = self._generation
         return self._generation
 
-    def overload(self, generation: int, retry_after: float | None, *, sensitive: bool) -> None:
+    def overload(self, generation: int, retry_after: float | None) -> None:
         with self.lock:
             # Even an older request can extend the hold, but it cannot end or fail a newer trial.
-            self._pause(
-                retry_after or 0.0, failed_trial=self._end_trial(generation), sensitive=sensitive
-            )
+            self._pause(retry_after or 0.0, failed_trial=self._end_trial(generation))
 
     def _end_trial(self, generation: int) -> bool:
         """Whether this request was the trial in flight, which its answer ends."""
@@ -95,17 +86,13 @@ class ApiStarts:
         self._trial = None
         return True
 
-    def _pause(self, advice: float, *, failed_trial: bool, sensitive: bool = False) -> None:
+    def _pause(self, advice: float, *, failed_trial: bool) -> None:
         if failed_trial:
             self._backoff = min(MAX_RETRY_DELAY_SECONDS, self._backoff * 2)
         self._backoff = max(MIN_API_PAUSE_SECONDS, self._backoff)
-        until = bounds.monotonic() + max(self._backoff, advice)
-        # Other clients in the group may not have the credential needed to redact this hold.
+        until = bounds.monotonic() + min(MAX_API_PAUSE_SECONDS, max(self._backoff, advice))
         if self._until is None or until > self._until:
             self._until = until
-            self._withhold_pause = sensitive
-        elif until == self._until and sensitive:
-            self._withhold_pause = True
         self._generation += 1
         self._success = None
         self._rate = 1

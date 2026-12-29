@@ -133,7 +133,7 @@ class TimingPolicy(BufferedPolicy):
 
     def exchange(self, *, timeout_seconds, response_limit, on_start):
         def send():
-            self.starts.append((self.clock.now, timeout_seconds))
+            self.starts.append((self.clock.now, on_start.timeout_seconds))
             if len(self.starts) == 1:
                 return Exchange(503, {}, b"{}")
             return Exchange(200, {}, b'{"ok": true}')

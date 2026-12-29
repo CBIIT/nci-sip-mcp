@@ -14,6 +14,11 @@ Changes until then are development under the plan and need no approval reference
 under construction: the per-tool tests, the protocol gates, the prompts and resources, and the
 fixture set pinned to NCIt 26.09d.
 
+- Review of 29 December 2026 (A5.10, A5.11, X-16, get_concept_neighborhood-5): rates,
+  pauses and session caps apply per server. Bound each overload pause at 180 seconds and
+  give whole-second retry guidance. Controlled providers read the timeout at admission.
+  Give each traversal attempt-count case a fresh server even within a shared remote scenario,
+  so a preceding overload cannot suppress its requests. The assertions are unchanged.
 - Owner decision of 29 December 2026 (#1481, #1482; A5.10, A5.11, X-16): share API starts
   and overload pauses across callers, superseding the single-request X-16 wording below.
   Cap governed session openings per verified principal. Controlled exchanges refresh their

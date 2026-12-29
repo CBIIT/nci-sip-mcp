@@ -537,6 +537,9 @@ def test_recorded_json_scalar_replays_as_the_same_upstream_value(
             )
             == 0
         ), capsys.readouterr().err
+    # Recording requires a clean environment. Replay uses urllib's import-time proxy
+    # handler, which checks the loopback exemption at request time.
+    monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
     with FixtureServer(load_fixtures(root)) as fixture:
         client = HttpClient(
             fixture.base_url("evs"),

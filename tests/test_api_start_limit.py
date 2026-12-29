@@ -1,9 +1,10 @@
-"""All callers of a process share one limit on the starts to each upstream API (#1481)."""
+"""All callers of a server share one limit on the starts to each upstream API (#1481)."""
 
 import asyncio
 import json
 import re
 from threading import Barrier, Thread
+from unittest.mock import patch
 from urllib.error import URLError
 
 from api_limits import (
@@ -272,7 +273,7 @@ class PauseAtTheBoundaryTest(LimitedApiTestCase):
         self.assertEqual(answer["error"]["code"], "upstream_unavailable")
         self.assertEqual(
             answer["error"]["message"],
-            "The API paused after overload. Retry after 59 seconds.",
+            "CADSR paused after overload. Retry after 59 seconds.",
         )
         self.assertEqual(answer["error"]["details"], {"surface": "cadsr", "retryAfter": "59"})
         self.assertEqual(self.wire.starts, [])
@@ -319,6 +320,21 @@ class StartLimitSettingsTest(LimitedApiTestCase):
             with self.subTest(case), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
                 create_http_app(settings, context=context)
 
+    def test_governed_http_refuses_separate_allowances_even_at_the_same_rate(self):
+        settings = self.configured(PILOT_RATES, **GOVERNED)
+        context = Context(settings)
+        for api, client in (
+            ("evs", context.fhir),
+            ("cadsr", context.cadsr.match_http),
+            ("cadsr", context.cadsr.export_http),
+        ):
+            with (
+                self.subTest(client.base_url),
+                patch.object(client, "starts", ApiStarts(PILOT_RATES[api])),
+                self.assertRaisesRegex(ValueError, RATE_SETTINGS[api]),
+            ):
+                create_http_app(settings, context=context)
+
     def test_every_input_schema_says_that_the_limits_are_the_operators(self):
         tools = self.session(lambda client: client.list_tools()).tools
         self.assertGreater(len(tools), 1)
@@ -326,5 +342,6 @@ class StartLimitSettingsTest(LimitedApiTestCase):
             with self.subTest(tool.name):
                 self.assertEqual(
                     tool.input_schema.get("description"),
-                    "API start limits are operator settings, not arguments.",
+                    "API start limits are operator settings, not arguments. "
+                    "Each overload response can pause its API for up to 180 seconds.",
                 )

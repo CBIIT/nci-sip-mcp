@@ -271,7 +271,9 @@ inside `session_manager.asgi_app.app` and uses `coerce_request_id`, `GET_STREAM_
 `HANDSHAKE_PROTOCOL_VERSIONS` and `principal_components`; `tests/test_http_session_requests.py` guards them with the real SDK.
 Governed stateful HTTP wraps that manager's `_admit_session` under the SDK's
 `_session_creation_lock`. It counts matching `_session_owners`, including openings, without
-duplicating session state. Startup checks the private accessors; `tests/test_http_session_cap.py`
+duplicating session state. Each server's manager caps each principal at four sessions;
+two applications in one process have separate caps. Startup raises `RuntimeError` naming
+any missing or incompatible accessor; `tests/test_http_session_cap.py`
 guards registration, owner isolation and cleanup against the installed SDK.
 
 Registered MCP callbacks check tool input size and argument-selected permissions before admission;
@@ -384,24 +386,30 @@ attempt is admitted. A local exhaustion keeps its existing traversal result; a r
 the shared count returns `bound_exceeded`, never a partial graph. Both count checks happen
 before transport.
 
-One serving `Context` holds the clients for a process. Each API group shares one `ApiStarts`
-lock across those clients. `HttpClient._enter` checks local bounds, the rolling window and
+One serving `Context` holds a server's clients. Each API group shares one `ApiStarts`
+lock across those clients. Independent contexts in one process have separate rates and
+pauses. Governed HTTP refuses a supplied context unless every client in each group shares
+the same limiter at the configured rate. `HttpClient._enter` checks local bounds, the rolling window and
 the pause, and charges only admitted starts. Waiting and I/O happen outside the lock. A wait
-that cannot fit raises `ApiWaitLimitError`, not a traversal deadline exception. `_enter`
+that cannot fit raises `ApiWaitLimitError`, not a traversal deadline exception. This includes
+deadline expiry between waking and charging the start. `_try_enter`
 captures the cause under the lock: a configured rate (including its startup trial) gives
 `bound_exceeded`; overload recovery gives `upstream_unavailable` with the waiting client's
 `surface`. At refusal the client reads the current pause under the lock. `retryAfter` gives
-the remaining seconds rounded up, or `TRIAL_RECHECK_SECONDS` if only the recovery trial
-is in flight. This is local guidance, not a status or header from a refused start. If the
-header echoed a credential, the group withholds the countdown even from clients that
-do not have that credential.
+the remaining seconds rounded up to at least one, including while the trial is in flight.
+`TRIAL_RECHECK_SECONDS` controls internal polling only. This is local guidance, not a
+status or header from a refused start. Before sharing advice, the receiving client excludes
+credential echoes, non-finite seconds and invalid dates. A leap second counts as the second
+after `:59`. `MAX_API_PAUSE_SECONDS` caps each response's effect on other callers, not
+the raw advice reported for that response or the original request's retry eligibility.
 
-The transport uses the remaining timeout after waiting. A direct HTTP error starts the pause before its body
+The transport uses the remaining timeout at admission. Controlled providers read
+`TransportStart.timeout_seconds` inside the admitted operation, not the earlier setup
+timeout passed to `exchange`. A direct HTTP error starts the pause before its body
 is read; the controlled provider hands back headers only after reading its bounded error body.
 Older responses can extend a pause but cannot end, fail or declare successful a later trial,
 and a successful trial does not cancel a pause that came after it. A known wait that cannot fit
-is refused at once; a trial in flight has no known end, so callers recheck it. Governed HTTP
-refuses a supplied `Context` whose clients do not use the configured rates. See
+is refused at once; a trial in flight has no known end, so callers recheck it. See
 [API shares and recovery](QUICKSTART.md#settings) for the operator contract.
 
 Before each actual HTTP attempt, retry wait and traversal work-start checkpoint, remaining

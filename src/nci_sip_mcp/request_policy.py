@@ -33,6 +33,11 @@ class Exchange:
 
 class TransportStart(Protocol):
     @property
+    def timeout_seconds(self) -> float:
+        """Open timeout after admission, including any wait for the API."""
+        ...
+
+    @property
     def refused_before_entry(self) -> bool:
         """The latest invoke certified an ordinary core-limit refusal before entry."""
         ...
@@ -57,6 +62,8 @@ class ControlledRequest(Protocol):
         """Reserve, enter transport, read bounded bytes and release the attempt lease.
 
         Call on_start exactly at transport entry, before I/O; if it raises, do not send.
+        timeout_seconds is for setup only. In the admitted operation (or after on_start()
+        returns), use on_start.timeout_seconds, subject to the provider's own limits.
         Error bodies are at most 4096 bytes; success bodies at most response_limit+1.
         Refusals must not be normalized into retriable transport exceptions.
         """

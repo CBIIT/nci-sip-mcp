@@ -305,10 +305,12 @@ vmMatch POST make one attempt and are never replayed automatically. The terminal
 is retained: an HTTP 504 is not a socket `timeout`. Every entered attempt counts against the
 same call budget ([A6.5](docs/specification.md#a6-audit-context-correlation-and-telemetry)).
 
-**Dividing API rates.** For each API group divide the deployment allowance by the most
-processes that can send at once, rounding down. Include old and new replicas during rollout,
+**Dividing API rates.** Rates and overload pauses apply per server, not per process.
+Count each independently embedded server, even in the same process. For each API group
+divide the deployment allowance by the most senders that can run at once, rounding down.
+Include old and new replicas during rollout,
 other tiers sharing the allowance, CLI callers and EVS index jobs. For example, a target of
-four starts/s with three serving processes and one builder gives each one EVS start/s.
+four starts/s with three servers and one builder gives each one EVS start/s.
 If the share would be zero, reduce simultaneous senders. Never give every copy the total.
 Governed HTTP needs all three settings before listening. For CLI, stdio and trusted-local
 HTTP an unset rate leaves that group uncapped; configure participating jobs explicitly.
@@ -316,8 +318,11 @@ HTTP an unset rate leaves that group uncapped; configure participating jobs expl
 Each configured group starts with one real trial. After success its rate doubles from
 one start/s after each successful second, up to the configured share. Every entered attempt
 counts, even a retry or failed connection. A 429, 503 or 504 pauses the whole group, even
-when the original request cannot retry. The longest hold wins, including valid `Retry-After`
-seconds or HTTP dates. Only one caller tries again after the pause. A successful trial
+when the original request cannot retry. Each response can hold the group for at most
+180 seconds. The latest expiry wins. The server accepts finite ASCII delay seconds or
+HTTP dates (including leap seconds); invalid or credential-bearing advice cannot extend
+the shared pause. The original request still skips a retry for advice over 60 seconds.
+Only one caller tries again after the pause. A successful trial
 restarts the climb or immediately frees an uncapped group. Restart loses the window and
 pause; this is not a fleet-wide guarantee. Keep gateway and provider limits in place.
 
@@ -440,8 +445,8 @@ never truncated; omitted and empty lists retain their meaning.
 | Limit | Value | Reason / what to reassess before changing it |
 |---|---|---|
 | Outbound starts per API group | Configured share per sliding second | Many calls share one allowance. Count peak senders and remeasure waits and refusals with the provider before changing shares. |
-| API overload pause | 2 s minimum, 60 s local backoff ceiling | Skip two windows and double after each failed trial. Never shorten server advice. Recheck provider recovery times. |
-| Open sessions per verified principal | 4 per process | Governed stateful HTTP only: two clients plus reconnects. Extra openings get HTTP 503. Remeasure concurrent openings and session memory. |
+| API overload pause | 2 s minimum, 60 s local backoff ceiling, 180 s maximum per response | Skip two windows and double after each failed trial. Allow longer provider advice without letting one response block the server indefinitely. Recheck provider recovery times. |
+| Open sessions per verified principal | 4 per server | Governed stateful HTTP only: two clients plus reconnects. Extra openings get HTTP 503. Remeasure concurrent openings and session memory. |
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
 | Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial and shared-client bursts before changing the limit. |
 | Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit. Remeasure shared clients, worker lifetimes and readiness before raising it; not a provider quota or a fairness guarantee. |
@@ -1273,8 +1278,8 @@ are neither returned nor logged; the completion audit names keys only.
 schema. For `upstream_unavailable`, read `details.retryAfter` as follows:
 
 - When the server refuses a start during overload recovery, it gives its own wait in seconds
-  as a string. A timed pause rounds the remaining seconds up. If only the recovery request
-  is in flight, `"0.05"` is the server's recheck interval, not a promise of completion.
+  as a string. The server rounds the remaining seconds up to at least `"1"`. If only the
+  recovery request is in flight, retry after one second; it may not have finished then.
 - When reporting a platform response, the server preserves a complete RFC 9110 `Retry-After`
   value unchanged: ASCII digits or an HTTP-date, including its obsolete date forms and leap
   seconds. Surrounding whitespace is not part of those forms and is withheld.

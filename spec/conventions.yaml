@@ -94,32 +94,40 @@ A5:
       A resource read does not spend a tool start. An admitted operation holds its slot through
       worker exit, even after client cancellation; the dispatcher returns it if the worker never starts.
     A5.10: >-
-      All callers share one rolling second of outbound starts per API in the server process:
+      All callers of one server share one rolling second of outbound starts per API group:
       EVS REST and FHIR; caDSR API, Match and export; Shared SI SPARQL. Count each entered
       attempt, including retries, failed connections and index work, never a refusal. Governed
-      HTTP requires three positive integer rates. Otherwise an unset rate means uncapped.
+      HTTP requires three positive integer rates and one shared allowance for all clients
+      in each group. Otherwise an unset rate means uncapped. Independently embedded servers
+      in one process have separate rates and pauses.
       A configured group starts with one trial and doubles from one start per second after
       each successful second up to its rate. HTTP 429, 503 or 504 pauses that group for at
-      least two seconds, preserving the latest pause or valid Retry-After expiry. Admit one
-      trial after the pause. Failed trials double local backoff up to 60 seconds without
-      shortening provider advice. A successful trial restarts the climb or immediately frees
+      least two seconds. Accept finite ASCII delay seconds and valid HTTP dates (including
+      leap seconds) from Retry-After, excluding credential echoes. Cap each response's
+      pause at 180 seconds and preserve the latest expiry. Admit one trial after the pause.
+      Failed trials double local backoff up to 60 seconds. A successful trial restarts the climb or immediately frees
       an uncapped group. Retry eligibility is unchanged. If the call deadline cannot cover
       an overload pause or its recovery trial, return upstream_unavailable with surface and
       retryAfter. For a configured rate wait that cannot fit, return bound_exceeded with
       bound deadline, limit and elapsed reached in milliseconds. Neither refusal returns
-      partial content. Index commands wait outside the call deadline.
+      partial content, including when time expires after waiting but before transport
+      entry. Transport uses the timeout remaining at entry. Index commands wait outside
+      the call deadline.
     A5.11: >-
       Governed stateful HTTP allows four open sessions per verified issuer, subject, tenant
-      if present and client in one process. Include openings. Refuse excess opens with HTTP
+      if present and client per server, even for servers in the same process. Include
+      openings. Refuse excess opens with HTTP
       503 without displacing existing sessions. Release places on failed opening, deletion,
       idle expiry or teardown. Sessionless calls use no place.
   why:
     A5.10: >-
       Per-call budgets cannot limit the combined traffic of many callers. The operator
       divides each API allowance among peak simultaneous senders, including replacements
-      and jobs. Two windows give an overloaded API a rest. A single trial and gradual
-      recovery avoid a synchronized burst. Reassess with measured waits, refusals and
-      provider guidance. Process restarts lose history; only upstream controls can enforce
+      and jobs. Two windows give an overloaded API a rest. The 180-second ceiling lets
+      other callers respect advice beyond the 60-second retry limit without letting one
+      response suspend the group indefinitely. A single trial and gradual recovery avoid
+      a synchronized burst. Reassess with measured recovery times, refusals and provider
+      guidance. Server restarts lose history; only upstream controls can enforce
       a strict deployment-wide ceiling.
     A5.11: >-
       Reserve room for other principals while allowing two clients and their reconnects.

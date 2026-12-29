@@ -1,4 +1,4 @@
-"""HTTP serving over the same MCP adapter, with process-local session ownership."""
+"""HTTP serving over the same MCP adapter, with server-local session ownership."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ THREAD_TURN_SECONDS = 0.001
 # Reclaim inactive SDK sessions; the interval is unmeasured. Re-measure client idle
 # durations and session retention before changing it.
 SESSION_IDLE_TIMEOUT_SECONDS = 1800
-# Bound process-local session state; the capacity is unmeasured. Re-measure concurrent
+# Bound each server's session state; the capacity is unmeasured. Re-measure concurrent
 # session counts and per-session memory before changing it.
 MAX_HTTP_SESSIONS = 10_000
 # Two clients plus a reconnect each. Reassess concurrent opens and idle retention per
@@ -434,15 +434,18 @@ def _limit_session_opens(manager: Any) -> None:
     """Extend only this manager's admission, under the SDK's existing creation lock."""
     # Guard these private SDK interfaces at startup. The real-SDK session tests also
     # exercise the lock, registration before the opening reply, and every removal path.
-    lock = type(manager._session_creation_lock)
+    try:
+        lock = type(manager._session_creation_lock)
+        owners = manager._session_owners
+        admit: Callable[[AuthorizationContext | None], StreamableHTTPServerTransport | None] = (
+            manager._admit_session
+        )
+    except AttributeError as exc:
+        raise RuntimeError(f"Incompatible MCP {exc.name}") from None
     if not (hasattr(lock, "__aenter__") and hasattr(lock, "__aexit__")):
         raise RuntimeError("Incompatible MCP _session_creation_lock")
-    owners = manager._session_owners
     if not isinstance(owners, dict):
         raise RuntimeError("Incompatible MCP _session_owners")
-    admit: Callable[[AuthorizationContext | None], StreamableHTTPServerTransport | None] = (
-        manager._admit_session
-    )
     try:
         inspect.signature(admit).bind(None)
     except TypeError, ValueError:
@@ -472,21 +475,26 @@ def _guard_requests(manager: Any, settings: Settings) -> None:
 
 def _require_served_rates(settings: Settings, context: Context) -> None:
     """A supplied context has clients of its own; their limits are the ones that count."""
-    for name, starts, rate in (
-        ("NCI_SIP_EVS_STARTS_PER_SECOND", context.evs.http.starts, settings.evs_starts_per_second),
+    for name, rate, clients in (
+        (
+            "NCI_SIP_EVS_STARTS_PER_SECOND",
+            settings.evs_starts_per_second,
+            (context.evs.http, context.fhir),
+        ),
         (
             "NCI_SIP_CADSR_STARTS_PER_SECOND",
-            context.cadsr.http.starts,
             settings.cadsr_starts_per_second,
+            (context.cadsr.http, context.cadsr.match_http, context.cadsr.export_http),
         ),
         (
             "NCI_SIP_SSIS_STARTS_PER_SECOND",
-            context.ssis.sparql_http.starts,
             settings.ssis_starts_per_second,
+            (context.ssis.sparql_http,),
         ),
     ):
-        if starts.limit != rate:
-            raise ValueError(f"{name} is not the rate that the supplied context's clients use")
+        starts = clients[0].starts
+        if starts.limit != rate or any(client.starts is not starts for client in clients[1:]):
+            raise ValueError(f"The supplied context's clients must share one {name} allowance")
 
 
 def create_http_app(

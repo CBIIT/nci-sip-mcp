@@ -413,8 +413,10 @@ def _validate_local(
     return fixtures
 
 
+@dataclass(frozen=True, slots=True)
 class _Entry:
     # The recorder has no independent core quota; all admission belongs to this run's ledger.
+    timeout_seconds: float
     refused_before_entry = False
 
     def __call__(self) -> None:
@@ -430,8 +432,9 @@ def _fetch(policy: ControlledHttpPolicy, grant: RequestGrant, maximum: int) -> E
         grant.url, data=grant.body, headers=dict(grant.headers), method=grant.method
     )
     with policy.request(request) as controlled:
+        entry = _Entry(Settings().timeout_seconds)
         result = controlled.exchange(
-            timeout_seconds=Settings().timeout_seconds, response_limit=maximum, on_start=_Entry()
+            timeout_seconds=entry.timeout_seconds, response_limit=maximum, on_start=entry
         )
     # The provider exposes at most ERROR_BYTES for an error. At that exact prefix cap,
     # EOF is not certified, so do not publish a possibly truncated source response.

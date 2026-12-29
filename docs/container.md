@@ -50,7 +50,7 @@ To list two tools instead of all, add the line `NCI_SIP_MCP_TOOL_MODE=compact` t
 [compact tool mode](../QUICKSTART.md#compact-tool-mode).
 
 The environment file is supplied by the operator, never built into the image. It must configure
-the approved `NCI_SIP_HTTP_AUTH_FACTORY` integration and all three per-process
+the approved `NCI_SIP_HTTP_AUTH_FACTORY` integration and all three per-server
 [API start-rate shares](../QUICKSTART.md#settings), or explicitly set
 `NCI_SIP_HTTP_AUTH_MODE=trusted-local` for a trusted local deployment with loopback-only publishing
 (`-p 127.0.0.1:...`, as above). Otherwise startup refuses before listening with the

@@ -18,7 +18,6 @@ from nci_sip_mcp.bounds import (
     CallDeadlineError,
     RequestBudgetError,
     check_deadline,
-    current_deadline,
 )
 from nci_sip_mcp.http_client import RequestPolicyError
 from nci_sip_mcp.http_response import (
@@ -229,16 +228,13 @@ class _Request:
             connection_type = FramedHTTPSConnection if scheme == "https" else FramedHTTPConnection
             connection = connection_type(host, port, timeout=self.run.timeout(timeout_seconds))
             cleanup.append(connection.close)
-            response = lease.transport(on_start, lambda: self._open(connection, timeout_seconds))
+            response = lease.transport(
+                on_start, lambda: self._open(connection, on_start.timeout_seconds)
+            )
             cleanup.append(response.close)
             return self._read(response, lease, response_limit)
 
     def _open(self, connection: HTTPConnection, maximum: float) -> HTTPResponse:
-        # The core may have waited for this API after the lease and connection were made.
-        # Reapply both deadlines before the first byte goes out.
-        if deadline := current_deadline():
-            deadline.check()
-            maximum = min(maximum, deadline.remaining())
         connection.timeout = self.run.timeout(maximum)
         parts = urlsplit(self.grant.url)
         target = parts.path or "/"
