@@ -1,0 +1,5 @@
+{
+  "evs":   {"target":4, "stage":0, "prod":2, "rolling":1, "jobs":1, "cli":0, "allCapped":true},
+  "cadsr": {"target":4, "stage":0, "prod":2, "rolling":1, "jobs":0, "cli":0, "allCapped":true},
+  "ssis":  {"target":4, "stage":0, "prod":2, "rolling":1, "jobs":0, "cli":0, "allCapped":true}
+}

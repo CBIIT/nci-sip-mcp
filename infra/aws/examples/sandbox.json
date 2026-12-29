@@ -1,0 +1,15 @@
+{
+  "tier": "CI", "run": "demo", "account": "000000000000", "region": "us-east-1",
+  "zones": ["use1-az1", "use1-az2"], "domain": "demo.example.test", "cidr":"192.0.2.0/24",
+  "started": "2026-12-29T14:00:00Z", "s3Prefix": "pl-aaaaaaaa",
+  "alerts": "arn:aws:sns:us-east-1:000000000000:example-alerts",
+  "executionRole": "arn:aws:iam::000000000000:role/example-synthetic-execution",
+  "supportTls": "arn:aws:secretsmanager:us-east-1:000000000000:secret:example-support-AbCdEf",
+  "logKey": "arn:aws:kms:us-east-1:000000000000:key/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+  "images": {
+    "nav": "nav@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "fixture": "fixture@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "proxy": "proxy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "client": "client@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  }
+}

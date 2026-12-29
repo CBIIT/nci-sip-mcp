@@ -1,0 +1,22 @@
+{
+  "name": "example-v3",
+  "issuer": "https://issuer.stage.example.test",
+  "policy": "https://policy.stage.example.test",
+  "factory": "example_auth:integration",
+  "fixtures": {
+    "evs": "https://fixtures.stage.example.test/evs",
+    "fhir": "https://fixtures.stage.example.test/evs-fhir",
+    "cadsr": "https://fixtures.stage.example.test/cadsr",
+    "export": "https://fixtures.stage.example.test/cadsr-ftp",
+    "ssis": "https://fixtures.stage.example.test/ssis-sparql"
+  },
+  "egress": ["sg-ccccccccccccccccc", "pl-aaaaaaaa"],
+  "transit": [],
+  "concurrentJobs": 1,
+  "alerts": "arn:aws:sns:us-east-1:000000000000:example-alerts",
+  "retention": 30,
+  "latencySeconds": 5,
+  "memoryPercent": 85,
+  "tlsSecret": "arn:aws:secretsmanager:us-east-1:000000000000:secret:example-gateway-AbCdEf",
+  "policySecret": "arn:aws:secretsmanager:us-east-1:000000000000:secret:example-policy-GhIjKl"
+}
