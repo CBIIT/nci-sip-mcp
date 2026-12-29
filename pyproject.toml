@@ -21,7 +21,8 @@ server = [
     "mcp>=2.0,<3",
 ]
 index = [
-    "numpy>=2.5,<3",
+    # NumPy 2.5.0 and 2.5.1 compute wrong similarities on Linux ARM without an error.
+    "numpy>=2.5.2,<3",
 ]
 embeddings = [
     "sentence-transformers>=3.0.0",

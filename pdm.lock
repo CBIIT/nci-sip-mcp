@@ -5,7 +5,7 @@
 groups = ["default", "acceptance", "audit", "build", "docs", "embeddings", "index", "lint", "mutation", "release", "server", "test", "workflow-lint"]
 strategy = ["inherit_metadata"]
 lock_version = "4.6.0"
-content_hash = "sha256:8a181dbbb9b593c8683d12a64c4fcf1534b8dbcdba76c588c775f5e115f4bd42"
+content_hash = "sha256:e84e14b3e919bb76bc49425876c7465df1627d3f9f2b1eab825054e34189981b"
 
 [[metadata.targets]]
 requires_python = ">=3.14"
