@@ -768,9 +768,9 @@ Run `pdm lock --exclude-newer 5d` in each project being refreshed. The root lock
 select all groups (`-G :all`); the AWS project locks its default and test groups together.
 Until deployment, [AWS audit](.github/workflows/aws-audit.yml) checks the independent lock,
 five-day age (`scripts.dependency_age --aws`) and advisories on AWS-changing PRs, CI dispatches,
-every main push and daily. Its report is `aws-audit-evidence`. Record AWS-only age exceptions
-in `infra/aws/pyproject.toml`. CI requires both AWS audit and Node 24 offline template tests
-for PRs changing `infra/aws`. Unrelated PRs skip them. AWS-only PRs skip both image builds.
+main pushes that change `infra/aws/`, and daily. Its report is `aws-audit-evidence`. Record AWS-only
+age exceptions in `infra/aws/pyproject.toml`. CI requires both AWS audit and Node 24 offline template
+tests for PRs changing `infra/aws`. Unrelated PRs skip them. AWS-only PRs skip both image builds.
 The independent AWS report cannot block a server release or substitute for either server verdict.
 Only for a recorded exception, verify the newest distribution upload timestamp for the exact
 approved version in the package index. Pass `--exclude-newer-override NAME=TIMESTAMP` alongside

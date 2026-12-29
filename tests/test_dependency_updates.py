@@ -327,7 +327,7 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
             ],
         )
 
-    def test_aws_audit_reports_independently_on_main_daily_and_for_selected_ci_runs(self):
+    def test_aws_audit_reports_on_aws_main_pushes_daily_and_for_selected_ci_runs(self):
         path = ".github/workflows/aws-audit.yml"
         self.assertTrue((ROOT / path).is_file(), "AWS needs an independent daily audit")
         workflow = read_yaml(path)
@@ -336,7 +336,7 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
             {
                 "workflow_call": None,
                 "workflow_dispatch": None,
-                "push": {"branches": ["main"]},
+                "push": {"branches": ["main"], "paths": ["infra/aws/**"]},
                 "schedule": [{"cron": "37 6 * * *"}],
             },
         )

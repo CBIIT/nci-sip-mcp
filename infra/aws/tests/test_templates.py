@@ -239,6 +239,15 @@ class TemplatesTest(unittest.TestCase):
             },
         )
 
+    def test_service_outputs_supply_the_load_balancer_alias_target(self):
+        self.assertEqual(
+            self.templates["Service"]["Outputs"],
+            {
+                "AlbDns": {"Value": {"Fn::GetAtt": ["LoadBalancer", "DNSName"]}},
+                "AlbZone": {"Value": {"Fn::GetAtt": ["LoadBalancer", "CanonicalHostedZoneID"]}},
+            },
+        )
+
     def assert_resource(self, name, kind, properties):
         self.assertEqual(self.service.get(name), {"Type": "AWS::" + kind, "Properties": properties})
 

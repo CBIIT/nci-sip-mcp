@@ -289,18 +289,16 @@ class ImageSelectionTest(unittest.TestCase):
                 head = self.commit(path)
                 self.assert_selection(base, head, "true", "true", dependencies="true")
 
-    def test_aws_changes_select_their_own_checks_and_keep_dependency_enforcement(self):
-        for path, dependencies in (
-            ("infra/aws/pyproject.toml", "true"),
-            ("infra/aws/pdm.lock", "true"),
-            ("infra/aws/tests/check.py", "false"),
-        ):
-            with self.subTest(path=path):
-                base = self.git("rev-parse", "HEAD")
-                head = self.commit(path)
-                self.assert_selection(
-                    base, head, "false", "false", dependencies=dependencies, aws="true"
-                )
+    def test_aws_dependency_changes_select_aws_audit_not_server_enforcement(self):
+        base = self.git("rev-parse", "HEAD")
+        self.commit("infra/aws/pyproject.toml")
+        head = self.commit("infra/aws/pdm.lock")
+        self.assert_selection(base, head, "false", "false", aws="true")
+
+    def test_aws_code_changes_select_their_own_checks(self):
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit("infra/aws/tests/check.py")
+        self.assert_selection(base, head, "false", "false", aws="true")
         mixed = self.commit("infra/aws-other/entry.py")
         self.assert_selection(head, mixed, "true", "true")
         self.assert_selection(base, mixed, "true", "true", aws="true")
