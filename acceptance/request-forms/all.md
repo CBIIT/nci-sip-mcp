@@ -1362,6 +1362,10 @@ A crafted distinct-closure counter exceeds the fixed policy by one, before any d
 
 Crafted from recorded 2200604 by omitting each cited item's dateModified; explicit-null endDate retained. Original recording bytes unchanged.. Crafted, 1 fixture, for get_data_element-1: derived omissions; explicit null endDate retained from recording.
 
+### `cadsr/question-versions`
+
+Synthetic preferred-question matches for recorded item versions. Earlier question matches only 2200604 version 1, not latest version 4. Shared question also matches version 4 and another public ID at version 2. Detail responses remain recorded.. Crafted, 2 fixtures, for get_data_element-2: select only versions matching the question.
+
 ### `ssis/missing-order`
 
 Crafted omission of order from historical role evidence with a synthetic unique-label assumption; no primary or order is inferred.. Crafted, 1 fixture, for find_data_elements_for_concept-1: crafted missing order and synthetic unique label from historical role evidence.
@@ -1503,6 +1507,10 @@ One concept has 300 roles and 2 associations, and another 300 associations and 2
 ### `valueset/inactive-members`
 
 Two members of value set C85492 are marked inactive (FHIR contains.inactive), in both forms of its expansion. Crafted, 2 fixtures, for A8.3: activeOnly leaves out the members an expansion marks inactive. EVS was never seen to mark one, so against live EVS activeOnly cannot be shown to do anything (an upstream question, #42).
+
+### `valueset/member-mismatch`
+
+Both expansion forms retain the requested ValueSet version. Only the second member, outside a one-item first page, names another release.. Crafted, 2 fixtures, for X-3: an off-page member names another release.
 
 ### `relationships/exclusion-missing`
 

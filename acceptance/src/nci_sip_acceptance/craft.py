@@ -44,6 +44,7 @@ from nci_sip_acceptance.record import (
     write,
 )
 from nci_sip_acceptance.spec import RECORDS, TOOLS
+from nci_sip_acceptance.version_fixtures import member_mismatch, question_versions
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -78,8 +79,7 @@ CADSR_CREDENTIAL = "acceptance:credential"
 CADSR_AUTHORIZATION = "Basic " + base64.b64encode(CADSR_CREDENTIAL.encode()).decode()
 # Synthetic data elements of the Shared SI overflow answer use public IDs from 99000000 up.
 SYNTHETIC_PUBLIC_ID = 99000000
-# The positions, in the recorded expansion, of the members valueset/inactive-members marks
-# inactive: early, so that a short page shows them.
+# Mark early members so a short page shows both.
 INACTIVE_MEMBERS = (1, 3)
 
 
@@ -575,9 +575,7 @@ def release_unknown_expand(recorded: Recorded) -> Documents:
 
 
 def valueset_inactive_members(recorded: Recorded) -> Documents:
-    """The recorded expansion, pinned and unpinned, with two members marked inactive as FHIR
-    R4 marks them (contains.inactive). EVS was not seen to mark any: C85492 holds none."""
-
+    """Mark two members inactive in both expansion forms. The recording has none."""
     documents = {}
     for name, file in (
         ("expand", "recorded/evs-fhir/expand-c85492.json"),
@@ -1676,6 +1674,7 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     relationships_exclusion_missing,
     release_unknown_expand,
     valueset_inactive_members,
+    lambda recorded: member_mismatch(recorded, OTHER_RELEASE),
     upstream_unavailable,
     upstream_rate_limited,
     error_details_served,
@@ -1689,6 +1688,7 @@ SCENARIOS: tuple[Callable[[Recorded], Documents], ...] = (
     cadsr_credentialed,
     cadsr_match_timeout,
     cadsr_numeric_versions,
+    question_versions,
     cadsr_primary_inversion,
     cadsr_pv_derivations,
     cadsr_concept_sources,

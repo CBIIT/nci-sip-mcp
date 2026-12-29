@@ -932,6 +932,20 @@ def test_count_and_offset_select_the_members_and_total_counts_them_all(
     )
 
 
+@pytest.mark.scenario("valueset/member-mismatch")
+@pytest.mark.tool("expand_value_set")
+@pytest.mark.requirement("X-3")
+def test_a_conflicting_member_outside_the_page_refuses_the_whole_expansion(tools, pinned, recorded):
+    body = recorded("scenarios/valueset/member-mismatch/expand.json")["response"]["body"]
+    assert body["version"] == pinned["release"]
+    assert body["expansion"]["contains"][1]["version"] != pinned["release"]
+
+    result = _expand(tools, pinned, count=1, offset=0)
+
+    # error_code accepts an error record alone, never a page beside it.
+    assert error_code(result) == "release_mismatch", result.content
+
+
 INACTIVE = "scenarios/valueset/inactive-members/expand.json"
 
 
