@@ -199,6 +199,42 @@ class SessionManagerGuardTest(SessionCapTestCase):
 
         asyncio.run(scenario())
 
+    def test_failed_open_after_owner_registration_returns_capacity(self):
+        async def scenario():
+            def drop_reply(app):
+                async def serve(scope, receive, send):
+                    drop = (b"x-drop-opening", b"1") in scope.get("headers", [])
+
+                    async def report(message):
+                        nonlocal drop
+                        if drop and message["type"] == "http.response.start":
+                            self.assertEqual(message["status"], 200)
+                            opening = dict(message["headers"])[b"mcp-session-id"].decode()
+                            self.assertIn(opening, client.manager._session_owners)
+                            drop = False  # Do not intercept the framework's fallback response.
+                            raise ConnectionError("opening reply was not delivered")
+                        await send(message)
+
+                    await app(scope, receive, report)
+
+                return serve
+
+            async with self.serving(drop_reply) as client:
+                first = [await open_session(client, OWNER) for _ in range(3)]
+                self.assertEqual([answer.status_code for answer in first], [200, 200, 200])
+                client.headers["x-drop-opening"] = "1"
+                try:
+                    failed = await open_session(client, OWNER)
+                finally:
+                    del client.headers["x-drop-opening"]
+                self.assertEqual(failed.status_code, 500)
+
+                replacement = await open_session(client, OWNER)
+                beyond = await open_session(client, OWNER)
+                self.assertEqual((replacement.status_code, beyond.status_code), (200, 503))
+
+        asyncio.run(scenario())
+
     def test_a_stopped_application_leaves_no_session_behind(self):
         async def scenario():
             async with self.serving() as stopped:
