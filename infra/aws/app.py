@@ -15,6 +15,8 @@ from service import service
 
 BUILDERS = {"service": service, "network": network, "aliases": aliases, "budget": budget}
 INLINE_LIMIT = 51200
+# Refusals can follow synthesis, which may already have written assembly files.
+REFUSAL = "Nothing deployed and no AWS call made; the output folder may hold partial files."
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -73,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             synth(args.action, args.folder, now, args.verify)
     except (ValueError, OSError) as exc:
-        sys.stderr.write(f"{exc}. No writes made.\n")
+        sys.stderr.write(f"{exc}. {REFUSAL}\n")
         return 1
     return 0
 

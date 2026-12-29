@@ -16,6 +16,8 @@ import app
 from aws_cdk import CfnResource
 from aws_cdk.cloud_assembly_schema import ContextProvider
 
+REFUSAL = "Nothing deployed and no AWS call made; the output folder may hold partial files."
+
 
 class HandoffTest(unittest.TestCase):
     def setUp(self):
@@ -31,7 +33,7 @@ class HandoffTest(unittest.TestCase):
                 ["service", str(self.folder), "--as-of", "2026-12-29T15:00:00Z", *args]
             )
         self.assertEqual(status, int(error is not None), err.getvalue())
-        self.assertEqual(err.getvalue(), "" if error is None else f"{error}. No writes made.\n")
+        self.assertEqual(err.getvalue(), "" if error is None else f"{error}. {REFUSAL}\n")
         return out.getvalue()
 
     def test_handoff_accepts_only_the_authorized_service(self):
@@ -90,7 +92,7 @@ class HandoffTest(unittest.TestCase):
                 check=False,
             )
             with self.subTest(status=status, claim="verification result"):
-                expected_error = f"{error}. No writes made.\n" if error else ""
+                expected_error = f"{error}. {REFUSAL}\n" if error else ""
                 self.assertEqual(
                     (result.returncode, result.stdout, result.stderr), (status, "", expected_error)
                 )
@@ -187,7 +189,7 @@ class HandoffTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
             result = app.main(["budget", str(self.folder)])
         self.assertEqual(
-            (result, out.getvalue(), err.getvalue()), (1, "", "wrong ARN scope. No writes made.\n")
+            (result, out.getvalue(), err.getvalue()), (1, "", f"wrong ARN scope. {REFUSAL}\n")
         )
 
     def test_automatic_outputs_match_the_same_existing_service(self):

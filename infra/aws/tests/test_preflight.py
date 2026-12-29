@@ -11,6 +11,8 @@ import app
 ACCOUNT = "000000000000"
 OTHER = "111111111111"
 
+REFUSAL = "Nothing deployed and no AWS call made; the output folder may hold partial files."
+
 
 class PreflightTest(unittest.TestCase):
     def setUp(self):
@@ -25,7 +27,7 @@ class PreflightTest(unittest.TestCase):
         error = io.StringIO()
         with redirect_stderr(error):
             code = app.main(self.args)
-        self.assertEqual((code, error.getvalue()), (1, f"{message}. No writes made.\n"))
+        self.assertEqual((code, error.getvalue()), (1, f"{message}. {REFUSAL}\n"))
         self.assertEqual({p: p.read_bytes() for p in self.folder.rglob("*")}, before)
 
     def test_rejects_wrong_or_public_subnet_and_capacity_before_writing(self):
