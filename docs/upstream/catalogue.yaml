@@ -313,8 +313,11 @@ entries:
       returned 404 for the legacy `getContextNames` route and 401 for `v1/context_names`.
       On 28 December 2026 (UTC) `list_contexts` with a newly issued credential returned 54
       contexts from production v1. On 29 December (UTC) direct production requests with it
-      returned 200 for one DataElement, one Form by ID and CDE Match. Staging was not reached
-      in these checks, so whether it accepts this credential is unknown.
+      returned 200 for `DataElement/2436860` and `Form/5406471`
+      ([#1380](https://github.com/CBIIT/nci-sip-mcp/issues/1380#issuecomment-8169663743)) and for
+      CDE Match. The form had returned 401 anonymously on 21 December, the data element 401 on
+      22 December with the earlier credential. Staging was not reached in these checks, so whether it accepts this
+      credential is unknown.
       The unrelated-input CDE Match case still returns a malformed-match error (#639).
       Credentialed fixture answers follow published contracts and are crafted. Live matching
       and harmonization measurements returned upstream errors.
@@ -342,7 +345,14 @@ entries:
     tests: ["tests/test_cadsr.py::test_data_element_matches_are_scored_and_rule_attributed_as_the_platform_says", "tests/test_cadsr.py::test_value_meaning_matches_are_the_platform_s_in_its_order_with_their_rule"]
     evidence: [acceptance/fixtures/recorded/cadsr/cde-match-refused.json, acceptance/fixtures/recorded/cadsr/cde-match-refused-object.json, acceptance/fixtures/recorded/cadsr-contracts/cde-match.json, acceptance/fixtures/recorded/cadsr/vm-match-male.json]
     source: https://github.com/CBIIT/nci-sip-mcp/issues/42#issuecomment-6011568485
-    observation: CDE Match's contract declares one object, but the issue reports a successful array request in September; both recorded forms now get 401. vmMatch's published header descriptions conflict with its recorded Restricted/match wire form. Recorded crosswalkCode=NA is interpreted as no crosswalk, pending confirmation.
+    observation: >-
+      CDE Match's contract declares one object, but the issue reports a successful array request
+      in September. Both request forms, recorded without a credential on 3 October 2026, got 401.
+      On 29 December 2026 (UTC), with a credential, production returned 200 for both. The object
+      form returned matches. The array form returned a null entity, no matches and
+      `numberOfMatches: 0`, so it was accepted without an error and matched nothing.
+      vmMatch's published header descriptions conflict with its recorded Restricted/match wire
+      form. Recorded crosswalkCode=NA is interpreted as no crosswalk, pending confirmation.
     reproduction: With approved access, compare object and array CDE requests; compare vmMatch header descriptions with the recorded Male request and inspect its NA crosswalk fields.
     expected: Publish one authoritative body/header mapping and declare whether NA is a reserved sentinel or a possible real crosswalk identifier.
     impact: Consumers otherwise implement incompatible wire forms or expose a sentinel as a real mapping.
