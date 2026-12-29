@@ -54,14 +54,16 @@ it does not fully establish no-match, partial-failure or masked-error semantics.
 | Production `getEmbeddingVariants`, anonymous GET, 6 December | HTTP 401; no credential was sent. |
 | Staging `getEmbeddingVariants`, anonymous GET, 3 December | HTTP 401. |
 | Staging `getEmbeddingVariants`, credentialed assessment, 3 December `23:42:33.187576+00:00` | HTTP 401, empty body; correlation `be3dba2bae2f4b0f9490ab466f5f2a5e`. The recorded request identifies `credential_sent: true` and the staging origin; [the issued-credential record](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7418750132) identifies the file used by that assessment. |
+| Production `getEmbeddingVariants`, GET with the newly issued credential, 29 December `01:21:56` UTC | HTTP 200; one `cde` variant, `CDEMeta-SapBERT`, and one `pv` variant, `PV-sapBERT`, each with 768 dimensions. |
+| Production `performCDEAIMatch`, three POST requests with that credential, 29 December UTC | HTTP 200 without a match: `matchResponse: null`, `apiResponse.type: E`, "Invalid request payload", "compute_auc: Input should be a valid boolean". The requests left out `compute_auc`, which the contract does not require. |
 
 At Stage 2, the [access evidence](../evidence/cadsr-ai-engine/access.json) preserves
-the dated requests and refusal metadata without a credential value. No new credentialed
-request was made for this documentation change. The reason for the staging refusal is
-unknown; neither the 401 nor the contract proves production/staging entitlement parity.
+the requests and refusals of 3 and 6 December without a credential value. The reason for the
+staging refusal is unknown. The production answers of 29 December show access to the operations
+with the newly issued credential, not a working match, and say nothing about staging.
 The collaborator reports successful Engine requests and threshold effects in its supplied
 analysis ([intake](https://github.com/CBIIT/nci-sip-mcp/issues/682#issuecomment-7361318047));
-that is separate from this project's issued-credential refusal and is not a paired quality
+that is separate from this project's own requests and is not a paired quality
 evaluation of the current adapter.
 
 ## 3–4. Existing Match 2.0 and MCP adapter

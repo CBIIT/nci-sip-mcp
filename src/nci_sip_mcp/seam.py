@@ -672,6 +672,8 @@ def gdc_maps(
     ]
     # The label says GDC, so none of these is a map into the concept, whatever its target code.
     verify_maps(found, code, selected.terminology, selected.version, context.evs.http._redact)
+    if any(row.get("mapsetCode") not in (None, "", mapset["code"]) for row in found):
+        _malformed("GDC map (it names a map set other than NCIt_Maps_To_GDC)", "evs")
     return found, source, provenance
 
 

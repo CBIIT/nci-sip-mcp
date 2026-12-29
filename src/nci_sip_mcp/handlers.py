@@ -131,10 +131,12 @@ def resolve_release(
 
 def _alternatives(rows: list[dict[str, Any]], selected: ReleaseFields) -> list[str]:
     rows = [row for row in rows if row.get("terminology") == selected["terminology"]]
-    versions = [str(row.get("version") or "") for row in rows]
-    if not all(versions):
-        raise EVSResponseError("EVS listed an alternative release without a version")
-    alternatives = dict.fromkeys(versions)
+    alternatives: dict[str, None] = {}
+    for row in rows:
+        version = row.get("version")
+        if not isinstance(version, str) or not version:
+            raise EVSResponseError("EVS listed an alternative release without a usable version")
+        alternatives[version] = None
     alternatives.pop(selected["version"], None)
     return list(alternatives)
 

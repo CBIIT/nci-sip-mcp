@@ -34,6 +34,19 @@ class DiscoveryTest(ServerFixture):
         self.assertEqual(default["provenance"]["correlationId"], "discovery")
         self.assertNotIn("pinned_terminology", default)
 
+    def test_a_release_withdrawn_between_the_two_listings_is_still_answered(self):
+        self.evs.rows = [terminology_row("26.06e")]
+        later = [terminology_row("26.07a"), terminology_row("26.05e", latest=False)]
+        current = self.evs.get_terminologies
+        with patch.object(
+            self.evs,
+            "get_terminologies",
+            lambda *names, **filters: current(*names, **filters) if filters else later,
+        ):
+            result = invoke(self.context, "resolve_release", "ncit", "monthly")
+        self.assertEqual(result["version"], "26.06e")
+        self.assertEqual(result["alternatives"], ["26.07a", "26.05e"])
+
     def test_every_listed_terminology_resolves_to_the_release_the_listing_names(self):
         recorded = Path(__file__).parents[1] / "acceptance/fixtures/recorded/evs/terminologies.json"
         self.evs.rows = json.loads(recorded.read_text())["response"]["body"]
@@ -84,6 +97,8 @@ class DiscoveryTest(ServerFixture):
                 self.assertEqual(
                     "NCI_SIP_RELEASE_CHANNEL" in error["message"], terminology == "ncit"
                 )
+                # The advice must also fit a caller who named no channel.
+                self.assertNotIn("Name no channel", error["message"])
 
     def test_discovery_is_fresh_and_has_public_zero_ttl(self):
         for tool, arguments in (
@@ -129,11 +144,37 @@ class DiscoveryTest(ServerFixture):
                 self.assertEqual(result["error"]["code"], "release_not_available")
                 self.assertNotIn("selected_release", result)
 
-    def test_unusable_alternative_is_not_silently_omitted(self):
-        self.evs.rows = [terminology_row(), terminology_row("", latest=False)]
-        failed, result = self.call("resolve_release", terminology="ncit")
-        self.assertTrue(failed)
-        self.assertEqual(result["error"]["code"], "upstream_unavailable")
+    def test_unusable_alternative_is_neither_omitted_nor_turned_into_text(self):
+        for version in ("", None, 26.08, ["26.08e"]):
+            with self.subTest(version=version):
+                self.evs.rows = [terminology_row(), terminology_row(version, latest=False)]
+                failed, result = self.call("resolve_release", terminology="ncit")
+                self.assertTrue(failed)
+                self.assertEqual(result["error"]["code"], "upstream_unavailable")
+
+    def test_a_number_that_json_does_not_have_makes_the_reply_unusable(self):
+        # Python's parser reads these three; RFC 8259 has none of them.
+        rows = json.dumps([terminology_row(), terminology_row("OLD", latest=False)])
+        self.context.evs = EVSClient(
+            "https://example.invalid", max_attempts=1, user_agent=product_user_agent()
+        )
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            body = rows.replace('"OLD"', constant).encode()
+            for tool, arguments in (
+                ("resolve_release", {"terminology": "ncit"}),
+                ("list_terminologies", {}),
+            ):
+                with (
+                    self.subTest(constant=constant, tool=tool),
+                    patch(
+                        "nci_sip_mcp.http_client._open",
+                        side_effect=lambda *_args, body=body, **_kwargs: FakeResponse(body),
+                    ),
+                ):
+                    failed, result = self.call(tool, **arguments)
+                    self.assertTrue(failed, result)
+                    self.assertEqual(result["error"]["code"], "upstream_unavailable")
+                    self.assertIn("invalid JSON", result["error"]["message"])
 
     def test_listing_uses_monthly_ncit_and_every_other_terminologys_latest(self):
         self.evs.rows = [

@@ -54,9 +54,7 @@ class ReleaseContext:
 CHANNEL_NEXT_STEP = (
     "Retry later, or set NCI_SIP_RELEASE_CHANNEL to the other channel (monthly or weekly)"
 )
-OTHER_NEXT_STEP = (
-    "Name no channel, because only NCIt has them, and read list_terminologies for what EVS serves"
-)
+OTHER_NEXT_STEP = "Read list_terminologies for what EVS serves, and name a channel for NCIt only"
 
 
 def _not_available(

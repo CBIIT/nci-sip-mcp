@@ -87,10 +87,12 @@ def _prompt_permitted(name: str, specs: list[Any]) -> bool:
 
 
 def _resource_permitted(uri: str, specs: list[Any]) -> bool:
-    return any(spec.uri and _matches(spec.uri, uri) and permits(spec.operation) for spec in specs)
+    return any(
+        spec.uri and matches_resource(spec.uri, uri) and permits(spec.operation) for spec in specs
+    )
 
 
-def _matches(template: str, uri: str) -> bool:
+def matches_resource(template: str, uri: str) -> bool:
     pattern = re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(template))
     return re.fullmatch(pattern, uri) is not None
 

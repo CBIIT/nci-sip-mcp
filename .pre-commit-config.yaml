@@ -166,6 +166,15 @@ repos:
         files: ^(?:(?:tests|test_support|acceptance/(?:tests|selftests))/.*\.py|scripts/container_smoke\.py)$
         stages: [pre-commit]
 
+      # Both count every tracked file, so a focused test run beside a change misses them.
+      - id: test-ratchets
+        name: import and typing ratchets
+        entry: pdm run pytest -q tests/test_test_module_imports.py tests/test_typing_conventions.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       - id: dead-code
         name: dead code
         entry: pdm run vulture

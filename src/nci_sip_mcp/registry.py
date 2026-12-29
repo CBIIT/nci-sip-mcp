@@ -706,9 +706,19 @@ def _templates() -> dict[str, Any]:
 
 
 def invoke(
-    context: Context, operation: str, /, *args: Any, _correlation_id: object = None, **kwargs: Any
+    context: Context,
+    operation: str,
+    /,
+    *args: Any,
+    _correlation_id: object = None,
+    _check: Callable[[dict[str, object]], None] | None = None,
+    **kwargs: Any,
 ) -> dict[str, Any]:
-    """Invoke any producer under the same correlation, error and cache boundary."""
+    """Invoke any producer under the same correlation, error and cache boundary.
+
+    `_check` raises when an adapter cannot serve the answer, so that this is one more expected
+    failure of the call: one error record and one audit record.
+    """
 
     spec = OPERATIONS[operation]
 
@@ -729,10 +739,16 @@ def invoke(
             ):
                 return spec.handler(context, **spec.arguments(args, kwargs))
 
+    def answer() -> dict[str, object]:
+        result = produce()
+        if _check is not None:
+            _check(result)
+        return result
+
     arguments = dict(zip((p.name for p in spec.parameters), args, strict=False)) | kwargs
     hidden = secrets(context.settings.evs_license_key, context.settings.cadsr_credential)
     with audited(spec.name or operation, arguments, spec.audit, hidden, _correlation_id) as record:
-        result = call(operation, produce)
+        result = call(operation, answer)
         record.result = result
         return result
 

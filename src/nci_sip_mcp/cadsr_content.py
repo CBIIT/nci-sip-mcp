@@ -408,9 +408,9 @@ def get_data_element(
 def _verify_item(raw: dict[str, Any], identifier: str, version: str | None) -> None:
     _validate_key(raw)
     if raw.get("publicId") != identifier:
-        _malformed("data element identity (different from the public id requested)")
+        _malformed("item identity (different from the public id requested)")
     if version is not None and Decimal(raw["version"]) != Decimal(version):
-        _malformed("data element version (different from the item version requested)")
+        _malformed("item version (different from the item version requested)")
     if version is None and raw.get("latestVersionIndicator") == "No":
         _malformed("latest version (the reply marks its own version as superseded)")
 
@@ -451,9 +451,8 @@ def list_contexts(
 ) -> dict[str, Any]:
     """List the caDSR contexts, the owner groups under which data elements are registered, by name.
 
-    Requires a caDSR credential accepted by the configured endpoint; the credential issued to
-    this project is for caDSR staging and must be paired with the staging address and the NIH
-    VPN.
+    Requires a caDSR credential accepted by the configured endpoint; the staging endpoint also
+    needs the NIH VPN.
 
     Returns contexts in platform order, each its name with registry provenance, and nextCursor,
     bound to the applied limit. caDSR supplies no context definitions, so none are
