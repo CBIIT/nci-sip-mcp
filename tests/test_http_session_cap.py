@@ -155,3 +155,41 @@ class SessionManagerGuardTest(SessionCapTestCase):
                 return (await open_session(client, OWNER)).status_code
 
         self.assertEqual(asyncio.run(scenario()), 200)
+
+
+class SessionCapTest(SessionCapTestCase):
+    def test_the_fifth_session_is_refused_and_the_open_ones_go_on(self):
+        async def scenario():
+            async with self.serving() as client:
+                for opened in await self.fill(client):
+                    answer = await in_session(client, opened, OWNER)
+                    self.assertEqual((answer.status_code, answer.json()["result"]), (200, {}))
+
+        asyncio.run(scenario())
+
+    def test_the_cap_follows_the_verified_principal_not_the_token(self):
+        async def scenario():
+            async with self.serving() as client:
+                await self.fill(client)
+                renewed = await open_session(client, "ada/lab/desk/2")
+                self.assertEqual(renewed.status_code, 503)
+                for other in ("bob/lab/desk/1", "ada/clinic/desk/1", "ada/lab/phone/1"):
+                    with self.subTest(other):
+                        await self.fill(client, other)
+
+        asyncio.run(scenario())
+
+    def test_trusted_local_and_stateless_serving_have_no_cap(self):
+        async def scenario(settings, token):
+            async with serving(settings, self.context) as client:
+                return [(await open_session(client, token)).status_code for _ in range(6)]
+
+        governed = self.configured(PILOT_RATES, **GOVERNED)
+        stateless = self.configured(PILOT_RATES, **GOVERNED, NCI_SIP_HTTP_SESSIONS="stateless")
+        for settings, token, expected in (
+            (governed, OWNER, [200] * 4 + [503] * 2),
+            (stateless, OWNER, [200] * 6),
+            (self.configured(), None, [200] * 6),
+        ):
+            with self.subTest(sessions=settings.http_sessions, mode=settings.http_auth_mode):
+                self.assertEqual(asyncio.run(scenario(settings, token)), expected)

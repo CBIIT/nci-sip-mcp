@@ -223,6 +223,13 @@ class LimitedApiTestCase(MCPSessionTestCase):
         self.wire.starts.clear()
         return self.clock.now
 
+    def tool(self, name, **arguments):
+        result = self.session(lambda client: client.call_tool(name, arguments))
+        return result.is_error, json.loads(result.content[0].text)
+
+    def concept(self):
+        return self.tool("get_concept", terminology="ncit", code="C1", release="26.06e")
+
 
 class SessionOwners(LocalPolicy):
     """A token `subject/tenant/client/serial` is one verified principal; the serial is not."""
