@@ -287,25 +287,26 @@ class Context:
 
     def require_rates(self, settings: Settings) -> None:
         """A supplied context has clients of its own; their limits are the ones that count."""
-        for name, rate, clients in (
+        for name, rate, group in (
             (
                 "NCI_SIP_EVS_STARTS_PER_SECOND",
                 settings.evs_starts_per_second,
-                (self.evs.http, self.fhir),
+                lambda: (self.evs.http, self.fhir),
             ),
             (
                 "NCI_SIP_CADSR_STARTS_PER_SECOND",
                 settings.cadsr_starts_per_second,
-                (self.cadsr.http, self.cadsr.match_http, self.cadsr.export_http),
+                lambda: (self.cadsr.http, self.cadsr.match_http, self.cadsr.export_http),
             ),
             (
                 "NCI_SIP_SSIS_STARTS_PER_SECOND",
                 settings.ssis_starts_per_second,
-                (self.ssis.sparql_http,),
+                lambda: (self.ssis.sparql_http,),
             ),
         ):
             if rate is None:
                 continue
+            clients = group()
             starts = clients[0].starts
             if starts.limit != rate or any(client.starts is not starts for client in clients[1:]):
                 raise ValueError(f"The supplied context's clients must share one {name} allowance")
