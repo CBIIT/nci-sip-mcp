@@ -102,7 +102,7 @@ def _containers(mcp_environment):
             **base("gateway"),
             "Essential": True,
             "StopTimeout": 90,
-            "DependsOn": [{"ContainerName": "mcp", "Condition": "HEALTHY"}],
+            "DependsOn": [{"ContainerName": "mcp", "Condition": "START"}],
             "Secrets": [{"Name": "TLS", "ValueFrom": TLS}],
             "PortMappings": [{"ContainerPort": 8443, "Protocol": "tcp"}],
             "Environment": [

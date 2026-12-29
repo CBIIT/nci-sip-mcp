@@ -21,8 +21,10 @@ pdm run python app.py service examples --as-of 2026-12-29T15:00:00Z --verify tmp
 ```
 
 The test command synthesizes the stacks with fixed inputs, rejects missing context and
-checks the inline limit and CloudFormation schema. The root Ruff checks cover this project;
-root basedpyright, vulture and coverage thresholds do not. For CLI parity with the preinstalled
+checks the inline limit and CloudFormation schema. Verification synthesizes into a temporary
+directory, so it never rewrites the submitted template, even inside `CDK_OUTDIR`.
+The root Ruff checks cover this project; root basedpyright, vulture and coverage thresholds do not.
+For CLI parity with the preinstalled
 CDK CLI 2.1152.0 in an offline, credential-free shell, use:
 
 ```sh
@@ -101,7 +103,8 @@ Protect current and secured predecessor against expiry/deletion. The pinned init
 `stage` interface downloads the two named S3 object versions, verifies SHA-256 before
 unpacking the activated SQLite backup and matching offline model into task-local mounts,
 and sets ownership on all three mounts before success. Measure staging below 120 seconds
-and total scratch including layers below 40 GiB. The private gateway image must verify
+and total scratch including layers below 40 GiB. The gateway starts after MCP starts,
+without waiting for its ECS container health check. The private gateway image must verify
 principal quotas, strip identity assertions, preserve bearer, challenge, Host and Origin,
 rewrite probe Host and deny unready traffic even on ALB fail-open. ALB does not verify
 backend certificates. Only the Core body-size rule counts; this is not full body inspection.

@@ -3,8 +3,10 @@
 import argparse
 import json
 import sys
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import aws_cdk as cdk
 from preflight import preflight, require
@@ -21,8 +23,9 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return record
 
 
-def synth(action: str, folder: Path, now: datetime, verify: Path | None) -> None:
+def _template(action: str, folder: Path, now: datetime, outdir: str | None) -> dict[str, object]:
     root = cdk.App(
+        outdir=outdir,
         auto_synth=False,
         analytics_reporting=False,
         stack_traces=False,
@@ -35,7 +38,12 @@ def synth(action: str, folder: Path, now: datetime, verify: Path | None) -> None
     assembly = root.synth()
     manifest = json.loads((Path(assembly.directory) / "manifest.json").read_text())
     require(not manifest.get("missing"), "context lookup refused")
-    template = assembly.get_stack_by_name(name).template
+    return assembly.get_stack_by_name(name).template
+
+
+def synth(action: str, folder: Path, now: datetime, verify: Path | None) -> None:
+    with TemporaryDirectory() if verify is not None else nullcontext() as outdir:
+        template = _template(action, folder, now, outdir)
     body = json.dumps(template, separators=(",", ":"))
     require(len(body.encode()) <= INLINE_LIMIT, "template exceeds inline limit")
     if verify:

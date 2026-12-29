@@ -1,7 +1,10 @@
 import hashlib
 import io
 import json
+import os
 import shutil
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
@@ -56,6 +59,61 @@ class HandoffTest(unittest.TestCase):
         mcp["Environment"].append({"Name": "NCI_SIP_CADSR_CREDENTIAL", "Value": "synthetic"})
         path.write_text(json.dumps(data))
         self.assertEqual(self.invoke("--verify", str(path), error="unapproved template"), "")
+
+    def test_verify_preserves_the_candidate_inside_the_assembly_directory(self):
+        assembly = self.folder.parent / "assembly"
+        assembly.mkdir()
+        candidate = assembly / "Service.template.json"
+        approved = self.invoke().encode()
+        altered = json.loads(approved)
+        altered["Resources"].pop("Task")
+        for raw, status, error in [
+            (json.dumps(altered).encode(), 1, "unapproved template"),
+            (approved, 0, ""),
+        ]:
+            candidate.write_bytes(raw)
+            result = subprocess.run(  # noqa: S603 - fixed interpreter and local fixture arguments
+                [
+                    sys.executable,
+                    "app.py",
+                    "service",
+                    str(self.folder),
+                    "--as-of",
+                    "2026-12-29T15:00:00Z",
+                    "--verify",
+                    str(candidate),
+                ],
+                env=os.environ | {"CDK_OUTDIR": str(assembly)},
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            with self.subTest(status=status, claim="verification result"):
+                expected_error = f"{error}. No writes made.\n" if error else ""
+                self.assertEqual(
+                    (result.returncode, result.stdout, result.stderr), (status, "", expected_error)
+                )
+            with self.subTest(status=status, claim="candidate bytes"):
+                self.assertEqual(candidate.read_bytes(), raw)
+
+    def test_service_rejects_a_factory_the_server_cannot_import(self):
+        path = self.folder / "profile.json"
+        profile = json.loads(path.read_bytes())
+        tier = json.loads((self.folder / "tier.json").read_bytes())
+        evidence_path = self.folder / "evidence.json"
+        evidence = json.loads(evidence_path.read_bytes())
+        for bad_factory in ("123:456", "module:fact\u0301ory"):
+            with self.subTest(factory=bad_factory):
+                profile["factory"] = bad_factory
+                path.write_text(json.dumps(profile))
+                approved = "".join(
+                    json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+                    for record in (tier, profile)
+                )
+                evidence["inputs"] = hashlib.sha256(approved.encode()).hexdigest()
+                evidence_path.write_text(json.dumps(evidence))
+                self.assertEqual(self.invoke(error=f"{path.stem}.factory: invalid"), "")
 
     def test_cli_emits_nothing_when_synthesis_needs_an_upload_or_lookup(self):
         def oversized(stack, *_):

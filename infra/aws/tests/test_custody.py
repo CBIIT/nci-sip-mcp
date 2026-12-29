@@ -16,7 +16,10 @@ DOC_NETS = tuple(
 HOST = re.compile(r"(?<![\w-])(?:[a-z0-9_][a-z0-9_-]*\.)+[a-z]{2,}(?![\w-]|\.\w)", re.I)
 ACCOUNT = re.compile(r"(?<![a-f0-9])(?:\d{12}|\d{4}-\d{4}-\d{4})(?![a-f0-9])", re.I)
 UUID = re.compile(r"\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b", re.I)
-NETWORK_ID = re.compile(r"\b(?:vpc|subnet|sg)-(?:[a-f0-9]{8}|[a-f0-9]{17})\b", re.I)
+NETWORK_ID = re.compile(
+    r"\b(?:(?:vpc|subnet|sg|tgw)-(?:[a-f0-9]{8}|[a-f0-9]{17})|(?:vpce|pl)-[a-f0-9]{8,17})\b",
+    re.I,
+)
 EXAMPLE_IDS = {
     "vpc-0123456789abcdef0",
     "vpc-aaaaaaaaaaaaaaaaa",
@@ -28,6 +31,15 @@ EXAMPLE_IDS = {
     "sg-ccccccccccccccccc",
     "sg-ddddddddddddddddd",
     "sg-eeeeeeeeeeeeeeeee",
+    "vpce-aaaaaaaa",
+    "pl-aaaaaaaa",
+    "tgw-aaaaaaaa",
+}
+EXAMPLE_UUIDS = {
+    "11111111-2222-3333-4444-555555555555",
+    "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    "cccccccc-cccc-cccc-cccc-cccccccccccc",
 }
 BUCKET = re.compile(
     r"""(?:s3://|arn:aws:s3:::|["'](?:logBucket|deliveryBucket|bucket|BucketName)["']\s*:\s*["']"""
@@ -116,6 +128,8 @@ def _public_name(value):
 
 
 def _private_identifiers(text):
+    if set(UUID.findall(text)) - EXAMPLE_UUIDS:
+        yield "UUID"
     if any(len(set(n.replace("-", ""))) != 1 for n in ACCOUNT.findall(UUID.sub("", text))):
         yield "account"
     if set(NETWORK_ID.findall(text)) - EXAMPLE_IDS:
@@ -153,7 +167,7 @@ class PublicInputsTest(unittest.TestCase):
                 self.assertEqual(list(_violations(Path("app.py"), sample)), [violation])
 
     def test_only_named_example_network_ids_and_buckets_may_appear(self):
-        for prefix in ("vpc", "subnet", "sg"):
+        for prefix in ("vpc", "subnet", "sg", "vpce", "pl", "tgw"):
             with self.subTest(prefix=prefix):
                 sample = prefix + "-" + "0123abcd"
                 self.assertEqual(list(_violations(Path("tier.json"), sample)), ["network ID"])
@@ -169,3 +183,10 @@ class PublicInputsTest(unittest.TestCase):
         ]:
             with self.subTest(sample=sample):
                 self.assertEqual(list(_violations(Path("tier.json"), sample)), ["bucket"])
+
+    def test_rejects_unlisted_kms_key_and_acm_certificate_uuids(self):
+        identifier = "-".join(("0123abcd", "abcd", "abcd", "abcd", "0123abcd4567"))
+        for service, kind in (("kms", "key"), ("acm", "certificate")):
+            with self.subTest(service=service):
+                sample = f"arn:aws:{service}:us-east-1:000000000000:{kind}/{identifier}"
+                self.assertEqual(list(_violations(Path("tier.json"), sample)), ["UUID"])

@@ -6,6 +6,7 @@ from pathlib import Path
 import app
 import aws_cdk as cdk
 from aws_cdk.assertions import Template
+from pydantic import ValidationError
 from sandbox import Sandbox
 
 EXPIRES = "2026-12-29T18:00:00+00:00"
@@ -300,6 +301,14 @@ class NetworkTest(unittest.TestCase):
 
 
 class SandboxContractTest(unittest.TestCase):
+    def test_sandbox_rejects_malformed_availability_zone_ids(self):
+        original = json.loads(Path("examples/sandbox.json").read_bytes())
+        with self.assertRaises(ValidationError) as caught:
+            Sandbox.model_validate_json(json.dumps(original | {"zones": ["zone1", "zone2"]}))
+        self.assertEqual(
+            [error["loc"] for error in caught.exception.errors()], [("zones", 0), ("zones", 1)]
+        )
+
     def test_only_active_two_zone_runs_with_scoped_arns_are_accepted(self):
         original = json.loads(Path("examples/sandbox.json").read_bytes())
         cases = [

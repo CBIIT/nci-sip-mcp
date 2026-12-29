@@ -195,7 +195,7 @@ def _gateway(t: Tier, p: Profile) -> dict:
         "Name": "gateway",
         "Essential": True,
         "StopTimeout": 90,
-        "DependsOn": [{"ContainerName": "mcp", "Condition": "HEALTHY"}],
+        "DependsOn": [{"ContainerName": "mcp", "Condition": "START"}],
         "Secrets": [{"Name": "TLS", "ValueFrom": p.tlsSecret}],
         "Environment": environment(
             {

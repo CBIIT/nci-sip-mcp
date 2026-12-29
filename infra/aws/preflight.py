@@ -30,6 +30,7 @@ type Origin = Annotated[
 ]
 type Group = Annotated[str, Field(pattern=r"^sg-([a-f0-9]{8}|[a-f0-9]{17})$")]
 type SubnetId = Annotated[str, Field(pattern=r"^subnet-([a-f0-9]{8}|[a-f0-9]{17})$")]
+type ZoneId = Annotated[str, Field(pattern=r"^[a-z0-9]+-az[0-9]+$")]
 type Alias = Annotated[str, Field(pattern=r"^alias/[a-zA-Z0-9/_-]+$")]
 type Destination = Annotated[str, Field(pattern=r"^(sg|pl)-([a-f0-9]{8}|[a-f0-9]{17})$")]
 type Transit = Annotated[str, Field(pattern=r"^tgw-[0-9a-f]{17}$")]
@@ -109,7 +110,9 @@ class Profile(Record):
     name: Name
     issuer: Origin
     policy: Origin
-    factory: Annotated[str, Field(pattern=r"^\w+(\.\w+)*:\w+$")]
+    factory: Annotated[
+        str, Field(pattern=re.compile(r"\A[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*\Z"))
+    ]
     fixtures: Fixtures
     egress: Annotated[list[Destination], Field(min_length=1)]
     transit: list[Transit]
@@ -125,7 +128,7 @@ class Profile(Record):
 class Subnet(Record):
     id: SubnetId
     vpc: str
-    zone: Annotated[str, Field(pattern=r"^[a-z0-9]+-az[0-9]+$")]
+    zone: ZoneId
     prefix: Annotated[int, Field(ge=16, le=28)]
     free: Annotated[int, Field(ge=0)]
     public: bool

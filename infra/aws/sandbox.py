@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from aws_cdk import CfnOutput, CfnParameter, Stack
-from preflight import Account, Host, Image, Record, Tags, require, require_tags
+from preflight import Account, Host, Image, Record, Tags, ZoneId, require, require_tags
 from pydantic import AwareDatetime, Field
 from resources import environment, image, logging_config, resource, tag_resources
 
@@ -26,7 +26,7 @@ class Sandbox(Record):
     run: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,30}$")]
     account: Account
     region: Annotated[str, Field(pattern=r"^[a-z]{2}-[a-z]+-\d$")]
-    zones: tuple[str, str]
+    zones: tuple[ZoneId, ZoneId]
     cidr: IPv4Network
     domain: Host
     started: AwareDatetime
