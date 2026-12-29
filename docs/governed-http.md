@@ -21,8 +21,9 @@ authority_resolver)` from `nci_sip_mcp.http_auth`. It supplies:
   It must return the verified issuer in `claims['iss']`, subject, client, resource and finite
   expiry. If tenant applies, normalize its verified value to `claims['tenant']`
   as text; a token with a tenant of another type is refused with 401.
-- An asynchronous policy resolver returning the immutable authority described in
-  [caller permissions](caller-permissions.md). Its principal must exactly match that verified
+- An asynchronous policy resolver returning the immutable `Authority` described in
+  [caller permissions](caller-permissions.md). `Authority` and its `Principal` are in
+  `nci_sip_mcp.permissions`. Its principal must exactly match that verified
   token's issuer, subject, tenant and client. Missing/mismatched policy denies access.
 
 The module does not implement OAuth or JWT cryptography. It additionally checks issuer and

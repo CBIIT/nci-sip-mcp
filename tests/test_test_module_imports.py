@@ -1,9 +1,13 @@
 """Aggregate-ratchet syntactic imports of `test_*` modules and aliases under root `tests`."""
 
 import ast
+import os
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CROSS_IMPORT_TARGETS = 167
@@ -38,8 +42,11 @@ def cross_import_targets(source: str) -> int:
 
 
 def tracked_test_sources() -> list[Path]:
-    result = subprocess.run(
-        ["/usr/bin/git", "ls-files", "-z", "tests"],
+    git = shutil.which("git")
+    if git is None:
+        raise FileNotFoundError("The test import ratchet requires git on PATH")
+    result = subprocess.run(  # noqa: S603 - resolved Git and fixed arguments
+        [git, "ls-files", "-z", "tests"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -48,6 +55,13 @@ def tracked_test_sources() -> list[Path]:
 
 
 class TestModuleImportRatchet(unittest.TestCase):
+    def test_tracked_sources_use_the_git_on_the_committers_path(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, PATH=directory):
+            git = Path(directory) / "git"
+            git.write_text("#!/bin/sh\nprintf 'tests/selected.py\\0'\n")
+            git.chmod(0o700)
+            self.assertEqual(tracked_test_sources(), [ROOT / "tests/selected.py"])
+
     def test_scanner_counts_direct_qualified_multiline_and_relative_targets(self):
         source = """
 import test_one, package.test_two

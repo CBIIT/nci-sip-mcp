@@ -296,10 +296,16 @@ or `ResourceError`.
 appending the next step and retaining declared details. Raisers own wording:
 `cadsr_matching` supplies match-timeout guidance. There is no tool-name branch in invocation.
 `invocation.error_record` serializes embedded errors without a `call_failed` warning.
+`registry.invoke` takes the adapter's check of the finished answer and runs it inside the audit
+scope. `server._check_answer` gives it the published output type, strictly, for tools and resources.
+A wrong type that a handler passed through is thus one `upstream_unavailable` record; the SDK's own
+output validation, which answers in plain text, only remains behind it. The CLI has no such check,
+because the core does not depend on pydantic.
 New expected failures use a specific mapped type or a `PlatformError` where data is needed;
 unmapped exceptions propagate. Empty results are not errors and errors are never empty data.
 
-Every upstream client parses through `HttpClient` and `upstream.parse_upstream_json`.
+Every upstream client parses through `HttpClient` and `upstream.parse_upstream_json`, which refuses
+`NaN` and `Infinity`: Python reads them, but they are not JSON.
 Default and controlled upstream connections share a typed `HTTPResponse` adapter. It rejects
 decimal response lengths that exceed CPython's integer conversion limit before reading the
 body, rather than treating them as EOF framing or letting a conversion error escape.
@@ -640,6 +646,8 @@ It returns a specification concept record with upstream name, active/status and 
    a depth cut from a leaf or a cycle to returned nodes. Each batch is processed
    before the next request so the first bound reached keeps precedence.
    A depth cut counts distinct unseen targets one level further, with `exact: false`.
+   EVS leaves out an empty list, so a concept read with its children that has none and is marked
+   `leaf: false` is `upstream_unavailable`, not a concept without children.
    A reported global node cut skips this check; otherwise it reads only kinds
    with no prior cut. The content adapter still fetches missing node status
    without relation lists before returning public concept records.
@@ -841,8 +849,10 @@ for indexing.
   megabytes each.
 - Exact vector search scans every field on each page. Per-query numeric score arrays grow
   with the field count; vectors are processed in chunks and never cached as a full matrix.
-- On 10 December 2026 the staging-only caDSR credential worked over the NIH VPN for MCP CDE Match
-  and a direct v1 context-names GET ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
+- On 10 December 2026 the caDSR credential then issued for staging only worked over the NIH VPN
+  for MCP CDE Match and a direct v1 context-names GET ([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)).
+  On 28 December 2026 a newly issued credential returned 54 contexts from production through
+  `list_contexts`; staging was not reached in that check.
 - Data-element keyword search is outside the supported caDSR API. Standalone classification
   scheme listing is unavailable (OP-C13).
 - Standalone permissible-value retrieval is unavailable (OP-C10), although REST publishes an id.
@@ -909,7 +919,8 @@ are private with zero TTL. Secured results always remain zero/private under the
 [caller-permission policy](docs/caller-permissions.md).
 
 The complete flat expansion is checked against its reported total before inactive members are
-filtered and offset/count applied locally. Nested, incomplete or malformed answers fail closed.
+filtered and offset/count applied locally. Nested, incomplete or malformed answers fail closed, as
+does an expansion with neither members nor a total; `total: 0` states an empty one.
 Count defaults to 200 and clamps to 1000; offset defaults to 0 and activeOnly to false. Paging,
 including clamped paging, is not truncation; offset at or beyond total returns an empty page.
 Every member carries source-release provenance with the actual FHIR url/version; copyright text
@@ -927,7 +938,8 @@ Optional target version and term type are omitted when absent, null or empty. Mi
 fields fail the entire call, even when a target filter would exclude the malformed map.
 A row that names its source must name the requested concept, terminology and release
 (`evs.verify_maps`, also applied to GDC rows). `get_concept_mappings` leaves out a map into the
-concept from another terminology; a row labelled GDC is never one. The terminology is read from
+concept from another terminology. A row whose `source` is the requested terminology, or whose
+target is labelled GDC, is never one, so it is refused when it names another concept. The terminology is read from
 `source` and `target`, not from the display labels.
 The target filter matches the platform label exactly, including case. Provenance describes
 the source concept and its release; the map's target version remains separate. Supplied licence
@@ -1005,7 +1017,10 @@ used release 26.09d:
   Diagnose with `curl -4` versus `curl -6` and a scratch IPv4 wrapper before changing code.
 - `/descendants` returned every level unless given `maxLevel` (15,808 concepts for C3262).
   Items carried `level` but were ordered by name. The level can exceed the shortest path:
-  a depth-2 child walk reached 59 C3262 concepts versus 56 with descendant edges.
+  a depth-2 child walk reached 59 C3262 concepts versus 56 with descendant edges. The recordings
+  of C4817 at 26.09d show the same, 29 versus 27: the walk alone reaches C189261 (under C189002, and
+  under C159208 one level further down) and C213629 (under C202904, and under C213627). Both
+  recordings are right, so neither replaces the other.
 - Responses omitted `Content-Length`; oversized bodies were detectable only by bounded reads.
 - The terminology listing had 33 rows, including old monthly releases with `latest: false`;
   the current monthly row could carry both monthly and weekly tags.

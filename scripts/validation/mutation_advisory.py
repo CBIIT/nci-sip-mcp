@@ -134,6 +134,11 @@ DESELECTION_REASONS = {
             "Stock Mutmut generates strings that look like new settings; "
             "the inventory measures clean repository source."
         ),
+        "tests/test_traffic_identity_cli.py::CoreIdentityWheelSmokeTest::"
+        "test_installed_wheel_shows_and_generates_an_identity_without_network_use": (
+            "Stock Mutmut's generated source imports mutmut, which the fresh environment "
+            "of the installed wheel does not have; the smoke test measures the clean wheel."
+        ),
     },
     "selftest": SELFTEST_DESELECTION_REASONS,
 }

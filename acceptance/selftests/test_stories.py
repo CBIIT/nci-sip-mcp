@@ -81,8 +81,8 @@ def test_inventory_distinguishes_staging_spot_checks_from_fixture_results():
     rendered = stories.render([STORY], CASES)
 
     assert (
-        "On 10 December 2026 the staging-only caDSR credential worked over the NIH VPN for "
-        "MCP CDE Match and a direct v1 context-names GET; see the "
+        "On 10 December 2026 the caDSR credential then issued for staging worked over the NIH VPN "
+        "for MCP CDE Match and a direct v1 context-names GET; see the "
         "[dated access evidence](functional-status.md). A fixture result does not establish "
         "live access, clinical suitability or production search quality."
     ) in rendered

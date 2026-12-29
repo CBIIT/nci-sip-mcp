@@ -7,6 +7,7 @@ import select
 import socket
 import socketserver
 import sys
+import threading
 import time
 from contextlib import suppress
 from typing import Any
@@ -37,11 +38,46 @@ class Relay(socketserver.BaseRequestHandler):
             transfer(self.request, target)
 
 
+# Allow a browser's usual six connections plus two more. The relay, probe process and
+# reserved probe worker take three more tasks; recheck against compose.local.yaml's 16.
+MAX_CONNECTIONS = 8
+
+
+class RelayFullError(Exception):
+    """All connections the relay may hold are open."""
+
+
 class Server(socketserver.ThreadingTCPServer):
-    # One thread for each connection, so an idle one delays nobody. The container's pids_limit
-    # bounds them: a connection without a thread is closed and reported by handle_error.
+    # One thread for each connection, so an idle one delays nobody. A connection above the bound
+    # is closed and reported by handle_error.
     allow_reuse_address = True
     daemon_threads = True
+
+    def __init__(self, *arguments: Any) -> None:
+        self._free = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self._probe = threading.BoundedSemaphore(1)
+        super().__init__(*arguments)
+
+    def _slots(self, client_address: tuple[str, int]) -> threading.BoundedSemaphore:
+        # Only the container's own probe connects over its loopback. Published connections
+        # arrive over the bridge, even when a host client asks for /health.
+        return self._probe if client_address[0] == "127.0.0.1" else self._free
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        slots = self._slots(client_address)
+        if not slots.acquire(blocking=False):
+            raise RelayFullError
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots(client_address).release()
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         del request, client_address

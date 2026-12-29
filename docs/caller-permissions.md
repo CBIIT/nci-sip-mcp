@@ -12,7 +12,7 @@ The stock secured entry point is implemented by #178; production identity integr
 remains disabled and unvalidated pending separate approval.
 
 The resolver runs for every request and returns an immutable `Authority`: verified
-`Principal` (issuer, subject and applicable tenant/client), a set of permitted tool names,
+`Principal` (both from `nci_sip_mcp.permissions`; issuer, subject and applicable tenant/client), a set of permitted tool names,
 policy version and finite expiry as Unix seconds. An expiry that is not a number raises
 `TypeError` there, which denies like any other failure below. The resolver must use an authenticated transport identity,
 such as the SDK's verified access token, never tool arguments, `_meta`, a cursor or forwarded

@@ -104,9 +104,10 @@ Its prepared fixture step selects the same files so the reports can be compared;
 the full fixture ratchet.
 caDSR, cross-domain and workflow test files are not selected; their fixture verdicts are not live
 evidence. Protocol resource cases for a held surface remain selected and report skipped under
-the selected environment's live policy. The caDSR credential is staging-only: over the NIH VPN
-on 10 December 2026, MCP CDE Match and a direct v1 context-names GET succeeded
-([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). That spot check
+the selected environment's live policy. On 10 December 2026, with a staging credential over the
+NIH VPN, MCP CDE Match and a direct v1 context-names GET succeeded
+([#383](https://github.com/CBIIT/nci-sip-mcp/issues/383#issuecomment-7598102512)). On 28 December
+`list_contexts` succeeded in production with a newly issued credential. These spot checks
 did not change the environment's origin controls. The mixed content
 gate calls every permitted surface; the current environment permits EVS and holds caDSR.
 Resource checks use the current live content pin, while fixture checks retain their recorded pin.
