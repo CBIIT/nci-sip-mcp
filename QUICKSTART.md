@@ -298,6 +298,11 @@ A leading `~` is expanded, and an empty value is rejected. The other settings:
 | `NCI_SIP_HTTP_ALLOWED_ORIGINS` | `http://127.0.0.1:*,http://localhost:*,http://[::1]:*` | Permitted Origin authorities, exact or wildcard port; requests without Origin are allowed |
 | `NCI_SIP_HTTP_REQUIRE_INDEX` | `0` | Boolean switch, read as `0` or `1` only (anything else is a configuration error). Set to 1 when deployment supplies an index: readiness requires an active build compatible with the configured embedding model. With 0 an absent index permits live tools; an existing active build is still verified |
 
+With an EVS licence key, use HTTPS for both EVS REST and FHIR. With a caDSR credential,
+use HTTPS for the caDSR REST API. In either case, plain HTTP is allowed only for
+`127.0.0.1`, `[::1]` or `localhost`. If a URL does not meet this rule, startup reports
+`invalid_request` and names the URL setting.
+
 The eligible retry failures for GET and Shared SI's fixed SELECT POSTs are HTTP 429 or 5xx,
 HTTP 202 or 206 (an unfinished answer) and transport failures, including incomplete responses. TLS certificate verification failures
 are terminal. caDSR GET and Shared SI SELECT allow two total attempts; caDSR CDE Match and
@@ -1244,7 +1249,8 @@ When a result withholds error details, the completion record's optional `withhel
 names only the affected detail keys, including errors embedded in a workflow result.
 
 Parameter audit classes are declared with the tool: identifiers, closed values and limits
-may be recorded; free text and unknown parameters are SHA-256 hashed. A call with more than 32
+may be recorded; free text and unknown parameters are SHA-256 hashed. On protected servers,
+tool calls and resource reads hash all argument names and values. A call with more than 32
 parameters outside those classes gets one `unclassifiedArguments` entry for them, with a count
 and one hash. Hashes let operators
 correlate repeated inputs. They do **not** keep short, guessable terminology queries secret.
