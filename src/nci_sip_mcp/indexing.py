@@ -96,7 +96,7 @@ def index_record(raw: dict[str, Any], release: SourceRelease) -> SourceRecord:
         raise IndexCompatibilityError("Concept payload release did not match the selected release")
     concept = normalize_concept(raw, release.date, "active_cache")
     status = raw.get("conceptStatus")
-    if status is not None and (not isinstance(status, str) or not is_storable(status)):
+    if isinstance(status, str) and not is_storable(status):
         raise EVSResponseError(f"EVS concept {concept.code} has a status that cannot be indexed")
     return SourceRecord(
         concept.code,

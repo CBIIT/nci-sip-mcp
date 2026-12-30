@@ -844,8 +844,8 @@ def _state_command(
                 write_state(args.data_dir, current)
             state = current
     record = current_status(state, actions)
-    unresolved = any((record["blocked"], record["failed"], record["pending"]))
-    return (1 if unresolved else 0), record
+    unresolved = record["blocked"] or record["failed"] or record["pending"]
+    return int(bool(unresolved)), record
 
 
 def _guided_run(args: argparse.Namespace, plan: InstallationPlan) -> tuple[int, dict[str, object]]:

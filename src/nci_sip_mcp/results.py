@@ -244,6 +244,8 @@ class ConceptResult(TypedDict):
     preferred_name: str
     source_vocabulary: str
     terminology: str
+    active: NotRequired[bool]
+    status: NotRequired[str]
     evidence: dict[str, Any]
     provenance: Provenance
     fallback: NotRequired[Fallback]
