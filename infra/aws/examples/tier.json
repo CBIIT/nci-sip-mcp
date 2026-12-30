@@ -1,0 +1,13 @@
+{
+  "tier": "STAGE", "mode": "existing", "account": "000000000000", "region": "us-east-1",
+  "vpc": "vpc-0123456789abcdef0", "networkOwner": "111111111111", "placement": "shared",
+  "privateSubnets": ["subnet-aaaaaaaaaaaaaaaaa", "subnet-bbbbbbbbbbbbbbbbb"],
+  "groups": {"alb": "sg-aaaaaaaaaaaaaaaaa", "task": "sg-bbbbbbbbbbbbbbbbb"},
+  "clients": ["192.0.2.0/26"], "host": "mcp.stage.example.test",
+  "certificate": "arn:aws:acm:us-east-1:000000000000:certificate/11111111-2222-3333-4444-555555555555",
+  "boundary": "arn:aws:iam::000000000000:policy/ExampleBoundary",
+  "rolePrefix": "example-stg-",
+  "tags": {"PRODUCT": "example", "ENVIRONMENT": "stage", "VERSION": "v1.0.0"},
+  "kms": {"assets": "alias/demo-assets", "logs": "alias/demo-logs", "secrets": "alias/demo-secrets"},
+  "logBucket": "example-stage-audit-000000000000", "securityProfile": "example-v3"
+}

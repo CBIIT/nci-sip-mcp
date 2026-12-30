@@ -267,10 +267,8 @@ class RegistryStateTest(unittest.TestCase):
 
 
 class SelectionMetadataTest(unittest.TestCase):
-    def test_invalid_tags_versions_and_segments_are_release_errors(self):
+    def test_invalid_versions_and_segments_are_release_errors(self):
         changes = (
-            {"tags": None},
-            {"tags": {"monthly": "false"}},
             {"version": None},
             {"version": ""},
             {"version": ".26"},
@@ -292,6 +290,44 @@ class SelectionMetadataTest(unittest.TestCase):
                         "monthly",
                     )
                 self.assertEqual(raised.exception.code, "release_not_available")
+
+    def test_a_release_missing_its_channel_tag_says_so_and_names_the_channel_step(self):
+        for tags in (None, {"monthly": "false"}):
+            with self.subTest(tags=tags):
+                with (
+                    patch(
+                        "nci_sip_mcp.evs.EVSClient.get_terminologies",
+                        return_value=[MONTHLY | {"tags": tags}],
+                    ),
+                    self.assertRaises(PlatformError) as raised,
+                ):
+                    resolve_evs_release(
+                        EVSClient("https://example.invalid", user_agent=product_user_agent()),
+                        "ncit",
+                        "monthly",
+                    )
+                self.assertEqual(raised.exception.code, "release_not_available")
+                self.assertEqual(
+                    raised.exception.message,
+                    "EVS returned a release without the requested channel. Retry later, or set "
+                    "NCI_SIP_RELEASE_CHANNEL to the other channel (monthly or weekly)",
+                )
+
+    def test_a_channel_named_for_another_terminology_points_to_the_listing(self):
+        with (
+            patch("nci_sip_mcp.evs.EVSClient.get_terminologies", return_value=[]),
+            self.assertRaises(PlatformError) as raised,
+        ):
+            resolve_evs_release(
+                EVSClient("https://example.invalid", user_agent=product_user_agent()),
+                "go",
+                "monthly",
+            )
+        self.assertEqual(
+            raised.exception.message,
+            "EVS lists 0 releases as latest, not exactly one. Read list_terminologies for what "
+            "EVS serves, and name a channel for NCIt only",
+        )
 
 
 class ServedReleaseIdentityTest(unittest.TestCase):

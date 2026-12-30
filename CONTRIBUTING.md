@@ -23,6 +23,10 @@ install adds the index package, the server and index extras and test and lint to
 leaving both checkout projects and the workflow linter out. The final sync installs the MCP
 and acceptance editables with the locked backend.
 
+The root `pdm lock --check` covers the server and editable acceptance project only.
+Run `pdm lock -p infra/aws --check` separately for the independent
+[offline AWS project](infra/aws/README.md). Its environment and lock are not installer inputs.
+
 For core tests and workflow lint, build the locked actionlint wrapper with the inputs that the
 registry install put in `.venv`, then install the commit gates:
 
@@ -56,7 +60,7 @@ a diagnosis of the underlying TLS failure.
 | `pdm run pytest tests/test_index_store.py -k name` | A selection of tests, without the minimum |
 | `pdm run lint` | Ruff and basedpyright: the fast check while you work |
 | `pdm run fmt` | Format with Ruff |
-| `pdm lock --exclude-newer 5d` | Refresh every Python group to the newest version admitted by the five-day release-age policy |
+| `pdm lock --exclude-newer 5d` | Refresh the selected project's groups under the five-day release-age policy; run separately at the root and in `infra/aws` |
 | `pdm run pre-commit run --all-files` | Every commit-stage hook, as the CI `quality` job runs them |
 | `pdm run acceptance` | The acceptance suite against the server ([acceptance/README.md](acceptance/README.md)) |
 | `pdm run acceptance-http` | Real HTTP fixture suite, managed restarts and explicit remote-contract skips ([transport details](docs/transport.md)) |
@@ -642,7 +646,7 @@ ignored `tmp/` directories.
 | Tests and coverage | PR CI runs the full core-and-scripts suite and acceptance self-tests, fails below the coverage minimum of standard 3, and warns when the aim is missed |
 | Local run (CI only) | The documented setup, walked literally on `macos-latest` and `ubuntu-24.04` (`.github/workflows/local-run.yml`, on pushes to `main`, weekly, by hand, and on pull requests that touch the install paths). Change a documented command and its workflow line together; the [workflow test](tests/test_local_run_workflow.py) compares them and records CI-only exceptions. Not a required check: it uses live EVS |
 | Documentation npm advisory audit (CI only) | JSON from `npm audit --prefix docs/site-assets --audit-level high --json` distinguishes findings from execution errors. The documentation-audit job reports verified findings; Pages requires `advisories == 'none'`. Errors fail. Audit's separate npm job uses the change scope below. Npm findings gate Pages, not server releases |
-| Dependency audit (CI only) | The five-day age policy remains enforcing. Both Python audit producers run: every external PDM-locked group/platform (only the local acceptance project is excluded) and the installed PDM tool environment. Their validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
+| Dependency audit (CI only) | The five-day age policy applies to both PDM locks. Audit checks all groups and platforms separately for the root and `infra/aws`, plus the installed PDM tool environment. Only the root has the local acceptance and separately verified terminology exclusions. Validated reports and actual exit codes distinguish findings from errors. Audits use the change scope below. Dependency review still rejects High-severity introductions. Dependabot groups weekly updates for Actions, Docker and npm after a seven-day cooldown. [SECURITY.md](SECURITY.md) gives vulnerability reporting |
 
 `scripts/validation/check_complexity.py` also caps Python files under `src`, `scripts` and
 `acceptance/src` at 1,200 physical lines per module and 130 per function. Module counts include
@@ -688,11 +692,14 @@ this check for range-only edits. In
 adding `sqlite-vec` to `[dependency-groups].test` also produced no graph rows. That run does not
 show whether other dependency-group entries are visible.
 
-GitHub's dependency graph lists 19 manifests here: `pyproject.toml`, `acceptance/pyproject.toml`,
+The repository has 21 candidate dependency-graph manifests: `pyproject.toml`,
+`acceptance/pyproject.toml`, `infra/aws/pyproject.toml`,
 the four pinned requirements exports, `docs/site-assets/package.json` and `package-lock.json`,
-and the 11 files under `.github/workflows/`. The exports cover locked server, container,
-companion and PDM bootstrap dependencies. GitHub does not read `pdm.lock`, so changes recorded
-only in that file are outside this check. It also does not read composite actions under
+and the 12 files under `.github/workflows/`. The exports cover locked server, container,
+companion and PDM bootstrap dependencies. Confirm visibility of the new AWS manifest in the
+PR graph; do not assume dependency-group entries appear. GitHub does not read either
+`pdm.lock` or `infra/aws/pdm.lock`. Dependabot does not update PDM locks; refresh and audit
+both independently. The graph also does not read composite actions under
 `.github/actions/`; an action used only there is not checked. Dockerfile base images and `dnf`
 packages are outside the graph.
 
@@ -701,6 +708,7 @@ packages are outside the graph.
 ```text
 A producing change set → dependency flag → CI image and Audit enforcement
 B main Audit's clean Python verdict → newest-run/latest-attempt guard → release preparation
+AWS infra/aws changes → independent AWS checks; main and daily → separate AWS audit report
 C exact-main server scan clean → release preparation → rebuilt Release image scan → publication
 D same-run npm verdict none → fresh-main check → Pages deployment
 L Local run PR setup → Audit owns npm verdict; main/manual/scheduled setup → documented npm audit
@@ -716,7 +724,7 @@ At A, `scripts/ci_images.py` matches these families, including both endpoints of
 
 | Family | Paths |
 | --- | --- |
-| Python manifests/lock | `pyproject.toml`, `pdm.lock`, `acceptance/pyproject.toml` |
+| Python manifests/locks | `pyproject.toml`, `pdm.lock`, `acceptance/pyproject.toml`, `infra/aws/pyproject.toml`, `infra/aws/pdm.lock` |
 | Python install locks | `container/requirements-amd64.txt`, `container/companion-requirements.txt`, `container/pdm-bootstrap-requirements.txt`, `src/nci_sip_mcp/server-requirements.txt` |
 | npm | `docs/site-assets/package.json`, `docs/site-assets/package-lock.json` |
 | Docker | `Dockerfile`, `**/Dockerfile`, `**/Dockerfile.*`, `**/*.Dockerfile` |
@@ -731,7 +739,7 @@ including unfixable findings. Missing, skipped or malformed evidence is not a fi
 audit. Python reports are retained as `python-audit-evidence`; npm JSON is in its producer log.
 
 At B, `scripts/release_ci.py --audit` requires a successful Python job and its explicit clean
-verdict for both Python reports. It verifies the newest Audit run for the checked-out main SHA and
+verdict for both the project and bootstrap Python reports. It verifies the newest Audit run for the checked-out main SHA and
 uses that run's latest attempt; an older success cannot hide a newer failure or warning. Missing,
 unfinished, failed or warning-only evidence refuses preparation: wait for a clean Python audit,
 then run `gh workflow run release.yml`. Automatic, manual and image-retry paths share this guard
@@ -765,14 +773,25 @@ its exact version and GHSA, CVE or PYSEC advisory in `[tool.nci-si.dependency-ag
 The audit reads that list and fails with “remove this exception” once the fixed release is five
 days old; remove the entry then. An exception never admits another version in the audit.
 
-Run `pdm lock --exclude-newer 5d`; the project lock options select all groups (`-G :all`).
-Only for a recorded security exception or reviewed TSI release, verify the newest distribution
+Run `pdm lock --exclude-newer 5d` in each project being refreshed. The root lock options
+select all groups (`-G :all`); the AWS project locks its default and test groups together.
+
+Until deployment, [AWS audit](.github/workflows/aws-audit.yml) checks the independent lock,
+five-day age (`scripts.dependency_age --aws`) and advisories on AWS-changing PRs, CI dispatches,
+main pushes that change `infra/aws/`, and daily. Its report is `aws-audit-evidence`. Record AWS-only
+age exceptions in `infra/aws/pyproject.toml`. CI requires both AWS audit and Node 24 offline template
+tests for PRs changing `infra/aws`. Unrelated PRs skip them. AWS-only PRs skip both image builds.
+The independent AWS report cannot block a server release or substitute for either server verdict.
+
+Only for a recorded security exception or a reviewed TSI release in the root project, verify the newest distribution
 upload timestamp for the exact approved version in the package index. Pass
 `--exclude-newer-override NAME=TIMESTAMP` alongside the five-day cutoff for that package, using the
 UTC timestamp. The override is a cutoff, not a version pin: check that the resulting lock selects
-the approved version. Do not disable the cutoff or commit its timestamp. Treat a re-lock as a
-separate reviewed dependency refresh with an old → new version table in its PR, never as a side
-effect of feature work.
+the approved version. To update only a reviewed TSI release, run `pdm --no-cache lock --update-reuse`
+instead, because PDM 2.30 refreshes every package when `--exclude-newer` is set; its `pdm.lock` diff
+may change only that package and `content_hash`. Do not disable the cutoff or commit its timestamp.
+Treat a re-lock as a separate reviewed dependency refresh with an old → new version table in its
+PR, never as a side effect of feature work.
 
 Direct-URL wheels are checked by their index's upload time, matching the filename and locked
 SHA-256; a missing or unverifiable index record fails the audit.

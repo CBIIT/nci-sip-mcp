@@ -30,6 +30,7 @@ jobs:
       image: ${{ steps.select.outputs.image }}
       companions: ${{ steps.select.outputs.companions }}
       dependencies: ${{ steps.select.outputs.dependencies }}
+      aws: ${{ steps.select.outputs.aws }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -544,6 +545,43 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
       - run: pdm run pre-commit run --all-files --show-diff-on-failure
 
+  # Main has a separate AWS audit, outside the successful CI run required for Release.
+  aws-audit:
+    needs: [changes]
+    if: github.event_name != 'push' && needs.changes.outputs.aws != 'false'
+    uses: $/.github/workflows/aws-audit.yml
+
+  aws-test:
+    name: AWS offline tests
+    needs: [changes]
+    if: github.event_name != 'push' && needs.changes.outputs.aws != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          bootstrap-only: "true"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pdm
+          key: pdm-aws-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/aws/pdm.lock') }}
+      - name: Check the independent AWS project offline
+        working-directory: infra/aws
+        env:
+          PDM_IGNORE_ACTIVE_VENV: "1"
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: |
+          pdm lock --check
+          pdm sync -G test
+          pdm run test
+
   test:
     name: test (3.14, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
@@ -845,7 +883,7 @@ jobs:
 
   required:
     name: required
-    needs: [changes, companions, documentation, documentation-audit, pages-package, image, quality, test, unit-coverage, acceptance, acceptance-http, selftest, coverage, coverage-badges-render, coverage-badges]
+    needs: [changes, companions, documentation, documentation-audit, pages-package, image, quality, aws-audit, aws-test, test, unit-coverage, acceptance, acceptance-http, selftest, coverage, coverage-badges-render, coverage-badges]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

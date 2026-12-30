@@ -306,7 +306,7 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                         "${{ steps.project-verdict.outputs.advisories == 'none' && "
                         "steps.bootstrap-verdict.outputs.advisories == 'none' }}"
                     ),
-                    "run": 'echo "Both Python audit reports are clean."',
+                    "run": 'echo "Project and bootstrap Python audit reports are clean."',
                 },
                 {
                     "uses": "actions/upload-artifact@PIN",
@@ -315,6 +315,81 @@ class DependencyAuditWorkflowTest(unittest.TestCase):
                         "name": "python-audit-evidence",
                         "path": "${{ runner.temp }}/*-audit.json",
                         "if-no-files-found": "warn",
+                        "retention-days": 30,
+                    },
+                },
+            ],
+        )
+
+    def test_aws_audit_reports_on_aws_main_pushes_daily_and_for_selected_ci_runs(self):
+        path = ".github/workflows/aws-audit.yml"
+        self.assertTrue((ROOT / path).is_file(), "AWS needs an independent daily audit")
+        workflow = read_yaml(path)
+        self.assertEqual(
+            workflow[True],
+            {
+                "workflow_call": None,
+                "workflow_dispatch": None,
+                "push": {"branches": ["main"], "paths": ["infra/aws/**"]},
+                "schedule": [{"cron": "37 6 * * *"}],
+            },
+        )
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        job = workflow["jobs"]["aws-audit"]
+        self.assertEqual(
+            {key: value for key, value in job.items() if key != "steps"},
+            {"name": "AWS lock audit", "runs-on": "ubuntu-24.04", "timeout-minutes": 10},
+        )
+        self.assertEqual(
+            job["steps"],
+            [
+                {
+                    "uses": "actions/checkout@PIN",
+                    "with": {"fetch-depth": 0, "persist-credentials": False},
+                },
+                {"uses": "$/.github/actions/setup"},
+                {
+                    "name": "Check the independent AWS lock",
+                    "run": "pdm lock -p infra/aws --check",
+                },
+                {
+                    "name": "Reject AWS dependencies released inside five days",
+                    "if": "${{ !cancelled() }}",
+                    "run": "pdm run python -m scripts.dependency_age --aws",
+                },
+                {
+                    "name": "Audit every AWS group separately from the server",
+                    "id": "aws",
+                    "if": "${{ !cancelled() }}",
+                    "continue-on-error": True,
+                    "run": (
+                        "pdm export -p infra/aws -G :all --without-hashes --no-extras "
+                        '-o "$RUNNER_TEMP/aws-export.txt"\n'
+                        "sed 's/;.*//' "
+                        '"$RUNNER_TEMP/aws-export.txt" > "$RUNNER_TEMP/aws-requirements.txt"\n'
+                        + captured(
+                            'pdm run pip-audit -r "$RUNNER_TEMP/aws-requirements.txt" '
+                            "--no-deps --disable-pip --strict",
+                            "aws-audit.json",
+                        )
+                    ),
+                },
+                {
+                    "name": "Report AWS audit verdict",
+                    "if": "${{ !cancelled() }}",
+                    "env": {
+                        "AUDIT_EXIT": "${{ steps.aws.outputs.exit_code }}",
+                        "ENFORCE": "true",
+                    },
+                    "run": reporter("pip", "aws-audit.json"),
+                },
+                {
+                    "uses": "actions/upload-artifact@PIN",
+                    "if": "${{ !cancelled() }}",
+                    "with": {
+                        "name": "aws-audit-evidence",
+                        "path": "${{ runner.temp }}/aws-audit.json",
+                        "if-no-files-found": "error",
                         "retention-days": 30,
                     },
                 },
@@ -338,27 +413,29 @@ class DependabotTest(unittest.TestCase):
         return read_yaml(".github/dependabot.yml")["updates"]
 
     def test_every_update_entry_has_the_exact_policy(self):
-        expected = {
+        groups = {
             ("github-actions", "/"): "actions",
             ("docker", "/"): "docker",
             ("docker", "/container"): "docker",
             ("npm", "/docs/site-assets"): "npm",
         }
-        actual = {}
-        for entry in self.entries():
-            key = (entry["package-ecosystem"], entry["directory"])
-            (group,) = entry["groups"]
-            self.assertEqual(
-                {k: entry[k] for k in ("schedule", "cooldown", "groups", "commit-message")},
-                {
-                    "schedule": {"interval": "weekly"},
-                    "cooldown": {"default-days": 7},
-                    "groups": {group: {"patterns": ["*"]}},
-                    "commit-message": {"prefix": "ci"},
-                },
-            )
-            actual[key] = group
-        self.assertEqual(actual, expected)
+        expected = []
+        for (ecosystem, directory), group in groups.items():
+            entry = {
+                "package-ecosystem": ecosystem,
+                "directory": directory,
+                "schedule": {"interval": "weekly"},
+                "cooldown": {"default-days": 7},
+                "groups": {group: {"patterns": ["*"]}},
+                "commit-message": {"prefix": "ci"},
+            }
+            if directory == "/docs/site-assets":
+                entry["ignore"] = [
+                    {"dependency-name": "mermaid", "update-types": ["version-update:semver-major"]}
+                ]
+            expected.append(entry)
+        self.maxDiff = None
+        self.assertCountEqual(self.entries(), expected)
 
     def test_every_dockerfile_directory_is_covered(self):
         entries = {(row["package-ecosystem"], row["directory"]) for row in self.entries()}

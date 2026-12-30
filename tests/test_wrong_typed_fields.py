@@ -1,17 +1,29 @@
-"""A source field of the wrong type is one handled failure at the MCP boundary."""
+"""MCP returns one error record for an invalid server or source field."""
 
 import json
+from dataclasses import replace
 from typing import NotRequired, TypedDict
 from unittest.mock import patch
 
 from mcp.shared.exceptions import MCPError
+from pydantic import TypeAdapter
 
-from fakes import FakeResponse, captured, concept, primary_element, records, terminology_row
+from fakes import (
+    FakeResponse,
+    captured,
+    concept,
+    field_nodes,
+    primary_element,
+    records,
+    terminology_row,
+)
 from nci_sip_mcp.context import Context
 from nci_sip_mcp.evs import EVSClient
-from nci_sip_mcp.registry import OPERATIONS, ToolSpec
+from nci_sip_mcp.registry import OPERATIONS, SPECS, ToolSpec
+from nci_sip_mcp.release import current_release
 from nci_sip_mcp.results import ErrorResult
 from nci_sip_mcp.traffic_identity import product_user_agent
+from nci_sip_mcp.validation import SERVER_ANSWER_FIELDS
 from test_server import ServerFixture
 
 CONCEPT = {"terminology": "ncit", "release": "26.06e", "code": "C1"}
@@ -31,8 +43,20 @@ class Report(TypedDict):
     notes: NotRequired[list[Row] | str]
 
 
+def answer_selectors(schema):
+    """Each way SERVER_ANSWER_FIELDS can name a record or field of one answer schema."""
+    # call_tool also publishes an open shape without a name; each target names its own answer.
+    for answer in (shape for shape in schema["anyOf"] if "$ref" in shape):
+        record = answer["$ref"].rpartition("/")[2]
+        yield f"{record}.*"
+        for path, _ in field_nodes(answer, schema["$defs"]):
+            if path:
+                names = [record, *path.replace("[]", "").split(".")]
+                yield from (names[-1], ".".join(names[-2:]), f"{names[1]}.*")
+
+
 class WrongTypedFieldTest(ServerFixture):
-    """The handlers pass these fields through, so only the published schema names their type."""
+    """Only listed server-built fields change the default refusal."""
 
     def setUp(self):
         super().setUp()
@@ -41,7 +65,7 @@ class WrongTypedFieldTest(ServerFixture):
             "C2": concept("C2", active=True),
         }
 
-    def assert_one_error_record(self, tool, arguments, field):
+    def assert_one_error_record(self, tool, arguments, field, code="upstream_unavailable"):
         """The caller, the text content and the audit record all tell the same failure."""
         with captured() as stream:
             result = self.session(
@@ -50,15 +74,79 @@ class WrongTypedFieldTest(ServerFixture):
         self.assertTrue(result.is_error)
         self.assertEqual(json.loads(result.content[0].text), result.structured_content)
         error = result.structured_content["error"]
-        self.assertEqual(error["code"], "upstream_unavailable")
-        self.assertEqual(error["correlationId"], "typed-1")
-        self.assertIn(f" {field}. ", error["message"])
+        if code == "internal_error":
+            message = (
+                f"The server built an unusable value for {field}. "
+                "Report the field to the service operator."
+            )
+        else:
+            message = (
+                f"A source returned an unusable value for {field}. "
+                "Retry later; if it persists, report the field to the service operator."
+            )
+        self.assertEqual(
+            (error["code"], error["message"], error["correlationId"]), (code, message, "typed-1")
+        )
         (completed,) = records(stream)
         self.assertEqual(
-            (completed["responseCode"], completed["correlationId"], completed["errorType"]),
-            ("upstream_unavailable", "typed-1", None),
+            (completed["status"], completed["responseCode"], completed["correlationId"]),
+            ("error", code, "typed-1"),
         )
-        self.assertEqual(len(records(stream, "call_failed")), 1)
+        self.assertIsNone(completed["errorType"])
+        (failed,) = records(stream, "call_failed")
+        self.assertEqual(failed["responseCode"], code)
+
+    def answer_schemas(self):
+        schemas = []
+        for mode in ("typed", "compact"):
+            self.settings = replace(self.settings, mcp_tool_mode=mode)
+            listing = self.session(lambda client: client.list_tools())
+            schemas += [tool.output_schema for tool in listing.tools]
+        # MCP publishes no output schema for a resource, so take the type its answer is checked by.
+        return schemas + [TypeAdapter(spec.output).json_schema() for spec in SPECS if spec.uri]
+
+    def test_every_listed_server_field_names_a_field_or_record_of_an_answer(self):
+        named = {name for schema in self.answer_schemas() for name in answer_selectors(schema)}
+        for selector in sorted(SERVER_ANSWER_FIELDS):
+            with self.subTest(selector=selector):
+                self.assertIn(selector, named)
+
+    def test_bad_server_provenance_does_not_blame_the_source(self):
+        failed, answer = self.call("get_concept", **CONCEPT)
+        self.assertFalse(failed, answer)
+        answer["provenance"]["retrievedAt"] = 7
+        for value, field in (
+            (answer, "provenance.retrievedAt"),
+            (answer | {"provenance": 7}, "provenance"),
+        ):
+            with (
+                self.subTest(field=field),
+                patch("nci_sip_mcp.content.project_concept", return_value=value),
+            ):
+                self.assert_one_error_record("get_concept", CONCEPT, field, "internal_error")
+
+    def test_bad_channel_of_a_resolved_release_does_not_blame_the_source(self):
+        selected = replace(current_release(self.evs, "ncit", "monthly"), channel=7)
+        with patch("nci_sip_mcp.handlers.current_release", return_value=selected):
+            self.assert_one_error_record(
+                "resolve_release", {"terminology": "ncit"}, "channel", "internal_error"
+            )
+
+    def test_bad_field_inside_a_truncation_record_does_not_blame_the_source(self):
+        with patch("nci_sip_mcp.content._truncation", return_value={"occurred": 7}):
+            self.assert_one_error_record(
+                "get_concept_hierarchy",
+                CONCEPT | {"direction": "child"},
+                "truncation.occurred",
+                "internal_error",
+            )
+
+    def test_missing_name_and_active_do_not_blame_the_error_arm(self):
+        failed, answer = self.call("get_concept", **CONCEPT)
+        self.assertFalse(failed, answer)
+        del answer["name"], answer["active"]
+        with patch("nci_sip_mcp.content.project_concept", return_value=answer):
+            self.assert_one_error_record("get_concept", CONCEPT, "name")
 
     def test_a_concept_field_of_the_wrong_type_is_one_error_record(self):
         cases = (
@@ -133,17 +221,17 @@ class WrongTypedFieldTest(ServerFixture):
     def test_a_release_field_of_the_wrong_type_is_one_error_record(self):
         for tool, arguments, fields, named in (
             ("resolve_release", {"terminology": "ncit"}, {"date": 7}, "date"),
-            (
-                "get_concept",
-                {"terminology": "ncit", "code": "C1"},
-                {"date": 7},
-                "provenance.release.date",
-            ),
             ("list_terminologies", {}, {"version": 26.09}, "terminologies.0.release"),
         ):
             with self.subTest(tool=tool):
                 self.evs.rows = [terminology_row() | fields]
                 self.assert_one_error_record(tool, arguments, named)
+
+    def test_source_release_date_inside_provenance_still_blames_the_source(self):
+        self.evs.rows = [terminology_row() | {"date": 7}]
+        self.assert_one_error_record(
+            "get_concept", {"terminology": "ncit", "code": "C1"}, "provenance.release.date"
+        )
 
     def test_a_value_that_only_converts_to_the_published_type_is_one_error_record(self):
         # Python reads true as the integer 1; a client that checks the schema refuses it.

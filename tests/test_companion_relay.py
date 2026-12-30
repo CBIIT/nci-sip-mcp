@@ -5,25 +5,16 @@ import select
 import socket
 import threading
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from http.client import HTTPResponse
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
 import yaml
-from scripts.companion_relay import Relay, Server, transfer
+from scripts.companion_relay import Relay, Server, main, transfer
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-class PublishedServer(Server):
-    # Only the in-container probe arrives from loopback. Model the bridge peer for host traffic.
-    probe = False
-
-    def get_request(self):
-        stream, peer = super().get_request()
-        return stream, peer if self.probe else ("192.0.2.1", peer[1])
 
 
 class CompanionRelayTest(unittest.TestCase):
@@ -83,7 +74,7 @@ class CompanionRelayTest(unittest.TestCase):
         self.addCleanup(outgoing.close)
         self.addCleanup(target.close)
         target.sendall(b"HTTP/1.0 200 OK\r\n\r\nhealthy")
-        with PublishedServer(("127.0.0.1", 0), Relay) as server:
+        with Server(("127.0.0.1", 0), Relay) as server:
             server.timeout = 2
 
             def serve():
@@ -115,17 +106,50 @@ class CompanionRelayTest(unittest.TestCase):
         )
         self.assertEqual(errors.getvalue(), "")
 
+    @contextmanager
+    def running_relay(self, finished):
+        # Run the real accept loop, substituting OS-assigned ports for the two fixed ports.
+        listeners = {}
+        listening, stopping = threading.Event(), threading.Event()
+        real_select = select.select
+
+        class ObservedServer(Server):
+            def __init__(self, address, handler, **kwargs):
+                super().__init__(("127.0.0.1", 0), handler, **kwargs)
+                listeners[address] = self
+
+            def process_request_thread(self, request, client_address):
+                super().process_request_thread(request, client_address)
+                if self is listeners[("0.0.0.0", 8081)]:  # noqa: S104
+                    finished.set()
+
+        def wait(readers, write, errors, timeout=None):
+            if timeout is not None:  # Keep idle clients open throughout the test.
+                return real_select(readers, write, errors, 60)
+            listening.set()
+            if stopping.is_set():
+                raise KeyboardInterrupt
+            return real_select(readers, write, errors, 0.05)
+
+        with (
+            patch("scripts.companion_relay.Server", ObservedServer),
+            patch("scripts.companion_relay.exit_on_sigterm"),
+            patch("scripts.companion_relay.select.select", wait),
+        ):
+            thread = threading.Thread(target=main, daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(listening.wait(10))
+                yield listeners[("0.0.0.0", 8081)], listeners[("127.0.0.1", 8082)]  # noqa: S104
+            finally:
+                stopping.set()
+                thread.join(10)
+                self.assertFalse(thread.is_alive())
+
     def test_open_connections_leave_the_container_tasks_for_the_relay_and_its_probe(self):
         compose = yaml.safe_load((ROOT / "container/compose.local.yaml").read_text())
         tasks = compose["services"]["admin-ingress"]["pids_limit"]
-        real_select = select.select
         finished = threading.Event()
-
-        class ObservedServer(PublishedServer):
-            def process_request_thread(self, request, client_address):
-                super().process_request_thread(request, client_address)
-                if client_address[0] != "127.0.0.1":
-                    finished.set()
 
         def connect(*_arguments, **_options):
             outgoing, target = socket.socketpair()
@@ -142,19 +166,11 @@ class CompanionRelayTest(unittest.TestCase):
 
         output = StringIO()
         with (
-            ObservedServer(("127.0.0.1", 0), Relay) as server,
+            self.running_relay(finished) as (server, probe),
             redirect_stdout(output),
             patch("scripts.companion_relay.socket.create_connection", connect),
-            # An idle connection stays open for the whole test, however slow the computer is.
-            patch(
-                "scripts.companion_relay.select.select",
-                lambda *streams: real_select(*streams[:3], 60),
-            ),
         ):
-            thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
-            thread.start()
-            self.addCleanup(thread.join, 10)
-            self.addCleanup(server.shutdown)
+            # A rootless forwarder can deliver every published client over loopback.
             clients = [opened(server) for _ in range(tasks)]
             held = [client for client, served in clients if served]
             self.assertEqual(len(held), 8)
@@ -164,7 +180,7 @@ class CompanionRelayTest(unittest.TestCase):
                 json.loads(output.getvalue().splitlines()[0]),
                 {"event": "admin_relay_failed", "errorType": "RelayFullError"},
             )
-            self.assert_probe_served(server)
+            self.assert_probe_served(probe)
             held[0].close()
             self.assertTrue(finished.wait(10), "The relay must end a closed connection")
             # Its slot is free before the thread ends, so one attempt decides.
@@ -177,7 +193,6 @@ class CompanionRelayTest(unittest.TestCase):
             self.addCleanup(outgoing.close)
             probe.settimeout(3)
             target.settimeout(3)
-            server.probe = True
             with patch("scripts.companion_relay.socket.create_connection", return_value=outgoing):
                 probe.connect(server.server_address)
                 probe.sendall(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1:8081\r\n\r\n")
@@ -190,7 +205,6 @@ class CompanionRelayTest(unittest.TestCase):
             with HTTPResponse(probe) as response:
                 response.begin()
                 self.assertEqual((response.status, response.read()), (200, b"ok"))
-            server.probe = False
 
     def test_an_idle_connection_does_not_delay_another_one(self):
         idle, held = socket.socketpair()
@@ -206,7 +220,7 @@ class CompanionRelayTest(unittest.TestCase):
             return stream
 
         with (
-            PublishedServer(("127.0.0.1", 0), Relay) as server,
+            Server(("127.0.0.1", 0), Relay) as server,
             patch("scripts.companion_relay.socket.create_connection", connect),
             socket.socket() as waiting,
             socket.socket() as client,

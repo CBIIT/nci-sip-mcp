@@ -30,6 +30,9 @@ fixture set pinned to NCIt 26.09d.
   and overload pauses across callers, superseding the single-request X-16 wording below.
   Cap governed session openings per verified principal. Controlled exchanges refresh their
   timeout after a wait. The existing X-16 retry check remains; offline tests cover sharing.
+- Review of 29 December 2026 (#1478): fixture-only checks for get_data_element-2 pin
+  question matches to their eligible version and exclude other IDs from ambiguity. X-3
+  now also checks an off-page member conflict with a matching ValueSet. Recordings unchanged.
 - Review of 29 December 2026 (A7.6): a resource URI of more than 2,048 characters is an invalid request, and
   a refusal repeats at most 256 characters of a name the caller chose. No existing check changes.
 - Review of 28 December 2026 (resolve_release): channel is optional and absent for a terminology whose

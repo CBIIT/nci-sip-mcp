@@ -17,6 +17,7 @@ CONDITIONS = {
     "github.event_name == 'pull_request' && github.base_ref == 'main'": True,
     "${{ !cancelled() }}": True,
     "github.event_name != 'pull_request' || needs.changes.outputs.image == 'true'": True,
+    "github.event_name != 'push' && needs.changes.outputs.aws != 'false'": True,
     "${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.companions == 'true') }}": True,
     "github.event_name == 'push' && github.ref == 'refs/heads/main'": False,
     "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required.result == 'success' && needs.pages-package.result == 'success' && needs.documentation-audit.outputs.advisories == 'none' }}": False,
@@ -72,19 +73,25 @@ def check_reusable(job, definitions):
     return True
 
 
+def has_pr_trigger(events):
+    pr = events.get("pull_request")
+    return "pull_request" in events and not (isinstance(pr, dict) and pr.get("types") == ["closed"])
+
+
 def postmerge(definitions):
     found = set()
+    pr_calls = set()
     for workflow, value in definitions.items():
-        events = value[True]
-        pr = events.get("pull_request", False)
-        has_pr = "pull_request" in events and not (
-            isinstance(pr, dict) and pr.get("types") == ["closed"]
-        )
+        has_pr = has_pr_trigger(value[True])
         for name in value["jobs"]:
             job_pr = reachable(value, name, definitions)
             if not (has_pr and job_pr):
                 found.add(f"{workflow}/{name}")
-    return found
+            elif target := value["jobs"][name].get("uses"):
+                # check_reusable has verified every job is reachable through this PR caller.
+                called = Path(target).stem
+                pr_calls.update(f"{called}/{job}" for job in definitions[called]["jobs"])
+    return found - pr_calls
 
 
 class WorkflowTwinsTest(unittest.TestCase):
@@ -114,6 +121,11 @@ class WorkflowTwinsTest(unittest.TestCase):
         added = copy.deepcopy(definitions)
         added["release"]["jobs"]["unclassified"] = {"runs-on": "ubuntu-24.04"}
         self.assertEqual(postmerge(added) - set(ROWS), {"release/unclassified"})
+
+    def test_standalone_aws_audit_loses_its_pr_twin_without_the_ci_call(self):
+        definitions = workflows()
+        definitions["ci"]["jobs"]["aws-audit"] = {"runs-on": "ubuntu-24.04"}
+        self.assertEqual(postmerge(definitions) - set(ROWS), {"aws-audit/aws-audit"})
 
     def test_release_verifiers_keep_the_same_actions_and_read_only_pr_authority(self):
         definitions = workflows()

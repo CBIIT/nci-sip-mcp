@@ -44,5 +44,9 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    # Remove this exception when #1488 removes Mermaid.
+    ignore:
+      - dependency-name: mermaid
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: ci

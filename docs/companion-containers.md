@@ -54,9 +54,11 @@ The listener requests `socket.SOMAXCONN` for bursts of connections waiting to be
 The operating system can cap that queue. Request timeouts are unchanged.
 A small ingress relay publishes port 8081 on host loopback and forwards bytes only to
 `administration:8081`; request headers cannot select its destination. Eight connections can
-use the published port. A separate slot on container loopback keeps the health probe working
-when all eight are busy. The relay has no evidence
-volume or serving network. This extra process supports Docker engines that do not publish
+use the published port, even when a rootless port forwarder presents them as loopback peers.
+The health check uses a separate, unpublished listener on container loopback port 8082 with
+one worker. It sends the administration service's required `Host: 127.0.0.1:8081` through
+the same fixed relay. The relay has no evidence volume or serving network. This extra process
+supports Docker engines that do not publish
 ports for containers attached only to an internal network, without giving workers egress.
 This composition does not test production latency. The admin container runs fixture profiles
 only and cannot change or restart the serving MCP.
@@ -106,6 +108,13 @@ The fixed admin relay bridges local browser ingress to the internal network with
 configurable proxy target or operational storage.
 
 ## Verification and lifecycle
+
+When upgrading a local companion from the single-port relay, rebuild `nci-si-docs:local`
+from a fresh context using the [local guide](local-guide.md#documentation-and-companion-containers).
+Then recreate the ingress with
+`docker compose -f container/compose.local.yaml --profile companion up -d --no-deps --force-recreate admin-ingress`.
+`--no-deps` leaves administration and its validation jobs running.
+The old image has no listener for the new health check on port 8082.
 
 CI builds both images, runs a real fixture benchmark, checks network and mount isolation,
 tests that stopping administration leaves a separate MCP healthy, and retains vulnerability

@@ -71,6 +71,10 @@ answers the ordinary forms above.
 
 Crafted from recorded 2200604 by omitting each cited item's dateModified; explicit-null endDate retained. Original recording bytes unchanged.. Crafted, 1 fixture, for get_data_element-1: derived omissions; explicit null endDate retained from recording.
 
+### `cadsr/question-versions`
+
+Synthetic preferred-question matches for recorded item versions. Earlier question matches only 2200604 version 1, not latest version 4. Shared question also matches version 4 and another public ID at version 2. Detail responses remain recorded.. Crafted, 2 fixtures, for get_data_element-2: select only versions matching the question.
+
 ### `cadsr/primary-inversion`
 
 Crafted from issue #367's live observation of CDE 2178439: To a large extent has API primary C25332 while the graph calls qualifier C49508 main. Other metadata and EVS names and NCI_CONCEPT_CODE source labels are synthetic; this is not a recording.. Crafted, 4 fixtures, for get_concept_for_permissible_value-1: #367 observed API primary C25332, graph main C49508.

@@ -116,7 +116,8 @@ class ConfigurationSnapshotTest(unittest.TestCase):
                     request = {"jsonrpc": "2.0", "id": number, "method": "ping"}
                     child.stdin.write(json.dumps(request).encode() + b"\n")
                     child.stdin.flush()
-                    return json.loads(child_announcement(child, stderr))["id"]
+                    reply = child_announcement(child, stderr, expected=f"ping {number} reply")
+                    return json.loads(reply)["id"]
 
                 try:
                     self.assertEqual(ping(1), 1)

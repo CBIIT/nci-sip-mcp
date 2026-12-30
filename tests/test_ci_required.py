@@ -98,6 +98,26 @@ class RequiredCommandTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("changes", result.stderr)
 
+    def test_aws_skips_require_an_unrelated_pr_or_a_push_with_independent_audit(self):
+        for job in ("aws-test", "aws-audit"):
+            for event, selected, result, code in (
+                ("pull_request", "false", "skipped", 0),
+                ("pull_request", "true", "skipped", 1),
+                ("pull_request", "", "skipped", 1),
+                ("pull_request", "true", "failure", 1),
+                ("pull_request", "true", "cancelled", 1),
+                ("pull_request", "true", "success", 0),
+                ("workflow_dispatch", "true", "skipped", 1),
+                ("push", "true", "skipped", 0),
+            ):
+                with self.subTest(job=job, event=event, selected=selected, result=result):
+                    needs = {
+                        "changes": {"result": "success", "outputs": {"aws": selected}},
+                        job: {"result": result},
+                    }
+                    process = self.run_gate(needs, event)
+                    self.assertEqual(process.returncode, code, process.stderr)
+
     def test_successful_required_checks_are_enough_without_mutation_evidence(self):
         for event, ref in (
             ("pull_request", "refs/pull/1/merge"),
@@ -112,7 +132,11 @@ class RequiredCommandTest(unittest.TestCase):
         jobs = set(workflow("ci")["jobs"]) - {"required"}
         for event, ref, candidates in (
             ("pull_request", "refs/pull/1/merge", jobs),
-            ("push", "refs/heads/main", (jobs - set(ALLOWED_SKIPS)) | {"unknown"}),
+            (
+                "push",
+                "refs/heads/main",
+                (jobs - {*ALLOWED_SKIPS, "aws-test", "aws-audit"}) | {"unknown"},
+            ),
         ):
             for name in sorted(candidates):
                 with self.subTest(event=event, job=name):

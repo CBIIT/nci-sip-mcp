@@ -141,7 +141,7 @@ jobs:
         run: pdm run python -m scripts.advisory_gate pip "$RUNNER_TEMP/bootstrap-audit.json" --exit-code "$AUDIT_EXIT" --enforce "$ENFORCE" --output-advisories
       - name: Record clean Python audit for Release
         if: ${{ steps.project-verdict.outputs.advisories == 'none' && steps.bootstrap-verdict.outputs.advisories == 'none' }}
-        run: echo "Both Python audit reports are clean."
+        run: echo "Project and bootstrap Python audit reports are clean."
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: ${{ !cancelled() }}
         with:

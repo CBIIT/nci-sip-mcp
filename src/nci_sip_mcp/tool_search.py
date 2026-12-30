@@ -12,7 +12,7 @@ from .errors import InputValidationError, PlatformError
 from .parameters import Described
 from .permissions import permits_discovery, require
 from .registry import ToolSpec
-from .results import ErrorResult
+from .results import ClosedRecord, ErrorResult
 from .server_targets import SEARCH_TOOL, ToolTargets
 from .validation import ToolSearchDetail
 
@@ -28,7 +28,8 @@ MAX_TOOL_SEARCH_SCHEMA_BYTES = 64 * 1024
 type ToolSchemas = tuple[dict[str, object], dict[str, object]]
 
 
-class SearchIdentity(TypedDict):
+class SearchIdentity(ClosedRecord, TypedDict):
+    # Both rows are closed: an open summary row would accept one stray half of a schema pair.
     name: str
     title: str
     group: str

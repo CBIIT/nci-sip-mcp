@@ -58,6 +58,8 @@ class ChildAnnouncementTest(unittest.TestCase):
             out.write(b"ready")
             with (
                 patch("fakes.monotonic", side_effect=(0, 0, STARTUP_WATCHDOG_SECONDS)),
-                self.assertRaisesRegex(AssertionError, "did not announce readiness within"),
+                self.assertRaisesRegex(
+                    AssertionError, "did not send a complete ping 2 reply within"
+                ),
             ):
-                child_announcement(process, stderr)
+                child_announcement(process, stderr, expected="ping 2 reply")

@@ -156,6 +156,7 @@ class ImageWorkflowTest(unittest.TestCase):
                 "image": "${{ steps.select.outputs.image }}",
                 "companions": "${{ steps.select.outputs.companions }}",
                 "dependencies": "${{ steps.select.outputs.dependencies }}",
+                "aws": "${{ steps.select.outputs.aws }}",
             },
         )
 
@@ -243,12 +244,20 @@ class ImageSelectionTest(unittest.TestCase):
         return decisions, result
 
     def assert_selection(
-        self, base, head, image, companions, event="pull_request", dependencies="false", code=0
+        self,
+        base,
+        head,
+        image,
+        companions,
+        event="pull_request",
+        dependencies="false",
+        code=0,
+        aws="false",
     ):
         decisions, result = self.selected(base, head, event)
         self.assertEqual(
             decisions,
-            {"image": image, "companions": companions, "dependencies": dependencies},
+            {"image": image, "companions": companions, "dependencies": dependencies, "aws": aws},
             result.stderr,
         )
         self.assertEqual(result.returncode, code, result.stderr)
@@ -276,6 +285,24 @@ class ImageSelectionTest(unittest.TestCase):
                 base = self.git("rev-parse", "HEAD")
                 head = self.commit(path)
                 self.assert_selection(base, head, "true", "true", dependencies="true")
+
+    def test_aws_dependency_changes_select_aws_audit_not_server_enforcement(self):
+        base = self.git("rev-parse", "HEAD")
+        self.commit("infra/aws/pyproject.toml")
+        head = self.commit("infra/aws/pdm.lock")
+        self.assert_selection(base, head, "false", "false", aws="true")
+
+    def test_aws_code_changes_select_their_own_checks(self):
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit("infra/aws/tests/check.py")
+        self.assert_selection(base, head, "false", "false", aws="true")
+        mixed = self.commit("infra/aws-other/entry.py")
+        self.assert_selection(head, mixed, "true", "true")
+        self.assert_selection(base, mixed, "true", "true", aws="true")
+        self.assert_selection(base, head, "true", "true", "push", aws="true")
+        self.git("rm", "infra/aws/tests/check.py")
+        self.git("commit", "-m", "test: delete AWS input")
+        self.assert_selection(mixed, self.git("rev-parse", "HEAD"), "false", "false", aws="true")
 
     def test_renaming_a_dependency_input_out_of_the_family_still_enforces_findings(self):
         base = self.commit("pdm.lock")
@@ -357,7 +384,9 @@ class ImageSelectionTest(unittest.TestCase):
             for start, end in ((invalid, head), (base, invalid)):
                 with self.subTest(base=start, head=end):
                     before = set(self.root.iterdir())
-                    self.assert_selection(start, end, "true", "true", dependencies="true", code=1)
+                    self.assert_selection(
+                        start, end, "true", "true", dependencies="true", code=1, aws="true"
+                    )
                     self.assertEqual(set(self.root.iterdir()), before)
 
     def test_renames_count_both_paths_and_deletions_still_select(self):
@@ -384,7 +413,15 @@ class ImageSelectionTest(unittest.TestCase):
             ("workflow_dispatch", "", head, "true"),
         ):
             with self.subTest(event=event, start=start, end=end):
-                self.assert_selection(start, end, "true", "true", event, dependencies=dependencies)
+                self.assert_selection(
+                    start,
+                    end,
+                    "true",
+                    "true",
+                    event,
+                    dependencies=dependencies,
+                    aws="true" if event == "workflow_dispatch" else "false",
+                )
 
     def test_empty_or_unavailable_diff_keeps_checks_visible_and_fails_closed(self):
         root = self.git("rev-parse", "HEAD")
@@ -406,6 +443,7 @@ class ImageSelectionTest(unittest.TestCase):
                     event,
                     dependencies=dependencies,
                     code=code,
+                    aws="true" if code else "false",
                 )
 
 
@@ -432,7 +470,7 @@ class ChangePathFailureTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertEqual(
                 dict(line.split("=", 1) for line in result.stdout.splitlines()),
-                {"image": "true", "companions": "true", "dependencies": "true"},
+                {"image": "true", "companions": "true", "dependencies": "true", "aws": "true"},
             )
             self.assertIn("evidence is unavailable", result.stderr)
 
