@@ -478,12 +478,12 @@ never truncated; omitted and empty lists retain their meaning.
 | Limit | Value | Reason / what to reassess before changing it |
 |---|---|---|
 | Outbound starts per API group | Configured share per sliding second | Many calls share one allowance. Count peak senders and remeasure waits and refusals with the provider before changing shares. |
-| Concurrent calls per API group | 8 | At the defaults, leave four of 12 shared slots for other work when one API is slow. |
+| Concurrent calls per API group | 8 | At the defaults, leave four of 12 shared slots for other work when one API is slow. Remeasure slot use and refusals across API groups before changing the default. |
 | API overload pause | 2 s minimum, 180 s maximum per response | Skip two windows. Allow longer provider advice without letting one response block the group indefinitely. |
-| Open sessions per verified principal | 4 per server | Governed stateful HTTP only: two clients plus reconnects. Extra openings get HTTP 503. |
+| Open sessions per verified principal | 4 per server | Governed stateful HTTP only: two clients plus reconnects. Extra openings get HTTP 503. Remeasure concurrent openings and retained session memory before raising the default. |
 | Call deadline (`NCI_SIP_CALL_DEADLINE_SECONDS`) | 50 s default | Leaves headroom below common 60 s client timeouts; weigh client/gateway timeouts before raising it. One stalled body read can overrun by at most the socket timeout chosen at request open: `min(timeout, remaining)`, with `timeout` set by `NCI_SIP_TIMEOUT_SECONDS` or `NCI_SIP_MATCH_TIMEOUT_SECONDS` for matching ([A5.2](docs/specification.md#a5-result-bounding-truncation-and-traversal)) |
-| Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. |
-| Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit, not a provider quota or a fairness guarantee. |
+| Tool starts per process | 290 per sliding 1,000 ms | The [fixed-arrival replay](https://github.com/CBIIT/nci-sip-mcp/issues/1383#issuecomment-7929870678) showed that 207 would have refused supported starts. Remeasure fast serial starts and shared-client bursts before changing the default. |
+| Concurrent MCP tools and resource reads per process | 12 | Local overload protection through worker exit, not a provider quota or a fairness guarantee. Remeasure worker lifetimes and readiness under shared load before changing the default. |
 | Plain argument text in an audit record | 256 Unicode code points | Codes, versions and choices are shorter (longest recorded code: 47); longer text is refused input and appears as its `sha256`. Reassess if a real identifier is longer |
 | Plain argument list in an audit record | 32,768 characters | An accepted list of codes stays below the 7,000-byte request; a longer list than this appears as its `sha256`. Reassess if a tool sends plain lists in a request body |
 | Unclassified arguments with an audit entry of their own, per call | 32 | Bounds the audit work of a call that will be refused; no tool has more than 10 arguments. A call with more gets one `unclassifiedArguments` entry with their `count` and one `sha256`. Reassess if a tool needs more arguments |
