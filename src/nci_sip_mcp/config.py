@@ -12,6 +12,13 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
+from .admission import MAX_CONCURRENT_CALLS, MAX_TOOL_STARTS
+from .api_starts import (
+    MAX_API_PAUSE_SECONDS,
+    MAX_CONCURRENT_API_CALLS,
+    MIN_API_PAUSE_SECONDS,
+    ApiLimits,
+)
 from .audit import JsonFormatter
 from .bounds import MAX_REPLAYABLE_ATTEMPTS
 from .validation import (
@@ -32,6 +39,9 @@ DEFAULT_CALL_DEADLINE_SECONDS = 50.0
 MAX_ATTEMPTS = 10
 # A response is read into memory whole before it is parsed, so the limit is capped.
 MAX_RESPONSE_BYTES = 1024**3
+# Two clients plus a reconnect each. Reassess concurrent opens and idle retention per
+# verified principal before changing this policy, not a measured client maximum.
+MAX_HTTP_SESSIONS_PER_PRINCIPAL = 4
 
 
 def _has_plain_characters(value: str) -> bool:
@@ -274,6 +284,36 @@ def _require_authorities(name: str, values: tuple[str, ...], *, origin: bool) ->
             raise ValueError(f"{name} must contain authorities without paths or credentials")
 
 
+def _require_limits(settings: Settings) -> None:
+    # Above AnyIO's 40 worker tokens, admitted calls could silently queue.
+    for name, value, low, high in (
+        ("NCI_SIP_MAX_CONCURRENT_CALLS", settings.max_concurrent_calls, 1, 40),
+        (
+            "NCI_SIP_API_MAX_CONCURRENT_CALLS",
+            settings.api_max_concurrent_calls,
+            1,
+            settings.max_concurrent_calls,
+        ),
+        (
+            "NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL",
+            settings.http_max_sessions_per_principal,
+            1,
+            100,
+        ),
+        ("NCI_SIP_TOOL_STARTS_PER_SECOND", settings.tool_starts_per_second, 1, 10_000),
+        ("NCI_SIP_API_MIN_PAUSE_SECONDS", settings.api_min_pause_seconds, 1, 10),
+        (
+            "NCI_SIP_API_MAX_PAUSE_SECONDS",
+            settings.api_max_pause_seconds,
+            settings.api_min_pause_seconds,
+            MAX_SECONDS,
+        ),
+    ):
+        if type(value) is not int:
+            raise ValueError(f"{name} must be an integer")
+        _require_between(name, value, low, high)
+
+
 def _require_http(settings: Settings) -> None:
     _require_http_auth(settings)
     _require_choice("NCI_SIP_TRANSPORT", settings.transport, TRANSPORTS)
@@ -357,6 +397,12 @@ class Settings:
     evs_starts_per_second: int | None = None
     cadsr_starts_per_second: int | None = None
     ssis_starts_per_second: int | None = None
+    api_max_concurrent_calls: int = MAX_CONCURRENT_API_CALLS
+    http_max_sessions_per_principal: int = MAX_HTTP_SESSIONS_PER_PRINCIPAL
+    max_concurrent_calls: int = MAX_CONCURRENT_CALLS
+    tool_starts_per_second: int = MAX_TOOL_STARTS
+    api_min_pause_seconds: int = MIN_API_PAUSE_SECONDS
+    api_max_pause_seconds: int = MAX_API_PAUSE_SECONDS
 
     def __post_init__(self) -> None:
         _require_choice("NCI_SIP_PROFILE", self.profile, PROFILES)
@@ -387,6 +433,7 @@ class Settings:
         object.__setattr__(self, "embedding_provider", provider)
         object.__setattr__(self, "embedding_model", model)
         _require_http(self)
+        _require_limits(self)
         self.validate_rates()
 
     def validate_rates(self, *, required: bool = False) -> None:
@@ -399,6 +446,12 @@ class Settings:
                 continue
             if type(rate) is not int or rate < 1:
                 raise ValueError(f"{name} must be a positive integer")
+
+    @property
+    def api_limits(self) -> ApiLimits:
+        return ApiLimits(
+            self.api_max_concurrent_calls, self.api_min_pause_seconds, self.api_max_pause_seconds
+        )
 
     @property
     def effective_evs_max_attempts(self) -> int:
@@ -460,6 +513,24 @@ class Settings:
             evs_starts_per_second=_env_rate("NCI_SIP_EVS_STARTS_PER_SECOND"),
             cadsr_starts_per_second=_env_rate("NCI_SIP_CADSR_STARTS_PER_SECOND"),
             ssis_starts_per_second=_env_rate("NCI_SIP_SSIS_STARTS_PER_SECOND"),
+            api_max_concurrent_calls=_env_number(
+                "NCI_SIP_API_MAX_CONCURRENT_CALLS", str(MAX_CONCURRENT_API_CALLS), int
+            ),
+            http_max_sessions_per_principal=_env_number(
+                "NCI_SIP_HTTP_MAX_SESSIONS_PER_PRINCIPAL", str(MAX_HTTP_SESSIONS_PER_PRINCIPAL), int
+            ),
+            max_concurrent_calls=_env_number(
+                "NCI_SIP_MAX_CONCURRENT_CALLS", str(MAX_CONCURRENT_CALLS), int
+            ),
+            tool_starts_per_second=_env_number(
+                "NCI_SIP_TOOL_STARTS_PER_SECOND", str(MAX_TOOL_STARTS), int
+            ),
+            api_min_pause_seconds=_env_number(
+                "NCI_SIP_API_MIN_PAUSE_SECONDS", str(MIN_API_PAUSE_SECONDS), int
+            ),
+            api_max_pause_seconds=_env_number(
+                "NCI_SIP_API_MAX_PAUSE_SECONDS", str(MAX_API_PAUSE_SECONDS), int
+            ),
         )
 
 

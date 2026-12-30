@@ -319,6 +319,17 @@ class StartLimitSettingsTest(LimitedApiTestCase):
             with self.subTest(case), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
                 create_http_app(settings, context=context)
 
+    def test_governed_http_names_the_limit_a_supplied_context_does_not_use(self):
+        context = Context(self.configured(PILOT_RATES))
+        for variable in (
+            "NCI_SIP_API_MAX_CONCURRENT_CALLS",
+            "NCI_SIP_API_MIN_PAUSE_SECONDS",
+            "NCI_SIP_API_MAX_PAUSE_SECONDS",
+        ):
+            settings = self.configured(PILOT_RATES, **GOVERNED, **{variable: "5"})
+            with self.subTest(variable), self.assertRaisesRegex(ValueError, rf"\b{variable}\b"):
+                create_http_app(settings, context=context)
+
     def test_a_supplied_client_cannot_bypass_a_configured_rate(self):
         settings = self.configured({"evs": 4})
         for rate in (None, 5):

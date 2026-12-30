@@ -1186,7 +1186,7 @@ error:
       attempts: The number of requests made, each of which timed out
     bound_exceeded:
       bound: The name of the bound that was exceeded
-      limit: The value of the bound
+      limit: The value of the bound; for admission and concurrent_api_calls, the configured limit (defaults 290 tool starts per second, 12 concurrent MCP calls and 8 concurrent requests per API group)
       windowMs: The sliding window in milliseconds; present only for tool_starts_per_window
       reached: >-
         The amount reached; where a response size is bounded and the platform declared no

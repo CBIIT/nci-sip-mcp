@@ -50,7 +50,7 @@ from urllib.request import (
 )
 
 from . import bounds
-from .api_starts import MAX_CONCURRENT_API_CALLS, MIN_API_PAUSE_SECONDS, ApiStarts
+from .api_starts import ApiStarts
 from .audit import emit, hashed, requested
 from .bounds import (
     MAX_REPLAYABLE_ATTEMPTS,
@@ -408,9 +408,9 @@ def _retry_after_seconds(value: str | None) -> float | None:
     return max(0.0, (when - datetime.now(UTC)).total_seconds() + int(":60" in value))
 
 
-def _overload_retry_limit() -> float:
+def _overload_retry_limit(starts: ApiStarts) -> float:
     # Deadline-free operators hold no MCP slot and can use the ordinary retry cap.
-    return MIN_API_PAUSE_SECONDS if current_deadline() else MAX_RETRY_DELAY_SECONDS
+    return starts.limits.min_pause if current_deadline() else MAX_RETRY_DELAY_SECONDS
 
 
 def _check_retry_deadline(
@@ -662,10 +662,21 @@ class HttpClient:
             attempt.overload = status, retry_after
             # Never derive another client's countdown from an echoed credential.
             raw = retry_after or ""
-            safe = math.isfinite(advice) and self._redact(raw) == raw
-            limit = _overload_retry_limit() if safe else MIN_API_PAUSE_SECONDS
-            attempt.retryable = advice <= limit
-            self.starts.overload(advice if safe else None)
+            if not math.isfinite(advice) or self._redact(raw) != raw:
+                attempt.retryable = advice <= self.starts.limits.min_pause
+                self.starts.overload(None)
+                return
+            attempt.retryable = advice <= _overload_retry_limit(self.starts)
+            self.starts.overload(advice)
+            if advice > self.starts.limits.max_pause:
+                emit(
+                    logger,
+                    logging.WARNING,
+                    "api_pause_capped",
+                    surface=self.surface,
+                    requestedSeconds=advice,
+                    appliedSeconds=self.starts.limits.max_pause,
+                )
 
     def _status_failure(
         self,
@@ -895,8 +906,8 @@ class HttpClient:
                 "bound_exceeded",
                 f"Too many concurrent calls to {self.label}. Retry later.",
                 bound="concurrent_api_calls",
-                limit=MAX_CONCURRENT_API_CALLS,
-                reached=MAX_CONCURRENT_API_CALLS,
+                limit=self.starts.limits.max_calls,
+                reached=self.starts.limits.max_calls,
             )
         try:
             yield
@@ -934,7 +945,7 @@ class HttpClient:
         with self.starts.lock:
             pause = self.starts.pause()
         if failure.status in _OVERLOAD:
-            limit, named = _overload_retry_limit(), pause
+            limit, named = _overload_retry_limit(self.starts), pause
         elif pause:
             raise self._overload_error(pause)
         else:

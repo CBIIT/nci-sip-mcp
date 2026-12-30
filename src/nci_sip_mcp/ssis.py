@@ -245,7 +245,7 @@ class SSISClient:
     def __init__(self, settings: Settings, *, user_agent: str) -> None:
         transport = partial(
             HttpClient,
-            starts=ApiStarts(settings.ssis_starts_per_second),
+            starts=ApiStarts(settings.ssis_starts_per_second, settings.api_limits),
             timeout_seconds=settings.timeout_seconds,
             max_attempts=MAX_REPLAYABLE_ATTEMPTS,
             retry_backoff_seconds=0.25,

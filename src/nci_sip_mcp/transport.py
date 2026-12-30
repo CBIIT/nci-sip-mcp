@@ -60,9 +60,6 @@ SESSION_IDLE_TIMEOUT_SECONDS = 1800
 # Bound each server's session state; the capacity is unmeasured. Re-measure concurrent
 # session counts and per-session memory before changing it.
 MAX_HTTP_SESSIONS = 10_000
-# Two clients plus a reconnect each. Reassess concurrent opens and idle retention per
-# verified principal before changing this policy, not a measured client maximum.
-MAX_HTTP_SESSIONS_PER_PRINCIPAL = 4
 # The body is parsed whole on the thread that serves all requests, before any argument check, and
 # nesting multiplies the entries that one list may have. An entry is an
 # opening bracket or a comma outside text. The largest call the input schemas allow has under 2,000.
@@ -437,7 +434,7 @@ def _readiness_error(context: Context, require_index: bool) -> str | None:
     return None
 
 
-def _limit_session_opens(manager: Any) -> None:
+def _limit_session_opens(manager: Any, limit: int) -> None:
     """Extend only this manager's admission, under the SDK's existing creation lock."""
     # Guard these private SDK interfaces at startup. The real-SDK session tests also
     # exercise the lock, registration before the opening reply, and every removal path.
@@ -463,7 +460,7 @@ def _limit_session_opens(manager: Any) -> None:
     def limited(requestor: AuthorizationContext | None) -> StreamableHTTPServerTransport | None:
         if requestor is not None:
             count = sum(owner == requestor for owner in owners.values())
-            if count >= MAX_HTTP_SESSIONS_PER_PRINCIPAL:
+            if count >= limit:
                 return None  # Same SDK 503 as the total cap. No second counter to release.
         return admit(requestor)
 
@@ -475,7 +472,7 @@ def _guard_requests(manager: Any, settings: Settings) -> None:
     limited = manager.asgi_app
     if settings.http_sessions == "stateful":
         if settings.http_auth_mode == "required":
-            _limit_session_opens(manager)
+            _limit_session_opens(manager, settings.http_max_sessions_per_principal)
         limited.app = InitializeLimit(SessionRequestGuard(limited.app))
     limited.app = EntryLimit(limited.app)
 

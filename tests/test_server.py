@@ -521,10 +521,8 @@ class CompactToolTest(ServerFixture):
             limited = await client.call_tool("search_tools", {"query": "concept"})
             return single, repeated, limited
 
-        with (
-            patch("nci_sip_mcp.admission.MAX_TOOL_STARTS", 2),
-            patch.object(time, "monotonic_ns", return_value=0),
-        ):
+        self.settings = replace(self.settings, tool_starts_per_second=2)
+        with patch.object(time, "monotonic_ns", return_value=0):
             single, repeated, limited = self.session(interact)
         self.assertFalse(single.is_error, single.content)
         self.assertFalse(repeated.is_error, repeated.content)
@@ -1019,6 +1017,20 @@ class AdmissionTest(ServerFixture):
     def setUp(self):
         super().setUp()
         self.enterContext(isolated_admission())
+
+    def test_another_adapter_cannot_reset_or_replace_process_limits(self, _):
+        self.settings = replace(self.settings, tool_starts_per_second=1)
+        with patch.object(time, "monotonic_ns", return_value=0):
+            self.assertFalse(self.call("get_concept", code="C3262")[0])
+            for field, value in (("tool_starts_per_second", 2), ("max_concurrent_calls", 16)):
+                with (
+                    self.subTest(field),
+                    self.assertRaisesRegex(ValueError, f"NCI_SIP_{field.upper()}"),
+                ):
+                    create_mcp(replace(self.settings, **{field: value}), context=self.context)
+            refused, result = self.call("get_concept", code="C3262")
+        self.assertTrue(refused)
+        self.assertEqual(result["error"]["details"]["bound"], "tool_starts_per_window")
 
     def test_oversize_queries_do_not_spend_starts_and_stay_invalid_at_capacity(self, _):
         async def interact(client):

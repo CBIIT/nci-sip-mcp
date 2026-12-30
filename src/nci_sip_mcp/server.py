@@ -243,6 +243,9 @@ def create_mcp(
         error_detail_properties,
         lambda: _register_tool(mcp, search, tool_call, error_detail_properties),
     )
+    _admission.configure(
+        resolved_settings.max_concurrent_calls, resolved_settings.tool_starts_per_second
+    )
     return mcp
 
 

@@ -258,7 +258,7 @@ class CaDSRClient:
         transport = partial(
             HttpClient,
             label="CADSR",
-            starts=ApiStarts(settings.cadsr_starts_per_second),
+            starts=ApiStarts(settings.cadsr_starts_per_second, settings.api_limits),
             redact_values=secrets(None, credential),
             max_attempts=CADSR_MAX_ATTEMPTS,
             retry_backoff_seconds=CADSR_RETRY_BACKOFF_SECONDS,

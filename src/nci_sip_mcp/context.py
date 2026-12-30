@@ -14,7 +14,7 @@ from typing import NamedTuple, Protocol, override
 
 from terminology_semantic_index.embeddings import EmbeddingProvider, HashingEmbeddingProvider
 
-from .api_starts import ApiStarts
+from .api_starts import DEFAULT_API_LIMITS, ApiLimits, ApiStarts
 from .audit import emit
 from .cadsr import CaDSRClient
 from .config import Settings, normalize_embedding_settings
@@ -237,6 +237,22 @@ def _warn_if_retry_attempts_capped(settings: Settings) -> None:
         )
 
 
+def _require_group(
+    clients: tuple[HttpClient, ...], name: str, rate: int | None, limits: ApiLimits
+) -> None:
+    starts = clients[0].starts
+    wrong_rate = rate is not None and starts.limit != rate
+    if wrong_rate or any(client.starts is not starts for client in clients[1:]):
+        raise ValueError(f"The supplied context's clients must share one {name} allowance")
+    for variable, actual, expected in (
+        ("NCI_SIP_API_MAX_CONCURRENT_CALLS", starts.limits.max_calls, limits.max_calls),
+        ("NCI_SIP_API_MIN_PAUSE_SECONDS", starts.limits.min_pause, limits.min_pause),
+        ("NCI_SIP_API_MAX_PAUSE_SECONDS", starts.limits.max_pause, limits.max_pause),
+    ):
+        if actual != expected:
+            raise ValueError(f"The supplied context's clients must use {variable}")
+
+
 class Context:
     def __init__(
         self,
@@ -262,7 +278,7 @@ class Context:
             retry_backoff_seconds=settings.evs_retry_backoff_seconds,
             max_response_bytes=settings.evs_max_response_bytes,
             license_key=settings.evs_license_key,
-            starts=ApiStarts(settings.evs_starts_per_second),
+            starts=ApiStarts(settings.evs_starts_per_second, settings.api_limits),
             user_agent=agent,
         )
         self.index: IndexPort[EmbeddingProvider] = index or LocalIndexAdapter(settings.data_dir)
@@ -287,6 +303,7 @@ class Context:
 
     def require_rates(self, settings: Settings) -> None:
         """A supplied context has clients of its own; their limits are the ones that count."""
+        limits = settings.api_limits
         for name, rate, group in (
             (
                 "NCI_SIP_EVS_STARTS_PER_SECOND",
@@ -304,9 +321,5 @@ class Context:
                 lambda: (self.ssis.sparql_http,),
             ),
         ):
-            if rate is None:
-                continue
-            clients = group()
-            starts = clients[0].starts
-            if starts.limit != rate or any(client.starts is not starts for client in clients[1:]):
-                raise ValueError(f"The supplied context's clients must share one {name} allowance")
+            if rate is not None or limits != DEFAULT_API_LIMITS:
+                _require_group(group(), name, rate, limits)

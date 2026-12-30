@@ -45,8 +45,9 @@ The verifier compares the entire submitted JSON to fresh synthesis, not just res
 Accept snapshots only via authenticated custody from the tier's read-only Preflight role
 and network owner. Local validation cannot authenticate an issuer, inspect an image or
 confirm actual permissions. `inputs` is the SHA-256 of the concatenated UTF-8 Pydantic
-`model_dump_json()` strings for Tier and Profile in order, `release` the SHA-256 of the
-exact release file. These detect drift, not forgery. A profile version is immutable.
+`Tier.model_dump_json()` and `Profile.model_dump_json(exclude_unset=True)` strings in order,
+`release` the SHA-256 of the exact release file. These detect drift, not forgery.
+A profile version is immutable.
 `rules` is the complete effective TCP flow list (source, destination, port), including
 both sides of each group pair, with post-translation clients. Give every effective route
 target; only an explicit null inherits the main table. Client ranges must be /8 or narrower
@@ -114,6 +115,13 @@ thresholds, retention and WAF exception in the examples are not operational appr
 Every profile, including fixture profiles, must set `evsStartsPerSecond`,
 `cadsrStartsPerSecond` and `ssisStartsPerSecond` to positive integers. The MCP task
 uses these per-sender shares for the three API groups below. There are no defaults.
+
+Optional profile fields `apiMaxConcurrentCalls`, `httpMaxSessionsPerPrincipal`,
+`maxConcurrentCalls`, `toolStartsPerSecond`, `apiMinPauseSeconds` and `apiMaxPauseSeconds`
+follow the [administrator limits](../../QUICKSTART.md#administrator-limits). Preflight
+checks combinations against the defaults for omitted fields. Only explicit fields enter
+the evidence digest and the task environment. This task is stateless, so the per-principal
+session limit has no effect here.
 
 Keep live egress closed. STAGE uses fixtures, not the sandbox issuer. No live PROD profile
 is enabled here. Before any live pilot, divide each approved target by peak simultaneous
